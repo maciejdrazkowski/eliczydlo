@@ -254,7 +254,7 @@ PRZYKLADY = [
                                       (ResztaZatoru(2026, Decimal("3000")),), ZLOZENIE_2026),
                       zaplaty=(_zaplata(date(2027, 8, 1), "2000"),)),
               okres=ROK_2027, czesci=(_czesc(D_170, "500"),)),
-        {"zwiekszenie.s1": "0", "reszty_uzyte": "500", "po_zatorach.D_170": "0", "reszta.s1.2026": "500"},
+        {"zwiekszenie.s1": "2000", "reszty_uzyte": "2500", "po_zatorach.D_170": "0", "reszta.s1.2026": "500"},
         id="Z46"),
     pytest.param(
         _dane(replace(BAZA_WIERZYTELNOSC, dzien_przychodu_kasowego=date(2026, 6, 15), przychod_kasowy=True,
@@ -380,6 +380,26 @@ def test_zwiekszenia_wierzytelnosci_nie_przekraczaja_odliczen() -> None:
     )
     assert ob_2027.kwota("zwiekszenie.s1").wartosc == Decimal(5000)
     assert zwiekszone <= odliczone
+
+
+def test_czesciowa_zaplata_najpierw_oddaje_kwote_odliczona() -> None:
+    # Stan z opisu 046: ujęte 8 000 zł, z czego 5 000 zł odliczono w 2026 r. Reszta 3 000 zł z 2026 r. w 2030 r. nie jest
+    # już ważna. Zapłata 2 000 zł najpierw oddaje kwotę odliczoną, więc zwiększa przychód, a reszta zostaje.
+    stan = StanZatoru(Decimal("8000"), Decimal(0), (ResztaZatoru(2026, Decimal("3000")),), ZLOZENIE_2026)
+    dane = _dane(
+        replace(
+            BAZA_WIERZYTELNOSC,
+            kwota=Decimal("8000"),
+            brutto=Decimal("8000"),
+            stan=stan,
+            zaplaty=(_zaplata(date(2030, 6, 1), "2000"),),
+        ),
+        okres=ROK_2030,
+        zlozenie=date(2031, 4, 30),
+    )
+    ob = _licz(dane)
+    assert ob.kwota("zwiekszenie.s1").wartosc == Decimal(2000)
+    assert ob.kwota("po_zatorach.D_170").wartosc == Decimal(7000)
 
 
 # Art. 11 ust. 13: termin 31.01.2027 daje 90. dzień 1.05.2027, a koniec rozliczeń to 31.12.2026.

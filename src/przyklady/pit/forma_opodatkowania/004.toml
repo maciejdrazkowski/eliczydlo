@@ -114,3 +114,19 @@ forma = "LINIOWY"
 [autor]
 sesja = "331-E40-PitWaluty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B108"
+dzien = 2027-01-02
+skrot = "a452650781ea2abaf02326c94d3134b19240df40ddf0d83cbe08162d07e5c664"
+podstawy = ["DU/1997/926 art. 12 § 5", "DU/1991/350 art. 9a ust. 2"]
+rachunek = "pierwszy przychod 2026-05-05, termin 2026-06-22 (przesuniety z dnia wolnego, art. 12 § 5 Ordynacji); oswiadczenie LINIOWY 2026-06-22: w terminie -> LINIOWY."
+
+[sprawdzenie.ustalenia]
+"spoznione" = false
+"utrata_liniowego" = false
+"forma" = "LINIOWY"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 9a ust. 3."

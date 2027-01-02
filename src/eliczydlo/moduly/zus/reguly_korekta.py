@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 
 from eliczydlo.moduly.zus.dane_korekta import DaneKorekty, PrzyczynaKorekty
-from eliczydlo.moduly.zus.podstawy import SUS_18_8A, SUS_41_6A, SUS_41_6B, SUS_47_3, SUS_47_3A
+from eliczydlo.moduly.zus.podstawy import SUS_18_8A, SUS_41_6, SUS_41_6A, SUS_41_6B, SUS_47_3, SUS_47_3A
 from eliczydlo.silnik.kwoty import Jednostka
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno
@@ -52,13 +52,23 @@ def _korekta(r: Rachunek, d: DaneKorekty) -> Obliczenie:
                 (SUS_41_6A, SUS_41_6B),
             )
             return r.wynik()
-    r.ustal(
-        "korekta_wymagana",
-        "Korekta wymagana",
-        True,
-        "Różnica przekracza próg albo podstawa jest zadeklarowana.",
-        (SUS_41_6A, SUS_41_6B),
-    )
+    if d.roznica_podstawy is None:
+        # Bez zmiany podstawy korekta dotyczy innych danych raportu (art. 41 ust. 6), więc próg nie ma znaczenia.
+        r.ustal(
+            "korekta_wymagana",
+            "Korekta wymagana",
+            True,
+            "Nieprawidłowość dotyczy innych danych niż podstawa wymiaru.",
+            (SUS_41_6,),
+        )
+    else:
+        r.ustal(
+            "korekta_wymagana",
+            "Korekta wymagana",
+            True,
+            "Różnica przekracza próg albo podstawa jest zadeklarowana.",
+            (SUS_41_6A, SUS_41_6B),
+        )
     # Gdy korekta dotyczy tylko danych z deklaracji, raport imienny się nie składa. Art. 47 ust. 3 wymaga raportu razem z deklaracją, a ust. 3a zwalnia z niego przy zmianie tylko w deklaracji.
     r.ustal(
         "raport_korygujacy",

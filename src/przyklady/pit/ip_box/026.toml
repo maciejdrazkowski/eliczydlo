@@ -340,3 +340,25 @@ strata_razem = "0.00"
 [autor]
 sesja = "330-E39-PitBR"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B108"
+dzien = 2027-01-02
+skrot = "59859bf1f3bfebe514923634a5c98c010f37fb8f29c1c943844c98d7675860ea"
+podstawy = ["DU/1991/350 art. 30ca ust. 1", "DU/1991/350 art. 30ca ust. 3", "DU/1991/350 art. 30ca ust. 4", "DU/1991/350 art. 30ca ust. 6", "DU/1991/350 art. 30ca ust. 7", "DU/1997/926 art. 63 § 1", "DU/1991/350 art. 30ca ust. 9a", "DU/1991/350 art. 26e ust. 8", "DU/1991/350 art. 8 ust. 1"]
+rachunek = "prawo 1: D=333.33, strata 0.00, B+R 333.33, X=0.00, w=1,3*(1.00)/(1.00)->1.0000, Q=0.00, poza=0.00; podstawa 0 zl, podatek 0 zl (art. 63 § 1 Ordynacji; 5 % z podstawy)"
+
+[sprawdzenie.wynik]
+"podstawa" = "0.00"
+"podatek" = "0.00"
+"dochod_wylaczony" = "333.33"
+"dochod_poza_5" = "0.00"
+"przychod_razem" = "333.33"
+"koszt_razem" = "0.00"
+"dochod_razem" = "333.33"
+"br_razem" = "333.33"
+"strata_razem" = "0.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 30ca ust. 10. Tylko drugi rachunek podaje: DU/1991/350 art. 30ca ust. 3; DU/1991/350 art. 30ca ust. 7; DU/1991/350 art. 30ca ust. 9a; DU/1991/350 art. 8 ust. 1."

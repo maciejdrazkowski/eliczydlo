@@ -38,7 +38,7 @@ dzien = "koniec_okresu"
 "po_odliczeniach.D_170" = "Przychód po odliczeniach, stawka 17 %"
 "po_odliczeniach.N_85" = "Przychód po odliczeniach, najem prywatny 8,5 %"
 "dostepne_dzialalnosci" = "Pozostało do odliczeń z działalności po stratach, odliczeniach ogólnych i składce zdrowotnej, przed terminalem. Nadwyżka odliczeń ponad przychód nie jest odliczana i nie jest odmową"
-"dostepne_ogolne" = "Pozostało do odliczeń ogólnych po stratach i składkach, przed zabytkiem i termomodernizacją. Nadwyżka odliczeń ponad przychód nie jest odliczana i nie jest odmową (wynik ujemny przechodzi w zero)"
+"dostepne_ogolne" = "Największa kwota zabytku i termomodernizacji razem, która po podziale według art. 11 ust. 3 zmieści się w każdej części przychodu. Część przypadająca na działalność musi się zmieścić w tym, co zostało po stracie, składce zdrowotnej i terminalu. Nadwyżki się nie odlicza i nie jest to odmowa"
 
 [ustalenia]
 
@@ -61,8 +61,8 @@ opis = "Odczyt przyjęty w programie: strata ze źródła obniża tylko przychó
 
 [[watpliwosc]]
 pole = "termomodernizacja"
-jednostka = "art. 11 ust. 3"
-opis = "Przykład 010 (terminal 800, termomodernizacja 2000, przychód 1000 z działalności i 1000 z najmu). Program: odliczenia ogólne dostępne 400 (przychód razem 2000 w części działalności bez terminala, 200 z 1000). Termomodernizacja 400, najem po odliczeniach 800, działalność 0. Reszta termomodernizacji nie przechodzi na drugie źródło, najem. Drugi odczyt: reszta (2000 minus terminal 800, czyli 1200) przechodzi na najem, więc termomodernizacja 1200 i najem po odliczeniach 0. Do decyzji prowadzącego."
+jednostka = "art. 11 ust. 3 i 3a"
+opis = "Ustawa nie mówi, czy najpierw odlicza się terminal, czy odliczenia ogólne. Przyjęto najpierw składkę zdrowotną i terminal, bo wtedy odliczenie jest mniejsze. Objaśnienia PIT-28 liczą w odwrotnej kolejności."
 
 [[watpliwosc]]
 pole = "zabytki"

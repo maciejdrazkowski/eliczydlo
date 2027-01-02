@@ -1,4 +1,4 @@
-opis = "Termomodernizacja ograniczona do tego, co zostało po terminalu i części ogólnej."
+opis = "Termomodernizacja 400 zł równa się temu, co zostało do odliczeń ogólnych po terminalu 800 zł."
 na_dzien = 2026-12-31
 [[pominiete]]
 pole = "okres"
@@ -32,7 +32,7 @@ zdrowotna_zaplacona = "0"
 zdrowotna_odliczona = "0"
 terminal = "800"
 zabytki = "0"
-termomodernizacja = "2000"
+termomodernizacja = "400"
 
 [[fakt]]
 id = "udzial"
@@ -435,7 +435,7 @@ podstawy = []
 "po_odliczeniach.N_85" = "800.00"
 
 [autor]
-sesja = "305-E25-RyczaltB"
+sesja = "678-678-R16-S19Przyklady"
 dzien = 2027-01-02
 
 [[podstawa]]

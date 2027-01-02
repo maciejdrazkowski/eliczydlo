@@ -55,3 +55,18 @@ podstawy = []
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B103"
+dzien = 2027-01-02
+skrot = "b96fb10b9fa5ce9f5daff4dbc1293f537cbc982f5e3cd0136b51b79070b39a1e"
+podstawy = ["DU/2004/535 art. 106e ust. 1 pkt 1"]
+rachunek = "POZA KSeF: data wystawienia 2027-01-04 (art. 106e ust. 1 pkt 1); brak dnia otrzymania na wydruku, otrzymanie nieustalone."
+
+[sprawdzenie.ustalenia]
+"data_wystawienia" = 2027-01-04
+"otrzymana" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 106na ust. 3."

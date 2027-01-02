@@ -1,5 +1,5 @@
-opis = "Wierzytelność z przychodem kasowym 15.06.2026 i dokumentem z 2022: przy dniu przychodu kasowego wiek dokumentu się nie sprawdza, więc zmniejszenie 1 000 zł i przychód 17 % spada do 4 000 zł."
-na_dzien = 2026-12-31
+opis = "Faktura z 1.09.2025 w metodzie kasowej: przychód powstał po 2 latach, 1.09.2027. Wieku dokumentu się wtedy nie sprawdza, więc zmniejszenie 1 000 zł i przychód 17 % spada do 4 000 zł."
+na_dzien = 2027-12-31
 brak = ["koniec_rozliczen"]
 
 [cechy]
@@ -9,11 +9,11 @@ opodatkowanie = "RYCZALT"
 vat = "ZWOLNIONY"
 
 [dane]
-okres = { od = 2026-01-01, do = 2026-12-31 }
-dzien_zlozenia = 2027-04-30
+okres = { od = 2027-01-01, do = 2027-12-31 }
+dzien_zlozenia = 2028-04-30
 czesci = [{ kod = "D_170", zrodlo = "DZIALALNOSC", stawka = "0.17", przychod = "5000" }]
 wagi = ["5000"]
-pozycje = [{ klucz = "s1", numer = "FV/2022/48", rodzaj = "WIERZYTELNOSC", kwota = "1000", brutto = "1000", termin_zaplaty = 2026-10-02, data_dokumentu = 2022-09-01, zaplaty = [], udzial_licznik = "1", udzial_mianownik = "1", korzysta = true, dluznik_w_postepowaniu = false, dzialalnosc_w_polsce = true, powiazani = false, w_kosztach_pit = false, przychod_kasowy = true, dzien_przychodu_kasowego = 2026-06-15 }]
+pozycje = [{ klucz = "s1", numer = "FV/2025/48", rodzaj = "WIERZYTELNOSC", kwota = "1000", brutto = "1000", termin_zaplaty = 2025-10-01, data_dokumentu = 2025-09-01, zaplaty = [], udzial_licznik = "1", udzial_mianownik = "1", korzysta = true, dluznik_w_postepowaniu = false, dzialalnosc_w_polsce = true, powiazani = false, w_kosztach_pit = false, przychod_kasowy = true, dzien_przychodu_kasowego = 2027-09-01 }]
 
 [[pominiete]]
 pole = "wagi"
@@ -72,14 +72,14 @@ cytat = "Zmniejszenia na podstawie ust. 4 pkt 1 dokonuje się, jeżeli do dnia z
 krok = "dzien_prawa.s1"
 dzialanie = "przesun:DNI"
 z = ["dane.pozycje.0.termin_zaplaty", "fakt.dni"]
-wynik = 2026-12-31
+wynik = 2025-12-30
 podstawy = [1, 2]
 
 [[rachunek]]
 krok = "dzien_prawa_kasowy.s1"
 dzialanie = "ustal"
 z = ["dane.pozycje.0.dzien_przychodu_kasowego"]
-wynik = 2026-06-15
+wynik = 2027-09-01
 podstawy = [3]
 
 [[rachunek]]
@@ -181,5 +181,5 @@ reszty_uzyte = "0"
 nierozliczone = "0"
 
 [autor]
-sesja = "329-E38-Zatory"
+sesja = "678-678-R16-S19Przyklady"
 dzien = 2027-01-02

@@ -123,3 +123,24 @@ gorna_granica = "230.00"
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B103"
+dzien = 2027-01-02
+skrot = "57aa1f12d60401f2fcb7c81ff2f214eccc4586917e5dbfc6155d54eba3d47860"
+podstawy = ["DU/2004/535 art. 106ni ust. 1 pkt 3", "DU/2004/535 art. 106ni ust. 3 i 4", "DU/2026/1745 art. 2 pkt 2 lit. b", "DU/1997/926 art. 12 § 5"]
+rachunek = "OFFLINE24 niedoslana w terminie (art. 106ni ust. 1 pkt 3): 100 % podatku 230.00; decyzja doreczona 2028-01-08, termin 14 dni (art. 106ni ust. 3)."
+
+[sprawdzenie.wynik]
+"gorna_granica" = "230.00"
+
+[sprawdzenie.ustalenia]
+"bez_postepowania_karnego" = true
+"faktury.kary_ksef" = true
+"bez_podatku" = false
+"faktury.zaplata_kary.ustawowy" = 2028-01-22
+"faktury.zaplata_kary" = 2028-01-24
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 106ni ust. 1; DU/2004/535 art. 106ni ust. 3; DU/2004/535 art. 106ni ust. 4. Tylko drugi rachunek podaje: DU/2004/535 art. 106ni ust. 1 pkt 3; DU/2004/535 art. 106ni ust. 3 i 4; DU/2026/1745 art. 2 pkt 2 lit. b."

@@ -393,9 +393,11 @@ def _po_ujeciu(
             )
         else:
             przed = r.zero(f"reszta_przed.{k}", "Reszta z poprzednich lat", "Nie ma reszty z poprzednich lat.", ())
-        # Zapłata najpierw zdejmuje resztę, a dopiero nadwyżka zwiększa przychód (art. 11 ust. 8).
-        zdjeta = r.mniejsza(f"reszta_zdjeta.{k}", "Reszta zdjęta zapłatą", splaty, przed, przepisy=(RYCZ_11_8,))
-        zwiekszenie = r.roznica(f"zwiekszenie.{k}", "Zwiększenie przychodu", splaty, zdjeta, przepisy=(RYCZ_11_8,))
+        # Ustawa nie mówi, czego dotyczy zapłata części. Odczyt ostrożniejszy: najpierw oddaje się kwotę już odliczoną
+        # (art. 11 ust. 8), a dopiero nadwyżka zdejmuje resztę.
+        odliczone = r.roznica(f"odliczone.{k}", "Kwota odliczona wcześniej", do_splaty, przed)
+        zwiekszenie = r.mniejsza(f"zwiekszenie.{k}", "Zwiększenie przychodu", splaty, odliczone, przepisy=(RYCZ_11_8,))
+        zdjeta = r.roznica(f"reszta_zdjeta.{k}", "Reszta zdjęta zapłatą", splaty, zwiekszenie, przepisy=(RYCZ_11_8,))
         stare: tuple[tuple[int, Kwota], ...] = ()
         if stan.reszty:
             rok = stan.reszty[0].rok_prawa

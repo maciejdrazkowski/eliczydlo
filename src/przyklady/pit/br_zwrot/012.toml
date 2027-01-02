@@ -64,3 +64,20 @@ przysluguje = true
 [autor]
 sesja = "330-E39-PitBR"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B106"
+dzien = 2027-01-02
+skrot = "7540f6b1cbc99992c6d3e02cac8577072f890c0f6b14783e8e7561f5a4c06bb8"
+podstawy = ["DU/1991/350 art. 26ea ust. 1 pkt 2", "DU/1991/350 art. 30c ust. 1"]
+rachunek = "Rok 2026 to rok rozpoczecia; liniowy: 19 % x 0.50 = 0.095; bez zaokraglenia (kwoty: nie zaokragla sie do pelnych zlotych)."
+
+[sprawdzenie.wynik]
+"zwrot" = "0.095"
+
+[sprawdzenie.ustalenia]
+"przysluguje" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 26ea ust. 1."

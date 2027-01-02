@@ -1,0 +1,316 @@
+opis = "Strata z działalności 500 i terminal 400 zabierają część przychodu z działalności; termomodernizacja 300 mieści się po podziale według art. 11 ust. 3: 100 z działalności i 200 z najmu."
+na_dzien = 2026-12-31
+
+[[pominiete]]
+pole = "okres"
+powod = "Okres wyznacza na_dzien, a nie wchodzi do kwoty."
+podstawy = []
+
+[[pominiete]]
+pole = "roczne"
+powod = "Zeznanie albo wpłata zmienia tylko odmowę, a w tym przykładzie żadne pole zeznaniowe nie jest wpisane."
+podstawy = [1]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+okres = { od = 2026-01-01, do = 2026-12-31 }
+roczne = true
+czesci = [{ kod = "D_170", zrodlo = "DZIALALNOSC", stawka = "0.17", przychod = "1000" }, { kod = "N_85", zrodlo = "NAJEM_PRYWATNY", stawka = "0.085", przychod = "1000" }]
+strata_dzialalnosci = "500"
+strata_najmu = "0"
+spoleczne = "0"
+skladki_zagraniczne = "0"
+zwrot_swiadczen = "0"
+osobiste_pit = "0"
+ikze = "0"
+zwiazki = "0"
+zdrowotna_zaplacona = "0"
+zdrowotna_odliczona = "0"
+terminal = "400"
+zabytki = "0"
+termomodernizacja = "300"
+
+[[fakt]]
+id = "udzial"
+klucz = "ryczalt.skladka_zdrowotna_udzial"
+wartosc = "0.5"
+podstawy = [2]
+
+[[rachunek]]
+krok = "przychod_dzialalnosci"
+dzialanie = "przyjmij"
+z = ["dane.czesci.0.przychod"]
+wynik = "1000"
+podstawy = []
+
+[[rachunek]]
+krok = "przychod_najmu"
+dzialanie = "przyjmij"
+z = ["dane.czesci.1.przychod"]
+wynik = "1000"
+podstawy = []
+
+[[rachunek]]
+krok = "przychod_razem"
+dzialanie = "suma"
+z = ["krok.przychod_dzialalnosci", "krok.przychod_najmu"]
+wynik = "2000"
+podstawy = []
+
+[[rachunek]]
+krok = "uzyte.strata_dzialalnosci"
+dzialanie = "mniejsza"
+z = ["dane.strata_dzialalnosci", "krok.przychod_dzialalnosci"]
+wynik = "500"
+podstawy = [4]
+
+[[rachunek]]
+krok = "uzyte.strata_najmu"
+dzialanie = "mniejsza"
+z = ["dane.strata_najmu", "krok.przychod_najmu"]
+wynik = "0"
+podstawy = [4]
+
+[[rachunek]]
+krok = "przychod_dzialalnosci_po_stracie"
+dzialanie = "roznica"
+z = ["krok.przychod_dzialalnosci", "krok.uzyte.strata_dzialalnosci"]
+wynik = "500"
+podstawy = [4]
+
+[[rachunek]]
+krok = "przychod_najmu_po_stracie"
+dzialanie = "roznica"
+z = ["krok.przychod_najmu", "krok.uzyte.strata_najmu"]
+wynik = "1000"
+podstawy = [4]
+
+[[rachunek]]
+krok = "przychod_razem_po_stracie"
+dzialanie = "suma"
+z = ["krok.przychod_dzialalnosci_po_stracie", "krok.przychod_najmu_po_stracie"]
+wynik = "1500"
+podstawy = [4]
+
+[[rachunek]]
+krok = "uzyte.spoleczne"
+dzialanie = "mniejsza"
+z = ["dane.spoleczne", "krok.przychod_razem_po_stracie"]
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uzyte.skladki_zagraniczne"
+dzialanie = "mniejsza"
+z = ["dane.skladki_zagraniczne", "krok.przychod_razem_po_stracie"]
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uzyte.zwrot_swiadczen"
+dzialanie = "mniejsza"
+z = ["dane.zwrot_swiadczen", "krok.przychod_razem_po_stracie"]
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uzyte.osobiste_pit"
+dzialanie = "mniejsza"
+z = ["dane.osobiste_pit", "krok.przychod_razem_po_stracie"]
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uzyte.ikze"
+dzialanie = "mniejsza"
+z = ["dane.ikze", "krok.przychod_razem_po_stracie"]
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uzyte.zwiazki"
+dzialanie = "mniejsza"
+z = ["dane.zwiazki", "krok.przychod_razem_po_stracie"]
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "zdrowotna.polowa"
+dzialanie = "iloczyn"
+z = ["dane.zdrowotna_zaplacona", "fakt.udzial"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "zdrowotna.prawo"
+dzialanie = "roznica"
+z = ["krok.zdrowotna.polowa", "dane.zdrowotna_odliczona"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "uzyte.zdrowotna"
+dzialanie = "mniejsza"
+z = ["krok.zdrowotna.prawo", "krok.przychod_dzialalnosci_po_stracie"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "dostepne_dzialalnosci"
+dzialanie = "roznica"
+z = ["krok.przychod_dzialalnosci_po_stracie", "krok.uzyte.zdrowotna"]
+wynik = "500"
+podstawy = []
+
+[[rachunek]]
+krok = "uzyte.terminal"
+dzialanie = "mniejsza"
+z = ["dane.terminal", "krok.dostepne_dzialalnosci"]
+wynik = "400"
+podstawy = [5]
+
+[[rachunek]]
+krok = "tylko_dzialalnosc"
+dzialanie = "suma"
+z = ["krok.uzyte.zdrowotna", "krok.uzyte.terminal"]
+wynik = "400"
+podstawy = []
+
+[[rachunek]]
+krok = "przychod_d_bez_tylko"
+dzialanie = "roznica"
+z = ["krok.przychod_dzialalnosci_po_stracie", "krok.tylko_dzialalnosc"]
+wynik = "100"
+podstawy = [6]
+
+[[rachunek]]
+krok = "dostepne_ogolne.a"
+dzialanie = "iloczyn"
+z = ["krok.przychod_razem_po_stracie", "krok.przychod_d_bez_tylko"]
+wynik = "150000"
+podstawy = [6]
+
+[[rachunek]]
+krok = "dostepne_ogolne"
+dzialanie = "iloraz"
+z = ["krok.dostepne_ogolne.a", "krok.przychod_dzialalnosci_po_stracie"]
+wynik = "300"
+podstawy = [6]
+
+[[rachunek]]
+krok = "uzyte.zabytki"
+dzialanie = "mniejsza"
+z = ["dane.zabytki", "krok.dostepne_ogolne"]
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "termo.reszta"
+dzialanie = "roznica"
+z = ["krok.dostepne_ogolne", "krok.uzyte.zabytki"]
+wynik = "300"
+podstawy = [3]
+
+[[rachunek]]
+krok = "uzyte.termomodernizacja"
+dzialanie = "mniejsza"
+z = ["dane.termomodernizacja", "krok.termo.reszta"]
+wynik = "300"
+podstawy = [3]
+
+[[rachunek]]
+krok = "odliczenia_ogolne"
+dzialanie = "suma"
+z = ["krok.uzyte.zabytki", "krok.uzyte.termomodernizacja"]
+wynik = "300"
+podstawy = []
+
+[[rachunek]]
+krok = "ogolne.D_170.licznik"
+dzialanie = "iloczyn"
+z = ["krok.odliczenia_ogolne", "krok.przychod_dzialalnosci_po_stracie"]
+wynik = "150000"
+podstawy = [6]
+
+[[rachunek]]
+krok = "ogolne.D_170"
+dzialanie = "iloraz"
+z = ["krok.ogolne.D_170.licznik", "krok.przychod_razem_po_stracie"]
+wynik = "100"
+podstawy = [6]
+
+[[rachunek]]
+krok = "ogolne.N_85"
+dzialanie = "roznica"
+z = ["krok.odliczenia_ogolne", "krok.ogolne.D_170"]
+wynik = "200"
+podstawy = [6]
+
+[[rachunek]]
+krok = "po_odliczeniach.D_170"
+dzialanie = "roznica"
+z = ["krok.przychod_d_bez_tylko", "krok.ogolne.D_170"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "po_odliczeniach.N_85"
+dzialanie = "roznica"
+z = ["dane.czesci.1.przychod", "krok.ogolne.N_85"]
+wynik = "800"
+podstawy = []
+
+[wynik]
+"uzyte.strata_dzialalnosci" = "500"
+"uzyte.strata_najmu" = "0"
+"uzyte.spoleczne" = "0"
+"uzyte.skladki_zagraniczne" = "0"
+"uzyte.zwrot_swiadczen" = "0"
+"uzyte.osobiste_pit" = "0"
+"uzyte.zdrowotna" = "0"
+"uzyte.terminal" = "400"
+"uzyte.zabytki" = "0"
+"uzyte.termomodernizacja" = "300"
+"dostepne_dzialalnosci" = "500"
+"dostepne_ogolne" = "300"
+"po_odliczeniach.D_170" = "0"
+"po_odliczeniach.N_85" = "800"
+
+[autor]
+sesja = "678-678-R16-S19Przyklady"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 21 ust. 3"
+cytat = "mogą uwzględniać odliczenia i obniżki, o których mowa w art. 11, z zastrzeżeniem art. 26 ust. 6g, art. 26h ust. 6, art. 26hb ust. 7 i art. 26hd ust. 12"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 11 ust. 1a"
+cytat = "Przychody, o których mowa w art. 6 ust. 1, mogą być pomniejszone o 50 % składek na ubezpieczenie zdrowotne zapłaconych w roku podatkowym"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 11 ust. 1"
+cytat = "może odliczyć od przychodów stratę, o której mowa w art. 9 ust. 3–3b ustawy o podatku dochodowym, oraz wydatki określone w art. 26 ust. 1 pkt 2, 2a, 2b, 2c, 5–6a i 9, art. 26h ust. 1 oraz art. 26hb ust. 1 ustawy o podatku dochodowym"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 9 ust. 3"
+cytat = "O wysokość straty ze źródła przychodów, poniesionej w roku podatkowym, podatnik może:"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 11 ust. 3a"
+cytat = "Podatnik uzyskujący przychody wymienione w art. 6 ust. 1, opłacający ryczałt od przychodów ewidencjonowanych, może odliczyć od tych przychodów wydatki określone w art. 26hd ust. 1 i 2 ustawy o podatku dochodowym"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 11 ust. 3"
+cytat = "odliczeń tych dokonuje w takim stosunku, w jakim w roku podatkowym pozostają poszczególne przychody wymienione w art. 6 ust. 1, 1a lub 1d"

@@ -225,3 +225,25 @@ strata_razem = "0.00"
 [autor]
 sesja = "330-E39-PitBR"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B108"
+dzien = 2027-01-02
+skrot = "fa44d03d0d197ff4aae69c7683011d6dcc43e8d89fae47e37361c0f405af7ede"
+podstawy = ["DU/1991/350 art. 30ca ust. 1", "DU/1991/350 art. 30ca ust. 3", "DU/1991/350 art. 30ca ust. 4", "DU/1991/350 art. 30ca ust. 6", "DU/1991/350 art. 30ca ust. 7", "DU/1997/926 art. 63 § 1"]
+rachunek = "prawo 1: D=60000.00, strata 0.00, B+R 0.00, X=60000.00, w=1,3*(10.00)/(13.10)->0.9924, Q=59541.98, poza=458.02; podstawa 59542 zl, podatek 2977 zl (art. 63 § 1 Ordynacji; 5 % z podstawy)"
+
+[sprawdzenie.wynik]
+"podstawa" = "59542"
+"podatek" = "2977"
+"dochod_wylaczony" = "59541.98"
+"dochod_poza_5" = "458.02"
+"przychod_razem" = "100000.00"
+"koszt_razem" = "40000.00"
+"dochod_razem" = "60000.00"
+"br_razem" = "0.00"
+"strata_razem" = "0.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 30ca ust. 3; DU/1991/350 art. 30ca ust. 7."

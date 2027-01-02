@@ -76,6 +76,11 @@ eli = "DU/2004/535"
 jednostka = "art. 86a ust. 1"
 cytat = "stanowi 50 % kwoty podatku"
 
+[[pominiete]]
+pole = "zmiana"
+powod = "Rodzaj zmiany wybiera krok udzial_po; tutaj udział po zmianie bierze się z faktu, bo zmiana jest na mieszane."
+podstawy = [6]
+
 [[rachunek]]
 krok = "koniec_okna"
 dzialanie = "przesun:MIESIACE"

@@ -73,3 +73,16 @@ podstawy = []
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B103"
+dzien = 2027-01-02
+skrot = "35b3d636902c10f5ad3594ae7697ba900a6dc61c3edb3630b8ae39af0575ea68"
+podstawy = ["DU/2004/535 art. 106nf ust. 9", "DU/2004/535 art. 106nf ust. 10"]
+rachunek = "AWARIA: faktyczne otrzymanie 2027-01-07 po nadaniu numeru 2027-01-06, nabywca poza art. 106gb ust. 4; data otrzymania = nadanie numeru (art. 106nf ust. 10 zd. 2)."
+
+[sprawdzenie.ustalenia]
+"data_wystawienia" = 2027-01-04
+"otrzymana" = true
+"data_otrzymania" = 2027-01-06
+"otrzymano_po_numerze" = true

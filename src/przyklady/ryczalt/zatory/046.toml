@@ -1,4 +1,4 @@
-opis = "Wierzytelność 8 000 zł z resztą 3 000 zł z 2026 i zapłatą 2 000 zł 1.08.2027 przy przychodzie 500 zł: zapłata zdejmuje 2 000 zł z reszty, zostaje 1 000 zł, a 500 zł odlicza się z przychodu i 500 zł zostaje nierozliczone."
+opis = "Wierzytelność 8 000 zł, której w 2026 nie odliczono z braku przychodu, i zapłata 2 000 zł 1.08.2027 przy przychodzie 500 zł: do odliczenia zostaje 6 000 zł, z tego 500 zł odlicza się w 2027, a 5 500 zł przechodzi dalej."
 na_dzien = 2027-12-31
 brak = ["koniec_rozliczen"]
 
@@ -13,7 +13,7 @@ okres = { od = 2027-01-01, do = 2027-12-31 }
 dzien_zlozenia = 2028-04-30
 czesci = [{ kod = "D_170", zrodlo = "DZIALALNOSC", stawka = "0.17", przychod = "500" }]
 wagi = ["500"]
-pozycje = [{ klucz = "s1", numer = "FV/2026/46", rodzaj = "WIERZYTELNOSC", kwota = "8000", brutto = "8000", termin_zaplaty = 2026-10-02, data_dokumentu = 2026-09-01, zaplaty = [{ dzien = 2027-08-01, kwota = "2000" }], stan = { ujeto = "8000", splacono = "0", reszty = [{ rok_prawa = "2026", kwota = "3000" }], dzien_zlozenia = 2027-04-30 }, udzial_licznik = "1", udzial_mianownik = "1", korzysta = true, dluznik_w_postepowaniu = false, dzialalnosc_w_polsce = true, powiazani = false, w_kosztach_pit = false, przychod_kasowy = false }]
+pozycje = [{ klucz = "s1", numer = "FV/2026/46", rodzaj = "WIERZYTELNOSC", kwota = "8000", brutto = "8000", termin_zaplaty = 2026-10-02, data_dokumentu = 2026-09-01, zaplaty = [{ dzien = 2027-08-01, kwota = "2000" }], stan = { ujeto = "8000", splacono = "0", reszty = [{ rok_prawa = "2026", kwota = "8000" }], dzien_zlozenia = 2027-04-30 }, udzial_licznik = "1", udzial_mianownik = "1", korzysta = true, dluznik_w_postepowaniu = false, dzialalnosc_w_polsce = true, powiazani = false, w_kosztach_pit = false, przychod_kasowy = false }]
 
 [[pominiete]]
 pole = "wagi"
@@ -159,28 +159,35 @@ podstawy = [5]
 krok = "reszta_przed.s1.2026"
 dzialanie = "przyjmij"
 z = ["dane.pozycje.0.stan.reszty.0.kwota"]
-wynik = "3000"
+wynik = "8000"
 podstawy = [4]
 
 [[rachunek]]
-krok = "reszta_zdjeta.s1"
-dzialanie = "mniejsza"
-z = ["krok.splaty.s1", "krok.reszta_przed.s1.2026"]
-wynik = "2000"
+krok = "odliczone.s1"
+dzialanie = "roznica"
+z = ["krok.do_splaty.s1", "krok.reszta_przed.s1.2026"]
+wynik = "0"
 podstawy = [5]
 
 [[rachunek]]
 krok = "zwiekszenie.s1"
-dzialanie = "roznica"
-z = ["krok.splaty.s1", "krok.reszta_zdjeta.s1"]
+dzialanie = "mniejsza"
+z = ["krok.splaty.s1", "krok.odliczone.s1"]
 wynik = "0"
+podstawy = [5]
+
+[[rachunek]]
+krok = "reszta_zdjeta.s1"
+dzialanie = "roznica"
+z = ["krok.splaty.s1", "krok.zwiekszenie.s1"]
+wynik = "2000"
 podstawy = [5]
 
 [[rachunek]]
 krok = "reszta_po_zaplatach.s1.2026"
 dzialanie = "roznica"
 z = ["krok.reszta_przed.s1.2026", "krok.reszta_zdjeta.s1"]
-wynik = "1000"
+wynik = "6000"
 podstawy = []
 
 [[rachunek]]
@@ -222,7 +229,7 @@ podstawy = []
 krok = "reszty_wazne"
 dzialanie = "suma"
 z = ["krok.reszta_po_zaplatach.s1.2026"]
-wynik = "1000"
+wynik = "6000"
 podstawy = []
 
 [[rachunek]]
@@ -243,14 +250,14 @@ podstawy = []
 krok = "reszta.s1.2026"
 dzialanie = "roznica"
 z = ["krok.reszta_po_zaplatach.s1.2026", "krok.uzyte.s1.2026"]
-wynik = "500"
+wynik = "5500"
 podstawy = []
 
 [[rachunek]]
 krok = "nierozliczone"
 dzialanie = "suma"
 z = ["krok.reszta.s1.2026"]
-wynik = "500"
+wynik = "5500"
 podstawy = []
 
 [[rachunek]]
@@ -272,8 +279,8 @@ podstawy = []
 zwiekszenia = "0"
 zmniejszenia_uzyte = "0"
 reszty_uzyte = "500"
-nierozliczone = "500"
+nierozliczone = "5500"
 
 [autor]
-sesja = "329-E38-Zatory"
+sesja = "678-678-R16-S19Przyklady"
 dzien = 2027-01-02

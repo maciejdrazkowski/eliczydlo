@@ -42,3 +42,17 @@ podstawy = []
 [autor]
 sesja = "628-G14-PitReszta"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B108"
+dzien = 2027-01-02
+skrot = "3036a434c1493dfdecd1c8ed8c5e61df64fdc83230c0e9b5ac99dadb2ea55284"
+podstawy = ["DU/1992/86 art. 1 ust. 1"]
+rachunek = "Odmowa: podatnik to spolka z o.o., ktora placi CIT, nie PIT."
+
+[sprawdzenie.odmowa]
+kod = "pit.podatnik_nie_osoba"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1992/86 art. 1 ust. 1."

@@ -82,3 +82,21 @@ gorna_granica = "0"
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B103"
+dzien = 2027-01-02
+skrot = "5a6f34a767bebacd0c31119563bb4d92413901314139875a89ecdd783e197ee2"
+podstawy = ["DU/2004/535 art. 106ni ust. 1 pkt 2", "DU/2004/535 art. 106ni ust. 3 i 4", "DU/2026/1745 art. 2 pkt 2 lit. b"]
+rachunek = "Awaria calkowita (art. 106ne ust. 3): po DU/2026/1745 pkt 2 obejmuje tylko awarie z ust. 1; art. 106ng pozwala na papier lub e-fakture. Kara 0.00."
+
+[sprawdzenie.wynik]
+"gorna_granica" = "0"
+
+[sprawdzenie.ustalenia]
+"bez_postepowania_karnego" = false
+"faktury.kary_ksef" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 106ng; DU/2004/535 art. 106ni ust. 1; DU/2004/535 art. 106ni ust. 4; DU/2026/1745 art. 2 pkt 1. Tylko drugi rachunek podaje: DU/2004/535 art. 106ni ust. 1 pkt 2; DU/2004/535 art. 106ni ust. 3 i 4; DU/2026/1745 art. 2 pkt 2 lit. b."
