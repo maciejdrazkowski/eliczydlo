@@ -2740,6 +2740,18 @@ od_podstawa = { eli = "DU/2020/2123", jednostka = "art. 26aa ust. 2" }
 wartosc = "12"
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 26aa ust. 2" }]
 
+# Zbywca będący osobą fizyczną: zaliczka społki nieruchomościowej z art. 41 ust. 4f do 4i ustawy o PIT, od 1.04.2026.
+[[okres]]
+klucz = "cit.nieruchomosciowa_zbywca_fizyczny"
+nazwa = "Zaliczka spółki nieruchomościowej od zbycia udziałów przez osobę fizyczną bez miejsca zamieszkania w Polsce, PIT"
+gdzie_szukac = "art. 41 ust. 4f do 4i ustawy o PIT (od 1.04.2026 w brzmieniu z DU/2026/592)"
+
+[[okres.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 41 ust. 4f" }, { eli = "DU/1991/350", jednostka = "art. 41 ust. 4i" }]
+
 [[termin]]
 klucz = "cit.nieruchomosciowa_termin_zaliczki"
 nazwa = "Termin wpłaty zaliczki spółki nieruchomościowej od zbycia udziałów, CIT"

@@ -1,0 +1,84 @@
+opis = "Rok 2027, Samochód ciężarowy powyżej 3,5 t do 5,5 t: stawka 1293.09 zł równa granicy albo niższa, 12 miesięcy: kwota równa stawce."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+kategoria = "CIEZAROWY_DO_5_5"
+podstawa = "1"
+stawka = "1293.09"
+miesiace = "12"
+miesiace_roku = "12"
+
+[[pominiete]]
+pole = "kategoria"
+powod = "wybiera wiersz tabeli granic, sama kategoria nie wchodzi do rachunku"
+podstawy = [3]
+
+[[fakt]]
+id = "granica"
+klucz = "rdzen.transport_granice/ciezarowy_do_5_5/granica"
+wartosc = "1293.09"
+podstawy = [3, 1]
+
+[[podstawa]]
+eli = "MP/2026/741"
+jednostka = "pkt 2"
+cytat = "2) art. 10 ust. 1:"
+
+[[podstawa]]
+eli = "DU/1991/31"
+jednostka = "art. 6 ust. 5"
+cytat = "Jeżeli obowiązek podatkowy powstał lub wygasł w ciągu roku, podatek za ten rok ustala się proporcjonalnie do liczby miesięcy, w których istniał obowiązek."
+
+[[podstawa]]
+eli = "DU/1991/31"
+jednostka = "art. 10 ust. 1"
+cytat = "Rada gminy określa, w drodze uchwały, wysokość stawek podatku od środków transportowych, z tym że roczna stawka podatku od jednego środka transportowego nie może przekroczyć:"
+
+[[podstawa]]
+eli = "DU/1991/31"
+jednostka = "art. 11 ust. 3"
+cytat = "Jeżeli obowiązek podatkowy powstał lub wygasł w ciągu roku, podatek za ten rok ustala się proporcjonalnie do liczby miesięcy, w których istniał obowiązek."
+
+[[rachunek]]
+krok = "stawka_w_granicy"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.stawka", "fakt.granica"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "roczny"
+dzialanie = "iloczyn"
+z = ["dane.stawka", "dane.podstawa"]
+wynik = "1293.09"
+podstawy = [3]
+
+[[rachunek]]
+krok = "za_miesiace"
+dzialanie = "iloczyn"
+z = ["krok.roczny", "dane.miesiace"]
+wynik = "15517.08"
+podstawy = [2]
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "iloraz"
+z = ["krok.za_miesiace", "dane.miesiace_roku"]
+wynik = "1293.09"
+podstawy = [4]
+
+[ustalenia]
+stawka_w_granicy = true
+
+[wynik]
+kwota = "1293.09"
+
+[autor]
+sesja = "17-P2-N091N10"
+dzien = 2027-01-02

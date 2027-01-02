@@ -117,6 +117,7 @@ OPERACJA_ZMNIEJSZENIA: OperacjaZmniejszenia = Operacja(
     polecenie=ZmniejszPrzychod,
     wykonaj=_zmniejsz,
     pola=(
+        PoleWejscia(nazwa="faktura_sprzedazy_id", etykieta="Faktura", ukryte=True),
         PoleWejscia(nazwa="numer_dokumentu", etykieta="Numer dokumentu"),
         PoleWejscia(nazwa="dzien_dokumentu", etykieta="Data dokumentu"),
         PoleWejscia(

@@ -21,6 +21,7 @@ from eliczydlo.moduly.cit.dane_podatki_szczegolne import (
     OdnotujInformacjeNieruchomosciowa,
     PokazPrzerzucone,
     PokazZbycia,
+    RodzajZbywcy,
     ZapiszStatusNieruchomosciowy,
     ZapiszWydatekPozaCelem,
     ZbycieZapisane,
@@ -29,6 +30,7 @@ from eliczydlo.moduly.cit.dane_podatki_szczegolne import (
 )
 from eliczydlo.moduly.cit.reguly_podatki_szczegolne import (
     KLUCZ_USTALENIA_TERMINU,
+    KOD_INNY_RODZAJ,
     KOD_NIE_DOTYCZY,
     WYBOR_PRZERZUCONE,
     WYBOR_ZALICZKI,
@@ -70,6 +72,7 @@ RODZAJ_INFORMACJI = "cit.informacja_nieruchomosciowa"
 ZRODLO_ZAPISU = "ręcznie"
 KLUCZ_TERMINU_POZA_CELEM = "cit.dywidenda_poza_celem_termin"
 KLUCZ_TERMINU_INFORMACJI = "cit.nieruchomosciowa_termin_informacji"
+KLUCZ_OKNA = "cit.nieruchomosciowa_okno"
 KLUCZ_ZOBOWIAZANIA_ZALICZKI = "cit.zaliczka_nieruchomosciowa"
 KLUCZ_ZOBOWIAZANIA_POZA_CELEM = "cit.podatek_poza_celem"
 KLUCZ_ZOBOWIAZANIA_INFORMACJI = "cit.informacja_nieruchomosciowa"
@@ -82,6 +85,7 @@ KODY_ODMOW: tuple[str, ...] = (KOD_NIEZNANY, KOD_BEZ_POWODU)
 class _Zaliczka:
     zbycie_id: int
     zbywca: str
+    rodzaj_zbywcy: RodzajZbywcy
     zbywca_zagraniczny: bool
     dzien: date
     termin: Termin | None
@@ -134,8 +138,18 @@ def cofnij_koszt_powiazany(k: Kontekst, p: CofnijKosztPowiazany) -> WynikPodatku
 
 def dodaj_zbycie_udzialow(k: Kontekst, p: DodajZbycieUdzialow) -> WynikPodatkuSzczegolnego:
     t = p.transakcja
+    zbywca = p.zbywca.strip()
+    # Zaliczka zbywcy liczy się z jednego przepisu, więc transakcje jednego zbywcy nie mogą mieszać rodzajów.
+    if any(z.zbywca == zbywca and z.rodzaj_zbywcy is not p.rodzaj_zbywcy for z in baza.czynne_zbycia(k.conn)):
+        raise Odmowa(
+            kod=KOD_INNY_RODZAJ,
+            komunikat="Ten zbywca ma już transakcje innego rodzaju: podmiot albo osoba fizyczna.",
+            co_dalej="Zapisz transakcje tego zbywcy z jego rodzajem.",
+            pole="rodzaj_zbywcy",
+        )
     naglowek: dict[str, int | str | None] = {
-        "zbywca": p.zbywca.strip(),
+        "zbywca": zbywca,
+        "rodzaj_zbywcy": p.rodzaj_zbywcy.value,
         "zbywca_zagraniczny": int(p.zbywca_zagraniczny),
         "dzien": t.dzien.isoformat(),
         "udzial": str(t.udzial),
@@ -264,12 +278,18 @@ def _zaliczki(k: Kontekst) -> tuple[_Zaliczka, ...]:
     return tuple(wynik)
 
 
+def _koniec_okna(k: Kontekst, pierwsza: date) -> date:
+    # Okno czyta się na dzień pierwszej transakcji, bo to ona je otwiera (czytaj_na = dzien_zdarzenia).
+    return koniec_okna(pierwsza, int(k.przepisy.wartosc(KLUCZ_OKNA, pierwsza).wartosc))
+
+
 def _zaliczka(k: Kontekst, grupa: list[ZbycieZapisane], i: int) -> _Zaliczka:
     oceniana = grupa[i]
     dzien = oceniana.transakcja.dzien
     # Pierwsza transakcja okna to najstarsza, której okno obejmuje ocenianą. Poprzednie mają już swoją zaliczkę.
-    pierwsza = next(j for j in range(i + 1) if dzien <= koniec_okna(grupa[j].transakcja.dzien))
+    pierwsza = next(j for j in range(i + 1) if dzien <= _koniec_okna(k, grupa[j].transakcja.dzien))
     dane = DaneZbyciaUdzialow(
+        rodzaj_zbywcy=oceniana.rodzaj_zbywcy,
         zbywca_zagraniczny=oceniana.zbywca_zagraniczny,
         transakcje=tuple(z.transakcja for z in grupa[pierwsza : i + 1]),
     )
@@ -278,10 +298,13 @@ def _zaliczka(k: Kontekst, grupa: list[ZbycieZapisane], i: int) -> _Zaliczka:
             WYBOR_ZALICZKI, dane, cechy=k.firma.na_dzien(dzien), na_dzien=dzien, przepisy=k.przepisy,
         )
     except Odmowa as blad:
-        return _Zaliczka(oceniana.id, oceniana.zbywca, oceniana.zbywca_zagraniczny, dzien, None, None, blad.opis())
+        return _Zaliczka(
+            oceniana.id, oceniana.zbywca, oceniana.rodzaj_zbywcy, oceniana.zbywca_zagraniczny, dzien, None, None, blad.opis(),
+        )
     return _Zaliczka(
         oceniana.id,
         oceniana.zbywca,
+        oceniana.rodzaj_zbywcy,
         oceniana.zbywca_zagraniczny,
         dzien,
         obliczenie.termin(KLUCZ_USTALENIA_TERMINU),
@@ -290,9 +313,19 @@ def _zaliczka(k: Kontekst, grupa: list[ZbycieZapisane], i: int) -> _Zaliczka:
     )
 
 
+# Zbywca przekazuje kwotę przed terminem, więc spółka musi mu potwierdzić wpłatę po jej dokonaniu.
+_UWAGA_OSOBY_FIZYCZNEJ = (
+    "Zbywca przekazuje spółce kwotę zaliczki przed terminem, a spółka po wpłacie wysyła mu informację "
+    "o wpłaconej zaliczce (art. 41 ust. 4i ustawy o PIT)."
+)
+
+
 def _zdanie_zaliczki(z: _Zaliczka) -> str:
     if z.podatek is not None and z.termin is not None:
-        return f"Zaliczka {kwota_tekst(z.podatek)} zł, termin {z.termin.dzien:%d.%m.%Y}."
+        zdanie = f"Zaliczka {kwota_tekst(z.podatek)} zł, termin {z.termin.dzien:%d.%m.%Y}."
+        if z.rodzaj_zbywcy is RodzajZbywcy.OSOBA_FIZYCZNA:
+            return f"{zdanie} {_UWAGA_OSOBY_FIZYCZNEJ}"
+        return zdanie
     if z.odmowa is not None and z.odmowa.kod == KOD_NIE_DOTYCZY:
         return "Progu nie osiągnięto albo zbywca krajowy: spółka nie pobiera zaliczki od tej transakcji."
     if z.odmowa is not None:

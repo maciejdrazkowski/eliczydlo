@@ -739,39 +739,81 @@ sha256 = ["9e9c9ed1fb685bd5fd4fc7e4da7bb6fb113e1533944d671f74abc15118f0edc4"]
 
 [[poza_skala]]
 tekst = "Wpisać w programie albo urzędowi datę złożenia, której nie było Fikcja: rejestr urzędu pokazuje prawdziwą datę, a podanie nieprawdy to osobny czyn. Wysłać JPK teraz i złożyć czynny żal z prawdziwymi datami."
-bez_przepisu = "Jeszcze nie połączone z przepisem."
+
+[[poza_skala.podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 56 § 1"
+cytat = "Podatnik, który składając organowi podatkowemu, innemu uprawnionemu organowi lub płatnikowi deklarację lub oświadczenie, podaje nieprawdę lub zataja prawdę"
+sha256 = []
 
 [[poza_skala]]
 tekst = "Wysłać pusty albo zaniżony JPK, żeby zdążyć, i poprawić kiedyś Deklaracja z nieprawdą to czyn z art. 56 § 1 KKS i ryzyko dodatkowego zobowiązania VAT. Zapłacić od razu szacowany VAT i wysłać prawdziwy JPK jak najszybciej."
-bez_przepisu = "Jeszcze nie połączone z przepisem."
+
+[[poza_skala.podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 56 § 1"
+cytat = "Podatnik, który składając organowi podatkowemu, innemu uprawnionemu organowi lub płatnikowi deklarację lub oświadczenie, podaje nieprawdę lub zataja prawdę"
+sha256 = []
 
 [[poza_skala]]
 tekst = "Zawieszenie działalności wpisane wstecz za okres, w którym firma działała Zdarzenie nie zaszło w podanej dacie, a sprzedaż i tak trzeba rozliczyć. Złożyć JPK za okres faktycznej działalności."
-bez_przepisu = "Jeszcze nie połączone z przepisem."
 
-[[poza_skala]]
-tekst = "Czekać, aż karalność się przedawni Nie usuwa obowiązku ani podatku, a wszczęcie postępowania wydłuża karalność o 2 lata; grozi wykreślenie z VAT i wyższe odsetki. Złożyć, zapłacić, czynny żal."
-bez_przepisu = "Jeszcze nie połączone z przepisem."
+[[poza_skala.podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 99 ust. 1"
+cytat = "Podatnicy, o których mowa w art. 15, są obowiązani składać w urzędzie skarbowym deklaracje podatkowe za okresy miesięczne w terminie do 25. dnia miesiąca następującego po każdym kolejnym miesiącu"
+sha256 = ["961d44b10b0688f0982fe60a5ee7175f5786820a33dc7ad0fa895430bb9fc0ca"]
 
 [[mit]]
 tekst = "Korekta JPK z art. 16a KKS załatwia spóźnienie. Nie: art. 16a dotyczy korekt, spóźniony pierwszy JPK wymaga czynnego żalu z art. 16."
-bez_przepisu = "Jeszcze nie połączone z przepisem."
+
+[[mit.podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 16a § 1"
+cytat = "Nie podlega karze za przestępstwo skarbowe lub wykroczenie skarbowe sprawca czynu zabronionego dotyczącego złożenia deklaracji lub przesłania księgi, jeżeli po jego popełnieniu została złożona organowi podatkowemu prawnie skuteczna korekta deklaracji lub księgi"
+sha256 = []
 
 [[mit]]
 tekst = "Zapłacę w 7 dni i będzie połowa odsetek. Nie: obniżona stawka z art. 56a OP dotyczy korekty deklaracji, nie spóźnionego pierwszego złożenia."
-bez_przepisu = "Jeszcze nie połączone z przepisem."
+
+[[mit.podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56a § 1 pkt 1"
+cytat = "złożenia prawnie skutecznej korekty deklaracji, niepóźniej niż w terminie 6 miesięcy od dnia upływu terminu do złożenia deklaracji"
+sha256 = ["55092a41962927ca013dd982a792a04b5c857e021a0f8dd4c81f0ef43231f95c"]
 
 [[mit]]
 tekst = "JPK bez VAT do zapłaty można wysłać kiedy się chce. Nie: spóźnienie jest wykroczeniem także wtedy."
-bez_przepisu = "Jeszcze nie połączone z przepisem."
+
+[[mit.podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 61a § 3"
+cytat = "Karze określonej w § 2 podlega także ten, kto księgę przesyła po terminie lub wadliwą."
+sha256 = []
 
 [[mit]]
 tekst = "Spóźniony JPK traci VAT naliczony. Nie: termin złożenia nie odbiera odliczenia, przepisy o okresach odliczenia i 5 latach zostają."
-bez_przepisu = "Jeszcze nie połączone z przepisem."
+
+[[mit.podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86 ust. 11"
+cytat = "może obniżyć kwotę podatku należnego w deklaracji podatkowej za jeden z trzech następnych okresów rozliczeniowych"
+sha256 = []
+
+[[mit.podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86 ust. 13"
+cytat = "niepóźniej jednak niż w ciągu 5 lat, licząc od początku roku, w którym powstało prawo do obniżenia kwoty podatku należnego."
+sha256 = []
 
 [[mit]]
 tekst = "Czynny żal trzeba zanieść do urzędu. Nie: można złożyć przez e-Urząd Skarbowy."
-bez_przepisu = "Jeszcze nie połączone z przepisem."
+
+[[mit.podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 16 § 4a"
+cytat = "Zawiadomienie do finansowego organu postępowania przygotowawczego może być złożone także za pośrednictwem konta w e-Urzędzie Skarbowym."
+sha256 = []
 
 [[dotyczy]]
 vat = ["CZYNNY"]

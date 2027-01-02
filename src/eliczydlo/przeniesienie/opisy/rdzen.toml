@@ -299,7 +299,7 @@ przychody_kasowe = "CALKOWITA"
 rejestr = "TEKST"
 
 # Kontrahent z kartoteki: NIP i nazwa z kontrahenci_cache, cecha z kontrahent_powiazany. Ta sama osoba daje jeden wiersz.
-# Status VAT i data zapisu należą do modułu bank, który jeszcze nie jest zbudowany. Niepuste wartości zatrzymują przeniesienie (KLUCZ_NIEGOTOWY).
+# Status VAT i dzień zapisu przenosi moduł bank do kontrahent_sprawdzenie, a odtworzenie ich tu nie zwraca.
 [[tabela]]
 stara = "kontrahenci_cache"
 nowe = ["kontrahent", "kontrahent_sprawdzenie"]
@@ -307,12 +307,15 @@ klucz = ["nip"]
 odtworzenie = """SELECT k.nip, k.nazwa, k.adres, NULL AS data_zapisu, NULL AS status_vat
   FROM kontrahent k
   JOIN przeniesienie_id m ON m.nowa_tabela = 'kontrahent' AND m.nowe_id = k.id AND m.stara_tabela = 'kontrahenci_cache'"""
+[tabela.nieodtworzone]
+data_zapisu = "Bank zapisuje dzień sprawdzenia w kontrahent_sprawdzenie (na_dzien), a godzina zapisu z starej bazy nie wraca."
+status_vat = "Bank zapisuje wynik 1 albo 0 w kontrahent_sprawdzenie, a tekst statusu nie wraca."
 [tabela.kolumny]
 nip = "TEKST"
 nazwa = "TEKST"
 adres = "TEKST"
-data_zapisu = "KLUCZ_NIEGOTOWY"
-status_vat = "KLUCZ_NIEGOTOWY"
+data_zapisu = "TEKST"
+status_vat = "TEKST"
 entity_id = "ENTITY_ID"
 
 [[tabela]]

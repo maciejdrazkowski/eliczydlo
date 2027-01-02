@@ -52,7 +52,9 @@ _SELEKT_DEKLARACJI = (
     f"d.schemat, d.obliczenie_id, d.plik_id, d.zatwierdzono, ({_ZLOZONO_DEKLARACJI}) FROM deklaracja AS d"
 )
 
-type _WierszZdarzenia = tuple[int, str, str, str | None, int | None, int | None, int | None, str | None]
+type _WierszZdarzenia = tuple[
+    int, str, str, str | None, int | None, int | None, int | None, str | None, str | None
+]
 type _WierszZlozenia = tuple[
     int, str, str, str | None, str, str, str, str | None, int | None, int | None, int | None, int | None, str | None
 ]
@@ -72,7 +74,9 @@ type _WierszDeklaracji = tuple[
     str | None,
 ]
 
-_KOLUMNY_ZDARZENIA = "z.id, z.rodzaj, z.data, z.forma, z.kapital_gr, z.udzial_gr, z.oplaty_gr, z.bilans"
+_KOLUMNY_ZDARZENIA = (
+    "z.id, z.rodzaj, z.data, z.forma, z.kapital_gr, z.udzial_gr, z.oplaty_gr, z.bilans, z.nip_spolki"
+)
 _KOLUMNY_ZLOZENIA = (
     "z.id, z.kanal, z.rodzaj, z.okres, z.zlozono, z.status, z.zrodlo, z.identyfikator, "
     "z.numer_dokumentu, z.kwota_gr, z.deklaracja_id, z.osoba_id, z.uwagi"
@@ -96,6 +100,7 @@ def wstaw_zdarzenie(conn: sqlite3.Connection, teraz: datetime, z: NoweZdarzenie)
             "udzial_gr": _grosze(z.udzial),
             "oplaty_gr": _grosze(z.oplaty),
             "bilans": None if z.bilans is None else z.bilans.isoformat(),
+            "nip_spolki": z.nip_spolki,
         },
         teraz=teraz,
     )
@@ -368,7 +373,7 @@ def _grosze(kwota: Decimal | None) -> int | None:
 
 
 def _zdarzenie(wiersz: _WierszZdarzenia) -> Zdarzenie:
-    id_, rodzaj, data, forma, kapital_gr, udzial_gr, oplaty_gr, bilans = wiersz
+    id_, rodzaj, data, forma, kapital_gr, udzial_gr, oplaty_gr, bilans, nip_spolki = wiersz
     return Zdarzenie(
         id=id_,
         rodzaj=RodzajZdarzenia(rodzaj),
@@ -378,6 +383,7 @@ def _zdarzenie(wiersz: _WierszZdarzenia) -> Zdarzenie:
         udzial=None if udzial_gr is None else z_groszy(udzial_gr),
         oplaty=None if oplaty_gr is None else z_groszy(oplaty_gr),
         bilans=None if bilans is None else date.fromisoformat(bilans),
+        nip_spolki=nip_spolki,
     )
 
 

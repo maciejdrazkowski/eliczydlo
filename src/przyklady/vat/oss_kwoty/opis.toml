@@ -1,0 +1,18 @@
+pytanie = "Czy deklaracja OSS rozlicza sprzedaż wysłaną z państwa innego niż Polska, a sprzedaż bez podanego kraju wysyłki ma brak pola?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+procedura = "procedura, OSS za kwartał albo IOSS za miesiąc"
+okres = "okres deklaracji"
+sprzedaz = "sprzedaż okresu zgrupowana po państwie, stawce i walucie"
+kurs = "kurs EBC z ostatniego dnia okresu, złote za euro; brak to None"
+korekty = "różnice za złożone okresy"
+wysylki = "sprzedaż WSTO okresu z krajem wysyłki; brak kraju to None"
+
+[kwoty]
+
+[ustalenia]
+
+[odmowy]
+"vat.oss_inne_panstwo_wysylki" = "sprzedaż WSTO wysłana z państwa innego niż Polska w okresie deklaracji"
+"vat.oss_brak_kraju_wysylki" = "sprzedaż WSTO bez podanego kraju, z którego wysłano towar"

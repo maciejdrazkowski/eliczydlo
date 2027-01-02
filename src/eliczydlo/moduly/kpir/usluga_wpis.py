@@ -58,6 +58,13 @@ OPERACJA_STORNO = "kpir.wpis_storno"
 OPERACJA_NUMER = "kpir.numer_uzupelnij"
 OPERACJA_OPIS_DOSTAWY = "kpir.opis_dostawy_dopnij"
 
+# Przychód od pracodawcy bez potwierdzenia: kod, komunikat i co dalej. Wołają to przychód ręczny i sprzedaż.
+ODMOWA_PRACODAWCA: tuple[str, str, str] = (
+    "kpir.pracodawca_bez_potwierdzenia",
+    "Usługa dla byłego lub obecnego pracodawcy może odebrać prawo do podatku liniowego.",
+    "Sprawdź, czy w tym roku wykonujesz albo wykonywałeś te same czynności na etacie, i potwierdź.",
+)
+
 # Wpis z tych źródeł cofa się tylko tu, gdzie powstał, a reszta cofa się przez dokument źródłowy.
 _ZRODLA_DO_STORNA = frozenset(
     {

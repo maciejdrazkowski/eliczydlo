@@ -1,0 +1,72 @@
+opis = "Rok 2025, Grunty związane z działalnością gospodarczą: stawka 1.45 zł jest wyższa niż granica 2025 (1.38 zł), odmowa."
+na_dzien = 2025-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+kategoria = "GRUNTY_DZIALALNOSC"
+podstawa = "1"
+stawka = "1.45"
+miesiace = "12"
+miesiace_roku = "12"
+
+[[pominiete]]
+pole = "kategoria"
+powod = "wybiera wiersz tabeli granic, sama kategoria nie wchodzi do rachunku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "podstawa"
+powod = "odmowa przed przeliczeniem, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "miesiace"
+powod = "odmowa przed przeliczeniem, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "miesiace_roku"
+powod = "odmowa przed przeliczeniem, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[fakt]]
+id = "granica"
+klucz = "rdzen.nieruchomosci_granice/grunty_dzialalnosc/granica"
+wartosc = "1.38"
+podstawy = [1, 2, 3]
+
+[[podstawa]]
+eli = "DU/1991/31"
+jednostka = "art. 5 ust. 1 pkt 1"
+cytat = "od gruntów:"
+
+[[podstawa]]
+eli = "DU/1991/31"
+jednostka = "art. 5 ust. 1 pkt 2"
+cytat = "od budynków lub ich części:"
+
+[[podstawa]]
+eli = "MP/2024/716"
+jednostka = "pkt 1"
+cytat = "1) art. 5 ust. 1:"
+
+[[rachunek]]
+krok = "stawka_w_granicy"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.stawka", "fakt.granica"]
+wynik = false
+podstawy = [1]
+
+[odmowa]
+kod = "rdzen.stawka_ponad_granice"
+pole = "stawka"
+z = ["dane.stawka", "fakt.granica"]
+podstawy = [1]
+[autor]
+sesja = "17-P2-N091N10"
+dzien = 2027-01-02

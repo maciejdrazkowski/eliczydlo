@@ -1,0 +1,20 @@
+{# Ekran zagranicznych jednostek kontrolowanych: lista roku z odsyłaczami, zapis jednostki i termin rejestru. Tylko makra, bez arytmetyki. #}
+{% extends "baza.html" %}
+{% from "skladniki.html" import naglowek, formularz, tabela, akapit, komunikat, czesc with context %}
+{% block tytul %}{{ e.tytul }}{% endblock %}
+{% block tresc %}
+{% if e.komunikat %}{{ komunikat(e.komunikat) }}{% endif %}
+{{ naglowek(e.tytul, e.zdanie) }}
+{% call czesc("Jednostki w roku") %}
+{{ formularz(e.dzien, podsumowanie=false) }}
+{{ tabela(e.tabela) }}
+{% for u in e.uwagi %}{{ akapit(u) }}{% endfor %}
+{% endcall %}
+{% call czesc("Dodaj jednostkę") %}
+{{ formularz(e.zapisz, podsumowanie=false, braki=e.komunikat.pola if e.komunikat else ()) }}
+{% endcall %}
+{% call czesc("Termin rejestru") %}
+{{ formularz(e.termin, podsumowanie=false) }}
+{% if e.termin_zdanie %}{{ akapit(e.termin_zdanie) }}{% elif e.termin_odmowa %}{{ komunikat(e.termin_odmowa) }}{% endif %}
+{% endcall %}
+{% endblock %}

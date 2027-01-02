@@ -7,6 +7,7 @@ from eliczydlo.moduly.zus.dane_krus_iwa import DaneIwa, DaneKrus
 from eliczydlo.moduly.zus.dane_mzp import DaneLimituMzp, DaneMzp
 from eliczydlo.moduly.zus.dane_naleznosci import DanePrzedawnienia, DaneZwrotu
 from eliczydlo.moduly.zus.dane_przerwy import DaneOpieki, DaneSkutkow
+from eliczydlo.moduly.zus.dane_spoleczne import DaneCzesciMiesiaca, DanePodstawy, DaneSkladek, DaneStopyWypadkowej
 from eliczydlo.moduly.zus.dane_terminy import DaneChorobowego, DaneTerminu, DaneTerminuMzp, DaneZgloszenia
 from eliczydlo.moduly.zus.dane_zgloszenia import DaneZgloszeniaPlatnika
 from eliczydlo.moduly.zus.dane_tytul import DaneOkresuTytulu, DaneZbiegu
@@ -28,6 +29,12 @@ from eliczydlo.moduly.zus.reguly_iwa import (
 from eliczydlo.moduly.zus.reguly_korekta import KOD_DEKLAROWANA_BEZ_KOREKTY, WYBOR_KOREKTY
 from eliczydlo.moduly.zus.reguly_krus import KOD_KRUS_NIE_DLA_SPOLKI, WYBOR_KRUS
 from eliczydlo.moduly.zus.reguly_mzp import WYBOR_LIMIT_MZP, WYBOR_PODSTAWA_MZP
+from eliczydlo.moduly.zus.reguly_spoleczne import (
+    WYBOR_CZESCI_MIESIACA,
+    WYBOR_PODSTAWY_SPOLECZNE,
+    WYBOR_SKLADKI_MIESIACA,
+    WYBOR_STOPA_WYPADKOWEJ,
+)
 from eliczydlo.moduly.zus.reguly_naleznosci import (
     KOD_ZAWIESZENIA_NAKLADAJA_SIE,
     KOD_ZWROT_PRZEDAWNIONY,
@@ -111,6 +118,14 @@ KODY_ODMOW: tuple[str, ...] = (
     "zus.zgloszenie_brak_okresu",
     "zus.brak_przyczyny_wyrejestrowania",
     "zus.spolka_cywilna_przez_ceidg",
+    "zus.brak_stopy_wypadkowej",
+    "zus.stopa_poza_zakresem",
+    "zus.dni_poza_miesiacem",
+    "zus.brak_podstawy_mzp",
+    "zus.podstawa_ponizej_minimum",
+    "zus.nieznana_podstawa_reczna",
+    "zus.jest_kwota_reczna",
+    "zus.dwie_podstawy_w_miesiacu",
     KOD_DEKLAROWANA_BEZ_KOREKTY,
     KOD_NIEZDOLNOSC_DATY,
     KOD_NIEZDOLNOSC_NAKLADA_SIE,
@@ -151,7 +166,11 @@ WYBORY: tuple[
     | Wybor[DaneLimituMzp]
     | Wybor[DaneZgloszeniaPlatnika]
     | Wybor[DaneKrus]
-    | Wybor[DaneIwa],
+    | Wybor[DaneIwa]
+    | Wybor[DaneStopyWypadkowej]
+    | Wybor[DaneCzesciMiesiaca]
+    | Wybor[DanePodstawy]
+    | Wybor[DaneSkladek],
     ...,
 ] = (
     WYBOR_SKLADEK,
@@ -175,6 +194,10 @@ WYBORY: tuple[
     WYBOR_OPIEKA,
     WYBOR_KRUS,
     WYBOR_IWA,
+    WYBOR_STOPA_WYPADKOWEJ,
+    WYBOR_CZESCI_MIESIACA,
+    WYBOR_PODSTAWY_SPOLECZNE,
+    WYBOR_SKLADKI_MIESIACA,
     ZDROWOTNA_ROK,
     ZDROWOTNA_ROK_RYCZALT,
     ZDROWOTNA_WSPOLNIKA_ROKU,

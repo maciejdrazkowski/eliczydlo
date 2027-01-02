@@ -124,6 +124,19 @@ def test_cp_04_punkt_4_dochod_z_aktywow() -> None:
     assert _kwota(obl, "podatek") == Decimal("15200")
 
 
+# CP-04 z zdaniem drugim ust. 6a: dochód 300 000 zł już wszedł do podstawy z pkt 1 do 3 albo 5, więc 8 % nie wchodzi.
+# Podstawa to dochód 300 000, podatek 19 % z niego: 57 000.
+def test_cp_04_zdanie_drugie_ust_6a_wylacza_8_procent() -> None:
+    obl = _podatek(
+        _dane(
+            punkt=4, aktywa_pasywne=Decimal("1000000"), udzial_w_zysku=Decimal("1"),
+            dochod_uwzgledniony_wczesniej=True,
+        ),
+    )
+    assert _kwota(obl, "podstawa") == Decimal("300000")
+    assert _kwota(obl, "podatek") == Decimal("57000")
+
+
 # CP-05: dochód 100 i 150, udział 1. Podatek 19,00 i 28,50 zaokrąglone od 50 groszy: 19 i 29.
 @pytest.mark.parametrize(("dochod", "podatek"), [(Decimal("100"), Decimal("19")), (Decimal("150"), Decimal("29"))])
 def test_cp_05_podatek_zaokraglony_od_50_groszy(dochod: Decimal, podatek: Decimal) -> None:
@@ -534,6 +547,83 @@ def test_rok_powstania_pozniejszy_niz_rok_stanu_to_odmowa(k: Kontekst) -> None:
         )
     assert blad.value.kod == "cit.cfc_rok_powstania"
     assert blad.value.pole == "rok_powstania"
+
+
+def _status_pkt4(dochod: Decimal = Decimal("300000")) -> DaneStatusuCfc:
+    # Dane punktu 4 z CP-04 i z testów pkt 4: przychody pasywne 100 000, aktywa pasywne 1 000 000, do proporcji 1 000 000.
+    return replace(
+        _status(dochod),
+        przychody_pasywne=Decimal("100000"),
+        aktywa_pasywne=Decimal("1000000"),
+        aktywa_do_proporcji=Decimal("1000000"),
+    )
+
+
+def _zapisz_pkt4(k: Kontekst, nazwa: str, rok: int) -> None:
+    wynik = usluga_cfc.zapisz_cfc(
+        k,
+        ZapiszCfc(
+            nazwa=nazwa,
+            kraj="Niemcy",
+            rok=_rok(rok),
+            status=_status_pkt4(),
+            podatek=_podatek_jednostki(udzial_w_zysku=Decimal("1")),
+        ),
+    )
+    assert wynik.status.punkt == "pkt 4"
+
+
+# Zdanie drugie ust. 6a: dwa kolejne lata tej samej jednostki. Rok 2026 liczy dochód z pkt 3, więc 2027 z pkt 4 nie dodaje
+# 8 % aktywów. Podstawa to dochód 300 000, podatek 19 % z niego: 57 000.
+def test_ust_6a_zdanie_drugie_dwa_kolejne_lata_wylacza_8_procent(k: Kontekst) -> None:
+    wczesniej = usluga_cfc.zapisz_cfc(
+        k,
+        ZapiszCfc(
+            nazwa="Alfa Sp. z o.o.",
+            kraj="Niemcy",
+            rok=_rok(2026),
+            status=_status(Decimal("300000")),
+            podatek=_podatek_jednostki(udzial_w_zysku=Decimal("1")),
+        ),
+    )
+    assert wczesniej.status.punkt == "pkt 3"
+    _zapisz_pkt4(k, "Alfa Sp. z o.o.", 2027)
+
+    obl = _jedyne(usluga_cfc_podatek.podatek_cfc_roku(k, _rok(2027)))
+
+    assert _kwota(obl, "podstawa") == Decimal("300000")
+    assert _kwota(obl, "podatek") == Decimal("57000")
+
+
+# Bez wcześniejszego roku ta sama jednostka liczy 8 % aktywów, jak w CP-04: 80 000, podatek 15 200.
+def test_ust_6a_bez_wczesniejszego_roku_liczy_8_procent(k: Kontekst) -> None:
+    _zapisz_pkt4(k, "Alfa Sp. z o.o.", 2027)
+
+    obl = _jedyne(usluga_cfc_podatek.podatek_cfc_roku(k, _rok(2027)))
+
+    assert _kwota(obl, "podstawa") == Decimal("80000")
+    assert _kwota(obl, "podatek") == Decimal("15200")
+
+
+# Zmiana nazwy przerywa ciągłość: Beta nie dziedziczy wyjątku po Alfie, więc liczy 8 % aktywów.
+def test_ust_6a_zmiana_nazwy_przerywa_ciaglosc(k: Kontekst) -> None:
+    wczesniej = usluga_cfc.zapisz_cfc(
+        k,
+        ZapiszCfc(
+            nazwa="Alfa Sp. z o.o.",
+            kraj="Niemcy",
+            rok=_rok(2026),
+            status=_status(Decimal("300000")),
+            podatek=_podatek_jednostki(udzial_w_zysku=Decimal("1")),
+        ),
+    )
+    assert wczesniej.status.punkt == "pkt 3"
+    _zapisz_pkt4(k, "Beta Sp. z o.o.", 2027)
+
+    obl = _jedyne(usluga_cfc_podatek.podatek_cfc_roku(k, _rok(2027)))
+
+    assert _kwota(obl, "podstawa") == Decimal("80000")
+    assert _kwota(obl, "podatek") == Decimal("15200")
 
 
 def test_ck_01_podatek_zero_zostaje_na_liscie_z_kwota_zero(k: Kontekst) -> None:

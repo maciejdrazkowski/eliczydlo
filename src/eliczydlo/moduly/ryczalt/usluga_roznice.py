@@ -100,6 +100,13 @@ def dodaj_zbycie(k: Kontekst, p: DodajZbycie) -> WynikWpisu:
             )
         kwota = wynik.kwota("przychod_zbycia").wartosc
         punkt = Punkt(wynik.ustalenie("punkt").wartosc)
+        if p.faktura_sprzedazy_id is not None and baza.faktura_juz_jest(k.conn, p.faktura_sprzedazy_id, None):
+            raise Odmowa(
+                "ryczalt.faktura_juz_jest",
+                "Ta faktura ma już wpis w ewidencji.",
+                "Otwórz istniejący wpis albo wycofaj go przed ponownym wpisem.",
+                pole="faktura_sprzedazy_id",
+            )
         _sprawdz_dowod(k, p.numer_dowodu, p.dzien.year)
         naglowek = _naglowek(
             dzis,
@@ -112,6 +119,7 @@ def dodaj_zbycie(k: Kontekst, p: DodajZbycie) -> WynikWpisu:
             kontrahent_kraj=p.kontrahent_kraj,
             kontrahent_numer=p.kontrahent_numer,
             bez_kontrahenta=p.bez_kontrahenta,
+            faktura_sprzedazy_id=p.faktura_sprzedazy_id,
         )
         return _zapisz(k, OPERACJA_ZBYCIA, naglowek, p.dzien, p.numer_dowodu, kwota)
 
@@ -226,6 +234,7 @@ def _naglowek(
     kontrahent_kraj: str | None = None,
     kontrahent_numer: str | None = None,
     bez_kontrahenta: bool | None = None,
+    faktura_sprzedazy_id: int | None = None,
 ) -> dict[str, SqlWartosc]:
     return {
         "data_wpisu": dzis.isoformat(),
@@ -248,6 +257,8 @@ def _naglowek(
         "rodzaj_zapisu": RodzajZapisu.PIERWOTNY.value,
         "koryguje_id": None,
         "powod_korekty": None,
+        "faktura_sprzedazy_id": faktura_sprzedazy_id,
+        "zaplata_id": None,
     }
 
 

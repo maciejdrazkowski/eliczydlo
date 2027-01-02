@@ -11,6 +11,7 @@ from eliczydlo.moduly.place.reguly_ekwiwalent import (
 )
 from eliczydlo.moduly.place.reguly_fundusze import WYBOR_FUNDUSZY
 from eliczydlo.moduly.place.reguly_kadry import WYBOR_BADAN, WYBOR_REGULAMINOW
+from eliczydlo.moduly.place.reguly_koszt_plac import WYBOR_KOSZT_PLAC
 from eliczydlo.moduly.place.reguly_nierezydent import WYBOR_DYWIDENDY_NIEREZYDENTA, WYBOR_RYCZALTU_NIEREZYDENTA
 from eliczydlo.moduly.place.reguly_platnik import (
     WYBOR_PLATNIKA_ZASILKOW,
@@ -18,6 +19,7 @@ from eliczydlo.moduly.place.reguly_platnik import (
     WYBOR_WYNAGRODZENIA_PLATNIKA,
 )
 from eliczydlo.moduly.place.reguly_podatek import WYBOR_RODZAJU_PODATKU, WYBOR_RYCZALTU_12, WYBOR_ZALICZKI
+from eliczydlo.moduly.place.reguly_podstawa_zasilku import WYBOR_PODSTAWY_ZASILKU
 from eliczydlo.moduly.place.reguly_pozycja import WYBOR_MINIMUM_GODZINOWE, WYBOR_MINIMUM_MIESIECZNE, WYBOR_POZYCJI
 from eliczydlo.moduly.place.reguly_ppk import WYBOR_STANU_PPK, WYBOR_UMOWY_PPK, WYBOR_WPLAT_PPK
 from eliczydlo.moduly.place.reguly_przychod import WYBOR_KOSZTOW, WYBOR_SAMOCHODU, WYBOR_ZWOLNIENIA_ART21
@@ -68,6 +70,12 @@ KODY_ODMOW: tuple[str, ...] = (
     "place.liczba_ubezpieczonych_ujemna",
     "place.brak_liczby_ubezpieczonych",
     "place.kwota_ujemna",
+    "place.brak_danych_podstawy",
+    "place.brak_pelnego_miesiaca",
+    "place.brak_pelnego_miesiaca_zlecenie",
+    "place.brak_zmiennych_podobnych",
+    "place.za_duzo_miesiecy",
+    "place.czas_pracy_niezgodny",
     "place.brak_certyfikatu",
     "place.rezydent",
     "place.dywidenda_brak_powiazania",
@@ -104,6 +112,8 @@ KODY_ODMOW: tuple[str, ...] = (
     "place.zwua_wygasniecie_nieobslugiwane",
     "place.zgloszenie_niezgodne",
     "place.zgloszenie_bez_konca_umowy",
+    "place.brak_dnia_dowodu",
+    "place.brak_terminu_kosztu",
 )
 
 WYBORY: tuple[Wybor[Never], ...] = (
@@ -120,6 +130,7 @@ WYBORY: tuple[Wybor[Never], ...] = (
     WYBOR_TERMINU_PODATKU,
     WYBOR_PLATNIKA_ZASILKOW,
     WYBOR_WYNAGRODZENIA_PLATNIKA,
+    WYBOR_PODSTAWY_ZASILKU,
     WYBOR_RYCZALTU_NIEREZYDENTA,
     WYBOR_UMOWY_PPK,
     WYBOR_STANU_PPK,
@@ -136,4 +147,5 @@ WYBORY: tuple[Wybor[Never], ...] = (
     WYBOR_RODZAJU_PODATKU,
     WYBOR_RYCZALTU_12,
     WYBOR_ZALICZKI,
+    WYBOR_KOSZT_PLAC,
 )

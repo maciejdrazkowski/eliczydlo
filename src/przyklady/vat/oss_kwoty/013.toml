@@ -1,0 +1,30 @@
+opis = "Deklaracja OSS za I kwartał 2027 ma sprzedaż WSTO wysłaną z Niemiec: program odmawia, bo nie rozlicza wysyłki z innego państwa."
+na_dzien = 2027-03-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+procedura = "OSS"
+okres = { od = 2027-01-01, do = 2027-03-31 }
+sprzedaz = []
+korekty = []
+wysylki = [{ pozycja_id = 1, numer = "FV/1/2027", kraj_wysylki = "DE" }]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 130c ust. 4a"
+cytat = "W przypadku gdy towary są wysyłane lub transportowane z państw członkowskich innych niż państwo członkowskie identyfikacji, deklaracja VAT oprócz informacji, o których mowa w ust. 4, zawiera:"
+
+[odmowa]
+kod = "vat.oss_inne_panstwo_wysylki"
+pole = "wysylki.0.kraj_wysylki"
+z = ["dane.wysylki.0.kraj_wysylki"]
+podstawy = [1]
+
+[autor]
+sesja = "168-P2-Oss"
+dzien = 2027-01-02

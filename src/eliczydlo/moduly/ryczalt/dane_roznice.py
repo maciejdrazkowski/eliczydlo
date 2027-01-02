@@ -51,3 +51,5 @@ class DodajZbycie:
     kontrahent_kraj: str | None
     kontrahent_numer: str | None
     nr_ksef: str | None
+    # Faktura, z której powstało zbycie. `None` znaczy wpis ręczny.
+    faktura_sprzedazy_id: int | None = None

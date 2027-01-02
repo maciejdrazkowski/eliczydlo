@@ -25,6 +25,7 @@ from eliczydlo.moduly.rdzen.dane_stawki_lokalne import (
 from eliczydlo.moduly.rdzen.podstawy_stawki_lokalne import (
     OP_63_1,
     PL_5_1_PKT_1,
+    PL_5_1_PKT_2,
     PL_5_1_PKT_3,
     PL_6_1,
     PL_6_2,
@@ -47,6 +48,7 @@ from eliczydlo.silnik.firma import Forma
 from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno
+from eliczydlo.silnik.podstawa import Podstawa
 from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Kwota, Obliczenie
 from eliczydlo.silnik.wybor import Gdy, Wiersz, Wybor
@@ -192,7 +194,8 @@ def kwota(r: Rachunek, d: DanePrzedmiotu) -> Obliczenie:
     transport = d.kategoria in KATEGORIE_TRANSPORTU
     stawka = r.dana("stawka", "Stawka", d.stawka, Jednostka.ULAMEK if budowla else Jednostka.ZL)
     granica = _granica(r, d.kategoria, budowla, transport)
-    podstawa_granicy = PL_5_1_PKT_3 if budowla else (PL_10_1 if transport else PL_5_1_PKT_1)
+    podstawa_nieruchomosci = _podstawa_nieruchomosci(d.kategoria)
+    podstawa_granicy = PL_5_1_PKT_3 if budowla else (PL_10_1 if transport else podstawa_nieruchomosci)
     if not r.porownaj("stawka_w_granicy", "Stawka w granicy ustawy", stawka, Relacja.NIE_WIEKSZE, granica,
                       (podstawa_granicy,)):
         if d.kategoria not in _KATEGORIE_PONAD_GRANICE_ART_10_3:
@@ -218,13 +221,18 @@ def kwota(r: Rachunek, d: DanePrzedmiotu) -> Obliczenie:
         )
         liczba = r.dana("podstawa", "Powierzchnia, liczba albo pojazdy", d.podstawa, jednostka_podstawy)
         roczny = r.iloczyn("roczny", "Podatek roczny", stawka, liczba,
-                           przepisy=(PL_10_1,) if transport else (PL_5_1_PKT_1,))
+                           przepisy=(PL_10_1,) if transport else (podstawa_nieruchomosci,))
     miesiace = r.dana("miesiace", "Miesiące obowiązku", Decimal(d.miesiace), Jednostka.MIESIACE)
     miesiace_roku = r.dana("miesiace_roku", "Miesiące w roku", Decimal(d.miesiace_roku), Jednostka.MIESIACE)
     za_miesiace = r.iloczyn("za_miesiace", "Podatek za miesiące obowiązku", roczny, miesiace, przepisy=(PL_6_5,))
     wynik = r.iloraz("kwota", "Podatek za pozycję", za_miesiace, miesiace_roku,
                      przepisy=(PL_11_3,) if transport else (PL_6_5,))
     return r.wynik(wynik)
+
+
+def _podstawa_nieruchomosci(kategoria: Kategoria) -> Podstawa:
+    # Ustawa rozdziela grunty (art. 5 ust. 1 pkt 1) od budynków (pkt 2). Budowle mają pkt 3 i tu nie trafiają.
+    return PL_5_1_PKT_1 if kategoria.value.startswith("grunty_") else PL_5_1_PKT_2
 
 
 def _granica(r: Rachunek, kategoria: Kategoria, budowla: bool, transport: bool) -> Kwota:

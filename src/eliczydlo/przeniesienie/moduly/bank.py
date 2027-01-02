@@ -247,6 +247,15 @@ def _rachunek(w: Wiersz, c: Cel) -> None:
     utworzono = _czas("utworzono_ts", w["utworzono_ts"])
     wycofano: str | None = None
     powod: str | None = None
+    if aktywny == 0 and _flaga("domyslny", w["domyslny"]) == 1:
+        # Nowa baza nie przyjmuje wycofanego rachunku domyślnego, a program nie wybiera za użytkownika nowego.
+        c.odmowa(
+            "bank.domyslny_wycofany",
+            (Pochodzenie("rachunek_bankowy", str(nr)),),
+            "Rachunek jest wycofany, a jest oznaczony jako domyślny, czego nowa baza nie przyjmuje.",
+            "Wskaż inny domyślny rachunek w starym programie i ponów przeniesienie.",
+        )
+        return
     if aktywny == 0:
         # Wycofany rachunek dostaje dzień z chwili zapisu, bo stara baza go nie miała. Powód zostaje, a gdy go nie było, dostaje tekst.
         if utworzono is None:

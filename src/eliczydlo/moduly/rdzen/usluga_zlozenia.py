@@ -83,7 +83,9 @@ def zapisz_zdarzenie(k: Kontekst, z: NoweZdarzenie) -> int:
             "zdarzenie_podmiotu",
             zdarzenie_id,
             None,
-            Zdarzenie(zdarzenie_id, z.rodzaj, z.data, z.forma, z.kapital, z.udzial, z.oplaty, z.bilans),
+            Zdarzenie(
+                zdarzenie_id, z.rodzaj, z.data, z.forma, z.kapital, z.udzial, z.oplaty, z.bilans, z.nip_spolki
+            ),
         )
     return zdarzenie_id
 

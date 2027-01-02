@@ -21,6 +21,7 @@ from eliczydlo.moduly.cit.dane_podatki_szczegolne import (
     OdnotujInformacjeNieruchomosciowa,
     PokazPrzerzucone,
     PokazZbycia,
+    RodzajZbywcy,
     ZapiszStatusNieruchomosciowy,
     ZapiszWydatekPozaCelem,
     ZbycieUdzialow,
@@ -38,6 +39,10 @@ from eliczydlo.silnik.okres import Okres
 
 _COFNIECIE_KOSZTU = "Koszt cofniesz na liście kosztów podmiotów powiązanych."
 _COFNIECIE_ZBYCIA = "Transakcję cofniesz na liście zbyć udziałów."
+_NAZWY_RODZAJU_ZBYWCY = (
+    (RodzajZbywcy.PODMIOT, "Podmiot, art. 26aa CIT"),
+    (RodzajZbywcy.OSOBA_FIZYCZNA, "Osoba fizyczna, art. 41 ust. 4f PIT"),
+)
 _COFNIECIE_WYDATKU = "Wydatek cofniesz na liście wydatków poza celem."
 _COFNIECIE_STATUSU = "Status cofniesz na ekranie spółki nieruchomościowej."
 _COFNIECIE_INFORMACJI = "Złożenie cofniesz w liście złożeń firmy."
@@ -61,6 +66,7 @@ class FormularzKosztuPowiazanego:
 @dataclass(frozen=True, slots=True)
 class FormularzZbycia:
     zbywca: str
+    rodzaj_zbywcy: RodzajZbywcy
     zbywca_zagraniczny: bool
     dzien: date
     udzial: Decimal
@@ -100,6 +106,7 @@ def _dodaj_zbycie(k: Kontekst, f: FormularzZbycia) -> WynikPodatkuSzczegolnego:
         k,
         DodajZbycieUdzialow(
             zbywca=f.zbywca,
+            rodzaj_zbywcy=f.rodzaj_zbywcy,
             zbywca_zagraniczny=f.zbywca_zagraniczny,
             transakcja=ZbycieUdzialow(
                 dzien=f.dzien,
@@ -181,7 +188,8 @@ OPERACJE_PODATKI_SZCZEGOLNE: tuple[OperacjaPodatkuSzczegolnego, ...] = (
         wykonaj=_dodaj_zbycie,
         pola=(
             PoleWejscia(nazwa="zbywca", etykieta="Zbywca"),
-            PoleWejscia(nazwa="zbywca_zagraniczny", etykieta="Zbywca bez siedziby i zarządu w Polsce"),
+            PoleWejscia(nazwa="rodzaj_zbywcy", etykieta="Rodzaj zbywcy", nazwy=_NAZWY_RODZAJU_ZBYWCY),
+            PoleWejscia(nazwa="zbywca_zagraniczny", etykieta="Zbywca bez siedziby i zarządu w Polsce", podpowiedz="Podmiot: bez siedziby i zarządu w Polsce. Osoba: bez miejsca zamieszkania w Polsce."),
             PoleWejscia(nazwa="dzien", etykieta="Dzień transakcji"),
             PoleWejscia(nazwa="udzial", etykieta="Udział zbywanych udziałów", podpowiedz="Ułamek od 0 do 1."),
             PoleWejscia(nazwa="dochod", etykieta="Dochód z transakcji", podpowiedz="Zostaw puste, gdy go nie ma."),

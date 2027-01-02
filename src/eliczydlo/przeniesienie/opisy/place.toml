@@ -1,0 +1,97 @@
+# Los umów płacowych ze starej bazy: `umowa_placowa`, `umowa_zwolnienie_art21` i `zakres_skladek_umowy`.
+# Każdy stary wiersz `umowa_placowa` to osobna umowa z numerem `umowa_nr` równym `id`, więc numer zostaje bez zmian.
+# Rezygnacja z PPK nie ma własnej tabeli w starej bazie; nowa baza zapisuje ją w `ppk_zdarzenie`, a odtworzenie czyta ją stamtąd.
+
+[[tabela]]
+stara = "umowa_placowa"
+nowe = ["umowa_placowa"]
+klucz = ["id"]
+# Migracja czasu UTC jest jeszcze nieustalona. Gdy ją ustalimy, dopisujemy tu sekcję `chwile` z jej numerem.
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, u.osoba_id AS ubezpieczony_id, u.rodzaj,
+  u.od AS obowiazuje_od, u."do" AS obowiazuje_do, u.wynagradzany, u.kup, u.pit2,
+  u.oswiadczenie_innego_tytulu, u.oswiadczenie_data, u.utworzono AS utworzono_ts, u.zarzad_inny_platnik,
+  CASE WHEN u.wymiar_licznik IS NULL THEN NULL ELSE u.wymiar_licznik || '/' || u.wymiar_mianownik END AS wymiar_etatu,
+  u.pit2_platnikow, u.wniosek_31c,
+  (SELECT p.dzien FROM ppk_zdarzenie p WHERE p.umowa_placowa_id = u.id AND p.rodzaj = 'rezygnacja') AS ppk_rezygnacja,
+  u.dzielo_na_rzecz_pracodawcy, kwota_tekst(u.naleznosc_umowy_gr) AS naleznosc_umowy,
+  u.naleznosc_nieokreslona, u.zwolnienie_fp, u.zwolnienie_fp_data
+  FROM umowa_placowa u
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'umowa_placowa' AND m.nowe_id = u.id AND m.stara_tabela = 'umowa_placowa'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+ubezpieczony_id = "CALKOWITA"
+rodzaj = "TEKST"
+obowiazuje_od = "DATA"
+obowiazuje_do = "DATA"
+wynagradzany = "CALKOWITA"
+kod_tytulu = "TEKST"
+kup = "TEKST"
+pit2 = "CALKOWITA"
+ppk = "TEKST"
+oswiadczenie_innego_tytulu = "TEKST"
+oswiadczenie_data = "DATA"
+utworzono_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+zarzad_inny_platnik = "CALKOWITA"
+wymiar_etatu = "TEKST"
+pit2_platnikow = "CALKOWITA"
+wniosek_31c = "CALKOWITA"
+ppk_rezygnacja = "DATA"
+dzielo_na_rzecz_pracodawcy = "CALKOWITA"
+naleznosc_umowy = "KWOTA"
+naleznosc_nieokreslona = "CALKOWITA"
+zwolnienie_fp = "TEKST"
+zwolnienie_fp_data = "DATA"
+[tabela.nieodtworzone]
+kod_tytulu = "Kod tytułu nie ma następcy, bo wynika z rodzaju umowy i statusu osoby. Zgodność z kodem sprawdza przeniesienie płatnika."
+ppk = "Stary program zapisywał brak uczestnictwa w PPK bez innego śladu. Nowa baza ma tylko zdarzenia, więc ten stan nie wraca z odtworzenia; rezygnację odtwarza `ppk_rezygnacja`."
+
+[[tabela]]
+stara = "umowa_zwolnienie_art21"
+nowe = ["umowa_zwolnienie_art21"]
+klucz = ["umowa_placowa_id", "rodzaj", "data_oswiadczenia"]
+odtworzenie = """SELECT z.umowa_placowa_id, CASE z.punkt WHEN 'senior_154' THEN 'emeryt_154' ELSE z.punkt END AS rodzaj,
+  z.data_oswiadczenia, z.rok_od
+  FROM umowa_zwolnienie_art21 z
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'umowa_zwolnienie_art21' AND m.nowe_id = z.id AND m.stara_tabela = 'umowa_zwolnienie_art21'"""
+[tabela.kolumny]
+umowa_placowa_id = "CALKOWITA"
+rodzaj = "TEKST"
+data_oswiadczenia = "DATA"
+rok_od = "CALKOWITA"
+dzieci = "CALKOWITA"
+entity_id = "ENTITY_ID"
+[tabela.nieodtworzone]
+dzieci = "Liczba dzieci nie ma następcy. Przy rodzinie poniżej czterech dzieci przeniesienie pyta użytkownika, a liczby w nowej bazie nie zapisuje."
+
+[[tabela]]
+stara = "zakres_skladek_umowy"
+nowe = ["zakres_skladek"]
+klucz = ["umowa_placowa_id", "skladka"]
+odtworzenie = """SELECT z.umowa_placowa_id, z.skladka
+  FROM zakres_skladek z
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'zakres_skladek' AND m.nowe_id = z.id AND m.stara_tabela = 'zakres_skladek_umowy'"""
+[tabela.kolumny]
+umowa_placowa_id = "CALKOWITA"
+skladka = "TEKST"
+entity_id = "ENTITY_ID"
+
+# Suma należności po obu stronach, bez tolerancji. Różnica daje odmowę z obiema kwotami, nigdy przyjęcie.
+[[kontrola]]
+nazwa = "umowy: suma należności"
+kolumny = ["umowa_placowa.naleznosc_umowy"]
+stary = "SELECT kwota_tekst(SUM(grosze(naleznosc_umowy))) FROM umowa_placowa"
+nowy = "SELECT kwota_tekst(SUM(naleznosc_umowy_gr)) FROM umowa_placowa"
+
+# Liczby idą jako tekst, bo dowód formatuje sumy całkowite jako kwoty.
+[[kontrola]]
+nazwa = "umowy: liczba"
+kolumny = ["umowa_placowa.id"]
+stary = "SELECT CAST(COUNT(*) AS TEXT) FROM umowa_placowa"
+nowy = "SELECT CAST(COUNT(*) AS TEXT) FROM umowa_placowa"
+
+[[kontrola]]
+nazwa = "składki umów: liczba"
+kolumny = ["zakres_skladek_umowy.skladka"]
+stary = "SELECT CAST(COUNT(*) AS TEXT) FROM zakres_skladek_umowy"
+nowy = "SELECT CAST(COUNT(*) AS TEXT) FROM zakres_skladek WHERE umowa_placowa_id IS NOT NULL"

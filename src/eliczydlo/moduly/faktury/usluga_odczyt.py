@@ -13,7 +13,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.moduly.faktury import baza, baza_odczyt
 from eliczydlo.moduly.faktury.dane import DokumentKasowy, SposobWystawienia
-from eliczydlo.moduly.faktury.dane_oss import OznaczenieOss, RodzajOss, SprzedazOss
+from eliczydlo.moduly.faktury.dane_oss import OznaczenieOss, RodzajOss, SprzedazOss, WysylkaOss
 from eliczydlo.moduly.faktury.dane_odczyt import LiczbaFaktur
 from eliczydlo.moduly.faktury.dane_szkic import RodzajFaktury, RodzajIdNabywcy
 from eliczydlo.moduly.faktury.usluga_stan import (
@@ -284,6 +284,7 @@ SELECT p.id AS pozycja_id, p.faktura_id, p.nazwa, p.netto_gr, p.netto_wal,
        CASE WHEN o.id IS NULL THEN p.oss_rodzaj ELSE o.oss_rodzaj END AS rodzaj,
        CASE WHEN o.id IS NULL THEN p.oss_stawka ELSE o.oss_stawka END AS stawka,
        CASE WHEN o.id IS NULL THEN p.oss_zrodlo ELSE o.oss_zrodlo END AS zrodlo,
+       o.oss_kraj_wysylki AS kraj_wysylki,
        o.id AS decyzja_id
 FROM faktura_sprzedazy_pozycja AS p
 JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id
@@ -323,6 +324,7 @@ class WierszOss:
     stawka: Decimal | None
     zrodlo: str | None
     decyzja_id: int | None
+    kraj_wysylki: str | None
 
 
 def _dzien_okresu(conn: sqlite3.Connection, faktura_id: int) -> date | None:
@@ -353,6 +355,7 @@ def _wiersz_oss(conn: sqlite3.Connection, w: sqlite3.Row) -> WierszOss:
         stawka=None if w["stawka"] is None else Decimal(w["stawka"]),
         zrodlo=w["zrodlo"],
         decyzja_id=w["decyzja_id"],
+        kraj_wysylki=w["kraj_wysylki"],
     )
 
 
@@ -380,8 +383,17 @@ def oznaczenia_oss(k: Kontekst, pozycje: tuple[int, ...]) -> tuple[OznaczenieOss
         wiersz = wiersz_oss(k, pozycja_id)
         if wiersz is None:
             raise ValueError(f"Pozycja {pozycja_id} nie istnieje: błąd programu.")
-        wynik.append(OznaczenieOss(pozycja_id, wiersz.rodzaj, wiersz.stawka, wiersz.zrodlo))
+        wynik.append(OznaczenieOss(pozycja_id, wiersz.rodzaj, wiersz.stawka, wiersz.zrodlo, wiersz.kraj_wysylki))
     return tuple(wynik)
+
+
+def wysylki_wsto_oss(k: Kontekst, okres: Okres) -> tuple[WysylkaOss, ...]:
+    """Sprzedaż WSTO w okresie z krajem wysyłki. Pozycja bez decyzji nie ma kraju, więc dostaje None."""
+    return tuple(
+        WysylkaOss(pozycja_id=w.pozycja_id, numer=w.numer, kraj_wysylki=w.kraj_wysylki)
+        for w in wiersze_oss(k)
+        if w.rodzaj is RodzajOss.WSTO and w.dzien is not None and okres.od <= w.dzien <= okres.do
+    )
 
 
 def sprzedaz_oss(k: Kontekst, okres: Okres) -> tuple[SprzedazOss, ...]:

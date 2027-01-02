@@ -26,6 +26,8 @@ def _zdanie_dane(d: DeklaracjaOss) -> str:
     zdanie = f"Do zapłaty {kwota_tekst(d.do_zaplaty_eur)} EUR, termin {d.termin:%d.%m.%Y}."
     if d.do_zaplaty_eur < 0:
         zdanie += " Nadpłatę zwraca państwo, którego dotyczy."
+    for uwaga in d.uwagi:
+        zdanie += f" {uwaga}"
     return zdanie
 
 

@@ -13,6 +13,7 @@ from eliczydlo.moduly.cit.dane_podatki_szczegolne import (
     DanePrzerzuconych,
     DaneZbyciaUdzialow,
     OdbiorcaKosztow,
+    RodzajZbywcy,
     ZbycieUdzialow,
 )
 from eliczydlo.moduly.cit.reguly_podatki_szczegolne import (
@@ -88,7 +89,7 @@ def _przerzucone_u_zrodla(u_zrodla: Decimal) -> Decimal:
 
 
 def _zaliczka(*transakcje: ZbycieUdzialow, zagraniczny: bool = True) -> tuple[Decimal, date]:
-    dane = DaneZbyciaUdzialow(zbywca_zagraniczny=zagraniczny, transakcje=transakcje)
+    dane = DaneZbyciaUdzialow(rodzaj_zbywcy=RodzajZbywcy.PODMIOT, zbywca_zagraniczny=zagraniczny, transakcje=transakcje)
     obliczenie = policz(
         WYBOR_ZALICZKI, dane, cechy=SPOLKA_CIT, na_dzien=transakcje[-1].dzien, przepisy=PRZEPISY,
     )
@@ -195,6 +196,7 @@ def test_ni_01_zaliczka_19_procent_i_termin_przechodzi_na_poniedzialek():
 
 def test_ni_01_90_ryczalt_liczy_zaliczke_jak_cit():
     dane = DaneZbyciaUdzialow(
+        rodzaj_zbywcy=RodzajZbywcy.PODMIOT,
         zbywca_zagraniczny=True,
         transakcje=(ZbycieUdzialow(dzien=date(2027, 1, 15), udzial=Decimal("0.05"), dochod=Decimal("100000"), wartosc_rynkowa=None),),
     )
@@ -244,7 +246,7 @@ def test_ni_07_okno_12_miesiecy_suma_5_procent_i_termin_z_grudnia():
 
 
 def test_ni_08_ostatni_dzien_okna_wlacza_transakcje():
-    assert koniec_okna(date(2026, 2, 10)) == date(2027, 2, 28)
+    assert koniec_okna(date(2026, 2, 10), 12) == date(2027, 2, 28)
     transakcje = (
         ZbycieUdzialow(date(2026, 2, 10), Decimal("0.03"), Decimal("60000"), None),
         ZbycieUdzialow(date(2027, 2, 28), Decimal("0.02"), Decimal("40000"), None),
@@ -278,3 +280,13 @@ def test_ni_09_prog_osiagniety_wczesniej_zaliczka_tylko_od_ostatniej():
 
 def test_wc_01_termin_20_dnia_nastepnego_miesiaca():
     assert PRZEPISY.termin("cit.dywidenda_poza_celem_termin", date(2027, 3, 10)).dzien == date(2027, 4, 20)
+
+
+def test_okno_nieruchomosciowe_z_faktu_12_miesiecy():
+    # Długość okna jest w przepisach, nie w kodzie: dla zbycia z 2026 r. wynosi 12 miesięcy.
+    assert PRZEPISY.wartosc("cit.nieruchomosciowa_okno", date(2026, 2, 10)).wartosc == Decimal("12")
+
+
+def test_koniec_okna_sześc_miesiecy_liczy_od_konca_miesiaca_transakcji():
+    # Luty 2026 plus 6 miesięcy to sierpień 2026, a koniec sierpnia to 31.08.
+    assert koniec_okna(date(2026, 2, 10), 6) == date(2026, 8, 31)

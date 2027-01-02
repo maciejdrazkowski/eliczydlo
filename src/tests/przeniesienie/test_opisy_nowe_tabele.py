@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from eliczydlo.przeniesienie.budowa import OPISY_DIR
-from eliczydlo.przeniesienie.dowod import RoznicaKomorki, dowod
+from eliczydlo.przeniesienie.dowod import dowod
 from eliczydlo.przeniesienie.opis import OpisModulu, wczytaj
 from eliczydlo.silnik.baza import migruj, otworz
 
@@ -85,7 +85,7 @@ def test_pusta_kontrahenci_cache_nie_daje_roznic_mimo_brakujacej_tabeli_banku(tm
     assert wynik.roznice == ()
 
 
-def test_kontrahenci_cache_z_statusem_pokazuje_roznice_z_tabela_i_kluczem(tmp_path: Path) -> None:
+def test_kontrahenci_cache_z_statusem_nie_daje_roznicy_bo_status_i_dzien_sa_w_sprawdzeniu(tmp_path: Path) -> None:
     nip = "1122003017"
     stara = _stara_kontrahenci_cache(
         tmp_path, [(nip, "Kontrahent Próbny", "ul. Testowa 1", "2026-12-30T09:00:00.000Z", "ZATW", "E1")]
@@ -108,8 +108,5 @@ def test_kontrahenci_cache_z_statusem_pokazuje_roznice_z_tabela_i_kluczem(tmp_pa
 
     (wynik,) = dowod(stara, nowa, (_opis_kontrahenci_cache(),))
 
-    # Odtworzenie nie zwraca statusu ani daty (pola należą do banku), więc oba są różnicą przy tym samym kluczu.
-    assert wynik.roznice == (
-        RoznicaKomorki("kontrahenci_cache", nip, "data_zapisu", "2026-12-30T09:00:00.000Z", "NULL"),
-        RoznicaKomorki("kontrahenci_cache", nip, "status_vat", "ZATW", "NULL"),
-    )
+    # Status i dzień zapisu zapisuje bank w kontrahent_sprawdzenie, więc odtworzenie ich nie zwraca i mają powód w opisie.
+    assert wynik.roznice == ()

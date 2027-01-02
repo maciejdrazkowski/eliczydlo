@@ -1,0 +1,67 @@
+opis = "Rok 2025, Autobus 22 miejsca i więcej: stawka 3762.73 zł jest wyższa niż granica 2025 (3600.69 zł), odmowa."
+na_dzien = 2025-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+kategoria = "AUTOBUS_OD_22"
+podstawa = "1"
+stawka = "3762.73"
+miesiace = "12"
+miesiace_roku = "12"
+
+[[pominiete]]
+pole = "kategoria"
+powod = "wybiera wiersz tabeli granic, sama kategoria nie wchodzi do rachunku"
+podstawy = [2]
+
+[[pominiete]]
+pole = "podstawa"
+powod = "odmowa przed przeliczeniem, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "miesiace"
+powod = "odmowa przed przeliczeniem, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "miesiace_roku"
+powod = "odmowa przed przeliczeniem, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[fakt]]
+id = "granica"
+klucz = "rdzen.transport_granice/autobus_od_22/granica"
+wartosc = "3600.69"
+podstawy = [2, 1]
+
+[[podstawa]]
+eli = "MP/2024/716"
+jednostka = "pkt 2"
+cytat = "2) art. 10 ust. 1:"
+
+[[podstawa]]
+eli = "DU/1991/31"
+jednostka = "art. 10 ust. 1"
+cytat = "Rada gminy określa, w drodze uchwały, wysokość stawek podatku od środków transportowych, z tym że roczna stawka podatku od jednego środka transportowego nie może przekroczyć:"
+
+[[rachunek]]
+krok = "stawka_w_granicy"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.stawka", "fakt.granica"]
+wynik = false
+podstawy = [2]
+
+[odmowa]
+kod = "rdzen.stawka_ponad_granice"
+pole = "stawka"
+z = ["dane.stawka", "fakt.granica"]
+podstawy = [2]
+[autor]
+sesja = "17-P2-N091N10"
+dzien = 2027-01-02

@@ -45,6 +45,12 @@ from eliczydlo.moduly.ksiegi.dane_okres import (
     WynikOkresow,
     ZakonczOkres,
 )
+from eliczydlo.moduly.ksiegi.dane_rozliczenie import (
+    DaneRaty,
+    RodzajRozliczenia,
+    ZapiszRate,
+    ZapiszRezerweKosztu,
+)
 
 __all__ = [
     "DaneDekretu",
@@ -59,6 +65,7 @@ __all__ = [
     "ZatwierdzRoboczy",
     "DaneKorekty",
     "DaneObowiazku",
+    "DaneRaty",
     "DaneRoku",
     "DodajKonto",
     "KontoPlanu",
@@ -75,6 +82,7 @@ __all__ = [
     "RodzajDowodu",
     "RodzajKonta",
     "RodzajOkresu",
+    "RodzajRozliczenia",
     "SprawdzObowiazekKsiag",
     "Strona",
     "TypSalda",
@@ -83,6 +91,8 @@ __all__ = [
     "WynikOkresow",
     "ZakonczOkres",
     "ZapiszDekret",
+    "ZapiszRate",
+    "ZapiszRezerweKosztu",
     "ZmienKonto",
     "ZrodloDekretu",
     "ZrodloKursu",

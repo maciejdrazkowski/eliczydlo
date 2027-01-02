@@ -1,0 +1,45 @@
+[[wpis]]
+pole = "mity"
+numer = 1
+poczatek = "„Jedno spóźnienie kasuje dobrowolne chor"
+usun = "Przepisu ZUS nie sprawdzono w tej partii; zdanie usunięte do ręcznego sprawdzenia."
+
+[[wpis]]
+pole = "mity"
+numer = 2
+poczatek = "„Zapłacę bieżący miesiąc i będzie czysty"
+usun = "Przepisu ZUS nie sprawdzono w tej partii; zdanie usunięte do ręcznego sprawdzenia."
+
+[[wpis]]
+pole = "mity"
+numer = 3
+poczatek = "„ZUS nigdy nie umarza składek właściciel"
+podstawa = [
+  "Ustawa o systemie ubezpieczeń społecznych | art. 28 ust. 3 | z uwzględnieniem przesłanek uzasadniających umorzenie, biorąc pod uwagę ważny interes osoby zobowiązanej do opłacenia należności z tytułu składek",
+]
+
+[[wpis]]
+pole = "mity"
+numer = 4
+poczatek = "„Raty w ZUS działają jak w urzędzie skar"
+usun = "Przepisu ZUS nie sprawdzono w tej partii; zdanie usunięte do ręcznego sprawdzenia."
+
+[[wpis]]
+pole = "poza_skala"
+numer = 1
+poczatek = "Zawieszenie albo wyrejestrowanie „na pap"
+podstawa = [
+  "Kodeks karny skarbowy | art. 56 § 1 | Podatnik, który składając organowi podatkowemu, innemu uprawnionemu organowi lub płatnikowi deklarację lub oświadczenie, podaje nieprawdę lub zataja prawdę",
+]
+
+[[wpis]]
+pole = "poza_skala"
+numer = 2
+poczatek = "Ukrycie majątku lub przelewanie pieniędz"
+usun = "Przepis Kodeksu karnego nie jest w zbiorze tekstów aktów, więc zdania nie da się potwierdzić."
+
+[[wpis]]
+pole = "poza_skala"
+numer = 3
+poczatek = "Antydatowane zwolnienie lub podanie, że "
+usun = "Przepis Kodeksu karnego nie jest w zbiorze tekstów aktów, więc zdania nie da się potwierdzić."

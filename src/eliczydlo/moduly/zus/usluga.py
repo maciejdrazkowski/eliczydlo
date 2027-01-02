@@ -6,6 +6,12 @@ from collections.abc import Callable
 
 from eliczydlo.moduly.zus import usluga_krus_iwa, usluga_zgloszenia
 from eliczydlo.moduly.zus.reguly import KODY_ODMOW
+from eliczydlo.moduly.zus.usluga_spoleczne import (
+    podstawa_czesci_miesiaca,
+    skladki_spoleczne,
+    skladki_spoleczne_okresu,
+)
+from eliczydlo.moduly.zus.usluga_stopa import dane_stopy_osoby, stopa_firmy
 from eliczydlo.moduly.zus.usluga_tytul import podglad_zapisz_rodzaj_renty, podleganie, zapisz_rodzaj_renty
 from eliczydlo.moduly.zus.usluga_zdrowotna_dane import zdrowotna_od_danych, zdrowotna_wspolnika_roku
 from eliczydlo.silnik.kontekst import Kontekst
@@ -14,8 +20,13 @@ from eliczydlo.silnik.zobowiazanie import Zobowiazanie
 
 __all__ = [
     "KODY_ODMOW",
+    "dane_stopy_osoby",
     "podglad_zapisz_rodzaj_renty",
     "podleganie",
+    "podstawa_czesci_miesiaca",
+    "skladki_spoleczne",
+    "skladki_spoleczne_okresu",
+    "stopa_firmy",
     "zapisz_rodzaj_renty",
     "zdrowotna_od_danych",
     "zdrowotna_wspolnika_roku",

@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Never
 
 from eliczydlo.moduly.cit import usluga_samochody as usluga
@@ -18,6 +19,7 @@ from eliczydlo.moduly.cit.dane_samochody import (
     ZapiszDowodSamochodu,
     ZapisanyDowodSamochodu,
 )
+from eliczydlo.moduly.cit.operacje_pozyczki import dostepnosc_spolki
 from eliczydlo.operacje.deklaracja import Operacja, PoleWejscia, Skutek, WynikKarta
 from eliczydlo.silnik.kwoty import kwota_tekst
 
@@ -60,6 +62,15 @@ type OperacjaSamochod = (
     Operacja[DodajKosztSamochodu, WynikKosztuSamochodu, Never, Never]
     | Operacja[ZapiszDowodSamochodu, ZapisanyDowodSamochodu, Never, Never]
 )
+
+# Dzień warunku spółki: dzień ujęcia kosztu albo dzień wprowadzenia samochodu, którego dotyczy dowód.
+def _dzien_ujecia(p: DodajKosztSamochodu) -> date:
+    return p.data_ujecia
+
+
+def _dzien_dowodu(p: ZapiszDowodSamochodu) -> date:
+    return p.dzien
+
 
 OPERACJE_SAMOCHOD: tuple[OperacjaSamochod, ...] = (
     Operacja(
@@ -133,6 +144,8 @@ OPERACJE_SAMOCHOD: tuple[OperacjaSamochod, ...] = (
         wynik=WynikKarta(zdanie=_zdanie_kosztu),
         cofniecie="Wpis cofniesz na liście różnic.",
         ekran="/cit/samochod",
+        dzien=_dzien_ujecia,
+        dostepnosc=dostepnosc_spolki,
     ),
     Operacja(
         klucz="cit.samochod_dowod_zapisz",
@@ -153,5 +166,7 @@ OPERACJE_SAMOCHOD: tuple[OperacjaSamochod, ...] = (
         ),
         wynik=WynikKarta(zdanie=_zdanie_dowodu),
         cofniecie="Zapisz odpowiedź jeszcze raz.",
+        dzien=_dzien_dowodu,
+        dostepnosc=dostepnosc_spolki,
     ),
 )

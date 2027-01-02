@@ -9,11 +9,13 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from eliczydlo.moduly.faktury.dane_oss import WysylkaOss
 from eliczydlo.moduly.vat.dane_oss_kwoty import DaneOss
 from eliczydlo.moduly.vat.dane_sme import Procedura
 from eliczydlo.moduly.vat.podstawy import (
     OD,
     VAT_130C_4,
+    VAT_130C_4A,
     VAT_130C_5A,
     VAT_130C_6,
     VAT_130C_7,
@@ -36,7 +38,12 @@ KLUCZ_KWOT = "vat.oss_kwoty"
 KLUCZ_TERMINU_OSS = "vat.oss_deklaracja"
 KLUCZ_TERMINU_IOSS = "vat.ioss_deklaracja"
 KOD_BRAKU_KURSU = "vat.oss_brak_kursu"
-KODY_ODMOW: tuple[str, ...] = (KOD_BRAKU_KURSU, "vat.oss_waluta")
+KOD_INNE_PANSTWO = "vat.oss_inne_panstwo_wysylki"
+KOD_BRAK_KRAJU_WYSYLKI = "vat.oss_brak_kraju_wysylki"
+# Sprzedaż wysłana z innego państwa albo bez podanego kraju nie wchodzi do deklaracji OSS.
+KODY_WYSYLKI: tuple[str, ...] = (KOD_INNE_PANSTWO, KOD_BRAK_KRAJU_WYSYLKI)
+KODY_ODMOW: tuple[str, ...] = (KOD_BRAKU_KURSU, "vat.oss_waluta", *KODY_WYSYLKI)
+_PANSTWO_IDENTYFIKACJI = "PL"
 
 # Wynik terminu nazwany krótko, bo usługa czyta go po tej nazwie.
 KLUCZ_WYNIKU_TERMINU = "termin"
@@ -50,7 +57,34 @@ def _podstawy(procedura: Procedura) -> tuple[tuple[Podstawa, ...], ...]:
     return ((VAT_138G_4,), (VAT_138G_7,), (VAT_138G_5,), (VAT_138G_6, VAT_138G_8))
 
 
+def nieobjete_wysylki(wysylki: tuple[WysylkaOss, ...]) -> tuple[WysylkaOss, ...]:
+    """Sprzedaż, której deklaracja OSS nie rozlicza: wysłana z innego państwa albo bez podanego kraju."""
+    return tuple(w for w in wysylki if w.kraj_wysylki != _PANSTWO_IDENTYFIKACJI)
+
+
+def _sprawdz_wysylki(wysylki: tuple[WysylkaOss, ...]) -> None:
+    for numer, wysylka in enumerate(wysylki):
+        pole = f"wysylki.{numer}.kraj_wysylki"
+        if wysylka.kraj_wysylki is None:
+            raise Odmowa(
+                kod=KOD_BRAK_KRAJU_WYSYLKI,
+                komunikat=f"Przy sprzedaży {wysylka.numer} nie wpisano kraju, z którego wysłano towar.",
+                co_dalej="Wpisz kraj wysyłki przy tej sprzedaży.",
+                pole=pole,
+                przepisy=(VAT_130C_4A,),
+            )
+        if wysylka.kraj_wysylki != _PANSTWO_IDENTYFIKACJI:
+            raise Odmowa(
+                kod=KOD_INNE_PANSTWO,
+                komunikat="Program nie rozlicza OSS przy wysyłce z innego państwa.",
+                co_dalej="Przygotuj tę deklarację z księgowym.",
+                pole=pole,
+                przepisy=(VAT_130C_4A,),
+            )
+
+
 def oss_kwoty(r: Rachunek, d: DaneOss) -> Obliczenie:
+    _sprawdz_wysylki(d.wysylki)
     okres = d.okres
     przepisy_sumy, przepisy_kursu, przepisy_korekty, przepisy_zaplaty = _podstawy(d.procedura)
     klucz_terminu = KLUCZ_TERMINU_OSS if d.procedura is Procedura.OSS else KLUCZ_TERMINU_IOSS

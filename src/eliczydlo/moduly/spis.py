@@ -33,7 +33,9 @@ from eliczydlo.moduly.ksiegi import operacje as ksiegi_operacje
 from eliczydlo.moduly.ksiegi import reguly as ksiegi_reguly
 from eliczydlo.moduly.kpir import operacje as kpir_operacje
 from eliczydlo.moduly.kpir import reguly as kpir_reguly
+from eliczydlo.moduly.kpir import usluga_ksiega as kpir_usluga_ksiega
 from eliczydlo.moduly.kpir import usluga_obowiazek as kpir_usluga_obowiazek
+from eliczydlo.moduly.kpir import usluga_reczny as kpir_usluga_reczny
 from eliczydlo.moduly.kpir import usluga_wpis as kpir_usluga_wpis
 from eliczydlo.moduly.ksiegi import usluga as ksiegi_usluga
 from eliczydlo.moduly.pcc import operacje as pcc_operacje
@@ -55,6 +57,7 @@ from eliczydlo.moduly.pit import reguly as pit_reguly
 from eliczydlo.moduly.pit import reguly_zagranica as pit_zagranica
 from eliczydlo.moduly.pit import reguly_zeznanie_liniowe as pit_zeznanie_liniowe
 from eliczydlo.moduly.pit import reguly_zeznanie_podstawa as pit_zeznanie_podstawa
+from eliczydlo.moduly.pit import reguly_zeznanie_skala as pit_zeznanie_skala
 from eliczydlo.moduly.pit import usluga as pit_usluga
 from eliczydlo.moduly.pit import usluga_inwestycje as pit_usluga_inwestycje
 from eliczydlo.moduly.pit import usluga_inwestycje_utrata as pit_usluga_inwestycje_utrata
@@ -74,6 +77,7 @@ from eliczydlo.moduly.rdzen import usluga_dokument_szukaj as rdzen_usluga_dokume
 from eliczydlo.moduly.rdzen import usluga_dokumenty as rdzen_usluga_dokumenty
 from eliczydlo.moduly.rdzen import usluga_umowy as rdzen_usluga_umowy
 from eliczydlo.moduly.rdzen import usluga_duplikaty as rdzen_usluga_duplikaty
+from eliczydlo.moduly.rdzen import usluga_dokument_pozycje as rdzen_usluga_dokument_pozycje
 from eliczydlo.moduly.rdzen import usluga_uchwaly as rdzen_usluga_uchwaly
 from eliczydlo.moduly.vat import operacje as vat_operacje
 from eliczydlo.moduly.vat import reguly as vat_reguly
@@ -101,6 +105,7 @@ WYBORY_MODULOW: tuple[tuple[Wybor[Never], ...], ...] = (
     pit_zagranica.WYBORY,
     pit_zeznanie_liniowe.WYBORY,
     pit_zeznanie_podstawa.WYBORY,
+    pit_zeznanie_skala.WYBORY,
     ryczalt_reguly.WYBORY,
     vat_reguly.WYBORY,
     ordynacja_reguly.WYBORY,
@@ -121,6 +126,7 @@ KODY_MODULOW: tuple[tuple[str, ...], ...] = (
     pit_zagranica.KODY_ODMOW,
     pit_zeznanie_liniowe.KODY_ODMOW,
     pit_zeznanie_podstawa.KODY_ODMOW,
+    pit_zeznanie_skala.KODY_ODMOW,
     pit_usluga_inwestycje.KODY_ODMOW,
     pit_usluga_inwestycje_utrata.KODY_ODMOW,
     pit_usluga_odliczenia.KODY_ODMOW,
@@ -149,8 +155,10 @@ KODY_MODULOW: tuple[tuple[str, ...], ...] = (
     ordynacja_usluga_kontrola_kas.KODY_ODMOW,
     ordynacja_usluga_e_us.KODY_ODMOW,
     kpir_reguly.KODY_ODMOW,
+    kpir_usluga_ksiega.KODY_ODMOW,
     kpir_usluga_obowiazek.KODY_ODMOW,
     kpir_usluga_wpis.KODY_ODMOW,
+    kpir_usluga_reczny.KODY_ODMOW,
     pcc_usluga.KODY_ODMOW,
     pcc_usluga_zaplata.KODY_ODMOW,
     rdzen_usluga.KODY_ODMOW,
@@ -158,6 +166,7 @@ KODY_MODULOW: tuple[tuple[str, ...], ...] = (
     rdzen_usluga_dokument_szukaj.KODY_ODMOW,
     rdzen_usluga_umowy.KODY_ODMOW,
     rdzen_usluga_duplikaty.KODY_ODMOW,
+    rdzen_usluga_dokument_pozycje.KODY_ODMOW,
     rdzen_usluga_uchwaly.KODY_ODMOW,
     rdzen_operacje_zlozenia.KODY_ODMOW,
     rdzen_usluga_wysylki.KODY_ODMOW,

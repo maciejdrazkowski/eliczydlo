@@ -41,6 +41,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "faktury.oss_szkic",
     "faktury.oss_brak_stawki",
     "faktury.oss_brak_zrodla",
+    "faktury.oss_brak_kraju",
     "faktury.oss_brak_powodu",
     "faktury.oss_okres_zlozony",
 )
@@ -109,6 +110,13 @@ def _pozycja_do_zmiany(k: Kontekst, pozycja_id: int) -> WierszOss:
     return wiersz
 
 
+def _kod_kraju(tekst: str | None) -> str | None:
+    if tekst is None:
+        return None
+    kod = tekst.strip().upper()
+    return kod if len(kod) == 2 and kod.isascii() and kod.isalpha() else None
+
+
 def _sprawdz(k: Kontekst, p: ZmienOss) -> tuple[WierszOss, ...]:
     if not p.pozycje:
         raise Odmowa(
@@ -134,6 +142,13 @@ def _sprawdz(k: Kontekst, p: ZmienOss) -> tuple[WierszOss, ...]:
                 "Wpisz stronę urzędu albo dziennik urzędowy.",
                 pole="zrodlo",
             )
+    if p.rodzaj is RodzajOss.WSTO and _kod_kraju(p.kraj_wysylki) is None:
+        raise Odmowa(
+            "faktury.oss_brak_kraju",
+            "Sprzedaż towaru wymaga kraju, z którego wysłano towar.",
+            "Wpisz dwuliterowy kod kraju, np. PL.",
+            pole="kraj_wysylki",
+        )
     for wiersz in wiersze:
         if wiersz.dzien is None:
             raise ValueError(f"Zatwierdzona faktura {wiersz.faktura_id} nie ma daty: błąd danych.")
@@ -211,6 +226,8 @@ def zmien_oss(k: Kontekst, p: ZmienOss) -> WynikOss:
         # Stawka i źródło są sprawdzone w `_sprawdz`, więc tu są podane.
         stawka = p.stawka
         zrodlo = (p.zrodlo or "").strip()
+    # Kraj wysyłki ma tylko WSTO, a dla WSTO jest sprawdzony w `_sprawdz`.
+    kraj = _kod_kraju(p.kraj_wysylki) if p.rodzaj is RodzajOss.WSTO else None
     with transakcja(k.conn), _odmowy_bazy():
         for w in wiersze:
             if w.decyzja_id is not None:
@@ -220,7 +237,7 @@ def zmien_oss(k: Kontekst, p: ZmienOss) -> WynikOss:
                     _OPERACJA,
                     _TABELA,
                     cofniecie,
-                    OznaczenieOss(w.pozycja_id, w.rodzaj, w.stawka, w.zrodlo),
+                    OznaczenieOss(w.pozycja_id, w.rodzaj, w.stawka, w.zrodlo, w.kraj_wysylki),
                     None,
                     powod=p.powod,
                 )
@@ -232,6 +249,7 @@ def zmien_oss(k: Kontekst, p: ZmienOss) -> WynikOss:
                     "oss_rodzaj": p.rodzaj.value,
                     "oss_stawka": None if stawka is None else str(stawka),
                     "oss_zrodlo": zrodlo,
+                    "oss_kraj_wysylki": kraj,
                 },
                 teraz=teraz,
             )
@@ -241,7 +259,7 @@ def zmien_oss(k: Kontekst, p: ZmienOss) -> WynikOss:
                 _TABELA,
                 nowe,
                 None,
-                OznaczenieOss(w.pozycja_id, p.rodzaj, stawka, zrodlo),
+                OznaczenieOss(w.pozycja_id, p.rodzaj, stawka, zrodlo, kraj),
             )
     return WynikOss(
         zdanie=f"Zapisano oznaczenie: {nazwa_rodzaju(p.rodzaj)}, pozycji: {len(wiersze)}.",

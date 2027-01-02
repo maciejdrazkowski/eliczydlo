@@ -33,6 +33,8 @@ UOR_39_7_2 = Podstawa("DU/1994/591", "art. 39 ust. 7 pkt 2")
 UOR_7_2B = Podstawa("DU/1994/591", "art. 7 ust. 2b")
 UOR_7_2C_2 = Podstawa("DU/1994/591", "art. 7 ust. 2c pkt 2")
 UOR_8_2 = Podstawa("DU/1994/591", "art. 8 ust. 2")
+# Rozliczenia w czasie: współmierność kosztów i przychodów przyszłych okresów. Ustawa nie podaje metody podziału na raty.
+UOR_6_2 = Podstawa("DU/1994/591", "art. 6 ust. 2")
 # Dekret: każdy punkt reguły ma podstawę z ustawy o rachunkowości, a nazwa mówi, czego dotyczy.
 # Rodzaje dowodów (zbiorczy, zastępczy, korygujący) mają własne przepisy, więc każdy ma osobną stałą.
 CHRONOLOGIA = Podstawa("DU/1994/591", "art. 4 ust. 3 pkt 2")

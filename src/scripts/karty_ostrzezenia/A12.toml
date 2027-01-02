@@ -1,0 +1,59 @@
+[[wpis]]
+pole = "mity"
+numer = 1
+poczatek = "Firmowe konto ma kwotę wolną jak prywatn"
+usun = "Przepis Prawa bankowego nie jest w zbiorze tekstów aktów, więc zdania nie da się potwierdzić."
+
+[[wpis]]
+pole = "mity"
+numer = 2
+poczatek = "Przy zajętym koncie nie można wypłacić p"
+usun = "Zasady o wypłacie pensji z zajętego konta nie sprawdzono w tej partii; zdanie usunięte do ręcznego sprawdzenia."
+
+[[wpis]]
+pole = "mity"
+numer = 3
+poczatek = "Każdy zarzut wstrzymuje egzekucję. Tylko"
+usun = "Zarzut z ustawy egzekucyjnej (art. 33) jest w zbiorze, ale termin 7 dni i skutek wstrzymania nie zostały sprawdzone w tej partii; zdanie usunięte do ręcznego sprawdzenia."
+
+[[wpis]]
+pole = "mity"
+numer = 4
+poczatek = "Zażalenie albo wniosek o raty zatrzymują"
+podstawa = [
+  "egzekucja administracyjna | art. 17 § 2 | Wniesienie zażalenia nie wstrzymuje postępowania egzekucyjnego.",
+]
+
+[[wpis]]
+pole = "mity"
+numer = 5
+poczatek = "Zapłata przez bank i samodzielna zapłata"
+usun = "Stawki opłaty egzekucyjnej (10 % i 5 %) są w ustawie egzekucyjnej, ale nie przypisano ich do artykułu w tej partii; zdanie usunięte do ponownego sprawdzenia."
+
+[[wpis]]
+pole = "poza_skala"
+numer = 1
+poczatek = "Przekierowanie wpłat klientów na konto r"
+usun = "Przepis Kodeksu karnego nie jest w zbiorze tekstów aktów, więc zdania nie da się potwierdzić."
+
+[[wpis]]
+pole = "poza_skala"
+numer = 2
+poczatek = "Fikcyjna lista płac, żeby wyciągnąć pien"
+podstawa = [
+  "Kodeks karny skarbowy | art. 62 § 2 | Kto fakturę lub rachunek wystawia w sposób nierzetelny albo takim dokumentem się posługuje",
+]
+
+[[wpis]]
+pole = "poza_skala"
+numer = 3
+poczatek = "Antydatowana umowa lub faktura na rzecz "
+podstawa = [
+  "Kodeks karny skarbowy | art. 62 § 2 | Kto fakturę lub rachunek wystawia w sposób nierzetelny albo takim dokumentem się posługuje",
+]
+
+[[wpis]]
+pole = "poza_skala"
+numer = 4
+poczatek = "Przelanie oszczędności na konto za grani"
+usun = "Przepis Kodeksu karnego nie jest w zbiorze tekstów aktów, więc zdania nie da się potwierdzić."

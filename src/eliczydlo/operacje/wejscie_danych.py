@@ -17,7 +17,7 @@ from decimal import Decimal
 from enum import Enum, auto
 from typing import TYPE_CHECKING
 
-from eliczydlo.operacje.deklaracja import sprawdz_plik, ukryte_zlozone
+from eliczydlo.operacje.deklaracja import sprawdz_plik, ukryte_zlozone, zagniezdzona_jednostkowa
 from eliczydlo.silnik.kwoty import kwota_z_tekstu
 from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 from eliczydlo.silnik.okres import Okres
@@ -204,7 +204,9 @@ def _wypelnij[T: DataclassInstance](
     rozpakowane = {pole.nazwa: _rozpakuj(hints[pole.nazwa]) for pole in pola}
     krotki = {nazwa for nazwa, (_, typ) in rozpakowane.items() if typing.get_origin(typ) is tuple}
     plikowe = {nazwa for nazwa, (_, typ) in rozpakowane.items() if typ is Plik}
-    tekstowe = set(rozpakowane) - krotki - plikowe
+    # Pojedyncza zagnieżdżona dataklasa ma swoje pola z prefiksem `nazwa.`, więc jej nazwa nie jest polem tekstowym
+    jednostkowe = {pole.nazwa for pole in pola if zagniezdzona_jednostkowa(pole, hints[pole.nazwa])}
+    tekstowe = set(rozpakowane) - krotki - plikowe - jednostkowe
 
     proste, zagniezdzone = _rozdziel(teksty)
     proste_pliki, zagniezdzone_pliki = _rozdziel(pliki)
@@ -216,10 +218,10 @@ def _wypelnij[T: DataclassInstance](
         if klucz not in plikowe:
             bledy.append(_nieznane(prefiks + klucz))
     for glowa, reszta in zagniezdzone.items():
-        if glowa not in krotki:
+        if glowa not in krotki | jednostkowe:
             bledy.extend(_nieznane(f"{prefiks}{glowa}.{podklucz}") for podklucz in reszta)
     for glowa, reszta_pliku in zagniezdzone_pliki.items():
-        if glowa not in krotki:
+        if glowa not in krotki | jednostkowe:
             bledy.extend(_nieznane(f"{prefiks}{glowa}.{podklucz}") for podklucz in reszta_pliku)
 
     # Pole z wartością domyślną w dataclassie nie jest wymagane: brak odpowiedzi to ta wartość, nie odmowa.
@@ -259,6 +261,19 @@ def _wypelnij[T: DataclassInstance](
                     bledy.append(blad.z_polem(nazwa).opis())
             if plik is not None or not ma_domyslna:
                 wartosci[pole.nazwa] = plik
+        elif pole.nazwa in jednostkowe:
+            wartosc_jednostkowa = _jednostkowa(
+                pole,
+                typ,
+                nieobowiazkowe,
+                zagniezdzone.get(pole.nazwa, {}),
+                zagniezdzone_pliki.get(pole.nazwa, {}),
+                prefiks,
+                bledy,
+                formy,
+            )
+            if wartosc_jednostkowa is not None or not ma_domyslna:
+                wartosci[pole.nazwa] = wartosc_jednostkowa
         else:
             tekst = proste.get(pole.nazwa, "").strip()
             if tekst:
@@ -324,6 +339,30 @@ def _pozycje(
     if any(wartosc is None for wartosc in gotowe):
         return None
     return tuple(wartosc for wartosc in gotowe if wartosc is not None)
+
+
+def _jednostkowa(
+    pole: PoleWejscia,
+    typ: object,
+    nieobowiazkowe: bool,
+    teksty: Mapping[str, str],
+    pliki: Mapping[str, Plik],
+    prefiks: str,
+    bledy: list[OpisOdmowy],
+    formy: FormyDaty,
+) -> object | None:
+    # Pojedyncza dataklasa bez żadnego wpisu to brak wartości, a nie odmowa, gdy pole jest nieobowiązkowe.
+    nazwa = prefiks + pole.nazwa
+    if not pliki and not any(wartosc.strip() for wartosc in teksty.values()):
+        if not nieobowiazkowe:
+            bledy.append(_brak(pole, nazwa))
+        return None
+    # Gdy wpisano choć jedno pole, brak pozostałych wymaganych to zwykła odmowa z pełną nazwą pola, np. `rachunek.iban`
+    poczatek = len(bledy)
+    wynik = _wypelnij(_klasa(typ), pole.pozycje, teksty, pliki, f"{nazwa}.", bledy, formy)
+    if len(bledy) != poczatek:
+        return None
+    return wynik
 
 
 def _rozdziel[W](mapa: Mapping[str, W]) -> tuple[dict[str, W], dict[str, dict[str, W]]]:
@@ -501,6 +540,9 @@ def _na_teksty(pola: tuple[PoleWejscia, ...], dane: object, prefiks: str, wynik:
             for indeks, element in enumerate(wartosc):
                 _na_teksty(pole.pozycje, element, f"{nazwa}.{indeks}.", wynik)
             continue
+        if pole.pozycje:
+            _na_teksty(pole.pozycje, wartosc, f"{nazwa}.", wynik)
+            continue
         wynik.append((nazwa, tekst_pola(wartosc)))
 
 
@@ -549,3 +591,5 @@ def _sprawdz_gdy(
         if isinstance(wartosc, tuple):
             for indeks, element in enumerate(wartosc):
                 _sprawdz_gdy(pole.pozycje, element, cechy, f"{nazwa}.{indeks}.", bledy)
+        elif pole.pozycje and wartosc is not None:
+            _sprawdz_gdy(pole.pozycje, wartosc, cechy, f"{nazwa}.", bledy)

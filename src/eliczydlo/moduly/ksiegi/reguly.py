@@ -10,6 +10,7 @@ from eliczydlo.moduly.ksiegi import (
     reguly_korekta,
     reguly_obowiazek,
     reguly_polityka,
+    reguly_rozliczenie,
     reguly_uklad,
     reguly_uproszczenia_formy,
 )
@@ -53,6 +54,7 @@ WYBORY = (
     *reguly_uproszczenia_formy.WYBORY,
     *reguly_dekret.WYBORY,
     *reguly_polityka.WYBORY,
+    *reguly_rozliczenie.WYBORY,
     *reguly_inwentaryzacja.WYBORY,
     *reguly_obowiazek.WYBORY,
     reguly_uklad.WYBOR_UKLAD,

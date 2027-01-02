@@ -40,6 +40,8 @@ class ZmniejszPrzychod:
     numer_dokumentu: str
     dzien_dokumentu: date
     pozycje: tuple[PozycjaZmniejszenia, ...]
+    # Faktura korygująca, z której powstało zmniejszenie. `None` znaczy zmniejszenie ręczne.
+    faktura_sprzedazy_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

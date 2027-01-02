@@ -66,6 +66,16 @@ def czynne_w_okresie(conn: sqlite3.Connection, rok: Okres) -> tuple[JednostkaCfc
     return tuple(_jednostka(wiersz) for wiersz in wiersze)
 
 
+def czynne_przed(conn: sqlite3.Connection, nazwa: str, kraj: str, dzien: date) -> tuple[JednostkaCfc, ...]:
+    """Czynne wpisy tej samej jednostki (nazwa i kraj), których rok kończy się przed podanym dniem."""
+    wiersze = conn.execute(
+        f'SELECT {_KOLUMNY} FROM cit_cfc_rok AS c WHERE {sql_czynne} '
+        'AND c.nazwa = ? AND c.kraj = ? AND c."do" < ? ORDER BY c."do", c.id',
+        (nazwa, kraj, dzien.isoformat()),
+    ).fetchall()
+    return tuple(_jednostka(wiersz) for wiersz in wiersze)
+
+
 def dodaj(conn: sqlite3.Connection, naglowek: dict[str, int | str | None], teraz: datetime) -> int:
     return zapis.dodaj_zapis(conn, _TABELA, naglowek, teraz=teraz)
 

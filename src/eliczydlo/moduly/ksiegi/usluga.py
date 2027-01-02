@@ -60,6 +60,11 @@ from eliczydlo.moduly.ksiegi.usluga_polityka import (
     ustal_polityke,
     ustaw_osobe,
 )
+from eliczydlo.moduly.ksiegi.usluga_rozliczenie import (
+    KODY_ODMOW as KODY_ODMOW_ROZLICZENIA,
+    zapisz_rate,
+    zapisz_rezerwe_kosztu,
+)
 
 # Kody odmów, które moduł zgłasza sam. Kod z bazy (`baza.okres_zamkniety`) należy do silnika bazy.
 KODY_ODMOW: tuple[str, ...] = (
@@ -83,6 +88,7 @@ KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_POZYCJI,
     *KODY_ODMOW_DEKRETU,
     *KODY_ODMOW_REGUL_DEKRETU,
+    *KODY_ODMOW_ROZLICZENIA,
 )
 
 __all__ = [
@@ -101,6 +107,8 @@ __all__ = [
     "wprowadz_bilans_otwarcia",
     "wycofaj_konto",
     "zapisz_dekret",
+    "zapisz_rate",
+    "zapisz_rezerwe_kosztu",
     "zatwierdz_roboczy",
     "pokaz_pozycje",
     "przypisania",

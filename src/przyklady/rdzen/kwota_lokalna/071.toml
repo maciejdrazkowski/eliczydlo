@@ -1,0 +1,97 @@
+opis = "Rok 2026, Samochód ciężarowy 12 t i więcej: stawka 4939.57 zł ponad granicą 2026 (4809.70 zł), art. 10 ust. 3: kwota równa stawce."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+kategoria = "CIEZAROWY_OD_12"
+podstawa = "1"
+stawka = "4939.57"
+miesiace = "12"
+miesiace_roku = "12"
+
+[[pominiete]]
+pole = "kategoria"
+powod = "wybiera wiersz tabeli granic, sama kategoria nie wchodzi do rachunku"
+podstawy = [3]
+
+[[fakt]]
+id = "granica"
+klucz = "rdzen.transport_granice/ciezarowy_od_12/granica"
+wartosc = "4809.70"
+podstawy = [3, 1]
+
+[[podstawa]]
+eli = "MP/2025/726"
+jednostka = "pkt 2"
+cytat = "2) art. 10 ust. 1:"
+
+[[podstawa]]
+eli = "DU/1991/31"
+jednostka = "art. 6 ust. 5"
+cytat = "Jeżeli obowiązek podatkowy powstał lub wygasł w ciągu roku, podatek za ten rok ustala się proporcjonalnie do liczby miesięcy, w których istniał obowiązek."
+
+[[podstawa]]
+eli = "DU/1991/31"
+jednostka = "art. 10 ust. 1"
+cytat = "Rada gminy określa, w drodze uchwały, wysokość stawek podatku od środków transportowych, z tym że roczna stawka podatku od jednego środka transportowego nie może przekroczyć:"
+
+[[podstawa]]
+eli = "DU/1991/31"
+jednostka = "art. 11 ust. 3"
+cytat = "Jeżeli obowiązek podatkowy powstał lub wygasł w ciągu roku, podatek za ten rok ustala się proporcjonalnie do liczby miesięcy, w których istniał obowiązek."
+
+[[podstawa]]
+eli = "DU/1991/31"
+jednostka = "art. 10 ust. 3"
+cytat = "górnej granicy stawki nie uwzględnia się."
+
+[[rachunek]]
+krok = "stawka_w_granicy"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.stawka", "fakt.granica"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "ponad_granice"
+dzialanie = "ustal"
+z = ["krok.stawka_w_granicy"]
+wynik = true
+podstawy = [5]
+
+[[rachunek]]
+krok = "roczny"
+dzialanie = "iloczyn"
+z = ["dane.stawka", "dane.podstawa"]
+wynik = "4939.57"
+podstawy = [3]
+
+[[rachunek]]
+krok = "za_miesiace"
+dzialanie = "iloczyn"
+z = ["krok.roczny", "dane.miesiace"]
+wynik = "59274.84"
+podstawy = [2]
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "iloraz"
+z = ["krok.za_miesiace", "dane.miesiace_roku"]
+wynik = "4939.57"
+podstawy = [4]
+
+[ustalenia]
+stawka_w_granicy = false
+ponad_granice = true
+
+[wynik]
+kwota = "4939.57"
+
+[autor]
+sesja = "17-P2-N091N10"
+dzien = 2027-01-02

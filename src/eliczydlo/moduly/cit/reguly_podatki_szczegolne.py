@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import calendar
 from datetime import date
+from typing import assert_never
 
-from eliczydlo.moduly.cit.dane_podatki_szczegolne import DanePrzerzuconych, DaneZbyciaUdzialow
+from eliczydlo.moduly.cit.dane_podatki_szczegolne import DanePrzerzuconych, DaneZbyciaUdzialow, RodzajZbywcy
 from eliczydlo.moduly.cit.podstawy import (
     BRAK_FORMA,
     CIT_24AA_1,
@@ -24,6 +25,8 @@ from eliczydlo.moduly.cit.podstawy import (
     CIT_28H_1,
     OD_ROKU_PODATKOWEGO,
     OP_63_1,
+    PIT_41_4G,
+    PIT_41_4H,
 )
 from eliczydlo.silnik.firma import Forma, Opodatkowanie
 from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie
@@ -36,6 +39,8 @@ from eliczydlo.silnik.wybor import Brak, Gdy, Stan, Wiersz, Wybor
 KLUCZ_WYBORU_PRZERZUCONE = "cit.podatek_przerzucony"
 KLUCZ_WYBORU_ZALICZKI = "cit.zaliczka_nieruchomosciowa"
 KLUCZ_TERMINU_ZALICZKI = "cit.nieruchomosciowa_termin_zaliczki"
+# Od tej daty osoba fizyczna jest zbywcą objętym zaliczką. Wcześniej przepisu nie ma i reguła odmawia.
+KLUCZ_ZBYWCY_FIZYCZNEGO = "cit.nieruchomosciowa_zbywca_fizyczny"
 # Ustalenie, pod którym termin zaliczki trafia do wyniku. Usługa czyta termin po tej nazwie.
 KLUCZ_USTALENIA_TERMINU = "termin_zaliczki"
 
@@ -43,7 +48,14 @@ KOD_PRZEROZUCONE_RYCZALT = "cit.przerzucone_na_ryczalcie"
 KOD_BRAK_UDZIALU = "cit.przerzucone_brak_udzialu"
 KOD_BRAK_KWOTY = "cit.nieruchomosciowa_brak_kwoty"
 KOD_NIE_DOTYCZY = "cit.nieruchomosciowa_nie_dotyczy"
-KODY_ODMOW: tuple[str, ...] = (KOD_PRZEROZUCONE_RYCZALT, KOD_BRAK_UDZIALU, KOD_BRAK_KWOTY, KOD_NIE_DOTYCZY)
+KOD_INNY_RODZAJ = "cit.nieruchomosciowa_inny_rodzaj"
+KODY_ODMOW: tuple[str, ...] = (
+    KOD_PRZEROZUCONE_RYCZALT,
+    KOD_BRAK_UDZIALU,
+    KOD_BRAK_KWOTY,
+    KOD_NIE_DOTYCZY,
+    KOD_INNY_RODZAJ,
+)
 
 _OKNO_OD_ROKU = Okno(OD_ROKU_PODATKOWEGO, None)
 _GDY_CIT = Gdy(forma=(Forma.SPOLKA_ZOO,), opodatkowanie=(Opodatkowanie.CIT,))
@@ -51,11 +63,12 @@ _GDY_CIT_I_RYCZALT = Gdy(forma=(Forma.SPOLKA_ZOO,), opodatkowanie=(Opodatkowanie
 _GDY_RYCZALT = Gdy(forma=(Forma.SPOLKA_ZOO,), opodatkowanie=(Opodatkowanie.CIT_ESTONSKI,))
 
 
-def koniec_okna(pierwsza: date) -> date:
-    """Ostatni dzień okna zaliczki: koniec miesiąca pierwszej transakcji przesunięty o dwanaście miesięcy."""
+def koniec_okna(pierwsza: date, miesiace: int) -> date:
+    """Ostatni dzień okna zaliczki: koniec miesiąca pierwszej transakcji przesunięty o `miesiace` miesięcy."""
     # Usługa wybiera pierwszą transakcję okna tą datą, a reguła liczy tylko transakcje podane przez usługę.
-    rok = pierwsza.year + 1
-    return date(rok, pierwsza.month, calendar.monthrange(rok, pierwsza.month)[1])
+    rok, miesiac_indeks = divmod(pierwsza.year * 12 + (pierwsza.month - 1) + miesiace, 12)
+    miesiac = miesiac_indeks + 1
+    return date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
 
 
 def podatek_przerzucony(r: Rachunek, d: DanePrzerzuconych) -> Obliczenie:
@@ -183,23 +196,41 @@ def zaliczka_nieruchomosciowa(r: Rachunek, d: DaneZbyciaUdzialow) -> Obliczenie:
             pole="transakcje.0.udzial",
         )
     ocenianej = d.transakcje[-1]
+    # Podmiot i osoba fizyczna liczą tę samą zaliczkę, ale z innych przepisów: CIT art. 26aa albo PIT art. 41 ust. 4f do 4h.
+    match d.rodzaj_zbywcy:
+        case RodzajZbywcy.PODMIOT:
+            przepisy_progu = (CIT_26AA_1_2,)
+            przepisy_podstawy = (CIT_26AA_1,)
+        case RodzajZbywcy.OSOBA_FIZYCZNA:
+            # Przed 1.04.2026 przepisu nie ma i `obowiazuje` odmawia, bo znamy go dopiero od tej daty.
+            if not r.obowiazuje(KLUCZ_ZBYWCY_FIZYCZNEGO, ocenianej.dzien):
+                raise Odmowa(
+                    kod=KOD_NIE_DOTYCZY,
+                    komunikat="Spółka nie pobiera zaliczki od tej transakcji.",
+                    co_dalej="Zachowaj dane zbywcy.",
+                    pole="transakcje.0.udzial",
+                )
+            przepisy_progu = (PIT_41_4G,)
+            przepisy_podstawy = (PIT_41_4H,)
+        case _ as nieznany:
+            assert_never(nieznany)
     udzialy = tuple(
         r.dana(f"transakcja.{n}.udzial", f"Udział w transakcji {n + 1}", t.udzial, Jednostka.ULAMEK)
         for n, t in enumerate(d.transakcje)
     )
     suma_przed = r.suma(
         "udzialy.przed", "Udziały w oknie przed oceniana transakcją", *udzialy[:-1],
-        przepisy=(CIT_26AA_1_2,), jednostka=Jednostka.ULAMEK,
+        przepisy=przepisy_progu, jednostka=Jednostka.ULAMEK,
     )
-    suma = r.suma("udzialy.suma", "Suma udziałów w oknie", *udzialy, przepisy=(CIT_26AA_1_2,), jednostka=Jednostka.ULAMEK)
+    suma = r.suma("udzialy.suma", "Suma udziałów w oknie", *udzialy, przepisy=przepisy_progu, jednostka=Jednostka.ULAMEK)
     prog = r.przepis("cit.nieruchomosciowa_prog")
     przed = r.porownaj(
         "progi.przed", "Próg 5 % osiągnięty przed oceniana transakcją", suma_przed, Relacja.NIE_MNIEJSZE, prog,
-        przepisy=(CIT_26AA_1_2,),
+        przepisy=przepisy_progu,
     )
     po = r.porownaj(
         "progi.po", "Próg 5 % osiągnięty z oceniana transakcją", suma, Relacja.NIE_MNIEJSZE, prog,
-        przepisy=(CIT_26AA_1_2,),
+        przepisy=przepisy_progu,
     )
     if not po:
         raise Odmowa(
@@ -229,9 +260,9 @@ def zaliczka_nieruchomosciowa(r: Rachunek, d: DaneZbyciaUdzialow) -> Obliczenie:
                 co_dalej="Wpisz jedną z tych kwot.",
                 pole=f"transakcje.{n}.wartosc_rynkowa",
             )
-    podstawa = r.suma("podstawa", "Podstawa zaliczki", *podstawy, przepisy=(CIT_26AA_1,))
+    podstawa = r.suma("podstawa", "Podstawa zaliczki", *podstawy, przepisy=przepisy_podstawy)
     stawka = r.przepis("cit.nieruchomosciowa_stawka")
-    zaliczka_surowa = r.iloczyn("zaliczka_surowa", "Zaliczka 19 % od podstawy", podstawa, stawka, przepisy=(CIT_26AA_1,))
+    zaliczka_surowa = r.iloczyn("zaliczka_surowa", "Zaliczka 19 % od podstawy", podstawa, stawka, przepisy=przepisy_podstawy)
     zaliczka = r.zaokraglij("podatek", "Zaliczka", zaliczka_surowa, Zaokraglenie.ZLOTY_OD_50_GR, (OP_63_1,))
     r.termin(KLUCZ_TERMINU_ZALICZKI, ocenianej.dzien, jako=KLUCZ_USTALENIA_TERMINU)
     return r.wynik(podstawa, zaliczka)

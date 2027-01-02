@@ -10,10 +10,12 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, datetime
+from typing import Literal
 
 from eliczydlo.moduly.kpir.dane_wpis import OznaczenieWpisu, RodzajDowodu, RodzajZapisu, ZrodloWpisu
 from eliczydlo.silnik.baza import zapis
 from eliczydlo.silnik.baza.klasy import SqlWartosc
+from eliczydlo.silnik.baza.odczyt import sql_czynne, sql_do_wydruku
 
 TABELA = "kpir_wpis"
 TABELA_KWOT = "kpir_wpis_kwota"
@@ -179,3 +181,37 @@ def stornuj(
 def dopnij(conn: sqlite3.Connection, wpis_id: int, wartosci: dict[str, SqlWartosc]) -> None:
     """Dopina kolumny, które były puste. Drugą zmianę odrzuca baza."""
     zapis.dopnij(conn, TABELA, wpis_id, wartosci)
+
+
+# `ekran` to zatwierdzone wpisy razem ze stornami, bo storno i wpis zerują się w sumie. `wydruk` bez par z tego samego
+# miesiąca. `czynne` bez wpisów, które storno odwróciło, i bez samych storn.
+Zrodlo = Literal["ekran", "wydruk", "czynne"]
+
+
+def _sql_zrodla(zrodlo: Zrodlo) -> str:
+    if zrodlo == "ekran":
+        return sql_czynne(TABELA)
+    if zrodlo == "wydruk":
+        return sql_do_wydruku(TABELA)
+    return f"(SELECT * FROM {TABELA} AS w WHERE {_CZYNNY})"
+
+
+def wpisy(conn: sqlite3.Connection, zrodlo: Zrodlo, od: date, do: date) -> tuple[WierszWpisu, ...]:
+    """Wpisy z dniem ujęcia w okresie, rosnąco po roku i numerze księgi."""
+    surowe: list[_Surowy] = conn.execute(
+        f"SELECT {_KOLUMNY} FROM {_sql_zrodla(zrodlo)} AS w "
+        "WHERE w.data_ujecia BETWEEN ? AND ? ORDER BY w.rok, w.lp",
+        (od.isoformat(), do.isoformat()),
+    ).fetchall()
+    return tuple(_wiersz(surowy) for surowy in surowe)
+
+
+def kwoty_okresu(conn: sqlite3.Connection, zrodlo: Zrodlo, od: date, do: date) -> tuple[tuple[int, str, int], ...]:
+    """Kwoty wpisów z dniem ujęcia w okresie: numer wpisu, kolumna i kwota w groszach, w kolejności zapisu."""
+    wiersze: list[tuple[int, str, int]] = conn.execute(
+        f"SELECT k.wpis_id, k.kolumna, k.kwota_gr FROM {TABELA_KWOT} AS k "
+        f"JOIN {_sql_zrodla(zrodlo)} AS w ON w.id = k.wpis_id "
+        "WHERE w.data_ujecia BETWEEN ? AND ? ORDER BY k.wpis_id, k.id",
+        (od.isoformat(), do.isoformat()),
+    ).fetchall()
+    return tuple((int(wpis_id), str(kolumna), int(kwota_gr)) for wpis_id, kolumna, kwota_gr in wiersze)

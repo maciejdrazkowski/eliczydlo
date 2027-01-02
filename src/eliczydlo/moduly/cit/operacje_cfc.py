@@ -9,6 +9,7 @@ from datetime import date
 from typing import Never
 
 from eliczydlo.moduly.cit import usluga_cfc as usluga
+from eliczydlo.moduly.cit.operacje_pozyczki import dostepnosc_spolki
 from eliczydlo.moduly.cit.dane_cfc import (
     CofnietyCfc,
     CofnijCfc,
@@ -27,7 +28,6 @@ from eliczydlo.operacje.deklaracja import (
     CofaOperacja,
     CzynnoscWiersza,
     KolumnaWyniku,
-    Menu,
     Operacja,
     PoleWejscia,
     Skutek,
@@ -130,6 +130,19 @@ type OperacjaCfc = (
     | Operacja[DaneTerminuRejestrowCfc, Termin, Never, Never]
 )
 
+# Dzień, na który liczy się warunek spółki: dzień listy, koniec roku jednostki albo dzień otrzymania żądania.
+def _dzien_listy(p: PokazCfc) -> date:
+    return p.dzien
+
+
+def _dzien_zapisu(p: DodajCfc) -> date:
+    return p.rok_do
+
+
+def _dzien_terminu(p: DaneTerminuRejestrowCfc) -> date:
+    return p.otrzymano
+
+
 OPERACJE_CFC: tuple[OperacjaCfc, ...] = (
     Operacja(
         klucz="cit.cfc",
@@ -157,7 +170,9 @@ OPERACJE_CFC: tuple[OperacjaCfc, ...] = (
                 ),
             ),
         ),
-        menu=Menu("CIT", 32),
+        ekran="/cit/cfc",
+        dzien=_dzien_listy,
+        dostepnosc=dostepnosc_spolki,
     ),
     Operacja(
         klucz="cit.cfc_zapisz",
@@ -214,7 +229,11 @@ OPERACJE_CFC: tuple[OperacjaCfc, ...] = (
         cofniecie=_COFNIECIE_WPISU,
         cofa_operacja=_COFA_DODANIE,
         ekran="/cit/cfc",
+        dzien=_dzien_zapisu,
+        dostepnosc=dostepnosc_spolki,
     ),
+    # Bez `dostepnosc`: polecenie niesie tylko numer jednostki, a jej rok trzeba odczytać z bazy, więc dnia nie ma skąd wziąć.
+    # Wiersz z odsyłaczem stoi na liście `cit.cfc`, która w JDG nie jest w menu.
     Operacja(
         klucz="cit.cfc_cofnij",
         nazwa="Cofnij jednostkę kontrolowaną",
@@ -238,5 +257,7 @@ OPERACJE_CFC: tuple[OperacjaCfc, ...] = (
         wykonaj=_termin_rejestrow,
         pola=(PoleWejscia(nazwa="otrzymano", etykieta="Dzień otrzymania żądania"),),
         wynik=WynikKarta(zdanie=_zdanie_terminu),
+        dzien=_dzien_terminu,
+        dostepnosc=dostepnosc_spolki,
     ),
 )

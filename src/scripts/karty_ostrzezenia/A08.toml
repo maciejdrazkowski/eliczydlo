@@ -1,0 +1,47 @@
+[[wpis]]
+pole = "mity"
+numer = 1
+poczatek = "Zapłacę bieżący VAT, a stary poczeka: wp"
+podstawa = [
+  "Ordynacja podatkowa | art. 62 § 1 | na poczet zaległości podatkowej o najwcześniejszym terminie płatności we wskazanym przez podatnika podatku",
+]
+
+[[wpis]]
+pole = "mity"
+numer = 2
+poczatek = "W ZUS wpłacam tylko na wybraną składkę: "
+usun = "Przepisu ZUS nie sprawdzono w tej partii; zdanie usunięte do ręcznego sprawdzenia."
+
+[[wpis]]
+pole = "mity"
+numer = 3
+poczatek = "Rachunek VAT służy tylko do VAT: można z"
+usun = "Zasady płatności PIT, CIT i ZUS z rachunku VAT nie sprawdzono w tej partii; zdanie usunięte do ręcznego sprawdzenia."
+
+[[wpis]]
+pole = "mity"
+numer = 4
+poczatek = "Raty chronią zarząd: nie zwalniają z obo"
+podstawa = [
+  "Prawo upadłościowe | art. 21 ust. 1 | Dłużnik jest obowiązany, niepóźniej niż w terminie trzydziestu dni od dnia, w którym wystąpiła podstawa do ogłoszenia upadłości, zgłosić w sądzie wniosek o ogłoszenie upadłości.",
+]
+
+[[wpis]]
+pole = "poza_skala"
+numer = 1
+poczatek = "Spłata tylko znajomego lub powiązanego w"
+usun = "Przepis Kodeksu karnego nie jest w zbiorze tekstów aktów, więc zdania nie da się potwierdzić."
+
+[[wpis]]
+pole = "poza_skala"
+numer = 2
+poczatek = "Chowanie pieniędzy na cudzym rachunku pr"
+usun = "Przepis Kodeksu karnego nie jest w zbiorze tekstów aktów, więc zdania nie da się potwierdzić."
+
+[[wpis]]
+pole = "poza_skala"
+numer = 3
+poczatek = "Antydatowanie dokumentów, żeby przesunąć"
+podstawa = [
+  "Kodeks karny skarbowy | art. 62 § 2 | Kto fakturę lub rachunek wystawia w sposób nierzetelny albo takim dokumentem się posługuje",
+]

@@ -65,6 +65,7 @@ from eliczydlo.strona.ekrany.firma_dane import EKRAN_FIRMA_DANE  # noqa: E402
 from eliczydlo.strona.ekrany.wspolnicy import EKRAN_OSOBY, EKRAN_WSPOLNICY  # noqa: E402
 from eliczydlo.strona.ekrany.wspolnik_wystapil import EKRAN as EKRAN_WSPOLNIK_WYSTAPIL  # noqa: E402
 from eliczydlo.strona.ekrany.pit_darowizna import EKRAN as EKRAN_PIT_DAROWIZNA  # noqa: E402
+from eliczydlo.strona.ekrany.pit_wybory import EKRAN as EKRAN_PIT_WYBORY  # noqa: E402
 from eliczydlo.strona.ekrany.o_programie import EKRAN as EKRAN_O_PROGRAMIE  # noqa: E402
 from eliczydlo.strona.ekrany.umowa_placowa import EKRAN as EKRAN_UMOWA_PLACOWA  # noqa: E402
 from eliczydlo.strona.ekrany.ksiegi_dekret import EKRAN as EKRAN_KSIEGI_DEKRET  # noqa: E402
@@ -78,6 +79,9 @@ from eliczydlo.strona.ekrany.faktury_oss import EKRAN as EKRAN_FAKTURY_OSS  # no
 from eliczydlo.strona.ekrany.ulgi import EKRANY_ULGI  # noqa: E402
 from eliczydlo.strona.ekrany.ordynacja_sprawy import EKRAN as EKRAN_SPRAWY_URZEDOWE  # noqa: E402
 from eliczydlo.strona.ekrany.place_zgloszenie import EKRAN as EKRAN_PLACE_ZGLOSZENIE  # noqa: E402
+from eliczydlo.strona.ekrany.cit_samochod import EKRAN as EKRAN_CIT_SAMOCHOD  # noqa: E402
+from eliczydlo.strona.ekrany.cit_cfc import EKRAN as EKRAN_CIT_CFC  # noqa: E402
+from eliczydlo.strona.ekrany.kpir_wpis import EKRAN as EKRAN_KPIR_WPIS  # noqa: E402
 
 EKRANY: tuple[Ekran, ...] = (
     EKRAN_PCC_CZYNNOSC,
@@ -91,6 +95,7 @@ EKRANY: tuple[Ekran, ...] = (
     EKRAN_WSPOLNICY,
     EKRAN_WSPOLNIK_WYSTAPIL,
     EKRAN_PIT_DAROWIZNA,
+    EKRAN_PIT_WYBORY,
     EKRAN_O_PROGRAMIE,
     EKRAN_UMOWA_PLACOWA,
     EKRAN_KSIEGI_DEKRET,
@@ -102,5 +107,8 @@ EKRANY: tuple[Ekran, ...] = (
     EKRAN_DORADCA_POMYSLY,
     EKRAN_SPRAWY_URZEDOWE,
     EKRAN_PLACE_ZGLOSZENIE,
+    EKRAN_CIT_SAMOCHOD,
+    EKRAN_CIT_CFC,
+    EKRAN_KPIR_WPIS,
     *EKRANY_ULGI,
 )

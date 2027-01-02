@@ -125,6 +125,7 @@ def _zmien(
     stawka: str | None = "19",
     zrodlo: str | None = "dziennik urzędowy",
     powod: str = "",
+    kraj: str | None = "PL",
 ) -> int:
     return usluga_oss.zmien_oss(
         k,
@@ -134,6 +135,7 @@ def _zmien(
             stawka=None if stawka is None else Decimal(stawka),
             zrodlo=zrodlo,
             powod=powod,
+            kraj_wysylki=kraj,
         ),
     ).zmieniono
 
@@ -378,3 +380,32 @@ def test_podglad_mowi_skutek_i_zmiany_bez_zapisu(conn: sqlite3.Connection, k: Ko
     assert podglad.zmiany[0].bylo == "WSTO, stawka 19 %, źródło dziennik"
     assert podglad.zmiany[0].bedzie == "TBE, stawka 21 %, źródło art. 1"
     assert conn.execute("SELECT COUNT(*) FROM faktura_oss_oznaczenie").fetchone()[0] == 0
+
+
+def test_wsto_zapisuje_kraj_wysylki_i_oddaje_go_do_deklaracji(conn: sqlite3.Connection, k: Kontekst) -> None:
+    faktura_id = _sprzedaz(conn, numer="FV/5/2026", data_wystawienia=date(2026, 3, 5), pozycje=((1000, "100.00", None),))
+    _zmien(k, _pozycje_ids(conn, faktura_id), RodzajOss.WSTO, kraj="pl")
+
+    wysylki = usluga_odczyt.wysylki_wsto_oss(k, KWARTAL_1)
+
+    assert [(w.numer, w.kraj_wysylki) for w in wysylki] == [("FV/5/2026", "PL")]
+
+
+def test_wsto_bez_kraju_wysylki_to_brak_pola(conn: sqlite3.Connection, k: Kontekst) -> None:
+    faktura_id = _sprzedaz(conn, numer="FV/6/2026", data_wystawienia=date(2026, 3, 5), pozycje=((1000, "100.00", None),))
+
+    with pytest.raises(Odmowa) as blad:
+        _zmien(k, _pozycje_ids(conn, faktura_id), RodzajOss.WSTO, kraj=None)
+
+    assert blad.value.kod == "faktury.oss_brak_kraju"
+    assert blad.value.pole == "kraj_wysylki"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_oss_oznaczenie").fetchone()[0] == 0
+
+
+def test_wsto_z_kolumn_pozycji_bez_decyzji_nie_ma_kraju(conn: sqlite3.Connection, k: Kontekst) -> None:
+    # Pozycja oznaczona przed decyzją niesie tylko rodzaj i stawkę. Kraju nie wolno z tego odgadnąć.
+    _sprzedaz(conn, numer="FV/7/2026", data_wystawienia=date(2026, 3, 5), pozycje=((1000, "100.00", ("wsto", "19", "dziennik")),))
+
+    wysylki = usluga_odczyt.wysylki_wsto_oss(k, KWARTAL_1)
+
+    assert [w.kraj_wysylki for w in wysylki] == [None]

@@ -345,10 +345,19 @@ def ukryte_zlozone(polecenie: type, pola: tuple[PoleWejscia, ...]) -> frozenset[
     )
 
 
+def zagniezdzona_jednostkowa(pole: PoleWejscia, adnotacja: object) -> bool:
+    """Pole z `pozycje` i typem pojedynczej dataklasy (np. `prawo: DanePrawa | None`) to jedna zagnieżdżona dataklasa.
+
+    Jej pola mają w wejściu prefiks z kropką, np. `prawo.sposob`. Krotka `tuple[X, ...]` to inna droga i tu się nie liczy.
+    """
+    typ, _ = _bez_none(adnotacja)
+    return bool(pole.pozycje) and typing.get_origin(typ) is None and isinstance(typ, type) and dataclasses.is_dataclass(typ)
+
+
 def _pola_z_typami(
     klucz: str, pola: tuple[PoleWejscia, ...], typy: dict[str, object]
 ) -> Iterator[tuple[PoleWejscia, object]]:
-    # Każde pole dataklasy musi mieć PoleWejscia, a pozycje `tuple[X, ...]` opisują pola X
+    # Każde pole dataklasy musi mieć PoleWejscia, a pozycje `tuple[X, ...]` i zagnieżdżona dataklasa opisują swoje pola
     nazwy = {pole.nazwa for pole in pola}
     for nazwa in typy:
         if nazwa not in nazwy:
@@ -363,3 +372,5 @@ def _pola_z_typami(
             (element, *_) = typing.get_args(typ)
             if isinstance(element, type) and dataclasses.is_dataclass(element):
                 yield from _pola_z_typami(klucz, pole.pozycje, typy_pol(element))
+        elif zagniezdzona_jednostkowa(pole, adnotacja):
+            yield from _pola_z_typami(klucz, pole.pozycje, typy_pol(typ))

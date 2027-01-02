@@ -1,0 +1,70 @@
+[[wpis]]
+pole = "mity"
+numer = 1
+poczatek = "Korekta JPK z art. 16a KKS załatwia spóź"
+podstawa = [
+  "Kodeks karny skarbowy | art. 16a § 1 | Nie podlega karze za przestępstwo skarbowe lub wykroczenie skarbowe sprawca czynu zabronionego dotyczącego złożenia deklaracji lub przesłania księgi, jeżeli po jego popełnieniu została złożona organowi podatkowemu prawnie skuteczna korekta deklaracji lub księgi",
+]
+
+[[wpis]]
+pole = "mity"
+numer = 2
+poczatek = "Zapłacę w 7 dni i będzie połowa odsetek."
+podstawa = [
+  "Ordynacja podatkowa | art. 56a § 1 pkt 1 | złożenia prawnie skutecznej korekty deklaracji, niepóźniej niż w terminie 6 miesięcy od dnia upływu terminu do złożenia deklaracji",
+]
+
+[[wpis]]
+pole = "mity"
+numer = 3
+poczatek = "JPK bez VAT do zapłaty można wysłać kied"
+podstawa = [
+  "Kodeks karny skarbowy | art. 61a § 3 | Karze określonej w § 2 podlega także ten, kto księgę przesyła po terminie lub wadliwą.",
+]
+
+[[wpis]]
+pole = "mity"
+numer = 4
+poczatek = "Spóźniony JPK traci VAT naliczony. Nie: "
+podstawa = [
+  "Ustawa o VAT | art. 86 ust. 11 | może obniżyć kwotę podatku należnego w deklaracji podatkowej za jeden z trzech następnych okresów rozliczeniowych",
+  "Ustawa o VAT | art. 86 ust. 13 | niepóźniej jednak niż w ciągu 5 lat, licząc od początku roku, w którym powstało prawo do obniżenia kwoty podatku należnego.",
+]
+
+[[wpis]]
+pole = "mity"
+numer = 5
+poczatek = "Czynny żal trzeba zanieść do urzędu. Nie"
+podstawa = [
+  "Kodeks karny skarbowy | art. 16 § 4a | Zawiadomienie do finansowego organu postępowania przygotowawczego może być złożone także za pośrednictwem konta w e-Urzędzie Skarbowym.",
+]
+
+[[wpis]]
+pole = "poza_skala"
+numer = 1
+poczatek = "Wpisać w programie albo urzędowi datę zł"
+podstawa = [
+  "Kodeks karny skarbowy | art. 56 § 1 | Podatnik, który składając organowi podatkowemu, innemu uprawnionemu organowi lub płatnikowi deklarację lub oświadczenie, podaje nieprawdę lub zataja prawdę",
+]
+
+[[wpis]]
+pole = "poza_skala"
+numer = 2
+poczatek = "Wysłać pusty albo zaniżony JPK, żeby zdą"
+podstawa = [
+  "Kodeks karny skarbowy | art. 56 § 1 | Podatnik, który składając organowi podatkowemu, innemu uprawnionemu organowi lub płatnikowi deklarację lub oświadczenie, podaje nieprawdę lub zataja prawdę",
+]
+
+[[wpis]]
+pole = "poza_skala"
+numer = 3
+poczatek = "Zawieszenie działalności wpisane wstecz "
+podstawa = [
+  "Ustawa o VAT | art. 99 ust. 1 | Podatnicy, o których mowa w art. 15, są obowiązani składać w urzędzie skarbowym deklaracje podatkowe za okresy miesięczne w terminie do 25. dnia miesiąca następującego po każdym kolejnym miesiącu",
+]
+
+[[wpis]]
+pole = "poza_skala"
+numer = 4
+poczatek = "Czekać, aż karalność się przedawni | Nie"
+usun = "Zdanie podaje 2 lata wydłużenia karalności po wszczęciu postępowania. Art. 44 § 5 KKS daje 5 lat (pkt 1) albo 10 lat (pkt 2) dla przestępstwa skarbowego; 2 lata dotyczą wykroczenia z art. 51 § 2 KKS."

@@ -37,6 +37,8 @@ class DanePodatkuCfc:
     podatek_zagraniczny: Decimal
     podatek_jednostki_zaleznej: Decimal
     koniec_roku: date
+    # Dochód tej jednostki wszedł już do podstawy z pkt 1 do 3 albo 5 w latach wcześniejszych. Wyłącza to 8 % przy pkt 4.
+    dochod_uwzgledniony_wczesniej: bool = False
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,0 +1,14 @@
+{# Ekran kosztów samochodu: formularz kosztu i formularz dowodu emisji. Tylko makra, bez własnego HTML i bez arytmetyki. #}
+{% extends "baza.html" %}
+{% from "skladniki.html" import naglowek, formularz, komunikat, czesc with context %}
+{% block tytul %}{{ e.tytul }}{% endblock %}
+{% block tresc %}
+{% if e.komunikat %}{{ komunikat(e.komunikat) }}{% endif %}
+{{ naglowek(e.tytul, e.zdanie) }}
+{% call czesc("Koszt samochodu") %}
+{{ formularz(e.koszt, podsumowanie=false, braki=e.komunikat.pola if e.komunikat else ()) }}
+{% endcall %}
+{% call czesc("Dowód emisji") %}
+{{ formularz(e.dowod, podsumowanie=false) }}
+{% endcall %}
+{% endblock %}

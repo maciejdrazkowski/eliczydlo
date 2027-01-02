@@ -1,6 +1,6 @@
 """Usługa przekształcenia JDG w spółkę z o.o.: zapis, poprawa, cofnięcie, odczyty i NIP-y powiązane z przekształceniem.
 
-Zapis i poprawa idą w jednej transakcji: zdarzenie przekształcenia, koniec działalności i ustawienie NIP-u spółki.
+Zapis i poprawa idą w jednej transakcji: zdarzenie przekształcenia z NIP-em spółki i koniec działalności.
 Podgląd to ten sam zapis zrobiony w transakcji, która zostaje wycofana, więc odmawia wszystkiego, co odmówi zapis.
 """
 
@@ -44,11 +44,9 @@ KODY_ODMOW: tuple[str, ...] = (
     "rdzen.przeksztalcenie_przed_poczatkiem",
     "rdzen.przeksztalcenia_nie_ma",
     "rdzen.pochodzenie_tylko_spolka",
-    "rdzen.przeksztalcenie_wstecz_z_nip",
 )
 
-# NIP spółki i NIP działalności trzymają się w ustawieniach od dnia, w którym obowiązują.
-KLUCZ_SPOLKI = "firma.spolka_po_przeksztalceniu"
+# NIP działalności trzyma się w ustawieniach od dnia, w którym obowiązuje. NIP spółki należy do zdarzenia.
 KLUCZ_POCHODZENIA = "firma.powstala_z"
 UWAGA_DAWNA = "Skutków podatkowych dla tak dawnej daty program nie sprawdził."
 UWAGA_PO_ZAPISIE = "Zaległości z czasu JDG rozlicz z NIP przedsiębiorcy."
@@ -98,9 +96,7 @@ def zapisane_przeksztalcenie(k: Kontekst) -> Przeksztalcenie | None:
     if not czynne:
         return None
     zapis = czynne[0]
-    # Pusty napis w ustawieniu znaczy, że NIP spółki został wycofany, więc spółki nie ma.
-    nip = ustawienie_na(k, KLUCZ_SPOLKI, zapis.data)
-    return Przeksztalcenie(zapis.id, zapis.data, nip or None)
+    return Przeksztalcenie(zapis.id, zapis.data, zapis.nip_spolki)
 
 
 def zapisz_pochodzenie(k: Kontekst, p: ZapiszPochodzenie) -> Pochodzenie:
@@ -126,38 +122,26 @@ def pochodzenie(k: Kontekst) -> Pochodzenie | None:
 def _zapisz(k: Kontekst, p: Przeksztalc) -> WynikPrzeksztalcenia:
     wymagaj_aktywnej(k.conn, "rdzen.przeksztalc")
     wynik = _sprawdz_i_policz(k, p.dzien_wpisu, p.kontynuacja_dozwolona, p.nip_spolki)
-    zapisane = zapisz_zdarzenie(k, NoweZdarzenie(RodzajZdarzenia.PRZEKSZTALCENIE, p.dzien_wpisu))
+    zapisane = zapisz_zdarzenie(
+        k, NoweZdarzenie(RodzajZdarzenia.PRZEKSZTALCENIE, p.dzien_wpisu, nip_spolki=p.nip_spolki)
+    )
     zakoncz_w_transakcji(k, Zakoncz(wynik.ostatni_dzien_jdg, PowodKonca.PRZEKSZTALCENIE))
-    if p.nip_spolki is not None:
-        zmien_ustawienie(k, KLUCZ_SPOLKI, p.nip_spolki, p.dzien_wpisu)
     return replace(wynik, zdarzenie_id=zapisane)
 
 
 def _popraw(k: Kontekst, p: PoprawPrzeksztalcenie) -> WynikPrzeksztalcenia:
     wymagaj_aktywnej(k.conn, "rdzen.przeksztalcenie_popraw")
     stary = _czynne(k, p.zdarzenie_id)
-    # NIP spółki czyta się przed cofnięciem, bo cofnięcie wymazuje go od dnia starego wpisu.
-    nip = ustawienie_na(k, KLUCZ_SPOLKI, stary.data) or None
-    # Okno NIP-u zaczyna się w dniu starego wpisu i nie da się go przesunąć wcześniej, bo silnik nie cofa okna OKNO.
-    # Odmowa idzie przed jakimkolwiek zapisem, więc stary zapis zostaje nietknięty.
-    if nip is not None and p.dzien_wpisu < stary.data:
-        raise Odmowa(
-            "rdzen.przeksztalcenie_wstecz_z_nip",
-            "Spółka ma zapisany NIP od dotychczasowego dnia wpisu, więc wcześniejszego dnia nie da się ustawić.",
-            "Wpisz dzień nie wcześniejszy niż dotychczasowy albo cofnij zapis i zapisz go bez NIP spółki.",
-            pole="dzien_wpisu",
-        )
     _cofnij(k, p.zdarzenie_id, p.powod)
-    wynik = _zapisz(k, Przeksztalc(p.dzien_wpisu, p.kontynuacja_dozwolona, nip))
+    wynik = _zapisz(k, Przeksztalc(p.dzien_wpisu, p.kontynuacja_dozwolona, stary.nip_spolki))
     return replace(wynik, uwagi=(f"Poprzedni dzień wpisu: {stary.data:%d.%m.%Y}.", *wynik.uwagi))
 
 
 def _cofnij(k: Kontekst, zdarzenie_id: int, powod: str) -> None:
     wymagaj_aktywnej(k.conn, "rdzen.cofnij_przeksztalcenie")
-    zapis = _czynne(k, zdarzenie_id)
+    _czynne(k, zdarzenie_id)
     cofnij_zdarzenie(k, zdarzenie_id, powod)
     przywroc_w_transakcji(k, powod)
-    zmien_ustawienie(k, KLUCZ_SPOLKI, "", zapis.data)
 
 
 def _czynne(k: Kontekst, zdarzenie_id: int) -> Zdarzenie:

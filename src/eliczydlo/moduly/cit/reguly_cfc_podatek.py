@@ -77,7 +77,14 @@ def _sprawdz(d: DanePodatkuCfc) -> None:
 
 def _dochod_jednostki(r: Rachunek, d: DanePodatkuCfc, zero: Kwota) -> Kwota:
     # Przy punkcie 4 podstawą jest 8 % aktywów pasywnych, ust. 6a, a nie dochód. Ujemny dochód to zero.
-    if d.punkt == 4:
+    # Zdanie drugie ust. 6a wyłącza te 8 %, gdy dochód jednostki już wszedł do podstawy z pkt 1 do 3 albo 5.
+    if d.punkt == 4 and d.dochod_uwzgledniony_wczesniej:
+        r.ustal(
+            "jednostka.ust_6a_wylaczone", "Dochód już w podstawie z pkt 1 do 3 albo 5, 8 % nie wchodzi", True,
+            "Zdanie drugie ust. 6a wyłącza 8 %.", (CIT_24A_6A,),
+        )
+        dochod = r.dana("jednostka.dochod", "Dochód jednostki", d.dochod, Jednostka.ZL)
+    elif d.punkt == 4:
         aktywa = r.dana("jednostka.aktywa_pasywne", "Aktywa pasywne jednostki", d.aktywa_pasywne, Jednostka.ZL)
         dochod = r.iloczyn(
             "jednostka.dochod_z_aktywow", "Dochód z aktywów pasywnych, 8 %",

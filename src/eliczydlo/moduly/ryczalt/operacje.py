@@ -23,6 +23,7 @@ from eliczydlo.moduly.ryczalt.operacje_sankcja import OPERACJE_SANKCJA, Operacja
 from eliczydlo.moduly.ryczalt.operacje_nowi import OPERACJE_NOWI, OperacjaNowych
 from eliczydlo.moduly.ryczalt.operacje_zagranica import OPERACJE_ZAGRANICA, OperacjaZagranicy
 from eliczydlo.moduly.ryczalt.operacje_zamkniecie import OPERACJE_ZAMKNIECIA, OperacjaZamkniecia
+from eliczydlo.moduly.ryczalt.operacje_jpk_ewp import OPERACJE_JPK_EWP, OperacjaJpkEwp
 from eliczydlo.moduly.ryczalt.operacje_karty import OPERACJE_KARTY, OperacjaKarty
 from eliczydlo.operacje.deklaracja import (
     CzynnoscWiersza,
@@ -142,7 +143,8 @@ OPERACJE: tuple[
     | OperacjaNowych
     | OperacjaZamkniecia
     | OperacjaRegul
-    | OperacjaKarty,
+    | OperacjaKarty
+    | OperacjaJpkEwp,
     ...,
 ] = (
     *OPERACJE_ODLICZENIA,
@@ -157,4 +159,5 @@ OPERACJE: tuple[
     *OPERACJE_ZAMKNIECIA,
     *OPERACJE_REGULY,
     *OPERACJE_KARTY,
+    *OPERACJE_JPK_EWP,
 )

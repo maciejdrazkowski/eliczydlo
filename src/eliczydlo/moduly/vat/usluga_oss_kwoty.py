@@ -9,7 +9,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from eliczydlo.moduly.faktury import usluga_odczyt as faktury_odczyt
-from eliczydlo.moduly.faktury.dane_oss import SprzedazOss
+from eliczydlo.moduly.faktury.dane_oss import SprzedazOss, WysylkaOss
 from eliczydlo.moduly.rdzen import usluga as rdzen_usluga
 from eliczydlo.moduly.rdzen import usluga_zapisy, usluga_zlozenia
 from eliczydlo.moduly.rdzen.dane_zlozenia import KanalZlozenia, StatusZlozenia
@@ -28,7 +28,9 @@ from eliczydlo.moduly.vat.dane_sme import Procedura
 from eliczydlo.moduly.vat.reguly_oss_kwoty import (
     KLUCZ_TERMINU_IOSS,
     KLUCZ_TERMINU_OSS,
+    KODY_WYSYLKI,
     WYBOR_OSS_KWOT,
+    nieobjete_wysylki,
 )
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.licz import policz
@@ -41,7 +43,12 @@ RODZAJ_IOSS = "VIOSS-DO"
 # Kod kwoty to procedura i państwo (`OSS:DE`), okres to okres deklaracji, wartość to podatek w euro.
 RODZAJ_KWOT_ZLOZONE = "vat_oss_zlozone"
 KLUCZ_KORKTY = "vat.oss_korekta"
-KODY_ODMOW: tuple[str, ...] = ("vat.oss_kurs_zly_dzien", "vat.oss_korekta_za_pozno", "vat.oss_kwota_w_euro")
+KODY_ODMOW: tuple[str, ...] = (
+    "vat.oss_kurs_zly_dzien",
+    "vat.oss_korekta_za_pozno",
+    "vat.oss_kwota_w_euro",
+    *KODY_WYSYLKI,
+)
 # EBC publikuje kurs z ostatniego dnia okresu, a gdy go wtedy nie ma, z pierwszego dnia publikacji po nim.
 # Siedem dni to zapas na weekend i dni wolne, żeby nie odrzucić kursu z pierwszego dnia publikacji.
 _DNI_NA_KURS = 7
@@ -83,6 +90,13 @@ def _zrodlo(procedura: Procedura) -> str:
     return f"Złożenie deklaracji {procedura.name}"
 
 
+def _wysylki(k: Kontekst, procedura: Procedura, okres: Okres) -> tuple[WysylkaOss, ...]:
+    # Kraj wysyłki dotyczy tylko OSS. IOSS sprzedaje towary importowane, więc nie ma w nim państwa wysyłki.
+    if procedura is Procedura.OSS:
+        return faktury_odczyt.wysylki_wsto_oss(k, okres)
+    return ()
+
+
 def _sprzedaz(k: Kontekst, procedura: Procedura, okres: Okres) -> tuple[SprzedazOss, ...]:
     if procedura is Procedura.OSS:
         return faktury_odczyt.sprzedaz_oss(k, okres)
@@ -109,6 +123,7 @@ def _dane(k: Kontekst, procedura: Procedura, okres: Okres, korekty: tuple[Korekt
         sprzedaz=_sprzedaz(k, procedura, okres),
         kurs=None if kurs is None else kurs.kurs,
         korekty=korekty,
+        wysylki=_wysylki(k, procedura, okres),
     )
 
 
@@ -173,11 +188,28 @@ def _sprawdz_termin_korekty(k: Kontekst, procedura: Procedura, okres: Okres) -> 
         )
 
 
-def _korekty(k: Kontekst, procedura: Procedura, okres: Okres) -> tuple[KorektaOss, ...]:
-    """Różnice za złożone okresy wcześniejsze niż bieżący. Korekta idzie do tej deklaracji (art. 130c ust. 5a)."""
+def _uwaga_bez_korekty(zlozony: Okres, nieobjete: tuple[WysylkaOss, ...]) -> str:
+    numery = ", ".join(w.numer for w in nieobjete)
+    return (
+        f"Za okres od {zlozony.od:%d.%m.%Y} do {zlozony.do:%d.%m.%Y} nie wyliczono korekty, "
+        f"bo sprzedaż z wysyłką z innego państwa albo bez kraju wysyłki nie wchodzi do programu. "
+        f"Faktury: {numery}."
+    )
+
+
+def _korekty(k: Kontekst, procedura: Procedura, okres: Okres) -> tuple[tuple[KorektaOss, ...], tuple[str, ...]]:
+    """Różnice za złożone okresy wcześniejsze niż bieżący. Korekta idzie do tej deklaracji (art. 130c ust. 5a).
+
+    Okres ze sprzedażą spoza Polski albo bez kraju wysyłki pomija się: program go nie liczy, więc korekty nie ma, a mówi o tym uwaga.
+    """
     wynik: list[KorektaOss] = []
+    uwagi: list[str] = []
     for zlozony in _zlozone_okresy(k, procedura):
         if zlozony.do >= okres.do:
+            continue
+        nieobjete = nieobjete_wysylki(_wysylki(k, procedura, zlozony))
+        if nieobjete:
+            uwagi.append(_uwaga_bez_korekty(zlozony, nieobjete))
             continue
         teraz = _podatki_po_panstwie(_wiersze(_policz(k, _dane(k, procedura, zlozony, ()))))
         zapisane = _zapisane_podatki(k, procedura, zlozony)
@@ -198,11 +230,11 @@ def _korekty(k: Kontekst, procedura: Procedura, okres: Okres) -> tuple[KorektaOs
             )
             for panstwo in roznice
         )
-    return tuple(wynik)
+    return tuple(wynik), tuple(uwagi)
 
 
 def dane_deklaracji_oss(k: Kontekst, procedura: Procedura, okres: Okres) -> DeklaracjaOss:
-    korekty = _korekty(k, procedura, okres)
+    korekty, uwagi = _korekty(k, procedura, okres)
     obliczenie = _policz(k, _dane(k, procedura, okres, korekty))
     termin = obliczenie.termin("termin")
     if termin is None:
@@ -211,6 +243,7 @@ def dane_deklaracji_oss(k: Kontekst, procedura: Procedura, okres: Okres) -> Dekl
         okres=okres,
         wiersze=_wiersze(obliczenie),
         korekty=korekty,
+        uwagi=uwagi,
         do_zaplaty_eur=obliczenie.kwota("do_zaplaty").wartosc,
         termin=termin.dzien,
         obliczenie=obliczenie,

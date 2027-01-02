@@ -9,7 +9,13 @@ import sqlite3
 from datetime import date, datetime
 from decimal import Decimal
 
-from eliczydlo.moduly.cit.dane_podatki_szczegolne import KosztPowiazany, OdbiorcaKosztow, ZbycieUdzialow, ZbycieZapisane
+from eliczydlo.moduly.cit.dane_podatki_szczegolne import (
+    KosztPowiazany,
+    OdbiorcaKosztow,
+    RodzajZbywcy,
+    ZbycieUdzialow,
+    ZbycieZapisane,
+)
 from eliczydlo.silnik.baza import zapis
 from eliczydlo.silnik.kwoty import z_groszy
 from eliczydlo.silnik.okres import Okres
@@ -26,7 +32,9 @@ _KOLUMNY_KOSZT = (
     "c.udzial_przychodow_od_podatnika, c.udzial_przekazany, c.dzialalnosc_w_ue, c.raj_lub_bez_wymiany, "
     "c.podatek_u_zrodla_gr"
 )
-_KOLUMNY_ZBYCIE = "c.id, c.zbywca, c.zbywca_zagraniczny, c.dzien, c.udzial, c.dochod_gr, c.wartosc_rynkowa_gr"
+_KOLUMNY_ZBYCIE = (
+    "c.id, c.zbywca, c.rodzaj_zbywcy, c.zbywca_zagraniczny, c.dzien, c.udzial, c.dochod_gr, c.wartosc_rynkowa_gr"
+)
 
 
 def dodaj_koszt(conn: sqlite3.Connection, naglowek: dict[str, int | str | None], teraz: datetime) -> int:
@@ -112,10 +120,11 @@ def _koszt(w: tuple[object, ...]) -> KosztPowiazany:
 
 
 def _zbycie(w: tuple[object, ...]) -> ZbycieZapisane:
-    (id_, zbywca, zagraniczny, dzien, udzial, dochod_gr, wartosc_gr) = w
+    (id_, zbywca, rodzaj, zagraniczny, dzien, udzial, dochod_gr, wartosc_gr) = w
     return ZbycieZapisane(
         id=_liczba(id_),
         zbywca=_tekst(zbywca),
+        rodzaj_zbywcy=RodzajZbywcy(_tekst(rodzaj)),
         zbywca_zagraniczny=_liczba(zagraniczny) == 1,
         transakcja=ZbycieUdzialow(
             dzien=date.fromisoformat(_tekst(dzien)),

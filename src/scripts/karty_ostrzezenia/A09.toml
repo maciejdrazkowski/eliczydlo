@@ -5,3 +5,47 @@ poczatek = "„Wniosek o zmianę rat zwalnia z płacenia"
 podstawa = [
   "Ordynacja | art. 67a § 1 | Organ podatkowy, na wniosek podatnika, z zastrzeżeniem art. 67b, w przypadkach uzasadnionych ważnym interesem podatnika lub interesem publicznym, może",
 ]
+
+[[wpis]]
+pole = "mity"
+numer = 1
+poczatek = "„Jedna spóźniona rata kasuje całą decyzj"
+usun = "Zasady, że spóźniona rata nie kasuje całej decyzji, nie sprawdzono w tej partii; zdanie usunięte do ręcznego sprawdzenia."
+
+[[wpis]]
+pole = "mity"
+numer = 2
+poczatek = "„Można przywrócić termin raty.” Nie: prz"
+podstawa = [
+  "Kodeks postępowania cywilnego | art. 168 § 1 | Jeżeli strona nie dokonała w terminie czynności procesowej bez swojej winy, sąd na jej wniosek postanowi przywrócenie terminu.",
+]
+
+[[wpis]]
+pole = "mity"
+numer = 3
+poczatek = "„Zapłacę dzień później samą ratę i po sp"
+podstawa = [
+  "Ordynacja podatkowa | art. 53 § 4 | Odsetki za zwłokę naliczane są od dnia następującego po dniu upływu terminu płatności podatku",
+]
+
+[[wpis]]
+pole = "mity"
+numer = 5
+poczatek = "„W ZUS jest tak samo jak w urzędzie.” Ni"
+usun = "Przepisu ZUS nie sprawdzono w tej partii; zdanie usunięte do ręcznego sprawdzenia."
+
+[[wpis]]
+pole = "poza_skala"
+numer = 1
+poczatek = "Przerobione potwierdzenie przelewu albo "
+podstawa = [
+  "Kodeks karny skarbowy | art. 62 § 2 | Kto fakturę lub rachunek wystawia w sposób nierzetelny albo takim dokumentem się posługuje",
+]
+
+[[wpis]]
+pole = "poza_skala"
+numer = 2
+poczatek = "Zmyślona choroba lub inna przyczyna we w"
+podstawa = [
+  "Kodeks karny skarbowy | art. 56 § 1 | Podatnik, który składając organowi podatkowemu, innemu uprawnionemu organowi lub płatnikowi deklarację lub oświadczenie, podaje nieprawdę lub zataja prawdę",
+]

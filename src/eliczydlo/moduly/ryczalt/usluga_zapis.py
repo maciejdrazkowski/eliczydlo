@@ -50,6 +50,7 @@ KODY_ODMOW_ZAPISU: tuple[str, ...] = (
     "ryczalt.powiazanie_sprzeczne",
     "ryczalt.vat_przy_najmie",
     "ryczalt.dowod_juz_jest",
+    "ryczalt.faktura_juz_jest",
     "ryczalt.brak_wspolnika_na_ryczalcie",
 )
 
@@ -92,7 +93,21 @@ def dodaj_przychod_w_transakcji(k: Kontekst, p: DodajPrzychod) -> WynikWpisu:
     przychody = tuple(_przychod(k, n, poz, p.zrodlo, cechy, data) for n, poz in enumerate(p.pozycje))
     for n, (poz, przychod) in enumerate(zip(p.pozycje, przychody, strict=True)):
         _sprawdz_stawke(k, n, poz, p.zrodlo, przychod, _cechy_stawki(k, cechy, data), data)
-    if baza.dowod_juz_jest(k.conn, p.numer_dowodu, p.zrodlo, data.year):
+    if p.faktura_sprzedazy_id is not None and baza.faktura_juz_jest(k.conn, p.faktura_sprzedazy_id, p.zaplata_id):
+        raise Odmowa(
+            "ryczalt.faktura_juz_jest",
+            "Ta faktura z tą zapłatą ma już wpis w ewidencji.",
+            "Otwórz istniejący wpis albo wycofaj go przed ponownym wpisem.",
+            pole="faktura_sprzedazy_id",
+        )
+    if baza.dowod_juz_jest(
+        k.conn,
+        p.numer_dowodu,
+        p.zrodlo,
+        data.year,
+        faktura_sprzedazy_id=p.faktura_sprzedazy_id,
+        zaplata_id=p.zaplata_id,
+    ):
         raise Odmowa(
             "ryczalt.dowod_juz_jest",
             "Dowód o tym numerze jest już w ewidencji tego roku.",
@@ -326,6 +341,8 @@ def _zapisz_pozycje(
         "rodzaj_zapisu": RodzajZapisu.PIERWOTNY.value,
         "koryguje_id": None,
         "powod_korekty": None,
+        "faktura_sprzedazy_id": p.faktura_sprzedazy_id,
+        "zaplata_id": p.zaplata_id,
     }
     wpis_id = baza.dodaj(k.conn, naglowek, k.zegar.teraz())
     dziennik.zapisz(k, OPERACJA, baza.TABELA, wpis_id, None, naglowek)

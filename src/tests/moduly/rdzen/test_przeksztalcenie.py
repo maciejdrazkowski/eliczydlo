@@ -35,8 +35,6 @@ from eliczydlo.moduly.rdzen.usluga import (
     zapisane_przeksztalcenie,
     zapisz_pochodzenie,
 )
-from eliczydlo.moduly.rdzen.usluga_przeksztalcenie import KLUCZ_SPOLKI
-from eliczydlo.moduly.rdzen.usluga_zapisy import ustawienie_na
 from eliczydlo.operacje.rejestr import REJESTR
 from eliczydlo.moduly.rdzen.usluga_dzialalnosc import dzien_zaprzestania
 from eliczydlo.moduly.rdzen.usluga_zlozenia import zdarzenia
@@ -244,13 +242,22 @@ def test_pr11_cofniecie_bez_zapisu_odmowa(przepisy: ZbiorPrzepisow, conn: sqlite
     assert blad.value.pole == "zdarzenie_id"
 
 
-def test_pochodzenie_nip_spolki_zostaje_w_ustawieniu(przepisy: ZbiorPrzepisow, conn: sqlite3.Connection) -> None:
+def test_nip_spolki_zapisuje_sie_przy_zdarzeniu_i_wraca_w_odczycie(
+    przepisy: ZbiorPrzepisow, conn: sqlite3.Connection
+) -> None:
     k = _kontekst(conn, przepisy, JDG, date(2026, 9, 1))
-    przeksztalc(k, Przeksztalc(date(2026, 9, 1), True, NIP_SPOLKI))
-    zapis = zapisane_przeksztalcenie(k)
-    assert zapis is not None
-    assert zapis.dzien_wpisu == date(2026, 9, 1)
-    assert zapis.nip_spolki == NIP_SPOLKI
+    wynik = przeksztalc(k, Przeksztalc(date(2026, 9, 1), True, NIP_SPOLKI))
+    (nip_w_bazie,) = conn.execute(
+        "SELECT nip_spolki FROM zdarzenie_podmiotu WHERE id = ?", (wynik.zdarzenie_id,)
+    ).fetchone()
+    assert nip_w_bazie == NIP_SPOLKI
+    assert zapisane_przeksztalcenie(k) == Przeksztalcenie(wynik.zdarzenie_id, date(2026, 9, 1), NIP_SPOLKI)
+
+
+def test_nip_spolki_bez_spolki_zostaje_pusty(przepisy: ZbiorPrzepisow, conn: sqlite3.Connection) -> None:
+    k = _kontekst(conn, przepisy, JDG, date(2026, 9, 1))
+    wynik = przeksztalc(k, Przeksztalc(date(2026, 9, 1), True, None))
+    assert zapisane_przeksztalcenie(k) == Przeksztalcenie(wynik.zdarzenie_id, date(2026, 9, 1), None)
 
 
 def test_nip_spolki_bledny_odmowa(przepisy: ZbiorPrzepisow, conn: sqlite3.Connection) -> None:
@@ -327,10 +334,14 @@ def test_popraw_bez_nip_przesuwa_dzien_w_obie_strony(
 # a stary dzień zostaje w historii z wartością pustą. Zapis i jego cofnięcie zostają w tabeli zdarzeń.
 @pytest.mark.parametrize(
     ("nowy_dzien", "ostatni_jdg"),
-    [(date(2026, 9, 1), date(2026, 8, 31)), (date(2026, 9, 2), date(2026, 9, 1))],
-    ids=["ten_sam", "pozniej"],
+    [
+        (date(2026, 8, 31), date(2026, 8, 30)),
+        (date(2026, 9, 1), date(2026, 8, 31)),
+        (date(2026, 9, 2), date(2026, 9, 1)),
+    ],
+    ids=["wczesniej", "ten_sam", "pozniej"],
 )
-def test_popraw_z_nip_przesuwa_dzien_w_strone_pozniejsza(
+def test_popraw_z_nip_przesuwa_dzien_w_obie_strony(
     przepisy: ZbiorPrzepisow, conn: sqlite3.Connection, nowy_dzien: date, ostatni_jdg: date
 ) -> None:
     k = _kontekst(conn, przepisy, JDG, date(2026, 9, 3))
@@ -338,7 +349,6 @@ def test_popraw_z_nip_przesuwa_dzien_w_strone_pozniejsza(
     poprawa = popraw_przeksztalcenie(k, PoprawPrzeksztalcenie(wynik.zdarzenie_id, nowy_dzien, True, "Przesunięcie"))
     assert zapisane_przeksztalcenie(k) == Przeksztalcenie(poprawa.zdarzenie_id, nowy_dzien, NIP_SPOLKI)
     assert dzien_zaprzestania(k) == ostatni_jdg
-    assert ustawienie_na(k, KLUCZ_SPOLKI, nowy_dzien) == NIP_SPOLKI
     wiersze = conn.execute(
         "SELECT id, cofa_id FROM zdarzenie_podmiotu WHERE rodzaj = 'przeksztalcenie' ORDER BY id"
     ).fetchall()
@@ -346,22 +356,20 @@ def test_popraw_z_nip_przesuwa_dzien_w_strone_pozniejsza(
     assert wiersze[1][1] == wynik.zdarzenie_id
 
 
-def test_popraw_z_nip_na_wczesniejszy_dzien_odmowa_zostawia_zapis(
+def test_popraw_z_nip_na_wczesniejszy_dzien_nie_odmawia(
     przepisy: ZbiorPrzepisow, conn: sqlite3.Connection
 ) -> None:
+    # NIP spółki należy do zdarzenia, więc poprawa dnia na wcześniejszy go nie blokuje.
     k = _kontekst(conn, przepisy, JDG, date(2026, 9, 3))
     wynik = przeksztalc(k, Przeksztalc(date(2026, 9, 1), True, NIP_SPOLKI))
-    with pytest.raises(Odmowa) as blad:
-        popraw_przeksztalcenie(k, PoprawPrzeksztalcenie(wynik.zdarzenie_id, date(2026, 8, 31), True, "Pomyłka"))
-    assert blad.value.kod == "rdzen.przeksztalcenie_wstecz_z_nip"
-    assert blad.value.pole == "dzien_wpisu"
+    podglad = podglad_popraw_przeksztalcenie(
+        k, PoprawPrzeksztalcenie(wynik.zdarzenie_id, date(2026, 8, 31), True, "Pomyłka")
+    )
+    assert podglad.zdarzenie_id == 0
     assert zapisane_przeksztalcenie(k) == Przeksztalcenie(wynik.zdarzenie_id, date(2026, 9, 1), NIP_SPOLKI)
-    assert dzien_zaprzestania(k) == date(2026, 8, 31)
-    with pytest.raises(Odmowa) as podglad:
-        podglad_popraw_przeksztalcenie(
-            k, PoprawPrzeksztalcenie(wynik.zdarzenie_id, date(2026, 8, 31), True, "Pomyłka")
-        )
-    assert podglad.value.kod == "rdzen.przeksztalcenie_wstecz_z_nip"
+    poprawa = popraw_przeksztalcenie(k, PoprawPrzeksztalcenie(wynik.zdarzenie_id, date(2026, 8, 31), True, "Pomyłka"))
+    assert zapisane_przeksztalcenie(k) == Przeksztalcenie(poprawa.zdarzenie_id, date(2026, 8, 31), NIP_SPOLKI)
+    assert dzien_zaprzestania(k) == date(2026, 8, 30)
 
 
 # Operacje rejestru: każda z czterech operacji przekształcenia ma ten sam kształt co w opisie.

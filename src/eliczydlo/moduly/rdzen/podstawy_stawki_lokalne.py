@@ -6,6 +6,7 @@ from eliczydlo.silnik.podstawa import Podstawa
 
 # Nieruchomości: budowle i granice stawek z art. 5.
 PL_5_1_PKT_1 = Podstawa("DU/1991/31", "art. 5 ust. 1 pkt 1")
+PL_5_1_PKT_2 = Podstawa("DU/1991/31", "art. 5 ust. 1 pkt 2")
 PL_5_1_PKT_3 = Podstawa("DU/1991/31", "art. 5 ust. 1 pkt 3")
 
 # Obowiązek i deklaracje od nieruchomości (art. 6) i od środków transportowych (art. 9).

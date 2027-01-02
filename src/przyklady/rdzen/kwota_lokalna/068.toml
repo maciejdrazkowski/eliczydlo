@@ -1,0 +1,67 @@
+opis = "Rok 2026, Samochód ciężarowy powyżej 3,5 t do 5,5 t: stawka 1293.09 zł jest wyższa niż granica 2026 (1259.09 zł), odmowa."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+kategoria = "CIEZAROWY_DO_5_5"
+podstawa = "1"
+stawka = "1293.09"
+miesiace = "12"
+miesiace_roku = "12"
+
+[[pominiete]]
+pole = "kategoria"
+powod = "wybiera wiersz tabeli granic, sama kategoria nie wchodzi do rachunku"
+podstawy = [2]
+
+[[pominiete]]
+pole = "podstawa"
+powod = "odmowa przed przeliczeniem, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "miesiace"
+powod = "odmowa przed przeliczeniem, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "miesiace_roku"
+powod = "odmowa przed przeliczeniem, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[fakt]]
+id = "granica"
+klucz = "rdzen.transport_granice/ciezarowy_do_5_5/granica"
+wartosc = "1259.09"
+podstawy = [2, 1]
+
+[[podstawa]]
+eli = "MP/2025/726"
+jednostka = "pkt 2"
+cytat = "2) art. 10 ust. 1:"
+
+[[podstawa]]
+eli = "DU/1991/31"
+jednostka = "art. 10 ust. 1"
+cytat = "Rada gminy określa, w drodze uchwały, wysokość stawek podatku od środków transportowych, z tym że roczna stawka podatku od jednego środka transportowego nie może przekroczyć:"
+
+[[rachunek]]
+krok = "stawka_w_granicy"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.stawka", "fakt.granica"]
+wynik = false
+podstawy = [2]
+
+[odmowa]
+kod = "rdzen.stawka_ponad_granice"
+pole = "stawka"
+z = ["dane.stawka", "fakt.granica"]
+podstawy = [2]
+[autor]
+sesja = "17-P2-N091N10"
+dzien = 2027-01-02

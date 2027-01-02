@@ -1,0 +1,855 @@
+[G001]
+nazwa = "Pensja z samego powołania do zarządu"
+werdykt = "DZIALA_WARUNKOWO"
+dotyczy_opis = "Sp. z o.o. na CIT 9% lub 19% (na estońskim w granicach limitu). Członek zarządu bez innych dochodów na skali albo z małym etatem. Status VAT bez znaczenia."
+zdanie = "Pensja z uchwały nie ma składek społecznych, ma 9% zdrowotnej i PIT ze skali, i bije dywidendę tylko mniej więcej do progu 120 000 zł dochodu na osobę."
+warunki = ["Uchwała wspólników na przyszłość i rzeczywiste pełnienie funkcji, kwota rozsądna wobec zadań", "Inne dochody na skali zjadają próg: przy etacie od 120 000 zł pensja z powołania przegrywa z dywidendą", "Koszt spółki dopiero po wypłacie", "Zdrowotnej 9% nie ma progu kwotowego dla zarządu (6000 zł dotyczy tylko art. 13 pkt 5 i 6)", "Jedyny wspólnik i tak płaci własny ZUS i zdrowotną jako wspólnik", "Estoński CIT: nadwyżka ponad limit 5 średnich płac jest ukrytym zyskiem"]
+kroki = ["Policz, ile zostało ci do 120 000 zł dochodu na skali", "Podejmij uchwałę o wynagrodzeniu za funkcję", "Zgłoś do zdrowotnej, rób listę płac, pobieraj zaliczkę PIT i 9%", "Resztę zysku wypłać jako dywidendę"]
+ile_daje = "Z 100 000 zł zysku przed CIT 9% dywidenda daje 73 710 zł na rękę: CIT 9%, potem PIT 19%. Pensja z powołania nie płaci składek społecznych, ale płaci 9% zdrowotnej i PIT ze skali (12% albo 32%), więc wynik zależy od innych dochodów. Pensji program tu nie liczy."
+co_moze_pojsc_zle = "Zaniżone zaliczki przy kilku źródłach (dopłata w PIT), zakwestionowanie kwoty zawyżonej lub pozornej, pensja wsteczna."
+co_mowia_zle = "Liczba \"ok. 21% zamiast 26,29%\" to stawka krańcowa. Średnio przy 120 000 zł bez innych dochodów obciążenie to 17,7%. Nie różni się to od N01, różnica jest tylko między stawką krańcową i średnią. Hasło \"bez składek\" jest mylące, bo zdrowotna 9% jest."
+na_2027 = "BEZ ZMIAN dla PIT i zdrowotnej z powołania. Na estońskim CIT od 2027 szersza definicja ukrytego zysku (DU 2026 poz. 1585, art. 28m ust. 3)."
+dlaczego = ""
+za = []
+przeciw = []
+orzeczenia = []
+karty = ["H05", "N01"]
+wartosc = []
+sprawdzono = 2027-01-02
+koniec_wedlug = "KALENDARZ"
+po_koncu = ""
+kroki_po_koncu = []
+wstrzymane = ""
+
+[[G001.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[[G001.podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 13 pkt 7"
+cytat = "przychody otrzymywane przez osoby, niezależnie od sposobu ich powoływania, należące do składu zarządów, rad nadzorczych"
+sha256 = []
+
+[[G001.podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 66 ust. 1 pkt 35a"
+cytat = "35a) osoby powołane do pełnienia funkcji na mocy aktu powołania oraz prokurenci, które z tego tytułu pobierają wynagrodzenie"
+sha256 = ["665383201fb786c8e99a366c5c9e5da58d5be34d03d3cadbaa11c963f09c6d6f"]
+
+[[G001.podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 16 ust. 1 pkt 38a"
+cytat = "38a) wydatków na rzecz osób wchodzących w skład rad nadzorczych, komisji rewizyjnych lub organów stanowiących osób prawnych"
+sha256 = []
+
+[G001.przyklad]
+dzien = 2027-01-02
+
+[[G001.przyklad.klucze]]
+klucz = "cit.stawka_obnizona"
+
+[[G001.przyklad.klucze]]
+klucz = "pit.dywidenda_stawka"
+
+[[G001.przyklad.klucze]]
+klucz = "rdzen.zdrowotna_stawka"
+
+[[G001.przyklad.klucze]]
+klucz = "pit.skala_stawka_i"
+
+[[G001.przyklad.klucze]]
+klucz = "pit.skala_stawka_ii"
+
+[G002]
+nazwa = "Mała pensja z powołania dla ubezpieczenia zdrowotnego"
+werdykt = "DZIALA_WARUNKOWO"
+dotyczy_opis = "Członek zarządu sp. z o.o. z co najmniej dwoma wspólnikami, bez innego tytułu do ubezpieczenia. Status VAT bez znaczenia."
+zdanie = "Płatne powołanie, nawet 250 zł miesięcznie, daje obowiązkowe ubezpieczenie zdrowotne za 22,50 zł i bez PIT, o ile uchwała i wypłata są prawdziwe."
+warunki = ["Wynagrodzenie jest przyznane uchwałą i faktycznie wypłacane. Powołanie bez pensji nie daje ubezpieczenia.", "Osoba naprawdę pełni funkcję.", "Spółka zgłasza cię do NFZ i co miesiąc płaci składkę.", "Przy jedynym wspólniku trik nic nie daje: i tak płaci pełne składki i zdrowotną."]
+kroki = ["Podejmij uchwałę o wynagrodzeniu za pełnienie funkcji, np. 250 zł miesięcznie, z datą od.", "Niech spółka zgłosi cię do ubezpieczenia zdrowotnego (druk ZZA) i zgłosi członków rodziny.", "Co miesiąc wypłać pensję przelewem, odprowadź 22,50 zł zdrowotnej i wykaż ją w DRA/RCA.", "Po roku wystaw PIT-11."]
+ile_daje = "Przy 250 zł miesięcznie zdrowotna wynosi 22,50 zł (9%), na rękę zostaje 227,50 zł, a rocznie 270 zł zdrowotnej. Minimalna zdrowotna z JDG na skali to 432,54 zł miesięcznie."
+co_moze_pojsc_zle = "Brak uchwały lub przelewu oznacza brak ubezpieczenia. Czysto pozorna funkcja może być zakwestionowana. Po odwołaniu prawo do świadczeń trwa jeszcze 30 dni."
+co_mowia_zle = "Kwota 22,50 zł jest dobra. Obniżka zdrowotnej do zera zaliczki (art. 83) tu nie działa, bo obejmuje tylko płatników z art. 85 ust. 1 do 13, a powołanie jest w ust. 17a."
+na_2027 = "BEZ ZMIAN w przeczytanych przepisach."
+dlaczego = ""
+za = []
+przeciw = []
+orzeczenia = []
+karty = ["H05", "N03"]
+wartosc = []
+sprawdzono = 2027-01-02
+koniec_wedlug = "KALENDARZ"
+po_koncu = ""
+kroki_po_koncu = []
+wstrzymane = ""
+
+[[G002.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[[G002.podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 66 ust. 1 pkt 35a"
+cytat = "35a) osoby powołane do pełnienia funkcji na mocy aktu powołania oraz prokurenci, które z tego tytułu pobierają wynagrodzenie podlegające opodatkowaniu podatkiem dochodowym"
+sha256 = ["665383201fb786c8e99a366c5c9e5da58d5be34d03d3cadbaa11c963f09c6d6f"]
+
+[[G002.podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 85 ust. 17a"
+cytat = "17a. Za osobę, o której mowa w art. 66 ust. 1 pkt 35a, składkę jako płatnik oblicza, pobiera z wynagrodzenia ubezpieczonego i odprowadza podmiot wypłacający wynagrodzenie."
+sha256 = []
+
+[[G002.podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 83 ust. 1"
+cytat = "W przypadku gdy składka na ubezpieczenie zdrowotne obliczona przez płatnika, o którym mowa w art. 85 ust. 1–13, zgodnie z przepisami art. 79 i art. 81, jest wyższa od kwoty ustalonej zgodnie z ust. 2b"
+sha256 = []
+
+[G002.przyklad]
+dzien = 2027-01-02
+
+[[G002.przyklad.klucze]]
+klucz = "rdzen.zdrowotna_stawka"
+
+[[G002.przyklad.klucze]]
+klucz = "zus.skladka_zdrowotna_minimum"
+
+[G003]
+nazwa = "Etat na ułamek we własnej spółce dla taniego ubezpieczenia"
+werdykt = "DZIALA_WARUNKOWO"
+dotyczy_opis = "Wspólnik spółki z o.o. z co najmniej jednym prawdziwym drugim wspólnikiem (nie prawie jedyny), który nie potrzebuje wysokich świadczeń. Status VAT bez znaczenia."
+zdanie = "Mikroetat daje NFZ i ubezpieczenie za 9% zdrowotnej od pensji na 1/16 etatu, ale tylko gdy praca jest prawdziwa, podporządkowana i nie jesteś jedynym ani prawie jedynym wspólnikiem."
+warunki = ["Spółka ma realnego drugiego wspólnika. Jedyny albo prawie jedyny wspólnik nie może być pracownikiem własnej spółki (orzecznictwo), a składki wspólnika jednoosobowej spółki zostają.", "Praca jest wykonywana, ma zakres na 1/16 etatu i kierownictwo pracodawcy. Umowa członka zarządu ze spółką wymaga właściwej reprezentacji (pełnomocnik albo rada nadzorcza).", "Pensja poniżej minimalnej powoduje, że inne tytuły (np. własna JDG, zlecenie) są nadal obowiązkowo oskładkowane.", "Wynagrodzenie jest co najmniej proporcjonalne do minimalnego wynagrodzenia za 1/16 etatu."]
+kroki = ["Sprawdź udziały: drugi wspólnik musi być prawdziwy.", "Opisz stanowisko, zadania i godziny, zawrzyj umowę o pracę przed rozpoczęciem pracy.", "Zgłoś się do ZUS w 7 dni, prowadź ewidencję czasu pracy i przelewaj pensję.", "Jeśli masz JDG, licz jej składki społeczne normalnie."]
+ile_daje = "Pensja na 1/16 etatu przy minimalnym wynagrodzeniu 4950 zł to 309,38 zł brutto. Od niej idzie 9% zdrowotnej, czyli 27,84 zł miesięcznie. Składki społeczne zależą od stawek i są liczone osobno."
+co_moze_pojsc_zle = "ZUS może uznać umowę za pozorną i wyłączyć z ubezpieczenia (utrata świadczeń). W spółce z iluzorycznym drugim wspólnikiem stosunek pracy nie powstaje."
+co_mowia_zle = "Porównanie z 2000 do 2500 zł na JDG jest mylące: etat poniżej minimalnej nie zwalnia z ZUS z JDG (art. 9 ust. 1a). Kwota ok. 100 zł jest bliska prawdy (118 zł). Minimalna emerytura nie jest zagwarantowana."
+na_2027 = "BEZ ZMIAN zasad składek. Minimalne wynagrodzenie 4950 zł, więc 1/16 to 309,38 zł."
+dlaczego = ""
+za = []
+przeciw = []
+karty = ["H05", "N03"]
+wartosc = []
+sprawdzono = 2027-01-02
+koniec_wedlug = "KALENDARZ"
+po_koncu = ""
+kroki_po_koncu = []
+wstrzymane = ""
+
+[[G003.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[[G003.orzeczenia]]
+sygnatura = "VIII U 800/22 (SO w Łodzi, powołuje SN I UK 8/11)"
+teza = "Jedyny lub niemal jedyny wspólnik spółki z o.o. nie podlega pracowniczemu ubezpieczeniu społecznemu."
+
+[[G003.podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 9 ust. 1a"
+cytat = "podlegają również obowiązkowo ubezpieczeniom emerytalnemu i rentowym z innych tytułów, z zastrzeżeniem ust. 1b i art. 16 ust. 10a."
+sha256 = []
+
+[[G003.podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 8 ust. 6 pkt 4"
+cytat = "wspólnika jednoosobowej spółki z ograniczoną odpowiedzialnością oraz wspólników spółki jawnej, komandytowej lub partnerskiej;"
+sha256 = []
+
+[G003.przyklad]
+dzien = 2027-01-02
+
+[[G003.przyklad.klucze]]
+klucz = "rdzen.minimalne_wynagrodzenie"
+
+[[G003.przyklad.klucze]]
+klucz = "rdzen.zdrowotna_stawka"
+
+[G004]
+nazwa = "Umowa o pracę wspólnika z własną spółką"
+werdykt = "NIE_OPLACA_SIE"
+dotyczy_opis = "Sp. z o.o. z co najmniej dwoma wspólnikami, na CIT 9% lub 19%. VAT bez znaczenia. Jedyny wspólnik odpada."
+zdanie = "Etat jest dopuszczalny przy prawdziwej pracy pod kierownictwem, ale przy zwykłych kwotach zostawia mniej niż dywidenda, bo dochodzą pełne składki."
+warunki = ["Nie jesteś jedynym wspólnikiem (dla ZUS to osoba prowadząca działalność, a nie pracownik).", "Jest rzeczywiste podporządkowanie i praca odrębna od samych praw z udziałów. Przy udziale bliskim 100% ryzyko zakwestionowania jest wysokie.", "Członek zarządu: umowę podpisuje rada nadzorcza albo pełnomocnik zgromadzenia wspólników (art. 210 KSH)."]
+kroki = ["Policz dywidendę z tego samego kosztu spółki.", "Jeśli etat ma inny cel (chorobowe, emerytura, wymóg zatrudnienia), ustal stanowisko, obowiązki i przełożonego.", "Zawrzyj umowę przez właściwą osobę, przed rozpoczęciem pracy.", "Zgłoś do ZUS, prowadź listę płac i ewidencję czasu pracy."]
+ile_daje = "Dywidenda z tego samego zysku przed CIT 9% zostawia 73,71% zysku: ze 100 000 zł zysku przed CIT zostaje 73 710 zł po PIT 19%. Etat płaci składki pracodawcy i pracownika oraz zdrowotną, więc przy zwykłych kwotach zostaje mniej. Konkretnej pensji program tu nie liczy."
+co_moze_pojsc_zle = "ZUS uznaje, że nie ma stosunku pracy, i cofa świadczenia chorobowe lub macierzyńskie. Przy błędnej reprezentacji umowa jest wadliwa."
+co_mowia_zle = "Nie jest prawdą, że etat jest zawsze niedopuszczalny. Przy zwykłych kwotach netto z etatu zwykle wychodzi mniej niż dywidenda z tego samego kosztu, bo dochodzą pełne składki."
+na_2027 = "Bez zmian w zasadach. Rośnie płaca minimalna (4 950 zł wg karty N01)."
+dlaczego = ""
+za = []
+przeciw = []
+orzeczenia = []
+karty = ["N01"]
+wartosc = []
+sprawdzono = 2027-01-02
+koniec_wedlug = "KALENDARZ"
+po_koncu = ""
+kroki_po_koncu = []
+wstrzymane = ""
+
+[[G004.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[[G004.podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 8 ust. 6 pkt 4"
+cytat = "wspólnika jednoosobowej spółki z ograniczoną odpowiedzialnością oraz wspólników spółki jawnej"
+sha256 = []
+
+[[G004.podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 210 § 1"
+cytat = "W umowie między spółką a członkiem zarządu oraz w sporze z nim spółkę reprezentuje"
+sha256 = []
+
+[G004.przyklad]
+dzien = 2027-01-02
+
+[[G004.przyklad.klucze]]
+klucz = "cit.stawka_obnizona"
+
+[[G004.przyklad.klucze]]
+klucz = "pit.dywidenda_stawka"
+
+[G005]
+nazwa = "Wynagrodzenie prokurenta"
+werdykt = "DZIALA_WARUNKOWO"
+dotyczy_opis = "Sp. z o.o., osoba realnie działająca za spółkę (wspólnik, małżonek), bez innych dochodów na skali."
+zdanie = "Prokurent płaci 9% zdrowotnej i PIT ze skali bez składek społecznych, ale musi naprawdę coś robić i nie ma ryczałtowych kosztów jak zarząd."
+warunki = ["Ustanowiona i wpisana prokura oraz uchwała o wynagrodzeniu", "Realne czynności i kwota rynkowa", "Umowa o pracę dla prokurenta to już pełne składki pracownicze", "Prokurent może szeroko zobowiązywać spółkę, więc to kwestia zaufania", "Przychód bez etatu rozlicza się jako inne źródła w zeznaniu rocznym (płatnik daje PIT-11, zdrowotną pobiera spółka)"]
+kroki = ["Zarząd udziela prokury i zgłasza ją do KRS", "Uchwała o wynagrodzeniu", "Spółka zgłasza prokurenta do zdrowotnej i pobiera 9%", "Prokurent dolicza kwotę w PIT rocznym i odkłada na podatek"]
+ile_daje = "60 000 zł rocznie bez innych dochodów i kosztów: zdrowotna 9% to 5400 zł, PIT 12% minus kwota zmniejszająca 3600 zł to 3600 zł, netto 51 000 zł. Dywidenda z zysku przed CIT 60 000 zł daje 44 226 zł."
+co_moze_pojsc_zle = "Pozorna prokura, koszt spółki zakwestionowany, dopłata PIT w zeznaniu, na estońskim CIT ocena jako ukryty zysk."
+co_mowia_zle = "Obowiązek zdrowotnej prokurenta nie jest sporny, ustawa wymienia go wprost. Twierdzenie \"do 30 000 zł tylko zdrowotna\" działa tylko bez innych dochodów na skali. Zarzut bez składek społecznych wynika z braku prokury w katalogu tytułów ZUS, nie z osobnego zwolnienia."
+na_2027 = "BEZ ZMIAN"
+dlaczego = ""
+za = []
+przeciw = []
+orzeczenia = []
+karty = ["H05", "N01", "N04"]
+wartosc = []
+sprawdzono = 2027-01-02
+koniec_wedlug = "KALENDARZ"
+po_koncu = ""
+kroki_po_koncu = []
+wstrzymane = ""
+
+[[G005.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[[G005.podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 66 ust. 1 pkt 35a"
+cytat = "35a) osoby powołane do pełnienia funkcji na mocy aktu powołania oraz prokurenci, które z tego tytułu pobierają wynagrodzenie"
+sha256 = ["665383201fb786c8e99a366c5c9e5da58d5be34d03d3cadbaa11c963f09c6d6f"]
+
+[[G005.podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 20 ust. 1"
+cytat = "Za przychody z innych źródeł, o których mowa w art. 10 ust. 1 pkt 9, uważa się w szczególności"
+sha256 = []
+
+[G005.przyklad]
+dzien = 2027-01-02
+
+[[G005.przyklad.klucze]]
+klucz = "rdzen.zdrowotna_stawka"
+
+[[G005.przyklad.klucze]]
+klucz = "pit.skala_stawka_i"
+
+[[G005.przyklad.klucze]]
+klucz = "pit.skala_kwota_zmniejszajaca"
+
+[[G005.przyklad.klucze]]
+klucz = "cit.stawka_obnizona"
+
+[[G005.przyklad.klucze]]
+klucz = "pit.dywidenda_stawka"
+
+[G006]
+nazwa = "Wynagrodzenie z rady nadzorczej"
+werdykt = "NIE_OPLACA_SIE"
+dotyczy_opis = "Sp. z o.o. z radą nadzorczą w umowie spółki. Przy CIT 19% i małych kwotach może minimalnie pobić dywidendę."
+zdanie = "Twierdzenie, że rada nadzorcza nie płaci składek społecznych, jest fałszywe: płaci emerytalne i rentowe, także obok etatu."
+warunki = ["Rada jest przewidziana w umowie spółki i naprawdę nadzoruje.", "W radzie nie może być członek zarządu, prokurent ani osoby podlegające bezpośrednio zarządowi (art. 214 KSH).", "Poza wynagrodzeniem za funkcję wydatki na członków rady nie są kosztem spółki."]
+kroki = ["Sprawdź najpierw powołanie do zarządu i dywidendę.", "Jeśli rada jest potrzebna: zmień umowę spółki, powołaj członków, uchwal wynagrodzenie.", "Zgłoś do ZUS i zdrowotnej, pobieraj zaliczki PIT.", "Protokołuj posiedzenia i czynności nadzorcze."]
+ile_daje = "Dywidenda z tego samego zysku przed CIT 9% daje 73 710 zł ze 100 000 zł, czyli 73,71%. Rada nadzorcza płaci od wynagrodzenia składki emerytalne i rentowe oraz zdrowotną, więc jej wynik na rękę jest niższy. Kwot dla rady program nie liczy."
+co_moze_pojsc_zle = "Fikcyjny nadzór, zaległe składki emerytalne i rentowe z odsetkami, brak kosztu dla innych świadczeń na rzecz rady."
+co_mowia_zle = "Źródło zbiorcze mówi o puli bez składek społecznych. To nieprawda. Cytowane źródło wymienia tylko PIT i zdrowotną, pomija emerytalne i rentowe (chorobowego i wypadkowego nie ma)."
+na_2027 = "Bez zmian w zasadach składek i PIT."
+dlaczego = ""
+za = []
+przeciw = []
+orzeczenia = []
+karty = ["H05", "N01"]
+wartosc = []
+sprawdzono = 2027-01-02
+koniec_wedlug = "KALENDARZ"
+po_koncu = ""
+kroki_po_koncu = []
+wstrzymane = ""
+
+[[G006.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[[G006.podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 6 ust. 1 pkt 22"
+cytat = "22) członkami rad nadzorczych wynagradzanymi z tytułu pełnienia tej funkcji;"
+sha256 = []
+
+[[G006.podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 9 ust. 9"
+cytat = "Członkowie rad nadzorczych spełniający warunki do objęcia ubezpieczeniami emerytalnym i rentowymi z innych tytułów podlegają ubezpieczeniom również z tytułu pełnienia funkcji"
+sha256 = []
+
+[[G006.podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 66 ust. 1 pkt 35"
+cytat = "35) członkowie rad nadzorczych posiadający miejsce zamieszkania na terytorium Rzeczypospolitej Polskiej;"
+sha256 = ["665383201fb786c8e99a366c5c9e5da58d5be34d03d3cadbaa11c963f09c6d6f"]
+
+[[G006.podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 214 § 1"
+cytat = "Członek zarządu, prokurent, likwidator, kierownik oddziału lub zakładu oraz zatrudniony"
+sha256 = []
+
+[G006.przyklad]
+dzien = 2027-01-02
+
+[[G006.przyklad.klucze]]
+klucz = "cit.stawka_obnizona"
+
+[[G006.przyklad.klucze]]
+klucz = "pit.dywidenda_stawka"
+
+[G007]
+nazwa = "Płatne powtarzające się świadczenia wspólnika (art. 176 KSH)"
+werdykt = "SPORNE"
+dotyczy_opis = "Wspólnik sp. z o.o. lub akcyjnej, spółka na klasycznym CIT, świadczenia okresowe inne niż praca i zarząd."
+zdanie = "Wypłata z art. 176 KSH jest legalna, ale obietnica „bez składek” jest dziś bardzo ryzykowna, bo NSA coraz częściej widzi w niej zwykłe usługi."
+warunki = ["Rodzaj i zakres świadczeń w umowie spółki, przed wypłatą", "Świadczenia niepieniężne i okresowe, nie stała praca ani jednorazowe dzieło", "Stawka nie wyższa niż rynkowa", "Ewidencja wykonania", "Ryzyko VAT i kosztu w CIT trzeba ocenić osobno, art. 16 ust. 1 pkt 38a gdy wspólnik jest w organie"]
+kroki = ["Zmień umowę spółki (notariusz) i zarejestruj zmianę", "Rozważ pytanie do NFZ, ZUS i KIS przed pierwszą wypłatą", "Zapisuj każde wykonanie", "Wypłacaj po wykonaniu, PIT rozlicz w zeznaniu"]
+ile_daje = "Bez innych dochodów zysk 100 000 zł przed CIT 9% daje 73 710 zł dywidendy na rękę. Jeśli wypłata zostanie uznana za zlecenie, dochodzą składki z odsetkami i zdrowotna, i cała przewaga może zniknąć."
+co_moze_pojsc_zle = "Przekwalifikowanie na zlecenie (zdrowotna, ZUS), spór o VAT i o koszt, na estońskim CIT ukryty zysk."
+co_mowia_zle = "\"Sposób bez składek\" bez zastrzeżeń jest nieprawdą: o wyniku decyduje faktyczny charakter czynności. Wyrok NSA z 2026 r. w sprawie VAT wymaga sprawdzenia przed użyciem."
+na_2027 = "BEZ ZMIAN dla art. 176 KSH w PIT i zdrowotnej (w aktach zmieniających DU 2026 poz. 1541 i 1585 art. 176 KSH nie występuje). Na estońskim CIT od 2027 szersza definicja ukrytego zysku (DU 2026 poz. 1585, art. 28m ust. 3)."
+dlaczego = "Spór dotyczy składek i trwa. NSA w II GSK 1810/22 przyjął, że prawdziwe świadczenie z art. 176 KSH nie jest tytułem do zdrowotnej. W nowszych wyrokach (II GSK 954/24, a 16.07.2026 II GSK 2320/25) uznał jednak, że także czynności powtarzające się mogą być zwykłymi usługami ze zdrowotną. Najnowsza linia jest dla wspólników niekorzystna. Przy estońskim CIT KIS traktuje takie wypłaty jako ukryte zyski."
+karty = ["H06", "N01"]
+wartosc = []
+sprawdzono = 2027-01-02
+koniec_wedlug = "KALENDARZ"
+po_koncu = ""
+kroki_po_koncu = []
+wstrzymane = ""
+
+[[G007.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+opodatkowanie = ["CIT"]
+
+[[G007.za]]
+zrodlo = "NSA II GSK 1810/22, 28.09.2023, za kartą H06 (baza lokalna)"
+teza = "Wynagrodzenie za prawdziwe świadczenie z art. 176 nie jest tytułem do zdrowotnej. W tej sprawie wspólnik jednak przegrał, bo stale zarządzał spółką."
+
+[[G007.za]]
+zrodlo = "NSA I FSK 1401/24, 12.06.2026, omówienie: https://www.axelo.pl/aktualnosci/vat/nsa-swiadczenia-wspolnika-z-art-176-ksh-poza-vat--brak-samodzielnej-dzialalnosci-gospodarczej"
+teza = "W VAT: wspólniczka działająca w warunkach podobnych do pracy nie jest podatnikiem VAT."
+
+[[G007.przeciw]]
+zrodlo = "NSA II GSK 2320/25, 16.07.2026, omówienie: https://ksiegowesos.pl/art-176-ksh-2026-skladka-zdrowotna/"
+teza = "Świadczenia powtarzające się też mogą być zorganizowanymi usługami objętymi zdrowotną (szkolenia BHP, tłumaczenia, rekrutacja)."
+
+[[G007.przeciw]]
+zrodlo = "NSA II GSK 954/24, 10.10.2024, za kartą H06 (baza lokalna)"
+teza = "Lista tygodniowych i półrocznych czynności była w istocie stałą pracą i zdrowotna się należy."
+
+[[G007.przeciw]]
+zrodlo = "0111-KDIB1-1.4010.246.2026.2.LG, omówienie jak wyżej, adres źródła: https://eureka.mf.gov.pl/informacje/podglad/700758"
+teza = "Przy estońskim CIT opisane wynagrodzenia z art. 176 to w całości ukryte zyski."
+
+[[G007.orzeczenia]]
+sygnatura = "II GSK 677/23"
+teza = "NSA (18.01.2024): art. 176 obejmuje świadczenia okresowe, a nie stałe i bieżące zadania jak przy pracy; opisane czynności wspólnika nie mieściły się w art. 176 (sprawa zdrowotnej)."
+
+[[G007.podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 176 § 1"
+cytat = "w umowie spółki należy oznaczyć rodzaj i zakres takich świadczeń."
+sha256 = []
+
+[[G007.podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 176 § 2"
+cytat = "to nie może przewyższać cen lub stawek przyjętych w obrocie."
+sha256 = []
+
+[[G007.podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 176 § 1"
+cytat = "w umowie spółki należy oznaczyć rodzaj i zakres takich świadczeń."
+sha256 = []
+
+[[G007.podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 176 § 2"
+cytat = "spółkę także w przypadku, gdy sprawozdanie finansowe nie wykazuje zysku. Wynagrodzenie"
+sha256 = []
+
+[G007.przyklad]
+dzien = 2027-01-02
+
+[[G007.przyklad.klucze]]
+klucz = "cit.stawka_obnizona"
+
+[[G007.przyklad.klucze]]
+klucz = "pit.dywidenda_stawka"
+
+[G008]
+nazwa = "Umowa o dzieło z własną spółką (50% kosztów, bez ZUS)"
+werdykt = "DZIALA_WARUNKOWO"
+dotyczy_opis = "Wspólnik sp. z o.o., który sam tworzy dla spółki utwory (np. programy, projekty, teksty) i nie robi tego w ramach JDG ani etatu w tej spółce."
+zdanie = "Prawdziwe jednorazowe dzieło z przeniesieniem praw autorskich nie ma ZUS ani zdrowotnej i ma 50% kosztów do 120 000 zł rocznie, ale fikcyjne lub powtarzane w kółko jest zleceniem."
+warunki = ["Powstaje konkretny, sprawdzalny rezultat. Stała obsługa to zlecenie ze składkami.", "50% kosztów tylko dla utworu z przeniesieniem lub licencją praw i z działalności z art. 22 ust. 9b PIT. Inaczej 20%.", "Koszty 50% to łącznie najwyżej 120 000 zł rocznie.", "Z pracodawcą (masz etat w tej spółce) dzieło jest oskładkowane.", "Członek zarządu: reprezentacja z art. 210 KSH, przy jedynym wspólniku i zarządzie akt notarialny.", "Cena rynkowa. Członek rady nadzorczej: spółka nie zaliczy takiej zapłaty do kosztów."]
+kroki = ["Opisz dzieło, termin, cenę i pola eksploatacji przed rozpoczęciem pracy.", "Podpisz umowę przez właściwą osobę.", "Odbierz dzieło protokołem i zachowaj plik lub egzemplarz.", "Spółka w 7 dni zgłasza umowę do ZUS (formularz RUD) i pobiera zaliczkę PIT przy wypłacie."]
+ile_daje = "Przy 120 000 zł z prawami autorskimi PIT wynosi 3 600 zł, na rękę 116 400 zł. Bez praw autorskich (koszt 20%) PIT wynosi 7 920 zł, na rękę 112 080 zł. Dywidenda z 120 000 zł zysku przed CIT daje 88 452 zł (CIT 9%) lub 78 732 zł (CIT 19%)."
+co_moze_pojsc_zle = "ZUS przekwalifikuje na zlecenie i naliczy składki z odsetkami. Urząd odmówi 50% kosztów, jeśli nie ma utworu. Nierynkowa cena to spór o ukrytą dywidendę."
+co_mowia_zle = "6% przy 12% PIT to przybliżenie przed kwotą wolną; przy 120 000 zł jest 3%. Dzieło zawierane co miesiąc na to samo nie jest dziełem. Obowiązek zgłoszenia do ZUS istnieje, ale zgłoszenie nie oznacza składek."
+na_2027 = "Bez zmian dla praw autorskich. Nowe 17% ryczałtu od własności intelektualnej od podmiotu powiązanego nie obejmuje prac chronionych prawem autorskim i dotyczy ryczałtu, nie umowy o dzieło."
+dlaczego = ""
+za = []
+przeciw = []
+orzeczenia = []
+karty = ["N01"]
+wartosc = []
+sprawdzono = 2027-01-02
+koniec_wedlug = "KALENDARZ"
+po_koncu = ""
+kroki_po_koncu = []
+wstrzymane = ""
+
+[[G008.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[[G008.podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22 ust. 9 pkt 3"
+cytat = "z tytułu korzystania przez twórców z praw autorskich i artystów wykonawców z praw pokrewnych, w rozumieniu odrębnych przepisów, lub rozporządzania przez nich tymi prawami – w wysokości 50 % uzyskanego przychodu"
+sha256 = ["a7e6f88956ae24f78fa468fd5893f599230a57aca6cba2495fb28ba51a66e36e"]
+
+[[G008.podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 8 ust. 2a"
+cytat = "umowy o dzieło, jeżeli umowę taką zawarła z pracodawcą, z którym pozostaje w stosunku pracy"
+sha256 = []
+
+[[G008.podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 36 ust. 17"
+cytat = "informuje Zakład o zawarciu każdej umowy o dzieło"
+sha256 = []
+
+[G008.przyklad]
+dzien = 2027-01-02
+
+[[G008.przyklad.klucze]]
+klucz = "pit.skala_stawka_i"
+
+[[G008.przyklad.klucze]]
+klucz = "pit.skala_kwota_zmniejszajaca"
+
+[[G008.przyklad.klucze]]
+klucz = "cit.stawka_obnizona"
+
+[[G008.przyklad.klucze]]
+klucz = "cit.stawka_podstawowa"
+
+[[G008.przyklad.klucze]]
+klucz = "pit.dywidenda_stawka"
+
+[G009]
+nazwa = "Sprzedaż lub licencja gotowego utworu spółce"
+werdykt = "DZIALA_WARUNKOWO"
+dotyczy = []
+dotyczy_opis = "Twórca będący wspólnikiem, działający prywatnie (poza JDG), z prawdziwym utworem potrzebnym spółce."
+zdanie = "Przeniesienie praw autorskich lub licencja daje 50% kosztów do 120 000 zł kosztów rocznie i nie ma składek, ale tylko dla prawdziwego utworu z listy ustawy i po rynkowej cenie."
+warunki = ["Utwór w rozumieniu prawa autorskiego z dziedziny z art. 22 ust. 9b, np. programy, literatura, sztuki plastyczne, audiowizualne", "Zapłata za prawa lub licencję, nie za sam przedmiot ani pracę", "Utwór nie należy już do spółki (np. nie powstał w ramach etatu)", "Cena rynkowa i ważna umowa (art. 210 KSH dla członka zarządu)", "Limit 50% kosztów jest wspólny z innymi przychodami twórczymi", "Jedyny wspólnik płaci ZUS niezależnie od tego"]
+kroki = ["Zbierz dowód autorstwa i daty powstania", "Wyceń utwór", "Zawrzyj pisemną umowę o przeniesienie praw lub licencję", "Spółka pobiera zaliczkę PIT i wystawia PIT-11"]
+ile_daje = "Z dywidendy z 20 000 zł zysku przed CIT 9% zostaje 14 742 zł (73,71%). Przy prawach autorskich 50% przychodu jest kosztem, ale łączne koszty z tego tytułu nie mogą przekroczyć górnej granicy pierwszego przedziału skali (120 000 zł), więc wynik zależy od skali i innych dochodów."
+co_moze_pojsc_zle = "Pozorna transakcja lub zawyżona cena: utrata kosztów w spółce i ukryta dywidenda. Spółka nie zaliczy w koszty opłaty za prawa, które sama wcześniej zbyła, ponad przychód ze zbycia."
+co_mowia_zle = "Malowanie obrazów tylko po to, żeby sprzedać je własnej spółce bez potrzeby, to nie jest sposób wypłaty. Sama sprzedaż egzemplarza obrazu to nie to samo co przeniesienie praw autorskich i nie daje 50% kosztów z tego przepisu."
+na_2027 = "BEZ ZMIAN dla 50% kosztów. Wyższy ryczałt 17% dla powiązanych wyłącza prace chronione prawem autorskim."
+dlaczego = ""
+za = []
+przeciw = []
+orzeczenia = []
+karty = ["H01", "N01"]
+wartosc = []
+sprawdzono = 2027-01-02
+koniec_wedlug = "KALENDARZ"
+po_koncu = ""
+kroki_po_koncu = []
+wstrzymane = ""
+
+[[G009.podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22 ust. 9 pkt 3"
+cytat = "z tytułu korzystania przez twórców z praw autorskich i artystów wykonawców z praw pokrewnych, w rozumieniu odrębnych przepisów, lub rozporządzania przez nich tymi prawami – w wysokości 50 % uzyskanego przychodu"
+sha256 = ["a7e6f88956ae24f78fa468fd5893f599230a57aca6cba2495fb28ba51a66e36e"]
+
+[[G009.podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22 ust. 9a"
+cytat = "łączne koszty uzyskania przychodów, o których mowa w ust. 9 pkt 1–3, nie mogą przekroczyć kwoty stanowiącej górną granicę pierwszego przedziału skali podatkowej"
+sha256 = []
+
+[G009.przyklad]
+dzien = 2027-01-02
+
+[[G009.przyklad.klucze]]
+klucz = "cit.stawka_obnizona"
+
+[[G009.przyklad.klucze]]
+klucz = "pit.dywidenda_stawka"
+
+[[G009.przyklad.klucze]]
+klucz = "pit.skala_prog"
+
+[G010]
+nazwa = "Faktury z własnej JDG na własną spółkę"
+werdykt = "DZIALA_WARUNKOWO"
+dotyczy_opis = "Wspólnik z działającą JDG, najlepiej na ryczałcie i z innymi klientami. Spółka czynny VAT (odlicza VAT) na CIT klasycznym."
+zdanie = "Działa, gdy usługa jest prawdziwa, rynkowa i nie jest zarządzaniem spółką."
+warunki = ["Usługa realnie wykonana, potrzebna spółce i udokumentowana.", "Cena rynkowa (podmioty powiązane).", "To nie jest zarządzanie ani przebrany etat: kontrakt menedżerski nie jest działalnością nawet z fakturą.", "Nie świadczysz spółce, która jest twoim byłym lub obecnym pracodawcą, tego samego co na etacie (utrata ryczałtu).", "Członek zarządu: umowa przez pełnomocnika lub radę nadzorczą, przy jedynym wspólniku i zarządzie akt notarialny.", "Na estońskim CIT urząd może uznać płatność za ukryty zysk."]
+kroki = ["Ustal klasyfikację PKWiU i stawkę ryczałtu.", "Podpisz umowę przez właściwą osobę przed pierwszą usługą.", "Co miesiąc protokół z konkretami, faktura w KSeF, przelew.", "Sprawdź obowiązki cen transferowych i przy dużych kwotach wystąp o interpretację."]
+ile_daje = "Sama dywidenda z 1 000 000 zł zysku przed CIT 9% to 262 900 zł podatków (26,29%). Faktura z JDG na ryczałcie 8,5% od 900 000 zł przychodu to 76 500 zł ryczałtu, ale JDG płaci też pełny ZUS i zdrowotną, których program tu nie liczy, więc przy małej sprzedaży się nie opłaca."
+co_moze_pojsc_zle = "Brak kosztu i odliczenia VAT, wyższa stawka ryczałtu, przekwalifikowanie na przychód z zarządzania (skala), ukryta dywidenda, przy pustych fakturach odpowiedzialność karna."
+co_mowia_zle = "Oszczędność z przykładu autora jest zawyżona, bo pomija stałe składki JDG i zdrowotną. Doradztwo zarządcze to stawka 15%, a zarządzanie spółką nie jest działalnością gospodarczą. Próg opłacalności nie jest stały, przy działającej JDG opłaca się dużo wcześniej."
+na_2027 = "Od 2027 (DU 2026 poz. 1585, art. 3 pkt 3): 15% ryczałtu od nadwyżki ponad 100 000 zł z podmiotu powiązanego (art. 12 ust. 1 pkt 4) oraz 17% od najmu i własności intelektualnej z podmiotu powiązanego (art. 12 ust. 1 pkt 1 lit. b). Stawka 8,5% do 100 000 zł nie zmienia się."
+dlaczego = ""
+za = []
+przeciw = []
+orzeczenia = []
+karty = ["N02"]
+wartosc = []
+sprawdzono = 2027-01-02
+koniec_wedlug = "KALENDARZ"
+po_koncu = ""
+kroki_po_koncu = []
+wstrzymane = ""
+
+[[G010.dotyczy]]
+forma = ["JDG"]
+
+[[G010.podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 13 pkt 9"
+cytat = "przychody uzyskane na podstawie umów o zarządzanie przedsiębiorstwem, kontraktów menedżerskich lub umów o podobnym charakterze"
+sha256 = []
+
+[[G010.podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 8 ust. 2"
+cytat = "uzyska z tej działalności przychody ze sprzedaży towarów handlowych lub wyrobów lub ze świadczenia usług na rzecz byłego lub obecnego pracodawcy"
+sha256 = []
+
+[[G010.podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 210 § 1"
+cytat = "W umowie między spółką a członkiem zarządu oraz w sporze z nim spółkę reprezentuje"
+sha256 = []
+
+[G010.przyklad]
+dzien = 2027-01-02
+
+[[G010.przyklad.klucze]]
+klucz = "cit.stawka_obnizona"
+
+[[G010.przyklad.klucze]]
+klucz = "pit.dywidenda_stawka"
+
+[[G010.przyklad.klucze]]
+klucz = "ryczalt.stawka_5"
+
+[G011]
+nazwa = "Spółka produkuje, własna JDG sprzedaje na ryczałcie 3%"
+werdykt = "DZIALA_WARUNKOWO"
+dotyczy_opis = "Producent w sp. z o.o. z własną JDG handlową na ryczałcie. VAT czynny w obu firmach (marża jest wtedy dla VAT neutralna)."
+zdanie = "Układ jest legalny przy rynkowej cenie i prawdziwym handlu w JDG, ale przy małej sprzedaży albo nowym pełnym ZUS dopłacasz zamiast zyskać."
+warunki = ["Cena spółka do JDG taka, jaką ustaliłyby firmy niepowiązane", "JDG ma własne funkcje i ryzyko: klienci, sprzedaż, magazyn, reklamacje", "Jest powód gospodarczy inny niż podatek", "JDG odsprzedaje towar (handel 3%), nie świadczy usług ani nie wytwarza", "JDG spełnia warunki ryczałtu, w tym limit przychodów", "Przy przekroczeniu progów transakcji jest dokumentacja cen transferowych (próg sprawdź na bieżąco)"]
+kroki = ["Opisz, kto co robi i jakie ryzyko ponosi", "Ustal marżę na podstawie porównania z niezależnymi dystrybutorami", "Spisz umowę dystrybucyjną i cennik", "Policz wynik z zdrowotną i ZUS, zanim cokolwiek zmienisz", "Rozważ wniosek o opinię zabezpieczającą przy dużych kwotach"]
+ile_daje = "Przykład: koszt spółki 100 000 zł, sprzedaż do JDG za 150 000 zł, JDG sprzedaje za 200 000 zł. Sama spółka bez JDG, sprzedająca za 200 000 zł, po CIT 9% i dywidendzie 19% zostawia 73 710 zł z zysku 100 000 zł. Układ z JDG na ryczałcie 3% i zdrowotną płaci w tym przykładzie więcej podatku niż sama spółka."
+co_moze_pojsc_zle = "Doszacowanie ceny (art. 11c), klauzula przeciw unikaniu opodatkowania, ryczałt liczony od przychodu także przy małej marży lub stracie."
+co_mowia_zle = "Autor mówi o kilku procentach dodatkowej oszczędności bez zdrowotnej. Przy jego skali układ kosztuje więcej niż sama spółka."
+na_2027 = "Stawka 3% od handlu bez zmian. Od 2027 (DU 2026 poz. 1585) wyższe stawki dla podmiotów powiązanych dotyczą wolnych zawodów, najmu, własności intelektualnej i nadwyżki ponad 100 000 zł, a nie handlu (art. 4 ust. 1 pkt 3 bez zmian)."
+dlaczego = "Układ jest legalny przy rynkowej cenie i prawdziwym handlu w JDG. Odsprzedaż kupionego, nieprzetworzonego towaru to handel ze stawką 3%, także gdy dostawcą jest własna spółka. Cena między spółką a JDG musi być rynkowa (art. 11c ust. 1 ustawy o CIT), a sztuczny podział może podważyć klauzula z art. 119a Ordynacji podatkowej."
+orzeczenia = []
+karty = ["N02"]
+wartosc = []
+sprawdzono = 2027-01-02
+koniec_wedlug = "KALENDARZ"
+po_koncu = ""
+kroki_po_koncu = []
+wstrzymane = ""
+
+[[G011.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[[G011.za]]
+zrodlo = "0112-KDSL1-2.4011.329.2025.1.AP z 26.06.2025, https://www.inforlex.pl/dok/tresc,FOB0000000000006987154,Zastosowanie-stawki-ryczaltu-3-do-sprzedazy-towarow-w-stanie-nieprzetworzonym-w-dzialalnosci-handlowej-Interpretacja-indywidualna-z-dnia-26-czerwca-2025-r-Dyrektor-Krajowej-Informacji-Skarbowej-sygn.html"
+teza = "Zarobek z różnicy między ceną zakupu a ceną odsprzedaży nieprzetworzonego towaru to handel ze stawką 3%. Znam z wyciągu, sprawa nie dotyczy zakupu od własnej spółki."
+
+[[G011.za]]
+zrodlo = "III SA/Wa 2554/25, WSA w Warszawie z 8.04.2026, https://www.prawo.pl/podatki/wsa-dodatkowe-uslugi-czlonka-zarzadu-nie-podlegaja-gaar,1546188.html"
+teza = "Pośrednictwo świadczone przez członka zarządu z własnej firmy dla powiązanej spółki nie zostało uznane za sztuczne unikanie podatku. To analogia, bo chodziło o usługi, a nie o towar."
+
+[[G011.przeciw]]
+zrodlo = "II FSK 996/24, NSA z 5.11.2024, według https://www.prawo.pl/podatki/ryczalt-dla-menedzera-kiedy-moze-byc-ryzykowny,1538925.html"
+teza = "Przeniesienie czynności do działalności członka zarządu powiązanego ze spółką może wskazywać na sztuczność. To analogia z usług, znam ją tylko z wyciągu."
+
+[[G011.podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 4 ust. 1 pkt 3"
+cytat = "działalność usługowa w zakresie handlu – sprzedaż, w stanie nieprzetworzonym, nabytych uprzednio produktów (wyrobów) i towarów"
+sha256 = []
+
+[[G011.podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 11c ust. 1"
+cytat = "Podmioty powiązane są obowiązane ustalać ceny transferowe na warunkach, które ustaliłyby między sobą podmioty niepowiązane."
+sha256 = []
+
+[[G011.podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 119a § 1"
+cytat = "Czynność nie skutkuje osiągnięciem korzyści podatkowej, jeżeli osiągnięcie tej korzyści, sprzecznej w danych okolicznościach z przedmiotem lub celem ustawy podatkowej lub jej przepisu"
+sha256 = []
+
+[[G011.podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 11c ust. 1"
+cytat = "Podmioty powiązane są obowiązane ustalać ceny transferowe na warunkach, które ustaliłyby między sobą podmioty niepowiązane."
+sha256 = []
+
+[[G011.podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 1 pkt 7 lit. b"
+cytat = "b) z działalności usługowej w zakresie handlu, z zastrzeżeniem pkt 2 i 3,"
+sha256 = ["2fc526615c626698a7fd18e262660ae06bc7e51be7b810c7251e1c52e733078b"]
+
+[[G011.podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 119a § 1"
+cytat = "Czynność nie skutkuje osiągnięciem korzyści podatkowej, jeżeli osiągnięcie tej korzyści, sprzecznej w danych okolicznościach z przedmiotem lub celem ustawy podatkowej lub jej przepisu"
+sha256 = []
+
+[G011.przyklad]
+dzien = 2027-01-02
+
+[[G011.przyklad.klucze]]
+klucz = "cit.stawka_obnizona"
+
+[[G011.przyklad.klucze]]
+klucz = "pit.dywidenda_stawka"
+
+[[G011.przyklad.klucze]]
+klucz = "ryczalt.stawka_7"
+
+[G012]
+nazwa = "Zlecenie lub dzieło dla dziecka albo studenta do 26 lat"
+werdykt = "DZIALA_WARUNKOWO"
+dotyczy = []
+dotyczy_opis = "Sp. z o.o. (CIT 9% lub 19%) oraz JDG na skali i liniowym, które płacą dziecku za realną pracę. Na ryczałcie płaca nie jest kosztem. Status VAT bez znaczenia."
+zdanie = "Zlecenie (nie dzieło) dla ucznia lub studenta do 26 lat jest do 85 528 zł rocznie bez PIT i bez składek ZUS, ale tylko gdy praca jest prawdziwa i zapłacona po rynkowej stawce."
+warunki = ["Umowa zlecenie. Umowa o dzieło nie korzysta z ulgi dla młodych.", "Wiek do ukończenia 26 lat i status ucznia szkoły ponadpodstawowej lub studenta (dla ZUS). Sam wiek daje tylko brak PIT.", "Limit 85 528 zł obejmuje łącznie także ulgę na powrót, 4+ i dla seniora.", "Praca potrzebna firmie, wykonana i udokumentowana, płaca rynkowa.", "Jedyny wspólnik sp. z o.o. nie dostanie tego zwolnienia z ZUS: płaci składki jako przedsiębiorca.", "W JDG dziecko mieszkające z rodzicem i stale pomagające ZUS traktuje jako osobę współpracującą (karta H08).", "Pełnoletnie uczące się dziecko z dochodem powyżej dwunastokrotności renty socjalnej odbiera rodzicom ulgę na to dziecko."]
+kroki = ["Sprawdź wiek i ważny status ucznia lub studenta.", "Spisz zakres zadań i stawkę, podpisz umowę przed rozpoczęciem pracy.", "Odbierz oświadczenie zleceniobiorcy (student, do 26 lat, wykorzystany limit ulgi) i zgłoś do ZUS, jeśli jest wymagane.", "Ewidencjonuj godziny i efekty, płać przelewem.", "Po roku wystaw PIT-11."]
+ile_daje = "Fikcyjne 60 000 zł rocznie: spółka płaci zlecenie jako koszt, a dziecko dostaje 60 000 zł. Te same 60 000 zł zysku wypłacone rodzicowi dywidendą (CIT 9%, PIT 19%) to 44 226 zł, czyli 15 774 zł mniej. Przy CIT 19% różnica wynosi 20 634 zł. Pieniądze są jednak dziecka, nie rodzica, i trzeba odjąć ewentualnie utraconą ulgę na to dziecko."
+co_moze_pojsc_zle = "Fikcyjne zlecenie wypada z kosztów, może być ukrytym zyskiem w estońskim CIT i grozi odpowiedzialnością karną skarbową obu stronom."
+co_mowia_zle = "Źródła mówiące o dziele są błędne: dzieło nie daje ulgi dla młodych. Zdanie, że PIT płaci się dopiero od ok. 116 000 zł, to uproszczenie (limit 85 528 zł plus kwota wolna, przed kosztami). Żadne nie ostrzega o utracie ulgi na dziecko."
+na_2027 = "BEZ ZMIAN co do ulgi i zwolnienia z ZUS; próg 12 rent socjalnych zależy od waloryzacji renty."
+dlaczego = ""
+za = []
+przeciw = []
+orzeczenia = []
+karty = ["H08", "N09"]
+wartosc = []
+sprawdzono = 2027-01-02
+koniec_wedlug = "KALENDARZ"
+po_koncu = ""
+kroki_po_koncu = []
+wstrzymane = ""
+
+[[G012.podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 1 pkt 148"
+cytat = "– otrzymane przez podatnika do ukończenia 26. roku życia, do wysokości nieprzekraczającej w roku podatkowym kwoty 85 528 zł;"
+sha256 = ["348352f707036ca9f79ea6376acee3738111ab4e6526716e2b0234705df72823"]
+
+[[G012.podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 6 ust. 4"
+cytat = "Osoby określone w ust. 1 pkt 4 nie podlegają obowiązkowo ubezpieczeniom emerytalnemu i rentowym, jeżeli są uczniami szkół ponadpodstawowych lub studentami, do ukończenia 26 lat."
+sha256 = ["f7c2989e2b5be51c311233d506c2d9e76f56361431a10735905cfcf0c988b518"]
+
+[[G012.podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 4e"
+cytat = "– w łącznej wysokości przekraczającej dwunastokrotność kwoty renty socjalnej"
+sha256 = ["c9e4d3eeba3dc79b18b2813ef787e6ddb53813e1855ad00ccef73ab68a0fe91c"]
+
+[G012.przyklad]
+dzien = 2027-01-02
+
+[[G012.przyklad.klucze]]
+klucz = "cit.stawka_obnizona"
+
+[[G012.przyklad.klucze]]
+klucz = "cit.stawka_podstawowa"
+
+[[G012.przyklad.klucze]]
+klucz = "pit.dywidenda_stawka"
+
+[G013]
+nazwa = "Rozłożenie wypłat na dwóch wspólników"
+werdykt = "DZIALA_WARUNKOWO"
+dotyczy_opis = "Rodzinna sp. z o.o., w której oboje naprawdę pełnią funkcje lub pracują. Największy sens, gdy osoby nie mogą rozliczyć się wspólnie albo druga nie ma innych dochodów."
+zdanie = "Wypłaty z funkcji dla dwóch osób zamiast dywidendy lub jednej pensji dają więcej na rękę, ale małżonkom rozliczającym się wspólnie sam podział daje prawie nic."
+warunki = ["Każda osoba ma realną funkcję (uchwała o powołaniu) lub pracę i wynagrodzenie odpowiadające temu, co robi.", "Od powołania nie ma składek społecznych, ale jest 9% zdrowotnej bez limitu.", "Przy CIT estońskim uwzględnić limit ukrytych zysków od wynagrodzeń wspólników.", "Zysk liczony przy założeniu, że druga osoba nie zapełnia progu 12% innymi dochodami."]
+kroki = ["Sprawdź inne dochody obojga i możliwość wspólnego rozliczenia.", "Określ realne zadania każdej osoby.", "Podejmij uchwałę wspólników o powołaniu i wynagrodzeniu przed wypłatą.", "Płać przelewem, pobieraj zaliczki i zdrowotną."]
+ile_daje = "Z 240 000 zł zysku przed CIT 9% dywidenda daje 176 904 zł na rękę. Wypłaty z funkcji dla dwóch osób zwykle zostawiają więcej, ale zależy to od skali PIT, zdrowotnej 9% i wspólnego rozliczenia. Program tych kwot tu nie liczy."
+co_moze_pojsc_zle = "Małżonek tylko na papierze: koszt zakwestionowany, wypłata może być uznana za ukryty zysk lub świadczenie nieekwiwalentne. Zdrowotna 9% i próg 32% zjadają korzyść przy wysokich kwotach (jedna duża wypłata bywa gorsza od dywidendy)."
+co_mowia_zle = "Źródło obiecuje korzyść bez zaznaczenia, że to porównanie z dywidendą, przy osobie bez innych dochodów, i bez uwagi o wspólnym rozliczeniu małżonków."
+na_2027 = "BEZ ZMIAN w skali i zasadach wspólnego rozliczenia według sprawdzonego Dz.U. 2026 poz. 1585."
+dlaczego = ""
+za = []
+przeciw = []
+orzeczenia = []
+karty = ["N09"]
+wartosc = []
+sprawdzono = 2027-01-02
+koniec_wedlug = "KALENDARZ"
+po_koncu = ""
+kroki_po_koncu = []
+wstrzymane = ""
+
+[[G013.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[[G013.podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 13 pkt 7"
+cytat = "przychody otrzymywane przez osoby, niezależnie od sposobu ich powoływania, należące do składu zarządów, rad nadzorczych, komisji lub innych organów stanowiących osób prawnych;"
+sha256 = []
+
+[[G013.podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 2"
+cytat = "w tym przypadku podatek określa się na imię obojga małżonków w podwójnej wysokości podatku obliczonego od połowy łącznych dochodów małżonków."
+sha256 = ["686eca476f15a53050df17c29c5e8c545a8fb4c76a2ad29cd7fccc34c37e5953"]
+
+[G013.przyklad]
+dzien = 2027-01-02
+
+[[G013.przyklad.klucze]]
+klucz = "cit.stawka_obnizona"
+
+[[G013.przyklad.klucze]]
+klucz = "pit.dywidenda_stawka"
+
+[G014]
+nazwa = "Łączenie kilku sposobów wypłaty zamiast samej dywidendy"
+werdykt = "DZIALA_WARUNKOWO"
+dotyczy_opis = "Sp. z o.o. z kilkoma prawdziwymi tytułami: funkcja w zarządzie, pożyczka, majątek, odrębne usługi."
+zdanie = "Łączenie tytułów obniża daniny, ale każdy musi być prawdziwy, a nie każdy jest tańszy od dywidendy."
+warunki = ["Każdy tytuł ma osobną podstawę i dowód", "Najpierw zwrot własnych pieniędzy (pożyczka, dopłaty), 0 zł PIT", "Powołanie tylko do progu skali", "Etat i zlecenie zwykle są droższe od dywidendy", "Ceny rynkowe, na estońskim CIT uwaga na ukryte zyski"]
+kroki = ["Spisz, co naprawdę dajesz spółce", "Policz każdy tytuł na swoich kwotach", "Przygotuj umowy i uchwały przed styczniem", "Resztę wypłać dywidendą"]
+ile_daje = "Z 200 000 zł zysku przed CIT 9% sama dywidenda daje 147 420 zł na rękę. Połączenie tytułów daje inny wynik, zależny od skali PIT, zdrowotnej 9% i kosztów, których program tu nie liczy."
+co_moze_pojsc_zle = "Sztuczny układ, przekwalifikowanie, niedopłaty PIT przez sumowanie na skali, koszty obsługi."
+co_mowia_zle = "\"10% od miliona\" lub \"11%\" nie wynika z samych legalnych stawek dla jednej osoby wypłacającej wszystko. Niski procent zwykle liczy odroczenie (zysk zostaje w spółce) albo wiele osób i tytułów."
+na_2027 = "Od 2027 (DU 2026 poz. 1585, art. 3 pkt 3): 15% ryczałtu od nadwyżki ponad 100 000 zł z podmiotu powiązanego i 17% od najmu oraz własności intelektualnej z podmiotu powiązanego. Estoński CIT: szersza definicja ukrytego zysku (art. 28m ust. 3)."
+dlaczego = ""
+za = []
+przeciw = []
+orzeczenia = []
+karty = ["N01"]
+wartosc = []
+sprawdzono = 2027-01-02
+koniec_wedlug = "KALENDARZ"
+po_koncu = ""
+kroki_po_koncu = []
+wstrzymane = ""
+
+[[G014.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[[G014.podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30a ust. 1 pkt 4"
+cytat = "4) z dywidend i innych przychodów z tytułu udziału w zyskach osób prawnych;"
+sha256 = ["ac9b5e8a9918e2e51aac4fe699e6ef889b0e07857f1be10b2baa8ad3e2c939ca"]
+
+[[G014.podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 13 pkt 7"
+cytat = "przychody otrzymywane przez osoby, niezależnie od sposobu ich powoływania, należące do składu zarządów, rad nadzorczych"
+sha256 = []
+
+[G014.przyklad]
+dzien = 2027-01-02
+
+[[G014.przyklad.klucze]]
+klucz = "cit.stawka_obnizona"
+
+[[G014.przyklad.klucze]]
+klucz = "pit.dywidenda_stawka"
+
+[G015]
+nazwa = "Zwykła dywidenda"
+werdykt = "DZIALA"
+dotyczy_opis = "Każda sp. z o.o. z zyskiem. Najlepsza dla nadwyżki, gdy inne tytuły są wyczerpane albo nieprawdziwe."
+zdanie = "Najprostsza legalna droga: CIT 9% lub 19%, potem 19% PIT, bez ZUS i zdrowotnej."
+warunki = ["Zysk ze sprawozdania i uchwała o podziale, w granicach art. 192 KSH.", "Zaliczki tylko, gdy pozwala na to umowa spółki i poprzedni rok ma zysk (art. 194 i 195 KSH).", "CIT 9% wymaga statusu małego podatnika i przychodów do limitu; spółka po przekształceniu JDG nie ma go w pierwszych dwóch latach."]
+kroki = ["Zatwierdź sprawozdanie i podejmij uchwałę o dywidendzie.", "Spółka potrąca 19% i wypłaca resztę.", "Spółka wpłaca podatek i składa PIT-8AR."]
+ile_daje = "100 000 zł zysku przed CIT daje 73 710 zł (CIT 9%) lub 65 610 zł (CIT 19%), czyli obciążenie 26,29% albo 34,39%. Przy małych kwotach powołanie bywa tańsze, a dywidenda nie zawsze jest najkorzystniejsza."
+co_moze_pojsc_zle = "Wypłata ponad limit z art. 192 KSH lub z zaliczki bez podstawy trzeba zwrócić."
+co_mowia_zle = "Stawki w źródłach są poprawne. Porównania z JDG zależą od formy i zdrowotnej, więc pojedynczy procent (np. 23,9%) nie jest ogólny. Dywidenda nie zawsze jest niekorzystna: powyżej ok. 123 000 zł na osobę z powołania to ona domyka mieszankę."
+na_2027 = "BEZ ZMIAN: CIT 9% i 19%, PIT od dywidendy 19%."
+dlaczego = ""
+za = []
+przeciw = []
+orzeczenia = []
+karty = ["N01"]
+wartosc = []
+sprawdzono = 2027-01-02
+koniec_wedlug = "KALENDARZ"
+po_koncu = ""
+kroki_po_koncu = []
+wstrzymane = ""
+
+[[G015.dotyczy]]
+forma = ["SPOLKA_ZOO"]
+
+[[G015.podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30a ust. 1 pkt 4"
+cytat = "z dywidend i innych przychodów z tytułu udziału w zyskach osób prawnych;"
+sha256 = ["ac9b5e8a9918e2e51aac4fe699e6ef889b0e07857f1be10b2baa8ad3e2c939ca"]
+
+[[G015.podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 19 ust. 1 pkt 2"
+cytat = "9 % podstawy opodatkowania od przychodów (dochodów) innych niż z zysków kapitałowych"
+sha256 = ["caf65dd1ab8661777bd76e40058ef62986483b8c1d06e4a09397d27c42f9f5a7"]
+
+[G015.przyklad]
+dzien = 2027-01-02
+
+[[G015.przyklad.klucze]]
+klucz = "cit.stawka_obnizona"
+
+[[G015.przyklad.klucze]]
+klucz = "cit.stawka_podstawowa"
+
+[[G015.przyklad.klucze]]
+klucz = "pit.dywidenda_stawka"

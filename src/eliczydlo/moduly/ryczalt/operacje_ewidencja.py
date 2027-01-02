@@ -57,6 +57,8 @@ OPERACJE_EWIDENCJI: tuple[OperacjaEwidencji, ...] = (
         polecenie=DodajPrzychod,
         wykonaj=usluga.dodaj_przychod,
         pola=(
+            PoleWejscia(nazwa="faktura_sprzedazy_id", etykieta="Faktura", ukryte=True),
+            PoleWejscia(nazwa="zaplata_id", etykieta="Zapłata", ukryte=True),
             PoleWejscia(
                 nazwa="data_uzyskania",
                 etykieta="Data uzyskania przychodu",

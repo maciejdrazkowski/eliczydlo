@@ -60,6 +60,8 @@ class ZmienOss:
     stawka: Decimal | None
     zrodlo: str | None
     powod: str
+    # Kraj, z którego wysłano towar. Potrzebny tylko przy WSTO, więc dla innych rodzajów jest pusty.
+    kraj_wysylki: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,6 +92,16 @@ class OznaczenieOss:
     rodzaj: RodzajOss | None
     stawka: Decimal | None
     zrodlo: str | None
+    # Kraj wysyłki z decyzji. Kolumny pozycji go nie mają, więc bez decyzji jest None.
+    kraj_wysylki: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class WysylkaOss:
+    # Sprzedaż WSTO w okresie. `kraj_wysylki` jest None, gdy kraju nie wpisano, i nie wolno go wtedy zgadywać.
+    pozycja_id: int
+    numer: str
+    kraj_wysylki: str | None
 
 
 @dataclass(frozen=True, slots=True)

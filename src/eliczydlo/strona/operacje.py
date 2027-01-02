@@ -32,6 +32,7 @@ from eliczydlo.operacje.deklaracja import (
     Zakres,
     typy_pol,
     ukryte_zlozone,
+    zagniezdzona_jednostkowa,
 )
 from eliczydlo.operacje.srodowisko import sesja
 from eliczydlo.operacje.wejscie_danych import FormyDaty, PoleNiewpisane, czesciowe_z_tekstow, tekst_pola, z_tekstow
@@ -236,11 +237,20 @@ def _wiersze_pozycji(wartosci: Mapping[str, str], nazwa: str) -> tuple[int, ...]
     return tuple(sorted(numery))
 
 
+def _pole_po_nazwie(pola: tuple[PoleWejscia, ...], nazwa: str) -> PoleWejscia | None:
+    # Nazwa z kropkami wchodzi w pozycje zagnieżdżonych dataklas, np. `prawo.dzieci`
+    glowa, kropka, reszta = nazwa.partition(".")
+    pole = next((p for p in pola if p.nazwa == glowa), None)
+    if pole is None or not kropka:
+        return pole
+    return _pole_po_nazwie(pole.pozycje, reszta)
+
+
 def _podpola_pozycji(op: OperacjaRejestru, nazwa: str) -> tuple[str, ...]:
-    for pole in op.pola:
-        if pole.nazwa == nazwa:
-            return tuple(sub.nazwa for sub in pole.pozycje)
-    raise ValueError(f"Operacja {op.klucz} nie ma pola pozycji {nazwa}.")
+    pole = _pole_po_nazwie(op.pola, nazwa)
+    if pole is None:
+        raise ValueError(f"Operacja {op.klucz} nie ma pola pozycji {nazwa}.")
+    return tuple(sub.nazwa for sub in pole.pozycje)
 
 
 def _zastosuj_czynnosc(teksty: dict[str, str], czynnosc: str, op: OperacjaRejestru) -> dict[str, str]:
@@ -376,23 +386,44 @@ def _pole_formularza(
 
 
 def _tabela_pol(
-    k: Kontekst, pole: PoleWejscia, typy: Mapping[str, object], wartosci: Mapping[str, str], dzien: date
+    k: Kontekst, pole: PoleWejscia, typ: object, wartosci: Mapping[str, str], dzien: date, klucz: str
 ) -> TabelaPol:
-    # `tuple[X, ...]` to tabela wierszy, a każde pole X to kolumna z jego `pozycje`
-    element, _ = _rozpakuj(typy[pole.nazwa])
+    # `tuple[X, ...]` to tabela wierszy, a każde pole X to kolumna z jego `pozycje`. Klucz niesie pełną ścieżkę pola.
+    element, _ = _rozpakuj(typ)
     argumenty = typing.get_args(element)
     typy_elementu = typy_pol(cast("type", argumenty[0]))
-    numery = _wiersze_pozycji(wartosci, pole.nazwa) or (0,)
+    numery = _wiersze_pozycji(wartosci, klucz) or (0,)
     wiersze = tuple(
         WierszPol(
             pola=tuple(
-                _pole_formularza(k, sub, typy_elementu[sub.nazwa], wartosci, dzien, f"{pole.nazwa}.{numer}.{sub.nazwa}")
+                _pole_formularza(k, sub, typy_elementu[sub.nazwa], wartosci, dzien, f"{klucz}.{numer}.{sub.nazwa}")
                 for sub in pole.pozycje
             )
         )
         for numer in numery
     )
-    return TabelaPol(klucz=pole.nazwa, tytul=pole.etykieta, wiersze=wiersze, dodaj="Dodaj wiersz")
+    return TabelaPol(klucz=klucz, tytul=pole.etykieta, wiersze=wiersze, dodaj="Dodaj wiersz")
+
+
+def _czesci_jednostkowe(
+    k: Kontekst, pole: PoleWejscia, typ: object, wartosci: Mapping[str, str], dzien: date, klucz: str
+) -> tuple[Sekcja | TabelaPol, ...]:
+    # Pojedyncza dataklasa (np. `prawo`) to sekcja o tytule pola. Jej tabele i zagnieżdżone dataklasy idą za sekcją.
+    base, _ = _rozpakuj(typ)
+    typy = typy_pol(cast("type", base))
+    pola: list[Pole] = []
+    reszta: list[Sekcja | TabelaPol] = []
+    for sub in pole.pozycje:
+        podklucz = f"{klucz}.{sub.nazwa}"
+        typ_sub = typy[sub.nazwa]
+        if not sub.pozycje:
+            pola.append(_pole_formularza(k, sub, typ_sub, wartosci, dzien, podklucz))
+        elif zagniezdzona_jednostkowa(sub, typ_sub):
+            reszta.extend(_czesci_jednostkowe(k, sub, typ_sub, wartosci, dzien, podklucz))
+        else:
+            reszta.append(_tabela_pol(k, sub, typ_sub, wartosci, dzien, podklucz))
+    sekcja: list[Sekcja | TabelaPol] = [Sekcja(tytul=pole.etykieta, pola=tuple(pola))] if pola else []
+    return (*sekcja, *reszta)
 
 
 def _wartosc_ukrytego(k: Kontekst, pole: PoleWejscia, wartosci: Mapping[str, str]) -> str:
@@ -407,7 +438,7 @@ def formularz_operacji(k: Kontekst, op: OperacjaRejestru, stan: StanEkranu) -> F
     dzien = dzien_formularza(k, op, wartosci)
     typy = typy_pol(op.polecenie)
     cechy = k.firma.na_dzien(dzien) if any(pole.gdy != Gdy() for pole in op.pola) else None
-    czesci: list[tuple[str, list[Pole]] | TabelaPol] = []
+    czesci: list[tuple[str, list[Pole]] | Sekcja | TabelaPol] = []
     # Pole ukryte idzie w formularzu jako `<input type="hidden">`. Typ, którego formularz nie przenosi, zostaje poza nim.
     zlozone = ukryte_zlozone(op.polecenie, op.pola)
     ukryte: list[tuple[str, str]] = []
@@ -418,8 +449,11 @@ def formularz_operacji(k: Kontekst, op: OperacjaRejestru, stan: StanEkranu) -> F
             continue
         if cechy is not None and not pole.gdy.pasuje(cechy):
             continue
+        if pole.pozycje and zagniezdzona_jednostkowa(pole, typy[pole.nazwa]):
+            czesci.extend(_czesci_jednostkowe(k, pole, typy[pole.nazwa], wartosci, dzien, pole.nazwa))
+            continue
         if pole.pozycje:
-            czesci.append(_tabela_pol(k, pole, typy, wartosci, dzien))
+            czesci.append(_tabela_pol(k, pole, typy[pole.nazwa], wartosci, dzien, pole.nazwa))
             continue
         widoczne = _pole_formularza(k, pole, typy[pole.nazwa], wartosci, dzien, pole.nazwa)
         if czesci and isinstance(czesci[-1], tuple) and czesci[-1][0] == pole.sekcja:
@@ -445,7 +479,8 @@ def formularz_operacji(k: Kontekst, op: OperacjaRejestru, stan: StanEkranu) -> F
         id=identyfikator,
         zapis=zapis,
         czesci=tuple(
-            czesc if isinstance(czesc, TabelaPol) else Sekcja(tytul=czesc[0], pola=tuple(czesc[1])) for czesc in czesci
+            czesc if isinstance(czesc, Sekcja | TabelaPol) else Sekcja(tytul=czesc[0], pola=tuple(czesc[1]))
+            for czesc in czesci
         ),
         przelicz=adres + "/formularz",
         wroc=dict(stan.parametry).get("powrot", ""),
@@ -477,7 +512,11 @@ def _zbierz_miesiace(pola: tuple[PoleWejscia, ...], typy: Mapping[str, object], 
         nazwa = prefiks + pole.nazwa
         if pole.pozycje:
             element, _ = _rozpakuj(typy[pole.nazwa])
-            _zbierz_miesiace(pole.pozycje, typy_pol(cast("type", typing.get_args(element)[0])), nazwa + ".*.", wynik)
+            if typing.get_origin(element) is tuple:
+                _zbierz_miesiace(pole.pozycje, typy_pol(cast("type", typing.get_args(element)[0])), nazwa + ".*.", wynik)
+            else:
+                # Pojedyncza dataklasa nie ma numeru wiersza, więc jej pola idą z prefiksem `nazwa.`
+                _zbierz_miesiace(pole.pozycje, typy_pol(cast("type", element)), nazwa + ".", wynik)
         elif _rozpakuj(typy[pole.nazwa])[0] is Okres:
             wynik.add(nazwa)
 

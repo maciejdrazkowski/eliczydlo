@@ -1,0 +1,22 @@
+pytanie = "Ile wynosi podatek za pozycję z tabeli granic, gdy stawka nie przekracza górnej granicy ustawy na dany rok?"
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+kategoria = "kategoria przedmiotu, z niej wybiera się wiersz tabeli granic"
+podstawa = "powierzchnia w metrach kwadratowych, hektary dla gruntów pod wodami, wartość budowli albo liczba pojazdów"
+stawka = "stawka z uchwały gminy, w złotych za jednostkę"
+miesiace = "miesiące obowiązku w roku"
+miesiace_roku = "miesiące w roku podatkowym"
+
+[kwoty]
+kwota = "Podatek za pozycję"
+
+[ustalenia]
+stawka_w_granicy = "czy stawka nie przekracza górnej granicy ustawy na dany rok"
+ponad_granice = "czy stawka jest ponad granicą, którą dopuszcza art. 10 ust. 3 dla tej kategorii pojazdu"
+
+[odmowy]
+"rdzen.miesiace_zakres" = "miesiące poza zakresem 1 do 12"
+"rdzen.podstawa_dodatnia" = "podstawa równa zero albo ujemna"
+"rdzen.stawka_ponad_granice" = "stawka wyższa niż górna granica ustawy, bez kategorii z art. 10 ust. 3"
+"rdzen.stawka_ujemna" = "stawka ujemna"

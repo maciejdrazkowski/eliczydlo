@@ -1006,3 +1006,61 @@ odczytano_z = "DU/2025/843"
 wzor = { typ = "data_roku", lat_po = 0, miesiac = 1, dzien = 31 }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1998/930", jednostka = "art. 21 ust. 8 pkt 4" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# JPK_EWP: obowiązek zależy od tego, czy w roku był miesięczny VAT (art. 66 ust. 1 pkt 1 i 2 DU/2021/2105).
+[[okres]]
+klucz = "ryczalt.jpk_ewp_vat_miesieczny"
+nazwa = "JPK_EWP za rok, w którym podatnik rozliczał VAT miesięcznie"
+
+[[okres.wersja]]
+od = 2026-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2021/2105", jednostka = "art. 66 ust. 1 pkt 1" }
+podstawy = [{ eli = "DU/2021/2105", jednostka = "art. 66 ust. 1 pkt 1" }]
+
+[[okres]]
+klucz = "ryczalt.jpk_ewp_pozostali"
+nazwa = "JPK_EWP za rok bez miesięcznego VAT"
+
+[[okres.wersja]]
+od = 2027-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2021/2105", jednostka = "art. 66 ust. 1 pkt 2" }
+podstawy = [{ eli = "DU/2021/2105", jednostka = "art. 66 ust. 1 pkt 2" }]
+
+[[termin]]
+klucz = "ryczalt.termin_jpk_ewp"
+nazwa = "Przesłanie JPK_EWP za rok"
+
+[[termin.wersja]]
+od = 2026-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1998/930", jednostka = "art. 15 ust. 12" }
+wzor = { typ = "data_roku", lat_po = 1, miesiac = 4, dzien = 30 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 15 ust. 12" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Tabela kodów K_9: bez kolumn, bo JPK_EWP przyjmuje tylko kod stawki, a kwotę liczy ewidencja.
+[[tabela]]
+klucz = "ryczalt.jpk_ewp_stawki"
+nazwa = "Stawki podatku w kodach K_9 JPK_EWP"
+kolumny = {}
+czytaj_na = "koniec_okresu"
+odnawiane = "nie"
+
+[[tabela.wersja]]
+od = 2026-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2025/1294", jednostka = "§ 12" }
+podstawy = [{ eli = "DU/2025/1294", jednostka = "zał. 1" }]
+wiersze = [
+  { kod = "17", nazwa = "17 %" },
+  { kod = "15", nazwa = "15 %" },
+  { kod = "14", nazwa = "14 %" },
+  { kod = "12.5", nazwa = "12,5 %" },
+  { kod = "12", nazwa = "12 %" },
+  { kod = "10", nazwa = "10 %" },
+  { kod = "8.5", nazwa = "8,5 %" },
+  { kod = "5.5", nazwa = "5,5 %" },
+  { kod = "3", nazwa = "3 %" },
+]

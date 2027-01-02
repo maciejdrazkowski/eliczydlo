@@ -306,7 +306,20 @@ def _dane(k: Kontekst, jednostka: JednostkaCfc, punkt: int) -> DanePodatkuCfc:
         podatek_zagraniczny=t.podatek_zagraniczny,
         podatek_jednostki_zaleznej=t.podatek_jednostki_zaleznej,
         koniec_roku=jednostka.rok.do,
+        dochod_uwzgledniony_wczesniej=_dochod_uwzgledniony_wczesniej(k, jednostka),
     )
+
+
+# Pkt 1 do 3 i 5 to przypadki ust. 3 pkt 1 do 3 i pkt 5, o których mowa w zdaniu drugim ust. 6a.
+_PUNKTY_DOCHODU_W_PODSTAWIE = frozenset({1, 2, 3, 5})
+
+
+def _dochod_uwzgledniony_wczesniej(k: Kontekst, jednostka: JednostkaCfc) -> bool:
+    # Ta sama jednostka (nazwa i kraj) z wcześniejszego roku, której dochód wszedł do podstawy z pkt 1 do 3 albo 5.
+    for wczesniejsza in baza_cfc.czynne_przed(k.conn, jednostka.nazwa, jednostka.kraj, jednostka.rok.do):
+        if _numer_punktu(k, wczesniejsza) in _PUNKTY_DOCHODU_W_PODSTAWIE:
+            return True
+    return False
 
 
 def _nieodliczone_z_lat(k: Kontekst, jednostka: JednostkaCfc) -> tuple[KwotaZLat, ...]:

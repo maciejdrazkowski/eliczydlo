@@ -52,6 +52,9 @@ class DodajPrzychod:
     pozycje: tuple[PozycjaPrzychodu, ...]
     # Dokument zwiększa przychód z wcześniejszego okresu, więc data uzyskania wraca do ostatniego dnia ewidencji.
     korekta_zwiekszajaca: bool = False
+    # Faktura i zapłata, z których powstał wpis. `None` znaczy wpis ręczny.
+    faktura_sprzedazy_id: int | None = None
+    zaplata_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

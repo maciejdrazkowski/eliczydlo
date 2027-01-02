@@ -446,6 +446,9 @@ CIT_24AA_15 = Podstawa("DU/1992/86", "art. 24aa ust. 15")
 # Zaliczka spółki nieruchomościowej od zbycia udziałów, art. 26aa ust. 1 do 3 i art. 27 ust. 1e.
 CIT_26AA_1 = Podstawa("DU/1992/86", "art. 26aa ust. 1")
 CIT_26AA_1_2 = Podstawa("DU/1992/86", "art. 26aa ust. 1 pkt 2")
+# Zbywca będący osobą fizyczną: próg i okno zaliczki z art. 41 ustawy o PIT, gdy zbycie dokonuje spółka nieruchomościowa.
+PIT_41_4G = Podstawa("DU/1991/350", "art. 41 ust. 4g")
+PIT_41_4H = Podstawa("DU/1991/350", "art. 41 ust. 4h")
 ORD_63_1 = Podstawa("DU/1997/926", "art. 63 § 1")
 
 # Obowiązki przy podatku u źródła: oświadczenie, zawiadomienie, IFT-2R i CIT-10Z, art. 26 ust. 3a, 3b, 3f, 7a do 7c, 7g.

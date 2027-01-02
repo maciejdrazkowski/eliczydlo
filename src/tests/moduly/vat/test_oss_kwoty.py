@@ -10,13 +10,15 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.moduly.faktury.dane_oss import SprzedazOss
+from eliczydlo.moduly.faktury import usluga_odczyt as faktury_odczyt
+from eliczydlo.moduly.faktury.dane_oss import SprzedazOss, WysylkaOss
 from eliczydlo.moduly.rdzen import usluga as rdzen_usluga
 from eliczydlo.moduly.rdzen import usluga_zapisy, usluga_zlozenia
 from eliczydlo.moduly.rdzen.dane_zlozenia import KanalZlozenia, NoweZlozenie, StatusZlozenia, ZrodloZlozenia
 from eliczydlo.moduly.vat import usluga_oss_kwoty
 from eliczydlo.moduly.vat.dane_oss_kwoty import DaneOss, KorektaOss, WpiszKursOss
 from eliczydlo.moduly.vat.dane_sme import Procedura
+from eliczydlo.moduly.vat.podstawy import VAT_130C_4A
 from eliczydlo.moduly.vat.reguly_oss_kwoty import WYBOR_OSS_KWOT
 from eliczydlo.przepisy.zbior import wczytaj
 from eliczydlo.silnik.kontekst import Kontekst
@@ -40,8 +42,19 @@ def _oss(
     kurs: Decimal | None = None,
     korekty: tuple[KorektaOss, ...] = (),
     procedura: Procedura = Procedura.OSS,
+    wysylki: tuple[WysylkaOss, ...] = (),
 ) -> DaneOss:
-    return DaneOss(procedura=procedura, okres=okres, sprzedaz=sprzedaz, kurs=kurs, korekty=korekty)
+    return DaneOss(
+        procedura=procedura, okres=okres, sprzedaz=sprzedaz, kurs=kurs, korekty=korekty, wysylki=wysylki
+    )
+
+
+def _wysylka_w_okresie(monkeypatch: pytest.MonkeyPatch, okres: Okres, wysylka: WysylkaOss) -> None:
+    # Kraj wysyłki czyta się z bazy faktur, więc w teście podstawiamy jedną sprzedaż w jednym okresie.
+    def wysylki_okresu(_k: Kontekst, okres_zapytania: Okres) -> tuple[WysylkaOss, ...]:
+        return (wysylka,) if okres_zapytania == okres else ()
+
+    monkeypatch.setattr(faktury_odczyt, "wysylki_wsto_oss", wysylki_okresu)
 
 
 def _licz(dane: DaneOss) -> Obliczenie:
@@ -133,6 +146,53 @@ def test_11_14_ioss_najstarszy_okres_ma_termin_2026() -> None:
     assert wynik.kwota("wiersz.podstawa.FR.20").wartosc == Decimal("10.00")
     assert wynik.kwota("wiersz.podatek.FR.20").wartosc == Decimal("2.00")
     assert wynik.termin("termin").dzien == date(2026, 9, 30)
+
+
+def test_11_13_wysylka_z_niemiec_to_odmowa() -> None:
+    with pytest.raises(Odmowa) as blad:
+        _licz(_oss(wysylki=(WysylkaOss(pozycja_id=1, numer="FV/1/2027", kraj_wysylki="DE"),)))
+    assert blad.value.kod == "vat.oss_inne_panstwo_wysylki"
+    assert blad.value.pole == "wysylki.0.kraj_wysylki"
+    assert blad.value.przepisy == (VAT_130C_4A,)
+
+
+def test_sprzedaz_z_polski_przechodzi_do_deklaracji() -> None:
+    wynik = _licz(_oss(
+        sprzedaz=(SprzedazOss("DE", Decimal("19"), "PLN", Decimal("1000"), Decimal("190")),),
+        kurs=Decimal("4.3"),
+        wysylki=(WysylkaOss(pozycja_id=1, numer="FV/1/2027", kraj_wysylki="PL"),),
+    ))
+    assert wynik.kwota("wiersz.podatek.DE.19").wartosc == Decimal("44.19")
+
+
+def test_brak_kraju_wysylki_to_brak_pola_a_nie_polska() -> None:
+    with pytest.raises(Odmowa) as blad:
+        _licz(_oss(wysylki=(WysylkaOss(pozycja_id=1, numer="FV/1/2027", kraj_wysylki=None),)))
+    assert blad.value.kod == "vat.oss_brak_kraju_wysylki"
+    assert blad.value.pole == "wysylki.0.kraj_wysylki"
+
+
+def test_wysylka_z_innego_kraju_w_biezacym_okresie_nie_daje_deklaracji(
+    k: Kontekst, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _wysylka_w_okresie(monkeypatch, Q1, WysylkaOss(pozycja_id=1, numer="FV/1/2027", kraj_wysylki="DE"))
+    with pytest.raises(Odmowa) as blad:
+        usluga_oss_kwoty.dane_deklaracji_oss(k, Procedura.OSS, Q1)
+    assert blad.value.kod == "vat.oss_inne_panstwo_wysylki"
+
+
+def test_wysylka_z_innego_kraju_w_poprzednim_okresie_zostawia_uwage(
+    k: Kontekst, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Złożony I kwartał ma sprzedaż z Niemiec: bieąca deklaracja za II kwartał liczy się dalej, bez korekty I kwartału.
+    _zlozono_pierwszy_kwartal(k)
+    _wysylka_w_okresie(monkeypatch, Q1, WysylkaOss(pozycja_id=1, numer="FV/1/2027", kraj_wysylki="DE"))
+    deklaracja = usluga_oss_kwoty.dane_deklaracji_oss(k, Procedura.OSS, Q2)
+    assert deklaracja.korekty == ()
+    assert deklaracja.do_zaplaty_eur == Decimal("0")
+    assert len(deklaracja.uwagi) == 1
+    assert "od 01.01.2027 do 31.03.2027" in deklaracja.uwagi[0]
+    assert "FV/1/2027" in deklaracja.uwagi[0]
 
 
 @pytest.fixture

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from eliczydlo.moduly.faktury.dane_oss import SprzedazOss
+from eliczydlo.moduly.faktury.dane_oss import SprzedazOss, WysylkaOss
 from eliczydlo.moduly.vat.dane_sme import Procedura
 from eliczydlo.silnik.okres import Okres
 from eliczydlo.silnik.slad import Obliczenie
@@ -34,6 +34,8 @@ class DaneOss:
     # Kurs EBC z ostatniego dnia okresu, zł za euro. None, gdy nie wpisano; potrzebny tylko dla złotych.
     kurs: Decimal | None
     korekty: tuple[KorektaOss, ...]
+    # Sprzedaż WSTO okresu z krajem wysyłki. Dla IOSS pusta, bo tam towar jest importowany, a nie wysyłany z państwa UE.
+    wysylki: tuple[WysylkaOss, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +51,8 @@ class DeklaracjaOss:
     okres: Okres
     wiersze: tuple[WierszOss, ...]
     korekty: tuple[KorektaOss, ...]
+    # Uwagi dla człowieka o okresach, których korekty program nie wyliczył, z datami i numerami faktur.
+    uwagi: tuple[str, ...]
     do_zaplaty_eur: Decimal
     termin: date
     obliczenie: Obliczenie

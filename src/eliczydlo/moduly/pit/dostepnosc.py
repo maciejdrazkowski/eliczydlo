@@ -14,6 +14,8 @@ from eliczydlo.silnik.wybor import Brak, Dostepnosc, Stan
 _LICZY_ZALICZKI = (Opodatkowanie.SKALA, Opodatkowanie.LINIOWY, Opodatkowanie.U_WSPOLNIKOW)
 # Wybór formy dotyczy też ryczałtu, bo to właśnie on jest jedną z możliwych form.
 _LICZY_FORME = (Opodatkowanie.SKALA, Opodatkowanie.LINIOWY, Opodatkowanie.RYCZALT, Opodatkowanie.U_WSPOLNIKOW)
+# Wybory do zeznania to PIT-36 i PIT-36L, czyli skala i liniowy. Ryczałt ma własne zeznanie, a spółka cywilna liczy przez wspólnika.
+_LICZY_ZEZNANIE = (Opodatkowanie.SKALA, Opodatkowanie.LINIOWY, Opodatkowanie.U_WSPOLNIKOW)
 
 
 def dostepnosc_zaliczek(k: Kontekst, dzien: date) -> Dostepnosc:
@@ -22,6 +24,10 @@ def dostepnosc_zaliczek(k: Kontekst, dzien: date) -> Dostepnosc:
 
 def dostepnosc_formy(k: Kontekst, dzien: date) -> Dostepnosc:
     return _dostepnosc(k.firma.na_dzien(dzien).opodatkowanie, _LICZY_FORME, dzien)
+
+
+def dostepnosc_zeznania(k: Kontekst, dzien: date) -> Dostepnosc:
+    return _dostepnosc(k.firma.na_dzien(dzien).opodatkowanie, _LICZY_ZEZNANIE, dzien)
 
 
 def _dostepnosc(opodatkowanie: Opodatkowanie, liczy: tuple[Opodatkowanie, ...], dzien: date) -> Dostepnosc:

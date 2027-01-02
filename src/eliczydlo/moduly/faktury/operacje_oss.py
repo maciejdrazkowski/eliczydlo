@@ -87,6 +87,11 @@ OPERACJE: tuple[OperacjaOss, ...] = (
             PoleWejscia(nazwa="stawka", etykieta="Stawka VAT państwa nabywcy, %", nieobowiazkowe=True),
             PoleWejscia(nazwa="zrodlo", etykieta="Skąd pochodzi stawka", nieobowiazkowe=True),
             PoleWejscia(
+                nazwa="kraj_wysylki",
+                etykieta="Kraj, z którego wysłano towar (tylko WSTO)",
+                nieobowiazkowe=True,
+            ),
+            PoleWejscia(
                 nazwa="powod",
                 etykieta="Powód zmiany czynnego oznaczenia",
                 nieobowiazkowe=True,

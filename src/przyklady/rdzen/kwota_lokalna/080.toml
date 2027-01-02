@@ -1,0 +1,84 @@
+opis = "Rok 2027, Grunty związane z działalnością gospodarczą: stawka 1.49 zł równa granicy albo niższa, 12 miesięcy: kwota równa stawce."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+kategoria = "GRUNTY_DZIALALNOSC"
+podstawa = "1"
+stawka = "1.49"
+miesiace = "12"
+miesiace_roku = "12"
+
+[[pominiete]]
+pole = "kategoria"
+powod = "wybiera wiersz tabeli granic, sama kategoria nie wchodzi do rachunku"
+podstawy = [1]
+
+[[fakt]]
+id = "granica"
+klucz = "rdzen.nieruchomosci_granice/grunty_dzialalnosc/granica"
+wartosc = "1.49"
+podstawy = [1, 2, 3]
+
+[[podstawa]]
+eli = "DU/1991/31"
+jednostka = "art. 5 ust. 1 pkt 1"
+cytat = "od gruntów:"
+
+[[podstawa]]
+eli = "DU/1991/31"
+jednostka = "art. 5 ust. 1 pkt 2"
+cytat = "od budynków lub ich części:"
+
+[[podstawa]]
+eli = "MP/2026/741"
+jednostka = "pkt 1"
+cytat = "1) art. 5 ust. 1:"
+
+[[podstawa]]
+eli = "DU/1991/31"
+jednostka = "art. 6 ust. 5"
+cytat = "Jeżeli obowiązek podatkowy powstał lub wygasł w ciągu roku, podatek za ten rok ustala się proporcjonalnie do liczby miesięcy, w których istniał obowiązek."
+
+[[rachunek]]
+krok = "stawka_w_granicy"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.stawka", "fakt.granica"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "roczny"
+dzialanie = "iloczyn"
+z = ["dane.stawka", "dane.podstawa"]
+wynik = "1.49"
+podstawy = [1]
+
+[[rachunek]]
+krok = "za_miesiace"
+dzialanie = "iloczyn"
+z = ["krok.roczny", "dane.miesiace"]
+wynik = "17.88"
+podstawy = [4]
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "iloraz"
+z = ["krok.za_miesiace", "dane.miesiace_roku"]
+wynik = "1.49"
+podstawy = [4]
+
+[ustalenia]
+stawka_w_granicy = true
+
+[wynik]
+kwota = "1.49"
+
+[autor]
+sesja = "17-P2-N091N10"
+dzien = 2027-01-02

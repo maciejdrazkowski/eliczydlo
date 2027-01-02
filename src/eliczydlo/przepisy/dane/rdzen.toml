@@ -1922,3 +1922,17 @@ odczytano_z = "DU/2025/707"
 wzor = { typ = "po_dniach", liczba = 14 }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1991/31", jednostka = "art. 6 ust. 9 pkt 1" }, { eli = "DU/1991/31", jednostka = "art. 6 ust. 9 pkt 2" }, { eli = "DU/1991/31", jednostka = "art. 9 ust. 6 pkt 1" }, { eli = "DU/1991/31", jednostka = "art. 9 ust. 6 pkt 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Zwolnienie z prowadzenia wykazu środków trwałych programem za lata 2026 do 2028 (DU/2026/1697 § 1).
+[[okres]]
+klucz = "rdzen.zwolnienie_wykazu_ryczalt"
+nazwa = "Zwolnienie z prowadzenia wykazu środków trwałych programem"
+gdzie_szukac = "rozporządzenie o zwolnieniu z obowiązku prowadzenia wykazu środków trwałych (DU/2026/1697 § 1): zwolnienie za lata 2026 do 2028"
+
+[[okres.wersja]]
+od = 2026-01-01
+do = 2028-12-31
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2026/1697", jednostka = "§ 1" }
+koniec = "uchylony"
+podstawy = [{ eli = "DU/2026/1697", jednostka = "§ 1" }]

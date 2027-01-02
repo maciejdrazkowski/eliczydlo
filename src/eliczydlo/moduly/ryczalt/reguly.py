@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Never
 
 from eliczydlo.moduly.ryczalt import (
+    reguly_jpk_ewp,
     reguly_nowi,
     reguly_odliczenia,
     reguly_okres,
@@ -43,6 +44,7 @@ WYBORY: tuple[Wybor[Never], ...] = (
     SANKCJA,
     reguly_zatory.ZATORY,
     reguly_zwolnienie.ZWOLNIENIE,
+    reguly_jpk_ewp.JPK_EWP,
     reguly_nowi.NOWI,
     reguly_nowi.NOWI_SPLATA,
     reguly_zagranica.ZAGRANICA,
@@ -60,6 +62,7 @@ KODY_ODMOW: tuple[str, ...] = (
     *reguly_zatory.KODY_ODMOW,
     *reguly_zagranica.KODY_ODMOW,
     *reguly_nowi.KODY_ODMOW,
+    *reguly_jpk_ewp.KODY_ODMOW,
     "ryczalt.brak_pierwszego_przychodu",
     "ryczalt.brak_przychodu_roku",
     "ryczalt.brak_kursu",

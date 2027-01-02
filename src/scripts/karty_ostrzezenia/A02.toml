@@ -30,3 +30,34 @@ podstawa = [
   "Kodeks karny skarbowy | art. 56 § 1 | Podatnik, który składając organowi podatkowemu, innemu uprawnionemu organowi lub płatnikowi deklarację lub oświadczenie, podaje nieprawdę lub zataja prawdę",
   "Kodeks karny skarbowy | art. 56 § 3 | Jeżeli kwota podatku narażonego na uszczuplenie nie przekracza ustawowego progu, sprawca czynu zabronionego określonego w § 1 podlega karze grzywny za wykroczenie skarbowe",
 ]
+
+[[wpis]]
+pole = "mity"
+numer = 1
+poczatek = "Wpłata trafi na miesiąc, który wpiszę: n"
+podstawa = [
+  "Ordynacja podatkowa | art. 62 § 1 | na poczet zaległości podatkowej o najwcześniejszym terminie płatności we wskazanym przez podatnika podatku",
+  "Ordynacja podatkowa | art. 62 § 1a | Jeżeli na podatniku ciążą koszty doręczonego upomnienia, dokonaną wpłatę zalicza się w pierwszej kolejności na poczet tych kosztów.",
+]
+
+[[wpis]]
+pole = "mity"
+numer = 2
+poczatek = "Najpierw zapłacę podatek, odsetki późnie"
+podstawa = [
+  "Ordynacja podatkowa | art. 55 § 2 | wpłatę tę zalicza się proporcjonalnie na poczet kwoty zaległości podatkowej oraz kwoty odsetek za zwłokę",
+]
+
+[[wpis]]
+pole = "poza_skala"
+numer = 1
+poczatek = "Nieodbieranie pism i czekanie | Pismo ni"
+podstawa = [
+  "Ordynacja podatkowa | art. 150 § 4 | W przypadku niepodjęcia pisma, doręczenie uważa się za dokonane z upływem ostatniego dnia okresu",
+]
+
+[[wpis]]
+pole = "poza_skala"
+numer = 2
+poczatek = "Przelewanie pieniędzy na konto rodziny l"
+usun = "Przepis Kodeksu karnego nie jest w zbiorze tekstów aktów, więc zdania nie da się potwierdzić."

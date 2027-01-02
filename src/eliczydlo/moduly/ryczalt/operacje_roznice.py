@@ -116,6 +116,7 @@ OPERACJA_ZBYCIA: OperacjaZbycia = Operacja(
     polecenie=DodajZbycie,
     wykonaj=usluga.dodaj_zbycie,
     pola=(
+        PoleWejscia(nazwa="faktura_sprzedazy_id", etykieta="Faktura", ukryte=True),
         PoleWejscia(nazwa="dzien", etykieta="Data sprzedaży"),
         PoleWejscia(nazwa="numer_dowodu", etykieta="Numer dowodu"),
         PoleWejscia(nazwa="rodzaj", etykieta="Rodzaj składnika", nazwy=_NAZWY_RODZAJU_SKLADNIKA),

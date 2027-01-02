@@ -8,8 +8,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from enum import Enum
 
 from eliczydlo.silnik.okres import Okres
+
+
+# Podmiot liczy zaliczkę z art. 26aa CIT, osoba fizyczna z art. 41 ust. 4f do 4h PIT.
+class RodzajZbywcy(Enum):
+    PODMIOT = "podmiot"
+    OSOBA_FIZYCZNA = "osoba_fizyczna"
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +65,7 @@ class ZbycieUdzialow:
 # Transakcje jednego zbywcy rosnąco po dniu. Ostatnia jest oceniana.
 @dataclass(frozen=True, slots=True)
 class DaneZbyciaUdzialow:
+    rodzaj_zbywcy: RodzajZbywcy
     zbywca_zagraniczny: bool
     transakcje: tuple[ZbycieUdzialow, ...]
 
@@ -65,6 +73,7 @@ class DaneZbyciaUdzialow:
 @dataclass(frozen=True, slots=True)
 class DodajZbycieUdzialow:
     zbywca: str
+    rodzaj_zbywcy: RodzajZbywcy
     zbywca_zagraniczny: bool
     transakcja: ZbycieUdzialow
 
@@ -113,6 +122,7 @@ class KosztPowiazany:
 class ZbycieZapisane:
     id: int
     zbywca: str
+    rodzaj_zbywcy: RodzajZbywcy
     zbywca_zagraniczny: bool
     transakcja: ZbycieUdzialow
 

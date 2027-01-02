@@ -17,6 +17,7 @@ from eliczydlo.przeniesienie.cel import Cel, Pochodzenie, WyborSprawy, id_sprawy
 from eliczydlo.przeniesienie.moduly import bank
 from eliczydlo.przeniesienie.zaplaty import KOD_BEZ_ZLOTYCH
 from eliczydlo.przeniesienie.zrodlo import Zrodlo
+from eliczydlo.silnik.baza import migruj, otworz
 from eliczydlo.silnik.zegar import Zegar
 
 ZEGAR = Zegar(datetime(2026, 10, 5, 8, 30, tzinfo=timezone.utc))
@@ -25,6 +26,11 @@ IBAN = "PL61 1090 1014 0000 0712 1981 2874"
 # Ten sam rachunek po `znormalizuj`: bez spacji i bez prefiksu PL.
 NUMER_NORM = "61109010140000071219812874"
 IBAN_EUR = "DE89 3704 0044 0532 0130 00"
+# Kolejne rachunki fikcyjne: numer po normalizacji jest unikatowy w nowej bazie.
+IBAN_2 = "PL61 1090 1014 0000 0712 1981 2875"
+IBAN_3 = "PL61 1090 1014 0000 0712 1981 2876"
+IBAN_4 = "PL61 1090 1014 0000 0712 1981 2877"
+IBAN_5 = "PL61 1090 1014 0000 0712 1981 2878"
 NIP = "1234563218"
 
 # Kolumny starych tabel modułu bank, w kolejności z `stary_schemat.tsv`. Tabele bez wierszy zostają puste.
@@ -75,41 +81,6 @@ STARE: dict[str, tuple[str, ...]] = {
     "faktura_zakupu": ("id", "brutto", "waluta"),
 }
 
-# Kolumny nowych tabel, które zapisuje moduł, bez ograniczeń CHECK, bo te należą do migracji N17-1-1.
-NOWE = """
-CREATE TABLE przeniesienie_id (stara_tabela TEXT, stare_id TEXT, nowa_tabela TEXT, nowe_id INTEGER);
-CREATE TABLE rachunek_bankowy (id INTEGER PRIMARY KEY AUTOINCREMENT, czyj TEXT, nip TEXT, nazwa TEXT,
-  numer TEXT, numer_norm TEXT, bank TEXT, waluta TEXT, rodzaj TEXT, zrodlo TEXT, zrodlo_dzien TEXT,
-  domyslny INTEGER, od TEXT, "do" TEXT, wycofano TEXT, powod_wycofania TEXT, utworzono TEXT);
-CREATE TABLE bank_regula (id INTEGER PRIMARY KEY AUTOINCREMENT, wzorzec TEXT, rodzaj TEXT, etykieta TEXT,
-  z_pozycji_id INTEGER, wycofano TEXT, utworzono TEXT);
-CREATE TABLE wyciag (id INTEGER PRIMARY KEY AUTOINCREMENT, rachunek TEXT, format TEXT, numer TEXT, waluta TEXT,
-  saldo_otwarcia_wal TEXT, saldo_zamkniecia_wal TEXT, data_otwarcia TEXT, data_zamkniecia TEXT, suma_pliku_wal TEXT,
-  nazwa_pliku TEXT, plik_id INTEGER, skrot TEXT, skrot_poprzedni TEXT, utworzono TEXT);
-CREATE TABLE wyciag_pozycja (id INTEGER PRIMARY KEY AUTOINCREMENT, wyciag_id INTEGER, kolejnosc INTEGER,
-  rachunek TEXT, waluta TEXT, data_waluty TEXT, data_ksiegowania TEXT, kwota_wal TEXT, saldo_po_wal TEXT, opis TEXT,
-  kontrahent_nazwa TEXT, kontrahent_rachunek TEXT, referencja TEXT, skrot TEXT, skrot_poprzedni TEXT, utworzono TEXT);
-CREATE TABLE kontrahent_sprawdzenie (id INTEGER PRIMARY KEY AUTOINCREMENT, rodzaj TEXT, nip TEXT, rachunek_podany TEXT,
-  rachunek TEXT, na_dzien TEXT, wynik INTEGER, id_zapytania TEXT, chwila_zapytania TEXT, blad TEXT,
-  faktura_zakupu_id INTEGER, kwota_transakcji_gr INTEGER, utworzono TEXT);
-CREATE TABLE zawiadomienie_zaw_nr (id INTEGER PRIMARY KEY AUTOINCREMENT, nip TEXT, rachunek TEXT,
-  pierwszy_przelew TEXT, data_zlozenia TEXT, koryguje_id INTEGER, powod_korekty TEXT, zatwierdzono TEXT,
-  utworzono TEXT);
-CREATE TABLE zaplata (id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT, kwota_gr INTEGER, waluta TEXT, kwota_wal TEXT,
-  sposob TEXT, podzielona INTEGER, rodzaj_zapisu TEXT, wyciag_pozycja_id INTEGER, wyciag_kwota_wal TEXT,
-  faktura_sprzedazy_id INTEGER, faktura_zakupu_id INTEGER, utworzono TEXT);
-CREATE TABLE wyciag_pozycja_decyzja (id INTEGER PRIMARY KEY AUTOINCREMENT, pozycja_id INTEGER, rodzaj TEXT,
-  decyzja TEXT, rodzaj_platnosci TEXT, okres TEXT, data_wplaty TEXT, faktura_sprzedazy_id INTEGER,
-  faktura_zakupu_id INTEGER, utworzono TEXT);
-CREATE TABLE wyciag_pozycja_wplata (id INTEGER PRIMARY KEY AUTOINCREMENT, pozycja_id INTEGER, wplata_id INTEGER,
-  wplata_utworzona INTEGER, utworzono TEXT);
-CREATE TABLE wyciag_rozjazd_decyzja (id INTEGER PRIMARY KEY AUTOINCREMENT, wyciag_id INTEGER,
-  poprzedni_wyciag_id INTEGER, roznica_wal TEXT, powod TEXT, cofa_id INTEGER, powod_cofniecia TEXT, utworzono TEXT);
-CREATE TABLE faktura_sprzedazy (id INTEGER PRIMARY KEY AUTOINCREMENT, utworzono TEXT);
-CREATE TABLE faktura_zakupu (id INTEGER PRIMARY KEY AUTOINCREMENT, utworzono TEXT);
-CREATE TABLE wplata (id INTEGER PRIMARY KEY AUTOINCREMENT, utworzono TEXT);
-"""
-
 # Wiersze starej bazy w testach podaje się jako słowniki: brak klucza to NULL w SQLite.
 Stare = Mapping[str, list[dict[str, object]]]
 
@@ -129,8 +100,9 @@ def _srodowisko(
     tmp_path: Path, wiersze: Stare, wybory: tuple[WyborSprawy, ...] = ()
 ) -> tuple[Zrodlo, sqlite3.Connection, Cel]:
     z = _stara(tmp_path, wiersze)
-    nowa = sqlite3.connect(tmp_path / "nowa.sqlite")
-    nowa.executescript(NOWE)
+    # Nowa baza to prawdziwy schemat z migracji, a nie uproszczona kopia tabel banku.
+    nowa = otworz(tmp_path / "nowa.sqlite")
+    migruj(nowa, teraz=ZEGAR.teraz())
     return z, nowa, Cel(nowa, wybory, ZEGAR)
 
 
@@ -182,11 +154,33 @@ def _pozycja(id: int, kwota: str, **reszta: object) -> dict[str, object]:
 
 
 def _faktury_nowe(c: Cel, sprzedaz: tuple[int, ...] = (), zakup: tuple[int, ...] = ()) -> None:
-    """Wstawia wiersze faktur do nowej bazy tak, jak zrobi to moduł rachunku faktur przed modułem bank."""
+    """Wstawia szkice faktur do nowej bazy tak, jak zrobi to moduł rachunku faktur przed modułem bank.
+
+    Szkic ma tylko kolumny NOT NULL, bez numeru i zatwierdzenia, więc wiersz z migracji przyjmuje go bez reszty plól.
+    """
     for nr in sprzedaz:
-        c.wstaw("faktura_sprzedazy", {}, zrodla=(Pochodzenie("faktura_sprzedazy", str(nr)),), id=nr)
+        c.wstaw(
+            "faktura_sprzedazy",
+            {
+                "seria": "FV", "rodzaj": "VAT", "sprzedawca_nip": NIP, "nabywca_rodzaj_id": "brak_id",
+                "nabywca_kraj": "PL", "waluta": "PLN", "tryb_vat": "vat", "usluga_budowlana": 0,
+                "usluga_okresowa": 0, "faktura_do_paragonu": 0, "posrednik": 0, "potwierdzenie_wywozu": 0,
+                "potwierdzono_9a": 0, "sumy_z_pozycji": 0, "utworzono": CZAS,
+            },
+            zrodla=(Pochodzenie("faktura_sprzedazy", str(nr)),),
+            id=nr,
+        )
     for nr in zakup:
-        c.wstaw("faktura_zakupu", {}, zrodla=(Pochodzenie("faktura_zakupu", str(nr)),), id=nr)
+        c.wstaw(
+            "faktura_zakupu",
+            {
+                "zrodlo": "poza_ksef", "numer": f"FZ/{nr}", "sprzedawca_kraj": "PL",
+                "data_wystawienia": "2026-09-30", "waluta": "PLN", "srodek_trwaly_bez_rejestru": 0,
+                "utworzono": CZAS,
+            },
+            zrodla=(Pochodzenie("faktura_zakupu", str(nr)),),
+            id=nr,
+        )
 
 
 def _wiersze(conn: sqlite3.Connection, zapytanie: str) -> list[tuple[object, ...]]:
@@ -204,10 +198,11 @@ def test_rachunek_aktywny_przenosi_kartoteke(tmp_path: Path) -> None:
 
 def test_rachunek_wycofany_bez_powodu_dostaje_tekst_z_poprzedniego_programu(tmp_path: Path) -> None:
     # Puste i białe powody traktuje się jak brak powodu, bo wiersz z pustym powodem byłby bez treści.
+    # Numer rachunku jest unikatowy w nowej bazie, a wycofany rachunek nie może być domyślny.
     wiersze = [
-        _rachunek(id=1, aktywny=0, powod_dezaktywacji=None),
-        _rachunek(id=2, aktywny=0, powod_dezaktywacji="   "),
-        _rachunek(id=3, aktywny=0, powod_dezaktywacji="Zamknięte"),
+        _rachunek(id=1, iban=IBAN_2, aktywny=0, domyslny=0, powod_dezaktywacji=None),
+        _rachunek(id=2, iban=IBAN_3, aktywny=0, domyslny=0, powod_dezaktywacji="   "),
+        _rachunek(id=3, iban=IBAN_4, aktywny=0, domyslny=0, powod_dezaktywacji="Zamknięte"),
     ]
     z, nowa, c = _srodowisko(tmp_path, {"rachunek_bankowy": wiersze})
     bank.kartoteki(z, c)
@@ -220,10 +215,10 @@ def test_rachunek_wycofany_bez_powodu_dostaje_tekst_z_poprzedniego_programu(tmp_
 
 def test_rachunek_zrodlo_ze_starych_nazw_i_odmowa_nieznanej(tmp_path: Path) -> None:
     wiersze = [
-        _rachunek(id=1, zrodlo="import_z_banku"),
-        _rachunek(id=2, zrodlo="biala_lista"),
-        _rachunek(id=3, zrodlo="recznie"),
-        _rachunek(id=4, zrodlo="nieznane"),
+        _rachunek(id=1, iban=IBAN_2, zrodlo="import_z_banku", domyslny=0),
+        _rachunek(id=2, iban=IBAN_3, zrodlo="biala_lista", domyslny=0),
+        _rachunek(id=3, iban=IBAN_4, zrodlo="recznie", domyslny=0),
+        _rachunek(id=4, iban=IBAN_5, zrodlo="nieznane", domyslny=0),
     ]
     z, nowa, c = _srodowisko(tmp_path, {"rachunek_bankowy": wiersze})
     bank.kartoteki(z, c)
@@ -586,7 +581,51 @@ def test_propozycja_wplaty_i_rozjazd_przenosza_wskazania(tmp_path: Path) -> None
 
 
 def _wplaty_nowe(c: Cel) -> None:
-    c.wstaw("wplata", {}, zrodla=(Pochodzenie("wplata", "9"),), id=9)
+    c.wstaw(
+        "wplata",
+        {"rodzaj": "podatek", "data": "2026-10-20", "okres": "2026-09", "kwota_gr": 123000,
+         "rodzaj_zapisu": "pierwotny", "utworzono": CZAS},
+        zrodla=(Pochodzenie("wplata", "9"),),
+        id=9,
+    )
+
+
+def test_wycofany_rachunek_domyslny_odmawia_zamiast_wpisu(tmp_path: Path) -> None:
+    z, nowa, c = _srodowisko(tmp_path, {"rachunek_bankowy": [_rachunek(aktywny=0, domyslny=1)]})
+    bank.kartoteki(z, c)
+    assert [o.kod for o in c.odmowy] == ["bank.domyslny_wycofany"]
+    assert _wiersze(nowa, "SELECT id FROM rachunek_bankowy") == []
+
+
+def test_stara_baza_z_wyciagiem_i_kontrahentem_przenosi_sie_do_nowych_tabel(tmp_path: Path) -> None:
+    # Fikcyjna stara baza: rachunek, wyciąg z jedną pozycją i kontrahent z kartoteki ze statusem VAT.
+    stare: Stare = {
+        "rachunek_bankowy": [_rachunek()],
+        "bank_wyciag": [
+            {"id": 1, "rachunek_wlasny": IBAN, "numer": "00001", "saldo_otwarcia": "1000.00",
+             "saldo_zamkniecia": "960.00", "data_otwarcia": "2026-09-01", "data_zamkniecia": "2026-09-30",
+             "zrodlo_pliku": "wrzesien.mt940", "hash_wyciagu": None, "utworzono_ts": CZAS, "entity_id": None},
+        ],
+        "wyciag_pozycja": [_pozycja(1, "-40.00", opis="Zakup towaru")],
+        "kontrahenci_cache": [
+            {"nip": NIP, "nazwa": "Dostawca Próbny", "adres": None, "data_zapisu": "2026-09-30 23:59:59",
+             "status_vat": "Czynny", "entity_id": None},
+        ],
+    }
+    z, nowa, c = _srodowisko(tmp_path, stare)
+    bank.kartoteki(z, c)
+    bank.wyciagi(z, c)
+    bank.sprawdzenia(z, c)
+    assert c.odmowy == ()
+    assert _wiersze(nowa, "SELECT numer, saldo_otwarcia_wal, saldo_zamkniecia_wal FROM wyciag") == [
+        ("00001", "1000.00", "960.00"),
+    ]
+    assert _wiersze(nowa, "SELECT rachunek, kwota_wal, opis FROM wyciag_pozycja") == [
+        (NUMER_NORM, "-40.00", "Zakup towaru"),
+    ]
+    assert _wiersze(nowa, "SELECT nip, rodzaj, na_dzien, wynik FROM kontrahent_sprawdzenie") == [
+        (NIP, "status_vat", "2026-09-30", 1),
+    ]
 
 
 def test_opis_przeniesienia_wczytuje_wszystkie_tabele(tmp_path: Path) -> None:

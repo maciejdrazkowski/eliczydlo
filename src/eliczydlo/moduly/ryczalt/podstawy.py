@@ -183,6 +183,14 @@ RYCZ_21_1G = Podstawa("DU/1998/930", "art. 21 ust. 1g")
 RYCZ_21_1H = Podstawa("DU/1998/930", "art. 21 ust. 1h")
 RYCZ_21_1I = Podstawa("DU/1998/930", "art. 21 ust. 1i pkt 1")
 
+# JPK_EWP: obowiązek z art. 66 ust. 1 pkt 1 i 2 ustawy DU/2021/2105, urząd z art. 15 ust. 13 i termin z art. 15 ust. 12
+# ustawy o ryczałcie, wykaz środków trwałych zwolniony rozporządzeniem DU/2026/1697.
+JPK_66_1_1 = Podstawa("DU/2021/2105", "art. 66 ust. 1 pkt 1")
+JPK_66_1_2 = Podstawa("DU/2021/2105", "art. 66 ust. 1 pkt 2")
+JPK_15_13 = Podstawa("DU/1998/930", "art. 15 ust. 13")
+JPK_WYKAZ = Podstawa("DU/2026/1697", "§ 1")
+JPK_STAWKI = Podstawa("DU/2025/1294", "zał. 1")
+
 
 def odmowa_miesiace_otwarte(miesiace: tuple[Okres, ...]) -> Odmowa:
     lista = ", ".join(f"{miesiac.od.month:02d}.{miesiac.od.year}" for miesiac in miesiace)

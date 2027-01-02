@@ -757,4 +757,51 @@ TABELE: dict[str, OpisTabeli] = {
         data_okresu="data_ujecia",
     ),
     "kpir_wpis_kwota": OpisTabeli(Klasa.ZAPIS, "kpir", klucze=(Klucz(("wpis_id", "kolumna")),)),
+    # Kartoteka środka trwałego. Dane się poprawia, a cofnięcie to `wycofano`, więc wiersza się nie usuwa.
+    # Numer inwentarzowy musi być unikalny tam, gdzie jest podany.
+    "srodek_trwaly": OpisTabeli(
+        Klasa.KARTOTEKA,
+        "kpir",
+        klucze=(Klucz(("numer_inwentarzowy",), gdy=(("numer_inwentarzowy", "IS NOT NULL"),)),),
+    ),
+    # Stawka obowiązuje od miesiąca. Jedna czynna stawka na środek i miesiąc, zmiana idzie nowym wierszem.
+    "srodek_trwaly_stawka": OpisTabeli(
+        Klasa.DECYZJA,
+        "kpir",
+        klucz_czynny=("srodek_trwaly_id", "od"),
+        klucze=(Klucz(("cofa_id",)),),
+    ),
+    # Ulepszenie to decyzja o wydatku. Cofnięcie zostawia wiersz, a nowe ulepszenie idzie osobnym wierszem.
+    "srodek_trwaly_ulepszenie": OpisTabeli(Klasa.DECYZJA, "kpir", klucze=(Klucz(("cofa_id",)),)),
+    # Odpis jest zapisem bez pozycji. Storno odwraca go do zera, a wpis KPiR dopina się raz.
+    "odpis_amortyzacyjny": OpisTabeli(
+        Klasa.ZAPIS,
+        "kpir",
+        klucze=(Klucz(("koryguje_id",), gdy=(("rodzaj_zapisu", "= 'storno'"),)),),
+        dopinane=("kpir_wpis_id",),
+    ),
+    # Składnik używany ponad rok. Jedna czynna decyzja na środek, cofnięcie to osobny wiersz.
+    "srodek_po_roku": OpisTabeli(
+        Klasa.DECYZJA,
+        "kpir",
+        klucz_czynny=("srodek_trwaly_id",),
+        klucze=(Klucz(("cofa_id",)),),
+    ),
+    "srodek_po_roku_odsetki": OpisTabeli(Klasa.DZIENNIK, "kpir"),
+    # Część różnicy w miesiącu jest zapisem bez pozycji, a poprawka idzie storno i nowym wierszem.
+    "srodek_po_roku_czesc": OpisTabeli(
+        Klasa.ZAPIS,
+        "kpir",
+        klucze=(Klucz(("koryguje_id",), gdy=(("rodzaj_zapisu", "= 'storno'"),)),),
+        dopinane=("kpir_wpis_id",),
+    ),
+    # Różnica kursowa jednej zapłaty. Zapis bez pozycji w księdze KPiR, dzień ujęcia to dzień zapłaty.
+    "roznica_kursowa": OpisTabeli(
+        Klasa.ZAPIS,
+        "kpir",
+        klucze=(Klucz(("koryguje_id",), gdy=(("rodzaj_zapisu", "= 'storno'"),)),),
+        dopinane=("kpir_wpis_id",),
+        ksiegi=("kpir",),
+        data_okresu="data_zaplaty",
+    ),
 }

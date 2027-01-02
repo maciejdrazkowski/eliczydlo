@@ -27,6 +27,16 @@ PARTIE: tuple[tuple[str, ...], ...] = (
 
 POLA_WPISU = frozenset({"pole", "numer", "poczatek", "podstawa", "bez_przepisu", "usun"})
 
+KATALOG_KART = SRC / "eliczydlo" / "moduly" / "doradca" / "karty"
+_BEZ_PRZEPISU = "Jeszcze nie połączone z przepisem."
+# Liczba zdań bez połączenia w katalogu kart. Spada, gdy karta dostaje wpisy, a rośnie tylko wtedy, gdy scalenie dodaje kartę bez pliku ostrzeżeń.
+DO_POLACZENIA = 0
+
+
+def test_do_polaczenia_zgadza_sie_z_katalogiem() -> None:
+    liczba = sum(plik.read_text(encoding="utf-8").count(_BEZ_PRZEPISU) for plik in sorted(KATALOG_KART.glob("*.toml")))
+    assert liczba == DO_POLACZENIA
+
 
 def test_partie_maja_141_kart_bez_powtorzen() -> None:
     kody = [kod for partia in PARTIE for kod in partia]

@@ -1,7 +1,7 @@
 # Kolumny podatkowej księgi przychodów i rozchodów. Kod to numer kolumny wzoru, symbol to jej
 # znaczenie w programie, a nazwa to nagłówek z wzoru. Od 1.01.2026 obowiązuje wzór z 19 kolumnami
-# z rozporządzenia DU/2025/1299. Zmiana numeracji to nowa wersja, więc wzór sprzed 2026 r. trafi
-# tu jako osobna wersja, gdy jego tekst będzie w akty.toml. Do tego czasu odczyt za 2025 r. odmawia.
+# z rozporządzenia DU/2025/1299. Zmiana numeracji to nowa wersja, więc wzór do 31.12.2025 ma osobną wersję
+# z rozporządzenia DU/2019/2544: 17 kolumn, bez numeru KSeF i identyfikatora kontrahenta.
 # Wykaz czytają JDG i spółka cywilna prowadzące KPiR, pozostałe formy go nie czytają.
 # Numer kolumny to nie kod pola JPK_PKPiR.
 [[tabela]]
@@ -13,10 +13,38 @@ odnawiane = "nie"
 gdzie_szukac = "rozporządzenie w sprawie prowadzenia podatkowej księgi przychodów i rozchodów obowiązujące przed 1.01.2026, czyli DU/2019/2544 z DU/2024/1744"
 
 [[tabela.wersja]]
+od = 2020-01-01
+do = 2025-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2019/2544", jednostka = "§ 34" }
+podstawy = [{ eli = "DU/2019/2544", jednostka = "zał. 1" }]
+wiersze = [
+  { kod = "1", nazwa = "Lp.", symbol = "lp" },
+  { kod = "2", nazwa = "Data zdarzenia gospodarczego", symbol = "data" },
+  { kod = "3", nazwa = "Numer dowodu księgowego", symbol = "numer_dowodu" },
+  { kod = "4", nazwa = "Imię i nazwisko albo nazwa firmy", symbol = "nazwa" },
+  { kod = "5", nazwa = "Adres", symbol = "adres" },
+  { kod = "6", nazwa = "Opis zdarzenia gospodarczego", symbol = "opis" },
+  { kod = "7", nazwa = "Wartość sprzedanych towarów i usług", symbol = "sprzedaz" },
+  { kod = "8", nazwa = "Pozostałe przychody", symbol = "pozostale_przychody" },
+  { kod = "9", nazwa = "Razem przychód", symbol = "razem_przychod" },
+  { kod = "10", nazwa = "Zakup towarów handlowych i materiałów", symbol = "zakup_towarow" },
+  { kod = "11", nazwa = "Koszty uboczne zakupu", symbol = "koszty_uboczne" },
+  { kod = "12", nazwa = "Wynagrodzenia w gotówce i w naturze", symbol = "wynagrodzenia" },
+  { kod = "13", nazwa = "Pozostałe wydatki", symbol = "pozostale_wydatki" },
+  { kod = "14", nazwa = "Razem wydatki", symbol = "razem_wydatki" },
+  { kod = "15", nazwa = "Inne", symbol = "inne" },
+  { kod = "16", nazwa = "Koszty działalności badawczo-rozwojowej", symbol = "badania_rozwoj" },
+  { kod = "17", nazwa = "Uwagi", symbol = "uwagi" },
+]
+
+[[tabela.wersja]]
 od = 2026-01-01
 od_rodzaj = "przepis"
 od_podstawa = { eli = "DU/2025/1299", jednostka = "§ 25" }
 podstawy = [{ eli = "DU/2025/1299", jednostka = "zał. 1" }]
+zbior = ["P5-041"]
 wiersze = [
   { kod = "1", nazwa = "Lp.", symbol = "lp" },
   { kod = "2", nazwa = "Data zdarzenia gospodarczego", symbol = "data" },
@@ -129,3 +157,28 @@ od_podstawa = { eli = "DU/2025/1299", jednostka = "§ 25" }
 wartosc = "0.005"
 podstawy = [{ eli = "DU/2025/1299", jednostka = "§ 4 ust. 4 pkt 1" }]
 zbior = ["P5-010"]
+
+[[tabela]]
+klucz = "kpir.dowod_wewnetrzny_wydatki"
+nazwa = "Dowody wewnętrzne wydatków w podatkowej księdze przychodów i rozchodów"
+kolumny = {}
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "§ 8 ust. 2 rozporządzenia o prowadzeniu podatkowej księgi przychodów i rozchodów (DU/2025/1299)"
+
+[[tabela.wersja]]
+od = 2026-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2025/1299", jednostka = "§ 25" }
+podstawy = [{ eli = "DU/2025/1299", jednostka = "§ 8 ust. 2" }]
+wiersze = [
+  { kod = "1", nazwa = "produkty roślinne i zwierzęce kupione od krajowego producenta lub hodowcy" },
+  { kod = "2", nazwa = "zioła, jagody, owoce leśne i grzyby leśne kupione od ludności" },
+  { kod = "3", nazwa = "produkty z własnej uprawy lub hodowli" },
+  { kod = "4", nazwa = "diety i inne należności za podróże służbowe" },
+  { kod = "5", nazwa = "odpady poużytkowe kupione od ludności, bez metali nieżelaznych i złomu samochodowego" },
+  { kod = "6", nazwa = "czynsz, energia, telefon, woda, gaz i ogrzewanie w części na działalność" },
+  { kod = "7", nazwa = "opłaty sądowe i notarialne" },
+  { kod = "8", nazwa = "parkowanie potwierdzone biletem albo kuponem" },
+]
+zbior = ["P5-018"]

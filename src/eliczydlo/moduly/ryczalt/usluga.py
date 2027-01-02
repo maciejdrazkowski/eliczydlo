@@ -42,6 +42,15 @@ from eliczydlo.moduly.ryczalt.usluga_zamkniecie import (
     zamknij_rok_w_transakcji,
 )
 from eliczydlo.moduly.ryczalt.usluga_zapis import KODY_ODMOW_ZAPISU, dodaj_przychod, dodaj_przychod_w_transakcji
+from eliczydlo.moduly.ryczalt.usluga_faktury import (
+    KODY_ODMOW_FAKTURY,
+    pozycje_z_kodu,
+    propozycja_faktury,
+    przychod_z_faktury,
+    wycofaj_fakture_w_transakcji,
+    zmniejsz_fakture_w_transakcji,
+    zostalo_do_wpisania,
+)
 from eliczydlo.moduly.ryczalt.usluga_terminy import zobowiazania
 from eliczydlo.moduly.ryczalt.usluga_zmniejszenia import wpisy_po_zmniejszeniach
 
@@ -67,6 +76,9 @@ __all__ = [
     "podglad_zamknij_rok",
     "podglad_zmniejsz",
     "pokaz_reguly",
+    "pozycje_z_kodu",
+    "propozycja_faktury",
+    "przychod_z_faktury",
     "popraw_przychod",
     "popraw_przychod_w_transakcji",
     "przychody_podatnika",
@@ -79,6 +91,7 @@ __all__ = [
     "uzupelnij_nabywce",
     "wpisy_dowodu",
     "wpisy_po_zmniejszeniach",
+    "wycofaj_fakture_w_transakcji",
     "zamknij_miesiac",
     "zamknij_miesiac_w_transakcji",
     "zamknij_rok",
@@ -86,8 +99,10 @@ __all__ = [
     "zapisz_regule",
     "zmien_regule",
     "zmniejsz_przychod",
+    "zmniejsz_fakture_w_transakcji",
     "zmniejsz_przychod_w_transakcji",
     "zobowiazania",
+    "zostalo_do_wpisania",
 ]
 
 KODY_ODMOW: tuple[str, ...] = (
@@ -98,4 +113,5 @@ KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_PODATNIKA,
     *KODY_ODMOW_REGUL,
     *KODY_ODMOW_ZAMKNIECIA,
+    *KODY_ODMOW_FAKTURY,
 )

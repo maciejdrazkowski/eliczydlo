@@ -64,13 +64,14 @@ _CZYNNY = (
 _KOLUMNY = (
     "r.id, r.rodzaj_wpisu, r.data_uzyskania, r.numer_dowodu, r.zrodlo, r.punkt, r.kwota_gr, "
     "r.podmiot_powiazany, r.dotyczy_id, r.punkt_reszty, r.stawka_przeniesiona, r.nr_ksef, "
-    "r.kontrahent_kraj, r.kontrahent_numer, r.bez_kontrahenta, r.data_otrzymania, r.uwagi"
+    "r.kontrahent_kraj, r.kontrahent_numer, r.bez_kontrahenta, r.data_otrzymania, r.uwagi, "
+    "r.faktura_sprzedazy_id, r.zaplata_id"
 )
 
 # Kolumny jednego wiersza ewidencji w kolejności z `_KOLUMNY`.
 type _Surowy = tuple[
     int, str, str, str, str, str, int, int | None, int | None, str | None, str | None,
-    str | None, str | None, str | None, int | None, str | None, str | None,
+    str | None, str | None, str | None, int | None, str | None, str | None, int | None, int | None,
 ]
 
 
@@ -94,6 +95,8 @@ class _Wpis:
     bez_kontrahenta: bool | None
     data_otrzymania: date | None
     uwagi: str | None
+    faktura_sprzedazy_id: int | None
+    zaplata_id: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,7 +171,7 @@ def zmniejsz_przychod_w_transakcji(k: Kontekst, p: ZmniejszPrzychod) -> WynikWpi
     dzis = k.zegar.dzis()
     wpisy: list[int] = []
     for zmniejszenie in plan:
-        naglowek = _naglowek_zmniejszenia(p.numer_dokumentu, zmniejszenie, data, dzis)
+        naglowek = _naglowek_zmniejszenia(p.numer_dokumentu, zmniejszenie, data, dzis, p.faktura_sprzedazy_id)
         wiersz_id = baza.dodaj(k.conn, naglowek, k.zegar.teraz())
         dziennik.zapisz(k, OPERACJA_ZMNIEJSZENIA, baza.TABELA, wiersz_id, None, naglowek)
         wpisy.append(wiersz_id)
@@ -274,6 +277,8 @@ def _z_wiersza(wiersz: _Surowy) -> _Wpis:
         bez,
         otrzymania,
         uwagi,
+        faktura_sprzedazy_id,
+        zaplata_id,
     ) = wiersz
     return _Wpis(
         id=wiersz_id,
@@ -291,6 +296,8 @@ def _z_wiersza(wiersz: _Surowy) -> _Wpis:
         kontrahent_kraj=kraj,
         kontrahent_numer=numer_nabywcy,
         bez_kontrahenta=_bool(bez),
+        faktura_sprzedazy_id=faktura_sprzedazy_id,
+        zaplata_id=zaplata_id,
         data_otrzymania=None if otrzymania is None else date.fromisoformat(otrzymania),
         uwagi=uwagi,
     )
@@ -547,10 +554,14 @@ def _naglowek_poprawki(
         "rodzaj_zapisu": RodzajZapisu.POPRAWKA.value,
         "koryguje_id": wpis.id,
         "powod_korekty": powod,
+        "faktura_sprzedazy_id": wpis.faktura_sprzedazy_id,
+        "zaplata_id": wpis.zaplata_id,
     }
 
 
-def _naglowek_zmniejszenia(numer: str, zmniejszenie: _Zmniejszenie, data: date, dzis: date) -> dict[str, SqlWartosc]:
+def _naglowek_zmniejszenia(
+    numer: str, zmniejszenie: _Zmniejszenie, data: date, dzis: date, faktura_sprzedazy_id: int | None
+) -> dict[str, SqlWartosc]:
     wpis = zmniejszenie.wpis
     return {
         "data_wpisu": dzis.isoformat(),
@@ -573,6 +584,8 @@ def _naglowek_zmniejszenia(numer: str, zmniejszenie: _Zmniejszenie, data: date, 
         "rodzaj_zapisu": RodzajZapisu.PIERWOTNY.value,
         "koryguje_id": None,
         "powod_korekty": None,
+        "faktura_sprzedazy_id": faktura_sprzedazy_id,
+        "zaplata_id": None,
     }
 
 

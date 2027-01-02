@@ -42,6 +42,8 @@ class NoweZdarzenie:
     udzial: Decimal | None = None
     oplaty: Decimal | None = None
     bilans: date | None = None
+    # Tylko przekształcenie JDG niesie NIP spółki. NULL znaczy, że spółki nie ma w programie.
+    nip_spolki: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +56,7 @@ class Zdarzenie:
     udzial: Decimal | None
     oplaty: Decimal | None
     bilans: date | None
+    nip_spolki: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

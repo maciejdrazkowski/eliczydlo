@@ -96,6 +96,7 @@ Błędna deklaracja daje `ValueError` przy budowie rejestru, zanim dojdzie do we
 - Strona: ekran ręczny albo formularz operacji. Ekran ma tylko GET, zapis idzie na trasę operacji.
 - Zdalnie: jedno żądanie, jedna odpowiedź, zakres `odczyt` albo `pelny`.
 - Zadania w tle: wykonują zlecone operacje `SIEC` przez kolejkę.
+- Pojedyncza dataklasa w polu `X | None` z `pozycje` to jedna zagnieżdżona dataklasa. Jej pola mają prefiks `pole.`, np. `prawo.sposob`, a tabela w niej `prawo.dzieci.0.rodzaj`. Gdy nie wpisano żadnego pola, wartość to `None`. Gdy wpisano choć jedno, brak wymaganego pola jest odmową z pełną nazwą, np. `rachunek.iban`. Krotka `tuple[X, ...]` w takiej dataklasie działa jak zwykła tabela.
 
 ## Spis kluczy
 
