@@ -2704,9 +2704,9 @@ gdzie_szukac = "art. 26aa ust. 1 i 3 ustawy o CIT (19 %)"
 [[fakt.wersja]]
 od = 2021-01-01
 od_rodzaj = "wprowadzony"
-od_podstawa = { eli = "DU/2020/2123", jednostka = "art. 26aa ust. 1 i 3" }
+od_podstawa = { eli = "DU/2020/2123", jednostka = "art. 26aa ust. 1" }
 wartosc = "0.19"
-podstawy = [{ eli = "DU/1992/86", jednostka = "art. 26aa ust. 1 i 3" }]
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 26aa ust. 1" }, { eli = "DU/1992/86", jednostka = "art. 26aa ust. 3" }]
 zbior = ["S2b-062"]
 
 [[fakt]]
@@ -2748,10 +2748,10 @@ gdzie_szukac = "art. 26aa ust. 1 i 2 ustawy o CIT (20. dnia miesiąca po zbyciu)
 [[termin.wersja]]
 od = 2021-01-01
 od_rodzaj = "wprowadzony"
-od_podstawa = { eli = "DU/2020/2123", jednostka = "art. 26aa ust. 1 i 2" }
+od_podstawa = { eli = "DU/2020/2123", jednostka = "art. 26aa ust. 1" }
 wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
 przesuniecie = "NASTEPNY_ROBOCZY"
-podstawy = [{ eli = "DU/1992/86", jednostka = "art. 26aa ust. 1 i 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 26aa ust. 1" }, { eli = "DU/1992/86", jednostka = "art. 26aa ust. 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
 [[termin]]
 klucz = "cit.nieruchomosciowa_termin_informacji"
@@ -2765,6 +2765,7 @@ odczytano_z = "DU/2026/554"
 wzor = { typ = "dzien_miesiaca", miesiecy_po = 3, dzien = "ostatni" }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 27 ust. 1e" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+zbior = ["S2b-064"]
 
 # Wydatek poza celem, art. 26 ust. 1a i 5 ustawy o CIT: termin 20. dnia następnego miesiąca.
 [[termin]]
@@ -2779,3 +2780,4 @@ odczytano_z = "DU/2026/554"
 wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 26 ust. 5" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+zbior = ["S2b-067"]

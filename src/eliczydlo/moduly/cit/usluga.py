@@ -28,6 +28,7 @@ from eliczydlo.moduly.cit.usluga_rok import (
 )
 from eliczydlo.moduly.cit.usluga_stawka import KODY_ODMOW as KODY_ODMOW_STAWKA
 from eliczydlo.moduly.cit.usluga_stawka import sprawdz_malego
+from eliczydlo.moduly.cit.usluga_podatki_szczegolne import KODY_ODMOW as KODY_ODMOW_PODATKI_SZCZEGOLNE
 from eliczydlo.moduly.cit.usluga_terminy import termin_platnosci, zobowiazania
 from eliczydlo.moduly.cit.usluga_uproszczenia_tp import pozyczka_uproszczona, uslugi_niskiej_wartosci
 
@@ -44,6 +45,7 @@ KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_FINANSOWANIE,
     *KODY_ODMOW_KAPITAL_WLASNY,
     *KODY_ODMOW_TPR,
+    *KODY_ODMOW_PODATKI_SZCZEGOLNE,
 )
 
 __all__ = [
