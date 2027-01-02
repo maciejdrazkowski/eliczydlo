@@ -344,6 +344,45 @@ def test_samej_umowy_bez_drugiej_liczby_jest_odmowa() -> None:
     assert blad.value.kod == "rdzen.uchwala_wiekszosc_umowy"
 
 
+@pytest.mark.parametrize(
+    "u",
+    [
+        _uchwala(za=-1, przeciw=50, wstrzymane=0),
+        _uchwala(za=50, przeciw=-1, wstrzymane=0),
+        _uchwala(za=50, przeciw=0, wstrzymane=-1),
+        _uchwala(za=50, przeciw=0, wstrzymane=0, glosy_wylaczone=-1),
+    ],
+)
+def test_ujemna_liczba_glosow_jest_odmowa(u: ZapiszUchwale) -> None:
+    # Kolumny głosów mają CHECK >= 0, więc ujemną liczbę odrzuca reguła, a nie baza.
+    with pytest.raises(Odmowa) as blad:
+        _podjeta(u)
+    assert blad.value.kod == "rdzen.uchwala_glos_ujemny"
+    assert blad.value.komunikat == "Liczba głosów nie może być ujemna."
+
+
+@pytest.mark.parametrize(
+    ("licznik", "mianownik", "pole"),
+    [(3, 0, "umowa_mianownik"), (0, 4, "umowa_licznik"), (-3, 4, "umowa_licznik"), (3, -4, "umowa_mianownik")],
+)
+def test_zerowa_lub_ujemna_liczba_umowy_jest_odmowa(licznik: int, mianownik: int, pole: str) -> None:
+    # Kolumny większości z umowy mają CHECK > 0, więc zerowy mianownik też zatrzymuje reguła.
+    u = _uchwala(za=100, przeciw=0, wstrzymane=0, umowa_licznik=licznik, umowa_mianownik=mianownik)
+    with pytest.raises(Odmowa) as blad:
+        _podjeta(u)
+    assert blad.value.kod == "rdzen.uchwala_wiekszosc_umowy_zero"
+    assert blad.value.pole == pole
+
+
+def test_pisemna_zgoda_z_zerowa_umowa_nie_dochodzi_do_bazy(k: Kontekst) -> None:
+    # Zgoda na piśmie nie ma głosów, ale zerowa liczba z umowy też nie przechodzi do zapisu i nie zostawia wiersza.
+    u = _uchwala(tryb=TrybUchwaly.PISEMNA_ZGODA, wszyscy_zgodzili=True, umowa_licznik=1, umowa_mianownik=0)
+    with pytest.raises(Odmowa) as blad:
+        usluga_uchwaly.zapisz_uchwale(k, u)
+    assert blad.value.kod == "rdzen.uchwala_wiekszosc_umowy_zero"
+    assert k.conn.execute("SELECT COUNT(*) FROM uchwala_wspolnikow").fetchone()[0] == 0
+
+
 def test_jdg_nie_ma_uchwal_wspolnikow() -> None:
     # 3-23: uchwały wspólników są tylko dla spółki z o.o.
     u = _uchwala(za=51, przeciw=49, wstrzymane=0)

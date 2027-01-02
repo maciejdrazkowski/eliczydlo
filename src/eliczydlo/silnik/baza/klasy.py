@@ -211,11 +211,17 @@ TABELE: dict[str, OpisTabeli] = {
         klucz_czynny=("strata_id", "rok"),
         klucze=(Klucz(("cofa_id",)),),
     ),
-    # Jeden czynny zakres na okres i składkę. Wycofany wiersz zostaje i nie blokuje nowego.
+    # Jeden czynny zakres na okres i składkę, a osobno na okno umowy płacowej. Wycofany wiersz zostaje i nie blokuje nowego.
     "zakres_skladek": OpisTabeli(
         Klasa.KARTOTEKA,
         "rdzen",
-        klucze=(Klucz(("okres_ubezpieczenia_id", "skladka"), gdy=(("wycofano", "IS NULL"),)),),
+        klucze=(
+            Klucz(("okres_ubezpieczenia_id", "skladka"), gdy=(("wycofano", "IS NULL"),)),
+            Klucz(
+                ("umowa_placowa_id", "skladka"),
+                gdy=(("umowa_placowa_id", "IS NOT NULL"), ("wycofano", "IS NULL")),
+            ),
+        ),
     ),
     "odpad_roczny": OpisTabeli(
         Klasa.KARTOTEKA, "rdzen", klucze=(Klucz(("rok", "kod"), gdy=(("wycofano", "IS NULL"),)),)
@@ -300,6 +306,21 @@ TABELE: dict[str, OpisTabeli] = {
     ),
     "inwestycja_utrata": OpisTabeli(
         Klasa.DECYZJA, "pit", klucz_czynny=("inwestycja_id", "osoba_id"), klucze=(Klucz(("cofa_id",)),)
+    ),
+    # Reszta ulgi przypada osobie (NULL = właściciel JDG). Cofnięcie to osobny wiersz z `cofa_id`.
+    "ulga_kwota": OpisTabeli(
+        Klasa.DECYZJA,
+        "pit",
+        klucz_czynny=("ulga", "rok_powstania", "rok_liczenia", "osoba_id"),
+        klucze=(Klucz(("cofa_id",)),),
+    ),
+    # Klucz czynny dotyczy tylko pomniejszeń zaliczek, które mają miesiąc. Odliczeń i zwrotów w roku może być kilka.
+    "ulga_odliczenie": OpisTabeli(
+        Klasa.DECYZJA,
+        "pit",
+        klucz_czynny=("ulga_kwota_id", "rok", "miesiac", "sposob"),
+        klucz_gdy="miesiac",
+        klucze=(Klucz(("cofa_id",)),),
     ),
     "pozyczka_wspolnika": OpisTabeli(Klasa.KARTOTEKA, "cit"),
     # Transakcja do dokumentacji cen transferowych. Cofnięcie zostawia wiersz z `cofa_id`.

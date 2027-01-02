@@ -251,3 +251,16 @@ PIT_22K_11 = Podstawa("DU/1991/350", "art. 22k ust. 11")
 PIT_9A_1 = Podstawa("DU/1991/350", "art. 9a ust. 1")
 PIT_9A_2 = Podstawa("DU/1991/350", "art. 9a ust. 2")
 PIT_9A_3 = Podstawa("DU/1991/350", "art. 9a ust. 3")
+
+# Odmowy ulg, które używa kilka miejsc: kod, komunikat i co dalej. Ulgi osobiste nie należą do spółki,
+# a spółka cywilna ma je u każdego wspólnika z osobna.
+ULGA_NIE_DLA_SPOLKI: tuple[str, str, str] = (
+    "pit.ulga_nie_dla_spolki",
+    "Te ulgi są dla osób fizycznych.",
+    "Spółka rozlicza ulgi w module CIT.",
+)
+ULGA_WYMAGA_WSPOLNIKA: tuple[str, str, str] = (
+    "pit.ulga_wymaga_wspolnika",
+    "Wybierz wspólnika, którego dotyczy ulga.",
+    "Ulgę zapisuje się osobno dla każdego wspólnika.",
+)

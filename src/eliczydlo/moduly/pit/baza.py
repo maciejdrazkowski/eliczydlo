@@ -407,3 +407,168 @@ def cofnij_wpis(conn: sqlite3.Connection, wpis_id: int, powod: str, teraz: datet
         (powod, chwila_utc(teraz), wpis_id),
     )
     return int(kursor.lastrowid or 0)
+
+
+# Czynny wiersz ulgi to taki, którego nie cofa żaden wiersz z `cofa_id`. Sam wiersz cofnięcia nie jest czynny.
+def _czynny_wiersz(alias: str, tabela: str) -> str:
+    return f"{alias}.cofa_id IS NULL AND NOT EXISTS (SELECT 1 FROM {tabela} c WHERE c.cofa_id = {alias}.id)"
+
+
+@dataclass(frozen=True, slots=True)
+class KwotaUlgi:
+    id: int
+    ulga: str
+    rok_powstania: int
+    rok_liczenia: int
+    osoba_id: int | None
+    kwota_gr: int
+    dodatkowa_gr: int
+
+
+@dataclass(frozen=True, slots=True)
+class OdliczenieUlgi:
+    id: int
+    ulga_kwota_id: int
+    rok: int
+    miesiac: str | None
+    sposob: str
+    kwota_gr: int
+    obliczenie_id: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class WierszResztyUlgi:
+    id: int
+    rok_powstania: int
+    rok_liczenia: int
+    kwota_gr: int
+    dodatkowa_gr: int
+    wykorzystano_gr: int
+
+
+_KOLUMNY_KWOTY_ULGI = "id, ulga, rok_powstania, rok_liczenia, osoba_id, kwota_gr, dodatkowa_gr"
+_KOLUMNY_ODLICZENIA_ULGI = "id, ulga_kwota_id, rok, miesiac, sposob, kwota_gr, obliczenie_id"
+
+
+def wczytaj_kwote_ulgi(conn: sqlite3.Connection, kwota_id: int) -> KwotaUlgi | None:
+    wiersz: tuple[int, str, int, int, int | None, int, int] | None = conn.execute(
+        f"SELECT {_KOLUMNY_KWOTY_ULGI} FROM ulga_kwota WHERE id = ?", (kwota_id,)
+    ).fetchone()
+    return None if wiersz is None else KwotaUlgi(*wiersz)
+
+
+def kwota_ulgi_czynna(conn: sqlite3.Connection, kwota_id: int) -> bool:
+    wiersz: tuple[int] | None = conn.execute(
+        f"SELECT 1 FROM ulga_kwota w WHERE w.id = ? AND {_czynny_wiersz('w', 'ulga_kwota')}", (kwota_id,)
+    ).fetchone()
+    return wiersz is not None
+
+
+def wczytaj_odliczenie_ulgi(conn: sqlite3.Connection, odliczenie_id: int) -> OdliczenieUlgi | None:
+    wiersz: tuple[int, int, int, str | None, str, int, int | None] | None = conn.execute(
+        f"SELECT {_KOLUMNY_ODLICZENIA_ULGI} FROM ulga_odliczenie WHERE id = ?", (odliczenie_id,)
+    ).fetchone()
+    return None if wiersz is None else OdliczenieUlgi(*wiersz)
+
+
+def odliczenie_ulgi_czynne(conn: sqlite3.Connection, odliczenie_id: int) -> bool:
+    wiersz: tuple[int] | None = conn.execute(
+        f"SELECT 1 FROM ulga_odliczenie w WHERE w.id = ? AND {_czynny_wiersz('w', 'ulga_odliczenie')}",
+        (odliczenie_id,),
+    ).fetchone()
+    return wiersz is not None
+
+
+def suma_odliczen_ulgi_gr(conn: sqlite3.Connection, kwota_id: int) -> int:
+    # Suma czynnych odliczeń wszystkich lat i sposobów z jednej kwoty, w groszach.
+    wiersz: tuple[int] = conn.execute(
+        "SELECT COALESCE(SUM(w.kwota_gr), 0) FROM ulga_odliczenie w WHERE w.ulga_kwota_id = ? "
+        f"AND {_czynny_wiersz('w', 'ulga_odliczenie')}",
+        (kwota_id,),
+    ).fetchone()
+    return int(wiersz[0])
+
+
+def czynne_reszty_ulgi(conn: sqlite3.Connection, ulga: str, rok: int, osoba_id: int | None) -> tuple[WierszResztyUlgi, ...]:
+    # Własne odliczenie roku się nie liczy, a pomniejszenia zaliczek z tego roku już tak (art. 26e ust. 8 zd. 3).
+    wiersze: list[tuple[int, int, int, int, int, int]] = conn.execute(
+        "SELECT w.id, w.rok_powstania, w.rok_liczenia, w.kwota_gr, w.dodatkowa_gr, "
+        "(SELECT COALESCE(SUM(o.kwota_gr), 0) FROM ulga_odliczenie o WHERE o.ulga_kwota_id = w.id "
+        f"AND {_czynny_wiersz('o', 'ulga_odliczenie')} "
+        "AND (o.sposob = 'pomniejszenie_zaliczek' OR (o.sposob IN ('odliczenie', 'zwrot') AND o.rok <> ?))) "
+        "FROM ulga_kwota w WHERE w.ulga = ? AND w.rok_powstania < ? AND w.osoba_id IS ? "
+        f"AND {_czynny_wiersz('w', 'ulga_kwota')} ORDER BY w.rok_powstania, w.id",
+        (rok, ulga, rok, osoba_id),
+    ).fetchall()
+    return tuple(
+        WierszResztyUlgi(
+            id=id_,
+            rok_powstania=rok_powstania,
+            rok_liczenia=rok_liczenia,
+            kwota_gr=kwota_gr,
+            dodatkowa_gr=dodatkowa_gr,
+            wykorzystano_gr=wykorzystano_gr,
+        )
+        for id_, rok_powstania, rok_liczenia, kwota_gr, dodatkowa_gr, wykorzystano_gr in wiersze
+    )
+
+
+def dodaj_kwote_ulgi(
+    conn: sqlite3.Connection,
+    *,
+    ulga: str,
+    rok_powstania: int,
+    rok_liczenia: int,
+    osoba_id: int | None,
+    kwota_gr: int,
+    dodatkowa_gr: int,
+    teraz: datetime,
+) -> int:
+    kursor = conn.execute(
+        "INSERT INTO ulga_kwota (ulga, rok_powstania, rok_liczenia, osoba_id, kwota_gr, dodatkowa_gr, utworzono) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (ulga, rok_powstania, rok_liczenia, osoba_id, kwota_gr, dodatkowa_gr, chwila_utc(teraz)),
+    )
+    return int(kursor.lastrowid or 0)
+
+
+def cofnij_kwote_ulgi(conn: sqlite3.Connection, kwota_id: int, powod: str, teraz: datetime) -> int:
+    # Wiersz cofający powtarza kwotę, żeby ślad nie zależał od wiersza, który już nie jest czynny.
+    kursor = conn.execute(
+        "INSERT INTO ulga_kwota (ulga, rok_powstania, rok_liczenia, osoba_id, kwota_gr, dodatkowa_gr, "
+        "cofa_id, powod_cofniecia, utworzono) "
+        "SELECT ulga, rok_powstania, rok_liczenia, osoba_id, kwota_gr, dodatkowa_gr, id, ?, ? "
+        "FROM ulga_kwota WHERE id = ?",
+        (powod, chwila_utc(teraz), kwota_id),
+    )
+    return int(kursor.lastrowid or 0)
+
+
+def dodaj_odliczenie_ulgi(
+    conn: sqlite3.Connection,
+    *,
+    ulga_kwota_id: int,
+    rok: int,
+    miesiac: str | None,
+    sposob: str,
+    kwota_gr: int,
+    obliczenie_id: int | None,
+    teraz: datetime,
+) -> int:
+    kursor = conn.execute(
+        "INSERT INTO ulga_odliczenie (ulga_kwota_id, rok, miesiac, sposob, kwota_gr, obliczenie_id, utworzono) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (ulga_kwota_id, rok, miesiac, sposob, kwota_gr, obliczenie_id, chwila_utc(teraz)),
+    )
+    return int(kursor.lastrowid or 0)
+
+
+def cofnij_odliczenie_ulgi(conn: sqlite3.Connection, odliczenie_id: int, powod: str, teraz: datetime) -> int:
+    kursor = conn.execute(
+        "INSERT INTO ulga_odliczenie (ulga_kwota_id, rok, miesiac, sposob, kwota_gr, obliczenie_id, "
+        "cofa_id, powod_cofniecia, utworzono) "
+        "SELECT ulga_kwota_id, rok, miesiac, sposob, kwota_gr, obliczenie_id, id, ?, ? "
+        "FROM ulga_odliczenie WHERE id = ?",
+        (powod, chwila_utc(teraz), odliczenie_id),
+    )
+    return int(kursor.lastrowid or 0)

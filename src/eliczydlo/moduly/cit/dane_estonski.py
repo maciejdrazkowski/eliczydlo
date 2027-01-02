@@ -269,3 +269,92 @@ class DaneNieujawnionych:
     przychody: Decimal
     koszty: Decimal
     kwoty_z_rozdzialu_3a: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class DaneOkresu:
+    """Numer roku nieprzerwanego ryczałtu i to, czy podatnik składa rezygnację w CIT-8E, art. 28f.
+
+    `numer_roku` liczy się od 1. `rezygnacja_w_cit8e` ma sens tylko za ostatni rok okresu.
+    """
+
+    numer_roku: int
+    rezygnacja_w_cit8e: bool
+
+
+class ZdarzenieMajatkowe(Enum):
+    UTWORZENIE_Z_POLACZENIA_LUB_PODZIALU = auto()
+    UTWORZENIE_Z_MAJATKU_ZLIKWIDOWANEGO = auto()
+    UTWORZENIE_Z_PRZEDSIEBIORSTWA = auto()
+    WYDZIELENIE_LUB_WYODREBNIENIE = auto()
+    WNIESIENIE_PRZEDSIEBIORSTWA = auto()
+    WNIESIENIE_MAJATKU_ZLIKWIDOWANEGO = auto()
+    PRZEJECIE_LUB_OTRZYMANIE_WKLADU = auto()
+
+
+@dataclass(frozen=True, slots=True)
+class DaneWylaczen:
+    """Powody wyłączenia z ryczałtu w roku, art. 28k ust. 1 i 2.
+
+    `dochody_z_zezwolenia_sse` to art. 17 ust. 1 pkt 34, a `dochody_z_decyzji_o_wsparciu` to pkt 34a. `dzien_zdarzenia`
+    i `koniec_roku_po_zdarzeniu` zależą od rodzaju zdarzenia: przy utworzeniu to dzień utworzenia spółki i koniec roku
+    po roku rozpoczęcia działalności, przy pozostałych dzień podziału, wkładu albo przejęcia i koniec roku po roku
+    zdarzenia. `dzien_wkladu` wyznacza tylko miesiąc kursu; `None` znaczy ten sam dzień co `dzien_zdarzenia`.
+    `wartosc` i `kurs_euro` są potrzebne, gdy `tylko_skladniki_majatku` jest prawdą. Kurs NBP bierze się z pierwszego
+    dnia roboczego miesiąca poprzedzającego miesiąc wniesienia.
+    """
+
+    rok_od: date
+    przedsiebiorstwo_finansowe: bool
+    instytucja_pozyczkowa: bool
+    dochody_z_zezwolenia_sse: bool
+    dochody_z_decyzji_o_wsparciu: bool
+    upadlosc_lub_likwidacja: bool
+    zdarzenie: ZdarzenieMajatkowe | None
+    dzien_zdarzenia: date | None
+    koniec_roku_po_zdarzeniu: date | None
+    dzien_wkladu: date | None
+    tylko_skladniki_majatku: bool | None
+    wartosc: Decimal | None
+    kurs_euro: Decimal | None
+
+
+@dataclass(frozen=True, slots=True)
+class DaneUtraty:
+    """Stan warunków i zdarzeń w roku, z których wynika utrata prawa do ryczałtu, art. 28l ust. 1.
+
+    `koniec_roku` to koniec roku, w którym zachodzi przyczyna z pkt 1 i 3. `koniec_roku_poprzedniego` to koniec roku
+    przed nim, bo pkt 4 działa od tego dnia.
+    """
+
+    koniec_roku: date
+    koniec_roku_poprzedniego: date
+    rezygnacja_skuteczna: bool
+    przychody_pasywne_ok: bool
+    zatrudnienie_ok: bool
+    warunki_formalne_ok: bool
+    ksiegi_pozwalaja_ustalic_wynik: bool
+    przejecie_innego: bool
+    przejmowany_na_ryczalcie: bool
+    przejmowany_zamknal_ksiegi_i_rozliczyl_7aa: bool
+    przejecie_przez_innego: bool
+    przejmujacy_na_ryczalcie: bool
+
+
+@dataclass(frozen=True, slots=True)
+class DanePonownegoWyboru:
+    """Dzień utraty prawa i koniec trzeciego roku podatkowego od tej utraty, art. 28l ust. 2."""
+
+    dzien_utraty: date
+    koniec_trzeciego_roku: date
+
+
+@dataclass(frozen=True, slots=True)
+class DaneOswiadczeniaWspolnika:
+    """Udział wspólnika w spółce i to, czy spółka ma z danym podmiotem transakcje, art. 28s ust. 1 i 2.
+
+    `udzial` to ułamek, np. 0.05 to 5 %.
+    """
+
+    udzial: Decimal
+    spolka_ma_transakcje: bool

@@ -14,15 +14,20 @@ from eliczydlo.moduly.cit.dane_amortyzacja import (
 from eliczydlo.moduly.cit.dane_estonski import (
     DaneKapitalu,
     DaneNieujawnionych,
+    DaneOkresu,
+    DaneOswiadczeniaWspolnika,
     DanePierwszegoRoku,
     DanePodzialu,
+    DanePonownegoWyboru,
     DanePowiazania,
     DanePrzychodowPasywnych,
     DaneSkladnika,
     DaneSwiadczenia,
     DaneTerminu,
+    DaneUtraty,
     DaneWarunkowFormalnych,
     DaneWydatku,
+    DaneWylaczen,
     DaneWynagrodzeniaWspolnika,
     DaneZatrudnienia,
     DaneZmianyWartosci,
@@ -32,6 +37,8 @@ from eliczydlo.moduly.cit.reguly_estonski_dochod import KODY_ODMOW as KODY_ODMOW
 from eliczydlo.moduly.cit.reguly_estonski_dochod import WYBORY as WYBORY_ESTONSKI_DOCHOD
 from eliczydlo.moduly.cit.reguly_estonski_kapital import KODY_ODMOW as KODY_ODMOW_ESTONSKI_KAPITAL
 from eliczydlo.moduly.cit.reguly_estonski_kapital import WYBORY as WYBORY_ESTONSKI_KAPITAL
+from eliczydlo.moduly.cit.reguly_estonski_prawo import KODY_ODMOW as KODY_ODMOW_ESTONSKI_PRAWO
+from eliczydlo.moduly.cit.reguly_estonski_prawo import WYBORY as WYBORY_ESTONSKI_PRAWO
 from eliczydlo.moduly.cit.reguly_estonski_terminy import WYBORY as WYBORY_ESTONSKI_TERMIN
 from eliczydlo.moduly.cit.reguly_estonski_warunki import KODY_ODMOW as KODY_ODMOW_ESTONSKI_WARUNKI
 from eliczydlo.moduly.cit.reguly_estonski_warunki import WYBORY as WYBORY_ESTONSKI_WARUNKI
@@ -74,7 +81,12 @@ WYBORY: tuple[
     | Wybor[DaneZmianyStawki]
     | Wybor[DaneRoznicOkresu]
     | Wybor[DaneKategorii]
-    | Wybor[DaneRoznicyAmortyzacji], ...
+    | Wybor[DaneRoznicyAmortyzacji]
+    | Wybor[DaneOkresu]
+    | Wybor[DaneWylaczen]
+    | Wybor[DaneUtraty]
+    | Wybor[DanePonownegoWyboru]
+    | Wybor[DaneOswiadczeniaWspolnika], ...
 ] = (
     WYBOR_USLUGI,
     WYBOR_POZYCZKI,
@@ -83,6 +95,7 @@ WYBORY: tuple[
     *WYBORY_ESTONSKI_DOCHOD,
     *WYBORY_ESTONSKI_KAPITAL,
     *WYBORY_ESTONSKI_WARUNKI,
+    *WYBORY_ESTONSKI_PRAWO,
     *WYBORY_ZEZNANIE,
     *WYBORY_STAWKA,
     *WYBORY_AMORTYZACJA,
@@ -101,4 +114,5 @@ KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_ESTONSKI_DOCHOD,
     *KODY_ODMOW_ESTONSKI_KAPITAL,
     *KODY_ODMOW_ESTONSKI_WARUNKI,
+    *KODY_ODMOW_ESTONSKI_PRAWO,
 )

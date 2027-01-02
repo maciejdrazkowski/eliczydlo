@@ -13,6 +13,7 @@ from eliczydlo.moduly.pit.operacje_odliczenia import OPERACJE_ODLICZEN
 from eliczydlo.moduly.pit.operacje_wydatki import OPERACJE_WIERZYTELNOSCI, OPERACJE_WYDATKI
 from eliczydlo.moduly.pit.operacje_uproszczone import OPERACJE_UPROSZCZONE
 from eliczydlo.moduly.pit.operacje_termin import OPERACJE_TERMIN
+from eliczydlo.moduly.pit.operacje_ulgi import OPERACJE_ULGI
 from eliczydlo.moduly.pit.operacje_zagranica_opp import OPERACJE_ZAGRANICA_OPP
 
 OPERACJE = (
@@ -29,4 +30,5 @@ OPERACJE = (
     *OPERACJE_KWOTY_ZEZNANIA,
     *OPERACJE_KWARTALNE,
     *OPERACJE_ODLICZEN,
+    *OPERACJE_ULGI,
 )

@@ -48,6 +48,8 @@ _BRAK_ZOO = Brak(
 
 KODY_ODMOW: tuple[str, ...] = (
     "rdzen.uchwala_glos_wylaczony",
+    "rdzen.uchwala_glos_ujemny",
+    "rdzen.uchwala_wiekszosc_umowy_zero",
     "rdzen.uchwala_rok_nie_zawieszony",
     "rdzen.uchwala_ksiegi_zamkniete",
     "rdzen.uchwala_bez_kwoty",
@@ -131,6 +133,32 @@ def uchwala(r: Rachunek, d: DaneUchwaly) -> Obliczenie:
 
 def _sprawdz_przed_glosami(d: DaneUchwaly) -> None:
     u = d.uchwala
+    # Kolumny liczb mają CHECK na zakres, więc ujemną liczbę odrzucamy tu, zanim baza zgłosi surowy błąd.
+    for pole, glosy in (
+        ("glosy_za", u.glosy_za),
+        ("glosy_przeciw", u.glosy_przeciw),
+        ("glosy_wstrzymane", u.glosy_wstrzymane),
+        ("glosy_wylaczone", u.glosy_wylaczone),
+    ):
+        if glosy is not None and glosy < 0:
+            raise Odmowa(
+                "rdzen.uchwala_glos_ujemny",
+                "Liczba głosów nie może być ujemna.",
+                "Wpisz liczbę głosów od zera.",
+                pole=pole,
+            )
+    for pole, liczba in (
+        ("umowa_licznik", u.umowa_licznik),
+        ("umowa_mianownik", u.umowa_mianownik),
+    ):
+        if liczba is not None and liczba <= 0:
+            raise Odmowa(
+                "rdzen.uchwala_wiekszosc_umowy_zero",
+                "Większość z umowy wymaga liczb większych od zera, np. 3 i 4.",
+                "Wpisz liczby większe od zera albo zostaw oba pola puste.",
+                pole=pole,
+                przepisy=(KSH_246_1,),
+            )
     if u.glosy_wylaczone > 0:
         raise Odmowa(
             "rdzen.uchwala_glos_wylaczony",

@@ -149,6 +149,41 @@ CIT_28M_7 = Podstawa("DU/1992/86", "art. 28m ust. 7")
 # Kwoty z rozdziału 3a, które liczą się do nieujawnionych operacji.
 CIT_28H_2 = Podstawa("DU/1992/86", "art. 28h ust. 2")
 
+# Czteroletni okres ryczałtu i rezygnacja w CIT-8E, art. 28f ust. 1 i 2.
+CIT_28F_1 = Podstawa("DU/1992/86", "art. 28f ust. 1")
+CIT_28F_2 = Podstawa("DU/1992/86", "art. 28f ust. 2")
+
+# Wyłączenia z ryczałtu, art. 28k ust. 1 pkt 1 do 6 i ust. 2. Pkt 3 po zmianie DU/2026/1542 art. 6 pkt 9 dotyczy tylko art. 17 ust. 1 pkt 34a.
+CIT_28K_1_1 = Podstawa("DU/1992/86", "art. 28k ust. 1 pkt 1")
+CIT_28K_1_2 = Podstawa("DU/1992/86", "art. 28k ust. 1 pkt 2")
+CIT_28K_1_3 = Podstawa("DU/1992/86", "art. 28k ust. 1 pkt 3")
+CIT_28K_1_4 = Podstawa("DU/1992/86", "art. 28k ust. 1 pkt 4")
+CIT_28K_1_5 = Podstawa("DU/1992/86", "art. 28k ust. 1 pkt 5")
+CIT_28K_1_5_A = Podstawa("DU/1992/86", "art. 28k ust. 1 pkt 5 lit. a")
+CIT_28K_1_5_B = Podstawa("DU/1992/86", "art. 28k ust. 1 pkt 5 lit. b")
+CIT_28K_1_5_C = Podstawa("DU/1992/86", "art. 28k ust. 1 pkt 5 lit. c")
+CIT_28K_1_6 = Podstawa("DU/1992/86", "art. 28k ust. 1 pkt 6")
+CIT_28K_1_6_A = Podstawa("DU/1992/86", "art. 28k ust. 1 pkt 6 lit. a")
+CIT_28K_1_6_B = Podstawa("DU/1992/86", "art. 28k ust. 1 pkt 6 lit. b")
+CIT_28K_2 = Podstawa("DU/1992/86", "art. 28k ust. 2")
+# Dochody z zezwolenia SSE, art. 17 ust. 1 pkt 34, uchylone od 1.01.2027 przez DU/2026/1542 art. 6 (zmiana art. 17).
+CIT_17_1_34 = Podstawa("DU/1992/86", "art. 17 ust. 1 pkt 34")
+CIT_17_1_34A = Podstawa("DU/1992/86", "art. 17 ust. 1 pkt 34a")
+
+# Utrata prawa do ryczałtu, art. 28l ust. 1 pkt 1, 3 i 4 lit. a do d oraz ust. 2, czyli ponowne zawiadomienie.
+CIT_28L_1_1 = Podstawa("DU/1992/86", "art. 28l ust. 1 pkt 1")
+CIT_28L_1_3 = Podstawa("DU/1992/86", "art. 28l ust. 1 pkt 3")
+CIT_28L_1_4 = Podstawa("DU/1992/86", "art. 28l ust. 1 pkt 4")
+CIT_28L_1_4_A = Podstawa("DU/1992/86", "art. 28l ust. 1 pkt 4 lit. a")
+CIT_28L_1_4_B = Podstawa("DU/1992/86", "art. 28l ust. 1 pkt 4 lit. b")
+CIT_28L_1_4_C = Podstawa("DU/1992/86", "art. 28l ust. 1 pkt 4 lit. c")
+CIT_28L_1_4_D = Podstawa("DU/1992/86", "art. 28l ust. 1 pkt 4 lit. d")
+CIT_28L_2 = Podstawa("DU/1992/86", "art. 28l ust. 2")
+
+# Oświadczenie wspólnika o podmiotach, w których ma udziały, art. 28s ust. 1 i 2.
+CIT_28S_1 = Podstawa("DU/1992/86", "art. 28s ust. 1")
+CIT_28S_2 = Podstawa("DU/1992/86", "art. 28s ust. 2")
+
 # Dokumentacja cen transferowych, art. 11k do 11s. Progi, terminy i wyłączenia, w tekście DU/2026/554.
 CIT_11K_1 = Podstawa("DU/1992/86", "art. 11k ust. 1")
 CIT_11K_2 = Podstawa("DU/1992/86", "art. 11k ust. 2")

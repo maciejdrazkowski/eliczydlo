@@ -149,3 +149,12 @@ VAT_8_2 = Podstawa("DU/2004/535", "art. 8 ust. 2")
 VAT_8_5 = Podstawa("DU/2004/535", "art. 8 ust. 5")
 VAT_29A_2 = Podstawa("DU/2004/535", "art. 29a ust. 2")
 VAT_29A_5 = Podstawa("DU/2004/535", "art. 29a ust. 5")
+# Mały podatnik i metoda kasowa: limit sprzedaży (art. 2 pkt 25), zawiadomienie i dzień graniczny 180 dni (art. 21 ust. 1),
+# rezygnacja po 12 miesiącach (art. 21 ust. 3) i utrata metody (art. 21 ust. 4).
+VAT_2_25_A = Podstawa("DU/2004/535", "art. 2 pkt 25 lit. a")
+VAT_2_25_B = Podstawa("DU/2004/535", "art. 2 pkt 25 lit. b")
+VAT_21_1 = Podstawa("DU/2004/535", "art. 21 ust. 1")
+VAT_21_1_PKT_1 = Podstawa("DU/2004/535", "art. 21 ust. 1 pkt 1")
+VAT_21_1_PKT_2 = Podstawa("DU/2004/535", "art. 21 ust. 1 pkt 2")
+VAT_21_3 = Podstawa("DU/2004/535", "art. 21 ust. 3")
+VAT_21_4 = Podstawa("DU/2004/535", "art. 21 ust. 4")

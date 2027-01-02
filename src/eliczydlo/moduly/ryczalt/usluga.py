@@ -16,6 +16,7 @@ from eliczydlo.moduly.ryczalt.usluga_poprawki import (
 from eliczydlo.moduly.ryczalt.usluga_roznice import KODY_ODMOW_ROZNICY, dodaj_roznice, dodaj_zbycie
 from eliczydlo.moduly.ryczalt.usluga_ustalenia import KODY_ODMOW_USTALEN, rozliczenie_najmu, sposob_wplat
 from eliczydlo.moduly.ryczalt.usluga_zapis import KODY_ODMOW_ZAPISU, dodaj_przychod, dodaj_przychod_w_transakcji
+from eliczydlo.moduly.ryczalt.usluga_zmniejszenia import wpisy_po_zmniejszeniach
 
 __all__ = [
     "KODY_ODMOW",
@@ -31,6 +32,7 @@ __all__ = [
     "sposob_wplat",
     "uzupelnij_nabywce",
     "wpisy_dowodu",
+    "wpisy_po_zmniejszeniach",
     "zmniejsz_przychod",
     "zmniejsz_przychod_w_transakcji",
 ]

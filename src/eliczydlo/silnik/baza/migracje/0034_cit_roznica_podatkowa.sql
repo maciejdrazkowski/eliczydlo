@@ -28,24 +28,20 @@ CREATE TABLE roznica_podatkowa (
   CHECK (rok_ujecia_w_ksiegach IS NULL OR nieujete_w_ksiegach IS NULL),
   CHECK ((cofa_id IS NULL) = (powod_cofniecia IS NULL))) STRICT;
 
+CREATE TRIGGER trg_roznica_podatkowa_dopinane_charakter BEFORE UPDATE OF charakter ON roznica_podatkowa
+WHEN OLD.charakter IS NOT NULL AND NEW.charakter IS NOT OLD.charakter
+BEGIN SELECT RAISE(ABORT, 'baza.zapis_niezmienny|Wartość wpisana raz nie zmienia się.'); END;
+CREATE TRIGGER trg_roznica_podatkowa_dopinane_rok_ujecia_w_ksiegach BEFORE UPDATE OF rok_ujecia_w_ksiegach ON roznica_podatkowa
+WHEN OLD.rok_ujecia_w_ksiegach IS NOT NULL AND NEW.rok_ujecia_w_ksiegach IS NOT OLD.rok_ujecia_w_ksiegach
+BEGIN SELECT RAISE(ABORT, 'baza.zapis_niezmienny|Wartość wpisana raz nie zmienia się.'); END;
+CREATE TRIGGER trg_roznica_podatkowa_dopinane_nieujete_w_ksiegach BEFORE UPDATE OF nieujete_w_ksiegach ON roznica_podatkowa
+WHEN OLD.nieujete_w_ksiegach IS NOT NULL AND NEW.nieujete_w_ksiegach IS NOT OLD.nieujete_w_ksiegach
+BEGIN SELECT RAISE(ABORT, 'baza.zapis_niezmienny|Wartość wpisana raz nie zmienia się.'); END;
 CREATE TRIGGER trg_roznica_podatkowa_zmiana BEFORE UPDATE ON roznica_podatkowa
-WHEN NEW.id IS NOT OLD.id OR NEW.rodzaj IS NOT OLD.rodzaj OR NEW.zrodlo IS NOT OLD.zrodlo OR NEW.kategoria IS NOT OLD.kategoria
-  OR NEW.data_ujecia IS NOT OLD.data_ujecia OR NEW.kwota_gr IS NOT OLD.kwota_gr OR NEW.opis IS NOT OLD.opis
-  OR NEW.podstawa_prawna IS NOT OLD.podstawa_prawna OR NEW.dekret_id IS NOT OLD.dekret_id OR NEW.okres_dra IS NOT OLD.okres_dra
-  OR NEW.pozycja_placy_id IS NOT OLD.pozycja_placy_id OR NEW.ppk IS NOT OLD.ppk OR NEW.odwraca_id IS NOT OLD.odwraca_id
-  OR NEW.dotyczy_id IS NOT OLD.dotyczy_id OR NEW.cofa_id IS NOT OLD.cofa_id OR NEW.powod_cofniecia IS NOT OLD.powod_cofniecia
-  OR NEW.utworzono IS NOT OLD.utworzono
-  OR (OLD.charakter IS NOT NULL AND NEW.charakter IS NOT OLD.charakter)
-  OR (OLD.rok_ujecia_w_ksiegach IS NOT NULL AND NEW.rok_ujecia_w_ksiegach IS NOT OLD.rok_ujecia_w_ksiegach)
-  OR (OLD.nieujete_w_ksiegach IS NOT NULL AND NEW.nieujete_w_ksiegach IS NOT OLD.nieujete_w_ksiegach)
+WHEN NEW.id IS NOT OLD.id OR NEW.rodzaj IS NOT OLD.rodzaj OR NEW.zrodlo IS NOT OLD.zrodlo OR NEW.kategoria IS NOT OLD.kategoria OR NEW.data_ujecia IS NOT OLD.data_ujecia OR NEW.kwota_gr IS NOT OLD.kwota_gr OR NEW.opis IS NOT OLD.opis OR NEW.podstawa_prawna IS NOT OLD.podstawa_prawna OR NEW.dekret_id IS NOT OLD.dekret_id OR NEW.okres_dra IS NOT OLD.okres_dra OR NEW.pozycja_placy_id IS NOT OLD.pozycja_placy_id OR NEW.ppk IS NOT OLD.ppk OR NEW.odwraca_id IS NOT OLD.odwraca_id OR NEW.dotyczy_id IS NOT OLD.dotyczy_id OR NEW.cofa_id IS NOT OLD.cofa_id OR NEW.powod_cofniecia IS NOT OLD.powod_cofniecia OR NEW.utworzono IS NOT OLD.utworzono
 BEGIN SELECT RAISE(ABORT, 'baza.zapis_niezmienny|Tego wpisu nie zmienia się. Dopisz nowy wpis.'); END;
 CREATE TRIGGER trg_roznica_podatkowa_usun BEFORE DELETE ON roznica_podatkowa
 BEGIN SELECT RAISE(ABORT, 'baza.zapis_nieusuwalny|Tego wpisu nie usuwa się.'); END;
-CREATE TRIGGER trg_roznica_podatkowa_czynny BEFORE INSERT ON roznica_podatkowa
-WHEN NEW.cofa_id IS NULL AND NEW.okres_dra IS NOT NULL AND EXISTS (
-    SELECT 1 FROM roznica_podatkowa s WHERE s.okres_dra IS NEW.okres_dra AND s.data_ujecia IS NEW.data_ujecia AND s.cofa_id IS NULL
-    AND NOT EXISTS (SELECT 1 FROM roznica_podatkowa c WHERE c.cofa_id = s.id))
-BEGIN SELECT RAISE(ABORT, 'baza.jest_czynny|Taki wpis już jest. Najpierw go cofnij.'); END;
 CREATE TRIGGER trg_roznica_podatkowa_podmiana_wstaw BEFORE INSERT ON roznica_podatkowa
 WHEN EXISTS (SELECT 1 FROM roznica_podatkowa p WHERE (p.id = NEW.id OR (p.cofa_id = NEW.cofa_id)))
 BEGIN SELECT RAISE(ABORT, 'baza.podmiana|Zapis zamieniający chroniony wpis nie przechodzi. Dopisz nowy wpis.'); END;
@@ -55,3 +51,8 @@ BEGIN SELECT RAISE(ABORT, 'baza.podmiana|Zapis zamieniający chroniony wpis nie 
 CREATE TRIGGER trg_roznica_podatkowa_cofa BEFORE INSERT ON roznica_podatkowa
 WHEN NEW.cofa_id IS NOT NULL AND EXISTS (SELECT 1 FROM roznica_podatkowa o WHERE o.id = NEW.cofa_id AND o.cofa_id IS NOT NULL)
 BEGIN SELECT RAISE(ABORT, 'baza.cofa_niezgodne|Cofa się wpis, który sam jest cofnięciem.'); END;
+CREATE TRIGGER trg_roznica_podatkowa_czynny BEFORE INSERT ON roznica_podatkowa
+WHEN NEW.cofa_id IS NULL AND NEW.okres_dra IS NOT NULL AND EXISTS (
+    SELECT 1 FROM roznica_podatkowa s WHERE s.okres_dra IS NEW.okres_dra AND s.data_ujecia IS NEW.data_ujecia AND s.okres_dra IS NOT NULL AND s.cofa_id IS NULL
+    AND NOT EXISTS (SELECT 1 FROM roznica_podatkowa c WHERE c.cofa_id = s.id))
+BEGIN SELECT RAISE(ABORT, 'baza.jest_czynny|Taki wpis już jest. Najpierw go cofnij.'); END;

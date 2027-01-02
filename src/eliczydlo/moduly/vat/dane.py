@@ -369,3 +369,79 @@ class StanPowrotu:
     czekanie: Obliczenie
     wylaczenie: Obliczenie
     uwagi: tuple[str, ...]
+
+
+class RodzajMalego(Enum):
+    # Sprzedaż to limit 2 000 000 euro, prowizje pośrednika i zarządzającego to limit 45 000 euro (art. 2 pkt 25).
+    SPRZEDAZ = auto()
+    PROWIZJE = auto()
+
+
+@dataclass(frozen=True, slots=True)
+class DaneMalego:
+    rodzaj: RodzajMalego
+    wartosc_z_podatkiem: Decimal
+    # `None` znaczy, że kursu euro nie ma, a reguła odmawia przed przeliczeniem limitu.
+    kurs: Decimal | None
+
+
+@dataclass(frozen=True, slots=True)
+class DaneWyboruKasowej:
+    maly_podatnik: bool
+    rozliczenie_kwartalne: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Wplata:
+    id: str
+    dzien: date
+    kwota: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class DaneKasowe:
+    wydanie: date
+    # `None` znaczy, że status nabywcy nie był sprawdzony na dzień wydania, a wynik z innego dnia się nie bierze.
+    nabywca_czynny: bool | None
+    brutto: Decimal
+    wplaty: tuple[Wplata, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class DaneRezygnacji:
+    stosowana_od: date
+
+
+@dataclass(frozen=True, slots=True)
+class Sprzedaz:
+    id: str
+    dzien: date
+    brutto: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class DaneUtraty:
+    limit: Decimal
+    sprzedaz: tuple[Sprzedaz, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SprawdzMalego:
+    rok: int
+    rodzaj: RodzajMalego
+
+
+@dataclass(frozen=True, slots=True)
+class SprawdzKasowa:
+    wydanie: date
+    nabywca_nip: str | None
+    brutto: Decimal
+    wplaty: tuple[Wplata, ...]
+    dzien: date
+
+
+@dataclass(frozen=True, slots=True)
+class ZapiszSprzedazBrutto:
+    rok: int
+    rodzaj: RodzajMalego
+    kwota: Decimal

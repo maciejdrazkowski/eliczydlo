@@ -1161,6 +1161,111 @@ wartosc = "1"
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28j ust. 3 pkt 1" }]
 
 
+# Okres, wyłączenia, utrata prawa, ponowny wybór i oświadczenie wspólnika w ryczałcie od dochodów spółek, art. 28f, 28k, 28l i 28s ustawy o CIT.
+[[fakt]]
+klucz = "cit.estonski_okres_lat"
+nazwa = "Liczba lat podatkowych okresu ryczałtu od dochodów spółek"
+jednostka = "LATA"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 28f ust. 1 ustawy o CIT (4 lata podatkowe bezpośrednio po sobie)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "4"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28f ust. 1" }]
+
+[[fakt]]
+klucz = "cit.estonski_karencja"
+nazwa = "Miesiące od końca roku utraty ryczałtu do ponownego zawiadomienia"
+jednostka = "MIESIACE"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 28l ust. 2 ustawy o CIT (36 miesięcy po roku kalendarzowym utraty prawa)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "36"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28l ust. 2" }]
+
+[[fakt]]
+klucz = "cit.estonski_karencja_lat"
+nazwa = "Lata podatkowe od utraty ryczałtu do ponownego zawiadomienia"
+jednostka = "LATA"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 28l ust. 2 ustawy o CIT (3 lata podatkowe)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "3"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28l ust. 2" }]
+
+[[fakt]]
+klucz = "cit.estonski_wklad_limit"
+nazwa = "Limit wartości wkładu lub przedsiębiorstwa wyłączający z ryczałtu, równowartość euro"
+jednostka = "EUR"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 28k ust. 1 pkt 5 lit. c i pkt 6 lit. b ustawy o CIT (10 000 euro, przeliczone według średnigo kursu NBP, w zaokrągleniu do 1000 zł)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "10000"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28k ust. 1 pkt 5 lit. c" }, { eli = "DU/1992/86", jednostka = "art. 28k ust. 1 pkt 6 lit. b" }]
+
+[[fakt]]
+klucz = "cit.estonski_wylaczenie_miesiecy"
+nazwa = "Miesiące od zdarzenia majątkowego, przez które ryczałt jest wyłączony"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 28k ust. 1 pkt 5 i 6 ustawy o CIT (24 miesiące od dnia utworzenia, wydzielenia albo wniesienia wkładu)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "24"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28k ust. 1 pkt 5" }, { eli = "DU/1992/86", jednostka = "art. 28k ust. 1 pkt 6" }]
+
+[[fakt]]
+klucz = "cit.estonski_prog_oswiadczenia"
+nazwa = "Próg udziału wspólnika w spółce, od którego składa się oświadczenie o podmiotach"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 28s ust. 1 ustawy o CIT (co najmniej 5 % udziałów)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "0.05"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28s ust. 1" }]
+
+# Wyłączenie z ryczałtu dla dochodów z zezwolenia SSE, art. 28k ust. 1 pkt 3 w brzmieniu z DU/2026/554. Od 1.01.2027 DU/2026/1542 art. 6 pkt 9 zmienia ten punkt, więc okres kończy się 31.12.2026.
+[[okres]]
+klucz = "cit.estonski_wylaczenie_sse"
+nazwa = "Wyłączenie z ryczałtu dla dochodów z zezwolenia SSE, art. 17 ust. 1 pkt 34"
+gdzie_szukac = "art. 28k ust. 1 pkt 3 ustawy o CIT w brzmieniu z DU/2026/554 (DU/2026/1542 art. 6 pkt 9 od 1.01.2027)"
+
+[[okres.wersja]]
+od = 2026-03-18
+do = 2026-12-31
+koniec = "uchylony"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28k ust. 1 pkt 3" }, { eli = "DU/2026/1542", jednostka = "art. 6 pkt 9" }]
+
 # Wykaz stawek amortyzacyjnych, załącznik nr 1 do ustawy o CIT. Stan prawny tekstu DU/2026/554 (t.j. 18.03.2026).
 # Kod to pozycja, stawka bez przecinka i symbol KŚT. Wyjątki są z opisów, a kolumna reszta oznacza grupy 2, 3, 4, 6 i 8.
 [[tabela]]
