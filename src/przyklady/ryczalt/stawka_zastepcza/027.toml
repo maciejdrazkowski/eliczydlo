@@ -57,3 +57,20 @@ bez_ewidencji = true
 [autor]
 sesja = "487-P37-StawkaZastepcza"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B115"
+dzien = 2027-01-02
+skrot = "c9171e2445cd8c050651599539b3b5fd9f4fbbd6822c9268309555467be2b9ac"
+podstawy = ["DU/1998/930 art. 12 ust. 3 zd. 2"]
+rachunek = "Ewidencja = nie: obecny pkt 1, więc ryczałt 17 % całego przychodu."
+
+[sprawdzenie.wynik]
+"stawka" = "0.17"
+
+[sprawdzenie.ustalenia]
+"bez_ewidencji" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 12 ust. 3. Tylko drugi rachunek podaje: DU/1998/930 art. 12 ust. 3 zd. 2."

@@ -22,7 +22,6 @@ termin_zawiadomienia = "dzień, do którego trzeba zawiadomić urząd o proporcj
 
 [odmowy]
 "przepisy.brak_reguly" = "dzień przed początkiem reguły proporcji (1.01.2026), stanu prawnego nie ma"
-"vat.brak_proporcji" = "brak zapisanej proporcji; reguła tego kodu nie zgłasza, przykład nie powstał"
 "vat.nieodliczony_nieznany" = "uproszczenie wymaga podatku nieodliczonego w skali roku, a nie podano go"
 "vat.proporcja_bez_obrotu" = "mianownik proporcji wynosi zero, a nie podano proporcji szacunkowej; pole odmowy to `mianownik`"
 "vat.proporcja_szacunkowa_brak" = "proporcja wymaga szacunku, a nie podano proporcji szacunkowej"

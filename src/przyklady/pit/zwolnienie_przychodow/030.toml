@@ -1,0 +1,37 @@
+opis = "Spółka cywilna ma 85 527 zł przychodu w 2026 roku, ale dochód liczy się u wspólników, nie w spółce, więc zwolnienia nie liczy: odmowa."
+na_dzien = 2026-12-31
+brak = ["powrot", "rodzina", "senior"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+zwolnione_u_platnikow = "0.00"
+
+[[dane.przychody]]
+dzien = 2026-03-01
+kwota = "85527.00"
+udzial_licznik = "1"
+udzial_mianownik = "1"
+
+[[pominiete]]
+pole = "zwolnione_u_platnikow"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "przychody"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[odmowa]
+kod = "pit.licz_dla_wspolnika"
+z = []
+podstawy = []
+
+[autor]
+sesja = "682-G16-PitKoniec"
+dzien = 2027-01-02

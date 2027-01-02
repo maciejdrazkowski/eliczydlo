@@ -238,23 +238,51 @@ wynik = "150000"
 podstawy = [6]
 
 [[rachunek]]
-krok = "ogolne.D_170"
+krok = "ogolne.D_170.udzial"
 dzialanie = "iloraz"
 z = ["krok.ogolne.D_170.licznik", "krok.przychod_razem_po_stracie"]
 wynik = "100"
 podstawy = [6]
 
 [[rachunek]]
-krok = "ogolne.N_85"
+krok = "ogolne.D_170"
+dzialanie = "suma"
+z = ["krok.uzyte.strata_dzialalnosci", "krok.ogolne.D_170.udzial"]
+wynik = "600"
+podstawy = [6]
+
+[[rachunek]]
+krok = "ogolne.N_85.udzial"
 dzialanie = "roznica"
-z = ["krok.odliczenia_ogolne", "krok.ogolne.D_170"]
+z = ["krok.odliczenia_ogolne", "krok.ogolne.D_170.udzial"]
 wynik = "200"
 podstawy = [6]
 
 [[rachunek]]
+krok = "ogolne.N_85"
+dzialanie = "suma"
+z = ["krok.uzyte.strata_najmu", "krok.ogolne.N_85.udzial"]
+wynik = "200"
+podstawy = [6]
+
+[[rachunek]]
+krok = "granica_dzialalnosci.D_170"
+dzialanie = "roznica"
+z = ["dane.czesci.0.przychod", "krok.ogolne.D_170"]
+wynik = "400"
+podstawy = []
+
+[[rachunek]]
+krok = "dzialalnosci.D_170"
+dzialanie = "mniejsza"
+z = ["krok.tylko_dzialalnosc", "krok.granica_dzialalnosci.D_170"]
+wynik = "400"
+podstawy = []
+
+[[rachunek]]
 krok = "po_odliczeniach.D_170"
 dzialanie = "roznica"
-z = ["krok.przychod_d_bez_tylko", "krok.ogolne.D_170"]
+z = ["krok.granica_dzialalnosci.D_170", "krok.dzialalnosci.D_170"]
 wynik = "0"
 podstawy = []
 

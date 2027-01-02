@@ -62,3 +62,17 @@ zostaje_reszta = true
 [autor]
 sesja = "559-G5-Vat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B122"
+dzien = 2027-01-02
+skrot = "73bf4be2b0f48c942f3631a5162ace0ecb2269f1b0b4f61c2e8767b360b6d4f5"
+podstawy = ["DU/2004/535 art. 19a ust. 8", "DU/2004/535 art. 19a ust. 1"]
+rachunek = "Zaliczka 500.00 otrzymana 2027-06-13, przed wykonaniem 2027-06-14: obowiązek z chwilą otrzymania (ust. 8) w kwocie 500.00; reszta ceny z wykonania usługi 2027-06-14 (ust. 1)."
+
+[sprawdzenie.wynik]
+"kwota_obowiazku" = "500.00"
+
+[sprawdzenie.ustalenia]
+"dzien_obowiazku" = 2027-06-13
+"zostaje_reszta" = true

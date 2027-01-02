@@ -41,3 +41,17 @@ podstawy = []
 [autor]
 sesja = "618-618-G11-RyczOpis"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B114"
+dzien = 2027-01-02
+skrot = "3465557465328d63f64667869d9fc6e4b6882f4e2ba332a94c56a8af3633bd24"
+podstawy = ["DU/1998/930 art. 17 ust. 1–2"]
+rachunek = "SPOLKA_ZOO na CIT: ryczałtu nie liczy się."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.spolka_zoo"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 17 ust. 1–2."

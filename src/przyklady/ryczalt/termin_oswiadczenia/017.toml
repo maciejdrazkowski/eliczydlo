@@ -41,3 +41,17 @@ podstawy = []
 [autor]
 sesja = "618-618-G11-RyczOpis"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B115"
+dzien = 2027-01-02
+skrot = "1aa93bd6b9068c38f704af796cfc68159fab81471003c8b43321d125ddd61847"
+podstawy = ["DU/1998/930 art. 1 pkt 1"]
+rachunek = "Spółka z o.o. na CIT: oświadczenia o ryczałcie nie składa się dla tej formy."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.spolka_zoo"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 1 pkt 1."

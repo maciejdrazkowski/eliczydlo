@@ -109,3 +109,17 @@ podlega = true
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B117"
+dzien = 2027-01-02
+skrot = "338ea8cb0723c8845112239e59e9b65a95cb3bcd64d79129d499a6e7d4b148ec"
+podstawy = ["DU/2025/1294 § 8 ust. 1 pkt 2–6", "DU/1991/350 art. 22d ust. 2"]
+rachunek = "Działka (grunt) jako SRODEK_TRWALY: nie jest związana z budynkiem mieszkalnym, więc nie jest wyłączona (§ 8 ust. 5 pkt 1); amortyzowany=false dopuszczalne dla gruntu, stawka nie jest wymagana; wchodzi do wykazu."
+
+[sprawdzenie.ustalenia]
+"podlega" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 22c pkt 1; DU/2025/1294 § 10 ust. 1; DU/2025/1294 § 8 ust. 2. Tylko drugi rachunek podaje: DU/1991/350 art. 22d ust. 2; DU/2025/1294 § 8 ust. 1 pkt 2–6."

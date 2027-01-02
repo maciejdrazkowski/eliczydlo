@@ -1,0 +1,38 @@
+opis = "Pojazd bez podstawy pełnego odliczenia w dniu przed wejściem w życie wersji przepisu 26.08.2026: odlicza się połowę VAT, tak samo jak dzień później."
+na_dzien = 2026-08-25
+brak = ["ewidencja_od", "ewidencja_do", "pierwszy_wydatek", "przeslanie_jpk", "zlozenie_vat26"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "BRAK"
+dzien = 2026-08-25
+
+[[fakt]]
+id = "udzial"
+klucz = "vat.pojazd_odliczenie_udzial"
+wartosc = "0.50"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86a ust. 1"
+cytat = "W przypadku wydatków związanych z pojazdami samochodowymi kwotę podatku naliczonego, o której mowa w art. 86 ust. 2, stanowi 50 % kwoty podatku:"
+
+[[rachunek]]
+krok = "udzial"
+dzialanie = "ustal"
+z = ["dane.podstawa", "dane.dzien", "fakt.udzial"]
+wynik = "0.50"
+podstawy = [1]
+
+[wynik]
+udzial = "0.50"
+
+[autor]
+sesja = "678-678-R16-S19Przyklady"
+dzien = 2027-01-02

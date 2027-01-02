@@ -41,3 +41,17 @@ podstawy = []
 [autor]
 sesja = "618-618-G11-RyczOpis"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B115"
+dzien = 2027-01-02
+skrot = "da28da54ee08a7a9d4264c2302b2d8fbacea61a179a111b99e1e70e635205fd9"
+podstawy = ["DU/1998/930 art. 12 ust. 5"]
+rachunek = "Spółka cywilna z opodatkowaniem u wspólników: oświadczenie składa wspólnik, nie spółka."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.u_wspolnika"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 12 ust. 5."

@@ -232,3 +232,26 @@ pierwszy_dzien_ujecia = 2028-01-01
 [autor]
 sesja = "559-G5-Vat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B122"
+dzien = 2027-01-02
+skrot = "e8585225597774f66ec74ac2fb66c7385ef501d9bb542787c4e4fc3f5f0d9877"
+podstawy = ["DU/2004/535 art. 91 ust. 7a; ust. 2"]
+rachunek = "4600.00 / 5 = 920 → kwota_roczna 920.00; rok 2027 = proporcja 0.60: 920.00 × 0.60 = 552.00 → rata_roku_zmiany 552.00; kwota_razem = 552.00 + 3 × 920.00 = 3312.00"
+
+[sprawdzenie.wynik]
+"kwota_razem" = "3312.00"
+"kwota_roczna" = "920.00"
+"lata_pozostale" = "4"
+"czesc_roku_zmiany" = "552.00"
+"rata_roku_zmiany" = "552.00"
+
+[sprawdzenie.ustalenia]
+"korekta" = true
+"kierunek" = "zwieksza"
+"pierwszy_dzien_ujecia" = 2028-01-01
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 91 ust. 2; DU/2004/535 art. 91 ust. 3; DU/2004/535 art. 91 ust. 7; DU/2004/535 art. 91 ust. 7a. Tylko drugi rachunek podaje: DU/2004/535 art. 91 ust. 7a; ust. 2."

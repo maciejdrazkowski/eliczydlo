@@ -20,6 +20,8 @@ prawo = "Zwolnienie przysługuje choć z jednego tytułu"
 wiek = "Dzień ukończenia wieku seniora"
 
 [odmowy]
+"pit.licz_dla_wspolnika" = "spółka cywilna: dochód liczy się u wspólników, nie w spółce, więc program nie liczy zwolnienia"
+"pit.podatnik_nie_osoba" = "podatnik to spółka z o.o., płaci CIT, a nie PIT"
 "pit.zwolnienie_brak_odpowiedzi" = "podany tytuł nie ma jednej z odpowiedzi: powrot.warunki, senior.ubezpieczony albo senior.pobiera_swiadczenie. Pole odmowy to pełna nazwa, np. powrot.warunki. Brak całego tytułu nie jest odmową"
 "pit.zwolnienie_u_platnikow_ponad_limit" = "kwota zwolniona u płatników jest większa od rocznego limitu"
 

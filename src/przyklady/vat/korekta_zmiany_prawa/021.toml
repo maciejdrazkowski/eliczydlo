@@ -68,3 +68,14 @@ podstawy = []
 pole = "proporcja_roku_zmiany"
 powod = "odmowa pada wcześniej, ta gałąź reguły pola nie czyta"
 podstawy = []
+
+[sprawdzenie]
+sesja = "B122"
+dzien = 2027-01-02
+skrot = "4722f3eab24caf3c334fec38d66b0420ed15af9e4491e9caa1c1269ca53debf7"
+podstawy = ["DU/2004/535 art. 91 ust. 7e"]
+rachunek = "Korekta jednorazowa (ust. 7e) jest tylko przy utracie prawa; przy nabyciu odmowa."
+
+[sprawdzenie.odmowa]
+kod = "vat.jednorazowo_tylko_utrata"
+pole = "jednorazowo"

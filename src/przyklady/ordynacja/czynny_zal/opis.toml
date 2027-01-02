@@ -35,6 +35,11 @@ powod_nieuiszczone_uszczuplenie = "uszczuplenie nie zostało uiszczone w termini
 "ordynacja.zal_e_us_organ" = "zawiadomienie przez konto e-US, a organ nie jest finansowy; pole forma, bo użytkownik zmienia sposób złożenia, a nie rodzaj organu"
 "przepisy.brak_reguly" = "dzień przed wejściem przepisu o czynnym żalu"
 
+[[nieosiagalne]]
+klucz = "jest_uszczuplenie"
+strona = "ponizej"
+powod = "ujemna kwota uszczuplenia odrzuca wcześniej odmowa ordynacja.kwota_kks_ujemna, więc strona poniżej zera nie dochodzi do porównania"
+
 [[watpliwosc]]
 pole = "dzien"
 jednostka = "art. 16a § 1"

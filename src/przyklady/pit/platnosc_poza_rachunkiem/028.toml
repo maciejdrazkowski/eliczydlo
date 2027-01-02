@@ -1,6 +1,6 @@
 opis = "Przelew, nie wiadomo, czy faktura ma wyrazy mechanizmu podzielonej płatności: odmowa."
 na_dzien = 2026-06-10
-brak = ["sprzedawca_vat_czynny", "rachunek_w_wykazie", "adnotacja_podzielonej", "pierwszy_przelew", "zawiadomienie", "dzien_zdarzenia"]
+brak = ["adnotacja_podzielonej", "dzien_zdarzenia"]
 
 [cechy]
 forma = "JDG"
@@ -17,6 +17,10 @@ zaliczono_do_kosztow = true
 koszty_okresu = "50000.00"
 data_faktury = 2026-06-10
 przez_rachunek = true
+sprzedawca_vat_czynny = true
+rachunek_w_wykazie = false
+pierwszy_przelew = 2026-06-10
+zawiadomienie = 2026-06-10
 zaplacono_podzielona = false
 rachunek_banku = false
 rozlicza_nabywca = false
@@ -106,6 +110,26 @@ pole = "po_platnosci"
 powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
 podstawy = [3]
 
+[[pominiete]]
+pole = "sprzedawca_vat_czynny"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku, bo adnotacja jest sprawdzana przed wykazem"
+podstawy = [3]
+
+[[pominiete]]
+pole = "rachunek_w_wykazie"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku, bo adnotacja jest sprawdzana przed wykazem"
+podstawy = [3]
+
+[[pominiete]]
+pole = "pierwszy_przelew"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku, bo adnotacja jest sprawdzana przed wykazem"
+podstawy = [3]
+
+[[pominiete]]
+pole = "zawiadomienie"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku, bo adnotacja jest sprawdzana przed wykazem"
+podstawy = [3]
+
 [odmowa]
 kod = "pit.platnosc_brak_adnotacji"
 pole = "adnotacja_podzielonej"
@@ -128,5 +152,5 @@ jednostka = "art. 22p ust. 1"
 cytat = "została dokonana bez pośrednictwa rachunku płatniczego"
 
 [autor]
-sesja = "263-E11-Pit-ZleDlugi"
+sesja = "682-G16-PitKoniec"
 dzien = 2027-01-02

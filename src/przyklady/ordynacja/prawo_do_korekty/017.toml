@@ -1,0 +1,55 @@
+opis = "Postępowanie zakończone 20.05.2026 bez wiadomości, czy decyzja określiła podatek; korekta 21.05.2026 nie ma oceny, więc odmowa."
+na_dzien = 2026-05-21
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dzien = 2026-05-21
+korekty_zlozone = []
+
+[[dane.postepowania]]
+id = "1"
+rodzaj = "POSTEPOWANIE"
+organ = "Alfa"
+podatek = "PIT"
+wszczeto = 2026-04-10
+zakonczono = 2026-05-20
+[dane.postepowania.okres]
+od = 2026-01-01
+do = 2026-12-31
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 81b § 1 pkt 1"
+cytat = "ulega zawieszeniu na czas trwania postępowania podatkowego lub kontroli podatkowej – w zakresie objętym tym postępowaniem lub kontrolą"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 81b § 1 pkt 2 lit. b"
+cytat = "b) postępowania podatkowego – w zakresie nieobjętym decyzją określającą wysokość zobowiązania podatkowego"
+
+[[rachunek]]
+krok = "trwa.1"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.dzien", "dane.postepowania.0.zakonczono"]
+wynik = false
+podstawy = [1]
+
+[[pominiete]]
+pole = "korekty_zlozone"
+powod = "odmowa zapada przed liczeniem korekt tego okresu, więc reguła ich nie bierze"
+podstawy = []
+
+[odmowa]
+kod = "ordynacja.brak_wyniku_postepowania"
+pole = "postepowania.0.decyzja"
+z = ["dane.postepowania.0.zakonczono"]
+podstawy = [2]
+
+[autor]
+sesja = "683-G17-OrdVatKoniec"
+dzien = 2027-01-02

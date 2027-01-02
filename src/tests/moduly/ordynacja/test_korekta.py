@@ -192,7 +192,7 @@ def test_przyklad_6_18_unikanie_bez_doreczenia_odmawia_z_kodem() -> None:
     with pytest.raises(Odmowa) as blad:
         _licz(date(2026, 4, 24), (_sprawa(UNIKANIE, date(2026, 4, 10)),))
     assert blad.value.kod == "ordynacja.korekta_119g_bez_doreczenia"
-    assert blad.value.pole == "doreczono_zawiadomienie"
+    assert blad.value.pole == "postepowania.0.doreczono_zawiadomienie"
 
 
 def test_przyklad_6_19_zakonczone_postepowanie_bez_wyniku_odmawia_z_kodem() -> None:
@@ -200,7 +200,17 @@ def test_przyklad_6_19_zakonczone_postepowanie_bez_wyniku_odmawia_z_kodem() -> N
     with pytest.raises(Odmowa) as blad:
         _licz(date(2026, 5, 21), (sprawa,))
     assert blad.value.kod == "ordynacja.brak_wyniku_postepowania"
-    assert blad.value.pole == "decyzja"
+    assert blad.value.pole == "postepowania.0.decyzja"
+
+
+def test_odmowa_wskazuje_pole_postepowania_z_jego_numerem_w_liscie() -> None:
+    # Pierwsze postępowanie jest zakończone przed korektą, więc odpada; odmowa dotyczy drugiego, z indeksem 1.
+    zakonczone = _sprawa(KONTROLA, date(2026, 4, 1), zakonczono=date(2026, 4, 5), id_=1)
+    unikanie = _sprawa(UNIKANIE, date(2026, 4, 10), id_=2)
+    with pytest.raises(Odmowa) as blad:
+        _licz(date(2026, 4, 24), (zakonczone, unikanie))
+    assert blad.value.kod == "ordynacja.korekta_119g_bez_doreczenia"
+    assert blad.value.pole == "postepowania.1.doreczono_zawiadomienie"
 
 
 @pytest.fixture

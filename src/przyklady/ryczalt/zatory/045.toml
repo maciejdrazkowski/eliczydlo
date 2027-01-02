@@ -163,18 +163,25 @@ wynik = "3000"
 podstawy = []
 
 [[rachunek]]
-krok = "reszta_zdjeta.s1"
-dzialanie = "mniejsza"
-z = ["krok.splaty.s1", "krok.reszta_przed.s1.2026"]
-wynik = "3000"
-podstawy = [4]
+krok = "odliczone.s1"
+dzialanie = "roznica"
+z = ["krok.do_splaty.s1", "krok.reszta_przed.s1.2026"]
+wynik = "5000"
+podstawy = [5]
 
 [[rachunek]]
 krok = "zwiekszenie.s1"
-dzialanie = "roznica"
-z = ["krok.splaty.s1", "krok.reszta_zdjeta.s1"]
+dzialanie = "mniejsza"
+z = ["krok.splaty.s1", "krok.odliczone.s1"]
 wynik = "5000"
 podstawy = [5]
+
+[[rachunek]]
+krok = "reszta_zdjeta.s1"
+dzialanie = "roznica"
+z = ["krok.splaty.s1", "krok.zwiekszenie.s1"]
+wynik = "3000"
+podstawy = [4]
 
 [[rachunek]]
 krok = "reszta_po_zaplatach.s1.2026"
@@ -275,23 +282,6 @@ reszty_uzyte = "0"
 nierozliczone = "0"
 
 [autor]
-sesja = "329-E38-Zatory"
+sesja = "678-678-R16-S19Przyklady"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B92"
-dzien = 2027-01-02
-skrot = "0cadc34bf5df293215212b6144fda8924b0140c187ca81077fbbc7ced6617837"
-podstawy = ["DU/1998/930 art. 11 ust. 8", "DU/1998/930 art. 11 ust. 5", "DU/1998/930 art. 11 ust. 14"]
-rachunek = "Udział 1/2: wierzytelność 8000, w 2026 odliczone 5000 (reszta 3000). Zapłacone 2027-08-01, więc w 2027 zwiększenie o odliczone 5000 (ust. 8); reszta 3000 nie jest już dochodzona. D_170 = 5000 + 5000 = 10000."
-
-[sprawdzenie.wynik]
-"po_zatorach.D_170" = "10000"
-"zwiekszenia" = "5000"
-"zmniejszenia_uzyte" = "0"
-"reszty_uzyte" = "0"
-"nierozliczone" = "0"
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 11 ust. 10 pkt 2; DU/1998/930 art. 11 ust. 11; DU/1998/930 art. 11 ust. 16; DU/1998/930 art. 11 ust. 4."

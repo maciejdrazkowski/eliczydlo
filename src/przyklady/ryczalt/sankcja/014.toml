@@ -41,3 +41,17 @@ podstawy = []
 [autor]
 sesja = "618-618-G11-RyczOpis"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B114"
+dzien = 2027-01-02
+skrot = "1726c4d3c2e1508dfe5cc8d76de2c1d793c096c73012ce3e7bb82048924646f0"
+podstawy = ["DU/1998/930 art. 6 ust. 1", "DU/1998/930 art. 17 ust. 1–2"]
+rachunek = "SPOLKA_CYWILNA z U_WSPOLNIKOW: ryczałt liczy się u wspólnika; spółka nie jest podatnikiem."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.u_wspolnika"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 17 ust. 1–2; DU/1998/930 art. 6 ust. 1."

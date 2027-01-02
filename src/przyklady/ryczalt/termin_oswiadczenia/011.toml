@@ -86,3 +86,17 @@ skutek = "bez_zmiany"
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B115"
+dzien = 2027-01-02
+skrot = "ca558dcc0f5ef477de2d63a4649541c32f4985273560674789327315e48d8223"
+podstawy = ["DU/1998/930 art. 12 ust. 7", "DU/1997/926 art. 12 § 5"]
+rachunek = "Termin 2027-02-22; złożono 2027-02-23, po terminie: bez zmiany."
+
+[sprawdzenie.ustalenia]
+"skutek" = "bez_zmiany"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 12 ust. 8a."

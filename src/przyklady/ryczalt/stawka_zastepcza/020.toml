@@ -63,3 +63,20 @@ bez_ewidencji = true
 [autor]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B115"
+dzien = 2027-01-02
+skrot = "5e637e0f3321bafcb3cc8fbb830fad8cc067eb94b4428d57469e35bfb838d8ee"
+podstawy = ["DU/1998/930 art. 12 ust. 3 zd. 2"]
+rachunek = "Ewidencja = nie: 8,5 % podwyższone przez pkt 2 (15 %) i pkt 4 (12,5 %); wynik 15 %."
+
+[sprawdzenie.wynik]
+"stawka" = "0.15"
+
+[sprawdzenie.ustalenia]
+"bez_ewidencji" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 12 ust. 3. Tylko drugi rachunek podaje: DU/1998/930 art. 12 ust. 3 zd. 2."

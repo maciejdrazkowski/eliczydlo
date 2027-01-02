@@ -19,6 +19,8 @@ dochod_zwolniony = "Dochód zwolniony"
 [ustalenia]
 
 [odmowy]
+"pit.licz_dla_wspolnika" = "spółka cywilna: dochód liczy się u wspólników, nie w spółce, więc program nie liczy zwolnienia"
+"pit.podatnik_nie_osoba" = "podatnik to spółka z o.o., płaci CIT, a nie PIT"
 "pit.sse_uchylone" = "od 2027 roku SSE nie zwalnia dochodu z PIT"
 "pit.zwolnienie_brak_kwot" = "brak kwot za miesiąc, który spełnia warunki zwolnienia"
 "pit.zwolnienie_brak_pomocy" = "brak pomocy pozostałej na 1 stycznia"

@@ -7,7 +7,7 @@ dzien = "koniec_okresu"
 "koniec_rozliczen" = "Koniec rozliczeń, np. 31 grudnia roku likwidacji; brak oznacza, że rozliczenia trwają"
 "czesci" = "Części przychodu po odliczeniach z kroku odliczeń"
 "wagi" = "Przychód części przed odliczeniami, ta sama kolejność co części. Zatory dzieli się tylko między części z działalności (art. 11 ust. 4 i art. 6 ust. 1); najem prywatny nie bierze udziału w podziale."
-"pozycje" = "Lista faktur i dokumentów, z zapłatami i odpowiedziami podatnika. Termin zapłaty jest podany po uwzględnieniu art. 11 ust. 15."
+"pozycje" = "Lista faktur i dokumentów, z zapłatami i odpowiedziami podatnika. Termin zapłaty jest podany po uwzględnieniu art. 11 ust. 15. Brak stan znaczy, że tej pozycji nie ujęto w żadnym wcześniejszym zeznaniu. stan.ujeto to cała kwota objęta prawem, a stan.reszty to jej nieodliczona część. dzien_przychodu_kasowego to dzień z art. 14c ust. 2 pkt 1 albo 2 ustawy o PIT, a art. 11 ust. 21 ryczałtu ma wtedy własne zasady."
 
 [kwoty]
 "po_zatorach.D_170" = "Przychód po zatorach, stawka 17 %"
@@ -37,4 +37,9 @@ powod = "reszta zostaje tylko z ważnych okresów, a dla nich koniec okresu nie 
 pole = "dzien_prawa"
 jednostka = "art. 11 ust. 10 pkt 2"
 opis = "Dzień liczenia dwóch lat z ust. 10 pkt 2: przyjęto ostrożniejszy odczyt (wierzytelność na dzień złożenia, zobowiązanie na 90. dzień); objaśnienia nie znaleziono."
+
+[[watpliwosc]]
+pole = "pozycje"
+jednostka = "art. 11 ust. 8 i 16"
+opis = "Ustawa nie mówi, czy zapłata części wierzytelności dotyczy najpierw kwoty już odliczonej, czy reszty. Przyjęto najpierw kwotę odliczoną. Do wygaśnięcia reszty przychód po zatorach wychodzi taki sam."
 

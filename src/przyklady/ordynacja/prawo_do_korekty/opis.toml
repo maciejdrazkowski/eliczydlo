@@ -21,6 +21,3 @@ opis = "Dzień zakończenia kontroli: art. 291 § 4 mówi, że kontrola kończy 
 [odmowy]
 "ordynacja.brak_wyniku_postepowania" = "postępowanie zakończone, a nie wiadomo, czy decyzja określiła podatek"
 "ordynacja.korekta_119g_bez_doreczenia" = "postępowanie o unikanie bez dnia doręczenia zawiadomienia"
-"ordynacja.korekta_119g_po_terminie" = "przyczyna PO_TERMINIE_119G: minęło 14 dni od doręczenia zawiadomienia albo korekta w tym postępowaniu już była"
-"ordynacja.korekta_po_decyzji" = "przyczyna DECYZJA: decyzja określiła już podatek za ten okres"
-"ordynacja.korekta_zawieszona" = "przyczyna TRWA: trwa kontrola albo postępowanie w zakresie objętym korektą"

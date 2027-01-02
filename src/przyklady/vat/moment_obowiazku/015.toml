@@ -49,3 +49,13 @@ dzien_obowiazku = 2027-06-14
 [autor]
 sesja = "559-G5-Vat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B122"
+dzien = 2027-01-02
+skrot = "c4eb3f244b1adec6031475e680d27062abcf30bda96ee9b1b0857e40dc4f83f6"
+podstawy = ["DU/2004/535 art. 19a ust. 1", "DU/2004/535 art. 19a ust. 8"]
+rachunek = "Wykonanie usługi 2027-06-14 (ust. 1). Zaliczka 500.00 otrzymana 2027-06-15, czyli po wykonaniu: ust. 8 nie stosuje się, obowiązek z chwilą wykonania 2027-06-14."
+
+[sprawdzenie.ustalenia]
+"dzien_obowiazku" = 2027-06-14

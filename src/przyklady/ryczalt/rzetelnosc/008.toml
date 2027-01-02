@@ -52,3 +52,16 @@ miesci_sie = true
 [autor]
 sesja = "574-G7-RyczPlace"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B114"
+dzien = 2027-01-02
+skrot = "b66c6f5c8307d7a6399e39c65f9a1b7c0046103b551d89d7a5a375083af73ec8"
+podstawy = ["DU/2025/1294 § 3 ust. 4 pkt 1"]
+rachunek = "0,5 % × przychód ewidencji 200000.00 = granica 1000.00; błędne wpisy 1000.00 ≤ granica."
+
+[sprawdzenie.wynik]
+"granica" = "1000.00"
+
+[sprawdzenie.ustalenia]
+"miesci_sie" = true

@@ -43,3 +43,18 @@ podstawy = []
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B123"
+dzien = 2027-01-02
+skrot = "4db5443309cbc9f58a6d6557b762b78f2fd8ef89ffc7d4fcfb46494ea12f561e"
+podstawy = ["DU/2025/1800 § 10 ust. 5 pkt 1"]
+rachunek = "faktura sprzedaży: poza_ksef=false, offline=false, offline_inny=false, brak nr_ksef → brak NUMER_KSEF/OFF/BFK/DI"
+
+[sprawdzenie.odmowa]
+kod = "vat.brak_znacznika_ksef"
+pole = "nr_ksef"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2025/1800 § 10 ust. 5 pkt 1."

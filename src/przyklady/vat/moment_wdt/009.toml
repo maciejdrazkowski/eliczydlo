@@ -64,3 +64,13 @@ dzien_obowiazku = 2027-03-19
 [autor]
 sesja = "559-G5-Vat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B123"
+dzien = 2027-01-02
+skrot = "0b4ff03f65726e4f6f800579bb591b3cdce12bcdca055adf4dcf998fb27b8b99"
+podstawy = ["DU/2004/535 art. 20 ust. 1"]
+rachunek = "min(faktura 2027-03-19; 2027-04-15) = 2027-03-19"
+
+[sprawdzenie.ustalenia]
+"dzien_obowiazku" = 2027-03-19

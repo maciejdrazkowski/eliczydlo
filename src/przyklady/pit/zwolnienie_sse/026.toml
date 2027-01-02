@@ -1,0 +1,69 @@
+opis = "Spółka cywilna z zezwoleniem SSE: dochód liczy się u wspólników, program nie liczy zwolnienia w spółce, odmowa."
+na_dzien = 2026-12-31
+brak = ["dzien_startu_pomocy", "dzien_utraty"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+dzien_wszczecia = 2020-03-01
+dzien_wydania = 2020-03-01
+dzien_konca = 2026-12-31
+rodzaj_pomocy = "INWESTYCJA"
+pomoc_na_poczatek_roku = "50000.00"
+
+[[dane.miesiace]]
+poczatek = 2026-12-01
+koniec = 2026-12-31
+w_okresie = true
+udzial_licznik = "1"
+udzial_mianownik = "1"
+
+[dane.miesiace.kwoty]
+przychod = "300000.00"
+koszty = "200000.00"
+podatek_zwolniony = "19000.00"
+na_terenie_z_decyzji = true
+obejscie_prawa = false
+
+[[pominiete]]
+pole = "dzien_wszczecia"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "dzien_wydania"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "dzien_konca"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "rodzaj_pomocy"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "pomoc_na_poczatek_roku"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "miesiace"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[odmowa]
+kod = "pit.licz_dla_wspolnika"
+z = []
+podstawy = []
+
+[autor]
+sesja = "682-G16-PitKoniec"
+dzien = 2027-01-02

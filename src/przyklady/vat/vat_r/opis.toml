@@ -9,7 +9,7 @@ zarejestrowany = "czy podatnik ma zgłoszenie rejestracyjne jako podatnik VAT zw
 
 [ustalenia]
 obowiazek = "czy trzeba złożyć zgłoszenie VAT-R"
-rodzaj_zgloszenia = "zgłoszenie VAT-R albo aktualizacja VAT-R, także przed powiadomieniem SME"
+rodzaj_zgloszenia = "jeden z napisów: „zgłoszenie VAT-R”, „aktualizacja VAT-R” albo, przy ZAMIAR_SME bez rejestracji, „zgłoszenie VAT-R przed powiadomieniem SME”"
 "vat.vat_r_pierwsza_sprzedaz" = "termin złożenia przed pierwszą sprzedażą opodatkowaną"
 "vat.vat_r_pierwsza_sprzedaz.ustawowy" = "termin ustawowy, bez przesunięcia (przed dniem sprzedaży)"
 "vat.vat_r_utrata_zwolnienia" = "termin przed dniem utraty zwolnienia"

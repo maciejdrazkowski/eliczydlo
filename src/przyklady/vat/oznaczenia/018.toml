@@ -38,3 +38,18 @@ podstawy = []
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B123"
+dzien = 2027-01-02
+skrot = "2ece8354a2247b13b1198785eb3dd4dd1c50b1e150027069507eec68487d178e"
+podstawy = ["DU/2019/1988 § 10 ust. 4 pkt 3"]
+rachunek = "faktura z nr KSeF, lecz powiazanie nieznane → nie da się ustalić oznaczenia TP"
+
+[sprawdzenie.odmowa]
+kod = "vat.powiazanie_nieznane"
+pole = "powiazanie"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2019/1988 § 10 ust. 4 pkt 3."

@@ -92,3 +92,18 @@ podstawy = []
 [autor]
 sesja = "559-G5-Vat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B123"
+dzien = 2027-01-02
+skrot = "702cc123561a9ad712db6b02df960690907842427d5b24ba80a4d33f62d09a0b"
+podstawy = ["DU/2021/1179 § 10 ust. 3 pkt 1 lit. a–j i pkt 2 lit. a–c"]
+rachunek = "grupa_gtu=GTU_14 nie występuje w § 10 ust. 3 (GTU_01–GTU_13) → odmowa vat.oznaczenie_nieznane"
+
+[sprawdzenie.odmowa]
+kod = "vat.oznaczenie_nieznane"
+pole = "grupa_gtu"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2019/1988 § 10 ust. 4 pkt 3; DU/2019/1988 § 10 ust. 4b; DU/2019/1988 § 10 ust. 5; DU/2019/1988 § 11 ust. 2 pkt 1; DU/2019/1988 § 11 ust. 8. Tylko drugi rachunek podaje: DU/2021/1179 § 10 ust. 3 pkt 1 lit. a–j i pkt 2 lit. a–c."

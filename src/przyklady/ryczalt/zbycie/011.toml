@@ -85,3 +85,21 @@ sposob = "poza_ryczaltem"
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B119"
+dzien = 2027-01-02
+skrot = "b8bd7ef1fcd70a729a2d6c2bacccb4a72723c1c15fa3450906d28a4d3007b40a"
+podstawy = ["DU/1998/930 art. 12 ust. 10a", "DU/1991/350 art. 14 ust. 2c", "DU/1997/926 art. 12 § 4"]
+rachunek = "Zbycie 2027-01-01 po upływie pięciu lat od końca 2021 (granica 2026-12-31): ryczałt 0.00, poza ryczałtem."
+
+[sprawdzenie.wynik]
+"przychod_zbycia" = "0.00"
+
+[sprawdzenie.ustalenia]
+"przed_uplywem" = false
+"sposob" = "poza_ryczaltem"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 14 ust. 2c; DU/1997/926 art. 12 § 4."

@@ -136,3 +136,20 @@ korekta = false
 [autor]
 sesja = "559-G5-Vat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B122"
+dzien = 2027-01-02
+skrot = "fd9d82d2702a4fa7425b52eaf995a0e8a8298d7fce303157447931262cd132cf"
+podstawy = ["DU/2004/535 art. 91 ust. 2; ust. 7a"]
+rachunek = "Okres korekty 2020–2024 kończy się przed rokiem zmiany 2026 (2026-08-25): korekty nie ma; proporcja za rok zmiany nie ma znaczenia."
+
+[sprawdzenie.wynik]
+"kwota_razem" = "0.00"
+
+[sprawdzenie.ustalenia]
+"korekta" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 91 ust. 2; DU/2004/535 art. 91 ust. 7a. Tylko drugi rachunek podaje: DU/2004/535 art. 91 ust. 2; ust. 7a."

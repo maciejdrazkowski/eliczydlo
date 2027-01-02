@@ -340,3 +340,19 @@ abolicja = "0.00"
 [autor]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B118"
+dzien = 2027-01-02
+skrot = "04aac7ca84474e4cb9727859d139862b60dfa63a0f11a82cb5212f59baf8f009"
+podstawy = ["DU/1991/350 art. 27 ust. 8 pkt 1-3", "DU/1998/930 art. 12 ust. 12", "DU/1998/930 art. 12 ust. 1 pkt 4"]
+rachunek = "DZIALALNOSC: T=100000.00+100000.00=200000.00; próg 100000; R(T)=21000.00000 (stawka nadwyżki 0.125); s=0.105; s*D=10500.00000; R(D)=8500.00000; doliczenie=2000.00000"
+
+[sprawdzenie.wynik]
+"doliczenie" = "2000.00"
+"odliczenie_zagraniczne" = "0.00"
+"abolicja" = "0.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 27 ust. 8; DU/1991/350 art. 27 ust. 9; DU/1991/350 art. 27g ust. 1; DU/1991/350 art. 27g ust. 2; DU/1998/930 art. 12 ust. 13; DU/2026/1585 art. 4 ust. 1. Tylko drugi rachunek podaje: DU/1991/350 art. 27 ust. 8 pkt 1-3; DU/1998/930 art. 12 ust. 12."

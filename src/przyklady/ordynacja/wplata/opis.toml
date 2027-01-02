@@ -23,7 +23,6 @@ numer = "26-cyfrowy numer mikrorachunku podatkowego"
 [odmowy]
 "ordynacja.brak_nip" = "podatnik z VAT albo niebędący osobą fizyczną nie podał NIP"
 "ordynacja.brak_pesel" = "osoba fizyczna bez VAT nie podała PESEL"
-"ordynacja.brak_vat_wspolnika" = "wspólnik nie zaznaczył, czy jest zarejestrowany w VAT"
 "ordynacja.zly_identyfikator" = "numer ma złą długość albo cyfrę kontrolną"
 "ordynacja.zly_okres_wplaty" = "wpłata nie dotyczy takiego okresu"
 "przepisy.brak_reguly" = "dzień zapłaty jest przed 1.01.2027 r., więc mikrorachunku nie ma w przepisach"

@@ -1,0 +1,42 @@
+opis = "Postępowanie o unikanie wszczęte 10.04.2026 bez dnia doręczenia zawiadomienia: 24.04.2026 nie da się policzyć 14 dni, więc odmowa."
+na_dzien = 2026-04-24
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dzien = 2026-04-24
+korekty_zlozone = []
+
+[[dane.postepowania]]
+id = "1"
+rodzaj = "UNIKANIE"
+organ = "Alfa"
+podatek = "PIT"
+wszczeto = 2026-04-10
+[dane.postepowania.okres]
+od = 2026-01-01
+do = 2026-12-31
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 81b § 1a"
+cytat = "w toku postępowania podatkowego, o którym mowa w art. 119g, przed wydaniem decyzji w pierwszej instancji, w terminie 14 dni od dnia doręczenia zawiadomienia o wyznaczeniu terminu, o którym mowa w art. 200 § 3"
+
+[[pominiete]]
+pole = "korekty_zlozone"
+powod = "odmowa zapada przed liczeniem korekt tego okresu, więc reguła ich nie bierze"
+podstawy = []
+
+[odmowa]
+kod = "ordynacja.korekta_119g_bez_doreczenia"
+pole = "postepowania.0.doreczono_zawiadomienie"
+z = ["dane.dzien", "dane.postepowania.0.wszczeto"]
+podstawy = [1]
+
+[autor]
+sesja = "683-G17-OrdVatKoniec"
+dzien = 2027-01-02

@@ -150,11 +150,15 @@ def _ocena(r: Rachunek, p: Postepowanie, d: DaneKorekty81b) -> tuple[PrzyczynaKo
 def prawo_do_korekty_81b(r: Rachunek, d: DaneKorekty81b) -> Obliczenie:
     przyczyna = PrzyczynaKorekty.BRAK
     uzasadnienie = False
-    for p in d.postepowania:
+    for n, p in enumerate(d.postepowania):
         # Postępowanie wszczęte po dniu nie zmienia prawa do korekty tego dnia.
         if p.wszczeto > d.dzien:
             continue
-        przyczyna_p, uzasadnienie_p = _ocena(r, p, d)
+        try:
+            przyczyna_p, uzasadnienie_p = _ocena(r, p, d)
+        except Odmowa as blad:
+            # Pole odmowy wskazuje pole tego postępowania w danych wejściowych, np. `postepowania.0.decyzja`.
+            raise blad.z_polem(f"postepowania.{n}.{blad.pole}") from blad
         if przyczyna_p is not PrzyczynaKorekty.BRAK:
             przyczyna = przyczyna_p
             break
