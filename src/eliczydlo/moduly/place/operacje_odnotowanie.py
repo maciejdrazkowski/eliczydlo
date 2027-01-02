@@ -212,6 +212,7 @@ OPERACJE_ODNOTOWANIA: tuple[OperacjaOdnotowania, ...] = (
         wykonaj=_pokaz,
         pola=_POLA_POKAZU,
         wynik=WynikKarta(zdanie=_zdanie_pokazu),
+        ekran="/place/zgloszenie",
     ),
     Operacja(
         klucz="place.zgloszenie_odnotuj",
@@ -222,6 +223,7 @@ OPERACJE_ODNOTOWANIA: tuple[OperacjaOdnotowania, ...] = (
         wykonaj=_odnotuj,
         pola=_POLA_ODNOTOWANIA,
         wynik=WynikKarta(zdanie=_zdanie_odnotowania),
+        ekran="/place/zgloszenie",
         cofniecie="Cofnij złożenie na liście terminów.",
         cofa_operacja=CofaOperacja(
             operacja="place.zgloszenie_odnotowanie_cofnij",
@@ -239,5 +241,6 @@ OPERACJE_ODNOTOWANIA: tuple[OperacjaOdnotowania, ...] = (
         pola=_POLA_COFNIECIA,
         wynik=WynikKarta(zdanie=_zdanie_cofniecia),
         cofniecie="Odnotuj złożenie jeszcze raz.",
+        ekran="/place/zgloszenie",
     ),
 )

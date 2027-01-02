@@ -77,6 +77,7 @@ from eliczydlo.strona.ekrany.doradca_pomysly import EKRAN as EKRAN_DORADCA_POMYS
 from eliczydlo.strona.ekrany.faktury_oss import EKRAN as EKRAN_FAKTURY_OSS  # noqa: E402
 from eliczydlo.strona.ekrany.ulgi import EKRANY_ULGI  # noqa: E402
 from eliczydlo.strona.ekrany.ordynacja_sprawy import EKRAN as EKRAN_SPRAWY_URZEDOWE  # noqa: E402
+from eliczydlo.strona.ekrany.place_zgloszenie import EKRAN as EKRAN_PLACE_ZGLOSZENIE  # noqa: E402
 
 EKRANY: tuple[Ekran, ...] = (
     EKRAN_PCC_CZYNNOSC,
@@ -100,5 +101,6 @@ EKRANY: tuple[Ekran, ...] = (
     EKRAN_DORADCA_ZMIANY,
     EKRAN_DORADCA_POMYSLY,
     EKRAN_SPRAWY_URZEDOWE,
+    EKRAN_PLACE_ZGLOSZENIE,
     *EKRANY_ULGI,
 )
