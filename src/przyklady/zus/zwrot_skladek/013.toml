@@ -47,13 +47,6 @@ z = ["dane.wniosek", "fakt.trzydziesci"]
 wynik = 2026-10-15
 podstawy = [2]
 
-[[rachunek]]
-krok = "kolejnosc_zaliczenia"
-dzialanie = "ustal"
-z = ["dane.na_dzien"]
-wynik = "zalegle_biezace, przyszle"
-podstawy = [3]
-
 [[fakt]]
 id = "piec"
 klucz = "zus.zwrot_przedawnienie_lata"
@@ -78,17 +71,11 @@ eli = "DU/1998/887"
 jednostka = "art. 24 ust. 6d"
 cytat = "Nienależnie opłacone składki podlegają zwrotowi w terminie 30 dni od dnia wpływu wniosku"
 
-[[podstawa]]
-eli = "DU/1998/887"
-jednostka = "art. 24 ust. 6a"
-cytat = "Nienależnie opłacone składki podlegają zaliczeniu przez Zakład z urzędu na poczet zaległych lub bieżących składek, a w razie ich braku – na poczet przyszłych składek"
-
 [ustalenia]
 koniec = 2026-10-03
 przedawnione = false
-kolejnosc_zaliczenia = "zalegle_biezace, przyszle"
 "zus.termin_zwrotu_skladek" = 2026-10-15
 
 [autor]
-sesja = "573-G6-Zus"
+sesja = "630-R7-FirmaPrzyklady"
 dzien = 2027-01-02

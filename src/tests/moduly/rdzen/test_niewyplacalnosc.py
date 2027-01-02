@@ -26,7 +26,7 @@ from eliczydlo.moduly.rdzen.dane_niewyplacalnosc import (
     SprawdzTerminDecyzji,
     ZamknijOstrzezenie,
 )
-from eliczydlo.moduly.rdzen.podstawy import KSH_270_3
+from eliczydlo.moduly.rdzen.podstawy import KC_864, KSH_270_3, PU_21_2
 from eliczydlo.moduly.rdzen.reguly_likwidacja import UPADLOSC
 from eliczydlo.przepisy.zbior import wczytaj
 from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, Opodatkowanie, OkresCech, StatusVat
@@ -193,7 +193,8 @@ def test_niewyplacalnosc_003_zoo_przewaga_od_1_01_2025_podstawa_2_01_2027(zoo: K
     assert _niewyplacalny(o)
     assert o.ustalenie("podstawa_od").wartosc == date(2027, 1, 2)
     assert _termin_wniosku(o) == date(2027, 2, 1)
-    assert o.ustalenie("obowiazani").wartosc == "każdy członek zarządu, samodzielnie lub łącznie"
+    assert o.ustalenie("obowiazani_czlonkowie_zarzadu").wartosc == "każdy członek zarządu, samodzielnie lub łącznie"
+    assert PU_21_2 in o.ustalenie("obowiazani_czlonkowie_zarzadu").przepisy
 
 
 def test_niewyplacalnosc_004_majatek_rowny_lub_wiekszy_od_dlugow_nie_daje_podstawy(zoo: Kontekst) -> None:
@@ -245,7 +246,10 @@ def test_niewyplacalnosc_008_spolka_cywilna_jak_002_dluznik_kazdy_wspolnik(cywil
     assert _niewyplacalny(o)
     assert o.ustalenie("podstawa_od").wartosc == date(2027, 1, 2)
     assert _termin_wniosku(o) == date(2027, 2, 1)
-    assert o.ustalenie("dluznik").wartosc == "każdy wspólnik"
+    assert o.ustalenie("dluznik_kazdy_wspolnik").wartosc == "każdy wspólnik"
+    # Spółka cywilna nie jest osobą prawną, więc art. 21 ust. 2 PU nie ma tu zastosowania; podstawa to art. 864 KC.
+    assert KC_864 in o.ustalenie("dluznik_kazdy_wspolnik").przepisy
+    assert PU_21_2 not in o.ustalenie("dluznik_kazdy_wspolnik").przepisy
 
 
 def test_niewyplacalnosc_009_przed_wersja_przepisu_odmawia_odstepstwo_od_planu(jdg: Kontekst) -> None:

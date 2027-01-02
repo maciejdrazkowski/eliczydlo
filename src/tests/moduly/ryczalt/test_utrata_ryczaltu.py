@@ -147,9 +147,9 @@ def test_m12_zwolnienie_okresowe_od_1_stycznia() -> None:
     _sprawdz_utrate(obliczenie, date(2027, 1, 1), date(2027, 12, 31))
 
 
-# M13: sprzedaż produktów wyłącza ryczałt od dnia uzyskania przychodu.
-def test_m13_sprzedaz_produktow_od_dnia() -> None:
-    obliczenie = _utrata(_dane(Przyczyna.SPRZEDAZ_PRODUKTOW, date(2027, 3, 3)))
+# M13: niespełnienie warunków sprzedaży z art. 20 ust. 1c PIT wyłącza ryczałt od dnia, w którym warunki przestały być spełnione.
+def test_m13_niespelnienie_warunkow_sprzedazy_od_dnia() -> None:
+    obliczenie = _utrata(_dane(Przyczyna.NIESPELNIENIE_WARUNKOW_SPRZEDAZY, date(2027, 3, 3)))
 
     _sprawdz_utrate(obliczenie, date(2027, 3, 3), date(2027, 12, 31))
 

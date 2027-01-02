@@ -1,0 +1,55 @@
+opis = "Ewidencja ryczałtu: program nie ustala dochodu ani kosztów podatkowych z wierzytelności, więc odmawia."
+na_dzien = 2025-01-31
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "CZYNNY"
+
+[dane]
+nabycie = "POJEDYNCZA"
+liczba = "1"
+cena = "1000.00"
+przychod_okresu = "1200.00"
+oplaty_i_odsetki = "50.00"
+potracone_wczesniej = "0.00"
+
+[[pominiete]]
+pole = "nabycie"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "liczba"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "cena"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "przychod_okresu"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "oplaty_i_odsetki"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "potracone_wczesniej"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[odmowa]
+kod = "pit.ryczalt_bez_kosztow"
+z = []
+podstawy = []
+
+[autor]
+sesja = "616-616-G10-PitZaliczki"
+dzien = 2027-01-02

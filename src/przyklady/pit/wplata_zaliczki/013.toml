@@ -1,0 +1,56 @@
+opis = "Ryczałt od przychodów ewidencjonowanych: podatku od dochodu nie ma, więc zaliczki za okres program nie liczy i odmawia."
+na_dzien = 2026-05-31
+brak = ["zaliczka"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "CZYNNY"
+
+[dane]
+tryb = "MIESIECZNE"
+podatek_od_poczatku_roku = "2000"
+wymagane_wczesniej = "1000"
+wplacone_do_terminu = "1000"
+wplacone_razem = "1000"
+bez_zaliczki = false
+
+[[pominiete]]
+pole = "tryb"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "podatek_od_poczatku_roku"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "wymagane_wczesniej"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "wplacone_do_terminu"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "wplacone_razem"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "bez_zaliczki"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[odmowa]
+kod = "pit.przy_ryczalcie"
+z = []
+podstawy = []
+
+[autor]
+sesja = "616-616-G10-PitZaliczki"
+dzien = 2027-01-02

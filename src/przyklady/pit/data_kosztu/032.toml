@@ -1,0 +1,125 @@
+opis = "KPiR memoriałowo, koszt bezpośredni do przychodu 2026, dowód 30.12.2026, rok pytany 2026: poniesiony przed końcem roku przychodu, potrącenie w 2026 (art. 22 ust. 5)."
+na_dzien = 2026-12-30
+brak = ["data_zamkniecia", "okres", "data_zbycia_inwestycji"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "BEZPOSREDNI"
+kwota = "3650.00"
+w_celu_przychodu = true
+rok = "2026"
+rozliczenie_memorialowe = true
+rok_przychodu = "2026"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera gałąź bezpośrednią, której kroki zapisano niżej"
+podstawy = []
+
+[[pominiete]]
+pole = "rok_przychodu"
+powod = "rok przychodu określa przesunięcie w kroku koniec_roku_przychodu; kalkulator nie wyciąga roku z daty, więc przesunięcie 0 jest stałą"
+podstawy = [1]
+
+[[pominiete]]
+pole = "rok"
+powod = "rok pytany porównuje się z rokiem potrącenia w kroku koszt_roku, nie w osobnym kroku"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22 ust. 5"
+cytat = "są potrącalne w tym roku podatkowym, w którym osiągnięte zostały odpowiadające im przychody, z zastrzeżeniem ust. 5a i 5b"
+
+[[rachunek]]
+krok = "w_celu"
+dzialanie = "przyjmij"
+z = ["dane.w_celu_przychodu"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "memorialowe"
+dzialanie = "ustal"
+z = ["dane.rozliczenie_memorialowe"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "3650.00"
+podstawy = []
+
+[[rachunek]]
+krok = "koniec_roku_dowodu"
+dzialanie = "koniec_roku"
+z = ["na_dzien"]
+wynik = 2026-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zero_lat"
+dzialanie = "roznica"
+z = ["krok.jeden", "krok.jeden"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "koniec_roku_przychodu"
+dzialanie = "przesun:LATA"
+z = ["krok.koniec_roku_dowodu", "krok.zero_lat"]
+wynik = 2026-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "poniesiony_w_roku_przychodu"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["na_dzien", "krok.koniec_roku_przychodu"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "jest_kosztem"
+dzialanie = "ustal"
+z = ["krok.w_celu"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "data_poniesienia"
+dzialanie = "ustal"
+z = ["na_dzien"]
+wynik = 2026-12-30
+podstawy = [1]
+
+[[rachunek]]
+krok = "koszt_roku"
+dzialanie = "suma"
+z = ["krok.kwota"]
+wynik = "3650.00"
+podstawy = [1]
+
+[wynik]
+koszt_roku = "3650.00"
+
+[ustalenia]
+jest_kosztem = true
+data_poniesienia = 2026-12-30
+
+[autor]
+sesja = "628-G14-PitReszta"
+dzien = 2027-01-02

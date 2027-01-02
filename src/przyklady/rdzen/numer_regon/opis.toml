@@ -4,7 +4,7 @@ dzien = "dzien_zdarzenia"
 [pola]
 numer = "numer REGON jako napis cyfr"
 rodzaj = "podmiot albo jednostka lokalna"
-regon_podmiotu = "numer REGON podmiotu prowadzącego jednostkę lokalną, brak gdy nie wiadomo"
+regon_podmiotu = "numer REGON podmiotu prowadzącego jednostkę lokalną; gdy go brak, program nie porównuje numerów i nie odmawia, sprawdza tylko znaki i długość"
 
 [kwoty]
 
@@ -13,5 +13,5 @@ cyfra_kontrolna = "stan sprawdzenia cyfry kontrolnej, zawsze nie sprawdzono"
 
 [odmowy]
 "rdzen.regon_dlugosc" = "liczba cyfr jest mniejsza albo większa niż wymagana dla podmiotu albo jednostki lokalnej"
-"rdzen.regon_inny_podmiot" = "numer jednostki lokalnej nie zaczyna się od numeru firmy"
+"rdzen.regon_inny_podmiot" = "podano numer firmy, a numer jednostki lokalnej się od niego nie zaczyna; pole: numer"
 "rdzen.regon_znaki" = "w numerze są inne znaki niż cyfry"

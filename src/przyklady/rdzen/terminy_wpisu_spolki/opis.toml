@@ -8,8 +8,8 @@ wpis = "dzień wpisu spółki do rejestru, od którego liczą się terminy"
 [kwoty]
 
 [ustalenia]
-termin_wkladow = "dzień, do którego trzeba pokryć kapitał zakładowy"
-termin_oswiadczenia = "dzień, do którego zarząd składa oświadczenie o wniesieniu wkładów"
+termin_wkladow = "dzień, do którego trzeba pokryć kapitał zakładowy; przy wzorcu umowy liczy się od wpisu (art. 158 § 1(1)), a art. 167 § 4 pkt 3 mówi tylko, kiedy oświadczenie dołącza się do zgłoszenia"
+termin_oswiadczenia = "dzień, do którego zarząd składa oświadczenie o wniesieniu wkładów, jeśli nie dołączył go do zgłoszenia"
 wklady_przy_wzorcu = "tylko przy akcie notarialnym: fałsz, bo przy nim terminy wkładów i oświadczenia nie dotyczą tej umowy"
 
 [odmowy]

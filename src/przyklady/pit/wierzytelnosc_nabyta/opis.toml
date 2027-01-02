@@ -28,4 +28,6 @@ potracono_za_duzo = "Potrącony koszt jest większy niż cena"
 [odmowy]
 "pit.kwota_ujemna" = "cena, przychód, opłaty albo potrącony koszt są ujemne"
 "pit.pakiet_za_maly" = "pakiet ma mniej niż 100 wierzytelności"
+"pit.podatnik_nie_osoba" = "spółka z o.o. płaci CIT, a nie PIT, więc wierzytelności PIT się tu nie liczą"
 "pit.potracono_za_duzo" = "potrącony koszt jest większy niż cena"
+"pit.ryczalt_bez_kosztow" = "ewidencja ryczałtu: program nie ustala dochodu ani kosztów podatkowych"

@@ -1,0 +1,44 @@
+opis = "Spółka cywilna: forma opodatkowania nie jest wyborem tej reguły, bo podatek płacą wspólnicy, więc program odmawia."
+na_dzien = 2026-12-31
+brak = ["forma_poprzedniego_roku", "usluga_dla_pracodawcy"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+rok = "2026"
+zrodlo = "DZIALALNOSC"
+pierwszy_przychod = 2026-01-15
+oswiadczenia = []
+
+[[pominiete]]
+pole = "rok"
+powod = "odmowa zapada przed rachunkiem, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "zrodlo"
+powod = "odmowa zapada przed rachunkiem, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "pierwszy_przychod"
+powod = "odmowa zapada przed rachunkiem, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "oswiadczenia"
+powod = "odmowa zapada przed rachunkiem, pole nie wchodzi do rachunku"
+podstawy = []
+
+[odmowa]
+kod = "pit.licz_dla_wspolnika"
+z = []
+podstawy = []
+
+[autor]
+sesja = "628-G14-PitReszta"
+dzien = 2027-01-02

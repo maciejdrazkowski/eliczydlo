@@ -1,0 +1,38 @@
+opis = "Ryczałt od przychodów ewidencjonowanych: podatku od dochodu nie ma, więc zaliczek kwartalnych program nie liczy i odmawia."
+na_dzien = 2026-12-31
+brak = ["sprzedaz_brutto_poprzedni_rok", "kurs_euro"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "CZYNNY"
+
+[dane]
+rok = "2026"
+rozpoczecie = 2015-03-01
+wczesniejsza_dzialalnosc = false
+
+[[pominiete]]
+pole = "rok"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "rozpoczecie"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "wczesniejsza_dzialalnosc"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[odmowa]
+kod = "pit.przy_ryczalcie"
+z = []
+podstawy = []
+
+[autor]
+sesja = "616-616-G10-PitZaliczki"
+dzien = 2027-01-02

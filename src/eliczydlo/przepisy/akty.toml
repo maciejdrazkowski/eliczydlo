@@ -2018,6 +2018,7 @@ sprawdzono = 2027-01-02
 [[akt.tekst]]
 eli_tekstu = "DU/2025/1203"
 rodzaj = "T"
+stan_prawny = 2025-09-01
 plik = "akty/DU-2025-1203/DU-2025-1203-T/tekst.txt"
 uwzglednione = []
 
@@ -2637,3 +2638,16 @@ rodzaj = "U"
 stan_prawny = 2025-09-23
 plik = "akty/DU-2017-648/DU-2025-1379-U/tekst.txt"
 uwzglednione = ["DU/2026/347", "DU/2026/846", "DU/2026/1206"]
+
+# Wzory pełnomocnictwa ogólnego od 1.10.2026 (krok N11-2-5).
+[[akt]]
+eli = "DU/2026/1220"
+tytul = "Rozporządzenie Ministra Finansów i Gospodarki z dnia 11 września 2026 r. w sprawie wzoru pełnomocnictwa ogólnego i wzoru zawiadomienia o zmianie, odwołaniu lub wypowiedzeniu tego pełnomocnictwa"
+skrot = "rozporządzenie o wzorze pełnomocnictwa ogólnego"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1220"
+rodzaj = "T"
+stan_prawny = 2026-09-17
+plik = "akty/DU-2026-1220/DU-2026-1220-T/tekst.txt"
+uwzglednione = []

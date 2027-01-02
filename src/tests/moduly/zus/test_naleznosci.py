@@ -13,6 +13,7 @@ from datetime import date
 import pytest
 
 from eliczydlo.moduly.zus.dane_naleznosci import DanePrzedawnienia, DaneZwrotu, RodzajNaleznosci
+from eliczydlo.moduly.zus.operacje_naleznosci import _zdanie_zwrotu
 from eliczydlo.moduly.zus.podstawy import SUS_24_5B, USTAWA_2026_1713_ART_11_PKT_1
 from eliczydlo.moduly.zus.reguly_naleznosci import (
     KOD_ZAWIESZENIA_NAKLADAJA_SIE,
@@ -348,6 +349,36 @@ def test_zwrot_r01_zwrot_w_terminie_bez_oprocentowania(przepisy: ZbiorPrzepisow)
     assert termin.dzien == date(2027, 7, 1)
     with pytest.raises(KeyError):
         o.ustalenie("oprocentowanie_od")
+    # Wniosek wyłącza zaliczenie z urzędu, więc kolejności nie ma ani w wyniku, ani w śladzie.
+    with pytest.raises(KeyError):
+        o.ustalenie("kolejnosc_zaliczenia")
+
+
+def test_zwrot_z_wnioskiem_zdanie_operacji_bez_kolejnosci(przepisy: ZbiorPrzepisow) -> None:
+    dane = _zwrot_dane(
+        date(2025, 3, 10),
+        date(2027, 7, 1),
+        wniosek=date(2027, 6, 1),
+        zwrocono=date(2027, 6, 30),
+    )
+    assert _zdanie_zwrotu(_zwrot(przepisy, dane)) == "Prawo do zwrotu trwa do 10.03.2030."
+
+
+def test_zwrot_z_wnioskiem_po_terminie_zdanie_operacji_podaje_tylko_oprocentowanie(przepisy: ZbiorPrzepisow) -> None:
+    dane = _zwrot_dane(
+        date(2025, 3, 10),
+        date(2027, 7, 2),
+        wniosek=date(2027, 6, 1),
+        zwrocono=date(2027, 7, 2),
+    )
+    assert _zdanie_zwrotu(_zwrot(przepisy, dane)) == (
+        "Prawo do zwrotu trwa do 10.03.2030. Oprocentowanie od 01.06.2027."
+    )
+
+
+def test_zwrot_bez_wniosku_zdanie_operacji_podaje_kolejnosc(przepisy: ZbiorPrzepisow) -> None:
+    zdanie = _zdanie_zwrotu(_zwrot(przepisy, _zwrot_dane(date(2025, 3, 10), date(2027, 6, 1))))
+    assert zdanie == "Prawo do zwrotu trwa do 10.03.2030. Kolejność zaliczenia: zalegle_biezace, przyszle."
 
 
 def test_zwrot_r02_zwrot_po_terminie_oprocentowanie_od_wniosku(przepisy: ZbiorPrzepisow) -> None:

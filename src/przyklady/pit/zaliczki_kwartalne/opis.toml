@@ -17,4 +17,7 @@ wykazac_w_zeznaniu = "czy sposób wpłacania zaliczek trzeba wykazać w zeznaniu
 [odmowy]
 "pit.brak_odpowiedzi_dzialalnosc" = "działalność rozpoczęta w roku rozliczeniowym, a odpowiedź o wcześniejszej działalności nie jest podana"
 "pit.brak_sprzedazy_poprzedniego_roku" = "mały podatnik, a sprzedaż albo kurs euro nie są podane"
-"pit.kwartalne_niedozwolone" = "sprzedaż w poprzednim roku przekracza limit w złotych"
+"pit.kwartalne_niedozwolone" = "sprzedaz w poprzednim roku przekracza limit w złotych"
+"pit.licz_dla_wspolnika" = "spółka cywilna: zaliczki kwartalne wybiera wspólnik, nie spółka"
+"pit.podatnik_nie_osoba" = "spółka z o.o. płaci CIT, a nie PIT, więc zaliczek kwartalnych PIT nie ma"
+"pit.przy_ryczalcie" = "JDG na ryczałcie: podatku od dochodu nie ma, więc zaliczek kwartalnych nie ma"

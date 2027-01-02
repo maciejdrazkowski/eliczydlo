@@ -1,4 +1,4 @@
-opis = "Spółka w upadłości nie może się przekształcić, więc zawiadomienia wspólników nie są wymagane."
+opis = "Spółka w upadłości nie może się przekształcić."
 na_dzien = 2027-06-10
 brak = ["pierwsze", "drugie", "wszyscy_prowadza_sprawy"]
 
@@ -30,17 +30,9 @@ z = ["dane.dzieli_majatek_w_likwidacji", "dane.w_upadlosci"]
 wynik = false
 podstawy = [1]
 
-[[rachunek]]
-krok = "zawiadomienia_wymagane"
-dzialanie = "ustal"
-z = ["dane.dzieli_majatek_w_likwidacji", "dane.w_upadlosci"]
-wynik = false
-podstawy = [1]
-
 [ustalenia]
 przeksztalcenie_dozwolone = false
-zawiadomienia_wymagane = false
 
 [autor]
-sesja = "270-E18-Rdzen"
+sesja = "630-R7-FirmaPrzyklady"
 dzien = 2027-01-02

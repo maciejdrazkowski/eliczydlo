@@ -14,3 +14,5 @@ koszty_uznane = "Koszty uznane"
 
 [odmowy]
 "pit.kwota_ujemna" = "kwota zwolniona jest większa od przychodu"
+"pit.licz_dla_wspolnika" = "spółka cywilna: koszty płacą wspólnicy, więc ta reguła nie liczy kosztów"
+"pit.podatnik_nie_osoba" = "podatnik to spółka z o.o., która płaci CIT, a nie PIT"

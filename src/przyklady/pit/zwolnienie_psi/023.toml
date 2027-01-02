@@ -1,0 +1,61 @@
+opis = "Spółka z o.o. płaci CIT, więc zwolnienia PIT z decyzji o wsparciu nie liczy się i program odmawia."
+na_dzien = 2026-12-31
+brak = ["dzien_startu_pomocy", "dzien_utraty"]
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KPIR"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+[dane]
+dzien_wszczecia = 2020-03-01
+dzien_wydania = 2020-03-01
+dzien_konca = 2030-03-01
+rodzaj_pomocy = "INWESTYCJA"
+pomoc_na_poczatek_roku = "50000.00"
+[[dane.miesiace]]
+poczatek = 2026-12-01
+koniec = 2026-12-31
+w_okresie = true
+udzial_licznik = "1"
+udzial_mianownik = "1"
+[dane.miesiace.kwoty]
+przychod = "300000.00"
+koszty = "200000.00"
+podatek_zwolniony = "19000.00"
+na_terenie_z_decyzji = true
+obejscie_prawa = false
+[[pominiete]]
+pole = "dzien_wszczecia"
+powod = "dzień wszczęcia wyznacza wersję przedziału czasu, a ten odczyt jest we fakcie z tym dniem"
+podstawy = []
+[[pominiete]]
+pole = "rodzaj_pomocy"
+powod = "rodzaj pomocy nie zmienia wyniku tego przykładu"
+podstawy = []
+[[pominiete]]
+pole = "pomoc_na_poczatek_roku"
+powod = "nie wchodzi do wyniku ani odmowy tego przykładu"
+podstawy = []
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 1 pkt 63b"
+cytat = "dochody podatników, z zastrzeżeniem ust. 5a–5cd, z działalności gospodarczej osiągnięte z realizacji nowej inwestycji określonej w decyzji o wsparciu"
+[[podstawa]]
+eli = "DU/2026/1542"
+jednostka = "art. 26 ust. 1"
+cytat = "Przepisy art. 21 ust. 1 pkt 63b, ust. 5a, 5aa, 5caa i 5cb ustawy zmienianej w art. 4, w brzmieniu nadanym niniejszą ustawą, stosuje się do dochodów uzyskanych z działalności gospodarczej określonej w decyzji o wsparciu wydanej po dniu 31 grudnia 2026 r."
+[[podstawa]]
+eli = "DU/2018/1162"
+jednostka = "art. 13 ust. 3"
+cytat = "Decyzję o wsparciu wydaje się na czas oznaczony, nie krótszy niż 10 lat i nie dłuższy niż 15."
+[[podstawa]]
+eli = "DU/2025/469"
+jednostka = "art. 19"
+cytat = "przechowują księgi i związane z ich prowadzeniem dokumenty do czasu upływu terminu przedawnienia roszczeń"
+[odmowa]
+kod = "pit.podatnik_nie_osoba"
+z = ["dane.dzien_wydania", "dane.dzien_konca", "dane.miesiace.0.poczatek"]
+podstawy = []
+[autor]
+sesja = "615-615-G9-PitInwestycje"
+dzien = 2027-01-02

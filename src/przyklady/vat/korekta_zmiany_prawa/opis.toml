@@ -1,4 +1,4 @@
-pytanie = "Czy zmiana prawa do odliczenia VAT od zakupu wymaga korekty, w jakiej kwocie i od którego dnia ją ująć? Dzień zmiany to dzień zdarzenia, na ten dzień czyta się przepisy."
+pytanie = "Czy zmiana prawa do odliczenia VAT od zakupu wymaga korekty, w jakiej kwocie i od którego dnia ją ująć? na_dzien przy NABYCIE_PRAWA to pierwszy dzień z prawem do odliczenia, a przy UTRATA_PRAWA ostatni dzień z tym prawem, więc prawo ustaje następnego dnia. Na ten dzień czyta się przepisy."
 dzien = "dzien_zdarzenia"
 
 [pola]
@@ -9,13 +9,13 @@ odliczono_przy_zakupie = "czy VAT przy zakupie odliczono; brak, gdy nie wiadomo"
 wartosc_poczatkowa = "wartość początkowa środka trwałego; brak dla towaru i rzeczy używanych"
 rok_oddania = "rok oddania środka do używania; brak, gdy nie dotyczy"
 rok_pierwszej_korekty = "rok zmiany prawa, od którego liczy się okres korekty"
-proporcja_roku_zmiany = "proporcja sprzedaży za rok zmiany; brak, gdy zmiana przypada na cały rok"
-koniec_okresu_oddania = "koniec okresu oddania do używania; brak dla środków z rokiem oddania"
+proporcja_roku_zmiany = "proporcja sprzedaży za rok zmiany; brak, gdy zmiana przypada na cały rok albo korekta jest jednorazowa"
+koniec_okresu_oddania = "ostatni dzień okresu rozliczeniowego, w którym wydano rzecz do używania (art. 91 ust. 7c). Dwanaście miesięcy liczy się według art. 12 § 3 Ordynacji, czyli mija z końcem ostatniego dnia, a nie z jego początkiem. Brak dla środków z rokiem oddania"
 niewykorzystany = "czy towar był niewykorzystany w dniu zmiany"
-jednorazowo = "czy korekta ma być dokonana jednorazowo"
+jednorazowo = "czy podatnik wybrał korektę jednorazową z art. 91 ust. 7e; liczy się wtedy pełne lata pozostałe razem z rokiem zmiany, bez proporcji"
 
 [kwoty]
-kwota_razem = "Korekta razem; sumuje kwoty zaokrąglone. Przy korekcie całej kwoty (ust. 7c, 7d) wynikiem jest tylko kwota_razem."
+kwota_razem = "Korekta razem; sumuje kwoty zaokrąglone. Przy korekcie całej kwoty (ust. 7c, 7d) wynikiem jest tylko kwota_razem. Gdy korekty nie ma, kwota_razem wynosi 0.00, a kierunku i dnia ujęcia się nie podaje."
 kwota_roczna = "Korekta za jeden pełny rok; kwota roczna i część są zaokrąglane do grosza (połówka w górę)."
 lata_pozostale = "Liczba lat (nie kwota) od roku zmiany włącznie do końca okresu korekty."
 czesc_roku_zmiany = "Część korekty za rok zmiany: kwota_roczna × proporcja (przy utracie prawa: część, do której prawo zostaje); zaokrąglana do grosza (połówka w górę)."
@@ -30,7 +30,7 @@ pierwszy_dzien_ujecia = "Przy korekcie rocznej 1 stycznia następnego roku, przy
 "vat.brak_dnia_oddania" = "brak roku albo dnia oddania do używania"
 "vat.brak_odpowiedzi_o_odliczeniu" = "nie wiadomo, czy VAT przy zakupie odliczono"
 "vat.brak_odpowiedzi_o_wykorzystaniu" = "nie wiadomo, czy towar był niewykorzystany"
-"vat.brak_proporcji_roku" = "zmiana nie przypada na cały rok, a brak proporcji sprzedaży za rok zmiany"
+"vat.brak_proporcji_roku" = "zmiana nie przypada na cały rok, a brak proporcji sprzedaży za rok zmiany, a korekta nie jest jednorazowa"
 "vat.brak_wartosci_poczatkowej" = "brak wartości początkowej środka trwałego"
 "vat.jednorazowo_tylko_utrata" = "korekta jednorazowa przy nabyciu prawa"
 "vat.tylko_czynny" = "firma jest zwolniona z VAT, a reguła dotyczy czynnego podatnika"
@@ -39,3 +39,8 @@ pierwszy_dzien_ujecia = "Przy korekcie rocznej 1 stycznia następnego roku, przy
 pole = "kwota_roczna"
 jednostka = "art. 91 ust. 2"
 opis = "Ustawa nie reguluje zaokrąglenia do grosza; przyjęto grosz od każdej kwoty rocznej."
+
+[[watpliwosc]]
+pole = "kwota_razem"
+jednostka = "art. 91 ust. 7e"
+opis = "Przy korekcie jednorazowej w środku roku przepis nie mówi, czy rok zmiany liczy się w całości. Program liczy cały rok, co nie zaniża podatku."

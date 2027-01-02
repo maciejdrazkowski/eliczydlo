@@ -65,13 +65,14 @@ ODPADY_BEZ_EWIDENCJI_1 = Podstawa("DU/2024/1644", "§ 1")
 ODPADY_BEZ_EWIDENCJI_3 = Podstawa("DU/2024/1644", "§ 3")
 
 # Niewypłacalność i odpowiedzialność zarządu: Prawo upadłościowe DU/2003/535 (tekst jednolity DU/2026/913),
-# KSH DU/2000/1037 (art. 299) i Ordynacja podatkowa DU/1997/926 (art. 116 i 118).
+# KSH DU/2000/1037 (art. 299), Ordynacja podatkowa DU/1997/926 (art. 116 i 118) i Kodeks cywilny DU/1964/93 (art. 864 dla wspólników spółki cywilnej).
 PU_11_1 = Podstawa("DU/2003/535", "art. 11 ust. 1")
 PU_11_1A = Podstawa("DU/2003/535", "art. 11 ust. 1a")
 PU_11_2 = Podstawa("DU/2003/535", "art. 11 ust. 2")
 PU_21_1 = Podstawa("DU/2003/535", "art. 21 ust. 1")
 PU_21_2 = Podstawa("DU/2003/535", "art. 21 ust. 2")
 PU_21_3 = Podstawa("DU/2003/535", "art. 21 ust. 3")
+KC_864 = Podstawa("DU/1964/93", "art. 864")
 KSH_299_1 = Podstawa("DU/2000/1037", "art. 299 § 1")
 KSH_299_2 = Podstawa("DU/2000/1037", "art. 299 § 2")
 KSH_299_4 = Podstawa("DU/2000/1037", "art. 299 § 4")

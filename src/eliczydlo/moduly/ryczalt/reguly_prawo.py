@@ -230,7 +230,7 @@ def utrata_ryczaltu(r: Rachunek, d: DaneUtraty) -> Obliczenie:
             if d.czynnosci_ze_stosunku_pracy:
                 return _utrata(r, d.dzien, d.dzien, (U_8_2,))
             return _przysluguje(r, (U_8_2,))
-        case Przyczyna.SPRZEDAZ_PRODUKTOW:
+        case Przyczyna.NIESPELNIENIE_WARUNKOW_SPRZEDAZY:
             # Utrata dotyczy też działalności prowadzonej samodzielnie, bo art. 22 ust. 3 rozciąga ją na nią.
             return _utrata(r, d.dzien, d.dzien, (U_22_1, U_22_3))
         case _:

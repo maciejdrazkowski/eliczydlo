@@ -1,0 +1,90 @@
+opis = "Zmiana tytułu 1.06.2027 przy JDG z Małym ZUS Plus poza styczniem: ZWUA i ZUA w 7 dni, do 8.06.2027."
+na_dzien = 2027-06-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zdarzenie = "ZMIANA_TYTULU"
+dzien = 2027-06-01
+mzp = true
+
+[[fakt]]
+id = "siedem"
+klucz = "zus.termin_zgloszenia_mzp"
+wartosc = "7"
+czesc = "liczba"
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 36 ust. 11"
+cytat = "Zgłoszenie wyrejestrowania płatnik składek jest zobowiązany złożyć w terminie 7 dni od daty zaistnienia tego faktu"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 36b ust. 1"
+cytat = "Osoby, o których mowa w art. 6 ust. 1 pkt 5, będące przedsiębiorcami w rozumieniu ustawy z dnia 6 marca 2018 r. – Prawo przedsiębiorców, mogą dokonywać zgłoszeń"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 36 ust. 14a pkt 2"
+cytat = "7 dni od zaistnienia zmiany – w pozostałych przypadkach"
+
+[[podstawa]]
+eli = "DU/1960/168"
+jednostka = "art. 57 § 4"
+cytat = "Jeżeli koniec terminu do wykonania czynności przypada na dzień uznany ustawowo za wolny od pracy lub na sobotę, termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą."
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 123"
+cytat = "W sprawach uregulowanych ustawą stosuje się przepisy Kodeksu postępowania administracyjnego, chyba że ustawa stanowi inaczej."
+
+[[rachunek]]
+krok = "dokument"
+dzialanie = "ustal"
+z = ["dane.zdarzenie"]
+wynik = "ZWUA i ZUA"
+podstawy = [1]
+
+[[rachunek]]
+krok = "droga"
+dzialanie = "ustal"
+z = ["na_dzien"]
+wynik = "CEIDG_ALBO_ZUS"
+podstawy = [2]
+
+[[rachunek]]
+krok = "mzp"
+dzialanie = "ustal"
+z = ["dane.mzp"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "zus.termin_zgloszenia.ustawowy"
+dzialanie = "przesun:DNI"
+z = ["dane.dzien", "fakt.siedem"]
+wynik = 2027-06-08
+podstawy = [3]
+
+[[rachunek]]
+krok = "zus.termin_zgloszenia"
+dzialanie = "nastepny_roboczy"
+z = ["krok.zus.termin_zgloszenia.ustawowy"]
+wynik = 2027-06-08
+podstawy = [4, 5]
+
+[ustalenia]
+dokument = "ZWUA i ZUA"
+droga = "CEIDG_ALBO_ZUS"
+"zus.termin_zgloszenia" = 2027-06-08
+"zus.termin_zgloszenia.ustawowy" = 2027-06-08
+
+[autor]
+sesja = "621-G13-Zus"
+dzien = 2027-01-02

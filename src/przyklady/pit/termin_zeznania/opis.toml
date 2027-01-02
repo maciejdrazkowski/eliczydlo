@@ -13,6 +13,10 @@ wyjazd = "dzień wyjazdu i wybór z art. 45 ust. 7a, brak gdy nie wyjeżdża"
 uznane_za_zlozone = "Dzień uznany za dzień złożenia, gdy zeznanie złożono przed początkiem terminu"
 ostatni_dzien = "Ostatni dzień złożenia i zapłaty"
 w_terminie = "Czy zeznanie złożono w terminie"
+termin_korekty_opp = "Ostatni dzień korekty z 1,5 %"
 
 [odmowy]
+"pit.licz_dla_wspolnika" = "spółka cywilna: podatek płać wspólnicy, więc ta reguła nie ustala terminu"
+"pit.podatnik_nie_osoba" = "podatnik to spółka z o.o., która płaci CIT, a nie PIT"
+"pit.przy_ryczalcie" = "JDG na ryczałcie, ten podatek się tu nie liczy"
 "przepisy.brak_reguly" = "30 kwietnia roku następnego wypada przed 1.04.2026, a program nie zna przepisu na ten dzień"

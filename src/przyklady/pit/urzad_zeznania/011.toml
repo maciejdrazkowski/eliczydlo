@@ -1,0 +1,32 @@
+opis = "Spółka z o.o.: płaci CIT, a nie PIT, więc program nie wybiera urzędu zeznania PIT i odmawia."
+na_dzien = 2027-04-30
+brak = ["urzad_ostatni", "urzad_zagraniczny"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rezydencja = "POLSKA"
+urzad_w_dniu = "A"
+
+[[pominiete]]
+pole = "rezydencja"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "urzad_w_dniu"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[odmowa]
+kod = "pit.podatnik_nie_osoba"
+z = []
+podstawy = []
+
+[autor]
+sesja = "616-616-G10-PitZaliczki"
+dzien = 2027-01-02

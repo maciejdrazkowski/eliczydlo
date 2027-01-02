@@ -21,3 +21,6 @@ dobrowolna = "kwota, którą można wpłacić dobrowolnie"
 mozna_nie_wplacac = "czy zaliczkę za okres można nie wpłacać przy progu 1000 zł"
 
 [odmowy]
+"pit.licz_dla_wspolnika" = "spółka cywilna: zaliczkę liczy się u wspólnika, nie w spółce"
+"pit.podatnik_nie_osoba" = "spółka z o.o. płaci CIT, a nie PIT, więc zaliczki za okres się tu nie liczy"
+"pit.przy_ryczalcie" = "JDG na ryczałcie: podatku od dochodu nie ma, więc zaliczki za okres się tu nie liczy"

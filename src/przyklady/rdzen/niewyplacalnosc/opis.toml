@@ -17,8 +17,8 @@ przewaga_koniec = "ostatni dzień przewagi długów nad majątkiem, 24 miesiące
 podstawa_od = "pierwszy dzień, od którego powstał obowiązek wniosku"
 "rdzen.termin_wniosku_o_upadlosc" = "ostatni dzień na złożenie wniosku: 30 dni od podstawy, a gdy wypada w sobotę albo dzień wolny, następny dzień roboczy"
 "rdzen.termin_wniosku_o_upadlosc.ustawowy" = "dzień 30 dni od podstawy, przed przesunięciem na dzień roboczy"
-dluznik_kazdy_wspolnik = "W spółce cywilnej dłużnikiem jest każdy wspólnik."
-obowiazani_czlonkowie_zarzadu = "W spółce z o.o. wniosek składa każdy członek zarządu, samodzielnie lub łącznie."
+dluznik_kazdy_wspolnik = "tylko w spółce cywilnej; wartość to tekst „każdy wspólnik”, nie prawda albo fałsz"
+obowiazani_czlonkowie_zarzadu = "tylko w niewypłacalnej spółce z o.o.; wartość to tekst „każdy członek zarządu, samodzielnie lub łącznie”, nie prawda albo fałsz"
 
 [odmowy]
 "rdzen.brak_dnia_przewagi" = "długi większe od majątku, a nie wiadomo od kiedy"

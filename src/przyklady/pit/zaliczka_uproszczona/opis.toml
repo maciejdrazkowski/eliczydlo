@@ -18,6 +18,9 @@ zaliczka = "zaliczka uproszczona do wpłaty za miesiąc, zaokrąglona do pełnyc
 
 [odmowy]
 "pit.brak_zdrowotnej" = "forma liniowa, a składka zdrowotna w miesiącu nie jest podana"
+"pit.licz_dla_wspolnika" = "spółka cywilna bez wybranego wspólnika, zaliczkę liczy się u wspólnika"
+"pit.podatnik_nie_osoba" = "spółka z o.o. płaci CIT, a nie PIT, więc zaliczki uproszczonej nie liczy się"
+"pit.przy_ryczalcie" = "JDG na ryczałcie: podatku od dochodu nie ma, więc zaliczki uproszczonej nie liczy się"
 "pit.uproszczone_brak_dochodu" = "oba zeznania mają dochód nieprzekraczający progu, więc nie wolno płacić zaliczek w formie uproszczonej"
 "pit.uproszczone_brak_zeznania" = "brak zeznania złożonego w roku przed rokiem zaliczki"
 "pit.uproszczone_za_wczesnie" = "działalność rozpoczęta w roku zaliczki albo w roku przed nim"

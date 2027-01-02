@@ -26,8 +26,10 @@ def _zdanie_przedawnienia(w: Obliczenie) -> str:
 
 def _zdanie_zwrotu(w: Obliczenie) -> str:
     koniec = w.ustalenie("koniec").wartosc
-    kolejnosc = w.ustalenie("kolejnosc_zaliczenia").wartosc
-    zdanie = f"Prawo do zwrotu trwa do {koniec:%d.%m.%Y}. Kolejność zaliczenia: {kolejnosc}."
+    zdanie = f"Prawo do zwrotu trwa do {koniec:%d.%m.%Y}."
+    if any(ustalenie.klucz == "kolejnosc_zaliczenia" for ustalenie in w.ustalenia):
+        kolejnosc = w.ustalenie("kolejnosc_zaliczenia").wartosc
+        zdanie += f" Kolejność zaliczenia: {kolejnosc}."
     if any(ustalenie.klucz == "oprocentowanie_od" for ustalenie in w.ustalenia):
         oprocentowanie = w.ustalenie("oprocentowanie_od").wartosc
         zdanie += f" Oprocentowanie od {oprocentowanie:%d.%m.%Y}."

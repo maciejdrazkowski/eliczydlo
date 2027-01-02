@@ -1,4 +1,4 @@
-opis = "Sprzedaż produktów objętych art. 20 ust. 1c PIT: utrata od dnia przychodu."
+opis = "Podatnik 3.03.2027 przestał spełniać warunki sprzedaży z art. 20 ust. 1c PIT: utrata ryczałtu od tego dnia."
 na_dzien = 2027-03-03
 brak = ["byla_rok_wczesniej", "tylko_energia_oze", "malzonek_na_skali", "czynnosci_ze_stosunku_pracy"]
 
@@ -9,7 +9,7 @@ opodatkowanie = "RYCZALT"
 vat = "ZWOLNIONY"
 
 [dane]
-przyczyna = "SPRZEDAZ_PRODUKTOW"
+przyczyna = "NIESPELNIENIE_WARUNKOW_SPRZEDAZY"
 dzien = 2027-03-03
 
 [[rachunek]]
@@ -39,7 +39,7 @@ podstawy = [1, 2]
 "ogolne_do" = 2027-12-31
 
 [autor]
-sesja = "305-E25-RyczaltB"
+sesja = "630-R7-FirmaPrzyklady"
 dzien = 2027-01-02
 
 [[podstawa]]

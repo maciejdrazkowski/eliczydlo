@@ -14,4 +14,6 @@ urzad = "Urząd skarbowy zeznania"
 
 [odmowy]
 "pit.zeznanie_brak_urzedu" = "rezydencja w Polsce albo wyjazd, a urząd z właściwego miejsca nie jest podany"
+"pit.licz_dla_wspolnika" = "spółka cywilna: zeznanie składa wspólnik, nie spółka"
+"pit.podatnik_nie_osoba" = "spółka z o.o. płaci CIT, a nie PIT, więc zeznania PIT nie składa się tu do urzędu"
 "pit.zeznanie_brak_urzedu_zagranicznego" = "osoba o ograniczonym obowiązku podatkowym, a kod urzędu dla osób zagranicznych nie jest podany"

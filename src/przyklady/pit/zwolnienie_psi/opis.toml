@@ -19,6 +19,8 @@ dochod_zwolniony = "Dochód zwolniony"
 [ustalenia]
 
 [odmowy]
+"pit.licz_dla_wspolnika" = "spółka cywilna z opodatkowaniem u wspólników bez wskazanego wspólnika"
+"pit.podatnik_nie_osoba" = "podatnik to spółka z o.o., PIT się tu nie liczy"
 "pit.psi_brak_startu" = "decyzja wydana po 2026 roku bez dnia startu pomocy"
 "pit.psi_zly_czas" = "koniec decyzji jest poza przedziałem czasu z art. 13 ust. 3 ustawy o wspieraniu nowych inwestycji"
 "pit.zwolnienie_brak_kwot" = "brak kwot za miesiąc, który spełnia warunki zwolnienia"

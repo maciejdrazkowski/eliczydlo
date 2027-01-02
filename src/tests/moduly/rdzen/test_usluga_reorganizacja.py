@@ -60,14 +60,14 @@ def test_przeksztalcenie_w_upadlosci_zdanie_o_zakazie_010(k: Kontekst) -> None:
     wynik = usluga_reorganizacja.przeksztalcenie_plan(k, _dane(w_upadlosci=True))
     assert wynik.zdanie == "Tej spółki nie można przekształcić."
     assert _wartosc(wynik, "przeksztalcenie_dozwolone") is False
-    assert _wartosc(wynik, "zawiadomienia_wymagane") is False
+    assert not any(u.klucz == "zawiadomienia_wymagane" for u in wynik.ustalenia)
 
 
 def test_przeksztalcenie_dzielacej_majatek_zdanie_o_zakazie_011(k: Kontekst) -> None:
     wynik = usluga_reorganizacja.przeksztalcenie_plan(k, _dane(dzieli=True))
     assert wynik.zdanie == "Tej spółki nie można przekształcić."
     assert _wartosc(wynik, "przeksztalcenie_dozwolone") is False
-    assert _wartosc(wynik, "zawiadomienia_wymagane") is False
+    assert not any(u.klucz == "zawiadomienia_wymagane" for u in wynik.ustalenia)
 
 
 def test_przeksztalcenie_bez_zakazu_zdanie_o_pierwszym_zawiadomieniu_001(k: Kontekst) -> None:

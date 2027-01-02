@@ -1,4 +1,4 @@
-pytanie = "Czy płatnik może jeszcze odzyskać nienależnie opłacone składki, do kiedy złożyć wniosek o zwrot, od kiedy są oprocentowane i w jakiej kolejności ZUS zalicza je na składki?"
+pytanie = "Czy płatnik może jeszcze odzyskać nienależnie opłacone składki, do kiedy złożyć wniosek o zwrot, od kiedy są oprocentowane i w jakiej kolejności ZUS zalicza je na składki? Ustawę DU/2026/1713 ogłoszono 16.12.2026."
 dzien = "dzien_zdarzenia"
 
 [pola]
@@ -13,10 +13,15 @@ zawieszenia = "okres zawieszenia biegu przedawnienia: od i do; brak, gdy go nie 
 
 [ustalenia]
 koniec = "ostatni dzień, w którym można jeszcze żądać zwrotu"
-przedawnione = "czy dzień odczytu jest późniejszy niż koniec przedawnienia zwrotu"
-kolejnosc_zaliczenia = "kolejność zaliczania nienależnie opłaconych składek na należności według daty odczytu"
+przedawnione = "czy dzień odczytu jest późniejszy niż koniec przedawnienia zwrotu; w wyniku zawsze fałsz, bo po przedawnieniu program odmawia"
+kolejnosc_zaliczenia = "kody należności w kolejności zaliczania z urzędu według brzmienia z dnia odczytu, rozdzielone przecinkiem i spacją: zalegle_biezace (zaległe lub bieżące składki), zdrowotna_roczna (należności z art. 81 ust. 2x ustawy o świadczeniach opieki zdrowotnej), przyszle (przyszłe składki). Nie podaje się jej, gdy złożono wniosek o zwrot"
 "zus.termin_zwrotu_skladek" = "ostatni dzień zwrotu po wniosku: 30 dni od dnia jego wpływu"
 oprocentowanie_od = "dzień wniosku, od którego liczy się oprocentowanie, gdy zwrot jest po terminie"
 
 [odmowy]
-"zus.zwrot_przedawniony" = "prawo do zwrotu nienależnie opłaconych składek się przedawniło"
+"zus.zwrot_przedawniony" = "prawo do zwrotu nienależnie opłaconych składek się przedawniło; to odmowa, nie wynik; pole: oplacono"
+
+[[watpliwosc]]
+pole = "kolejnosc_zaliczenia"
+jednostka = "art. 24 ust. 6a"
+opis = "Nie jest jasne, czy wniosek o zwrot wyłącza całe zaliczenie z urzędu, czy tylko zaliczenie na przyszłe składki. Po wniosku program nie podaje kolejności. ZUS może najpierw pokryć zaległości."

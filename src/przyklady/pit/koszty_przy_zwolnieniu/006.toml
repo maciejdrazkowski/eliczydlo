@@ -1,0 +1,29 @@
+opis = "Pracownik ma 88 528 zł przychodu z PIT-11, a zwolnione z pkt 152–154 wpisano 88 529 zł, więcej niż przychód: program odmawia, bo to błąd zapisu."
+na_dzien = 2026-12-31
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+przychod = "88528.00"
+zwolnione = "88529.00"
+koszty = "3000.00"
+
+[[pominiete]]
+pole = "koszty"
+powod = "odmowa zapada przed liczeniem kosztów, pole nie wchodzi do rachunku"
+podstawy = []
+
+[odmowa]
+kod = "pit.kwota_ujemna"
+pole = "zwolnione"
+z = ["dane.zwolnione", "dane.przychod"]
+podstawy = []
+
+[autor]
+sesja = "628-G14-PitReszta"
+dzien = 2027-01-02

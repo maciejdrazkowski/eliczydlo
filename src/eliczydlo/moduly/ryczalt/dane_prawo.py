@@ -33,13 +33,14 @@ class Przyczyna(Enum):
     AKCYZA = auto()
     MALZONEK = auto()
     PRACODAWCA = auto()
-    SPRZEDAZ_PRODUKTOW = auto()
+    NIESPELNIENIE_WARUNKOW_SPRZEDAZY = auto()
 
 
 @dataclass(frozen=True, slots=True)
 class DaneUtraty:
     przyczyna: Przyczyna
     # Przy MALZONEK to dzień podjęcia zmienionej działalności, przy pozostałych dzień uzyskania przychodu z tej przyczyny.
+    # Przy NIESPELNIENIE_WARUNKOW_SPRZEDAZY dzień, w którym warunki przestały być spełnione.
     dzien: date
     byla_rok_wczesniej: bool | None
     tylko_energia_oze: bool | None

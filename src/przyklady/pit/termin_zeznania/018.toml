@@ -1,0 +1,38 @@
+opis = "Spółka cywilna za 2026: podatek płacą wspólnicy, program nie ustala terminu zeznania i odmawia."
+na_dzien = 2026-12-31
+brak = ["wyjazd"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+rok = "2026"
+zlozono = 2027-04-20
+rezydencja = "POLSKA"
+
+[[pominiete]]
+pole = "rok"
+powod = "odmowa zapada przed rachunkiem, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "zlozono"
+powod = "odmowa zapada przed rachunkiem, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "rezydencja"
+powod = "odmowa zapada przed rachunkiem, pole nie wchodzi do rachunku"
+podstawy = []
+
+[odmowa]
+kod = "pit.licz_dla_wspolnika"
+z = []
+podstawy = []
+
+[autor]
+sesja = "628-G14-PitReszta"
+dzien = 2027-01-02

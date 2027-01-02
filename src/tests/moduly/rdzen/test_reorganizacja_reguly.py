@@ -134,13 +134,13 @@ PRZEKSZTALCENIE_WYNIKI: list[tuple[str, DanePrzeksztalceniaSpolki, Cechy, dict[s
         "010",
         _przeksztalcenie(None, None, w_upadlosci=True),
         ZOO,
-        {"przeksztalcenie_dozwolone": False, "zawiadomienia_wymagane": False},
+        {"przeksztalcenie_dozwolone": False},
     ),
     (
         "011",
         _przeksztalcenie(None, None, dzieli=True),
         ZOO,
-        {"przeksztalcenie_dozwolone": False, "zawiadomienia_wymagane": False},
+        {"przeksztalcenie_dozwolone": False},
     ),
     (
         "012",
@@ -171,6 +171,19 @@ def test_przeksztalcenie_wartosci_z_przykladow(
 ) -> None:
     o = _liczy(PRZEKSZTALCENIE_SPOLKI, dane, cechy, dane.uchwala, przepisy)
     assert _wartosci(o, oczekiwane) == oczekiwane
+
+
+@pytest.mark.parametrize(
+    "dane",
+    [_przeksztalcenie(None, None, w_upadlosci=True), _przeksztalcenie(None, None, dzieli=True)],
+    ids=["010", "011"],
+)
+def test_przeksztalcenie_zakaz_nie_ustala_zawiadomien(przepisy: ZbiorPrzepisow, dane: DanePrzeksztalceniaSpolki) -> None:
+    # Przy zakazie przepis nie mówi o zawiadomieniach, więc ustalenia w ogóle nie ma.
+    o = _liczy(PRZEKSZTALCENIE_SPOLKI, dane, ZOO, dane.uchwala, przepisy)
+    assert o.ustalenie("przeksztalcenie_dozwolone").wartosc is False
+    with pytest.raises(KeyError):
+        o.ustalenie("zawiadomienia_wymagane")
 
 
 def test_przeksztalcenie_termin_miesiac_wstecz_001(przepisy: ZbiorPrzepisow) -> None:

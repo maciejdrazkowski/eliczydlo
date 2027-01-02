@@ -1,0 +1,119 @@
+opis = "Powstanie 26.01.2027 przy Małym ZUS Plus, zgłoszenie 3.02.2027 po terminie 2.02.2027: chorobowe od dnia złożenia, 3.02.2027."
+na_dzien = 2027-01-26
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+powstanie = 2027-01-26
+zlozono = 2027-02-03
+wskazany_dzien = 2027-01-26
+mzp_od_stycznia = true
+
+[[fakt]]
+id = "styczen_miesiecy"
+klucz = "zus.termin_zgloszenia_mzp_styczen"
+wartosc = "0"
+czesc = "miesiecy_po"
+podstawy = [1]
+
+[[fakt]]
+id = "styczen_dzien"
+klucz = "zus.termin_zgloszenia_mzp_styczen"
+wartosc = "31"
+czesc = "dzien"
+podstawy = [1]
+
+[[fakt]]
+id = "siedem_mzp"
+klucz = "zus.termin_zgloszenia_mzp"
+wartosc = "7"
+czesc = "liczba"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 36 ust. 14a pkt 1"
+cytat = "do końca stycznia danego roku kalendarzowego, jeżeli zmiana w stosunku do danych wykazanych w zgłoszeniu następuje w styczniu tego roku, przy czym jeżeli termin ten jest krótszy niż 7 dni, ubezpieczony dokonuje zgłoszenia do ubezpieczeń społecznych w terminie 7 dni od zaistnienia zmiany"
+
+[[podstawa]]
+eli = "DU/1960/168"
+jednostka = "art. 57 § 4"
+cytat = "Jeżeli koniec terminu do wykonania czynności przypada na dzień uznany ustawowo za wolny od pracy lub na sobotę, termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą."
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 123"
+cytat = "W sprawach uregulowanych ustawą stosuje się przepisy Kodeksu postępowania administracyjnego, chyba że ustawa stanowi inaczej."
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 14 ust. 1"
+cytat = "niewcześniej jednak niż od dnia, w którym zgłoszenie zostało złożone w Zakładzie"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 14 ust. 1a"
+cytat = "tylko wówczas, gdy zgłoszenie do ubezpieczeń emerytalnego i rentowych zostanie dokonane w terminie określonym w art. 36 ust. 4 albo 4b"
+
+[[rachunek]]
+krok = "mzp_koniec_stycznia_ustawowy"
+dzialanie = "koniec_miesiaca"
+z = ["dane.powstanie"]
+wynik = 2027-01-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "mzp_siedem_dni_ustawowy"
+dzialanie = "przesun:DNI"
+z = ["dane.powstanie", "fakt.siedem_mzp"]
+wynik = 2027-02-02
+podstawy = [1]
+
+[[rachunek]]
+krok = "mzp_styczen_krotszy"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["krok.mzp_koniec_stycznia_ustawowy", "krok.mzp_siedem_dni_ustawowy"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "zus.termin_zgloszenia.ustawowy"
+dzialanie = "ustal"
+z = ["krok.mzp_styczen_krotszy", "krok.mzp_koniec_stycznia_ustawowy", "krok.mzp_siedem_dni_ustawowy", "dane.mzp_od_stycznia"]
+wynik = 2027-02-02
+podstawy = [1]
+
+[[rachunek]]
+krok = "zus.termin_zgloszenia"
+dzialanie = "nastepny_roboczy"
+z = ["krok.zus.termin_zgloszenia.ustawowy"]
+wynik = 2027-02-02
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "w_terminie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.zlozono", "krok.zus.termin_zgloszenia"]
+wynik = false
+podstawy = [4]
+
+[[rachunek]]
+krok = "chorobowe_od"
+dzialanie = "ustal"
+z = ["dane.wskazany_dzien", "dane.powstanie", "dane.zlozono", "krok.w_terminie"]
+wynik = 2027-02-03
+podstawy = [4, 5]
+
+[ustalenia]
+w_terminie = false
+"zus.termin_zgloszenia" = 2027-02-02
+"zus.termin_zgloszenia.ustawowy" = 2027-02-02
+chorobowe_od = 2027-02-03
+
+[autor]
+sesja = "621-G13-Zus"
+dzien = 2027-01-02

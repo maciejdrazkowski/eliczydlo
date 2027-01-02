@@ -12,8 +12,8 @@ wszyscy_prowadza_sprawy = "czy wszyscy wspólnicy prowadzą sprawy, tylko spół
 [kwoty]
 
 [ustalenia]
-przeksztalcenie_dozwolone = "czy spółka może się przekształcić, bo nie jest w upadłości i nie dzieli majątku"
-zawiadomienia_wymagane = "czy wspólnicy muszą dostać zawiadomienia"
+przeksztalcenie_dozwolone = "czy spółka może się przekształcić, bo nie jest w upadłości i nie dzieli majątku; przy fałszu to jedyne ustalenie"
+zawiadomienia_wymagane = "czy wspólnicy muszą dostać zawiadomienia; podaje się tylko wtedy, gdy przekształcenie jest dozwolone"
 pierwsze_w_terminie = "czy pierwsze zawiadomienie jest w terminie"
 odstep_zachowany = "czy między zawiadomieniami zachowano odstęp"
 drugie_przed_uchwala = "czy drugie zawiadomienie jest przed dniem uchwały"

@@ -1,0 +1,26 @@
+opis = "Spółka z o.o.: płaci CIT, a nie PIT, więc metody kasowej PIT program nie wybiera i odmawia."
+na_dzien = 2026-01-01
+brak = ["przychod_poprzedni", "rozpoczecie", "data_oswiadczenia", "data_rezygnacji"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+wybor_z_lat = false
+
+[[pominiete]]
+pole = "wybor_z_lat"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[odmowa]
+kod = "pit.podatnik_nie_osoba"
+z = []
+podstawy = []
+
+[autor]
+sesja = "616-616-G10-PitZaliczki"
+dzien = 2027-01-02

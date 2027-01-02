@@ -1,0 +1,124 @@
+opis = "Spółka cywilna na KPiR, u wspólników: pojedyncza wierzytelność za 2 000 zł, przychód 2 500 zł i odsetki po nabyciu 100 zł poza rozliczeniem: koszt 2 000 zł, dochód 500 zł."
+na_dzien = 2025-01-31
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+nabycie = "POJEDYNCZA"
+liczba = "1"
+cena = "2000.00"
+przychod_okresu = "2500.00"
+oplaty_i_odsetki = "100.00"
+potracone_wczesniej = "0.00"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24e ust. 5"
+cytat = "Przepisy ust. 1–4 stosuje się odpowiednio do nabycia pojedynczej wierzytelności."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24e ust. 4"
+cytat = "Koszty nabycia pakietu wierzytelności potrąca się w okresie rozliczeniowym, w którym osiągnięty został przychód z wierzytelności wchodzących w skład pakietu wierzytelności, do wysokości odpowiadającej temu przychodowi."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24e ust. 2"
+cytat = "Przez przychody uzyskane z wierzytelności wchodzących w skład pakietu wierzytelności rozumie się środki lub wartości otrzymane w wyniku uregulowania tych wierzytelności lub środki lub wartości ze zbycia całości albo części wierzytelności wchodzących w skład danego pakietu wierzytelności, z wyjątkiem opłat, odsetek, odsetek za opóźnienie w zapłacie zobowiązań i kar, naliczonych po dniu nabycia pakietu wierzytelności."
+
+[[pominiete]]
+pole = "liczba"
+powod = "Przy pojedynczej wierzytelności liczba nie wpływa na wynik."
+podstawy = []
+
+[[rachunek]]
+krok = "nabycie"
+dzialanie = "ustal"
+z = ["dane.nabycie"]
+wynik = "pojedyncza"
+podstawy = [1]
+
+[[rachunek]]
+krok = "cena"
+dzialanie = "przyjmij"
+z = ["dane.cena"]
+wynik = "2000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "potracone_wczesniej"
+dzialanie = "przyjmij"
+z = ["dane.potracone_wczesniej"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "potracono_za_duzo"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.potracone_wczesniej", "krok.cena"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "przychod"
+dzialanie = "przyjmij"
+z = ["dane.przychod_okresu"]
+wynik = "2500.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "oplaty_i_odsetki"
+dzialanie = "przyjmij"
+z = ["dane.oplaty_i_odsetki"]
+wynik = "100.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "cena_pozostala"
+dzialanie = "roznica"
+z = ["krok.cena", "krok.potracone_wczesniej"]
+wynik = "2000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "koszt"
+dzialanie = "mniejsza"
+z = ["krok.przychod", "krok.cena_pozostala"]
+wynik = "2000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "dochod"
+dzialanie = "roznica"
+z = ["krok.przychod", "krok.koszt"]
+wynik = "500.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "poza_rozliczeniem"
+dzialanie = "suma"
+z = ["krok.oplaty_i_odsetki"]
+wynik = "100.00"
+podstawy = [3]
+
+[wynik]
+cena = "2000.00"
+potracone_wczesniej = "0.00"
+przychod = "2500.00"
+oplaty_i_odsetki = "100.00"
+cena_pozostala = "2000.00"
+koszt = "2000.00"
+dochod = "500.00"
+poza_rozliczeniem = "100.00"
+
+[ustalenia]
+nabycie = "pojedyncza"
+potracono_za_duzo = false
+
+[autor]
+sesja = "616-616-G10-PitZaliczki"
+dzien = 2027-01-02

@@ -187,13 +187,15 @@ def _zwrot(r: Rachunek, d: DaneZwrotu, kolejnosc: str, podstawy_kolejnosci: tupl
                 "Zwrot po terminie od wniosku albo brak zwrotu po tym terminie.",
                 (SUS_24_6E,),
             )
-    r.ustal(
-        "kolejnosc_zaliczenia",
-        "Kolejność zaliczenia",
-        kolejnosc,
-        "Kolejność, w jakiej nienależnie opłacone składki zalicza się na poczet składek.",
-        podstawy_kolejnosci,
-    )
+    # Wniosek o zwrot wyłącza zaliczenie z urzędu (art. 24 ust. 6a), więc kolejności wtedy nie ma.
+    if d.wniosek is None:
+        r.ustal(
+            "kolejnosc_zaliczenia",
+            "Kolejność zaliczenia",
+            kolejnosc,
+            "Kolejność, w jakiej nienależnie opłacone składki zalicza się na poczet składek.",
+            podstawy_kolejnosci,
+        )
     return r.wynik()
 
 

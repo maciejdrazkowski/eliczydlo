@@ -6,7 +6,7 @@ punkty = "punkty art. 12 ust. 1, z których firma ma przychody w tym wpisie, np.
 ewidencja_dla_kazdego_rodzaju = "czy ewidencja pozwala ustalić przychody każdego rodzaju: true tak, false nie, brak odpowiedzi blokuje wynik; przy tak każdy rodzaj ma własną stawkę, więc kwoty stawki zwykle nie ma"
 
 [kwoty]
-stawka = "stawka, gdy brak ewidencji każdego rodzaju przychodów"
+stawka = "stawka, gdy brak ewidencji każdego rodzaju przychodów, zapisana ułamkiem dziesiętnym: 10 % to 0.10, a nie 10.0"
 
 [ustalenia]
 kilka_stawek = "Przepis daje więcej niż jedną stawkę"
@@ -15,7 +15,7 @@ bez_ewidencji = "Brak ewidencji każdego rodzaju przychodów: stawka 8,5 % podwy
 [odmowy]
 "ryczalt.brak_odpowiedzi_ewidencja" = "nie wiadomo, czy ewidencja pozwala ustalić przychody każdego rodzaju, a pole jest puste"
 "ryczalt.inna_forma" = "skala albo podatek liniowy, ryczałt nie jest formą opodatkowania"
-"ryczalt.jedna_stawka" = "po pominięciu zbycia praw, które ma własne 10 %, zostaje mniej niż dwa punkty, a stawka bez podziału dotyczy co najmniej dwóch punktów"
+"ryczalt.jedna_stawka" = "po pominięciu zbycia praw, które ma własne 10 %, zostaje mniej niż dwa punkty, a stawka bez podziału dotyczy co najmniej dwóch punktów; dotyczy to także firmy, której ewidencja pozwala ustalić przychody każdego rodzaju; pole: punkty"
 "ryczalt.punkt8_poza_ewidencja" = "punkt 8 ma osobną ewidencję produktów rolnych"
 "ryczalt.spolka_zoo" = "spółka z o.o. na CIT, stawek ryczałtu nie liczy się"
 "ryczalt.u_wspolnika" = "spółka cywilna z opodatkowaniem u wspólników, ryczałt liczy się u wspólnika"

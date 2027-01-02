@@ -33,3 +33,28 @@ opis = "Przepis nie podaje okresu, za który liczy się koszty wskaźnika. Przyj
 pole = "dochod_wylaczony"
 jednostka = "art. 63 § 1 Ordynacji"
 opis = "Ustawa nie mówi o groszach w kwotach pośrednich. Program zaokrągla każdą sumę poza podstawą i podatkiem do grosza, od połowy w górę."
+
+[[nieosiagalne]]
+klucz = "do_wskaznika_dodatni"
+strona = "ponizej"
+powod = "dochód do wskaźnika nie schodzi poniżej zera, bo wolny dochód zatrzymuje się na zerze (_wolne), więc lewa strona nie może być ujemna"
+
+[[nieosiagalne]]
+klucz = "strata_wazna"
+strona = "ponizej"
+powod = "koniec ważności reszty wypada zawsze 31 grudnia, a dzień z wydruku też 31 grudnia roku podatkowego, więc różnica to pełne lata, nie jeden dzień"
+
+[[nieosiagalne]]
+klucz = "strata_wazna"
+strona = "powyzej"
+powod = "koniec ważności reszty wypada zawsze 31 grudnia, a dzień z wydruku też 31 grudnia roku podatkowego, więc różnica to pełne lata, nie jeden dzień"
+
+[[nieosiagalne]]
+klucz = "br_wazna"
+strona = "ponizej"
+powod = "koniec ważności reszty B+R wypada zawsze 31 grudnia, a dzień z wydruku też 31 grudnia roku podatkowego, więc różnica to pełne lata, nie jeden dzień"
+
+[[nieosiagalne]]
+klucz = "br_wazna"
+strona = "powyzej"
+powod = "koniec ważności reszty B+R wypada zawsze 31 grudnia, a dzień z wydruku też 31 grudnia roku podatkowego, więc różnica to pełne lata, nie jeden dzień"

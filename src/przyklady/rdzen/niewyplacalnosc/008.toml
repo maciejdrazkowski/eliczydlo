@@ -45,9 +45,9 @@ jednostka = "art. 21 ust. 1"
 cytat = "Dłużnik jest obowiązany, niepóźniej niż w terminie trzydziestu dni od dnia, w którym wystąpiła podstawa do ogłoszenia upadłości, zgłosić w sądzie wniosek o ogłoszenie upadłości."
 
 [[podstawa]]
-eli = "DU/2003/535"
-jednostka = "art. 21 ust. 2"
-cytat = "obowiązek, o którym mowa w ust. 1, spoczywa na każdym, kto na podstawie ustawy, umowy spółki lub statutu ma prawo do prowadzenia spraw dłużnika i do jego reprezentowania, samodzielnie lub łącznie z innymi osobami."
+eli = "DU/1964/93"
+jednostka = "art. 864"
+cytat = "Za zobowiązania spółki wspólnicy odpowiedzialni są solidarnie."
 
 [[rachunek]]
 krok = "opoznienie_koniec"
@@ -106,5 +106,5 @@ podstawa_od = 2027-01-02
 dluznik_kazdy_wspolnik = "każdy wspólnik"
 
 [autor]
-sesja = "307-E27-RdzenA"
+sesja = "630-R7-FirmaPrzyklady"
 dzien = 2027-01-02

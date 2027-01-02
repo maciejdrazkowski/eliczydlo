@@ -1,0 +1,130 @@
+opis = "Zeznanie za 2026 złożone 20.04.2027 w terminie; korekta z 1,5 % w ciągu miesiąca od terminu 30.04.2027 wypada 31.05.2027, bo 30.05 to niedziela."
+na_dzien = 2026-12-31
+brak = ["wyjazd"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rok = "2026"
+zlozono = 2027-04-20
+rezydencja = "POLSKA"
+
+[[fakt]]
+id = "wzor_lat"
+klucz = "pit.zeznanie_skala_termin"
+czesc = "lat_po"
+wartosc = "1"
+podstawy = [1]
+
+[[fakt]]
+id = "wzor_miesiac"
+klucz = "pit.zeznanie_skala_termin"
+czesc = "miesiac"
+wartosc = "4"
+podstawy = [1]
+
+[[fakt]]
+id = "wzor_dzien"
+klucz = "pit.zeznanie_skala_termin"
+czesc = "dzien"
+wartosc = "30"
+podstawy = [1]
+
+[[fakt]]
+id = "opp_miesiace"
+klucz = "pit.opp_korekta_miesiace"
+wartosc = "1"
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 45 ust. 1"
+cytat = "w terminie od dnia 15 lutego do dnia 30 kwietnia roku następującego po roku podatkowym"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 45 ust. 1"
+cytat = "Zeznania złożone przed początkiem terminu uznaje się za złożone w dniu 15 lutego roku następującego po roku podatkowym."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 45c ust. 1 pkt 2"
+cytat = "jeżeli została dokonana w ciągu miesiąca od upływu terminu dla złożenia zeznania podatkowego"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[pominiete]]
+pole = "rok"
+powod = "rok wyznacza termin przez na_dzien, w rachunku nie wchodzi"
+podstawy = []
+
+[[pominiete]]
+pole = "rezydencja"
+powod = "POLSKA: wcześniejszy termin z art. 45 ust. 7 nie dotyczy, więc rezydencja nie wchodzi do rachunku"
+podstawy = []
+
+[[rachunek]]
+krok = "koniec_roku"
+dzialanie = "koniec_roku"
+z = ["na_dzien"]
+wynik = 2026-12-31
+podstawy = []
+
+[[rachunek]]
+krok = "wzor"
+dzialanie = "data_roku"
+z = ["krok.koniec_roku", "fakt.wzor_lat", "fakt.wzor_miesiac", "fakt.wzor_dzien"]
+wynik = 2027-04-30
+podstawy = [1]
+
+[[rachunek]]
+krok = "uznane_za_zlozone"
+dzialanie = "ustal"
+z = ["dane.zlozono"]
+wynik = 2027-04-20
+podstawy = [2]
+
+[[rachunek]]
+krok = "ostatni_dzien"
+dzialanie = "przyjmij"
+z = ["krok.wzor"]
+wynik = 2027-04-30
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin_korekty_opp_po_miesiacu"
+dzialanie = "przesun:MIESIACE"
+z = ["krok.ostatni_dzien", "fakt.opp_miesiace"]
+wynik = 2027-05-30
+podstawy = [3]
+
+[[rachunek]]
+krok = "termin_korekty_opp"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_korekty_opp_po_miesiacu"]
+wynik = 2027-05-31
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "w_terminie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["krok.uznane_za_zlozone", "krok.ostatni_dzien"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+uznane_za_zlozone = 2027-04-20
+ostatni_dzien = 2027-04-30
+termin_korekty_opp = 2027-05-31
+w_terminie = true
+
+[autor]
+sesja = "628-G14-PitReszta"
+dzien = 2027-01-02

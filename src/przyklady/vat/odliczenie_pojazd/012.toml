@@ -1,6 +1,6 @@
-opis = "Pojazd z ewidencją, pierwszy wydatek 10.09.2026, VAT-26 jeszcze nie złożony: odlicza się połowę VAT, termin 26.10.2026."
+opis = "Pojazd z ewidencją, pierwszy wydatek 10.09.2026, JPK przesłany 20.10.2026, VAT-26 nie złożono: termin minął 20.10.2026, odlicza się połowę VAT."
 na_dzien = 2026-09-10
-brak = ["ewidencja_od", "ewidencja_do", "przeslanie_jpk", "zlozenie_vat26"]
+brak = ["ewidencja_od", "ewidencja_do", "zlozenie_vat26"]
 
 [cechy]
 forma = "JDG"
@@ -12,6 +12,7 @@ vat = "CZYNNY"
 podstawa = "EWIDENCJA"
 dzien = 2026-09-10
 pierwszy_wydatek = 2026-09-10
+przeslanie_jpk = 2026-10-20
 
 [[fakt]]
 id = "udzial"
@@ -48,6 +49,11 @@ eli = "DU/2004/535"
 jednostka = "art. 86a ust. 1"
 cytat = "W przypadku wydatków związanych z pojazdami samochodowymi kwotę podatku naliczonego, o której mowa w art. 86 ust. 2, stanowi 50 % kwoty podatku:"
 
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86a ust. 12"
+cytat = "niepóźniej jednak niż w dniu przesłania ewidencji, o której mowa w art. 109 ust. 3."
+
 [[rachunek]]
 krok = "vat.pojazd_vat26.ustawowy"
 dzialanie = "dzien_miesiaca"
@@ -65,23 +71,23 @@ podstawy = [2]
 [[rachunek]]
 krok = "termin_vat26"
 dzialanie = "ustal"
-z = ["krok.vat.pojazd_vat26"]
-wynik = 2026-10-26
-podstawy = [1]
+z = ["krok.vat.pojazd_vat26", "dane.przeslanie_jpk"]
+wynik = 2026-10-20
+podstawy = [4]
 
 [[rachunek]]
 krok = "udzial"
 dzialanie = "ustal"
 z = ["dane.podstawa", "dane.dzien", "krok.termin_vat26", "fakt.udzial"]
 wynik = "0.50"
-podstawy = [1]
+podstawy = [3]
 
 [wynik]
 udzial = "0.50"
 
 [ustalenia]
-termin_vat26 = 2026-10-26
+termin_vat26 = 2026-10-20
 
 [autor]
-sesja = "318-E30-VatB"
+sesja = "636-636-R11-VatPrzyklady"
 dzien = 2027-01-02

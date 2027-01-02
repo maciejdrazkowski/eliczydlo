@@ -118,20 +118,13 @@ def _zawiadomienia(
 
 
 def przeksztalcenie_spolki(r: Rachunek, d: DanePrzeksztalceniaSpolki) -> Obliczenie:
-    # Przepis nie zna wyjątku, więc zakaz jest wynikiem reguły, a nie odmową: nie ma przekształcenia, więc nie ma zawiadomień.
+    # Zakaz jest wynikiem reguły, a nie odmową. O zawiadomieniach przy zakazie przepis nie mówi, więc ich się nie ustala.
     if d.w_upadlosci or d.dzieli_majatek_w_likwidacji:
         r.ustal(
             "przeksztalcenie_dozwolone",
             "Przekształcenie dozwolone",
             False,
             "Spółka w upadłości albo dzieląca majątek w likwidacji nie może się przekształcić.",
-            (KSH_551_4,),
-        )
-        r.ustal(
-            "zawiadomienia_wymagane",
-            "Zawiadomienia wymagane",
-            False,
-            "Bez przekształcenia zawiadomienia wspólników nie są wymagane.",
             (KSH_551_4,),
         )
         return r.wynik()

@@ -1,0 +1,38 @@
+opis = "Spółka cywilna: dochód liczy się u wspólników, więc zaliczek kwartalnych program nie liczy w spółce i odmawia."
+na_dzien = 2026-12-31
+brak = ["sprzedaz_brutto_poprzedni_rok", "kurs_euro"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+rok = "2026"
+rozpoczecie = 2015-03-01
+wczesniejsza_dzialalnosc = false
+
+[[pominiete]]
+pole = "rok"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "rozpoczecie"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "wczesniejsza_dzialalnosc"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[odmowa]
+kod = "pit.licz_dla_wspolnika"
+z = []
+podstawy = []
+
+[autor]
+sesja = "616-616-G10-PitZaliczki"
+dzien = 2027-01-02

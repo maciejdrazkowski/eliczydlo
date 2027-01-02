@@ -15,6 +15,7 @@ from eliczydlo.moduly.rdzen.dane_niewyplacalnosc import (
 )
 from eliczydlo.moduly.rdzen.podstawy import (
     BRAK_ZOO,
+    KC_864,
     KSH_299_1,
     KSH_299_2,
     KSH_299_4,
@@ -181,7 +182,7 @@ def niewyplacalnosc_osoby(r: Rachunek, d: DaneNiewyplacalnosci) -> Obliczenie:
             "Dłużnik",
             "każdy wspólnik",
             "W spółce cywilnej dłużnikiem jest każdy wspólnik.",
-            (PU_21_2,),
+            (KC_864,),
         )
     _niewyplacalnosc(r, (plynnosc,), (PU_11_1, PU_11_1A))
     return r.wynik()
