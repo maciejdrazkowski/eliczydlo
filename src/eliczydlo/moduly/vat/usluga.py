@@ -11,6 +11,13 @@ from eliczydlo.moduly.vat.usluga_kasowa import (
     zapisz_sprzedaz_brutto as zapisz_sprzedaz_brutto,
 )
 from eliczydlo.moduly.vat.usluga_kurs import dzien_kursu, moment_media_najem, zmien_zasade_kursu
+from eliczydlo.moduly.vat.usluga_metoda import (
+    KODY_ODMOW as KODY_ODMOW_METODY,
+    kasowa_sprawdz,
+    limit_z_poziomem,
+    podglad_ustaw_metode,
+    ustaw_metode,
+)
 from eliczydlo.moduly.vat.usluga_moment import adnotacje, moment
 from eliczydlo.moduly.vat.usluga_odliczenie import okres_korekty_zakupu
 from eliczydlo.moduly.vat.usluga_okres import byla_czynna as byla_czynna, okres_rozliczenia as okres_rozliczenia
@@ -48,6 +55,7 @@ KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_STANU_UE,
     *KODY_ODMOW_REJESTRACJI,
     *KODY_ODMOW_KASOWA,
+    *KODY_ODMOW_METODY,
 )
 
 __all__ = [
@@ -56,6 +64,10 @@ __all__ = [
     "byla_czynna",
     "dzien_kursu",
     "kasowa_obowiazek",
+    "kasowa_sprawdz",
+    "limit_z_poziomem",
+    "podglad_ustaw_metode",
+    "ustaw_metode",
     "maly_podatnik",
     "moment",
     "moment_media_najem",

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from eliczydlo.moduly.zus import usluga_zgloszenia
 from eliczydlo.moduly.zus.reguly import KODY_ODMOW
 from eliczydlo.moduly.zus.usluga_tytul import podglad_zapisz_rodzaj_renty, podleganie, zapisz_rodzaj_renty
 from eliczydlo.moduly.zus.usluga_zdrowotna_dane import zdrowotna_od_danych, zdrowotna_wspolnika_roku
@@ -21,8 +22,8 @@ __all__ = [
     "zobowiazania",
 ]
 
-# Każdy krok, który ma zobowiązania właściciela, dopisuje tu swoją część. Na tym kroku nie ma żadnej.
-CZESCI: tuple[Callable[[Kontekst, Okres], tuple[Zobowiazanie, ...]], ...] = ()
+# Każdy krok, który ma zobowiązania właściciela, dopisuje tu swoją część.
+CZESCI: tuple[Callable[[Kontekst, Okres], tuple[Zobowiazanie, ...]], ...] = (usluga_zgloszenia.zobowiazania_zgloszen,)
 
 
 def zobowiazania(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ...]:

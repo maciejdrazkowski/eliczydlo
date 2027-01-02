@@ -22,6 +22,7 @@ from eliczydlo.moduly.ryczalt.operacje_ustalenia import OPERACJE_USTALENIA, Oper
 from eliczydlo.moduly.ryczalt.operacje_sankcja import OPERACJE_SANKCJA, OperacjaSankcji
 from eliczydlo.moduly.ryczalt.operacje_nowi import OPERACJE_NOWI, OperacjaNowych
 from eliczydlo.moduly.ryczalt.operacje_zagranica import OPERACJE_ZAGRANICA, OperacjaZagranicy
+from eliczydlo.moduly.ryczalt.operacje_zamkniecie import OPERACJE_ZAMKNIECIA, OperacjaZamkniecia
 from eliczydlo.operacje.deklaracja import (
     CzynnoscWiersza,
     KolumnaWyniku,
@@ -138,6 +139,7 @@ OPERACJE: tuple[
     | OperacjaUstalen
     | OperacjaSankcji
     | OperacjaNowych
+    | OperacjaZamkniecia
     | OperacjaRegul,
     ...,
 ] = (
@@ -150,5 +152,6 @@ OPERACJE: tuple[
     *OPERACJE_USTALENIA,
     *OPERACJE_SANKCJA,
     *OPERACJE_NOWI,
+    *OPERACJE_ZAMKNIECIA,
     *OPERACJE_REGULY,
 )

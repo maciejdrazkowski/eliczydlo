@@ -6,7 +6,7 @@ from datetime import date
 from decimal import Decimal
 from typing import assert_never
 
-from eliczydlo.moduly.ordynacja import baza_decyzja, baza_raty, usluga_decyzja, usluga_raty_stan
+from eliczydlo.moduly.ordynacja import baza_decyzja, baza_raty, usluga_decyzja, usluga_raty_dra, usluga_raty_stan
 from eliczydlo.moduly.ordynacja.dane_decyzja import NosicielRat, Rata, RataDecyzji, Zobowiazanie67a
 from eliczydlo.moduly.ordynacja.dane_raty import (
     CofnijWplateRaty,
@@ -40,6 +40,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "ordynacja.odsetki_raty_skladka",
     "ordynacja.brak_terminu_pierwotnego",
     "ordynacja.decyzja_uzupelniona",
+    *usluga_raty_dra.KODY_ODMOW,
 )
 
 TABELA_WPLAT = baza_raty.TABELA_WPLAT
@@ -124,10 +125,14 @@ def zaplac_rate(k: Kontekst, p: ZaplacRate) -> WplataRaty:
     rata = _rata(k, p.rata_id)
     if not p.mimo_wplaty:
         _sprawdz_rejestr(k, rata, p)
+    uwaga = usluga_raty_dra.sprawdz_podzial(
+        k, rata, baza_raty.wplaty_czynne(k.conn, p.rata_id), p.kwota, p.data, p.skladki
+    )
     with transakcja(k.conn):
         wymagaj_aktywnej(k.conn, "ordynacja.rata_zaplac")
         wplata_id = baza_raty.dodaj_wplate(k.conn, p.rata_id, p.data, p.kwota, k.zegar.teraz())
-        wynik = WplataRaty(id=wplata_id, rata_id=p.rata_id, data=p.data, kwota=p.kwota)
+        usluga_raty_dra.zapisz_podzial(k, wplata_id, p.skladki)
+        wynik = WplataRaty(id=wplata_id, rata_id=p.rata_id, data=p.data, kwota=p.kwota, uwaga=uwaga)
         dziennik.zapisz(k, "ordynacja.rata_zaplac", TABELA_WPLAT, wplata_id, None, wynik)
     return wynik
 
@@ -137,6 +142,7 @@ def cofnij_wplate_raty(k: Kontekst, p: CofnijWplateRaty) -> int:
     with transakcja(k.conn):
         wymagaj_aktywnej(k.conn, "ordynacja.rata_wplata_cofnij")
         storno_id = baza_raty.storno_wplaty(k.conn, wplata.id, p.powod, k.zegar.teraz())
+        usluga_raty_dra.storno_podzialu(k, wplata.id, storno_id, p.powod)
         dziennik.zapisz(k, "ordynacja.rata_wplata_cofnij", TABELA_WPLAT, storno_id, wplata, None, powod=p.powod)
     return storno_id
 
@@ -144,12 +150,17 @@ def cofnij_wplate_raty(k: Kontekst, p: CofnijWplateRaty) -> int:
 def popraw_wplate_raty(k: Kontekst, p: PoprawWplateRaty) -> int:
     wplata = _czynna_wplata(k, p.wplata_id)
     _sprawdz_wplate(k, p.data, p.kwota)
+    # Poprawiana wpłata zostaje poza sumą, bo jej kwota idzie do nowej wpłaty.
+    inne = tuple(w for w in baza_raty.wplaty_czynne(k.conn, wplata.rata_id) if w.id != wplata.id)
+    uwaga = usluga_raty_dra.sprawdz_podzial(k, _rata(k, wplata.rata_id), inne, p.kwota, p.data, p.skladki)
     teraz = k.zegar.teraz()
     with transakcja(k.conn):
         wymagaj_aktywnej(k.conn, "ordynacja.rata_wplata_popraw")
-        baza_raty.storno_wplaty(k.conn, wplata.id, p.powod, teraz)
+        storno_id = baza_raty.storno_wplaty(k.conn, wplata.id, p.powod, teraz)
+        usluga_raty_dra.storno_podzialu(k, wplata.id, storno_id, p.powod)
         poprawka_id = baza_raty.poprawka_wplaty(k.conn, wplata.id, wplata.rata_id, p.data, p.kwota, p.powod, teraz)
-        poprawka = WplataRaty(id=poprawka_id, rata_id=wplata.rata_id, data=p.data, kwota=p.kwota)
+        usluga_raty_dra.zapisz_podzial(k, poprawka_id, p.skladki)
+        poprawka = WplataRaty(id=poprawka_id, rata_id=wplata.rata_id, data=p.data, kwota=p.kwota, uwaga=uwaga)
         dziennik.zapisz(k, "ordynacja.rata_wplata_popraw", TABELA_WPLAT, poprawka_id, wplata, poprawka, powod=p.powod)
     return poprawka_id
 

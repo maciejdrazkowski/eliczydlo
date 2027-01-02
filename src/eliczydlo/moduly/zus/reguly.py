@@ -7,6 +7,7 @@ from eliczydlo.moduly.zus.dane_mzp import DaneLimituMzp, DaneMzp
 from eliczydlo.moduly.zus.dane_naleznosci import DanePrzedawnienia, DaneZwrotu
 from eliczydlo.moduly.zus.dane_przerwy import DaneOpieki, DaneSkutkow
 from eliczydlo.moduly.zus.dane_terminy import DaneChorobowego, DaneTerminu, DaneTerminuMzp, DaneZgloszenia
+from eliczydlo.moduly.zus.dane_zgloszenia import DaneZgloszeniaPlatnika
 from eliczydlo.moduly.zus.dane_tytul import DaneOkresuTytulu, DaneZbiegu
 from eliczydlo.moduly.zus.dane_zdrowotna import (
     DaneKwotowe,
@@ -38,6 +39,7 @@ from eliczydlo.moduly.zus.reguly_przerwy import (
     WYBOR_SKUTKI,
 )
 from eliczydlo.moduly.zus.reguly_terminy import WYBOR_CHOROBOWEGO, WYBOR_MZP, WYBOR_SKLADEK, WYBOR_ZGLOSZENIA
+from eliczydlo.moduly.zus.reguly_zgloszenia import WYBOR_ZGLOSZENIA_PLATNIKA
 from eliczydlo.moduly.zus.reguly_tytul import WYBOR_OKRESU_TYTULU, WYBOR_ZBIEGU
 from eliczydlo.moduly.zus.reguly_zdrowotna import (
     ZDROWOTNA_KWOTOWA,
@@ -95,6 +97,12 @@ KODY_ODMOW: tuple[str, ...] = (
     "zus.brak_rodzaju_renty",
     "zus.brak_odpowiedzi",
     "zus.chorobowe_bez_obowiazku",
+    "zus.zgloszenie_z_przyszlosci",
+    "zus.okres_zgloszony",
+    "zus.okres_zgloszenia_nie_ma",
+    "zus.zgloszenie_brak_okresu",
+    "zus.brak_przyczyny_wyrejestrowania",
+    "zus.spolka_cywilna_przez_ceidg",
     KOD_DEKLAROWANA_BEZ_KOREKTY,
     KOD_NIEZDOLNOSC_DATY,
     KOD_NIEZDOLNOSC_NAKLADA_SIE,
@@ -128,13 +136,15 @@ WYBORY: tuple[
     | Wybor[DaneRoczneRyczaltu]
     | Wybor[DaneRokuWspolnika]
     | Wybor[DaneMzp]
-    | Wybor[DaneLimituMzp],
+    | Wybor[DaneLimituMzp]
+    | Wybor[DaneZgloszeniaPlatnika],
     ...,
 ] = (
     WYBOR_SKLADEK,
     WYBOR_OKRESU_TYTULU,
     WYBOR_ZBIEGU,
     WYBOR_ZGLOSZENIA,
+    WYBOR_ZGLOSZENIA_PLATNIKA,
     WYBOR_MZP,
     WYBOR_PODSTAWA_MZP,
     WYBOR_LIMIT_MZP,

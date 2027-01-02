@@ -34,6 +34,10 @@ from eliczydlo.moduly.ordynacja.reguly_czynny_zal import KODY_ODMOW as KODY_ODMO
 from eliczydlo.moduly.ordynacja.reguly_czynny_zal import WYBORY as WYBORY_CZYNNY_ZAL
 from eliczydlo.moduly.ordynacja.reguly_decyzja import WYBORY as WYBORY_DECYZJA
 from eliczydlo.moduly.ordynacja.reguly_raty import WYBORY as WYBORY_RATY
+from eliczydlo.moduly.ordynacja.dane_koszt_rat import DaneDziennegoKosztu, PlanRat
+from eliczydlo.moduly.ordynacja.reguly_koszt_rat import KODY_ODMOW as KODY_ODMOW_KOSZT_RAT
+from eliczydlo.moduly.ordynacja.reguly_koszt_rat import WYBORY_KOSZT_RAT
+from eliczydlo.moduly.ordynacja.usluga_koszt_rat import KODY_ODMOW as KODY_ODMOW_USLUGA_KOSZT_RAT
 from eliczydlo.moduly.ordynacja.dane_interpretacja import DaneMilczacej, DaneOchrony, DaneOplaty
 from eliczydlo.moduly.ordynacja.reguly_e_us import KODY_ODMOW as KODY_ODMOW_E_US
 from eliczydlo.moduly.ordynacja.reguly_e_us import WYBORY_E_US
@@ -109,7 +113,9 @@ WYBORY: tuple[
     | Wybor[DanePismaAutomatycznego]
     | Wybor[DaneWplatyPoAkceptacji]
     | Wybor[DaneKorektyOrganu]
-    | Wybor[DaneZadaniaJpk],
+    | Wybor[DaneZadaniaJpk]
+    | Wybor[PlanRat]
+    | Wybor[DaneDziennegoKosztu],
     ...
 ] = (
     ODSETKI_USTAWOWE,
@@ -132,6 +138,7 @@ WYBORY: tuple[
     *WYBORY_WPLATA,
     *WYBORY_DECYZJA,
     *WYBORY_RATY,
+    *WYBORY_KOSZT_RAT,
     ODSETKI_HANDLOWE,
     REKOMPENSATA_HANDLOWA,
     *WYBORY_CZYNNY_ZAL,
@@ -159,4 +166,6 @@ KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_KALENDARZ,
     *KODY_ODMOW_E_US,
     *KODY_ODMOW_RATY,
+    *KODY_ODMOW_KOSZT_RAT,
+    *KODY_ODMOW_USLUGA_KOSZT_RAT,
 )

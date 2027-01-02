@@ -6,6 +6,7 @@ Zebrane z plików tematycznych `przyklady_operacji_<temat>.py`. Operacje bez prz
 from __future__ import annotations
 
 from tests.moduly.vat.przyklady_operacji_limit import PRZYKLADY_LIMIT
+from tests.moduly.vat.przyklady_operacji_metoda import PRZYKLADY_METODA
 from tests.moduly.vat.przyklady_operacji_odczyt import PRZYKLADY_ODCZYT
 from tests.moduly.vat.przyklady_operacji_pojazd import PRZYKLADY_POJAZD
 from tests.moduly.vat.przyklady_operacji_proporcja import PRZYKLADY_PROPORCJA
@@ -23,6 +24,7 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
     *PRZYKLADY_PRZELEW,
     *PRZYKLADY_REJESTRACJA,
     *PRZYKLADY_LIMIT,
+    *PRZYKLADY_METODA,
     *PRZYKLADY_POJAZD,
     *PRZYKLADY_PROPORCJA,
     *PRZYKLADY_PRZEKAZANIE,

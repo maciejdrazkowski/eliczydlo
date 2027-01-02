@@ -1,4 +1,4 @@
-"""Usługa zagranicznych jednostek kontrolowanych: zapis i cofnięcie jednostki, lista roku i termin rejestru.
+"""Usługa zagranicznych jednostek kontrolowanych CIT: zapis i cofnięcie jednostki, lista roku i termin rejestru.
 
 Każdy zapis idzie w transakcji i zostaje w dzienniku. Status liczy `reguly_cfc`, a SQL jest w `baza_cfc`.
 """
@@ -14,6 +14,7 @@ from eliczydlo.moduly.cit.dane_cfc import (
     DaneStatusuCfc,
     DaneTerminuRejestrowCfc,
     JednostkaCfc,
+    KwotyPodatkuCfc,
     ListaCfc,
     PokazCfc,
     StatusCfc,
@@ -21,15 +22,7 @@ from eliczydlo.moduly.cit.dane_cfc import (
     ZapiszCfc,
     ZapisanyCfc,
 )
-from eliczydlo.moduly.cit.reguly_cfc import (
-    KLUCZ_USTALENIA_TERMINU,
-    KOD_BEZ_POWODU,
-    KOD_DNI,
-    KOD_NIEZNANA,
-    KOD_PODATNICY,
-    WYBOR_CFC,
-    WYBOR_TERMIN_REJESTROW,
-)
+from eliczydlo.moduly.cit.reguly_cfc import KLUCZ_USTALENIA_TERMINU, WYBOR_CFC, WYBOR_TERMIN_REJESTROW
 from eliczydlo.moduly.cit.usluga_rok import rok_podatkowy
 from eliczydlo.silnik import dziennik
 from eliczydlo.silnik.kontekst import Kontekst
@@ -43,6 +36,14 @@ from eliczydlo.silnik.transakcja import transakcja
 _TABELA = "cit_cfc_rok"
 _OP_ZAPISZ = "cit.cfc_zapisz"
 _OP_COFNIJ = "cit.cfc_cofnij"
+
+KOD_DNI = "cit.cfc_dni"
+KOD_PODATNICY = "cit.cfc_podatnicy"
+KOD_ROK = "cit.cfc_rok"
+KOD_NIEZNANA = "cit.cfc_nieznana"
+KOD_BEZ_POWODU = "cit.cfc_bez_powodu"
+# Kody z usługi. Odmowy reguł są w `reguly_cfc.KODY_ODMOW`.
+KODY_ODMOW: tuple[str, ...] = (KOD_DNI, KOD_PODATNICY, KOD_ROK, KOD_NIEZNANA, KOD_BEZ_POWODU)
 
 
 def zapisz_cfc(k: Kontekst, p: ZapiszCfc) -> ZapisanyCfc:
@@ -92,18 +93,32 @@ def pokaz_cfc(k: Kontekst, p: PokazCfc) -> ListaCfc:
     return ListaCfc(wiersze)
 
 
-def termin_rejestrow(k: Kontekst, p: DaneTerminuRejestrowCfc) -> Termin:
+def termin_rejestrow(k: Kontekst, otrzymano: date) -> Termin:
+    """Dzień, do którego trzeba udostępnić rejestr po żądaniu urzędu, art. 24a ust. 14."""
+    dane = DaneTerminuRejestrowCfc(otrzymano)
     obliczenie = policz(
         WYBOR_TERMIN_REJESTROW,
-        p,
-        cechy=k.firma.na_dzien(p.otrzymano),
-        na_dzien=p.otrzymano,
+        dane,
+        cechy=k.firma.na_dzien(otrzymano),
+        na_dzien=otrzymano,
         przepisy=k.przepisy,
     )
     termin = obliczenie.termin(KLUCZ_USTALENIA_TERMINU)
     if termin is None:
         raise ValueError("Termin rejestru bez terminu to błąd programu.")
     return termin
+
+
+def opis_statusu(status: StatusCfc) -> str:
+    if status.jest_cfc:
+        opis = f"Kontrolowana, {status.punkt}"
+    elif status.punkt == "ust. 16":
+        opis = "Nie, działalność w UE, ust. 16"
+    else:
+        opis = "Nie"
+    if status.rejestr_wymagany:
+        opis += ", rejestr wymagany"
+    return opis
 
 
 def _sprawdz_zapisu(p: ZapiszCfc) -> None:
@@ -146,21 +161,9 @@ def _zakres(okres: Okres) -> str:
     return f"{okres.od:%d.%m.%Y} do {okres.do:%d.%m.%Y}"
 
 
-def opis_statusu(status: StatusCfc) -> str:
-    if status.jest_cfc:
-        opis = f"Kontrolowana, {status.punkt}"
-    elif status.punkt == "ust. 16":
-        opis = "Nie, działalność w UE, ust. 16"
-    else:
-        opis = "Nie"
-    if status.rejestr_wymagany:
-        opis += ", rejestr wymagany"
-    return opis
-
-
 def _naglowek(p: ZapiszCfc) -> dict[str, int | str | None]:
     s = p.status
-    t = p.podatek
+    t: KwotyPodatkuCfc = p.podatek
     return {
         "nazwa": p.nazwa.strip(),
         "kraj": p.kraj.strip(),

@@ -24,6 +24,10 @@ KSH_584_13 = Podstawa("DU/2000/1037", "art. 584(13)")
 KSH_270_2 = Podstawa("DU/2000/1037", "art. 270 pkt 2")
 KSH_270_2_1 = Podstawa("DU/2000/1037", "art. 270 pkt 2(1)")
 KSH_274_2 = Podstawa("DU/2000/1037", "art. 274 § 2")
+
+# Termin raty podatku od nieruchomości: ust. 7 dla osób fizycznych z decyzji, ust. 9 pkt 3 dla osób prawnych z deklaracji.
+PL_6_7 = Podstawa("DU/1991/31", "art. 6 ust. 7")
+PL_6_9_3 = Podstawa("DU/1991/31", "art. 6 ust. 9 pkt 3")
 KSH_275_2 = Podstawa("DU/2000/1037", "art. 275 § 2")
 KSH_286_1 = Podstawa("DU/2000/1037", "art. 286 § 1")
 KSH_289_1 = Podstawa("DU/2000/1037", "art. 289 § 1")
@@ -133,3 +137,12 @@ KSH_186_1 = Podstawa("DU/2000/1037", "art. 186 § 1")
 KSH_186_2 = Podstawa("DU/2000/1037", "art. 186 § 2")
 KSH_187_1 = Podstawa("DU/2000/1037", "art. 187 § 1")
 KSH_188_3 = Podstawa("DU/2000/1037", "art. 188 § 3")
+
+# Zarząd spółki z o.o.: KSH DU/2000/1037 (t.j. 2024 poz. 18), art. 11 § 3, 202 § 1 do 4, 206 § 1 i 223.
+KSH_11_3 = Podstawa("DU/2000/1037", "art. 11 § 3")
+KSH_202_1 = Podstawa("DU/2000/1037", "art. 202 § 1")
+KSH_202_2 = Podstawa("DU/2000/1037", "art. 202 § 2")
+KSH_202_3 = Podstawa("DU/2000/1037", "art. 202 § 3")
+KSH_202_4 = Podstawa("DU/2000/1037", "art. 202 § 4")
+KSH_206_1 = Podstawa("DU/2000/1037", "art. 206 § 1")
+KSH_223 = Podstawa("DU/2000/1037", "art. 223")

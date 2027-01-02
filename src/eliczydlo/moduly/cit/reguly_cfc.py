@@ -1,7 +1,6 @@
-"""Reguły zagranicznej jednostki kontrolowanej CIT: status jednostki i termin rejestru.
+"""Reguły zagranicznej jednostki kontrolowanej CIT, art. 24a ustawy o CIT: status jednostki i termin rejestru.
 
-Progi czyta się z `przepisy/dane/cit.toml`. Porównania idą na kwotach w złotych i na ułamkach, bez dzielenia,
-więc próg nie zaokrągla się po drodze.
+Progi są w `przepisy/dane/cit.toml`. Porównania idą na kwotach w złotych i na ułamkach, bez zaokrągleń po drodze.
 """
 
 from __future__ import annotations
@@ -39,24 +38,11 @@ from eliczydlo.silnik.wybor import Gdy, Wiersz, Wybor
 
 KOD_UDZIAL = "cit.cfc_udzial"
 KOD_PRZYCHODY_ZERO = "cit.cfc_przychody_zero"
-KOD_DNI = "cit.cfc_dni"
-KOD_PODATNICY = "cit.cfc_podatnicy"
-KOD_NIEZNANA = "cit.cfc_nieznana"
-KOD_BEZ_POWODU = "cit.cfc_bez_powodu"
-KOD_ROK = "cit.cfc_rok"
-KODY_ODMOW: tuple[str, ...] = (
-    KOD_UDZIAL,
-    KOD_PRZYCHODY_ZERO,
-    KOD_DNI,
-    KOD_PODATNICY,
-    KOD_NIEZNANA,
-    KOD_BEZ_POWODU,
-    KOD_ROK,
-)
+KODY_ODMOW: tuple[str, ...] = (KOD_UDZIAL, KOD_PRZYCHODY_ZERO)
 
 KLUCZ_WYBORU_STATUSU = "cit.cfc_status"
 KLUCZ_WYBORU_TERMINU = "cit.cfc_rejestr_termin"
-# Przepis terminu w danych przepisów. Dzień liczy się od dnia otrzymania żądania.
+# Przepis terminu w danych przepisów. Liczy się od dnia otrzymania żądania, nie od końca roku.
 KLUCZ_TERMINU = "cit.cfc_termin_rejestrow"
 # Ustalenie, pod którym termin trafia do wyniku. Usługa czyta termin po tej nazwie.
 KLUCZ_USTALENIA_TERMINU = "termin_rejestrow"
@@ -65,24 +51,25 @@ _OKNO_OD_ROKU = Okno(OD_ROKU_PODATKOWEGO, None)
 _GDY_SPOLKA_CIT = Gdy(forma=(Forma.SPOLKA_ZOO,), opodatkowanie=(Opodatkowanie.CIT, Opodatkowanie.CIT_ESTONSKI))
 
 
-def _odmowa(kod: str, komunikat: str, co_dalej: str, pole: str) -> Odmowa:
-    return Odmowa(kod=kod, komunikat=komunikat, co_dalej=co_dalej, pole=pole)
-
-
 def _sprawdz(d: DaneStatusuCfc) -> None:
     if not Decimal(0) <= d.udzial <= Decimal(1):
-        raise _odmowa(KOD_UDZIAL, "Udział musi być ułamkiem od 0 do 1.", "Popraw udział.", "udzial")
+        raise Odmowa(
+            kod=KOD_UDZIAL,
+            komunikat="Udział musi być ułamkiem od 0 do 1.",
+            co_dalej="Popraw udział.",
+            pole="udzial",
+        )
     if d.przychody <= 0:
-        raise _odmowa(
-            KOD_PRZYCHODY_ZERO,
-            "Bez przychodów nie da się policzyć udziałów.",
-            "Wpisz przychody jednostki albo oceń ją według aktywów.",
-            "przychody",
+        raise Odmowa(
+            kod=KOD_PRZYCHODY_ZERO,
+            komunikat="Bez przychodów nie da się policzyć udziałów.",
+            co_dalej="Wpisz przychody jednostki albo oceń ją według aktywów.",
+            pole="przychody",
         )
 
 
 def _punkt(pkt1: bool, pkt2: bool, pkt3: bool, pkt5: bool, pkt4: bool) -> str:
-    # Kolejność 1, 2, 3, 5, 4 wybiera punkt do wyniku, gdy pasuje więcej niż jeden.
+    # Kolejność 1, 2, 3, 5, 4 wybiera punkt do wyniku, gdy pasuje więcej niż jeden. Pkt 5 przed 4 jak w ust. 6a.
     for nazwa, spelniony in (("pkt 1", pkt1), ("pkt 2", pkt2), ("pkt 3", pkt3), ("pkt 5", pkt5), ("pkt 4", pkt4)):
         if spelniony:
             return nazwa
@@ -97,6 +84,7 @@ def cfc_status(r: Rachunek, d: DaneStatusuCfc) -> Obliczenie:
         "kontrola.udzial", "Udział większy niż próg kontroli", udzial, Relacja.WIEKSZE,
         r.przepis("cit.cfc_kontrola"), przepisy=(CIT_24A_3_3A, CIT_24A_3_4A, CIT_24A_3_5A),
     )
+    # Kontrola to udział ponad próg albo kontrola faktyczna. Pkt 3 lit. a, pkt 4 lit. a i pkt 5 lit. a to tę samą kontrolę.
     kontrola = udzial_ponad or d.kontrola_faktyczna
     r.ustal(
         "kontrola", "Kontrola nad jednostką", kontrola, "Udział większy niż próg albo kontrola faktyczna.",
@@ -114,8 +102,10 @@ def cfc_status(r: Rachunek, d: DaneStatusuCfc) -> Obliczenie:
         prog_pasywnych, przepisy=(CIT_24A_3_3B,),
     )
 
-    # Podatek hipotetyczny i zapłacony liczy się w złotych, bo tak podaje go użytkownik.
-    hipotetyczny = r.dana("podatek.hipotetyczny", "Podatek, gdyby płaciła polski CIT", d.podatek_polski_hipotetyczny, Jednostka.ZL)
+    # Niski podatek: różnica między podatkiem hipotetycznym a zapłaconym ma być co najmniej progiem części hipotetycznego.
+    hipotetyczny = r.dana(
+        "podatek.hipotetyczny", "Podatek, gdyby płaciła polski CIT", d.podatek_polski_hipotetyczny, Jednostka.ZL,
+    )
     zaplacony = r.dana("podatek.zaplacony", "Podatek faktycznie zapłacony", d.podatek_zaplacony, Jednostka.ZL)
     roznica = r.roznica(
         "podatek.roznica", "Różnica podatku hipotetycznego i zapłaconego", hipotetyczny, zaplacony,
@@ -135,13 +125,13 @@ def cfc_status(r: Rachunek, d: DaneStatusuCfc) -> Obliczenie:
     aktywa_do_proporcji = r.dana(
         "aktywa_do_proporcji", "Aktywa pasywne do proporcji", d.aktywa_do_proporcji, Jednostka.ZL,
     )
-    prog_pasywnych_aktywow = r.iloczyn(
+    prog_przychodow_aktywow = r.iloczyn(
         "pkt4.prog_przychodow", "Próg przychodów pasywnych od aktywów pasywnych", aktywa_pasywne,
         r.przepis("cit.cfc_przychody_do_aktywow"), przepisy=(CIT_24A_3_4C,),
     )
     pasywne_pkt4 = r.porownaj(
         "pkt4.przychody", "Przychody pasywne mniejsze niż próg od aktywów", przychody_pasywne, Relacja.MNIEJSZE,
-        prog_pasywnych_aktywow, przepisy=(CIT_24A_3_4C,),
+        prog_przychodow_aktywow, przepisy=(CIT_24A_3_4C,),
     )
     prog_aktywow = r.iloczyn(
         "pkt4.prog_aktywow", "Próg udziału aktywów w aktywach jednostki", aktywa,
@@ -181,8 +171,9 @@ def cfc_status(r: Rachunek, d: DaneStatusuCfc) -> Obliczenie:
     )
 
     pkt1 = d.panstwo is PanstwoCfc.SZKODLIWE
+    # Pkt 3 to trzy warunki naraz: kontrola, przychody pasywne i niski podatek.
     pkt3 = kontrola and pasywne_pkt3 and niski
-    # Państwo bez wymiany informacji: punkt 2 zostaje tylko wtedy, gdy spełnione są wszystkie warunki punktu 3.
+    # Ust. 10: państwo bez wymiany informacji liczy się tylko wtedy, gdy spełnione są wszystkie warunki pkt 3.
     pkt2 = d.panstwo is PanstwoCfc.BEZ_WYMIANY_INFORMACJI and pkt3
     pkt5 = kontrola and dochod_ponad and niepowiazani_pkt5 and niski
     pkt4 = kontrola and niski and pasywne_pkt4 and aktywa_pkt4
@@ -195,12 +186,13 @@ def cfc_status(r: Rachunek, d: DaneStatusuCfc) -> Obliczenie:
     if ue:
         jest = False
         punkt = "ust. 16"
-        # Rejestr zostaje dla jednostek spełniających warunki punktu 3, art. 24a ust. 13.
+        # Ust. 13 zdanie drugie: dla jednostek z siedzibą w UE albo EOG rejestr obejmuje tylko spełniające pkt 3.
         rejestr = pkt3
     else:
         punkt = _punkt(pkt1, pkt2, pkt3, pkt5, pkt4)
         jest = punkt != ""
-        rejestr = d.panstwo in (PanstwoCfc.SZKODLIWE, PanstwoCfc.BEZ_WYMIANY_INFORMACJI) or kontrola
+        # Ust. 13 zdanie pierwsze: rejestr dla pkt 1 i 2 oraz pkt 3 lit. a, czyli dla kontroli. Ust. 10 odsyła do ust. 13.
+        rejestr = pkt1 or d.panstwo is PanstwoCfc.BEZ_WYMIANY_INFORMACJI or kontrola
 
     r.ustal(
         "punkt", "Punkt art. 24a ust. 3, który przesądza o statusie", punkt,
@@ -220,7 +212,7 @@ def cfc_status(r: Rachunek, d: DaneStatusuCfc) -> Obliczenie:
 
 
 def termin_rejestrow(r: Rachunek, d: DaneTerminuRejestrowCfc) -> Obliczenie:
-    """Termin rejestru po żądaniu urzędu: liczba dni od dnia otrzymania żądania z danych przepisów."""
+    """Termin udostępnienia rejestru po żądaniu urzędu, art. 24a ust. 14."""
     r.termin(KLUCZ_TERMINU, d.otrzymano, jako=KLUCZ_USTALENIA_TERMINU)
     return r.wynik()
 

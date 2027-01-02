@@ -704,3 +704,58 @@ def suma_odliczen_ulgi_roku_gr(
         {"ulga": ulga, "osoba": osoba_id, "rok": rok_powstania},
     ).fetchone()
     return int(wiersz[0])
+
+
+def czynne_kwoty_ulgi(
+    conn: sqlite3.Connection, ulga: str, osoba_id: int | None, kolumna_lat: str, rok: int
+) -> tuple[KwotaUlgi, ...]:
+    # Kolumna lat to rok_powstania albo rok_liczenia; inna nazwa nie wchodzi do zapytania.
+    if kolumna_lat not in ("rok_powstania", "rok_liczenia"):
+        raise ValueError(f"Nieznana kolumna lat ulgi: {kolumna_lat}.")
+    wiersze: list[tuple[int, str, int, int, int | None, int, int]] = conn.execute(
+        f"SELECT {_KOLUMNY_KWOTY_ULGI} FROM ulga_kwota w WHERE w.ulga = :ulga AND w.osoba_id IS :osoba "
+        f"AND w.{kolumna_lat} = :rok AND {_czynny_wiersz('w', 'ulga_kwota')} ORDER BY w.id",
+        {"ulga": ulga, "osoba": osoba_id, "rok": rok},
+    ).fetchall()
+    return tuple(KwotaUlgi(*wiersz) for wiersz in wiersze)
+
+
+def suma_kwot_ulgi_przed_gr(conn: sqlite3.Connection, ulga: str, rok: int, osoba_id: int | None) -> int:
+    # Czynne kwoty ulgi z lat przed rokiem, w groszach. Tyle zajmuje limit termomodernizacji przed bieżącym zeznaniem.
+    wiersz: tuple[int] = conn.execute(
+        "SELECT COALESCE(SUM(k.kwota_gr), 0) FROM ulga_kwota k WHERE k.ulga = :ulga AND k.osoba_id IS :osoba "
+        f"AND k.rok_powstania < :rok AND {_czynny_wiersz('k', 'ulga_kwota')}",
+        {"ulga": ulga, "osoba": osoba_id, "rok": rok},
+    ).fetchone()
+    return int(wiersz[0])
+
+
+def odliczenia_kwoty_przed(conn: sqlite3.Connection, ulga_kwota_id: int, rok: int) -> tuple[tuple[int, int], ...]:
+    # Czynne odliczenia jednej kwoty z lat przed rokiem, pogrupowane po roku odliczenia: (rok, kwota w groszach).
+    wiersze: list[tuple[int, int]] = conn.execute(
+        "SELECT o.rok, SUM(o.kwota_gr) FROM ulga_odliczenie o WHERE o.ulga_kwota_id = ? AND o.rok < ? "
+        f"AND o.sposob = 'odliczenie' AND {_czynny_wiersz('o', 'ulga_odliczenie')} GROUP BY o.rok ORDER BY o.rok",
+        (ulga_kwota_id, rok),
+    ).fetchall()
+    return tuple((int(rok_odliczenia), int(gr)) for rok_odliczenia, gr in wiersze)
+
+
+def odliczenia_ulgi_roku(conn: sqlite3.Connection, ulga: str, rok: int, osoba_id: int | None) -> tuple[int, ...]:
+    # Czynne odliczenia z jednego roku zeznania ze wszystkich kwot ulgi osoby, bez odliczeń z zaliczek.
+    wiersze: list[tuple[int]] = conn.execute(
+        "SELECT o.id FROM ulga_odliczenie o JOIN ulga_kwota k ON k.id = o.ulga_kwota_id "
+        "WHERE k.ulga = :ulga AND k.osoba_id IS :osoba AND o.rok = :rok AND o.sposob = 'odliczenie' "
+        f"AND {_czynny_wiersz('o', 'ulga_odliczenie')} AND {_czynny_wiersz('k', 'ulga_kwota')} ORDER BY o.id",
+        {"ulga": ulga, "osoba": osoba_id, "rok": rok},
+    ).fetchall()
+    return tuple(wiersz[0] for wiersz in wiersze)
+
+
+def czynne_zgloszenia_wszystkich(conn: sqlite3.Connection, rodzaj: str, ulga: str) -> tuple[WierszZgloszenia, ...]:
+    # Zgłoszenia wszystkich osób, bo informacja o kosztach dotyczy także wspólników.
+    wiersze: list[tuple[int, str, str, int, int | None, str]] = conn.execute(
+        f"SELECT {_KOLUMNY_ZGLOSZENIA} FROM ulga_zgloszenie w WHERE w.rodzaj = :rodzaj AND w.ulga = :ulga "
+        f"AND {_czynny_wiersz('w', 'ulga_zgloszenie')} ORDER BY w.id",
+        {"rodzaj": rodzaj, "ulga": ulga},
+    ).fetchall()
+    return tuple(WierszZgloszenia(*wiersz) for wiersz in wiersze)

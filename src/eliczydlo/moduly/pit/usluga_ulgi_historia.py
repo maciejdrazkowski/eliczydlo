@@ -2,16 +2,28 @@
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 
-from eliczydlo.moduly.pit import baza, usluga_ulgi
+from eliczydlo.moduly.pit import baza, usluga_ulgi, usluga_ulgi_firmy
 from eliczydlo.moduly.pit.dane_ulgi import Ulga
-from eliczydlo.moduly.pit.dane_ulgi_firmy import CofnijHistorie, WpiszHistorie, ZapisanaHistoria
+from eliczydlo.moduly.pit.dane_ulgi_firmy import (
+    CofnijHistorie,
+    RodzajUlgi,
+    RodzajZgloszenia,
+    WpiszHistorie,
+    ZapisanaHistoria,
+    typ_tresci,
+)
+from eliczydlo.moduly.pit.usluga_ulgi_rozliczenie import liczenie_ulgi
 from eliczydlo.moduly.rdzen import usluga_zlozenia
+from eliczydlo.silnik.firma import Opodatkowanie
+from eliczydlo.silnik.kodek import z_json
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okres
 from eliczydlo.silnik.transakcja import transakcja, wymagaj_aktywnej
+from eliczydlo.silnik.zobowiazanie import Zobowiazanie
 
 # Odmowy zapisu i cofania, każda jako trójka kod, komunikat, co dalej.
 _HISTORIA_ROK = (
@@ -96,3 +108,54 @@ def cofnij_historie(k: Kontekst, c: CofnijHistorie) -> ZapisanaHistoria:
             usluga_ulgi.cofnij_odliczenie_ulgi(k, odliczenie_id, c.powod)
         cofniecie_id = usluga_ulgi.cofnij_kwote_ulgi(k, c.ulga_kwota_id, c.powod)
     return ZapisanaHistoria(cofniecie_id, Decimal(0), "Cofnięto ulgę sprzed programu.")
+
+
+# Informacje o kosztach, które składa się w zeznaniu za rok zgłoszenia: rodzaj ulgi, klucz i nazwa zobowiązania.
+_INFORMACJE_ULG: tuple[tuple[RodzajUlgi, str, str], ...] = (
+    (RodzajUlgi.SPORT_KULTURA_NAUKA, "pit.informacja_sponsoring", "Informacja o kosztach sponsoringu"),
+    (RodzajUlgi.ROBOTYZACJA, "pit.informacja_robotyzacja", "Informacja o kosztach robotyzacji"),
+)
+
+
+def _zlozono(k: Kontekst, rok: int, osoba_id: int | None) -> date | None:
+    okres = Okres.rok(rok)
+    for rodzaj in _RODZAJE_ZEZNANIA:
+        for deklaracja in usluga_zlozenia.deklaracje(k, rodzaj, okres, osoba_id):
+            if deklaracja.zlozono is not None:
+                return deklaracja.zlozono
+    return None
+
+
+def zobowiazania_ulg(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ...]:
+    """Informacje o sponsoringu i robotyzacji wchodzą do okresu według terminu zeznania za rok zgłoszenia."""
+    wynik: list[Zobowiazanie] = []
+    for rodzaj, klucz, nazwa in _INFORMACJE_ULG:
+        for wiersz in baza.czynne_zgloszenia_wszystkich(k.conn, RodzajZgloszenia.ULGA.value, rodzaj.value):
+            z = z_json(typ_tresci(RodzajZgloszenia.ULGA, rodzaj), wiersz.tresc)
+            liczenie = liczenie_ulgi(k, rodzaj, wiersz.rok, z.wspolnik_id, Decimal(0), Decimal(0))
+            if liczenie is None:
+                raise ValueError(f"Zgłoszenie {wiersz.id} ma czynny wiersz, a reguła go nie liczy.")
+            podatnik = usluga_ulgi_firmy.podatnik_ulgi(k, wiersz.rok, z.wspolnik_id)
+            # Termin zeznania zależy od formy, tak jak w regule informacji.
+            klucz_terminu = (
+                "pit.zeznanie_liniowe"
+                if podatnik.cechy.opodatkowanie is Opodatkowanie.LINIOWY
+                else "pit.zeznanie_skala_termin"
+            )
+            termin = liczenie.obliczenie.termin(klucz_terminu)
+            if termin is None:
+                raise ValueError(f"Reguła {rodzaj.value} nie ma terminu {klucz_terminu}.")
+            if not okres.od <= termin.dzien <= okres.do:
+                continue
+            wynik.append(
+                Zobowiazanie(
+                    klucz=klucz,
+                    nazwa=nazwa,
+                    kwota=None,
+                    termin=termin,
+                    encja="ulga_zgloszenie",
+                    encja_id=str(wiersz.id),
+                    zalatwiono=_zlozono(k, wiersz.rok, podatnik.osoba_id),
+                )
+            )
+    return tuple(wynik)

@@ -1,4 +1,4 @@
-"""Wybór programu odrzuca literówki w okno.toml i jawny `--config` bez pliku.
+"""Wybór programu odrzuca literówki w okno.toml.
 
 Stara baza w configu wybiera stary program, więc literówka w trybie z takim configiem byłaby cicha
 i zmieniłaby program, którego użytkownik nie chciał. Dane są fikcyjne, pliki w katalogu tymczasowym.
@@ -61,16 +61,6 @@ def test_literowka_w_widoku_to_blad_z_komunikatem(
     with pytest.raises(ValueError, match="nieznany widok") as blad:
         wybierz(("--config", str(firma)), srodowisko, stan)
     assert str(okno) in str(blad.value)
-
-
-def test_jawny_config_bez_pliku_to_odmowa_ze_sciezka(
-    tmp_path: Path, srodowisko: dict[str, str], stan: Path
-) -> None:
-    brak = tmp_path / "nie-ma" / "config.toml"
-    # Jawnie wskazany plik, którego nie ma, to odmowa, bo użytkownik musi wiedzieć, że wskazanie się nie udało.
-    with pytest.raises(ValueError, match="nie istnieje") as blad:
-        wybierz(("--config", str(brak)), srodowisko, stan)
-    assert str(brak) in str(blad.value)
 
 
 def test_zmienna_srodowiskowa_bez_pliku_nadal_cicho_przechodzi(

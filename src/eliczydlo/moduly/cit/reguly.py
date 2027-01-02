@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from eliczydlo.moduly.cit.dane import DaneRokPodatkowy, DaneTerminuZeznania
 from eliczydlo.moduly.cit.dane_darowizny import DaneDarowizn, DaneDarowiznOtrzymanych
+from eliczydlo.moduly.cit.dane_raportowanie import DaneCbcr, DaneMdr
 from eliczydlo.moduly.cit.dane_roznice import DaneKategorii, DaneRoznicOkresu, DaneRoznicyAmortyzacji
 from eliczydlo.moduly.cit.dane_samochody import (
     DaneOplatySamochodu,
@@ -49,8 +50,11 @@ from eliczydlo.moduly.cit.dane_estonski import (
     DaneZmianyWartosci,
 )
 from eliczydlo.moduly.cit.dane_budynki import DaneBudynki
+from eliczydlo.moduly.cit.dane_zaklady import DaneZaklady
+from eliczydlo.moduly.cit.dane_exit import DaneExit
 from eliczydlo.moduly.cit.dane_zrodlo import DaneCertyfikatu, DaneWyplatyZrodlo
 from eliczydlo.moduly.cit.dane_uproszczenia_tp import DanePozyczkiTp, DaneUslugNiskiejWartosci
+from eliczydlo.moduly.cit.dane_cfc import DaneStatusuCfc, DaneTerminuRejestrowCfc
 from eliczydlo.moduly.cit.reguly_budynki import KODY_ODMOW as KODY_ODMOW_BUDYNKI
 from eliczydlo.moduly.cit.reguly_budynki import WYBORY as WYBORY_BUDYNKI
 from eliczydlo.moduly.cit.reguly_estonski_dochod import KODY_ODMOW as KODY_ODMOW_ESTONSKI_DOCHOD
@@ -79,11 +83,18 @@ from eliczydlo.moduly.cit.reguly_stawki_amortyzacji import KODY_ODMOW as KODY_OD
 from eliczydlo.moduly.cit.reguly_stawki_amortyzacji import WYBORY as WYBORY_AMORTYZACJA
 from eliczydlo.moduly.cit.reguly_darowizny import KODY_ODMOW as KODY_ODMOW_DAROWIZNY
 from eliczydlo.moduly.cit.reguly_darowizny import WYBORY as WYBORY_DAROWIZN
+from eliczydlo.moduly.cit.reguly_exit import KODY_ODMOW as KODY_ODMOW_EXIT
+from eliczydlo.moduly.cit.reguly_exit import WYBORY as WYBORY_EXIT
+from eliczydlo.moduly.cit.reguly_raportowanie import KODY_ODMOW as KODY_ODMOW_RAPORTOWANIA
+from eliczydlo.moduly.cit.reguly_raportowanie import WYBORY_RAPORTOWANIA
+from eliczydlo.moduly.cit.reguly_cfc import KODY_ODMOW as KODY_ODMOW_CFC
+from eliczydlo.moduly.cit.reguly_cfc import WYBORY as WYBORY_CFC
 from eliczydlo.moduly.cit.reguly_roznice import KODY_ODMOW as KODY_ODMOW_ROZNICE
 from eliczydlo.moduly.cit.reguly_roznice import WYBORY as WYBORY_ROZNICE
 from eliczydlo.moduly.cit.reguly_samochody import KODY_ODMOW as KODY_ODMOW_SAMOCHOD
 from eliczydlo.moduly.cit.reguly_samochody import WYBORY as WYBORY_SAMOCHOD
 from eliczydlo.moduly.cit.reguly_zeznanie import WYBORY as WYBORY_ZEZNANIE
+from eliczydlo.moduly.cit.reguly_zaklady import WYBORY as WYBORY_ZAKLADY
 from eliczydlo.moduly.cit.reguly_zrodlo import KODY_ODMOW as KODY_ODMOW_ZRODLA
 from eliczydlo.moduly.cit.reguly_zrodlo import WYBORY_ZRODLA
 from eliczydlo.silnik.wybor import Wybor
@@ -140,7 +151,13 @@ WYBORY: tuple[
     | Wybor[DaneWyplatyZrodlo]
     | Wybor[DaneCertyfikatu]
     | Wybor[DaneDarowizn]
-    | Wybor[DaneDarowiznOtrzymanych], ...
+    | Wybor[DaneDarowiznOtrzymanych]
+    | Wybor[DaneStatusuCfc]
+    | Wybor[DaneTerminuRejestrowCfc]
+    | Wybor[DaneCbcr]
+    | Wybor[DaneMdr]
+    | Wybor[DaneExit]
+    | Wybor[DaneZaklady], ...
 ] = (
     WYBOR_USLUGI,
     WYBOR_POZYCZKI,
@@ -162,6 +179,10 @@ WYBORY: tuple[
     *WYBORY_BUDYNKI,
     *WYBORY_ZRODLA,
     *WYBORY_DAROWIZN,
+    *WYBORY_CFC,
+    *WYBORY_RAPORTOWANIA,
+    *WYBORY_EXIT,
+    *WYBORY_ZAKLADY,
 )
 
 # Odmowy uproszczeń cen transferowych zapisane są w regułach, więc ich kody trzymamy razem z nimi.
@@ -185,4 +206,7 @@ KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_BUDYNKI,
     *KODY_ODMOW_ZRODLA,
     *KODY_ODMOW_DAROWIZNY,
+    *KODY_ODMOW_CFC,
+    *KODY_ODMOW_RAPORTOWANIA,
+    *KODY_ODMOW_EXIT,
 )

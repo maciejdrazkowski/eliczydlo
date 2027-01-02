@@ -2624,3 +2624,16 @@ rodzaj = "T"
 stan_prawny = 2021-06-24
 plik = "akty/DU-2021-1128/DU-2021-1128-T/tekst.txt"
 uwzglednione = []
+
+# Informacja o grupie podmiotów (CbCR): próg przychodów i termin, krok N09-3-13.
+[[akt]]
+eli = "DU/2017/648"
+tytul = "Ustawa z dnia 9 marca 2017 r. o wymianie informacji podatkowych z innymi państwami"
+skrot = "ustawa o wymianie informacji podatkowych"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2025/1379"
+rodzaj = "U"
+stan_prawny = 2025-09-23
+plik = "akty/DU-2017-648/DU-2025-1379-U/tekst.txt"
+uwzglednione = ["DU/2026/347", "DU/2026/846", "DU/2026/1206"]

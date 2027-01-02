@@ -198,20 +198,27 @@ def reszty_ulgi(k: Kontekst, ulga: Ulga, rok: int, osoba_id: int | None) -> tupl
 
 
 def _lata(k: Kontekst, ulga: Ulga, dzien: date) -> int | None:
-    # Liczbę lat odliczenia ustalają kroki poszczególnych ulg, więc w tym kroku żadna gałąź jej nie zna.
+    # Każda ulga z resztą ma liczbę lat z przepisu, którego czyta jej reguła. BR liczy N02-3, a ASI nie ma reszty.
     match ulga:
-        case (
-            Ulga.BR
-            | Ulga.PROTOTYP
-            | Ulga.ZWIEKSZENIE_PRZYCHODOW
-            | Ulga.TERMOMODERNIZACJA
-            | Ulga.ZABYTKI
-            | Ulga.TERMINAL
-            | Ulga.WOT
-            | Ulga.ROBOTYZACJA
-            | Ulga.ASI
-        ):
+        case Ulga.PROTOTYP:
+            klucz = "pit.ulga_prototyp_lata"
+        case Ulga.ZWIEKSZENIE_PRZYCHODOW:
+            klucz = "pit.ekspansja_lata"
+        case Ulga.TERMOMODERNIZACJA:
+            klucz = "pit.termo_lata_odliczania"
+        case Ulga.ZABYTKI:
+            klucz = "pit.zabytki_lata"
+        case Ulga.TERMINAL:
+            klucz = "pit.terminal_lata"
+        case Ulga.WOT:
+            klucz = "pit.wot_lata"
+        case Ulga.ROBOTYZACJA:
+            klucz = "pit.robotyzacja_lata"
+        case Ulga.BR | Ulga.ASI:
             return None
+        case _:
+            assert_never(ulga)
+    return int(k.przepisy.wartosc(klucz, dzien).wartosc)
 
 
 def lista_reszt(k: Kontekst, rok: int, wspolnik_id: str | None) -> ListaReszt:

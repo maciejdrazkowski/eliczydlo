@@ -370,6 +370,16 @@ CIT_24B_8 = Podstawa("DU/1992/86", "art. 24b ust. 8")
 CIT_24B_9 = Podstawa("DU/1992/86", "art. 24b ust. 9")
 CIT_24B_10 = Podstawa("DU/1992/86", "art. 24b ust. 10")
 
+# Podatek od dochodów z niezrealizowanych zysków, art. 24f i 24g ustawy o CIT: stawka, dochód, odliczenie i okres.
+CIT_24F_1 = Podstawa("DU/1992/86", "art. 24f ust. 1")
+CIT_24F_5 = Podstawa("DU/1992/86", "art. 24f ust. 5")
+CIT_24F_10 = Podstawa("DU/1992/86", "art. 24f ust. 10")
+CIT_24F_11 = Podstawa("DU/1992/86", "art. 24f ust. 11")
+CIT_24G_1 = Podstawa("DU/1992/86", "art. 24g ust. 1")
+
+# Informacja o zakładach położonych poza gminą siedziby, art. 28 ust. 1. Ust. 2 stosuje to samo do ryczałtu.
+CIT_28_1 = Podstawa("DU/1992/86", "art. 28 ust. 1")
+
 # Podatek u źródła od wypłat spółki, art. 21, 22 i 26 ustawy o CIT, oraz ordynacja przy zaokrągleniu podstawy.
 CIT_21_3 = Podstawa("DU/1992/86", "art. 21 ust. 3")
 CIT_22_1 = Podstawa("DU/1992/86", "art. 22 ust. 1")
@@ -416,3 +426,18 @@ CIT_24A_10 = Podstawa("DU/1992/86", "art. 24a ust. 10")
 CIT_24A_13 = Podstawa("DU/1992/86", "art. 24a ust. 13")
 # Działalność gospodarcza w UE albo EOG wyłącza przepisy ust. 1, art. 24a ust. 16.
 CIT_24A_16 = Podstawa("DU/1992/86", "art. 24a ust. 16")
+
+# Informacja o grupie podmiotów, ustawa o wymianie informacji podatkowych z innymi państwami: obowiązek, progi i zakres grupy.
+WIM_82_1_1B = Podstawa("DU/2017/648", "art. 82 ust. 1 pkt 1 lit. b")
+WIM_82_1_1C = Podstawa("DU/2017/648", "art. 82 ust. 1 pkt 1 lit. c")
+WIM_82_2_1 = Podstawa("DU/2017/648", "art. 82 ust. 2 pkt 1")
+WIM_82_2_2 = Podstawa("DU/2017/648", "art. 82 ust. 2 pkt 2")
+WIM_82_3 = Podstawa("DU/2017/648", "art. 82 ust. 3")
+# Dominująca jednostka poza Polską: o obowiązku polskiej jednostki decyduje art. 84 tej ustawy.
+WIM_84 = Podstawa("DU/2017/648", "art. 84")
+
+# Schemat podatkowy (MDR), Ordynacja podatkowa: obowiązek promotora i korzystającego oraz informacja po terminie.
+ORD_86B_2 = Podstawa("DU/1997/926", "art. 86b § 2")
+ORD_86B_3 = Podstawa("DU/1997/926", "art. 86b § 3")
+ORD_86C_1 = Podstawa("DU/1997/926", "art. 86c § 1")
+ORD_86C_5 = Podstawa("DU/1997/926", "art. 86c § 5")

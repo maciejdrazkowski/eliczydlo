@@ -238,6 +238,8 @@ TABELE: dict[str, OpisTabeli] = {
     ),
     # Okno siedziby i sądu, bez klucza: jedna historia dla całej spółki.
     "dane_spolki": OpisTabeli(Klasa.OKNO, "rdzen"),
+    # Kartoteka członków zarządu. Wycofany wpis zostaje, a koniec mandatu ma powód.
+    "czlonek_zarzadu": OpisTabeli(Klasa.KARTOTEKA, "rdzen"),
     # Cofnięcie dopisuje wiersz z `cofa_id`. Dzień wpisu do księgi protokołów dopina się raz, z NULL.
     "uchwala_wspolnikow": OpisTabeli(
         Klasa.DECYZJA, "rdzen", klucze=(Klucz(("cofa_id",)),), dopinane=("wpisano_do_ksiegi",)
@@ -303,6 +305,7 @@ TABELE: dict[str, OpisTabeli] = {
     ),
     "kontrola_celno_skarbowa": OpisTabeli(Klasa.KARTOTEKA, "ordynacja"),
     "interpretacja_indywidualna": OpisTabeli(Klasa.KARTOTEKA, "ordynacja"),
+    "pelnomocnictwo": OpisTabeli(Klasa.KARTOTEKA, "ordynacja"),
     "inwestycja_zwolniona": OpisTabeli(Klasa.KARTOTEKA, "pit"),
     "inwestycja_kwota": OpisTabeli(
         Klasa.DECYZJA, "pit", klucz_czynny=("inwestycja_id", "miesiac"), klucze=(Klucz(("cofa_id",)),)
@@ -346,6 +349,8 @@ TABELE: dict[str, OpisTabeli] = {
     "pozyczka_wspolnika": OpisTabeli(Klasa.KARTOTEKA, "cit"),
     # Budynek za miesiąc podatku od przychodów z budynków. Jeden czynny budynek na miesiąc i nazwę, cofnięcie zostaje.
     "cit_budynek_miesiac": OpisTabeli(Klasa.DECYZJA, "cit", klucz_czynny=("od", "nazwa"), klucze=(Klucz(("cofa_id",)),)),
+    # Składnik majątku przeniesiony za granicę w dniu zdarzenia. Jeden czynny składnik na dzień i nazwę, cofnięcie zostaje.
+    "cit_exit_skladnik": OpisTabeli(Klasa.DECYZJA, "cit", klucz_czynny=("dzien", "nazwa"), klucze=(Klucz(("cofa_id",)),)),
     # Transakcja do dokumentacji cen transferowych. Cofnięcie zostawia wiersz z `cofa_id`.
     "transakcja_tp": OpisTabeli(Klasa.DECYZJA, "cit", klucze=(Klucz(("cofa_id",)),)),
     # Różnica podatkowa CIT. Jedna czynna różnica na miesiąc DRA i datę ujęcia; charakter i odpowiedź o księgach dopina się raz.
@@ -380,6 +385,8 @@ TABELE: dict[str, OpisTabeli] = {
     "cit_darowizna": OpisTabeli(Klasa.DECYZJA, "cit", klucze=(Klucz(("cofa_id",)),)),
     # Zagraniczna jednostka kontrolowana. Czynna jest jedna jednostka o nazwie, kraju i roku od; cofnięcie zostaje wierszem z `cofa_id`.
     "cit_cfc_rok": OpisTabeli(Klasa.DECYZJA, "cit", klucz_czynny=("nazwa", "kraj", "od"), klucze=(Klucz(("cofa_id",)),)),
+    # Zakład poza gminą siedziby do informacji CIT-ST. Czynny jest jeden zakład na rok i gminę; cofnięcie zostaje wierszem z `cofa_id`.
+    "cit_zaklad": OpisTabeli(Klasa.DECYZJA, "cit", klucz_czynny=("rok", "gmina"), klucze=(Klucz(("cofa_id",)),)),
     # Wypłata z podatkiem u źródła. Storno to wiersz z `koryguje_id`, a wypłata zostaje w bazie.
     "cit_wyplata_zrodlo": OpisTabeli(
         Klasa.ZAPIS,
@@ -439,6 +446,8 @@ TABELE: dict[str, OpisTabeli] = {
     # Okna procedur SME, OSS i IOSS: numer i państwa mają własne okna, a nakładania pilnuje wzorzec 4.
     "vat_procedura": OpisTabeli(Klasa.OKNO, "vat", klucz_okna=("procedura",)),
     "vat_procedura_panstwo": OpisTabeli(Klasa.OKNO, "vat", klucz_okna=("procedura_id", "panstwo")),
+    # Zestawienie IOSS: pozycja za miesiąc, a zmiana idzie storno i nowym wpisem, jak w zapisie VAT.
+    "vat_ioss_pozycja": OpisTabeli(Klasa.ZAPIS, "vat", klucze=(Klucz(("koryguje_id",), gdy=(("rodzaj_zapisu", "= 'storno'"),)),)),
     # Pozycje informacji VAT-UE zapisuje wydanie deklaracji jeden raz. Nie mają kolumny zatwierdzono,
     # a poprawia je korekta deklaracji, nie storno, więc klasa DZIENNIK, jak `deklaracja_uzasadnienie`.
     "deklaracja_vat_ue_pozycja": OpisTabeli(Klasa.DZIENNIK, "vat"),
@@ -617,6 +626,8 @@ TABELE: dict[str, OpisTabeli] = {
         klucze=(Klucz(("zobowiazanie", "okres", "COALESCE(osoba_id, 0)"), gdy=(("wycofano", "IS NULL"),)),),
     ),
     "decyzja_organu_wplata": OpisTabeli(Klasa.ZAPIS, "ordynacja"),
+    # Podział wpłaty raty ZUS_DRA na składki. Storno idzie przez usługę raty razem z wpłatą, więc zapis nie ma pozycji.
+    "decyzja_organu_wplata_skladka": OpisTabeli(Klasa.ZAPIS, "ordynacja"),
     # Rata decyzji albo podatku lokalnego. Cofnięcie dopisuje wiersz z `cofa_id`, a rata nie zmienia się po zapisie.
     "rata": OpisTabeli(
         Klasa.DECYZJA,
@@ -642,6 +653,13 @@ TABELE: dict[str, OpisTabeli] = {
         "zus",
         klucz_czynny=("okres_wspolnika_id", "od"),
         klucze=(Klucz(("cofa_id",)),),
+    ),
+    # Zgłoszenia ZUA, ZZA i ZWUA wspólnika. Wiersz bez złożenia pochodzi tylko z przeniesienia, a złożenie dopina się raz.
+    "okres_wspolnika_zgloszenie": OpisTabeli(
+        Klasa.DZIENNIK,
+        "zus",
+        klucze=(Klucz(("zlozenie_id",)),),
+        dopinane=("zlozono", "zlozenie_id"),
     ),
     "skladka_reczna": OpisTabeli(
         Klasa.DECYZJA,

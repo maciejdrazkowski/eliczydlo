@@ -7,6 +7,7 @@ from datetime import date
 from decimal import Decimal
 from enum import Enum
 
+from eliczydlo.moduly.ordynacja.dane_raty_dra import CzescWplatyDra
 from eliczydlo.moduly.ordynacja.dane_ulgi import RodzajUlgi
 from eliczydlo.moduly.ordynacja.dane_zaliczenie import WplataNaDlug
 
@@ -24,6 +25,8 @@ class ZaplacRate:
     kwota: Decimal
     # Wpłata jest już w rejestrze wpłat, a użytkownik potwierdził, że to druga taka wpłata.
     mimo_wplaty: bool
+    # Tylko rata ZUS_DRA: podział wpłaty na składki z konta płatnika w ZUS.
+    skladki: tuple[CzescWplatyDra, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +41,8 @@ class PoprawWplateRaty:
     data: date
     kwota: Decimal
     powod: str
+    # Tylko rata ZUS_DRA: podział poprawionej wpłaty na składki.
+    skladki: tuple[CzescWplatyDra, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +53,8 @@ class WplataRaty:
     rata_id: int
     data: date
     kwota: Decimal
+    # Uwaga przy zapisie z podziałem na składki, gdy jej suma różni się od części należności. Z odczytu zawsze `None`.
+    uwaga: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

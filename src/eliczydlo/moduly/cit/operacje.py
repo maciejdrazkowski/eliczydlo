@@ -4,9 +4,13 @@ from __future__ import annotations
 
 from eliczydlo.moduly.cit.operacje_amortyzacja import OPERACJE_AMORTYZACJA, OperacjaAmortyzacja
 from eliczydlo.moduly.cit.operacje_budynki import OPERACJE_BUDYNKI, OperacjaBudynki
+from eliczydlo.moduly.cit.operacje_cfc import OPERACJE_CFC, OperacjaCfc
 from eliczydlo.moduly.cit.operacje_darowizny import OPERACJE_DAROWIZN, OperacjaDarowizny
 from eliczydlo.moduly.cit.operacje_dokumentacja_tp import OPERACJE_DOKUMENTACJI_TP, OperacjaDokumentacjiTp
+from eliczydlo.moduly.cit.operacje_exit import OPERACJE_EXIT, OperacjaExit
 from eliczydlo.moduly.cit.operacje_pozyczki import OPERACJE_POZYCZKI, OperacjaPozyczki
+from eliczydlo.moduly.cit.operacje_raportowanie import OPERACJE_RAPORTOWANIA, OperacjaRaportowania
+from eliczydlo.moduly.cit.operacje_zaklady import OPERACJE_ZAKLADY, OperacjaZaklady
 from eliczydlo.moduly.cit.operacje_rok import OPERACJE_ROK, OperacjaRok
 from eliczydlo.moduly.cit.operacje_roznice import OPERACJE_ROZNICE, OperacjaRoznice
 from eliczydlo.moduly.cit.operacje_zrodlo import OPERACJE_ZRODLA, OperacjaZrodla
@@ -26,7 +30,11 @@ OPERACJE: tuple[
     | OperacjaDokumentacjiTp
     | OperacjaBudynki
     | OperacjaZrodla
-    | OperacjaDarowizny,
+    | OperacjaDarowizny
+    | OperacjaCfc
+    | OperacjaRaportowania
+    | OperacjaZaklady
+    | OperacjaExit,
     ...,
 ] = (
     *OPERACJE_POZYCZKI,
@@ -40,4 +48,8 @@ OPERACJE: tuple[
     *OPERACJE_BUDYNKI,
     *OPERACJE_ZRODLA,
     *OPERACJE_DAROWIZN,
+    *OPERACJE_CFC,
+    *OPERACJE_RAPORTOWANIA,
+    *OPERACJE_ZAKLADY,
+    *OPERACJE_EXIT,
 )

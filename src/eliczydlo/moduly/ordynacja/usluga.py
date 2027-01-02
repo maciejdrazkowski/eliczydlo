@@ -24,6 +24,11 @@ from eliczydlo.moduly.ordynacja.usluga_odsetki import odsetki_za_zwloke as odset
 from eliczydlo.moduly.ordynacja.usluga_naleznosci import koszty_egzekucji as koszty_egzekucji
 from eliczydlo.moduly.ordynacja.usluga_naleznosci import odsetki_stale as odsetki_stale
 from eliczydlo.moduly.ordynacja.usluga_naleznosci import odsetki_ustawowe as odsetki_ustawowe
+from eliczydlo.moduly.ordynacja.usluga_koszt_rat import KODY_ODMOW as KODY_ODMOW_KOSZT_RAT
+from eliczydlo.moduly.ordynacja.usluga_koszt_rat import dzien_bez_odsetek as dzien_bez_odsetek
+from eliczydlo.moduly.ordynacja.usluga_koszt_rat import dzienny_koszt as dzienny_koszt
+from eliczydlo.moduly.ordynacja.usluga_koszt_rat import koszt_rat as koszt_rat
+from eliczydlo.moduly.ordynacja.usluga_koszt_rat import plan_rat as plan_rat
 from eliczydlo.moduly.ordynacja.usluga_oprocentowanie import oprocentowanie_nadplaty as oprocentowanie_nadplaty
 from eliczydlo.moduly.ordynacja.usluga_pisma import KODY_ODMOW as KODY_ODMOW_PISMA
 from eliczydlo.moduly.ordynacja.usluga_pisma import dowod_odpowiedzi as dowod_odpowiedzi
@@ -70,6 +75,7 @@ KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_KOREKTA,
     *KODY_ODMOW_WPLATA,
     *KODY_ODMOW_DECYZJA,
+    *KODY_ODMOW_KOSZT_RAT,
 )
 
 

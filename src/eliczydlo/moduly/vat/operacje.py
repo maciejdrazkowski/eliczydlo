@@ -7,6 +7,7 @@ from eliczydlo.moduly.vat import (
     operacje_kasowa,
     operacje_kurs,
     operacje_limit,
+    operacje_metoda,
     operacje_okres,
     operacje_pojazd,
     operacje_przekazanie,
@@ -34,6 +35,7 @@ OPERACJE = (
     *operacje_stan_ue.OPERACJE,
     *operacje_rejestracja.OPERACJE,
     *operacje_limit.OPERACJE,
+    *operacje_metoda.OPERACJE,
     *operacje_okres.OPERACJE,
     *operacje_sme.OPERACJE,
 )

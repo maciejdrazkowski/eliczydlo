@@ -355,9 +355,19 @@ def _storno(
             )
         ]
     kwoty = [k for k in kolumny if k.endswith("_gr") and not k.startswith("w_tym_")]
-    if not kwoty:
-        raise ValueError(f"Tabela {tabela}: zapis bez pozycji wymaga kwoty w groszach.")
-    zgodne = " AND ".join(f"NEW.{k} IS -o.{k}" for k in kwoty)
+    kwoty_wal = [k for k in kolumny if k.endswith("_wal")]
+    if not kwoty and not kwoty_wal:
+        raise ValueError(f"Tabela {tabela}: zapis bez pozycji wymaga kwoty w groszach albo w walucie.")
+    if kwoty:
+        zgodne = " AND ".join(f"NEW.{k} IS -o.{k}" for k in kwoty)
+    else:
+        # Kwota w walucie jest tekstem, więc przeciwna to ten sam tekst z minusem albo bez minusa.
+        # Zero zostaje zerem, bo jego przeciwna bez minusa to ten sam napis. Znaki z trim to cyfry i kropka.
+        zgodne = " AND ".join(
+            f"NEW.{k} IS (CASE WHEN trim(o.{k}, '-0.') = '' THEN o.{k} "
+            f"WHEN o.{k} LIKE '-%' THEN substr(o.{k}, 2) ELSE '-' || o.{k} END)"
+            for k in kwoty_wal
+        )
     warunek = (
         "NEW.rodzaj_zapisu = 'storno' AND NOT EXISTS (SELECT 1 FROM "
         f"{tabela} o WHERE o.id = NEW.koryguje_id AND o.rodzaj_zapisu <> 'storno' AND {zgodne})"

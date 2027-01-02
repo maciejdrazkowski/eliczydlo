@@ -31,6 +31,7 @@ from _jednostki import podstawy_danych, podstawy_regul
 from eliczydlo.moduly.doradca import karty, sposoby
 from eliczydlo.moduly.doradca.dane_karty import Pewnosc, PodstawaKarty
 from eliczydlo.moduly.doradca.dane_sposoby import Werdykt
+from eliczydlo.moduly.doradca.zmiany import wczytaj_zmiany
 from eliczydlo.silnik.podstawa import Podstawa
 
 PAKIET = Path(__file__).resolve().parents[1] / "eliczydlo"
@@ -51,6 +52,7 @@ class RodzajMiejsca(StrEnum):
     KARTA = "KARTA"
     SPOSOB = "SPOSOB"
     OSTRZEZENIE = "OSTRZEZENIE"
+    ZMIANA = "ZMIANA"
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,7 +87,7 @@ def _miejsce(rodzaj: RodzajMiejsca, nazwa: str, podstawa: PodstawaKarty) -> Miej
 
 
 def _doradca() -> tuple[Miejsce, ...]:
-    """Karty, ostrzeżenia i sposoby doradcy. Karta i jej ostrzeżenia niosą kod karty, sposób niesie swój kod."""
+    """Karty, ostrzeżenia, sposoby i zmiany w prawie doradcy. Karta i jej ostrzeżenia niosą kod karty, sposób i zmiana niosą swój kod."""
     wynik: list[Miejsce] = []
     for karta in karty.katalog():
         podstawy_karty = (*karta.najpierw.podstawy, *(p for wyjscie in karta.wyjscia for p in wyjscie.podstawy))
@@ -94,6 +96,8 @@ def _doradca() -> tuple[Miejsce, ...]:
             wynik.extend(_miejsce(RodzajMiejsca.OSTRZEZENIE, karta.kod, p) for p in ostrzezenie.podstawy)
     for sposob in sposoby.katalog():
         wynik.extend(_miejsce(RodzajMiejsca.SPOSOB, sposob.kod, p) for p in sposob.podstawy)
+    for zmiana in wczytaj_zmiany().zmiany:
+        wynik.extend(Miejsce(RodzajMiejsca.ZMIANA, zmiana.kod, p.eli, p.jednostka) for p in zmiana.podstawy)
     return tuple(wynik)
 
 

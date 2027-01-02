@@ -92,6 +92,7 @@ def _przyklad(nr: str, podstawa: Decimal, podatek: Decimal) -> Przyklad:
                 podstawy=(1,),
             ),
         ),
+        okresy=(),
         podstawy=(podstawa_przykladu,),
         pominiete=(),
         rachunek=(

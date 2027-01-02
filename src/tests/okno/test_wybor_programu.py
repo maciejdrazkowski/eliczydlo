@@ -7,6 +7,9 @@ więc test nie czyta ani nie zmienia prawdziwego rejestru.
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -111,17 +114,14 @@ def test_wiersz_2_serwer_w_oknie_toml_daje_nowy_program(
     assert wybierz(("--config", str(config)), srodowisko, stan) == WyborProgramu(Program.NOWY, config, False)
 
 
-def test_wiersz_3_brakujacy_config_z_argumentu_to_odmowa(
+def test_wiersz_3_brakujacy_config_z_argumentu_daje_pierwsze_uruchomienie(
     tmp_path: Path, srodowisko: dict[str, str], stan: Path
 ) -> None:
     firma = _firma(tmp_path, "a")
     _rejestr(tmp_path, ((FIRMA_A, firma),))
     brak = tmp_path / "nie-ma" / "config.toml"
-    # Jawny `--config` bez pliku to odmowa ze ścieżką. Cichy wybór pierwszej firmy
-    # z rejestru albo pierwsze uruchomienie zostawiałyby użytkownika bez informacji, czego brakuje.
-    with pytest.raises(ValueError, match="nie istnieje") as blad:
-        wybierz(("--config", str(brak)), srodowisko, stan)
-    assert str(brak) in str(blad.value)
+    # Wskazany plik, którego nie ma, nie wraca do pierwszej firmy z rejestru: start idzie jak pierwsze uruchomienie.
+    assert wybierz(("--config", str(brak)), srodowisko, stan) == WyborProgramu(Program.NOWY, None, False)
 
 
 def test_wiersz_3_brakujacy_config_ze_srodowiska_daje_pierwsze_uruchomienie(
@@ -229,3 +229,35 @@ def test_pierwsza_z_rejestru_gdy_brak_ostatniej(tmp_path: Path, srodowisko: dict
     druga = _firma(tmp_path, "b", nip=FIRMA_B, zdalny=True)
     _rejestr(tmp_path, ((FIRMA_A, pierwsza), (FIRMA_B, druga)))
     assert wybierz((), srodowisko, stan) == WyborProgramu(Program.STARY, pierwsza, False)
+
+
+def test_wiersz_1_wynik_ksiag_dla_firmy_stara_daje_ekran_wyniku(
+    tmp_path: Path, srodowisko: dict[str, str], stan: Path
+) -> None:
+    config = _firma(tmp_path, "a")
+    _stara_baza(config)
+    stan.mkdir()
+    (stan / "wynik-ksiag.json").write_text("{}", encoding="utf-8")
+    assert wybierz(("--config", str(config)), srodowisko, stan) == WyborProgramu(Program.NOWY, config, nowe_ksiegi=True)
+
+
+def test_po_cofnij_ikona_wraca_do_dotychczasowego_programu(
+    tmp_path: Path, srodowisko: dict[str, str], stan: Path
+) -> None:
+    config = _firma(tmp_path, "a")
+    _nowa_baza(config)
+    _stara_baza(config)
+    _znacznik_przelaczono(config)
+    assert wybierz(("--config", str(config)), srodowisko, stan) == WyborProgramu(Program.NOWY, config, False)
+    # Cofnięcie odsuwa nowy plik z nazwy i zostawia znacznik `cofnieto`, czyli stan STARA.
+    (config.parent / "eliczydlo.ksiegi.sqlite").rename(config.parent / "eliczydlo.ksiegi-cofnieta.sqlite")
+    (config.parent / "eliczydlo.ksiegi.znacznik.json").write_text(json.dumps({"stan": "cofnieto"}), encoding="utf-8")
+    assert wybierz(("--config", str(config)), srodowisko, stan) == WyborProgramu(Program.STARY, config, False)
+
+
+def test_wybor_nie_importuje_gui() -> None:
+    # Wybór działa przed programem, więc sprawdzamy to w świeżym interpreterze, a nie w pamięci pytest.
+    kod = "import sys; import eliczydlo.okno.wybor; sys.exit(1 if 'eliczydlo.gui' in sys.modules else 0)"
+    srodowisko = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[2])}
+    wynik = subprocess.run([sys.executable, "-c", kod], env=srodowisko, capture_output=True, text=True, check=False)
+    assert wynik.returncode == 0, wynik.stderr

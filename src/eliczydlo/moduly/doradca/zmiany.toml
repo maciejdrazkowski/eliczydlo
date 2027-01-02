@@ -1,0 +1,239 @@
+# Zmiany w prawie, które doradca pokazuje przed terminem i po nim. Każda zmiana ma cytaty z tekstu aktu,
+# a `scripts/zmiany_doradcy.py` sprawdza je przy każdej zmianie tego pliku.
+sprawdzono_do = 2026-12-27
+
+[[zmiana]]
+kod = "Z01"
+od = 2027-01-01
+wedlug_roku_cit = false
+zdanie = "Ulga na internet znika. Za 2027 r. odliczy ją jeszcze ten, kto pierwszy raz skorzystał z niej w zeznaniu za 2026 r."
+dotyczy_opis = "Osoby fizyczne na skali podatkowej i na ryczałcie."
+sposoby = ["G177"]
+[[zmiana.dotyczy]]
+opodatkowanie = ["SKALA", "RYCZALT"]
+[[zmiana.podstawa]]
+eli = "DU/2026/1541"
+jednostka = "art. 1 pkt 1 lit. a"
+cytat = "uchyla się pkt 6a"
+[[zmiana.podstawa]]
+eli = "DU/2026/1541"
+jednostka = "art. 5 ust. 1 i 2"
+cytat = "Podatnik, który w zeznaniu podatkowym składanym za 2026 r., po raz pierwszy skorzysta z odliczenia"
+
+[[zmiana]]
+kod = "Z02"
+od = 2027-01-01
+wedlug_roku_cit = false
+zdanie = "Ulga na ekspansję znika. Koszty poniesione do końca 2026 r. rozliczasz po staremu."
+dotyczy_opis = "Osoby fizyczne na skali podatkowej i na podatku liniowym."
+sposoby = ["G330"]
+[[zmiana.dotyczy]]
+opodatkowanie = ["SKALA", "LINIOWY"]
+[[zmiana.podstawa]]
+eli = "DU/2026/1541"
+jednostka = "art. 1 pkt 2"
+cytat = "uchyla się art. 26gb"
+[[zmiana.podstawa]]
+eli = "DU/2026/1541"
+jednostka = "art. 6 ust. 1"
+cytat = "poniesionych przed dniem 1 stycznia 2027 r., stosuje się przepisy dotychczasowe"
+
+[[zmiana]]
+kod = "Z03"
+od = 2027-01-01
+wedlug_roku_cit = true
+zdanie = "Ulga na ekspansję w CIT znika. Koszty z wcześniejszych lat podatkowych rozliczasz po staremu."
+dotyczy_opis = "Podatnicy CIT."
+sposoby = ["G330"]
+[[zmiana.dotyczy]]
+opodatkowanie = ["CIT"]
+[[zmiana.podstawa]]
+eli = "DU/2026/1541"
+jednostka = "art. 2 pkt 1"
+cytat = "uchyla się art. 18eb"
+[[zmiana.podstawa]]
+eli = "DU/2026/1541"
+jednostka = "art. 6 ust. 2"
+cytat = "poniesionych przed pierwszym dniem roku podatkowego rozpoczynającego się po dniu 31 grudnia 2026 r., stosuje się przepisy dotychczasowe"
+
+[[zmiana]]
+kod = "Z04"
+od = 2026-12-31
+wedlug_roku_cit = false
+zdanie = "Ulga na robotyzację w PIT działa dalej, do 2036 r."
+dotyczy_opis = "Osoby fizyczne na skali podatkowej i na podatku liniowym."
+sposoby = ["G126"]
+[[zmiana.dotyczy]]
+opodatkowanie = ["SKALA", "LINIOWY"]
+[[zmiana.podstawa]]
+eli = "DU/2026/1541"
+jednostka = "art. 1 pkt 4 lit. b"
+cytat = "zastępuje się wyrazami „w latach 2022–2036”"
+[[zmiana.podstawa]]
+eli = "DU/2026/1541"
+jednostka = "art. 8"
+cytat = "z wyjątkiem art. 1 pkt 4 lit. b i art. 2 pkt 2 lit. b, które wchodzą w życie z dniem 31 grudnia 2026 r."
+
+[[zmiana]]
+kod = "Z05"
+od = 2026-12-31
+wedlug_roku_cit = false
+zdanie = "Ulga na robotyzację w CIT działa dalej, do końca roku podatkowego rozpoczętego w 2036 r."
+dotyczy_opis = "Podatnicy CIT."
+sposoby = ["G126"]
+[[zmiana.dotyczy]]
+opodatkowanie = ["CIT"]
+[[zmiana.podstawa]]
+eli = "DU/2026/1541"
+jednostka = "art. 2 pkt 2 lit. b"
+cytat = "do końca roku podatkowego, który rozpoczął się w 2036 r."
+[[zmiana.podstawa]]
+eli = "DU/2026/1541"
+jednostka = "art. 8"
+cytat = "z wyjątkiem art. 1 pkt 4 lit. b i art. 2 pkt 2 lit. b, które wchodzą w życie z dniem 31 grudnia 2026 r."
+
+[[zmiana]]
+kod = "Z06"
+od = 2027-01-01
+wedlug_roku_cit = false
+zdanie = "Do estońskiego CIT nie wejdziesz już w trakcie roku podatkowego. Przy roku zaczętym w 2026 r. jest to sporne, opisuje to karta D09."
+dotyczy_opis = "Podatnicy CIT, którzy chcą przejść na estoński CIT w trakcie roku."
+karty = ["D09"]
+sposoby = ["G056"]
+[[zmiana.dotyczy]]
+opodatkowanie = ["CIT"]
+[[zmiana.podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 2 pkt 15 lit. b"
+cytat = "b) uchyla się ust. 5"
+[[zmiana.podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 4 ust. 2"
+cytat = "uzyskanych w roku podatkowym rozpoczynającym się po dniu 31 grudnia 2026 r."
+[[zmiana.podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 6"
+cytat = "Ustawa wchodzi w życie z dniem 1 stycznia 2027 r."
+
+[[zmiana]]
+kod = "Z07"
+od = 2027-01-01
+wedlug_roku_cit = false
+zdanie = "Wybrałeś estoński CIT w trakcie roku i nie masz sprawozdania na czas? Sporządź je i wyślij do Szefa KAS do {termin}."
+dotyczy_opis = "Podatnicy, którzy wybrali estoński CIT w trakcie roku."
+karty = ["D09"]
+[[zmiana.dotyczy]]
+opodatkowanie = ["CIT_ESTONSKI"]
+[[zmiana.termin]]
+nazwa = "termin"
+klucz = "cit.estonski_sprawozdanie_przejsciowe"
+zdarzenie = 2026-12-31
+[[zmiana.podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 5 ust. 1"
+cytat = "w terminie do dnia 31 stycznia 2027 r."
+
+[[zmiana]]
+kod = "Z08"
+od = 2027-01-01
+wedlug_roku_cit = false
+zdanie = "Ryczałt od najmu i innych przychodów z art. 12 ust. 1 pkt 4 od podmiotu powiązanego wynosi {stawka} od nadwyżki ponad {limit}."
+dotyczy_opis = "Ryczałt i każdy, kto prywatnie wynajmuje coś podmiotowi powiązanemu, na przykład własnej spółce."
+karty = ["N02"]
+[[zmiana.wartosc]]
+nazwa = "stawka"
+klucz = "ryczalt.punkt4_stawka_powiazany"
+na_dzien = 2027-01-01
+[[zmiana.wartosc]]
+nazwa = "limit"
+klucz = "ryczalt.punkt4_limit"
+na_dzien = 2027-01-01
+[[zmiana.podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 3 pkt 3 lit. a"
+cytat = "15 % przychodów od nadwyżki ponad kwotę 100 000 zł"
+[[zmiana.podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 4 ust. 1"
+cytat = "stosuje się do dochodów (przychodów) uzyskanych od dnia 1 stycznia 2027 r."
+
+[[zmiana]]
+kod = "Z09"
+od = 2027-01-01
+wedlug_roku_cit = false
+zdanie = "Najem lub dzierżawa własności intelektualnej podmiotowi powiązanemu to {stawka} ryczałtu od pierwszej złotówki, z wyjątkiem praw autorskich."
+dotyczy_opis = "Ryczałt i każdy, kto prywatnie wynajmuje coś podmiotowi powiązanemu, na przykład własnej spółce."
+karty = ["N02"]
+sposoby = ["G028"]
+[[zmiana.wartosc]]
+nazwa = "stawka"
+klucz = "ryczalt.stawka_1b"
+na_dzien = 2027-01-01
+[[zmiana.podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 3 pkt 3 lit. a"
+cytat = "z wyłączeniem prac chronionych prawem autorskim, zawartej z podmiotem powiązanym"
+[[zmiana.podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 4 ust. 1"
+cytat = "stosuje się do dochodów (przychodów) uzyskanych od dnia 1 stycznia 2027 r."
+
+[[zmiana]]
+kod = "Z10"
+od = 2027-01-01
+wedlug_roku_cit = false
+zdanie = "Możesz założyć osobiste konto inwestycyjne (OKI). Bez podatku jest średnio w roku do 100 000 zł aktywów wymienionych w ustawie, na wszystkich OKI razem, w tym najwyżej 25 000 zł na gotówkę na rachunku, obligacje oszczędnościowe i podobne aktywa. Od reszty w 2027 r. płacisz 0,85 %."
+dotyczy_opis = "Każdy, kto chce założyć osobiste konto inwestycyjne (OKI)."
+karty = ["N08"]
+[[zmiana.podstawa]]
+eli = "DU/2026/1098"
+jednostka = "art. 26 ust. 1"
+cytat = "25 000 zł – łączną średnią wartość następujących aktywów OKI"
+[[zmiana.podstawa]]
+eli = "DU/2026/1098"
+jednostka = "art. 26 ust. 2"
+cytat = "nie może w roku podatkowym przekroczyć kwoty 100 000 zł"
+[[zmiana.podstawa]]
+eli = "DU/2026/1098"
+jednostka = "art. 43"
+cytat = "stawka podatku od wartości aktywów, o której mowa w art. 25 ust. 1, wynosi 0,85 %"
+[[zmiana.podstawa]]
+eli = "DU/2026/1098"
+jednostka = "art. 46"
+cytat = "Ustawa wchodzi w życie z dniem 1 stycznia 2027 r."
+
+[[zmiana]]
+kod = "Z11"
+od = 2027-01-01
+wedlug_roku_cit = false
+zdanie = "Przy zakupie środka transportu z innego kraju UE składasz informację z kopią faktury, w terminie deklaracji VAT."
+dotyczy_opis = "Każdy, kto kupuje środek transportu z innego kraju UE."
+[[zmiana.podstawa]]
+eli = "DU/2026/1270"
+jednostka = "art. 1 pkt 20 lit. a"
+cytat = "Podatnicy są obowiązani złożyć do naczelnika urzędu skarbowego"
+[[zmiana.podstawa]]
+eli = "DU/2026/1270"
+jednostka = "art. 1 pkt 20 lit. a"
+cytat = "Informację, o której mowa w ust. 10a, składa się w terminie do złożenia deklaracji"
+[[zmiana.podstawa]]
+eli = "DU/2026/1270"
+jednostka = "art. 9"
+cytat = "Ustawa wchodzi w życie z dniem 1 stycznia 2027 r."
+
+[[zmiana]]
+kod = "Z12"
+od = 2027-01-01
+wedlug_roku_cit = false
+zdanie = "Za oddaną krew odliczasz dwa razy więcej."
+dotyczy_opis = "Osoby fizyczne na skali podatkowej i na ryczałcie."
+[[zmiana.dotyczy]]
+opodatkowanie = ["SKALA", "RYCZALT"]
+[[zmiana.podstawa]]
+eli = "DU/2026/1541"
+jednostka = "art. 1 pkt 1 lit. a"
+cytat = "w wysokości iloczynu podwojonej kwoty rekompensaty"
+[[zmiana.podstawa]]
+eli = "DU/2026/1541"
+jednostka = "art. 4 ust. 1"
+cytat = "mają zastosowanie do dochodów (przychodów) uzyskanych od dnia 1 stycznia 2027 r."

@@ -29,9 +29,11 @@ def instalacja(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return w
 
 
-def test_linux_ramka_idzie_interpreterem_okna_z_instalacji(instalacja: Path) -> None:
+def test_linux_ramka_idzie_interpreterem_okna_z_instalacji(instalacja: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     okno = instalacja / "okno" / "bin" / "python"
     okno.write_text("", encoding="utf-8")
+    (instalacja / "okno" / "pyvenv.cfg").write_text("home = /usr/bin\nversion = 3.12.3\n", encoding="utf-8")
+    monkeypatch.setattr(wybor, "_wersja_systemowa", lambda: "3.12.7")
     assert wybor._polecenie_ramki() == (str(okno), str(wybor._RAMKA))
 
 

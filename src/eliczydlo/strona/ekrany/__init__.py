@@ -69,6 +69,7 @@ from eliczydlo.strona.ekrany.o_programie import EKRAN as EKRAN_O_PROGRAMIE  # no
 from eliczydlo.strona.ekrany.umowa_placowa import EKRAN as EKRAN_UMOWA_PLACOWA  # noqa: E402
 from eliczydlo.strona.ekrany.ksiegi_dekret import EKRAN as EKRAN_KSIEGI_DEKRET  # noqa: E402
 from eliczydlo.strona.ekrany.okres import EKRAN as EKRAN_OKRES  # noqa: E402
+from eliczydlo.strona.ekrany.podatek_lokalny import EKRAN as EKRAN_PODATEK_LOKALNY  # noqa: E402
 
 EKRANY: tuple[Ekran, ...] = (
     EKRAN_PCC_CZYNNOSC,
@@ -85,4 +86,5 @@ EKRANY: tuple[Ekran, ...] = (
     EKRAN_UMOWA_PLACOWA,
     EKRAN_KSIEGI_DEKRET,
     EKRAN_OKRES,
+    EKRAN_PODATEK_LOKALNY,
 )

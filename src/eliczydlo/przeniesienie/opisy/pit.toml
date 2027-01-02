@@ -90,3 +90,104 @@ nazwa = "informacje: liczba wierszy"
 kolumny = ["informacja_pit.id"]
 stary = "SELECT COUNT(*) FROM informacja_pit"
 nowy = "SELECT COUNT(*) FROM informacja_pit"
+
+# Odliczenia od dochodu ze starych tabel `zeznanie_pit36_ikze_wplata`, `zeznanie_pit36_internet` i
+# `zeznanie_pit36_darowizna` (migracje 0218 i 0372). Wszystkie trzy trafiają do `zeznanie_odliczenie`, więc wiersz
+# wiąże się z nową tabelą przez `przeniesienie_id`, a nie przez numer.
+#
+# Los kolumn:
+#   id (IKZE, darowizna)     zmieniony na nowy numer wiersza; stary numer zostaje w `przeniesienie_id`
+#   rok                      przeniesiona bez zmiany
+#   data_wplaty              przeniesiona jako `data` (rodzaj `ikze`)
+#   kwota_grosze (IKZE)      przeniesiona jako `kwota_gr`
+#   wydatki_grosze           przeniesiona jako `kwota_gr` (rodzaj `internet`); wydatek 0 zostaje wierszem z zerem
+#   rok_pierwszego_odliczenia przeniesiona jako `rok_pierwszego`
+#   rodzaj (darowizna)       przeniesiona jako `rodzaj_darowizny`: pozytku, kultu, krwiodawstwa, ksztalcenia,
+#                            odbudowy, odrebna zamienione na pozytek, kult, krew, ksztalcenie, odbudowa, odrebna
+#   kwota_grosze (darowizna) przeniesiona jako `kwota_gr`; dla krwi `litry` to kwota podzielona przez 130 zł, 6 miejsc
+#   nazwa_obdarowanego, identyfikator, kraj  bez zmiany; pusty kraj to NULL
+#   wpisano_ts               przeniesiona jako `utworzono` bez zmiany, bo migracje 0218 zapisują już UTC z końcówką `Z`
+#   entity_id                opuszczona: jeden podmiot ma jedną bazę
+#
+# Kolumny nowej tabeli bez odpowiednika w starym programie zostają puste (NULL): `osoba_id`, `data` przy
+# internecie, `obdarowany_wylaczony`, `w_kosztach` (stary program nie pytał). Darowizna krwi zachowuje kwotę.
+
+[[tabela]]
+stara = "zeznanie_pit36_ikze_wplata"
+nowe = ["zeznanie_odliczenie"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(p.stare_id AS INTEGER) AS id, o.rok, o.data AS data_wplaty,
+  o.kwota_gr AS kwota_grosze, o.utworzono AS wpisano_ts
+  FROM zeznanie_odliczenie o
+  JOIN przeniesienie_id p ON p.nowa_tabela = 'zeznanie_odliczenie' AND p.nowe_id = o.id
+    AND p.stara_tabela = 'zeznanie_pit36_ikze_wplata'
+  WHERE o.rodzaj = 'ikze'"""
+
+[tabela.kolumny]
+id = "CALKOWITA"
+rok = "CALKOWITA"
+data_wplaty = "DATA"
+kwota_grosze = "KWOTA_GR"
+wpisano_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+
+[[tabela]]
+stara = "zeznanie_pit36_internet"
+nowe = ["zeznanie_odliczenie"]
+klucz = ["rok"]
+odtworzenie = """SELECT o.rok, o.rok_pierwszego AS rok_pierwszego_odliczenia, o.kwota_gr AS wydatki_grosze,
+  o.utworzono AS wpisano_ts
+  FROM zeznanie_odliczenie o
+  JOIN przeniesienie_id p ON p.nowa_tabela = 'zeznanie_odliczenie' AND p.nowe_id = o.id
+    AND p.stara_tabela = 'zeznanie_pit36_internet'
+  WHERE o.rodzaj = 'internet'"""
+
+[tabela.kolumny]
+rok = "CALKOWITA"
+rok_pierwszego_odliczenia = "CALKOWITA"
+wydatki_grosze = "KWOTA_GR"
+wpisano_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+
+[[tabela]]
+stara = "zeznanie_pit36_darowizna"
+nowe = ["zeznanie_odliczenie"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(p.stare_id AS INTEGER) AS id, o.rok,
+  CASE o.rodzaj_darowizny WHEN 'pozytek' THEN 'pozytku' WHEN 'kult' THEN 'kultu' WHEN 'krew' THEN 'krwiodawstwa'
+    WHEN 'ksztalcenie' THEN 'ksztalcenia' WHEN 'odbudowa' THEN 'odbudowy' ELSE 'odrebna' END AS rodzaj,
+  o.obdarowany AS nazwa_obdarowanego, o.identyfikator_obdarowanego AS identyfikator, o.kraj,
+  o.kwota_gr AS kwota_grosze, o.utworzono AS wpisano_ts
+  FROM zeznanie_odliczenie o
+  JOIN przeniesienie_id p ON p.nowa_tabela = 'zeznanie_odliczenie' AND p.nowe_id = o.id
+    AND p.stara_tabela = 'zeznanie_pit36_darowizna'
+  WHERE o.rodzaj = 'darowizna'"""
+
+[tabela.kolumny]
+id = "CALKOWITA"
+rok = "CALKOWITA"
+rodzaj = "TEKST"
+nazwa_obdarowanego = "TEKST"
+identyfikator = "TEKST"
+kraj = "TEKST_PUSTY_TO_NULL"
+kwota_grosze = "KWOTA_GR"
+wpisano_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+
+# Suma kwot na rok i rodzaj po obu stronach, sklejona w jeden napis, żeby kontrola porównała całą tabelę naraz.
+[[kontrola]]
+nazwa = "odliczenia: suma kwot na rok i rodzaj"
+kolumny = ["zeznanie_pit36_ikze_wplata.kwota_grosze", "zeznanie_pit36_internet.wydatki_grosze", "zeznanie_pit36_darowizna.kwota_grosze"]
+stary = """SELECT group_concat(rok || ':' || rodzaj || ':' || suma, ';') FROM (
+  SELECT rok, rodzaj, SUM(kwota) AS suma FROM (
+    SELECT rok, 'ikze' AS rodzaj, kwota_grosze AS kwota FROM zeznanie_pit36_ikze_wplata
+    UNION ALL SELECT rok, 'internet', wydatki_grosze FROM zeznanie_pit36_internet
+    UNION ALL SELECT rok, CASE rodzaj WHEN 'pozytku' THEN 'pozytek' WHEN 'kultu' THEN 'kult'
+      WHEN 'krwiodawstwa' THEN 'krew' WHEN 'ksztalcenia' THEN 'ksztalcenie' WHEN 'odbudowy' THEN 'odbudowa'
+      ELSE 'odrebna' END, kwota_grosze FROM zeznanie_pit36_darowizna)
+  GROUP BY rok, rodzaj ORDER BY rok, rodzaj)"""
+nowy = """SELECT group_concat(rok || ':' || rodzaj || ':' || suma, ';') FROM (
+  SELECT rok, rodzaj, SUM(kwota_gr) AS suma FROM (
+    SELECT rok, CASE WHEN rodzaj = 'darowizna' THEN rodzaj_darowizny ELSE rodzaj END AS rodzaj, kwota_gr
+    FROM zeznanie_odliczenie WHERE rodzaj IN ('ikze', 'internet', 'darowizna'))
+  GROUP BY rok, rodzaj ORDER BY rok, rodzaj)"""

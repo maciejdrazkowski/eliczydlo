@@ -20,6 +20,7 @@ from eliczydlo.moduly.ryczalt.reguly_sankcja import SANKCJA
 from eliczydlo.moduly.ryczalt.reguly_skladniki import ZBYCIE
 from eliczydlo.moduly.ryczalt.reguly_wykaz import WYKAZ
 from eliczydlo.moduly.ryczalt.reguly_stawki import STAWKA_PRZYCHODU
+from eliczydlo.moduly.ryczalt.reguly_doradca import LIMIT_NA_NASTEPNY_ROK, OD_DANYCH
 from eliczydlo.moduly.ryczalt.reguly_zastepcza import STAWKA_ZASTEPCZA, WOLNY_ZAWOD, ZWOLNIENIE_ART10
 from eliczydlo.silnik.wybor import Wybor
 
@@ -48,6 +49,8 @@ WYBORY: tuple[Wybor[Never], ...] = (
     STAWKA_ZASTEPCZA,
     WOLNY_ZAWOD,
     ZWOLNIENIE_ART10,
+    OD_DANYCH,
+    LIMIT_NA_NASTEPNY_ROK,
 )
 
 # Kody odmów z wierszy `Brak` dochodzą same w spisie, więc tu są tylko odmowy reguł.

@@ -9,6 +9,7 @@ decyduje sprawa `pit_informacja_dochod`, a przyjętą różnicę zapisuje się w
 from __future__ import annotations
 
 from collections.abc import Mapping
+from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.przeniesienie import wartosci as odczyt
 from eliczydlo.przeniesienie.cel import Cel, Pochodzenie, id_sprawy
@@ -151,4 +152,111 @@ def _nr(w: Mapping[str, int | float | str | bytes | None]) -> int:
     return numer if isinstance(numer, int) else 0
 
 
-LADOWANIE: tuple[Ladowanie, ...] = (Ladowanie(faza=Faza.DECYZJE_I_OBLICZENIA, funkcja=informacje),)
+TABELA_IKZE = "zeznanie_pit36_ikze_wplata"
+TABELA_INTERNET = "zeznanie_pit36_internet"
+TABELA_DAROWIZN = "zeznanie_pit36_darowizna"
+TABELA_ODLICZEN = "zeznanie_odliczenie"
+# Stare nazwy rodzajów darowizny zamienia się na nazwy nowej tabeli, bo kontrola sumuje je po nowych nazwach.
+_RODZAJE_DAROWIZN: Mapping[str, str] = {
+    "pozytku": "pozytek",
+    "kultu": "kult",
+    "krwiodawstwa": "krew",
+    "ksztalcenia": "ksztalcenie",
+    "odbudowy": "odbudowa",
+    "odrebna": "odrebna",
+}
+# Stara darowizna krwi trzyma kwotę, więc litry liczy się z kwoty po 130 zł za litr, zaokrąglone do 6 miejsc.
+_REKOMPENSATA_KRWI = Decimal(130)
+_MIEJSCA_LITROW = Decimal("0.000001")
+
+
+def odliczenia(z: Zrodlo, c: Cel) -> None:
+    for w in sorted(z.wiersze(TABELA_IKZE), key=_nr):
+        with wiersz_starej(c, TABELA_IKZE, w["id"]):
+            _przenies_ikze(c, w)
+    for w in sorted(z.wiersze(TABELA_INTERNET), key=_rok):
+        with wiersz_starej(c, TABELA_INTERNET, w["rok"]):
+            _przenies_internet(c, w)
+    for w in sorted(z.wiersze(TABELA_DAROWIZN), key=_nr):
+        with wiersz_starej(c, TABELA_DAROWIZN, w["id"]):
+            _przenies_darowizne(c, w)
+
+
+def _przenies_ikze(c: Cel, w: Mapping[str, int | float | str | bytes | None]) -> None:
+    nr = odczyt.calkowita("id", w["id"])
+    c.wstaw(
+        TABELA_ODLICZEN,
+        {
+            "rok": odczyt.calkowita("rok", w["rok"]),
+            "osoba_id": None,
+            "rodzaj": "ikze",
+            "data": odczyt.data("data_wplaty", w["data_wplaty"]).isoformat(),
+            "kwota_gr": odczyt.calkowita("kwota_grosze", w["kwota_grosze"]),
+            "utworzono": _tekst("wpisano_ts", w),
+        },
+        zrodla=(Pochodzenie(TABELA_IKZE, str(nr)),),
+    )
+
+
+def _przenies_internet(c: Cel, w: Mapping[str, int | float | str | bytes | None]) -> None:
+    rok = odczyt.calkowita("rok", w["rok"])
+    c.wstaw(
+        TABELA_ODLICZEN,
+        {
+            "rok": rok,
+            "osoba_id": None,
+            "rodzaj": "internet",
+            "kwota_gr": odczyt.calkowita("wydatki_grosze", w["wydatki_grosze"]),
+            "rok_pierwszego": odczyt.calkowita("rok_pierwszego_odliczenia", w["rok_pierwszego_odliczenia"]),
+            "utworzono": _tekst("wpisano_ts", w),
+        },
+        zrodla=(Pochodzenie(TABELA_INTERNET, str(rok)),),
+    )
+
+
+def _przenies_darowizne(c: Cel, w: Mapping[str, int | float | str | bytes | None]) -> None:
+    nr = odczyt.calkowita("id", w["id"])
+    stary_rodzaj = _tekst("rodzaj", w)
+    rodzaj = _RODZAJE_DAROWIZN.get(stary_rodzaj)
+    if rodzaj is None:
+        raise odczyt.ZlaWartosc("rodzaj", stary_rodzaj, "rodzaj darowizny ze starego programu")
+    kwota = odczyt.calkowita("kwota_grosze", w["kwota_grosze"])
+    c.wstaw(
+        TABELA_ODLICZEN,
+        {
+            "rok": odczyt.calkowita("rok", w["rok"]),
+            "osoba_id": None,
+            "rodzaj": "darowizna",
+            "kwota_gr": kwota,
+            "litry": _litry(kwota) if rodzaj == "krew" else None,
+            "rodzaj_darowizny": rodzaj,
+            "obdarowany": _tekst("nazwa_obdarowanego", w),
+            "identyfikator_obdarowanego": _tekst("identyfikator", w),
+            # Pusty kraj to brak kraju, tak jak przy krwi, którą przenosi się bez kraju.
+            "kraj": _kraj_lub_brak(w),
+            "utworzono": _tekst("wpisano_ts", w),
+        },
+        zrodla=(Pochodzenie(TABELA_DAROWIZN, str(nr)),),
+    )
+
+
+def _litry(kwota_gr: int) -> str:
+    litry = (Decimal(kwota_gr) / Decimal(100) / _REKOMPENSATA_KRWI).quantize(_MIEJSCA_LITROW, rounding=ROUND_HALF_UP)
+    return format(litry.normalize(), "f")
+
+
+def _kraj_lub_brak(w: Mapping[str, int | float | str | bytes | None]) -> str | None:
+    kraj = odczyt.tekst(w["kraj"])
+    return None if kraj is None or not kraj.strip() else kraj
+
+
+def _rok(w: Mapping[str, int | float | str | bytes | None]) -> int:
+    # Klucz sortowania tylko porządkuje wiersze, a zły typ zgłasza wiersz w `wiersz_starej`.
+    numer = w["rok"]
+    return numer if isinstance(numer, int) else 0
+
+
+LADOWANIE: tuple[Ladowanie, ...] = (
+    Ladowanie(faza=Faza.DECYZJE_I_OBLICZENIA, funkcja=informacje),
+    Ladowanie(faza=Faza.DECYZJE_I_OBLICZENIA, funkcja=odliczenia),
+)

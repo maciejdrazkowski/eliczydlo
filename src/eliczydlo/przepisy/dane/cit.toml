@@ -526,6 +526,82 @@ przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 24b ust. 11" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 zbior = ["S2a-029"]
 
+# Podatek od dochodów z niezrealizowanych zysków, art. 24f i 24g ustawy o CIT. Termin od 18.03.2026 z DU/2026/554.
+[[fakt]]
+klucz = "cit.exit_stawka"
+nazwa = "Stawka podatku od dochodów z niezrealizowanych zysków"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 24f ust. 1 ustawy o CIT (19 % podstawy opodatkowania)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "0.19"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 24f ust. 1" }]
+zbior = ["S2a-024"]
+
+[[fakt]]
+klucz = "cit.exit_czasowe_miesiace"
+nazwa = "Najdłuższy czas przeniesienia składnika z celem z art. 24g, który nie podlega podatkowi od niezrealizowanych zysków"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 24g ust. 1 i 3 ustawy o CIT (najdłużej 12 miesięcy)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "12"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 24g ust. 1" }, { eli = "DU/1992/86", jednostka = "art. 24g ust. 3" }]
+zbior = []
+
+[[termin]]
+klucz = "cit.exit_termin"
+nazwa = "Termin wpłaty podatku od niezrealizowanych zysków"
+gdzie_szukac = "art. 24f ust. 12 ustawy o CIT (do 7. dnia miesiąca następującego po miesiącu powstania dochodu)"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 7 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 24f ust. 12" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+zbior = ["S2a-025"]
+
+[[termin]]
+klucz = "cit.exit_ustanie_termin"
+nazwa = "Termin deklaracji i wpłaty przy ustaniu bytu składnika przeniesionego czasowo"
+gdzie_szukac = "art. 24g ust. 4 ustawy o CIT (do 7. dnia poprzedzającego dzień ustania bytu)"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "przed_dniach", liczba = 7 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 24g ust. 4" }]
+zbior = []
+
+# Informacja o zakładach CIT-ST: 31 marca roku po roku, którego dotyczy stan (31 grudnia), art. 28 ust. 1.
+[[termin]]
+klucz = "cit.informacja_zaklady_termin"
+nazwa = "Termin informacji o zakładach CIT-ST za rok"
+gdzie_szukac = "art. 28 ust. 1 ustawy o CIT (do dnia 31 marca każdego roku)"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "data_roku", lat_po = 1, miesiac = 3, dzien = 31 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28 ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+zbior = ["S2a-084"]
+
 [[termin]]
 klucz = "cit.zaliczka_dzien"
 nazwa = "Termin zaliczki CIT"
@@ -2008,3 +2084,206 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2025/278"
 wartosc = "20000"
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 18 ust. 1eb" }, { eli = "DU/1992/86", jednostka = "art. 18 ust. 1f pkt 2" }]
+
+# Zagraniczna jednostka kontrolowana, art. 24a ustawy o CIT. Progi od 2022-01-01 z DU/2021/2105 art. 89; termin od 18.03.2026 z DU/2026/554.
+[[fakt]]
+klucz = "cit.cfc_kontrola"
+nazwa = "Udział w kapitale, głosach albo zysku, powyżej którego jednostka jest kontrolowana, CFC"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 24a ust. 3 pkt 3 lit. a, pkt 4 lit. a i pkt 5 lit. a ustawy o CIT (udział większy niż 50 %)"
+
+[[fakt.wersja]]
+od = 2022-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2021/2105", jednostka = "art. 89" }
+wartosc = "0.50"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 24a ust. 3 pkt 3 lit. a" }, { eli = "DU/1992/86", jednostka = "art. 24a ust. 3 pkt 4 lit. a" }, { eli = "DU/1992/86", jednostka = "art. 24a ust. 3 pkt 5 lit. a" }]
+
+[[fakt]]
+klucz = "cit.cfc_przychody_pasywne"
+nazwa = "Najniższy udział przychodów pasywnych w przychodach jednostki, CFC"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 24a ust. 3 pkt 3 lit. b ustawy o CIT (co najmniej 33 %)"
+
+[[fakt.wersja]]
+od = 2022-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2021/2105", jednostka = "art. 89" }
+wartosc = "0.33"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 24a ust. 3 pkt 3 lit. b" }]
+
+[[fakt]]
+klucz = "cit.cfc_podatek_nizszy"
+nazwa = "Udział różnicy podatku w podatku hipotetycznym, od którego podatek jest niski, CFC"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 24a ust. 3 pkt 3 lit. c, pkt 4 lit. b i pkt 5 lit. d ustawy o CIT (różnica co najmniej 25 %)"
+
+[[fakt.wersja]]
+od = 2022-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2021/2105", jednostka = "art. 89" }
+wartosc = "0.25"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 24a ust. 3 pkt 3 lit. c" }, { eli = "DU/1992/86", jednostka = "art. 24a ust. 3 pkt 4 lit. b" }, { eli = "DU/1992/86", jednostka = "art. 24a ust. 3 pkt 5 lit. d" }]
+
+[[fakt]]
+klucz = "cit.cfc_przychody_do_aktywow"
+nazwa = "Próg przychodów pasywnych w stosunku do aktywów pasywnych, CFC"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 24a ust. 3 pkt 4 lit. c ustawy o CIT (poniżej 30 % aktywów pasywnych)"
+
+[[fakt.wersja]]
+od = 2022-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2021/2105", jednostka = "art. 89" }
+wartosc = "0.30"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 24a ust. 3 pkt 4 lit. c" }]
+
+[[fakt]]
+klucz = "cit.cfc_udzial_aktywow"
+nazwa = "Najniższy udział aktywów pasywnych do proporcji w aktywach jednostki, CFC"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 24a ust. 3 pkt 4 lit. d ustawy o CIT (co najmniej 50 %)"
+
+[[fakt.wersja]]
+od = 2022-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2021/2105", jednostka = "art. 89" }
+wartosc = "0.50"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 24a ust. 3 pkt 4 lit. d" }]
+
+[[fakt]]
+klucz = "cit.cfc_dochod_wzor"
+nazwa = "Procent podstawy wzoru dochodu jednostki, CFC"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 24a ust. 3 pkt 5 lit. b ustawy o CIT (20 % wartości aktywów, kosztów zatrudnienia i odpisów)"
+
+[[fakt.wersja]]
+od = 2022-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2021/2105", jednostka = "art. 89" }
+wartosc = "0.20"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 24a ust. 3 pkt 5 lit. b" }]
+
+[[fakt]]
+klucz = "cit.cfc_niepowiazani"
+nazwa = "Udział przychodów od niepowiązanych w przychodach jednostki, CFC"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 24a ust. 3 pkt 5 lit. c ustawy o CIT (poniżej 75 %)"
+
+[[fakt.wersja]]
+od = 2022-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2021/2105", jednostka = "art. 89" }
+wartosc = "0.75"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 24a ust. 3 pkt 5 lit. c" }]
+
+[[termin]]
+klucz = "cit.cfc_termin_rejestrow"
+nazwa = "Termin udostępnienia rejestru zagranicznych jednostek po żądaniu urzędu, CFC"
+gdzie_szukac = "art. 24a ust. 14 ustawy o CIT (7 dni od dnia otrzymania żądania)"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "po_dniach", liczba = 7 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 24a ust. 14" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Informacja o grupie podmiotów, ustawa o wymianie informacji podatkowych z innymi państwami. Stan prawny tekstu DU/2025/1379.
+[[fakt]]
+klucz = "cit.cbcr_prog_zl"
+nazwa = "Próg skonsolidowanych przychodów grupy dla informacji o grupie podmiotów, w złotych"
+jednostka = "ZL"
+czytaj_na = "koniec_okresu"
+odnawiane = "nie"
+gdzie_szukac = "art. 82 ust. 2 pkt 1 ustawy o wymianie informacji podatkowych z innymi państwami (3 250 000 000 zł)"
+
+[[fakt.wersja]]
+od = 2025-09-23
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1379"
+wartosc = "3250000000"
+podstawy = [{ eli = "DU/2017/648", jednostka = "art. 82 ust. 2 pkt 1" }]
+
+[[fakt]]
+klucz = "cit.cbcr_prog_euro"
+nazwa = "Próg skonsolidowanych przychodów grupy dla informacji o grupie podmiotów, w euro"
+jednostka = "EUR"
+czytaj_na = "koniec_okresu"
+odnawiane = "nie"
+gdzie_szukac = "art. 82 ust. 2 pkt 2 ustawy o wymianie informacji podatkowych z innymi państwami (750 000 000 euro)"
+
+[[fakt.wersja]]
+od = 2025-09-23
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1379"
+wartosc = "750000000"
+podstawy = [{ eli = "DU/2017/648", jednostka = "art. 82 ust. 2 pkt 2" }]
+
+[[termin]]
+klucz = "cit.cbcr_termin"
+nazwa = "Termin przekazania informacji o grupie podmiotów liczony od końca roku obrotowego"
+gdzie_szukac = "art. 83 ust. 1 ustawy o wymianie informacji podatkowych z innymi państwami (12 miesięcy od końca roku obrotowego)"
+
+[[termin.wersja]]
+od = 2025-09-23
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1379"
+wzor = { typ = "po_miesiacach", liczba = 12 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2017/648", jednostka = "art. 83 ust. 1" }]
+
+# Schemat podatkowy, Ordynacja podatkowa, stan prawny tekstu DU/2026/622: terminy od zdarzenia, art. 86b i 86c.
+[[termin]]
+klucz = "cit.mdr_promotor"
+nazwa = "Termin przekazania informacji o schemacie podatkowym przez promotora"
+gdzie_szukac = "art. 86b § 1 Ordynacji podatkowej (30 dni od zdarzenia); dzień wolny przesuwa się wg art. 12 § 5 Ordynacji"
+
+[[termin.wersja]]
+od = 2026-04-21
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/622"
+wzor = { typ = "po_dniach", liczba = 30 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 86b § 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "cit.mdr_korzystajacy"
+nazwa = "Termin przekazania informacji o schemacie podatkowym przez korzystającego"
+gdzie_szukac = "art. 86c § 1 Ordynacji podatkowej (30 dni od zdarzenia); dzień wolny przesuwa się wg art. 12 § 5 Ordynacji"
+
+[[termin.wersja]]
+od = 2026-04-21
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/622"
+wzor = { typ = "po_dniach", liczba = 30 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 86c § 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "cit.mdr_po_informacji"
+nazwa = "Termin informacji o schemacie podatkowym po otrzymaniu informacji o obowiązku od promotora"
+gdzie_szukac = "art. 86c § 5 Ordynacji podatkowej (14 dni od otrzymania informacji o obowiązku); dzień wolny przesuwa się wg art. 12 § 5 Ordynacji"
+
+[[termin.wersja]]
+od = 2026-04-21
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/622"
+wzor = { typ = "po_dniach", liczba = 14 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 86c § 5" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]

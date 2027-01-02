@@ -301,11 +301,8 @@ def uzupelnij_darowizne(k: Kontekst, p: UzupelnijDarowizne) -> int:
         # Cofnięcie i nowy wpis idą razem, żeby darowizna nigdy nie była bez czynnego wpisu.
         with transakcja(k.conn):
             baza.cofnij_wpis(k.conn, p.id, _POWOD_UZUPELNIENIA, k.zegar.teraz())
-            wpis_id = baza.wstaw_wpis(
-                k.conn,
-                {"rok": przed.rok, "osoba_id": przed.osoba_id, "rodzaj": "darowizna", **wartosci},
-                k.zegar.teraz(),
-            )
+            kolumny: dict[str, SqlWartosc] = {"rok": przed.rok, "osoba_id": przed.osoba_id, "rodzaj": "darowizna", **wartosci}
+            wpis_id = baza.wstaw_wpis(k.conn, kolumny, k.zegar.teraz())
             dziennik.zapisz(
                 k,
                 "pit.darowizna_uzupelnij",

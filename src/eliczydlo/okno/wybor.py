@@ -41,6 +41,8 @@ KOD_USTAWIEN = 21
 KOD_DALEJ = 22
 LINII_LOGU = 20
 NAZWA_DOTYCHCZASOWEGO = "eliczydlo-okno-dotychczasowe.exe"
+PYTHON_SYSTEMOWY = "/usr/bin/python3"
+POLECENIE_INSTALACJI = "bash src/packaging/linux/instaluj.sh"
 _TRYBY_OKNA = ("lokalny", TRYB_SERWER)
 _WIDOKI_OKNA = ("okno", "przegladarka")
 _RAMKA = Path(__file__).resolve().parent / "ramka.py"
@@ -65,14 +67,12 @@ class _WpisRejestru:
 
 
 def wybierz(argv: tuple[str, ...], srodowisko: Mapping[str, str], stan: Path) -> WyborProgramu:
-    """Program i config dla tego startu. Nieczytelny rejestr, okno albo config to `ValueError`, nie cicha decyzja."""
+    """Program i config dla tego startu: pierwszy pasujący wiersz tabeli z kontraktu wygrywa.
+
+    Wskazany config, którego nie ma, nie wraca do rejestru i nie jest odmową, bo start idzie jak pierwsze uruchomienie.
+    Nieczytelny rejestr, okno.toml albo config to `ValueError`, nie cicha decyzja.
+    """
     wynik = _parser().parse_args(argv)
-    # Jawny `--config` podany przez użytkownika nie wraca po cichu do pierwszej firmy: brak pliku to odmowa ze ścieżką.
-    if wynik.config is not None and not wynik.config.is_file():
-        raise ValueError(
-            f"Wskazany config {wynik.config} nie istnieje. Podaj istniejący plik config.toml "
-            "albo uruchom program bez --config."
-        )
     katalog = _katalog_danych(srodowisko)
     tryb, ostatnia = _czytaj_okno(katalog / NAZWA_PLIKU_OKNA)
     wpisy = _wpisy_rejestru(katalog / NAZWA_REJESTRU)
@@ -271,6 +271,7 @@ def _uruchom_ramke(wybor: WyborProgramu, argumenty: tuple[str, ...], *, kopia: b
         # Ramka bez tej opcji wzięłaby adres serwera z okno.toml, bo kopia ma tryb serwera.
         opcje = (*opcje, "--kopia")
     if polecenie is None:
+        _zglos_okno_z_innego_pythona()
         # Brak środowiska okna: ramka działa tylko w przeglądarce, więc wystarczy zwykły interpreter.
         polecenie = (sys.executable, str(_RAMKA))
     wynik = subprocess.run(
@@ -281,14 +282,75 @@ def _uruchom_ramke(wybor: WyborProgramu, argumenty: tuple[str, ...], *, kopia: b
 
 
 def _polecenie_ramki() -> tuple[str, ...] | None:
-    """Interpreter ramki. `None`, gdy na Linuksie nie ma środowiska okna."""
+    """Interpreter ramki. `None`, gdy na Linuksie nie ma środowiska okna albo powstało z innej wersji Pythona."""
     if sys.platform == "win32":
         return (sys.executable, "--ramka")
-    # Wybór działa w `<W>/venv/bin/python`, więc `<W>` to dwa poziomy wyżej niż `bin`.
-    okno = Path(sys.executable).parents[2] / "okno" / "bin" / "python"
-    if not okno.is_file():
+    okno = _katalog_okna()
+    interpreter = okno / "bin" / "python"
+    if not interpreter.is_file() or not _okno_z_systemowego_pythona(okno):
         return None
-    return (str(okno), str(_RAMKA))
+    return (str(interpreter), str(_RAMKA))
+
+
+def _katalog_okna() -> Path:
+    # Wybór działa w `<W>/venv/bin/python`, więc `<W>` to dwa poziomy wyżej niż `bin`.
+    return Path(sys.executable).parents[2] / "okno"
+
+
+def _okno_z_systemowego_pythona(okno: Path) -> bool:
+    # Porównujemy wydanie X.Y. Poprawki Pythona nie psują środowiska, a po aktualizacji Linuksa zmienia się wydanie.
+    # Brak któregokolwiek numeru to brak dowodu zgodności, więc wynik to `False`.
+    wersja_okna = _wersja_pyvenv(okno / "pyvenv.cfg")
+    wersja_systemu = _wersja_systemowa()
+    if wersja_okna is None or wersja_systemu is None:
+        return False
+    return _wydanie(wersja_okna) == _wydanie(wersja_systemu)
+
+
+def _wersja_pyvenv(plik: Path) -> str | None:
+    """Wersja Pythona, z którego zbudowano środowisko, z klucza `version` w `pyvenv.cfg`. Brak pliku albo klucza to `None`."""
+    try:
+        wiersze = plik.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return None
+    for wiersz in wiersze:
+        klucz, znak, wartosc = wiersz.partition("=")
+        if znak and klucz.strip() == "version":
+            return wartosc.strip() or None
+    return None
+
+
+def _wersja_systemowa() -> str | None:
+    # Wersję pyta sam interpreter systemowy, bo po aktualizacji Linuksa ścieżka może wskazywać inny Python.
+    try:
+        wynik = subprocess.run(
+            [PYTHON_SYSTEMOWY, "-c", "import platform; print(platform.python_version())"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if wynik.returncode != 0:
+        return None
+    return wynik.stdout.strip() or None
+
+
+def _wydanie(wersja: str) -> str:
+    return ".".join(wersja.split(".")[:2])
+
+
+def _zglos_okno_z_innego_pythona() -> None:
+    # Środowisko okna istnieje, ale zbudowano je z innej wersji Pythona, więc nie wstanie. Program otwiera się
+    # w przeglądarce, a komunikat podaje polecenie, które odtwarza środowisko. Bez pliku nic się nie zgłasza.
+    if not (_katalog_okna() / "bin" / "python").is_file():
+        return
+    ramka.zglos_blad_okna(
+        ramka.KOD_BRAK_OKNA,
+        f"Środowisko okna jest z innej wersji Pythona niż {PYTHON_SYSTEMOWY}, bo system został zaktualizowany. "
+        f"Odtwórz je poleceniem: {POLECENIE_INSTALACJI}. Program otwiera się w przeglądarce.",
+    )
 
 
 def _program_strony() -> tuple[str, ...]:

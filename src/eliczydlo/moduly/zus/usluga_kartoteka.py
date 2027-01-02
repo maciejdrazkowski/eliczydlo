@@ -15,7 +15,7 @@ from eliczydlo.moduly.rdzen.dane_zapisy import Oswiadczenie
 from eliczydlo.moduly.rdzen.usluga_kody import nazwa_kodu_tytulu
 from eliczydlo.moduly.rdzen.usluga_osoby import osoby
 from eliczydlo.moduly.rdzen.usluga_zapisy import cofnij_oswiadczenie, oswiadczenia, zapisz_oswiadczenie
-from eliczydlo.moduly.zus import baza
+from eliczydlo.moduly.zus import baza, usluga_zgloszenia
 from eliczydlo.moduly.zus.dane_kartoteka import (
     OkresOsoby,
     OkresWspolnika,
@@ -186,6 +186,14 @@ def zakoncz_okres(k: Kontekst, p: ZakonczOkres) -> WynikZapisu:
 
 def podglad_zapisz_okres_wspolnika(k: Kontekst, p: ZapiszOkresWspolnika) -> SkutekZapisu:
     osoba = _sprawdz_osobe(k, p.osoba_id)
+    # Zgłoszony okres ma zostać w spokoju, dopóki złożenie nie zostanie cofnięte.
+    if p.id is not None and usluga_zgloszenia.zgloszenie_zlozone(k, p.id):
+        raise Odmowa(
+            "zus.okres_zgloszony",
+            "Ten okres zgłoszono już do ZUS.",
+            "Cofnij odnotowane zgłoszenie, a potem popraw okres.",
+            pole="okres_wspolnika_id",
+        )
     if p.trwa == (p.do is not None):
         # Wybór jest jawny: albo dzień wykreślenia, albo trwa. Brak obu i podanie obu odmawia.
         raise Odmowa(

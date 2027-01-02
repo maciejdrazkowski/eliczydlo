@@ -23,7 +23,6 @@ from eliczydlo.moduly.cit.dane_cfc import (
     ZapiszCfc,
     ZapisanyCfc,
 )
-from eliczydlo.moduly.cit.reguly_cfc import KOD_ROK
 from eliczydlo.operacje.deklaracja import (
     CofaOperacja,
     CzynnoscWiersza,
@@ -60,10 +59,14 @@ def _data(dzien: date) -> str:
     return f"{dzien.day}.{dzien.month:02d}.{dzien.year}"
 
 
+def _termin_rejestrow(k: Kontekst, p: DaneTerminuRejestrowCfc) -> Termin:
+    return usluga.termin_rejestrow(k, p.otrzymano)
+
+
 def _zapisz(k: Kontekst, p: DodajCfc) -> ZapisanyCfc:
     if p.rok_do < p.rok_od:
         raise Odmowa(
-            kod=KOD_ROK,
+            kod=usluga.KOD_ROK,
             komunikat="Koniec roku jednostki musi być po jego początku.",
             co_dalej="Popraw daty roku jednostki.",
             pole="rok_do",
@@ -232,7 +235,7 @@ OPERACJE_CFC: tuple[OperacjaCfc, ...] = (
         opis="Dzień, do którego trzeba pokazać rejestr po żądaniu urzędu",
         skutek=Skutek.ODCZYT,
         polecenie=DaneTerminuRejestrowCfc,
-        wykonaj=usluga.termin_rejestrow,
+        wykonaj=_termin_rejestrow,
         pola=(PoleWejscia(nazwa="otrzymano", etykieta="Dzień otrzymania żądania"),),
         wynik=WynikKarta(zdanie=_zdanie_terminu),
     ),

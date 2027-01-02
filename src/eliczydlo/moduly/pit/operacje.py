@@ -15,6 +15,7 @@ from eliczydlo.moduly.pit.operacje_wydatki import OPERACJE_WIERZYTELNOSCI, OPERA
 from eliczydlo.moduly.pit.operacje_uproszczone import OPERACJE_UPROSZCZONE
 from eliczydlo.moduly.pit.operacje_termin import OPERACJE_TERMIN
 from eliczydlo.moduly.pit.operacje_ulgi import OPERACJE_ULGI
+from eliczydlo.moduly.pit.operacje_rozliczenie_ulg import OPERACJE_ROZLICZENIA_ULG
 from eliczydlo.moduly.pit.operacje_ulgi_firmy import OPERACJE_HISTORII_ULG, OPERACJE_ZGLOSZEN_ULG
 from eliczydlo.moduly.pit.operacje_zagranica_opp import OPERACJE_ZAGRANICA_OPP
 from eliczydlo.moduly.pit.operacje_zwolnienie import OPERACJE_ZWOLNIENIA
@@ -37,5 +38,6 @@ OPERACJE = (
     *OPERACJE_ULGI,
     *OPERACJE_ZGLOSZEN_ULG,
     *OPERACJE_HISTORII_ULG,
+    *OPERACJE_ROZLICZENIA_ULG,
     *OPERACJE_ZWOLNIENIA,
 )

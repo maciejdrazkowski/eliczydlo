@@ -5,7 +5,9 @@ from __future__ import annotations
 from eliczydlo.moduly.cit.odpowiedzi import czesciowe, odpowiedzi, zapisz_odpowiedzi
 from eliczydlo.moduly.cit.reguly_zrodlo import KODY_ODMOW as KODY_ODMOW_ZRODLA
 from eliczydlo.moduly.cit.usluga_budynki import KODY_ODMOW as KODY_ODMOW_BUDYNKI
+from eliczydlo.moduly.cit.usluga_zaklady import KODY_ODMOW as KODY_ODMOW_ZAKLADY
 from eliczydlo.moduly.cit.usluga_pozyczki import KODY_ODMOW as KODY_ODMOW_POZYCZKI
+from eliczydlo.moduly.cit.usluga_raportowanie import informacja_o_grupie, schemat_podatkowy
 from eliczydlo.moduly.cit.usluga_rezydencja import rezydencja_osoby
 from eliczydlo.moduly.cit.usluga_rok import KODY_ODMOW as KODY_ODMOW_ROK
 from eliczydlo.moduly.cit.usluga_roznice import KODY_ODMOW as KODY_ODMOW_ROZNICE
@@ -33,6 +35,7 @@ KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_SAMOCHOD,
     *KODY_ODMOW_BUDYNKI,
     *KODY_ODMOW_ZRODLA,
+    *KODY_ODMOW_ZAKLADY,
 )
 
 __all__ = [
@@ -40,12 +43,14 @@ __all__ = [
     "czesciowe",
     "data_zlozenia_zeznania",
     "daty_zeznan",
+    "informacja_o_grupie",
     "odpowiedzi",
     "pozyczka_uproszczona",
     "profil",
     "rezydencja_osoby",
     "rok_numer",
     "rok_podatkowy",
+    "schemat_podatkowy",
     "sprawdz_jeden_rok_w_roku",
     "sprawdz_malego",
     "sprawdz_podatnika",

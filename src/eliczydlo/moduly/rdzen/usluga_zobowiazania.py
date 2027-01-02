@@ -8,7 +8,13 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from eliczydlo.moduly.rdzen import usluga_niewyplacalnosc, usluga_obowiazki, usluga_odpady, usluga_zawiazanie
+from eliczydlo.moduly.rdzen import (
+    usluga_niewyplacalnosc,
+    usluga_obowiazki,
+    usluga_odpady,
+    usluga_podatek_lokalny,
+    usluga_zawiazanie,
+)
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.okres import Okres
 from eliczydlo.silnik.zobowiazanie import Zobowiazanie
@@ -18,6 +24,7 @@ CZESCI_ZOBOWIAZAN: tuple[Callable[[Kontekst, Okres], tuple[Zobowiazanie, ...]], 
     usluga_niewyplacalnosc.zobowiazania_niewyplacalnosc,
     usluga_obowiazki.zobowiazania_srodowisko,
     usluga_zawiazanie.zobowiazania_zawiazanie,
+    usluga_podatek_lokalny.zobowiazania_raty_lokalne,
 )
 
 

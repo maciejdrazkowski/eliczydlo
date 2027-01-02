@@ -7,6 +7,7 @@ from typing import Never
 
 from eliczydlo.moduly.ordynacja import usluga_raty
 from eliczydlo.moduly.ordynacja.dane_decyzja import WynikZapisuDecyzji
+from eliczydlo.moduly.ordynacja.dane_raty_dra import CzescDra
 from eliczydlo.moduly.ordynacja.dane_raty import (
     CofnijWplateRaty,
     PokazStanRaty,
@@ -22,6 +23,28 @@ from eliczydlo.silnik.slad import Obliczenie
 
 _NAZWY_STANU = {"ZAPLACONA": "zapłacona", "CZEKA": "czeka na wpłatę", "PO_TERMINIE": "po terminie"}
 
+_NAZWY_CZESCI = (
+    (CzescDra.SPOLECZNE, "Składki społeczne"),
+    (CzescDra.ZDROWOTNA, "Składka zdrowotna"),
+    (CzescDra.FP_FS, "Fundusz Pracy i Fundusz Solidarnościowy"),
+    (CzescDra.PLATNIKA, "Składki za pracowników i zleceniobiorców"),
+)
+
+# Podział jest tylko dla rat ZUS DRA, więc dla innych rat formularz go nie wymaga.
+_POLA_SKLADEK = (
+    PoleWejscia(
+        nazwa="skladki",
+        etykieta="Podział wpłaty na składki ZUS",
+        podpowiedz="Tylko dla rat ZUS DRA: przepisz kwoty z konta płatnika w ZUS.",
+        nieobowiazkowe=True,
+        pozycje=(
+            PoleWejscia(nazwa="rodzaj", etykieta="Rodzaj składki", nazwy=_NAZWY_CZESCI),
+            PoleWejscia(nazwa="kwota", etykieta="Kwota składki w złotych z groszami"),
+            PoleWejscia(nazwa="osoba_id", etykieta="Numer osoby współpracującej", nieobowiazkowe=True),
+        ),
+    ),
+)
+
 _POLA_ZAPLACENIA = (
     PoleWejscia(nazwa="rata_id", etykieta="Numer raty"),
     PoleWejscia(
@@ -35,6 +58,7 @@ _POLA_ZAPLACENIA = (
         etykieta="To druga taka wpłata, mimo że jest już w rejestrze wpłat",
         nieobowiazkowe=True,
     ),
+    *_POLA_SKLADEK,
 )
 
 _POLA_COFNIECIA = (
@@ -47,6 +71,7 @@ _POLA_POPRAWY = (
     PoleWejscia(nazwa="data", etykieta="Poprawny dzień wpłaty"),
     PoleWejscia(nazwa="kwota", etykieta="Poprawna kwota wpłaty w złotych z groszami"),
     PoleWejscia(nazwa="powod", etykieta="Powód poprawy"),
+    *_POLA_SKLADEK,
 )
 
 _POLA_UZUPELNIENIA = (
@@ -96,7 +121,10 @@ def _dzien_stanu(p: PokazStanRaty) -> date:
 
 def _zapisz_wplate(k: Kontekst, p: ZaplacRate) -> WynikZapisuDecyzji:
     wplata: WplataRaty = usluga_raty.zaplac_rate(k, p)
-    return WynikZapisuDecyzji(id=wplata.id, zdanie=f"Zapisano wpłatę {kwota_tekst(wplata.kwota)} zł na ratę.")
+    zdanie = f"Zapisano wpłatę {kwota_tekst(wplata.kwota)} zł na ratę."
+    if wplata.uwaga is not None:
+        zdanie = f"{zdanie} {wplata.uwaga}"
+    return WynikZapisuDecyzji(id=wplata.id, zdanie=zdanie)
 
 
 def _cofnij_wplate(k: Kontekst, p: CofnijWplateRaty) -> WynikZapisuDecyzji:

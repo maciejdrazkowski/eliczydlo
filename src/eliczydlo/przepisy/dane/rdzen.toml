@@ -1497,3 +1497,35 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2024/18"
 wartosc = "3"
 podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 186 § 2" }]
+
+# Część kapitału zakładowego, którą muszą mieć wspólnicy żądający badania spółki przez sąd: jedna dziesiąta (art. 223 KSH).
+[[fakt]]
+klucz = "rdzen.badanie_na_zadanie_czesc"
+nazwa = "Część kapitału zakładowego, którą muszą mieć wspólnicy żądający badania"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 223 ustawy Kodeks spółek handlowych (DU/2000/1037, t.j. DU/2024/18)"
+
+[[fakt.wersja]]
+od = 2023-12-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/18"
+wartosc = "0.1"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 223" }]
+
+# Długość pełnego roku obrotowego, od której liczy się granicę lat mandatu, gdy program nie zna dawnych lat (art. 202 § 1 KSH).
+[[fakt]]
+klucz = "rdzen.mandat_luka_lat"
+nazwa = "Długość pełnego roku obrotowego przy liczeniu lat mandatu członka zarządu"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 202 § 1 ustawy Kodeks spółek handlowych (DU/2000/1037, t.j. DU/2024/18) jako podstawa granicy lat; 12 miesięcy z opisu kroku N10-3-4, do potwierdzenia w tekście ustawy o rachunkowości"
+
+[[fakt.wersja]]
+od = 2023-12-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/18"
+wartosc = "12"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 202 § 1" }]

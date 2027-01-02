@@ -54,6 +54,7 @@ from eliczydlo.moduly.pit import usluga_inwestycje_utrata as pit_usluga_inwestyc
 from eliczydlo.moduly.pit import usluga_odliczenia as pit_usluga_odliczenia
 from eliczydlo.moduly.pit import usluga_ulgi_firmy as pit_usluga_ulgi_firmy
 from eliczydlo.moduly.pit import usluga_ulgi_historia as pit_usluga_ulgi_historia
+from eliczydlo.moduly.pit import usluga_ulgi_rozliczenie as pit_usluga_ulgi_rozliczenie
 from eliczydlo.moduly.place import operacje as place_operacje
 from eliczydlo.moduly.place import reguly as place_reguly
 from eliczydlo.moduly.rdzen import operacje as rdzen_operacje
@@ -106,6 +107,7 @@ KODY_MODULOW: tuple[tuple[str, ...], ...] = (
     pit_usluga_odliczenia.KODY_ODMOW,
     pit_usluga_ulgi_firmy.KODY_ODMOW,
     pit_usluga_ulgi_historia.KODY_ODMOW,
+    pit_usluga_ulgi_rozliczenie.KODY_ODMOW,
     place_reguly.KODY_ODMOW,
     ryczalt_reguly.KODY_ODMOW,
     ryczalt_usluga_odliczenia.KODY_ODMOW,
@@ -154,6 +156,7 @@ ZRODLA_ZOBOWIAZAN_MODULOW: tuple[tuple[ZrodloZobowiazan, ...], ...] = (
     (ZrodloZobowiazan("cit", cit_usluga.zobowiazania),),
     (ZrodloZobowiazan("zus", zus_usluga.zobowiazania),),
     (ZrodloZobowiazan("pit", pit_usluga.zobowiazania_inwestycji),),
+    (ZrodloZobowiazan("pit", pit_usluga.zobowiazania_ulg),),
 )
 ZRODLA_TERMINOW_MODULOW: tuple[tuple[ZrodloTerminow, ...], ...] = (
     (ZrodloTerminow("pcc", pcc_usluga_zaplata.termin_platnosci),),

@@ -64,7 +64,7 @@ from eliczydlo.moduly.rdzen import (
     usluga_zlozenia,
 )
 from eliczydlo.moduly.rdzen.usluga_wplata_podatku import zapisz_wplate_podatku as zapisz_wplate_podatku
-from eliczydlo.moduly.rdzen import usluga_dzialalnosc, usluga_koniec, usluga_niewyplacalnosc
+from eliczydlo.moduly.rdzen import usluga_dzialalnosc, usluga_koniec, usluga_niewyplacalnosc, usluga_podatek_lokalny
 from eliczydlo.moduly.rdzen.usluga_koniec import (
     koniec_pokaz as koniec_pokaz,
     lista_konca as lista_konca,
@@ -227,6 +227,7 @@ KODY_ODMOW: tuple[str, ...] = (
     *usluga_profile.KODY_ODMOW,
     *usluga_zmiany_firmy.KODY_ODMOW,
     *usluga_zapisy.KODY_ODMOW,
+    *usluga_podatek_lokalny.KODY_ODMOW,
     *usluga_dzialalnosc.KODY_ODMOW,
     *usluga_zlozenia.KODY_ODMOW,
     *usluga_zawiazanie.KODY_ODMOW,

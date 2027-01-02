@@ -445,3 +445,43 @@ class ZapiszSprzedazBrutto:
     rok: int
     rodzaj: RodzajMalego
     kwota: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class UstawMetode:
+    stosowana: bool
+    od: date
+
+
+@dataclass(frozen=True, slots=True)
+class PodgladMetody:
+    stosowana: bool
+    od: date
+    zawiadomienie_do: date
+    po_terminie: bool
+
+
+@dataclass(frozen=True, slots=True)
+class WynikMetody:
+    profil_id: int
+    stosowana: bool
+    od: date
+    zawiadomienie_do: date
+
+
+@dataclass(frozen=True, slots=True)
+class SprawdzUtrate:
+    rok: int
+
+
+class PoziomLimitu(Enum):
+    BRAK = auto()
+    OSTRZEZENIE = auto()
+    ALARM = auto()
+    UTRATA = auto()
+
+
+@dataclass(frozen=True, slots=True)
+class LimitZPoziomem:
+    stan: StanLimitu
+    poziom: PoziomLimitu

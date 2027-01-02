@@ -294,4 +294,27 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
         wynik=None,
         kod_odmowy="cit.brak_roku_podatkowego",
     ),
+    PrzykladOperacji(
+        klucz="cit.cbcr_sprawdz",
+        opis="JDG pyta o informację o grupie podmiotów: obowiązek dotyczy spółki z o.o., więc odmowa.",
+        przygotuj=_bez_stanu,
+        teksty=(
+            ("jednostka_dominujaca_w_polsce", "tak"),
+            ("jednostki_w_roznych_panstwach", "tak"),
+            ("waluta", "ZLOTY"),
+            ("przychody_zl", "3250000001"),
+            ("rozpoczete_miesiace", "12"),
+            ("koniec_roku_sprawozdawczego", "2026-12-31"),
+        ),
+        wynik=None,
+        kod_odmowy="cit.nie_podatnik",
+    ),
+    PrzykladOperacji(
+        klucz="cit.mdr_termin",
+        opis="Schemat bez żadnej daty zdarzenia: termin nie biegnie, więc program odmawia przed liczeniem.",
+        przygotuj=_bez_stanu,
+        teksty=(("rola", "PROMOTOR"), ("informacja_promotora", "BRAK")),
+        wynik=None,
+        kod_odmowy="cit.mdr_brak_zdarzenia",
+    ),
 )
