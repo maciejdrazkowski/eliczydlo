@@ -27,6 +27,7 @@ from eliczydlo.strona.firmy import PrzekierowanieFirmy, podlacz_firmy, straz_fir
 from eliczydlo.strona.logowanie.trasy import podlacz_logowanie, przedluz_sesje
 from eliczydlo.strona.logowanie.ustawienia import czytaj_sekcje_strona
 from eliczydlo.strona.menu import sprawdz_ekrany
+from eliczydlo.strona.nowe_ksiegi import podlacz_nowe_ksiegi
 from eliczydlo.strona.odmowy import status_odmowy, strona_odmowy
 from eliczydlo.strona.operacje import podlacz_operacje
 from eliczydlo.strona.pliki import podlacz_pliki
@@ -239,6 +240,7 @@ def utworz(ust: UstawieniaStrony, sr: Srodowisko, *, ekrany: tuple[Ekran, ...] =
         return RedirectResponse(ekrany[0].adres, status_code=303)
 
     podlacz_firmy(app)
+    podlacz_nowe_ksiegi(app)
     podlacz_wiecej(app)
     podlacz_pliki(app)
     # Przedłużenie sesji ma jedną trasę we wszystkich trybach; straże sprawdzają sesję i CSRF przed nią

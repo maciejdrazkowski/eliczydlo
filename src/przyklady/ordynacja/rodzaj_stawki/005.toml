@@ -1,0 +1,45 @@
+opis = "VAT bez korekty (ujawnienie BEZ_KOREKTY) z zapłatą 10.03.2026: brak korekty, więc stawka podstawowa."
+na_dzien = 2026-03-10
+brak = ["termin_deklaracji", "korekta", "zanizenie", "nalezna"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+podatek_vat = true
+ujawnienie = "BEZ_KOREKTY"
+zaplata = 2026-03-10
+dzien_po_terminie = 2026-03-11
+sankcja_vat = false
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56 § 1"
+cytat = "Stawka odsetek za zwłokę jest równa sumie 200 % podstawowej stopy oprocentowania kredytu lombardowego"
+
+[[rachunek]]
+krok = "rodzaj"
+dzialanie = "ustal"
+z = ["dane.ujawnienie", "dane.podatek_vat", "dane.sankcja_vat"]
+wynik = "PODSTAWOWA"
+podstawy = [1]
+
+[[pominiete]]
+pole = "zaplata"
+powod = "bez korekty zapłata nie wpływa na stawkę"
+podstawy = []
+
+[[pominiete]]
+pole = "dzien_po_terminie"
+powod = "bez korekty płaca minimalna nie jest czytana"
+podstawy = []
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02
+
+[ustalenia]
+rodzaj = "PODSTAWOWA"

@@ -1,0 +1,213 @@
+opis = "Wspólne rozliczenie na danych z funkcji: dochody 200 000 zł i 100 000 zł, połowa 150 000 zł, podatek 40 800 zł."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+sposob = "MALZONKOWIE"
+dochod = "200000.00"
+odliczenia = "0.00"
+dochod_malzonka = "100000.00"
+odliczenia_malzonka = "0.00"
+
+[[fakt]]
+id = "stawka1"
+klucz = "pit.skala/1/stawka"
+wartosc = "0.12"
+podstawy = [3]
+
+[[fakt]]
+id = "zmniejszenie1"
+klucz = "pit.skala/1/zmniejszenie"
+wartosc = "3600"
+podstawy = [3]
+
+[[fakt]]
+id = "granica"
+klucz = "pit.skala/2/ponad"
+wartosc = "120000"
+podstawy = [4]
+
+[[fakt]]
+id = "stala2"
+klucz = "pit.skala/2/stala"
+wartosc = "10800"
+podstawy = [4]
+
+[[fakt]]
+id = "stawka2"
+klucz = "pit.skala/2/stawka"
+wartosc = "0.32"
+podstawy = [4]
+
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 2"
+cytat = "mogą być, z zastrzeżeniem ust. 8, na wspólny wniosek wyrażony w zeznaniu podatkowym, opodatkowani łącznie od sumy swoich dochodów"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "zaokrągla się do pełnych złotych"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27 ust. 1"
+cytat = "12 % minus kwota zmniejszająca podatek 3600 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27 ust. 1"
+cytat = "10 800 zł + 32 % nadwyżki ponad 120 000 zł"
+
+[[pominiete]]
+pole = "sposob"
+powod = "wybiera gałąź, nie wchodzi do rachunku podatku od połowy"
+podstawy = []
+
+[[rachunek]]
+krok = "osoba_dochod"
+dzialanie = "przyjmij"
+z = ["dane.dochod"]
+wynik = "200000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "osoba_odliczenia"
+dzialanie = "przyjmij"
+z = ["dane.odliczenia"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "osoba_po_odliczeniach"
+dzialanie = "roznica"
+z = ["krok.osoba_dochod", "krok.osoba_odliczenia"]
+wynik = "200000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "osoba_zero"
+dzialanie = "zero"
+z = ["krok.osoba_po_odliczeniach"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "osoba_nie_mniej_niz_zero"
+dzialanie = "wieksza"
+z = ["krok.osoba_po_odliczeniach", "krok.osoba_zero"]
+wynik = "200000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "malzonek_dochod"
+dzialanie = "przyjmij"
+z = ["dane.dochod_malzonka"]
+wynik = "100000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "malzonek_odliczenia"
+dzialanie = "przyjmij"
+z = ["dane.odliczenia_malzonka"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "malzonek_po_odliczeniach"
+dzialanie = "roznica"
+z = ["krok.malzonek_dochod", "krok.malzonek_odliczenia"]
+wynik = "100000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "malzonek_zero"
+dzialanie = "zero"
+z = ["krok.malzonek_po_odliczeniach"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "malzonek_nie_mniej_niz_zero"
+dzialanie = "wieksza"
+z = ["krok.malzonek_po_odliczeniach", "krok.malzonek_zero"]
+wynik = "100000"
+podstawy = [1]
+
+
+[[rachunek]]
+krok = "suma_dochodow"
+dzialanie = "suma"
+z = ["krok.osoba_nie_mniej_niz_zero", "krok.malzonek_nie_mniej_niz_zero"]
+wynik = "300000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "jeden_a"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "jeden_b"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dzielnik_polowy"
+dzialanie = "suma"
+z = ["krok.jeden_a", "krok.jeden_b"]
+wynik = "2"
+podstawy = [1]
+
+[[rachunek]]
+krok = "polowa_sumy"
+dzialanie = "iloraz"
+z = ["krok.suma_dochodow", "krok.dzielnik_polowy"]
+wynik = "150000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "polowa_sumy_zaokraglona"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.polowa_sumy"]
+wynik = "150000"
+podstawy = [2, 1]
+
+[[rachunek]]
+krok = "podatek_od_polowy_przed_zaokragleniem"
+dzialanie = "ustal"
+z = ["krok.polowa_sumy_zaokraglona"]
+wynik = "20400.00"
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "podatek_przed_zaokragleniem"
+dzialanie = "iloczyn"
+z = ["krok.podatek_od_polowy_przed_zaokragleniem", "krok.dzielnik_polowy"]
+wynik = "40800.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_przed_zaokragleniem"]
+wynik = "40800"
+podstawy = [2, 1]
+
+[wynik]
+polowa_sumy_zaokraglona = "150000"
+podatek = "40800"
+
+[autor]
+sesja = "265-E13-Pit-Wspolne"
+dzien = 2027-01-02

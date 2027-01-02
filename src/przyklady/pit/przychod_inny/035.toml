@@ -1,0 +1,50 @@
+opis = "Dotacja 10 000 zł na środek trwały otrzymana 8.01.2025, dzień przed 9.01.2025: program nie zna przepisu na ten dzień i odmawia."
+na_dzien = 2025-01-08
+brak = ["data_oswiadczenia", "umorzenie_wylaczone", "odplatnosc", "wierzytelnosc_ogolem", "odpisano_w_kosztach"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "DOTACJA"
+kwota = "10000.00"
+zwolnione_art_21 = false
+na_srodek_trwaly = true
+z_agencji_z_budzetu = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "odmowa następuje przed wyborem gałęzi, rodzaj nie wchodzi do kroków"
+podstawy = []
+
+[[pominiete]]
+pole = "kwota"
+powod = "odmowa następuje przed liczeniem, kwota nie jest czytana"
+podstawy = []
+
+[[pominiete]]
+pole = "zwolnione_art_21"
+powod = "odmowa następuje przed liczeniem, zwolnienie nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "na_srodek_trwaly"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "z_agencji_z_budzetu"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = []
+podstawy = []
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

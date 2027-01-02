@@ -1,0 +1,51 @@
+opis = "Korekta po zawiadomieniu o kontroli w podatku dochodowym z zapłatą tego samego dnia: bez VAT stawka podstawowa."
+na_dzien = 2026-04-01
+brak = ["termin_deklaracji", "zanizenie", "nalezna"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+podatek_vat = false
+ujawnienie = "KOREKTA_PO_ZAWIADOMIENIU"
+korekta = 2026-04-01
+zaplata = 2026-04-01
+dzien_po_terminie = 2026-04-02
+sankcja_vat = false
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56 § 1"
+cytat = "Stawka odsetek za zwłokę jest równa sumie 200 % podstawowej stopy oprocentowania kredytu lombardowego"
+
+[[rachunek]]
+krok = "rodzaj"
+dzialanie = "ustal"
+z = ["dane.ujawnienie", "dane.podatek_vat", "dane.sankcja_vat"]
+wynik = "PODSTAWOWA"
+podstawy = [1]
+
+[[pominiete]]
+pole = "korekta"
+powod = "korekta po czynnościach organu nie wchodzi do stawki bez VAT"
+podstawy = []
+
+[[pominiete]]
+pole = "zaplata"
+powod = "bez VAT i bez korekty własnej zapłata nie wpływa na stawkę"
+podstawy = []
+
+[[pominiete]]
+pole = "dzien_po_terminie"
+powod = "bez VAT płaca minimalna nie jest czytana"
+podstawy = []
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02
+
+[ustalenia]
+rodzaj = "PODSTAWOWA"

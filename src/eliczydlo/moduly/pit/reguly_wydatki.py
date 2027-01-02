@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from typing import assert_never
 
-from eliczydlo.moduly.pit.dane_wydatki import DaneWydatku, RodzajWydatku
+from eliczydlo.moduly.pit.dane_wydatki import DaneNabytejWierzytelnosci, DaneWydatku, Nabycie, RodzajWydatku
 from eliczydlo.moduly.pit.podstawy import (
     PIT_23_1_15,
     PIT_23_1_19,
@@ -14,6 +15,10 @@ from eliczydlo.moduly.pit.podstawy import (
     PIT_23_1_37,
     PIT_23_1_38,
     PIT_23_1_44,
+    PIT_24E_1,
+    PIT_24E_2,
+    PIT_24E_4,
+    PIT_24E_5,
 )
 from eliczydlo.moduly.pit.reguly_wspolne import brak_kosztow_ryczalt, brak_nie_osoba
 from eliczydlo.silnik.firma import Ksiega, Opodatkowanie
@@ -21,14 +26,19 @@ from eliczydlo.silnik.kwoty import Jednostka
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.podstawa import Podstawa
-from eliczydlo.silnik.rachunek import Rachunek
+from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Kwota, Obliczenie
 from eliczydlo.silnik.wybor import Gdy, Podmiot, Wiersz, Wybor
 
 # Przed tym dniem program nie zna brzmienia przepisu, więc odmawia brakiem reguły zamiast liczyć.
 OD = date(2024, 2, 6)
 
-KODY_ODMOW: tuple[str, ...] = ("pit.kwota_ujemna", "pit.wydatek_brak_odpowiedzi")
+KODY_ODMOW: tuple[str, ...] = (
+    "pit.kwota_ujemna",
+    "pit.wydatek_brak_odpowiedzi",
+    "pit.pakiet_za_maly",
+    "pit.potracono_za_duzo",
+)
 
 
 def wylaczenie_kosztu(r: Rachunek, d: DaneWydatku) -> Obliczenie:
@@ -146,4 +156,93 @@ WYLACZENIE_KOSZTU = Wybor[DaneWydatku](
     dotyczy=(Podmiot.FIRMA,),
 )
 
-WYBORY: tuple[Wybor[DaneWydatku], ...] = (WYLACZENIE_KOSZTU,)
+
+def wierzytelnosc_nabyta(r: Rachunek, d: DaneNabytejWierzytelnosci) -> Obliczenie:
+    _sprawdz_nieujemne(d)
+    cena = r.dana("cena", "Cena nabycia", d.cena, Jednostka.ZL)
+    potracone = r.dana("potracone_wczesniej", "Koszt potrącony wcześniej", d.potracone_wczesniej, Jednostka.ZL)
+    if d.nabycie is Nabycie.PAKIET:
+        liczba = r.dana("liczba", "Liczba wierzytelności w pakiecie", Decimal(d.liczba), Jednostka.SZTUKI)
+        prog = r.przepis("pit.pakiet_wierzytelnosci_minimum")
+        # Poniżej progu nie ma pakietu, więc każdą wierzytelność trzeba policzyć osobno, z jej ceną.
+        if not r.porownaj(
+            "pakiet", "Jest co najmniej 100 wierzytelności", liczba, Relacja.NIE_MNIEJSZE, prog, (PIT_24E_1,)
+        ):
+            raise Odmowa(
+                "pit.pakiet_za_maly",
+                "Pakiet ma mniej niż 100 wierzytelności.",
+                "Policz każdą wierzytelność osobno, z jej własną ceną.",
+                pole="liczba",
+                przepisy=(PIT_24E_1,),
+            )
+        r.ustal("nabycie", "Sposób nabycia", "pakiet", "Nabycie pakietu wierzytelności.", (PIT_24E_1,))
+    else:
+        r.ustal("nabycie", "Sposób nabycia", "pojedyncza", "Nabycie pojedynczej wierzytelności.", (PIT_24E_5,))
+    if r.porownaj(
+        "potracono_za_duzo", "Potrącony koszt jest większy niż cena", potracone, Relacja.WIEKSZE, cena, (PIT_24E_4,)
+    ):
+        raise Odmowa(
+            "pit.potracono_za_duzo",
+            "Potrącony koszt jest większy niż cena.",
+            "Sprawdź koszt potrącony w poprzednich okresach.",
+            pole="potracone_wczesniej",
+            przepisy=(PIT_24E_4,),
+        )
+    przychod = r.dana("przychod", "Przychód z wierzytelności w okresie", d.przychod_okresu, Jednostka.ZL)
+    oplaty = r.dana("oplaty_i_odsetki", "Opłaty i odsetki po nabyciu", d.oplaty_i_odsetki, Jednostka.ZL)
+    pozostala = r.roznica(
+        "cena_pozostala", "Cena pomniejszona o potrącony koszt", cena, potracone, przepisy=(PIT_24E_4,)
+    )
+    # Koszt nie przekracza przychodu, bo ustawa potrąca go tylko do jego wysokości. Reszta ceny nie daje
+    # w tym okresie ani kosztu, ani dochodu.
+    koszt = r.mniejsza("koszt", "Koszt uzyskania przychodów", przychod, pozostala, przepisy=(PIT_24E_4,))
+    dochod = r.roznica("dochod", "Dochód z wierzytelności", przychod, koszt, przepisy=(PIT_24E_1,))
+    poza = r.suma("poza_rozliczeniem", "Opłaty i odsetki poza rozliczeniem", oplaty, przepisy=(PIT_24E_2,))
+    return r.wynik(koszt, dochod, poza)
+
+
+def _sprawdz_nieujemne(d: DaneNabytejWierzytelnosci) -> None:
+    kwoty = (
+        ("cena", d.cena),
+        ("przychod_okresu", d.przychod_okresu),
+        ("oplaty_i_odsetki", d.oplaty_i_odsetki),
+        ("potracone_wczesniej", d.potracone_wczesniej),
+    )
+    for pole, kwota in kwoty:
+        if kwota < 0:
+            # Zwrot zapisuje się stornem, więc ujemnej kwoty program nie przyjmuje jako kosztu ani przychodu.
+            raise Odmowa(
+                "pit.kwota_ujemna",
+                "Kwota nie może być ujemna.",
+                "Podaj kwotę z dokumentu. Zwrot zapisz stornem.",
+                pole=pole,
+            )
+
+
+# Art. 24e działa w brzmieniu z DU/2025/163, więc wcześniejsze okresy nie mają tu reguły.
+OD_WIERZYTELNOSCI = date(2025, 1, 9)
+
+WIERZYTELNOSC_NABYTA = Wybor[DaneNabytejWierzytelnosci](
+    klucz="pit.wierzytelnosc_nabyta",
+    od=OD_WIERZYTELNOSCI,
+    wiersze=(
+        Wiersz(
+            Gdy(opodatkowanie=(Opodatkowanie.SKALA, Opodatkowanie.LINIOWY)),
+            wierzytelnosc_nabyta,
+            Okno(OD_WIERZYTELNOSCI, None),
+        ),
+        Wiersz(
+            Gdy(ksiega=(Ksiega.KPIR, Ksiega.KSIEGI_RACHUNKOWE), opodatkowanie=(Opodatkowanie.U_WSPOLNIKOW,)),
+            wierzytelnosc_nabyta,
+            Okno(OD_WIERZYTELNOSCI, None),
+        ),
+        brak_kosztow_ryczalt(OD_WIERZYTELNOSCI),
+        brak_nie_osoba(OD_WIERZYTELNOSCI),
+    ),
+    dotyczy=(Podmiot.FIRMA,),
+)
+
+WYBORY: tuple[Wybor[DaneWydatku] | Wybor[DaneNabytejWierzytelnosci], ...] = (
+    WYLACZENIE_KOSZTU,
+    WIERZYTELNOSC_NABYTA,
+)

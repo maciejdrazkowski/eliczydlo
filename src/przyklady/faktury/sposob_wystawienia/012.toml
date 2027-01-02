@@ -43,25 +43,25 @@ pole = "brutto"
 powod = "limit z art. 145m nie działa w 2027 r., do rachunku nie wchodzi"
 podstawy = []
 
-[[okres]]
+[[fakt]]
 id = "obowiazek"
 klucz = "faktury.obowiazek_ksef"
 wartosc = true
 podstawy = [1]
 
-[[okres]]
+[[fakt]]
 id = "poza_145n"
 klucz = "faktury.poza_ksef_145n"
 wartosc = false
 podstawy = [2]
 
-[[okres]]
+[[fakt]]
 id = "poza_145l"
 klucz = "faktury.poza_ksef_145l"
 wartosc = false
 podstawy = [4]
 
-[[okres]]
+[[fakt]]
 id = "poza_145m"
 klucz = "faktury.poza_ksef_145m"
 wartosc = false

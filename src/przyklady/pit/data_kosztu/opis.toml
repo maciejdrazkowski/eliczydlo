@@ -1,0 +1,28 @@
+pytanie = "W którym roku podatkowym potrącić koszt uzyskania przychodów: w roku poniesienia, w roku przychodu, w roku następnym, w częściach przypadających na lata okresu albo w dacie zbycia zaniechanej inwestycji? Stan liczy się na dzień poniesienia kosztu z dowodu."
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "BEZPOSREDNI (związany z przychodem), POSREDNI (koszt okresu albo bez okresu) albo ZANIECHANA_INWESTYCJA; wybiera gałąź"
+kwota = "kwota kosztu bez minusa, art. 22 ust. 1; zwrot kosztu zapisuje się osobno"
+w_celu_przychodu = "czy wydatek poniesiono w celu osiągnięcia przychodów, art. 22 ust. 1"
+rok = "rok, o który pytamy; koszt potrąca się w innym roku niż pytany, wtedy wynik to zero"
+rozliczenie_memorialowe = "KPiR: czy firma stale rozdziela koszty na lata, art. 22 ust. 6; brak odpowiedzi to odmowa"
+rok_przychodu = "rok przychodu, do którego odnosi się koszt bezpośredni, art. 22 ust. 5–5b"
+data_zamkniecia = "złożenie zeznania w KPiR albo sporządzenie sprawozdania w księgach; brak znaczy, że jeszcze nie nastąpiło"
+okres = "okres, którego dotyczy koszt pośredni, art. 22 ust. 5c; brak znaczy, że koszt nie dotyczy okresu"
+data_zbycia_inwestycji = "zbycie albo likwidacja zaniechanej inwestycji, art. 22 ust. 5e; brak znaczy, że jeszcze nie nastąpiły"
+
+[kwoty]
+kwota = "Kwota kosztu"
+koszt_roku = "Koszt pytanego roku"
+
+[ustalenia]
+jest_kosztem = "wydatek jest kosztem uzyskania przychodów"
+data_poniesienia = "dzień poniesienia kosztu z dowodu"
+
+[odmowy]
+"pit.koszt_brak_danych" = "brakuje odpowiedzi potrzebnej do ustalenia roku kosztu"
+"pit.kwota_ujemna" = "kwota kosztu jest ujemna"
+"pit.ryczalt_bez_kosztow" = "ewidencja ryczałtu nie ustala kosztów podatkowych"
+"pit.podatnik_nie_osoba" = "podatnik to spółka z o.o., która płaci CIT, a nie PIT"
+"przepisy.brak_reguly" = "dzień poniesienia jest przed 1.01.2026, a program nie zna przepisu na ten dzień"

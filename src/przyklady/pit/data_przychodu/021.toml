@@ -1,0 +1,50 @@
+opis = "Usługa wykonana 20.12.2025, faktura 31.12.2025: dzień powstania przychodu jest przed 1.01.2026, a program nie zna przepisu na ten dzień i odmawia."
+na_dzien = 2025-12-31
+brak = ["data_zaplaty", "koniec_okresu_rozliczeniowego", "koniec_poprzedniego_okresu", "wybrano_date_wplaty"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "RZECZ_PRAWO_USLUGA"
+data_wykonania = 2025-12-20
+data_faktury = 2025-12-31
+faktura_zaliczkowa = false
+okres_kwartalny = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "odmowa następuje przed wyborem gałęzi, rodzaj nie wchodzi do kroków"
+podstawy = []
+
+[[pominiete]]
+pole = "data_wykonania"
+powod = "odmowa następuje przed liczeniem, data wykonania nie jest czytana"
+podstawy = []
+
+[[pominiete]]
+pole = "data_faktury"
+powod = "odmowa następuje przed liczeniem, data faktury nie jest czytana"
+podstawy = []
+
+[[pominiete]]
+pole = "faktura_zaliczkowa"
+powod = "odmowa następuje przed liczeniem, faktura nie jest czytana"
+podstawy = []
+
+[[pominiete]]
+pole = "okres_kwartalny"
+powod = "odmowa następuje przed liczeniem, okres nie jest czytany"
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = []
+podstawy = []
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

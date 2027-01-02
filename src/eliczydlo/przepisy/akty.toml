@@ -2156,3 +2156,51 @@ stan_prawny = 2026-11-17
 plik = "akty/DU-2026-1510/DU-2026-1510-T/tekst.txt"
 uwzglednione = []
 
+[[akt]]
+eli = "DU/2016/1947"
+tytul = "Ustawa z dnia 16 listopada 2016 r. o Krajowej Administracji Skarbowej."
+skrot = "ustawa o KAS"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1492"
+rodzaj = "U"
+stan_prawny = 2026-10-21
+plik = "akty/DU-2016-1947/DU-2026-1492-U/tekst.txt"
+uwzglednione = ["DU/2026/1509"]
+
+[[akt]]
+eli = "DU/2003/535"
+tytul = "Ustawa z dnia 28 lutego 2003 r. Prawo upadłościowe."
+skrot = "Prawo upadłościowe"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2026/913"
+rodzaj = "U"
+stan_prawny = 2026-06-10
+plik = "akty/DU-2003-535/DU-2026-913-U-2026-12-26/tekst.txt"
+uwzglednione = ["DU/2026/1206"]
+
+[[akt]]
+eli = "DU/2001/627"
+tytul = "Ustawa z dnia 27 kwietnia 2001 r. Prawo ochrony środowiska."
+skrot = "Prawo ochrony środowiska"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1453"
+rodzaj = "U"
+stan_prawny = 2026-10-14
+plik = "akty/DU-2001-627/DU-2026-1453-U/tekst.txt"
+uwzglednione = ["DU/2026/1604"]
+
+[[akt]]
+eli = "DU/2006/1635"
+tytul = "Ustawa z dnia 16 listopada 2006 r. o opłacie skarbowej."
+skrot = "ustawa o opłacie skarbowej"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1395"
+rodzaj = "T"
+stan_prawny = 2026-10-01
+plik = "akty/DU-2006-1635/DU-2026-1395-T/tekst.txt"
+uwzglednione = []
+

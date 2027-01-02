@@ -1,0 +1,90 @@
+opis = "Świadczenie nieodpłatne o wartości 800 zł, bez opłaty: przychód to cała wartość świadczenia, 800,00 zł."
+na_dzien = 2026-11-10
+brak = ["na_srodek_trwaly", "z_agencji_z_budzetu", "data_oswiadczenia", "umorzenie_wylaczone", "wierzytelnosc_ogolem", "odpisano_w_kosztach"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "SWIADCZENIE_NIEODPLATNE"
+kwota = "800.00"
+zwolnione_art_21 = false
+odplatnosc = "0.00"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera gałąź świadczenia nieodpłatnego, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "zwolnione_art_21"
+powod = "odpowiedź „nie”, więc zwolnienie nie wyłącza kwoty"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 2 pkt 8"
+cytat = "wartość otrzymanych świadczeń w naturze i innych nieodpłatnych świadczeń"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 11 ust. 2b"
+cytat = "przychodem podatnika jest różnica pomiędzy wartością tych świadczeń, ustaloną według zasad określonych w ust. 2 lub 2a, a odpłatnością ponoszoną przez podatnika"
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "800.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "odplatnosc"
+dzialanie = "przyjmij"
+z = ["dane.odplatnosc"]
+wynik = "0.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "nadwyzka"
+dzialanie = "roznica"
+z = ["krok.kwota", "krok.odplatnosc"]
+wynik = "800.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.kwota"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "przychod"
+dzialanie = "wieksza"
+z = ["krok.nadwyzka", "krok.zero"]
+wynik = "800.00"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "jest_przychodem"
+dzialanie = "ustal"
+z = ["krok.przychod"]
+wynik = true
+podstawy = [1, 2]
+
+[wynik]
+kwota = "800.00"
+odplatnosc = "0.00"
+nadwyzka = "800.00"
+przychod = "800.00"
+
+[ustalenia]
+jest_przychodem = true
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

@@ -238,3 +238,76 @@ od_podstawa = { eli = "DU/2023/1598", jednostka = "art. 23" }
 wzor = { typ = "po_dniach_roboczych", liczba = 1 }
 przesuniecie = "BRAK"
 podstawy = [{ eli = "DU/2004/535", jednostka = "art. 106nh ust. 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 1" }]
+
+# Kary za fakturę poza KSeF obowiązują od 1.01.2028. Ustawa DU/2026/1745 przesunęła na ten dzień art. 106ni ust. 1 do 3 i 5 do 7.
+[[okres]]
+klucz = "faktury.kary_ksef"
+nazwa = "Kary za faktury poza KSeF"
+gdzie_szukac = "art. 106ni ust. 1 ustawy o VAT"
+
+[[okres.wersja]]
+od = 2028-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2026/1745", jednostka = "art. 2 pkt 2 lit. b" }
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 106ni ust. 1" }]
+
+# Najwyższa kara przy fakturze z podatkiem: do 100 % kwoty podatku.
+[[fakt]]
+klucz = "faktury.kara_od_podatku"
+nazwa = "Najwyższa kara za fakturę poza KSeF od kwoty podatku"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 106ni ust. 1 ustawy o VAT"
+
+[[fakt.wersja]]
+od = 2028-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2026/1745", jednostka = "art. 2 pkt 2 lit. b" }
+wartosc = "1"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 106ni ust. 1" }]
+
+# Najwyższa kara przy fakturze bez podatku: do 18,7 % należności ogółem.
+[[fakt]]
+klucz = "faktury.kara_od_naleznosci"
+nazwa = "Najwyższa kara za fakturę poza KSeF bez podatku od należności"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 106ni ust. 1 ustawy o VAT"
+
+[[fakt.wersja]]
+od = 2028-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2026/1745", jednostka = "art. 2 pkt 2 lit. b" }
+wartosc = "0.187"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 106ni ust. 1" }]
+
+# Zapłata kary w ciągu 14 dni od doręczenia decyzji. Termin liczy się po dniach bez przesunięcia z art. 12 § 5 Ordynacji, tę część trzeba potwierdzić.
+[[termin]]
+klucz = "faktury.zaplata_kary"
+nazwa = "Zapłata kary za fakturę poza KSeF"
+
+[[termin.wersja]]
+od = 2028-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2026/1745", jednostka = "art. 2 pkt 2 lit. b" }
+wzor = { typ = "po_dniach", liczba = 14 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 106ni ust. 3" }]
+
+# Dodatkowe zobowiązanie nabywcy za fakturę do paragonu bez numeru: 100 % kwoty podatku, od 1.01.2020.
+[[fakt]]
+klucz = "faktury.dodatkowe_zobowiazanie_nabywcy"
+nazwa = "Dodatkowe zobowiązanie nabywcy za paragon bez numeru identyfikacyjnego"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 109a ustawy o VAT"
+
+[[fakt.wersja]]
+od = 2020-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2019/1520", jednostka = "art. 28 pkt 5" }
+wartosc = "1"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 109a" }]

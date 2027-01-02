@@ -40,6 +40,7 @@ Humanizer stosujesz na prozie zapisywanej dla człowieka albo innej sesji, w tym
 8. **Walidacja przed krokiem nieodwracalnym.** Wszystko, co może odmówić (kody GTU, sekcja `[faktura]` w configu, ograniczenie z art. 9a ustawy o PIT), sprawdza się przed rezerwacją numeru i wysyłką do KSeF. Kod biegnący po kroku KSeF zwraca odmowę wynikiem, nie wyjątkiem.
 9. **Program jest dla jak największej liczby firm, nie dla jednej.** Funkcja, wartość domyślna, kolejność prac i przykład nie mogą zakładać formy prawnej, opodatkowania, statusu VAT ani branży konkretnego użytkownika. To, co zależy od firmy, wynika z jej konfiguracji i danych. Zmiana mówi wprost, których form dotyczy (JDG na KPiR, ryczałt, spółka cywilna, spółka z o.o., czynny i zwolniony z VAT) i co widzą pozostałe. Powód: rozwiązanie dopasowane do jednej firmy jest dla innych błędne albo bezużyteczne.
 10. **Podpowiedź podatkowa jest pomocą, nie poradą.** Każdy ekran, wydruk i wynik CLI, który pokazuje warianty postępowania, ma stałe zastrzeżenie z jednego wspólnego szablonu: to nie jest porada podatkowa, prawna ani inwestycyjna, stan prawny jest na podaną datę, decyzję podejmuje użytkownik. Powód: program zna tylko dane z księgi, a nie całą sytuację.
+11. **Przepis powołany w komentarzu ma stałą `Podstawa`.** Przepis powołany w komentarzu musi mieć stałą `Podstawa` w tym module, inaczej zmiana ustawy nie wskaże tego miejsca. Pilnuje tego `src/scripts/mapa_prawa.py --sprawdz`. Powód: mapa prawa szuka miejsc przez `Podstawa`, a komentarz jest dla człowieka.
 
 ## Moduły
 

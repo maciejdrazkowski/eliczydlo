@@ -1,0 +1,54 @@
+opis = "Usługa wykonana 10.03, faktura zaliczkowa i zapłata 27.02: obie wpłaty na poczet z wcześniejszego okresu nie wchodzą do przychodu, przychód powstaje 10.03.2026."
+na_dzien = 2026-03-10
+brak = ["koniec_okresu_rozliczeniowego", "koniec_poprzedniego_okresu", "wybrano_date_wplaty"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "RZECZ_PRAWO_USLUGA"
+data_wykonania = 2026-03-10
+data_faktury = 2026-02-27
+data_zaplaty = 2026-02-27
+faktura_zaliczkowa = true
+okres_kwartalny = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera gałąź, w której reguła czyta daty usługi, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "okres_kwartalny"
+powod = "faktura i zapłata są z lutego, a wykonanie z marca, miesięczny okres rozstrzyga"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 1c"
+cytat = "dzień wydania rzeczy, zbycia prawa majątkowego lub wykonania usługi, albo częściowego wykonania usługi, niepóźniej niż dzień:"
+
+[[rachunek]]
+krok = "data_przychodu"
+dzialanie = "ustal"
+z = ["dane.data_wykonania", "dane.data_faktury", "dane.data_zaplaty", "dane.faktura_zaliczkowa"]
+wynik = 2026-03-10
+podstawy = [1]
+
+[[rachunek]]
+krok = "jest_przychodem"
+dzialanie = "ustal"
+z = ["krok.data_przychodu"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+jest_przychodem = true
+data_przychodu = 2026-03-10
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

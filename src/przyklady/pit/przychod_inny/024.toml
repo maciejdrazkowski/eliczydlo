@@ -1,0 +1,73 @@
+opis = "Dotacja 10 000 zł od agencji wykonawczej, pieniądze nie z budżetu państwa: wyłączenie z art. 14 ust. 3 pkt 13 nie działa, cała kwota jest przychodem."
+na_dzien = 2026-05-10
+brak = ["data_oswiadczenia", "umorzenie_wylaczone", "odplatnosc", "wierzytelnosc_ogolem", "odpisano_w_kosztach"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "DOTACJA"
+kwota = "10000.00"
+zwolnione_art_21 = false
+na_srodek_trwaly = false
+z_agencji_z_budzetu = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera gałąź dotacji, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "zwolnione_art_21"
+powod = "odpowiedź „nie”, więc zwolnienie nie wyłącza kwoty"
+podstawy = []
+
+[[pominiete]]
+pole = "na_srodek_trwaly"
+powod = "odpowiedź „nie”: dotacja nie jest na środek trwały, więc wyłączenie nie działa"
+podstawy = []
+
+[[pominiete]]
+pole = "z_agencji_z_budzetu"
+powod = "odpowiedź „nie”: środki agencji nie są z budżetu, wyłączenie nie działa"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 2 pkt 2"
+cytat = "dotacje, subwencje, dopłaty, z zastrzeżeniem ust. 3 pkt 13 i ust. 9, i inne nieodpłatne świadczenia otrzymane na pokrycie kosztów albo jako zwrot wydatków"
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "10000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przychod"
+dzialanie = "suma"
+z = ["krok.kwota"]
+wynik = "10000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "jest_przychodem"
+dzialanie = "ustal"
+z = ["krok.przychod"]
+wynik = true
+podstawy = [1]
+
+[wynik]
+kwota = "10000.00"
+przychod = "10000.00"
+
+[ustalenia]
+jest_przychodem = true
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

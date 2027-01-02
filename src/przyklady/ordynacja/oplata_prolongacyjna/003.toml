@@ -1,0 +1,63 @@
+opis = "Podatek lokalny, kwota 10 000 zł, decyzja 5.03.2026: stawkę opłaty ustala uchwała gminy, więc odmowa ordynacja.oplata_lokalna."
+na_dzien = 2026-03-05
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+kwota = "10000"
+rodzaj = "PODATEK"
+termin_pierwotny = 2026-03-25
+podanie = 2026-03-04
+termin_raty = 2026-04-24
+decyzja = 2026-03-05
+kleska_albo_wypadek_losowy = false
+podatek_panstwowy = false
+
+[[pominiete]]
+pole = "kwota"
+powod = "odmowa z powodu podatku lokalnego przychodzi przed liczeniem, reguła tego pola nie czyta"
+podstawy = []
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "odmowa z powodu podatku lokalnego przychodzi przed liczeniem, reguła tego pola nie czyta"
+podstawy = []
+
+[[pominiete]]
+pole = "termin_pierwotny"
+powod = "odmowa z powodu podatku lokalnego przychodzi przed liczeniem, reguła tego pola nie czyta"
+podstawy = []
+
+[[pominiete]]
+pole = "podanie"
+powod = "odmowa z powodu podatku lokalnego przychodzi przed liczeniem, reguła tego pola nie czyta"
+podstawy = []
+
+[[pominiete]]
+pole = "termin_raty"
+powod = "odmowa z powodu podatku lokalnego przychodzi przed liczeniem, reguła tego pola nie czyta"
+podstawy = []
+
+[[pominiete]]
+pole = "decyzja"
+powod = "odmowa z powodu podatku lokalnego przychodzi przed liczeniem, reguła tego pola nie czyta"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 57 § 7"
+cytat = "Rada gminy, rada powiatu oraz sejmik województwa może wprowadzić opłatę prolongacyjną"
+
+[odmowa]
+kod = "ordynacja.oplata_lokalna"
+pole = "podatek_panstwowy"
+z = ["dane.kleska_albo_wypadek_losowy", "dane.podatek_panstwowy"]
+podstawy = [1]
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02

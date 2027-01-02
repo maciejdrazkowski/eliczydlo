@@ -1,0 +1,57 @@
+opis = "Inny przychód z działalności otrzymany 7.05 jako zapłata: przychód powstaje dnia otrzymania zapłaty, 7.05.2026."
+na_dzien = 2026-05-07
+brak = ["data_wykonania", "data_faktury", "koniec_okresu_rozliczeniowego", "koniec_poprzedniego_okresu", "wybrano_date_wplaty"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "INNY_PRZYCHOD"
+data_zaplaty = 2026-05-07
+faktura_zaliczkowa = false
+okres_kwartalny = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera gałąź, w której przychód bierze się z dnia zapłaty, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "faktura_zaliczkowa"
+powod = "przy innym przychodzie nie ma faktury, która dokumentuje wpłatę"
+podstawy = [1]
+
+[[pominiete]]
+pole = "okres_kwartalny"
+powod = "przy zapłacie dzień zdarzenia nie zależy od okresu zaliczek"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 1i"
+cytat = "za datę powstania przychodu uznaje się dzień otrzymania zapłaty."
+
+[[rachunek]]
+krok = "data_przychodu"
+dzialanie = "ustal"
+z = ["dane.data_zaplaty"]
+wynik = 2026-05-07
+podstawy = [1]
+
+[[rachunek]]
+krok = "jest_przychodem"
+dzialanie = "ustal"
+z = ["krok.data_przychodu"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+jest_przychodem = true
+data_przychodu = 2026-05-07
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

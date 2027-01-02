@@ -1,0 +1,60 @@
+opis = "Miesiąc zwolniony z art. 82 ust. 8 do 9a: składka i podstawa wynoszą zero, a powód zwolnienia trafia do wyniku."
+na_dzien = 2026-04-30
+brak = ["limit_zaliczki"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zwolniony = true
+powod_zwolnienia = "art. 82 ust. 8 pkt 1"
+miesiace = [{ miesiac = { od = 2026-03-01, do = 2026-03-31 }, przychody = "50000.00", koszty = "0.00", roznica_remanentu = "0.00", przychody_zbycia = "0.00", koszty_zbycia = "0.00", odpisy_sprzed_2022 = "0.00", przychody_zawieszenia = "0.00", koszty_zawieszenia = "0.00", przychody_bez_podatku = "0.00", koszty_bez_podatku = "0.00", inne_przychody = "0.00", inne_koszty = "0.00", skladki = "0.00", zwolniony = true }]
+
+[dane.miesiac]
+od = 2026-04-01
+do = 2026-04-30
+
+[[pominiete]]
+pole = "miesiac"
+powod = "Miesiąc składki wyznacza dzień odczytu, a zwolniony miesiąc nie czyta stawki ani minimum."
+podstawy = []
+
+[[pominiete]]
+pole = "zwolniony"
+powod = "Flaga zwolnienia wybiera gałąź zwolnienia, nie wchodzi do kwoty."
+podstawy = []
+
+[[pominiete]]
+pole = "powod_zwolnienia"
+powod = "Powód zwolnienia trafia do śladu wyniku, a nie do kwoty."
+podstawy = []
+
+[[podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 81 ust. 2zd"
+cytat = "Ilekroć w ust. 2, 2b–2c, 2d–2f, 2g i 2h–2zc jest mowa o przychodach lub kosztach ich uzyskania"
+
+[[rachunek]]
+krok = "podstawa_zdrowotna"
+dzialanie = "zero"
+z = ["dane.miesiace.0.przychody"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "skladka_zdrowotna"
+dzialanie = "zero"
+z = ["krok.podstawa_zdrowotna"]
+wynik = "0.00"
+podstawy = [1]
+
+[wynik]
+podstawa_zdrowotna = "0.00"
+skladka_zdrowotna = "0.00"
+
+[autor]
+sesja = "269-E17-Zus-Zdrowotna"
+dzien = 2027-01-02

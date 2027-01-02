@@ -1,0 +1,131 @@
+opis = "Dekret z pozycją dodatnią 1000,00 i ujemną -100,00 po stronie Wn: kwoty mają mieszane znaki, więc zapis odmawia."
+na_dzien = 2027-03-10
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[autor]
+sesja = "268-E16-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+rok_operacji_otwarty = false
+data_zaksiegowania = 2027-03-10
+konta_w_dniu = []
+tolerancja = "0"
+
+[dane.okres]
+od = 2027-01-01
+do = 2027-12-31
+
+[dane.polecenie]
+data_operacji = 2027-03-10
+data_ujecia = 2027-03-10
+rodzaj_dowodu = "ZEWNETRZNY_OBCY"
+numer_dowodu = "FV 1"
+opis = "Zakup towaru z VAT"
+osoba_odpowiedzialna = "Osoba Testowa"
+dowody_zrodlowe = []
+
+[[dane.polecenie.pozycje]]
+konto = "402"
+strona = "WN"
+kwota = "1000.00"
+
+[[dane.polecenie.pozycje]]
+konto = "402"
+strona = "WN"
+kwota = "-100.00"
+
+[[dane.polecenie.pozycje]]
+konto = "210"
+strona = "MA"
+kwota = "900.00"
+
+[[pominiete]]
+pole = "okres"
+powod = "Rok obrotowy sprawdza tylko zapis w roku, nie wchodzi do kwot."
+podstawy = []
+
+[[pominiete]]
+pole = "rok_operacji_otwarty"
+powod = "Stan roku steruje odmową zly_rok_ujecia, nie wchodzi do kwot."
+podstawy = []
+
+[[pominiete]]
+pole = "data_zaksiegowania"
+powod = "Zapis odmawia przed ustaleniem na bieżąco, więc dzień zapisu nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "konta_w_dniu"
+powod = "Lista kont na bieżąco nie zmienia odmowy znaków kwot."
+podstawy = []
+
+[[pominiete]]
+pole = "tolerancja"
+powod = "Tolerancja wchodzi tylko przy dowodzie przeliczanym z waluty obcej."
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 25 ust. 1 pkt 2"
+cytat = "przez wprowadzenie do ksiąg rachunkowych dowodu zawierającego korekty błędnych zapisów, dokonywane tylko zapisami dodatnimi albo tylko ujemnymi"
+
+[[rachunek]]
+krok = "najmniejsza_01"
+dzialanie = "mniejsza"
+z = ["dane.polecenie.pozycje.0.kwota", "dane.polecenie.pozycje.1.kwota"]
+wynik = "-100.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "najmniejsza"
+dzialanie = "mniejsza"
+z = ["krok.najmniejsza_01", "dane.polecenie.pozycje.2.kwota"]
+wynik = "-100.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "najwieksza_01"
+dzialanie = "wieksza"
+z = ["dane.polecenie.pozycje.0.kwota", "dane.polecenie.pozycje.1.kwota"]
+wynik = "1000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "najwieksza"
+dzialanie = "wieksza"
+z = ["krok.najwieksza_01", "dane.polecenie.pozycje.2.kwota"]
+wynik = "1000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.polecenie.pozycje.0.kwota"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "ujemna"
+dzialanie = "porownaj:MNIEJSZE"
+z = ["krok.najmniejsza", "krok.zero"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "dodatnia"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.najwieksza", "krok.zero"]
+wynik = true
+podstawy = [1]
+
+[odmowa]
+kod = "ksiegi.mieszane_znaki"
+pole = "pozycje"
+z = ["krok.najmniejsza", "krok.najwieksza"]
+podstawy = [1]

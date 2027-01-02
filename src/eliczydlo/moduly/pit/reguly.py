@@ -18,6 +18,7 @@ from eliczydlo.moduly.pit import (
     reguly_odliczenia,
     reguly_platnosci,
     reguly_przychod,
+    reguly_rozwojowe,
     reguly_termin,
     reguly_uproszczone,
     reguly_waluty,
@@ -31,6 +32,7 @@ from eliczydlo.moduly.pit import (
 from eliczydlo.moduly.pit.dane import DanePodatku
 from eliczydlo.moduly.pit.dane_br import KosztyBr, OddanieZwrotu, UlgaBr, ZwrotBr
 from eliczydlo.moduly.pit.dane_przychod import DanePrzychoduInnego
+from eliczydlo.moduly.pit.dane_rozwojowe import DaneKosztuRozwojowego
 from eliczydlo.moduly.pit.dane_dzieci import DaneUlgiNaDzieci
 from eliczydlo.moduly.pit.dane_forma import DaneFormy
 from eliczydlo.moduly.pit.dane_informacje import DaneDochoduZInformacji
@@ -47,7 +49,7 @@ from eliczydlo.moduly.pit.dane_uproszczone import DaneUproszczonej
 from eliczydlo.moduly.pit.dane_wplata import DaneKwartalnych, DaneWplaty
 from eliczydlo.moduly.pit.dane_waluty import DanePrzeliczenia, DaneRoznicyKursowej
 from eliczydlo.moduly.pit.dane_wspolne import DaneDzieci, DanePrawa, DaneWspolne
-from eliczydlo.moduly.pit.dane_wydatki import DaneWydatku
+from eliczydlo.moduly.pit.dane_wydatki import DaneNabytejWierzytelnosci, DaneWydatku
 from eliczydlo.moduly.pit.dane_zagranica_opp import DaneAbolicji, DaneOpp
 from eliczydlo.moduly.pit.dane_zle_dlugi import DanePozycjiDlugu, DaneWarunkow, DaneZlychDlugow
 from eliczydlo.moduly.pit.dane_zwolnienia import DaneKosztowPracowniczych, DaneZwolnienia
@@ -79,6 +81,7 @@ KODY_ODMOW: tuple[str, ...] = (
     *reguly_zwolnienia.KODY_ODMOW,
     *reguly_inwestycje.KODY_ODMOW,
     *reguly_koszt.KODY_ODMOW,
+    *reguly_rozwojowe.KODY_ODMOW,
     *reguly_kwota_przychodu.KODY_ODMOW,
     *reguly_kwoty_zeznania.KODY_ODMOW,
     *reguly_termin.KODY_ODMOW,
@@ -115,6 +118,7 @@ WYBORY: tuple[
     | Wybor[DanePlatnosci]
     | Wybor[DaneDochoduZInformacji]
     | Wybor[DaneWydatku]
+    | Wybor[DaneNabytejWierzytelnosci]
     | Wybor[DaneMetodyKasowej]
     | Wybor[DanePrzeliczenia]
     | Wybor[DaneRoznicyKursowej]
@@ -126,6 +130,7 @@ WYBORY: tuple[
     | Wybor[DaneOpp]
     | Wybor[DaneZwolnieniaInwestycji]
     | Wybor[DaneKosztu]
+    | Wybor[DaneKosztuRozwojowego]
     | Wybor[DaneKwotyPrzychodu]
     | Wybor[DanePrawa]
     | Wybor[DaneWspolne]
@@ -160,6 +165,7 @@ WYBORY: tuple[
     *reguly_zwolnienia.WYBORY,
     *reguly_inwestycje.WYBORY,
     *reguly_koszt.WYBORY,
+    *reguly_rozwojowe.WYBORY,
     *reguly_kwota_przychodu.WYBORY,
     *reguly_kwoty_zeznania.WYBORY,
     *reguly_termin.WYBORY,

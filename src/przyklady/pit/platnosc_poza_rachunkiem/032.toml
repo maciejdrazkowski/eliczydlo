@@ -1,0 +1,121 @@
+opis = "Gotówka, likwidacja działalności bez dnia likwidacji: odmowa."
+na_dzien = 2026-08-10
+brak = ["sprzedawca_vat_czynny", "rachunek_w_wykazie", "pierwszy_przelew", "zawiadomienie", "dzien_zdarzenia"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+przedsiebiorca = true
+wartosc_transakcji = "24600.00"
+platnosc = "24600.00"
+koszt_transakcji = "20000.00"
+zaliczono_do_kosztow = true
+koszty_okresu = "50000.00"
+data_faktury = 2026-08-10
+przez_rachunek = false
+adnotacja_podzielonej = false
+zaplacono_podzielona = false
+rachunek_banku = false
+rozlicza_nabywca = false
+po_platnosci = "LIKWIDACJA"
+
+[[fakt]]
+id = "prog"
+klucz = "pit.platnosc_prog_rachunku"
+wartosc = "15000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przez_rachunek_wymagane"
+dzialanie = "porownaj:WIEKSZE"
+z = ["dane.wartosc_transakcji", "fakt.prog"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "przedsiebiorca"
+dzialanie = "ustal"
+z = ["dane.przedsiebiorca"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "naruszenie"
+dzialanie = "ustal"
+z = ["dane.przez_rachunek"]
+wynik = "BEZ_RACHUNKU"
+podstawy = [2]
+
+[[pominiete]]
+pole = "platnosc"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [2]
+
+[[pominiete]]
+pole = "koszt_transakcji"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [2]
+
+[[pominiete]]
+pole = "zaliczono_do_kosztow"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [2]
+
+[[pominiete]]
+pole = "koszty_okresu"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [2]
+
+[[pominiete]]
+pole = "data_faktury"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [2]
+
+[[pominiete]]
+pole = "adnotacja_podzielonej"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [2]
+
+[[pominiete]]
+pole = "zaplacono_podzielona"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [2]
+
+[[pominiete]]
+pole = "rachunek_banku"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [2]
+
+[[pominiete]]
+pole = "rozlicza_nabywca"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [2]
+
+[[pominiete]]
+pole = "po_platnosci"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [2]
+
+[odmowa]
+kod = "pit.platnosc_brak_dnia_zdarzenia"
+pole = "dzien_zdarzenia"
+z = ["dane.dzien_zdarzenia"]
+podstawy = []
+
+[[podstawa]]
+eli = "DU/2018/646"
+jednostka = "art. 19 pkt 2"
+cytat = "jednorazowa wartość transakcji, bez względu na liczbę wynikających z niej płatności, przekracza 15 000 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22p ust. 1"
+cytat = "została dokonana bez pośrednictwa rachunku płatniczego"
+
+[autor]
+sesja = "263-E11-Pit-ZleDlugi"
+dzien = 2027-01-02

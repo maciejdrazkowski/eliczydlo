@@ -1,0 +1,32 @@
+opis = "Reprezentacja 300 zł, dzień poniesienia 5.02.2024, jeden dzień przed wejściem w życie przepisu: program nie zna przepisu na ten dzień i odmawia."
+na_dzien = 2024-02-05
+brak = ["inwestycja_trwa", "ubytek_zwolniony_z_akcyzy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "REPREZENTACJA"
+kwota = "300.00"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "odmowa następuje przed wyborem gałęzi, rodzaj nie wchodzi do kroków"
+podstawy = []
+
+[[pominiete]]
+pole = "kwota"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = []
+podstawy = []
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

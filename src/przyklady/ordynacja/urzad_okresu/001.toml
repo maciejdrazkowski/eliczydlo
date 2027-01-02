@@ -1,0 +1,38 @@
+opis = "Zmiany adresu w roku nie było, więc za okres właściwy jest urząd z pierwszego dnia okresu."
+na_dzien = 2026-12-31
+brak = ["urzad_po_zmianie", "urzad_postepowania"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+sprawa = "OKRES_ROZLICZENIOWY"
+moment = "BEZ_ZMIANY"
+urzad_pierwszego_dnia = "Alfa"
+
+[[rachunek]]
+krok = "urzad"
+dzialanie = "przyjmij"
+z = ["dane.urzad_pierwszego_dnia"]
+wynik = "Alfa"
+podstawy = []
+
+[[pominiete]]
+pole = "sprawa"
+powod = "okres rozliczeniowy, więc odmowa dla zaliczki i podatku roku tu nie dotyczy"
+podstawy = []
+
+[[pominiete]]
+pole = "moment"
+powod = "bez zmiany adresu moment nie zmienia wyboru urzędu"
+podstawy = []
+
+[ustalenia]
+urzad = "Alfa"
+
+[autor]
+sesja = "267-E15-Ord-Korekty"
+dzien = 2027-01-02

@@ -1,0 +1,71 @@
+opis = "Zbycie 40 z 100 udziałów spółki z przekształcenia JDG: koszt to część wartości z dnia objęcia."
+na_dzien = 2027-03-01
+brak = []
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+przychod = "70000.00"
+wartosc_podatkowa_majatku = "120000.00"
+wartosc_z_objecia = "100000.00"
+udzialy_zbywane = "40"
+udzialy_razem = "100"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22 ust. 1ł"
+cytat = "niewyższej jednak niż ich wartość z dnia objęcia, określona zgodnie z art. 17 ust. 1 pkt 9"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30b ust. 2 pkt 6"
+cytat = "różnica między przychodem uzyskanym z odpłatnego zbycia udziałów (akcji) spółki kapitałowej powstałej w wyniku przekształcenia przedsiębiorcy będącego osobą fizyczną w jednoosobową spółkę kapitałową"
+
+[[rachunek]]
+krok = "limit"
+dzialanie = "mniejsza"
+z = ["dane.wartosc_podatkowa_majatku", "dane.wartosc_z_objecia"]
+wynik = "100000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "iloczyn"
+dzialanie = "iloczyn"
+z = ["krok.limit", "dane.udzialy_zbywane"]
+wynik = "4000000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "koszt"
+dzialanie = "iloraz"
+z = ["krok.iloczyn", "dane.udzialy_razem"]
+wynik = "40000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dochod"
+dzialanie = "roznica"
+z = ["dane.przychod", "krok.koszt"]
+wynik = "30000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "zeznanie"
+dzialanie = "ustal"
+z = ["krok.dochod"]
+wynik = "PIT-38"
+podstawy = [2]
+
+[wynik]
+dochod = "30000.00"
+
+[ustalenia]
+zeznanie = "PIT-38"
+
+[autor]
+sesja = "270-E18-Rdzen"
+dzien = 2027-01-02

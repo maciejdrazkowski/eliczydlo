@@ -44,6 +44,7 @@ from _jednostki import (
     wytnij_jednostke,
     zepsute_kodowanie,
 )
+from mapa_prawa import podstawy_doradcy
 
 #: Zmienna z katalogiem tekstów aktów. Brak wartości kończy polecenia, które czytają lub piszą teksty.
 ZMIENNA_KATALOGU = "ELICZYDLO_AKTY_ELI"
@@ -938,7 +939,10 @@ def brzmienia(
     zostaje w pliku bez zmian. Klucz z `zgody`, którego nie ma wśród podstaw, to `ValueError` przed jakimkolwiek zapisem.
     Zapis z błędną sumą wersji to też `ValueError`. Sprawa przy jednostce, która ma już zapis, wraca w `sprawy_z_zapisem`.
     """
-    podstawy = sorted({(p.eli, p.jednostka) for _, p in (*podstawy_regul(pakiet), *podstawy_danych(pakiet))})
+    # Jednostki kart i sposobów doradcy idą tą samą drogą co reguły i dane, bo doradca też cytuje przepisy.
+    podstawy = sorted(
+        {(p.eli, p.jednostka) for _, p in (*podstawy_regul(pakiet), *podstawy_danych(pakiet), *podstawy_doradcy())}
+    )
     # Zgodę dostaje też rodzic litery albo tiretu, bo to jego zapis wymaga przyjęcia zmiany.
     znane = {f"{eli}#{jednostka}" for eli, jednostka in podstawy} | {
         f"{eli}#{rodzic}" for eli, jednostka in podstawy if (rodzic := _rodzic_jednostki(jednostka)) is not None
@@ -1081,6 +1085,8 @@ _NUMER_USTEPU = r"(?:\d+[a-z]*|\d+–\d+)"
 _UCHYLENIE_USTEPOW = re.compile(rf"(\d+)\) w art\. (\d+[a-z]*) uchyla się ust\. ({_NUMER_USTEPU}(?:(?:, | i ){_NUMER_USTEPU})*)[;.]")
 # Punkt uchylający cały artykuł: `10) w art. 60 uchyla się;`.
 _UCHYLENIE_ARTYKULU = re.compile(r"(\d+)\) w art\. (\d+[a-z]*) uchyla się[;.]")
+# Punkt uchylający punkt ustępu: `2) w art. 11 w ust. 1 uchyla się pkt 4a;`.
+_UCHYLENIE_PUNKTU = re.compile(r"(\d+)\) w art\. (\d+[a-z]*) w ust\. (\d+[a-z]*) uchyla się pkt (\d+[a-z]*)[;.]")
 _ZAKRES_USTEPOW = re.compile(r"(\d+)–(\d+)")
 # Punkty artykułu 1 rozdziela się po kropce, średniku albo dwukropku przed numerem punktu.
 _PUNKTY_ZMIANY = re.compile(r"(?<=[;.:]) (?=\d+[a-z]*\) )")
@@ -1159,6 +1165,10 @@ def _uchylenie_punktu(punkt: str) -> tuple[str, tuple[str, ...]] | None:
     if ustepy is not None:
         numer, artykul, lista = ustepy.groups()
         return numer, tuple(f"art. {artykul} ust. {u}" for u in _ustepy_z_listy(lista))
+    punkt_ustepu = _UCHYLENIE_PUNKTU.fullmatch(punkt)
+    if punkt_ustepu is not None:
+        numer, artykul, ustep, pkt = punkt_ustepu.groups()
+        return numer, (f"art. {artykul} ust. {ustep} pkt {pkt}",)
     artykul = _UCHYLENIE_ARTYKULU.fullmatch(punkt)
     if artykul is not None:
         return artykul.group(1), (f"art. {artykul.group(2)}",)

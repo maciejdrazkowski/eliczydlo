@@ -1,0 +1,57 @@
+opis = "Wpłata na poczet dostaw w następnych okresach, pobrana 7.05: nie jest przychodem, a dzień wpłaty to 7.05.2026."
+na_dzien = 2026-05-07
+brak = ["data_wykonania", "data_faktury", "koniec_okresu_rozliczeniowego", "koniec_poprzedniego_okresu", "wybrano_date_wplaty"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "WPLATA_NA_POCZET"
+data_zaplaty = 2026-05-07
+faktura_zaliczkowa = false
+okres_kwartalny = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera gałąź, w której wpłata nie jest przychodem, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "faktura_zaliczkowa"
+powod = "wpłaty na poczet nie rozróżnia się po fakturze zaliczkowej"
+podstawy = [1]
+
+[[pominiete]]
+pole = "okres_kwartalny"
+powod = "wpłata na poczet jest poza przychodem niezależnie od okresu zaliczek"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 3 pkt 1"
+cytat = "pobranych wpłat lub zarachowanych należności na poczet dostaw towarów i usług, które zostaną wykonane w następnych okresach sprawozdawczych"
+
+[[rachunek]]
+krok = "data_przychodu"
+dzialanie = "ustal"
+z = ["dane.data_zaplaty"]
+wynik = 2026-05-07
+podstawy = [1]
+
+[[rachunek]]
+krok = "jest_przychodem"
+dzialanie = "ustal"
+z = ["krok.data_przychodu"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+jest_przychodem = false
+data_przychodu = 2026-05-07
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

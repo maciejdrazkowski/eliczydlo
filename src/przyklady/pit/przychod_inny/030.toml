@@ -1,0 +1,38 @@
+opis = "Spółka z o.o. dostaje dotację 10 000 zł: płaci CIT, a nie PIT, więc program odmawia i nie liczy przychodu z art. 14."
+na_dzien = 2026-05-10
+brak = ["na_srodek_trwaly", "z_agencji_z_budzetu", "data_oswiadczenia", "umorzenie_wylaczone", "odplatnosc", "wierzytelnosc_ogolem", "odpisano_w_kosztach"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "DOTACJA"
+kwota = "10000.00"
+zwolnione_art_21 = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "odmowa następuje przed liczeniem, rodzaj nie jest czytany"
+podstawy = []
+
+[[pominiete]]
+pole = "kwota"
+powod = "odmowa następuje przed liczeniem, kwota nie jest czytana"
+podstawy = []
+
+[[pominiete]]
+pole = "zwolnione_art_21"
+powod = "odmowa następuje przed liczeniem, zwolnienie nie jest czytane"
+podstawy = []
+
+[odmowa]
+kod = "pit.podatnik_nie_osoba"
+z = []
+podstawy = []
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

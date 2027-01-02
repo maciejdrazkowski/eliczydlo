@@ -6,7 +6,7 @@ from typing import Never
 
 from eliczydlo.moduly.ryczalt import reguly_odliczenia, reguly_zagranica, reguly_zatory, reguly_zwolnienie
 from eliczydlo.moduly.ryczalt.reguly_oswiadczenia import TERMIN_OSWIADCZENIA
-from eliczydlo.moduly.ryczalt.reguly_prawo import PRAWO_DO_RYCZALTU
+from eliczydlo.moduly.ryczalt.reguly_prawo import PRAWO_DO_RYCZALTU, UTRATA_RYCZALTU
 from eliczydlo.moduly.ryczalt.reguly_przychod import RZETELNOSC, TERMIN_WPISU, ZMNIEJSZENIE_PRZYCHODU
 from eliczydlo.moduly.ryczalt.reguly_przychod_wpisu import PRZYCHOD_UDZIALU, PRZYCHOD_WPISU
 from eliczydlo.moduly.ryczalt.reguly_sankcja import SANKCJA
@@ -20,6 +20,7 @@ WYBORY: tuple[Wybor[Never], ...] = (
     reguly_odliczenia.ODLICZENIA,
     STAWKA_PRZYCHODU,
     PRAWO_DO_RYCZALTU,
+    UTRATA_RYCZALTU,
     PRZYCHOD_UDZIALU,
     PRZYCHOD_WPISU,
     ZMNIEJSZENIE_PRZYCHODU,

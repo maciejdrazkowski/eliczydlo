@@ -1,0 +1,88 @@
+opis = "Rok podatkowy od 1.07.2026: wniosek nie podlega nowym zasadom milczącego załatwienia, więc nie załatwia się milcząco."
+na_dzien = 2027-01-04
+brak = ["rozstrzygnieto"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+wniosek = 2027-01-04
+rok_podatkowy_od = 2026-07-01
+kwota_w_roku = "4950"
+wezwanie = false
+odmowa_zgody = false
+stan_nadzwyczajny = false
+dni_zawieszenia = "0"
+
+[[pominiete]]
+pole = "wniosek"
+powod = "okres podatkowy już odpada, więc reguła nie czyta dnia wniosku"
+podstawy = []
+
+[[pominiete]]
+pole = "kwota_w_roku"
+powod = "okres podatkowy już odpada, więc reguła nie czyta kwoty"
+podstawy = []
+
+[[pominiete]]
+pole = "wezwanie"
+powod = "okres podatkowy już odpada, więc reguła nie czyta tej flagi"
+podstawy = []
+
+[[pominiete]]
+pole = "odmowa_zgody"
+powod = "okres podatkowy już odpada, więc reguła nie czyta tej flagi"
+podstawy = []
+
+[[pominiete]]
+pole = "stan_nadzwyczajny"
+powod = "okres podatkowy już odpada, więc reguła nie czyta tej flagi"
+podstawy = []
+
+[[pominiete]]
+pole = "dni_zawieszenia"
+powod = "okres podatkowy już odpada, więc reguła nie czyta zawieszenia"
+podstawy = []
+
+[[fakt]]
+id = "okres"
+klucz = "ordynacja.milczace_okres"
+wartosc = false
+dzien = 2026-07-01
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2026/875"
+jednostka = "art. 20 ust. 2"
+cytat = "oraz art. 67a § 3–15 ustawy zmienianej w art. 6 nie stosuje się"
+
+[[rachunek]]
+krok = "rok_podatkowy_od"
+dzialanie = "przyjmij"
+z = ["dane.rok_podatkowy_od"]
+wynik = 2026-07-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "nowe_zasady"
+dzialanie = "przyjmij"
+z = ["fakt.okres"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "milczaco"
+dzialanie = "ustal"
+z = ["krok.nowe_zasady"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+milczaco = false
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02

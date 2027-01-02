@@ -1,0 +1,31 @@
+opis = "Podatek liniowy: ulgi rehabilitacyjnej nie ma, odmowa."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+
+[[dane.wydatki]]
+rodzaj = "BEZ_LIMITU"
+kwota = "1000.00"
+dofinansowanie = "0.00"
+orzeczenie = true
+dochod_osoby_w_limicie = true
+
+[[pominiete]]
+pole = "wydatki"
+powod = "Odmowa przed rachunkiem, wydatki nie wchodzą do wyniku."
+podstawy = []
+
+[odmowa]
+kod = "pit.odliczenie_nie_dla_liniowego"
+z = []
+podstawy = []
+
+[autor]
+sesja = "264-E12-Pit-Ulgi"
+dzien = 2027-01-02

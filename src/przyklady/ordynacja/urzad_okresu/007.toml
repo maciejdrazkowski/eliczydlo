@@ -1,0 +1,44 @@
+opis = "Podatek dochodowy za rok ma urząd z art. 45 ust. 1b ustawy o PIT, a nie z tej reguły."
+na_dzien = 2026-12-31
+brak = ["urzad_po_zmianie", "urzad_postepowania"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+sprawa = "PODATEK_DOCHODOWY_ROKU"
+moment = "BEZ_ZMIANY"
+urzad_pierwszego_dnia = "Alfa"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 18 § 2"
+cytat = "w drodze rozporządzenia, przypadki, w których, w razie zmiany właściwości miejscowej w trakcie roku podatkowego lub okresu rozliczeniowego, właściwym organem podatkowym jest organ inny niż wymieniony w § 1"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 45 ust. 1b"
+cytat = "Urzędem skarbowym, o którym mowa w ust. 1–1aa, jest urząd skarbowy, przy pomocy którego naczelnik urzędu skarbowego właściwy według miejsca zamieszkania podatnika w dniu składania zeznania wykonuje swoje zadania"
+
+[[pominiete]]
+pole = "moment"
+powod = "odmowa zapada przed wyborem urzędu, więc moment zmiany nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "urzad_pierwszego_dnia"
+powod = "odmowa zapada przed wyborem urzędu, więc urząd z pierwszego dnia nie wchodzi do rachunku"
+podstawy = []
+
+[odmowa]
+kod = "ordynacja.urzad_podatku_dochodowego"
+pole = "sprawa"
+z = ["dane.sprawa"]
+podstawy = [1, 2]
+
+[autor]
+sesja = "267-E15-Ord-Korekty"
+dzien = 2027-01-02

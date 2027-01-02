@@ -1,0 +1,41 @@
+opis = "W numerze podmiotu jest litera zamiast cyfry: odmowa z powodu znaków."
+na_dzien = 2026-12-16
+brak = ["regon_podmiotu"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+numer = "12345678A"
+rodzaj = "PODMIOT"
+
+[[podstawa]]
+eli = "DU/2015/2009"
+jednostka = "§ 12 ust. 3"
+cytat = "Numer identyfikacyjny REGON podmiotu gospodarki narodowej składa się z dziewięciu cyfr"
+
+[[rachunek]]
+krok = "podmiot"
+dzialanie = "ustal"
+z = ["dane.rodzaj"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "znaki"
+dzialanie = "ustal"
+z = ["dane.numer"]
+wynik = false
+podstawy = [1]
+
+[odmowa]
+kod = "rdzen.regon_znaki"
+z = ["dane.numer"]
+podstawy = [1]
+
+[autor]
+sesja = "270-E18-Rdzen"
+dzien = 2027-01-02

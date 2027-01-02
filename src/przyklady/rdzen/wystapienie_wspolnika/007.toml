@@ -1,0 +1,36 @@
+opis = "Wypłata z wystąpienia ujemna (-1): odmowa z polem wyplaty."
+na_dzien = 2026-07-10
+brak = ["srodki", "nadwyzka", "wydatki_niekosztowe", "wydatki_na_udzial"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+wyplaty = "-1"
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "roznica"
+z = ["dane.wyplaty", "dane.wyplaty"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "wyplaty_ujemne"
+dzialanie = "porownaj:MNIEJSZE"
+z = ["dane.wyplaty", "krok.zero"]
+wynik = true
+podstawy = []
+
+[odmowa]
+kod = "rdzen.kwota_ujemna"
+pole = "wyplaty"
+z = ["dane.wyplaty"]
+podstawy = []
+
+[autor]
+sesja = "270-E18-Rdzen"
+dzien = 2027-01-02

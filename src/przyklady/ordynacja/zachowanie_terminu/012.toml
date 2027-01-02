@@ -1,0 +1,46 @@
+opis = "Poczta Polska, nadano 27.01.2025, termin 27.01.2025: ostatni dzień terminu, zachowany."
+na_dzien = 2025-01-27
+brak = ["dowod_otrzymania", "dotarlo"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+droga = "POCZTA_POLSKA"
+termin = 2025-01-27
+wyslano = 2025-01-27
+
+[[pominiete]]
+pole = "droga"
+powod = "wybór drogi wybiera gałąź przepisu, droga nie wchodzi do rachunku liczbowego"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 6 pkt 2"
+cytat = "nadane w polskiej placówce pocztowej operatora wyznaczonego"
+
+[[rachunek]]
+krok = "dzien_pisma"
+dzialanie = "ustal"
+z = ["dane.wyslano"]
+wynik = 2025-01-27
+podstawy = [1]
+
+[[rachunek]]
+krok = "zachowany"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["krok.dzien_pisma", "dane.termin"]
+wynik = true
+podstawy = [1]
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02
+
+[ustalenia]
+zachowany = true
+dzien_pisma = 2025-01-27

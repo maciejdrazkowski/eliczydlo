@@ -1,0 +1,42 @@
+opis = "Korekta po zawiadomieniu o kontroli, VAT, bez kwoty zaniżenia: próg z art. 56b pkt 2 wymaga zaniżenia, więc odmowa brak danych stawki."
+na_dzien = 2026-01-26
+brak = ["zanizenie", "termin_deklaracji", "korekta"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+podatek_vat = true
+ujawnienie = "KOREKTA_PO_ZAWIADOMIENIU"
+zaplata = 2026-01-26
+nalezna = "50000"
+dzien_po_terminie = 2026-01-27
+sankcja_vat = false
+
+[odmowa]
+kod = "ordynacja.brak_danych_stawki"
+pole = "zanizenie"
+z = ["dane.ujawnienie", "dane.podatek_vat", "dane.sankcja_vat"]
+podstawy = []
+
+[[pominiete]]
+pole = "nalezna"
+powod = "odmowa przy braku zaniżenia przychodzi przed czytaniem tej danej"
+podstawy = []
+
+[[pominiete]]
+pole = "dzien_po_terminie"
+powod = "odmowa przy braku zaniżenia przychodzi przed czytaniem tej danej"
+podstawy = []
+
+[[pominiete]]
+pole = "zaplata"
+powod = "odmowa przy braku zaniżenia przychodzi przed czytaniem tej danej"
+podstawy = []
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02

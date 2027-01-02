@@ -64,6 +64,18 @@ U_6_6 = Podstawa("DU/1998/930", "art. 6 ust. 6")
 U_7_1 = Podstawa("DU/1998/930", "art. 7 ust. 1")
 U_8_1_1 = Podstawa("DU/1998/930", "art. 8 ust. 1 pkt 1")
 
+# Utrata ryczałtu: przyczyny z art. 8 ust. 1 i 2 oraz art. 22 ustawy o ryczałcie.
+U_8_1_2 = Podstawa("DU/1998/930", "art. 8 ust. 1 pkt 2")
+U_8_1_3_A = Podstawa("DU/1998/930", "art. 8 ust. 1 pkt 3 lit. a")
+U_8_1_3_C = Podstawa("DU/1998/930", "art. 8 ust. 1 pkt 3 lit. c")
+U_8_1_3_F = Podstawa("DU/1998/930", "art. 8 ust. 1 pkt 3 lit. f")
+U_8_1_4 = Podstawa("DU/1998/930", "art. 8 ust. 1 pkt 4")
+U_8_1_5 = Podstawa("DU/1998/930", "art. 8 ust. 1 pkt 5")
+U_8_2 = Podstawa("DU/1998/930", "art. 8 ust. 2")
+U_8_3 = Podstawa("DU/1998/930", "art. 8 ust. 3")
+U_22_1 = Podstawa("DU/1998/930", "art. 22 ust. 1")
+U_22_3 = Podstawa("DU/1998/930", "art. 22 ust. 3")
+
 # Przychód wpisu z art. 14 ust. 1 PIT i udział wspólnika z art. 12 ust. 5 ustawy o ryczałcie.
 PIT_14_1 = Podstawa("DU/1991/350", "art. 14 ust. 1")
 U_12_5 = Podstawa("DU/1998/930", "art. 12 ust. 5")

@@ -1,0 +1,32 @@
+pytanie = "Ile z długów zmniejsza podstawę albo zwiększa ją w roku, ile straty zostaje i ile reszt przechodzi na kolejne lata?"
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+podstawa_po_ulgach = "podstawa po ulgach, od zera"
+strata_ze_zrodla = "strata ze źródła, od zera"
+wierzytelnosci = "kwota ulgi z wierzytelności, od zera"
+zobowiazania = "kwota ulgi ze zobowiązań, od zera"
+wierzytelnosci_uregulowane = "wierzytelności uregulowane w roku, od zera"
+zobowiazania_uregulowane = "zobowiązania uregulowane w roku, od zera"
+reszty = "nieodliczone reszty z lat poprzednich: rok prawa i kwota"
+
+[kwoty]
+zmniejszenie_roku = "Zmniejszenie podstawy z prawa roku"
+zmniejszenie_z_lat = "Zmniejszenie z ważnych reszt"
+zmniejszenie = "Zmniejszenie podstawy razem"
+zwiekszenie = "Zwiększenie podstawy z zobowiązań"
+strata_po = "Strata po zmniejszeniach"
+reszta_razem = "Niewykorzystane prawo roku i ważne reszty"
+
+[ustalenia]
+
+[odmowy]
+"pit.kwota_ujemna" = "kwota złego długu w roku ujemna"
+"pit.licz_dla_wspolnika" = "spółka cywilna bez wybranego wspólnika"
+"pit.podatnik_nie_osoba" = "podatnik to spółka z o.o., PIT się tu nie liczy"
+"pit.zle_dlugi_ryczalt" = "JDG na ryczałcie: złe długi rozlicza ustawa o ryczałcie"
+
+[[nieosiagalne]]
+klucz = "reszta_wazna"
+strona = "powyzej"
+powod = "koniec okresu przeniesienia wypada zawsze 31 grudnia, więc dzień po nim nie istnieje w regule"

@@ -1,0 +1,54 @@
+opis = "e-Doręczenia, pismo wysłane 27.04.2026 bez dowodu otrzymania: pismo nie weszło do systemu przed terminem, termin niezachowany."
+na_dzien = 2026-04-27
+brak = ["dotarlo"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+droga = "E_DORECZENIA"
+termin = 2026-04-27
+wyslano = 2026-04-27
+dowod_otrzymania = false
+
+[[pominiete]]
+pole = "droga"
+powod = "wybór drogi wybiera gałąź przepisu, droga nie wchodzi do rachunku liczbowego"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 6 pkt 1"
+cytat = "wysłane na adres do doręczeń elektronicznych, o którym mowa w art. 2 pkt 1 ustawy z dnia 18 listopada 2020 r. o doręczeniach elektronicznych"
+
+[[podstawa]]
+eli = "DU/2020/2320"
+jednostka = "art. 41"
+cytat = "Dowód otrzymania jest wystawiany po"
+
+[[rachunek]]
+krok = "zachowany"
+dzialanie = "ustal"
+z = ["dane.dowod_otrzymania"]
+wynik = false
+podstawy = [1, 2]
+
+[[pominiete]]
+pole = "termin"
+powod = "bez dowodu otrzymania termin nie jest porównywany, pismo nie weszło do systemu przed terminem"
+podstawy = []
+
+[[pominiete]]
+pole = "wyslano"
+powod = "bez dowodu otrzymania data nadania nie ma znaczenia"
+podstawy = [1, 2]
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02
+
+[ustalenia]
+zachowany = false

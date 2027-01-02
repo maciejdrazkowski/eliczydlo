@@ -10,6 +10,7 @@ from eliczydlo.moduly.ordynacja import operacje as ordynacja_operacje
 from eliczydlo.moduly.ordynacja import reguly as ordynacja_reguly
 from eliczydlo.moduly.ordynacja import usluga as ordynacja_usluga
 from eliczydlo.moduly.ordynacja import usluga_decyzja as ordynacja_decyzja
+from eliczydlo.moduly.ordynacja import usluga_e_us as ordynacja_usluga_e_us
 from eliczydlo.moduly.ordynacja import usluga_kontrola_kas as ordynacja_usluga_kontrola_kas
 from eliczydlo.moduly.bank import operacje as bank_operacje
 from eliczydlo.moduly.bank import reguly as bank_reguly
@@ -21,6 +22,7 @@ from eliczydlo.moduly.doradca import operacje as doradca_operacje
 from eliczydlo.moduly.doradca import reguly as doradca_reguly
 from eliczydlo.moduly.doradca import usluga as doradca_usluga
 from eliczydlo.moduly.faktury import operacje_komunikaty as faktury_operacje_komunikaty
+from eliczydlo.moduly.faktury import operacje_skutki as faktury_operacje_skutki
 from eliczydlo.moduly.faktury import reguly as faktury_reguly
 from eliczydlo.moduly.faktury import usluga_komunikaty as faktury_usluga_komunikaty
 from eliczydlo.moduly.ksiegi import operacje as ksiegi_operacje
@@ -34,6 +36,7 @@ from eliczydlo.moduly.ryczalt import usluga as ryczalt_usluga
 from eliczydlo.moduly.ryczalt import reguly as ryczalt_reguly
 from eliczydlo.moduly.pcc import reguly as pcc_reguly
 from eliczydlo.moduly.pcc import usluga as pcc_usluga
+from eliczydlo.moduly.zus import operacje as zus_operacje
 from eliczydlo.moduly.zus import reguly as zus_reguly
 from eliczydlo.moduly.pit import operacje as pit_operacje
 from eliczydlo.moduly.pit import reguly as pit_reguly
@@ -53,6 +56,7 @@ from eliczydlo.moduly.vat import reguly as vat_reguly
 from eliczydlo.moduly.vat import reguly_odliczenie as vat_reguly_odliczenie
 from eliczydlo.moduly.vat import usluga_rejestracja as vat_usluga_rejestracja
 from eliczydlo.moduly.vat import usluga_stan_ue as vat_usluga_stan_ue
+from eliczydlo.moduly.vat import usluga_limit as vat_usluga_limit
 from eliczydlo.moduly.vat import usluga_zwolnienie as vat_usluga_zwolnienie
 from eliczydlo.przeniesienie import operacje as przeniesienie_operacje
 from eliczydlo.silnik.kontekst import ZrodloSpraw, ZrodloTerminow, ZrodloZobowiazan
@@ -91,6 +95,7 @@ KODY_MODULOW: tuple[tuple[str, ...], ...] = (
     vat_reguly.KODY_ODMOW,
     vat_reguly_odliczenie.KODY_ODMOW,
     vat_usluga_zwolnienie.KODY_ODMOW,
+    vat_usluga_limit.KODY_ODMOW,
     vat_usluga_stan_ue.KODY_ODMOW,
     vat_usluga_rejestracja.KODY_ODMOW,
     ksiegi_reguly.KODY_ODMOW,
@@ -98,6 +103,7 @@ KODY_MODULOW: tuple[tuple[str, ...], ...] = (
     ordynacja_reguly.KODY_ODMOW,
     ordynacja_usluga.KODY_ODMOW,
     ordynacja_usluga_kontrola_kas.KODY_ODMOW,
+    ordynacja_usluga_e_us.KODY_ODMOW,
     pcc_usluga.KODY_ODMOW,
     rdzen_usluga.KODY_ODMOW,
     rdzen_operacje_zlozenia.KODY_ODMOW,
@@ -131,7 +137,9 @@ MODULY_OPERACJI: tuple[ModuleType, ...] = (
     rdzen_operacje,
     przeniesienie_operacje,
     pcc_operacje,
+    zus_operacje,
     faktury_operacje_komunikaty,
+    faktury_operacje_skutki,
     vat_operacje,
     ordynacja_operacje,
     pit_operacje,

@@ -1,0 +1,32 @@
+opis = "Spółka z o.o. płaci CIT, a nie PIT: program odmawia przy wydatku 500 zł."
+na_dzien = 2025-02-10
+brak = ["inwestycja_trwa", "ubytek_zwolniony_z_akcyzy"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "GRZYWNA"
+kwota = "500.00"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "odmowa następuje przed liczeniem, rodzaj nie jest czytany"
+podstawy = []
+
+[[pominiete]]
+pole = "kwota"
+powod = "odmowa następuje przed liczeniem, kwota nie jest czytana"
+podstawy = []
+
+[odmowa]
+kod = "pit.podatnik_nie_osoba"
+z = []
+podstawy = []
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

@@ -1,0 +1,75 @@
+opis = "Dochód z DE 10 000,01 zł przy dochodzie łącznym 10 000 zł: dochody z krajów są wyższe niż dochód łączny, odmowa."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "10000.00"
+na_polowe = false
+dochod_laczny = "10000.00"
+dochod_zwolniony = "0.00"
+kraje = [{ kraj = "DE", dochod = "10000.01", podatek = "0.00" }]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27 ust. 9"
+cytat = "dochody te łączy się z dochodami ze źródeł przychodów położonych na terytorium Rzeczypospolitej Polskiej"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27 ust. 8"
+cytat = "ustala się stopę procentową tego podatku do tak obliczonej sumy dochodów"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "zaokrągla się do pełnych złotych"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30c ust. 4"
+cytat = "Odliczenie to nie może jednak przekroczyć tej części podatku obliczonego przed dokonaniem odliczenia, która proporcjonalnie przypada na dochód uzyskany w obcym państwie"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27 ust. 1"
+cytat = "12 % minus kwota zmniejszająca podatek 3600 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30c ust. 1"
+cytat = "wynosi 19 % podstawy obliczenia podatku"
+
+[[pominiete]]
+pole = "na_polowe"
+powod = "tylko przy wspólnym rozliczeniu albo samotnym rodzicu"
+podstawy = []
+
+[[pominiete]]
+pole = "podstawa"
+powod = "odmowa przy sprawdzaniu krajów, przed rachunkiem"
+podstawy = []
+
+[[pominiete]]
+pole = "dochod_laczny"
+powod = "odmowa przy sprawdzaniu krajów, przed rachunkiem"
+podstawy = []
+
+[[pominiete]]
+pole = "dochod_zwolniony"
+powod = "odmowa przy sprawdzaniu krajów, przed rachunkiem"
+podstawy = []
+
+[odmowa]
+kod = "pit.zagranica_ponad_dochod"
+z = []
+pole = "kraje"
+podstawy = [1]
+
+[autor]
+sesja = "265-E13-Pit-Wspolne"
+dzien = 2027-01-02

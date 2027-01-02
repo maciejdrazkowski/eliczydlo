@@ -1,0 +1,55 @@
+opis = "Ubytek akcyzowy 700 zł objęty zwolnieniem z akcyzy, 18.02.2025: jest kosztem."
+na_dzien = 2025-02-18
+brak = ["inwestycja_trwa"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "UBYTEK_AKCYZOWY"
+kwota = "700.00"
+ubytek_zwolniony_z_akcyzy = true
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera gałąź, której kroki zapisano niżej; rachunek czyta wskazane pole"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 23 ust. 1 pkt 44"
+cytat = "strat powstałych w wyniku nieobjętych zwolnieniem od podatku akcyzowego ubytków wyrobów akcyzowych oraz podatku akcyzowego od tych ubytków"
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "700.00"
+podstawy = []
+
+[[rachunek]]
+krok = "jest_kosztem"
+dzialanie = "ustal"
+z = ["dane.ubytek_zwolniony_z_akcyzy"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "koszt"
+dzialanie = "suma"
+z = ["krok.kwota"]
+wynik = "700.00"
+podstawy = [1]
+
+[wynik]
+koszt = "700.00"
+
+[ustalenia]
+jest_kosztem = true
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

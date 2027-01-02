@@ -1,0 +1,28 @@
+pytanie = "Który rok ulga złego długu przypada i jaka jest kwota ulgi w roku, od początku roku do dnia zeznania albo końca roku?"
+dzien = "koniec_okresu"
+
+[pola]
+dzien_zeznania = "dzień zeznania za rok formy, gdy to ostatni rok formy"
+ostatni_rok_formy = "czy to ostatni rok formy opodatkowania, tak albo nie"
+warunki = "warunki długu jak w zly_dlug_warunki"
+
+[kwoty]
+kwota_ulgi = "Kwota ulgi w roku"
+
+[ustalenia]
+powod = "Powód braku ulgi w tym roku"
+
+[odmowy]
+"pit.licz_dla_wspolnika" = "spółka cywilna bez wybranego wspólnika"
+"pit.podatnik_nie_osoba" = "podatnik to spółka z o.o., PIT się tu nie liczy"
+"pit.zle_dlugi_ryczalt" = "JDG na ryczałcie: złe długi rozlicza ustawa o ryczałcie"
+
+[[nieosiagalne]]
+klucz = "dwa_lata"
+strona = "ponizej"
+powod = "koniec dwóch lat wypada zawsze 31 grudnia, więc dzień o jeden mniej nie wypada"
+
+[[nieosiagalne]]
+klucz = "dwa_lata"
+strona = "powyzej"
+powod = "koniec dwóch lat wypada zawsze 31 grudnia, więc dzień o jeden więcej nie wypada"

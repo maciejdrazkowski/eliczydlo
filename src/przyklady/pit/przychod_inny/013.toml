@@ -1,0 +1,99 @@
+opis = "Zwrot całej wierzytelności 3000 zł, z czego 3000 zł zaliczono wcześniej do kosztów: przychód to cała kwota, 3000,00 zł."
+na_dzien = 2026-10-05
+brak = ["na_srodek_trwaly", "z_agencji_z_budzetu", "data_oswiadczenia", "umorzenie_wylaczone", "odplatnosc"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "WIERZYTELNOSC_ZWROCONA"
+kwota = "3000.00"
+zwolnione_art_21 = false
+wierzytelnosc_ogolem = "3000.00"
+odpisano_w_kosztach = "3000.00"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera gałąź wierzytelności, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "zwolnione_art_21"
+powod = "odpowiedź „nie”, więc zwolnienie nie wyłącza kwoty"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 2 pkt 7"
+cytat = "wartość zwróconych wierzytelności, które zostały, zgodnie z art. 23 ust. 1 pkt 20, odpisane jako nieściągalne"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 2a"
+cytat = "W razie zwrotu części wierzytelności, o których mowa w ust. 2 pkt 7, przychód ustala się proporcjonalnie do udziału zwróconej części wierzytelności w jej ogólnej kwocie."
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "3000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wierzytelnosc_ogolem"
+dzialanie = "przyjmij"
+z = ["dane.wierzytelnosc_ogolem"]
+wynik = "3000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "odpisano_w_kosztach"
+dzialanie = "przyjmij"
+z = ["dane.odpisano_w_kosztach"]
+wynik = "3000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "iloczyn"
+dzialanie = "iloczyn"
+z = ["krok.odpisano_w_kosztach", "krok.kwota"]
+wynik = "9000000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "przychod_surowy"
+dzialanie = "iloraz"
+z = ["krok.iloczyn", "krok.wierzytelnosc_ogolem"]
+wynik = "3000"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "przychod"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.przychod_surowy"]
+wynik = "3000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "jest_przychodem"
+dzialanie = "ustal"
+z = ["krok.przychod"]
+wynik = true
+podstawy = [1]
+
+[wynik]
+kwota = "3000.00"
+wierzytelnosc_ogolem = "3000.00"
+odpisano_w_kosztach = "3000.00"
+przychod_surowy = "3000"
+przychod = "3000.00"
+
+[ustalenia]
+jest_przychodem = true
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

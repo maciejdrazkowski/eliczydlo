@@ -1,0 +1,68 @@
+opis = "Korekta papierowa złożona 20.04.2027, przed końcem terminu zeznania: zwrot w ciągu 3 miesięcy, do 20.07.2027."
+na_dzien = 2027-04-20
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+zlozono = 2027-04-20
+uznane_za_zlozone = 2027-04-20
+sposob = "PAPIEROWO"
+korekta = true
+termin_zlozenia = 2027-04-30
+
+[[fakt]]
+id = "liczba"
+klucz = "ordynacja.zwrot_korekty"
+wartosc = "3"
+czesc = "liczba"
+dzien = 2027-04-20
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 77 § 2 pkt 3"
+cytat = "3 miesięcy od dnia jej skorygowania – w innych przypadkach niż określone w pkt 1 i 2"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[rachunek]]
+krok = "klucz_terminu"
+dzialanie = "ustal"
+z = ["dane.sposob", "dane.korekta"]
+wynik = "ordynacja.zwrot_korekty"
+podstawy = [1]
+
+[[rachunek]]
+krok = "korekta_w_terminie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.zlozono", "dane.termin_zlozenia"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "termin_zwrotu.ustawowy"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.uznane_za_zlozone", "fakt.liczba"]
+wynik = 2027-07-20
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin_zwrotu"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_zwrotu.ustawowy"]
+wynik = 2027-07-20
+podstawy = [2]
+
+[ustalenia]
+termin_zwrotu = 2027-07-20
+
+[autor]
+sesja = "267-E15-Ord-Korekty"
+dzien = 2027-01-02

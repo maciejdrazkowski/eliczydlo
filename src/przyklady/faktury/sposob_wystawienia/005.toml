@@ -28,19 +28,19 @@ pole = "sprzedaz_2024"
 powod = "limit z art. 145l nie działa w maju 2026, do rachunku nie wchodzi"
 podstawy = []
 
-[[okres]]
+[[fakt]]
 id = "obowiazek"
 klucz = "faktury.obowiazek_ksef"
 wartosc = true
 podstawy = [1]
 
-[[okres]]
+[[fakt]]
 id = "poza_145l"
 klucz = "faktury.poza_ksef_145l"
 wartosc = false
 podstawy = [5]
 
-[[okres]]
+[[fakt]]
 id = "poza_145m"
 klucz = "faktury.poza_ksef_145m"
 wartosc = true

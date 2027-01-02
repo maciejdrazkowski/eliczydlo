@@ -1,0 +1,98 @@
+opis = "Małżonek zmarł 10.02.2027, nie podano dnia złożenia zeznania: odmowa, bo bez dnia zeznania nie wiadomo, czy zgon był przed zeznaniem."
+na_dzien = 2026-12-31
+brak = ["zeznanie", "slub", "nierezydent"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+sposob = "PO_SMIERCI_MALZONKA"
+rok = "2026"
+wspolnosc = true
+stan_samotny = false
+wychowuje_z_drugim_rodzicem = false
+dzieci = []
+liniowy_lub_ryczalt = false
+tonazowy_lub_okretowy = false
+
+zgon = 2027-02-10
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 2"
+cytat = "mogą być, z zastrzeżeniem ust. 8, na wspólny wniosek wyrażony w zeznaniu podatkowym, opodatkowani łącznie od sumy swoich dochodów"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6a"
+cytat = "może być także złożony przez podatnika, który pozostawał w związku małżeńskim w roku podatkowym, a jego małżonek zmarł w trakcie roku podatkowego albo zmarł po upływie roku podatkowego przed złożeniem zeznania podatkowego za ten rok"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 8 pkt 1"
+cytat = "a) art. 30c lub"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 8 pkt 2"
+cytat = "podlega opodatkowaniu na zasadach wynikających z ustawy z dnia 24 sierpnia 2006 r. o podatku tonażowym"
+
+[[pominiete]]
+pole = "sposob"
+powod = "wybiera gałąź po śmierci małżonka, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "rok"
+powod = "służy do wyboru roku przy zgonie"
+podstawy = []
+
+[[pominiete]]
+pole = "stan_samotny"
+powod = "czytany tylko przy samotnym rodzicu"
+podstawy = []
+
+[[pominiete]]
+pole = "wychowuje_z_drugim_rodzicem"
+powod = "czytany tylko przy samotnym rodzicu"
+podstawy = []
+
+[[pominiete]]
+pole = "dzieci"
+powod = "czytane tylko przy samotnym rodzicu"
+podstawy = []
+
+[[pominiete]]
+pole = "liniowy_lub_ryczalt"
+powod = "stan dotyczy rachunku dopiero po dacie zgonu"
+podstawy = []
+
+[[pominiete]]
+pole = "tonazowy_lub_okretowy"
+powod = "stan dotyczy rachunku dopiero po dacie zgonu"
+podstawy = []
+
+[[pominiete]]
+pole = "zgon"
+powod = "porównywany dopiero przy zeznaniu"
+podstawy = []
+
+[[rachunek]]
+krok = "wspolnosc"
+dzialanie = "ustal"
+z = ["dane.wspolnosc"]
+wynik = true
+podstawy = [1]
+
+
+[odmowa]
+kod = "pit.wspolne_brak_daty"
+z = []
+pole = "zeznanie"
+podstawy = [2]
+
+[autor]
+sesja = "265-E13-Pit-Wspolne"
+dzien = 2027-01-02

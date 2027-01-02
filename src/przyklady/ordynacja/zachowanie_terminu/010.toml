@@ -1,0 +1,44 @@
+opis = "e-Doręczenia, pismo wysłane 27.04.2026, dowód otrzymania nieznany: nie wiadomo, czy pismo weszło do systemu, więc odmowa brak dowodu otrzymania."
+na_dzien = 2026-04-27
+brak = ["dowod_otrzymania", "dotarlo"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+droga = "E_DORECZENIA"
+termin = 2026-04-27
+wyslano = 2026-04-27
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 6 pkt 1"
+cytat = "a nadawca otrzymał dowód otrzymania, o którym mowa w art. 41 tej ustawy"
+
+[[podstawa]]
+eli = "DU/2020/2320"
+jednostka = "art. 41"
+cytat = "Dowód otrzymania jest wystawiany po"
+
+[[pominiete]]
+pole = "termin"
+powod = "brak dowodu otrzymania odrzuca sprawę przed porównaniem z terminem"
+podstawy = []
+
+[[pominiete]]
+pole = "wyslano"
+powod = "brak dowodu otrzymania odrzuca sprawę przed odczytem daty nadania"
+podstawy = []
+
+[odmowa]
+kod = "ordynacja.brak_dowodu_otrzymania"
+pole = "dowod_otrzymania"
+z = ["dane.droga"]
+podstawy = [1, 2]
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02

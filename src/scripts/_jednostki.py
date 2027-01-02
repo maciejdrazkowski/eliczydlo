@@ -166,49 +166,12 @@ def rozdziel_brzmienia(tekst: str, *, data_z_artykulu: date | None = None) -> tu
     return _brzmienie(bez_marginesow, po_dacie=False), _brzmienie(bez_marginesow, po_dacie=True), data
 
 
-# Stopka strony w tekście PDF, np. „Dziennik Ustaw – 25 – Poz. 226”. Przypisy strony stoją tuż nad nią.
-_STOPKA_DZIENNIKA = re.compile(r"^Dziennik Ustaw\s.*Poz\. \d+\s*$")
-_PRZYPIS_PDF = re.compile(r"^\d{1,3}\)\s")
-
-
-def _bez_przypisow_strony(wiersze: list[str]) -> list[str]:
-    """Usuwa przypisy pod tekstem strony: bloki zaczynające się od `N)` oddzielone pustym wierszem, tuż przed stopką.
-
-    Przypis nie jest zmianą treści, a w tekście PDF stoi w tym samym układzie co punkty, więc bez usunięcia
-    wycinek brałby go za drugi punkt o tym samym numerze. Blok, który nie zaczyna się od `N)`, zostaje w tekście.
-    """
-    usuniete: set[int] = set()
-    for stopka, wiersz in enumerate(wiersze):
-        if _STOPKA_DZIENNIKA.match(wiersz) is None:
-            continue
-        i = stopka - 1
-        while i >= 0:
-            while i >= 0 and wiersze[i].strip() == "":
-                i -= 1
-            if i < 0:
-                break
-            koniec = i
-            while i - 1 >= 0 and wiersze[i - 1].strip() != "":
-                i -= 1
-            if _PRZYPIS_PDF.match(wiersze[i]) is None:
-                break
-            # Blok tuż za stopką poprzedniej strony to treść tej strony, a nie przypisy.
-            poprzedni = i - 1
-            while poprzedni >= 0 and wiersze[poprzedni].strip() == "":
-                poprzedni -= 1
-            if poprzedni >= 0 and _STOPKA_DZIENNIKA.match(wiersze[poprzedni]) is not None:
-                break
-            usuniete.update(range(i, koniec + 1))
-            i -= 1
-    return [wiersz for numer, wiersz in enumerate(wiersze) if numer not in usuniete]
-
-
 def _linie_aktu(tekst: str) -> list[str]:
     """Wiersze tekstu aktu bez przypisów i nagłówków stron; wzory dopasowania działają na tych wierszach."""
     wiersze = [
         _PRZYPIS_PRZY_NAGLOWKU.sub(r"\1", _PRZYPIS_PRZY_NUMERZE.sub(r"\1", wiersz))
-        for wiersz in _bez_przypisow_strony(normalizuj_zrodlo(tekst).splitlines())
-        if _PRZYPIS.match(wiersz) is None and _NAGLOWEK_STRONY.match(wiersz) is None and _STOPKA_DZIENNIKA.match(wiersz) is None
+        for wiersz in normalizuj_zrodlo(tekst).splitlines()
+        if _PRZYPIS.match(wiersz) is None and _NAGLOWEK_STRONY.match(wiersz) is None
     ]
     return _rozbij_ustepy(wiersze)
 

@@ -1,0 +1,21 @@
+pytanie = "Czy korektę deklaracji wolno złożyć, skoro trwa albo zakończyła się kontrola, postępowanie albo postępowanie o unikanie opodatkowania? Stan liczy się na dzień korekty."
+dzien = "dzien_zdarzenia"
+
+[pola]
+dzien = "dzień korekty, na który sprawdza się prawo do korekty"
+postepowania = "kontrole i postępowania o tym podatku i okresie; te wszczęte po dniu korekty reguła pomija"
+korekty_zlozone = "dni wcześniejszych korekt tego okresu, podaje moduł podatku"
+
+[kwoty]
+
+[ustalenia]
+wolno = "czy korektę wolno złożyć"
+przyczyna = "przyczyna braku prawa do korekty: TRWA, DECYZJA, PO_TERMINIE_119G albo BRAK, gdy korekta jest dozwolona"
+wymaga_uzasadnienia = "czy korekta w postępowaniu o unikanie wymaga pisemnego uzasadnienia"
+
+[odmowy]
+"ordynacja.brak_wyniku_postepowania" = "postępowanie zakończone, a nie wiadomo, czy decyzja określiła podatek"
+"ordynacja.korekta_119g_bez_doreczenia" = "postępowanie o unikanie bez dnia doręczenia zawiadomienia"
+"ordynacja.korekta_119g_po_terminie" = "przyczyna PO_TERMINIE_119G: minęło 14 dni od doręczenia zawiadomienia albo korekta w tym postępowaniu już była"
+"ordynacja.korekta_po_decyzji" = "przyczyna DECYZJA: decyzja określiła już podatek za ten okres"
+"ordynacja.korekta_zawieszona" = "przyczyna TRWA: trwa kontrola albo postępowanie w zakresie objętym korektą"

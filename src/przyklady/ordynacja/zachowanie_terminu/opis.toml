@@ -1,0 +1,19 @@
+pytanie = "Czy pismo do organu zachowało termin: który dzień pisma liczy się dla tej drogi i czy jest nie później niż ostatni dzień terminu? Stan liczy się na dzień pisma z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+droga = "droga pisma: E_DORECZENIA, POCZTA_POLSKA, POCZTA_UE, POCZTA_POZA_UE, KONSULAT, URZAD albo KURIER"
+termin = "ostatni dzień terminu, do którego pismo ma być złożone"
+wyslano = "dzień nadania, wysłania albo złożenia w konsulacie; brak, gdy nie podano"
+dowod_otrzymania = "tylko dla e-Doręczeń: czy system wydał dowód otrzymania; brak, gdy nie wiadomo"
+dotarlo = "dzień dotarcia do polskiej placówki po nadaniu spoza UE albo do urzędu i kuriera; brak, gdy nie podano"
+
+[kwoty]
+
+[ustalenia]
+zachowany = "czy termin zachowano"
+dzien_pisma = "dzień, który liczy się do terminu według drogi pisma"
+
+[odmowy]
+"ordynacja.brak_daty_pisma" = "nie podano daty, z której wynika dzień pisma"
+"ordynacja.brak_dowodu_otrzymania" = "w e-Doręczeniach nie wiadomo, czy system wydał dowód otrzymania"

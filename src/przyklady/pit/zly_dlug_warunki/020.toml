@@ -1,0 +1,115 @@
+opis = "JDG na ewidencji ryczałtu: złe długi rozlicza ustawa o ryczałcie, program odmawia."
+na_dzien = 2026-12-31
+brak = ["data_umowy", "przychod_kasowy_ustalony"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "CZYNNY"
+
+[dane]
+strona = "WIERZYCIEL"
+wartosc_w_ksiedze = "10000.00"
+brutto = "12300.00"
+nieuregulowane = "12300.00"
+udzial_licznik = "1"
+udzial_mianownik = "1"
+termin_zaplaty = 2026-07-01
+data_faktury = 2026-06-01
+dzien_badania = 2027-04-30
+transakcja_handlowa = true
+powiazany = false
+dluznik_w_postepowaniu = false
+opodatkowane_w_polsce = true
+w_kosztach_inaczej = false
+metoda_kasowa = false
+
+[[pominiete]]
+pole = "strona"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [1]
+
+[[pominiete]]
+pole = "wartosc_w_ksiedze"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [1]
+
+[[pominiete]]
+pole = "brutto"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [1]
+
+[[pominiete]]
+pole = "nieuregulowane"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [1]
+
+[[pominiete]]
+pole = "udzial_licznik"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [1]
+
+[[pominiete]]
+pole = "udzial_mianownik"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [1]
+
+[[pominiete]]
+pole = "termin_zaplaty"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [1]
+
+[[pominiete]]
+pole = "data_faktury"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [1]
+
+[[pominiete]]
+pole = "dzien_badania"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [1]
+
+[[pominiete]]
+pole = "transakcja_handlowa"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [1]
+
+[[pominiete]]
+pole = "powiazany"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [1]
+
+[[pominiete]]
+pole = "dluznik_w_postepowaniu"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [1]
+
+[[pominiete]]
+pole = "opodatkowane_w_polsce"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [1]
+
+[[pominiete]]
+pole = "w_kosztach_inaczej"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [1]
+
+[[pominiete]]
+pole = "metoda_kasowa"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [1]
+
+[odmowa]
+kod = "pit.zle_dlugi_ryczalt"
+z = []
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26i ust. 1"
+cytat = "może być zmniejszona o zaliczaną do przychodów należnych wartość wierzytelności o zapłatę świadczenia pieniężnego"
+
+[autor]
+sesja = "263-E11-Pit-ZleDlugi"
+dzien = 2027-01-02

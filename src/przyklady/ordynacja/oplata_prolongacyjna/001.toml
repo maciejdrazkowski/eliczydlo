@@ -1,0 +1,72 @@
+opis = "Odroczona kwota 10 000 zł, decyzja 5.03.2026, klęska żywiołowa jako przyczyna decyzji: art. 57 § 5 wyłącza opłatę, wynik 0."
+na_dzien = 2026-03-05
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+kwota = "10000"
+rodzaj = "PODATEK"
+termin_pierwotny = 2026-03-25
+podanie = 2026-03-04
+termin_raty = 2026-04-24
+decyzja = 2026-03-05
+kleska_albo_wypadek_losowy = true
+podatek_panstwowy = true
+
+[[pominiete]]
+pole = "kwota"
+powod = "klęska albo wypadek losowy wyłącza opłatę przed liczeniem, reguła tego pola nie czyta"
+podstawy = []
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "klęska albo wypadek losowy wyłącza opłatę przed liczeniem, reguła tego pola nie czyta"
+podstawy = []
+
+[[pominiete]]
+pole = "termin_pierwotny"
+powod = "klęska albo wypadek losowy wyłącza opłatę przed liczeniem, reguła tego pola nie czyta"
+podstawy = []
+
+[[pominiete]]
+pole = "podanie"
+powod = "klęska albo wypadek losowy wyłącza opłatę przed liczeniem, reguła tego pola nie czyta"
+podstawy = []
+
+[[pominiete]]
+pole = "termin_raty"
+powod = "klęska albo wypadek losowy wyłącza opłatę przed liczeniem, reguła tego pola nie czyta"
+podstawy = []
+
+[[pominiete]]
+pole = "decyzja"
+powod = "klęska albo wypadek losowy wyłącza opłatę przed liczeniem, reguła tego pola nie czyta"
+podstawy = []
+
+[[pominiete]]
+pole = "podatek_panstwowy"
+powod = "klęska albo wypadek losowy wyłącza opłatę przed liczeniem, reguła tego pola nie czyta"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 57 § 5"
+cytat = "Nie ustala się opłaty prolongacyjnej, gdy przyczyną wydania decyzji, o której mowa w § 1, były klęska żywiołowa lub wypadek losowy"
+
+[[rachunek]]
+krok = "oplata"
+dzialanie = "zero"
+z = ["dane.kleska_albo_wypadek_losowy"]
+wynik = "0"
+podstawy = [1]
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02
+
+[wynik]
+oplata = "0"

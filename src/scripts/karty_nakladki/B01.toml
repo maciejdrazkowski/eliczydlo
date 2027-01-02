@@ -1,0 +1,305 @@
+rodzaj = "PO_TERMINIE"
+kogo = "czynnych podatników VAT"
+skrot_listy = "JPK za {okres} nie jest złożony, termin minął {termin}."
+okno_czasu = "Termin to 25. dzień po miesiącu, a w dzień wolny następny dzień roboczy. Czynny żal działa tylko przed wiedzą urzędu lub jego czynnościami. Po trzech miesiącach albo kwartale bez deklaracji urząd może wykreślić firmę z VAT."
+przykrywa = ["A02"]
+slowa = ["nie wysłałem jpk", "spóźniony jpk", "zaległy vat"]
+
+[[dotyczy]]
+vat = ["CZYNNY"]
+
+[najpierw]
+tekst = "JPK za {okres} nie jest złożony, a VAT nie jest zapłacony w całości."
+do_kiedy = "Termin minął {termin}. Odsetki rosną co dzień."
+ile = "{zalegly_vat} VAT i {odsetki} odsetek na {dzis}."
+tekst_bez_kwoty = "JPK za {okres} nie jest złożony."
+ile_bez_kwoty = "Program nie widzi zaległej wpłaty VAT za ten okres."
+podstawa = ["VAT | art. 99 ust. 1 | w terminie do 25. dnia miesiąca następującego po każdym kolejnym miesiącu"]
+
+[[pytanie]]
+fakt = "wyslano_poza_programem"
+tresc = "Czy ten JPK wysłałeś poza programem i masz UPO?"
+typ = "WYBOR"
+odpowiedzi = [["tak", "Tak", "Wpisz UPO w programie, wtedy sprawa zniknie."], ["nie", "Nie"]]
+po_co = "Sygnał oznacza tylko brak wpisu w rejestrze. Z prawdziwym UPO wystarczy dopisać złożenie."
+
+[[pytanie]]
+fakt = "urzad_pisal"
+tresc = "Czy urząd już pisał, dzwonił albo wezwał w sprawie tego miesiąca?"
+typ = "WYBOR"
+odpowiedzi = [["tak", "Tak"], ["nie", "Nie"]]
+po_co = "Od tego zależy, czy czynny żal jeszcze zadziała."
+
+[[pytanie]]
+fakt = "moze_zaplacic"
+tresc = "Czy możesz dziś zapłacić całość zaległego VAT z odsetkami?"
+typ = "WYBOR"
+odpowiedzi = [["calosc", "Tak, całość"], ["czesc", "Tylko część"], ["nie", "Nie"]]
+po_co = "Wybór między zapłatą od razu a wnioskiem o raty."
+
+[[pytanie]]
+fakt = "wezwanie_lub_wykreslenie"
+tresc = "Czy urząd wezwał Cię albo wykreślił z rejestru VAT?"
+typ = "WYBOR"
+odpowiedzi = [["wezwanie", "Wezwanie"], ["wykreslenie", "Wykreślenie"], ["nie", "Nie"]]
+po_co = "Na wniosek o przywrócenie są 2 miesiące od wykreślenia."
+
+[[pytanie]]
+fakt = "data_wykreslenia"
+tresc = "Kiedy urząd wykreślił Cię z rejestru VAT?"
+typ = "DATA"
+odpowiedzi = [["data", "Data wykreślenia"]]
+po_co = "Od tej daty liczy się 2 miesiące na wniosek o przywrócenie."
+gdy = [["wezwanie_lub_wykreslenie", "wykreslenie"]]
+
+[[pytanie]]
+fakt = "zakupy_w_zawieszeniu"
+tresc = "Czy w czasie zawieszenia była sprzedaż, korekta albo zakup, od którego sam rozliczasz VAT?"
+typ = "WYBOR"
+odpowiedzi = [["tak", "Tak"], ["nie", "Nie"]]
+po_co = "Częściowe zawieszenie albo np. import usług przywraca obowiązek."
+gdy = [["zawieszenie_w_okresie", "tak"]]
+
+[[pytanie]]
+fakt = "po_kontroli"
+tresc = "Czy kontrola już się skończyła i stwierdziła brak JPK i wpłaty?"
+typ = "WYBOR"
+odpowiedzi = [["tak", "Tak"], ["nie", "Nie"]]
+po_co = "Obniża górną granicę dodatkowego zobowiązania z 30% do 20%."
+gdy = [["urzad_pisal", "tak"]]
+
+[[liczenie]]
+numer = 1
+nazwa = "zalegly_vat"
+rodzaj = "KWOTA_SPRAWY"
+
+[[liczenie]]
+numer = 2
+nazwa = "odsetki"
+rodzaj = "ODSETKI"
+parametry = [["stawka", "podstawowa"]]
+
+[[liczenie]]
+numer = 3
+nazwa = "odsetki_urzad"
+rodzaj = "ODSETKI"
+parametry = [["stawka", "podwyzszona"]]
+
+[[liczenie]]
+numer = 5
+nazwa = "okresy_bez_jpk"
+rodzaj = "LICZNIK_JPK"
+
+[[liczenie]]
+numer = 6
+nazwa = "przywrocenie"
+rodzaj = "TERMIN"
+parametry = [["klucz", "vat.przywrocenie_rejestracji"], ["od", "data_wykreslenia"]]
+
+[[wyjscie]]
+numer = 1
+poczatek = "Wyślij JPK, zapłać VAT i złóż czynny żal"
+operacja_w_programie = "JPK przygotujesz i wyślesz w dziale Rozliczenie, a wpłatę zapiszesz przy zobowiązaniu."
+
+[[wyjscie]]
+numer = 2
+poczatek = "Nie masz na VAT: wyślij JPK i czynny żal"
+operacja_w_programie = "JPK przygotujesz i wyślesz w dziale Rozliczenie, a wpłatę zapiszesz przy zobowiązaniu."
+
+[[wyjscie]]
+numer = 4
+poczatek = "Grozi albo nastąpiło wykreślenie z VAT: "
+operacja_w_programie = "JPK przygotujesz i wyślesz w dziale Rozliczenie, a wpłatę zapiszesz przy zobowiązaniu."
+
+[[wyjscie]]
+numer = 5
+poczatek = "Urząd już pyta: wyślij i zapłać, potem m"
+operacja_w_programie = "JPK przygotujesz i wyślesz w dziale Rozliczenie, a wpłatę zapiszesz przy zobowiązaniu."
+
+[[wyjscie]]
+numer = 6
+poczatek = "Po kontroli: złóż zaległą deklarację i t"
+dotyczy = [{ forma = ["SPOLKA_CYWILNA", "SPOLKA_ZOO"] }]
+operacja_w_programie = "JPK przygotujesz i wyślesz w dziale Rozliczenie, a wpłatę zapiszesz przy zobowiązaniu."
+
+[[warunek]]
+wyjscie = "w1"
+numer = 1
+poczatek = "Urząd nie ma jeszcze wyraźnie udokumento"
+fakt = ""
+rowne = []
+ocenia = "URZAD"
+
+[[warunek]]
+wyjscie = "w1"
+numer = 2
+poczatek = "Zaległy VAT zapłacony w terminie wyznacz"
+fakt = "moze_zaplacic"
+rowne = ["calosc"]
+ocenia = "CZLOWIEK"
+
+[[warunek]]
+wyjscie = "w1"
+numer = 3
+poczatek = "Czynny żal składa ta osoba, która odpowi"
+ocenia = "OPIS"
+
+[[warunek]]
+wyjscie = "w2"
+numer = 1
+poczatek = "Ulga tylko przy ważnym interesie podatni"
+fakt = ""
+rowne = []
+ocenia = "URZAD"
+
+[[warunek]]
+wyjscie = "w2"
+numer = 2
+poczatek = "Dla przedsiębiorcy limit pomocy de minim"
+ocenia = "OPIS"
+
+[[warunek]]
+wyjscie = "w2"
+numer = 3
+poczatek = "Czynny żal chroni tylko, gdy należność z"
+ocenia = "OPIS"
+
+[[warunek]]
+wyjscie = "w3"
+numer = 1
+poczatek = "Zawieszenie objęło cały okres rozliczeni"
+fakt = "zawieszenie_w_okresie"
+rowne = ["tak"]
+ocenia = "PROGRAM"
+
+[[warunek]]
+wyjscie = "w3"
+numer = 2
+poczatek = "Brak nabyć i czynności z art. 99 ust. 7b"
+fakt = "zakupy_w_zawieszeniu"
+rowne = ["nie"]
+ocenia = "CZLOWIEK"
+
+[[warunek]]
+wyjscie = "w4"
+numer = 1
+poczatek = "Wykreślenie grozi po 3 kolejnych miesiąc"
+fakt = "wezwanie_lub_wykreslenie"
+rowne = ["wezwanie", "wykreslenie"]
+ocenia = "CZLOWIEK"
+
+[[warunek]]
+wyjscie = "w4"
+numer = 2
+poczatek = "Trzeba udowodnić, że prowadzisz opodatko"
+fakt = ""
+rowne = []
+ocenia = "URZAD"
+
+[[warunek]]
+wyjscie = "w4"
+numer = 3
+poczatek = "Przy przywróceniu wszystkie brakujące de"
+ocenia = "OPIS"
+
+[[warunek]]
+wyjscie = "w5"
+numer = 1
+poczatek = "Mandat tylko za Twoją zgodą i po zapłaci"
+ocenia = "OPIS"
+
+[[warunek]]
+wyjscie = "w5"
+numer = 2
+poczatek = "Dobrowolne poddanie się wymaga zapłaty n"
+ocenia = "OPIS"
+
+[[warunek]]
+wyjscie = "w5"
+numer = 3
+poczatek = "Znikoma szkodliwość i odstąpienie od kar"
+fakt = ""
+rowne = []
+ocenia = "URZAD"
+
+[[warunek]]
+wyjscie = "w6"
+numer = 1
+poczatek = "Jesteś czynnym podatnikiem VAT, a kontro"
+fakt = "po_kontroli"
+rowne = ["tak"]
+ocenia = "CZLOWIEK"
+
+[[warunek]]
+wyjscie = "w6"
+numer = 2
+poczatek = "Zapłata najpóźniej w dniu złożenia dekla"
+ocenia = "OPIS"
+
+[[warunek]]
+wyjscie = "w6"
+numer = 3
+poczatek = "Nie dotyczy osoby fizycznej, która za te"
+ocenia = "OPIS"
+
+[[warunek_dodatkowy]]
+wyjscie = "w1"
+tekst = "Urząd jeszcze nie pisał w tej sprawie."
+fakt = "urzad_pisal"
+rowne = ["nie"]
+ocenia = "CZLOWIEK"
+
+[[warunek_dodatkowy]]
+wyjscie = "w1"
+tekst = "Ten JPK nie poszedł poza programem."
+fakt = "wyslano_poza_programem"
+rowne = ["nie"]
+ocenia = "CZLOWIEK"
+
+[[warunek_dodatkowy]]
+wyjscie = "w2"
+tekst = "Nie możesz dziś zapłacić całości."
+fakt = "moze_zaplacic"
+rowne = ["czesc", "nie"]
+ocenia = "CZLOWIEK"
+
+[[warunek_dodatkowy]]
+wyjscie = "w2"
+tekst = "Ten JPK nie poszedł poza programem."
+fakt = "wyslano_poza_programem"
+rowne = ["nie"]
+ocenia = "CZLOWIEK"
+
+[[warunek_dodatkowy]]
+wyjscie = "w4"
+tekst = "Ten JPK nie poszedł poza programem."
+fakt = "wyslano_poza_programem"
+rowne = ["nie"]
+ocenia = "CZLOWIEK"
+
+[[warunek_dodatkowy]]
+wyjscie = "w5"
+tekst = "Urząd już pisał w tej sprawie."
+fakt = "urzad_pisal"
+rowne = ["tak"]
+ocenia = "CZLOWIEK"
+
+[[warunek_dodatkowy]]
+wyjscie = "w5"
+tekst = "Ten JPK nie poszedł poza programem."
+fakt = "wyslano_poza_programem"
+rowne = ["nie"]
+ocenia = "CZLOWIEK"
+
+[[warunek_dodatkowy]]
+wyjscie = "w6"
+tekst = "Ten JPK nie poszedł poza programem."
+fakt = "wyslano_poza_programem"
+rowne = ["nie"]
+ocenia = "CZLOWIEK"
+
+[[krok]]
+wyjscie = "w3"
+numer = 3
+poczatek = "Wpisz zawieszenie w programie: podatki z"
+tekst = "Wpisz zawieszenie w programie."

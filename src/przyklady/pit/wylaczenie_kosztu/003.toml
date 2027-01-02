@@ -1,0 +1,49 @@
+opis = "Kara umowna za wady dostarczonego towaru 1000 zł, dzień poniesienia 11.02.2025: kara za wady jest w pkt 19, więc nie jest kosztem."
+na_dzien = 2025-02-11
+brak = ["inwestycja_trwa", "ubytek_zwolniony_z_akcyzy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "KARA_ZA_WADY_LUB_ZWLOKE"
+kwota = "1000.00"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 23 ust. 1 pkt 19"
+cytat = "kar umownych i odszkodowań z tytułu wad dostarczonych towarów, wykonanych robót i usług oraz zwłoki w dostarczeniu towaru wolnego od wad lub zwłoki w usunięciu wad towarów albo wykonanych robót i usług"
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "1000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "jest_kosztem"
+dzialanie = "ustal"
+z = ["dane.rodzaj"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "koszt"
+dzialanie = "zero"
+z = ["krok.kwota"]
+wynik = "0"
+podstawy = [1]
+
+[wynik]
+koszt = "0.00"
+
+[ustalenia]
+jest_kosztem = false
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

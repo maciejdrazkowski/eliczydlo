@@ -1,0 +1,44 @@
+opis = "Zmiana adresu po zakończeniu roku: za ten rok właściwy jest urząd po zmianie adresu."
+na_dzien = 2026-12-31
+brak = ["urzad_postepowania"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+sprawa = "OKRES_ROZLICZENIOWY"
+moment = "PO_OKRESIE"
+urzad_pierwszego_dnia = "Alfa"
+urzad_po_zmianie = "Beta"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 18a § 1"
+cytat = "organem podatkowym właściwym miejscowo w sprawach dotyczących poprzednich lat podatkowych lub innych okresów rozliczeniowych jest organ właściwy po zaistnieniu tych zdarzeń"
+
+[[rachunek]]
+krok = "urzad"
+dzialanie = "ustal"
+z = ["dane.moment", "dane.urzad_po_zmianie"]
+wynik = "Beta"
+podstawy = [1]
+
+[[pominiete]]
+pole = "sprawa"
+powod = "okres rozliczeniowy, więc odmowa dla zaliczki i podatku roku tu nie dotyczy"
+podstawy = []
+
+[[pominiete]]
+pole = "urzad_pierwszego_dnia"
+powod = "po zakończeniu roku liczy się urząd po zmianie, a nie urząd z pierwszego dnia"
+podstawy = []
+
+[ustalenia]
+urzad = "Beta"
+
+[autor]
+sesja = "267-E15-Ord-Korekty"
+dzien = 2027-01-02

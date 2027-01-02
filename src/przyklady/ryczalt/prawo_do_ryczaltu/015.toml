@@ -1,0 +1,55 @@
+opis = "Nie podano przychodu z poprzedniego roku ani z działalności samodzielnej, ani ze spółki, więc program odmawia liczenia."
+na_dzien = 2027-01-01
+brak = ["przychod_samodzielny", "przychod_spolki", "pierwszy_przychod", "kurs", "dzien_kursu"]
+
+[[pominiete]]
+pole = "poczatek_roku"
+powod = "Początek roku wyznacza dzień kursu, a nie wchodzi do kwoty."
+podstawy = [1]
+
+[[pominiete]]
+pole = "rozpoczyna"
+powod = "Rozpoczęcie działalności wybiera gałąź przepisu, a nie wchodzi do kwoty."
+podstawy = [1]
+
+[[pominiete]]
+pole = "karta_teraz"
+powod = "Karta podatkowa wybiera gałąź przepisu, a nie wchodzi do kwoty."
+podstawy = [1]
+
+[[pominiete]]
+pole = "karta_rok_wczesniej"
+powod = "Karta w roku poprzednim wybiera gałąź przepisu, a nie wchodzi do kwoty."
+podstawy = [1]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+poczatek_roku = 2027-01-01
+rozpoczyna = false
+karta_teraz = false
+karta_rok_wczesniej = false
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 6 ust. 4 pkt 1 lit. a"
+cytat = "uzyskali przychody z tej działalności, prowadzonej wyłącznie samodzielnie, w wysokości nieprzekraczającej 2 000 000 euro"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 6 ust. 4 pkt 1 lit. b"
+cytat = "uzyskali przychody wyłącznie z działalności prowadzonej w formie spółki, a suma przychodów wspólników spółki z tej działalności nie przekroczyła kwoty 2 000 000 euro"
+
+[odmowa]
+kod = "ryczalt.brak_przychodu_roku"
+pole = "przychod_samodzielny"
+z = []
+podstawy = [1, 2]
+
+[autor]
+sesja = "208-R1-PrzykladyRyczalt"
+dzien = 2027-01-02

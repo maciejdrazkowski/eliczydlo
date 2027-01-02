@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from enum import Enum, auto
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,3 +22,26 @@ class DanePrawa:
     przychod_spolki: Decimal | None
     kurs: Decimal | None
     dzien_kursu: date | None
+
+
+class Przyczyna(Enum):
+    KARTA = auto()
+    ZWOLNIENIE_OKRESOWE = auto()
+    APTEKA = auto()
+    WARTOSCI_DEWIZOWE = auto()
+    CZESCI_POJAZDOW = auto()
+    AKCYZA = auto()
+    MALZONEK = auto()
+    PRACODAWCA = auto()
+    SPRZEDAZ_PRODUKTOW = auto()
+
+
+@dataclass(frozen=True, slots=True)
+class DaneUtraty:
+    przyczyna: Przyczyna
+    # Przy MALZONEK to dzień podjęcia zmienionej działalności, przy pozostałych dzień uzyskania przychodu z tej przyczyny.
+    dzien: date
+    byla_rok_wczesniej: bool | None
+    tylko_energia_oze: bool | None
+    malzonek_na_skali: bool | None
+    czynnosci_ze_stosunku_pracy: bool | None

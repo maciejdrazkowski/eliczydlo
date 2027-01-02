@@ -1,0 +1,33 @@
+opis = "Poczta Polska, brak daty nadania, termin 27.04.2026: bez daty nie wiadomo, czy termin zachowano, więc odmowa brak daty pisma."
+na_dzien = 2026-04-27
+brak = ["wyslano", "dowod_otrzymania", "dotarlo"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+droga = "POCZTA_POLSKA"
+termin = 2026-04-27
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 6 pkt 2"
+cytat = "nadane w polskiej placówce pocztowej operatora wyznaczonego"
+
+[[pominiete]]
+pole = "termin"
+powod = "brak daty pisma odrzuca sprawę przed porównaniem z terminem"
+podstawy = []
+
+[odmowa]
+kod = "ordynacja.brak_daty_pisma"
+pole = "wyslano"
+z = ["dane.droga"]
+podstawy = [1]
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02

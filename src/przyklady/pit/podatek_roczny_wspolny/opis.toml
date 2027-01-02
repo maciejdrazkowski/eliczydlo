@@ -1,0 +1,22 @@
+pytanie = "Ile wynosi podatek od wspólnego rozliczenia małżonków albo samotnego rodzica, liczony od połowy sumy dochodów po odliczeniach, i kiedy program odmawia liczenia? Stan liczy się na 31 grudnia roku rozliczenia."
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+sposob = "sposób wspólnego rozliczenia: małżonkowie, po śmierci małżonka albo samotny rodzic"
+dochod = "dochód osoby przed odliczeniami"
+odliczenia = "odliczenia osoby od jej dochodu"
+dochod_malzonka = "dochód małżonka albo drugiego rodzica, zero przy samotnym rodzicu"
+odliczenia_malzonka = "odliczenia małżonka albo drugiego rodzica"
+
+[kwoty]
+polowa_sumy_zaokraglona = "Połowa sumy dochodów do pełnych złotych"
+podatek = "Podatek od wspólnego rozliczenia"
+
+[ustalenia]
+
+[odmowy]
+"pit.licz_dla_wspolnika" = "spółka cywilna: dochód liczy się u wspólników, nie w spółce"
+"pit.podatnik_nie_osoba" = "spółka z o.o., PIT jej nie dotyczy"
+"pit.przy_ryczalcie" = "przy ryczałcie nie liczy się podatku od dochodu"
+"pit.wspolne_przy_liniowym" = "przy podatku liniowym nie ma wspólnego rozliczenia"
+"przepisy.brak_reguly" = "na ten dzień nie ma przepisu, bo dzień jest przed 1.01.2026"

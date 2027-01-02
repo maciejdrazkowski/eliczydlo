@@ -1,0 +1,29 @@
+opis = "Zobowiązanie 3000 zł umorzone bez odpowiedzi, czy jest w postępowaniu restrukturyzacyjnym albo pożyczką z Funduszu Pracy: program odmawia."
+na_dzien = 2026-08-20
+brak = ["na_srodek_trwaly", "z_agencji_z_budzetu", "data_oswiadczenia", "umorzenie_wylaczone", "odplatnosc", "wierzytelnosc_ogolem", "odpisano_w_kosztach"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZOBOWIAZANIE_UMORZONE"
+kwota = "3000.00"
+zwolnione_art_21 = false
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 2 pkt 6"
+cytat = "wartość umorzonych lub przedawnionych zobowiązań"
+
+[odmowa]
+kod = "pit.przychod_brak_danych"
+pole = "umorzenie_wylaczone"
+z = ["dane.umorzenie_wylaczone"]
+podstawy = [1]
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

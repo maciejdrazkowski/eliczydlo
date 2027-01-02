@@ -1,0 +1,58 @@
+{% extends "baza.html" %}
+{% from "skladniki.html" import naglowek, formularz_prosty, pary, laduje, pole_tekstu with context %}
+{% block tytul %}Nowe księgi{% endblock %}
+{% block tresc %}
+{{ naglowek("Nowe księgi", e.zdanie) }}
+{% if e.stan == "oczekiwanie" %}
+{{ laduje("Sprawdzenie trwa, stan odświeża się sam.", e.adres_stan) }}
+{% endif %}
+{% if e.stan == "sprawy" %}
+<form class="formularz" method="post" action="{{ e.adres_sprawy }}">
+  <input type="hidden" name="csrf" value="{{ csrf() }}">
+  {% for s in e.sprawy %}
+  <section class="czesc">
+    <h3>{{ s.opis }}</h3>
+    {% if s.rodzaj == "WYBOR" %}
+    <div class="pole pole-wybor">
+      <label for="{{ s.pole_wyboru }}">Odpowiedź</label>
+      <select id="{{ s.pole_wyboru }}" name="{{ s.pole_wyboru }}">
+        <option value="">wybierz</option>
+        {% for w in s.wybory %}<option value="{{ w }}">{{ w }}</option>{% endfor %}
+      </select>
+    </div>
+    {% elif s.rodzaj == "DATA" %}
+    {{ pole_tekstu(s.pole_wyboru, s.pole_wyboru, "Data, RRRR-MM-DD", placeholder="RRRR-MM-DD") }}
+    {% else %}
+    {{ pole_tekstu(s.pole_wyboru, s.pole_wyboru, "Kwota, z kropką i dwoma miejscami", placeholder="12400.00", tryb="decimal") }}
+    {% endif %}
+    {{ pole_tekstu(s.pole_powodu, s.pole_powodu, "Powód") }}
+  </section>
+  {% endfor %}
+  <p><button type="submit" class="przycisk przycisk-glowny">Sprawdź ponownie</button></p>
+</form>
+{% endif %}
+{% if e.stan == "komplet" %}
+{% call formularz_prosty(e.adres_sprawdz, "Sprawdź przeniesienie", glowna=true) %}{% endcall %}
+{% endif %}
+{% if e.sumy %}
+<section class="czesc">
+  <h3>Sumy przed i po</h3>
+  {{ pary(e.sumy) }}
+</section>
+{% endif %}
+{% if e.zmiany %}
+<section class="czesc">
+  <h3>Zmiany w liczeniu</h3>
+  {{ pary(e.zmiany) }}
+</section>
+{% endif %}
+{% if e.roznice %}
+<section class="czesc">
+  <h3>Różnice</h3>
+  {{ pary(e.roznice) }}
+</section>
+{% endif %}
+{% if e.dotychczasowy and e.adres_dotychczasowy %}
+{% call formularz_prosty(e.adres_dotychczasowy, "Otwórz dotychczasowy program", glowna=true) %}{% endcall %}
+{% endif %}
+{% endblock %}

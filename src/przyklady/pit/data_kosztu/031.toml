@@ -1,0 +1,46 @@
+opis = "Kwota kosztu −0,01 zł, KPiR bez rozliczenia memoriałowego: program odmawia, bo zwrot kosztu zapisuje się osobno."
+na_dzien = 2026-12-28
+brak = ["rok_przychodu", "data_zamkniecia", "okres", "data_zbycia_inwestycji"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "BEZPOSREDNI"
+kwota = "-0.01"
+w_celu_przychodu = true
+rok = "2026"
+rozliczenie_memorialowe = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "odmowa następuje przed wyborem gałęzi rodzaju, nie wchodzi do kroków"
+podstawy = []
+
+[[pominiete]]
+pole = "rok"
+powod = "rok pytany porównuje się z rokiem potrącenia w kroku koszt_roku, nie w osobnym kroku"
+podstawy = []
+
+[[pominiete]]
+pole = "w_celu_przychodu"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "rozliczenie_memorialowe"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[odmowa]
+kod = "pit.kwota_ujemna"
+pole = "kwota"
+z = ["dane.kwota"]
+podstawy = []
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

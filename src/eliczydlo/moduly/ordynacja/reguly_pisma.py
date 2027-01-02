@@ -105,9 +105,8 @@ def doreczenie_elektroniczne(r: Rachunek, d: DaneDoreczeniaElektronicznego) -> O
                         pole="data_zdarzenia",
                         przepisy=(KAS_35E_4,),
                     )
-            # Czternasty dzień liczy się od dnia po umieszczeniu, więc koniec okresu przypada w dniu wpływu plus 14.
-            czternascie = r.dana("ordynacja.e_us_dni", "Dni do odbioru w e-US", Decimal(14), Jednostka.DNI)
-            koniec = r.przesun("fikcja", "Dzień doręczenia z fikcji", d.wplynelo, czternascie, (KAS_35E_10_PKT_1,))
+            # Liczbę dni odbioru czyta fakt `ordynacja.e_us_dni`, a nie stała w kodzie. Liczy się od dnia po umieszczeniu.
+            koniec = r.termin("ordynacja.e_us_dni", d.wplynelo, jako="fikcja").dzien
             return _doreczenie(r, d.odebrano, koniec, (KAS_35E_10_PKT_1,))
         case _:
             assert_never(d.sposob)

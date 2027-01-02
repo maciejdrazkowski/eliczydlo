@@ -17,7 +17,7 @@ likwidatorzy_sadowi = false
 [[fakt]]
 id = "wezwanie"
 klucz = "rdzen.likwidacja_wezwanie"
-czesc = "miesiecy_po"
+czesc = "liczba"
 wartosc = "3"
 dzien = 2027-03-15
 podstawy = [1, 2]
@@ -25,7 +25,7 @@ podstawy = [1, 2]
 [[fakt]]
 id = "podzial"
 klucz = "rdzen.likwidacja_podzial_majatku"
-czesc = "miesiecy_po"
+czesc = "liczba"
 wartosc = "6"
 dzien = 2027-03-15
 podstawy = [3, 2]

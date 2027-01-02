@@ -1,0 +1,99 @@
+opis = "Ryczałt, samochód 2 500 zł: odlicza się 2 280 zł."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "CZYNNY"
+
+[dane]
+
+[[dane.wydatki]]
+rodzaj = "SAMOCHOD"
+kwota = "2500"
+dofinansowanie = "0.00"
+orzeczenie = true
+dochod_osoby_w_limicie = true
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26 ust. 7a pkt 3a"
+cytat = "pieluchomajtki, pieluchy anatomiczne, chłonne majtki, podkłady, wkłady anatomiczne, w kwocie nieprzekraczającej w roku podatkowym 2280 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26 ust. 7a pkt 7"
+cytat = "opłacenie przewodników osób niewidomych I lub II grupy inwalidztwa oraz osób z niepełnosprawnością narządu ruchu zaliczonych do I grupy inwalidztwa, w kwocie nieprzekraczającej w roku podatkowym 2280 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26 ust. 7a pkt 8"
+cytat = "utrzymanie psa asystującego, o którym mowa w ustawie o rehabilitacji zawodowej, w kwocie nieprzekraczającej w roku podatkowym 2280 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26 ust. 7a pkt 14"
+cytat = "w wysokości nieprzekraczającej w roku podatkowym kwoty 2280 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26 ust. 7a pkt 12"
+cytat = "w wysokości stanowiącej różnicę pomiędzy faktycznie poniesionymi wydatkami w danym miesiącu a kwotą 100 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26 ust. 7b"
+cytat = "odliczeniu podlega różnica pomiędzy poniesionymi wydatkami a kwotą sfinansowaną (dofinansowaną) z tych funduszy (środków) lub zwróconą w jakiejkolwiek formie"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 11 ust. 1"
+cytat = "może odliczyć od przychodów stratę, o której mowa w art. 9 ust. 3–3b ustawy o podatku dochodowym, oraz wydatki określone w art. 26 ust. 1 pkt 2, 2a, 2b, 2c, 5–6a i 9"
+
+[[fakt]]
+id = "limit_rehab"
+klucz = "pit.rehabilitacja_limit"
+wartosc = "2280"
+podstawy = [1, 2, 3, 4]
+
+[[fakt]]
+id = "prog_lekow"
+klucz = "pit.leki_prog_miesieczny"
+wartosc = "100"
+podstawy = [5]
+
+[[rachunek]]
+krok = "wydatki.0.netto"
+dzialanie = "roznica"
+z = ["dane.wydatki.0.kwota", "dane.wydatki.0.dofinansowanie"]
+wynik = "2500"
+podstawy = [6]
+
+[[rachunek]]
+krok = "suma.samochod"
+dzialanie = "suma"
+z = ["krok.wydatki.0.netto"]
+wynik = "2500"
+podstawy = [4]
+
+[[rachunek]]
+krok = "samochod"
+dzialanie = "mniejsza"
+z = ["krok.suma.samochod", "fakt.limit_rehab"]
+wynik = "2280"
+podstawy = [4]
+
+[[rachunek]]
+krok = "odliczenie"
+dzialanie = "suma"
+z = ["krok.samochod"]
+wynik = "2280"
+podstawy = [7]
+
+[wynik]
+odliczenie = "2280.00"
+
+[autor]
+sesja = "264-E12-Pit-Ulgi"
+dzien = 2027-01-02

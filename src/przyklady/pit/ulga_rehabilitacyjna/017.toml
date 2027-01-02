@@ -1,0 +1,31 @@
+opis = "Spółka cywilna bez wspólnika: program nie liczy podatku, odmowa."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+
+[[dane.wydatki]]
+rodzaj = "BEZ_LIMITU"
+kwota = "1000.00"
+dofinansowanie = "0.00"
+orzeczenie = true
+dochod_osoby_w_limicie = true
+
+[[pominiete]]
+pole = "wydatki"
+powod = "Odmowa przed rachunkiem, wydatki nie wchodzą do wyniku."
+podstawy = []
+
+[odmowa]
+kod = "pit.licz_dla_wspolnika"
+z = []
+podstawy = []
+
+[autor]
+sesja = "264-E12-Pit-Ulgi"
+dzien = 2027-01-02

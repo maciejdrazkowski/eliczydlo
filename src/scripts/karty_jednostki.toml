@@ -1,0 +1,9 @@
+# Poprawki zapisów jednostek z JSON wydania, których gramatyka nie przyjmuje.
+# Poprawka działa tylko dla dokładnie tego aktu (eli) i tego zapisu. Zapis bez poprawki jest błędem karty.
+# Poprawka, której w wydaniu nie ma pod tym aktem i tym zapisem, jest błędem biegu.
+
+[[poprawka]]
+eli = "DU/2004/535"
+zapis = "art. 112b ust. 3 pkt 1, część wspólna"
+jednostka = "art. 112b ust. 3 pkt 1"
+powod = "Zdanie od słów „oraz wpłacił” kończy pkt 1 ust. 3 art. 112b: stoi po lit. b, przed pkt 2. Nie należy do całego ustępu 3."

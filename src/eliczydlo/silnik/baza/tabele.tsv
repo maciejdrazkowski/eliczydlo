@@ -86,6 +86,7 @@ vat_pojazd|KARTOTEKA|vat
 vat_pojazd_faktura|KARTOTEKA|vat
 vat_zle_dlugi|ZAPIS|vat
 vat_zmiana_przeznaczenia|DECYZJA|vat
+vat_sprzedaz_rodzaj|DECYZJA|vat
 vat_stawka_krajowa_pozycji|DECYZJA|vat
 vat_wniosek_rachunek|KARTOTEKA|vat
 deklaracja_vat_ue_pozycja|DOKUMENT|vat

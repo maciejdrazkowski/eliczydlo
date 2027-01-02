@@ -1,0 +1,28 @@
+opis = "Kara umowna −0,01 zł, dzień poniesienia 12.02.2025: program odmawia, bo zwrot zapisuje się stornem."
+na_dzien = 2025-02-12
+brak = ["inwestycja_trwa", "ubytek_zwolniony_z_akcyzy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "KARA_UMOWNA_INNA"
+kwota = "-0.01"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[odmowa]
+kod = "pit.kwota_ujemna"
+pole = "kwota"
+z = ["dane.kwota"]
+podstawy = []
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

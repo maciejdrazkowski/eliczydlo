@@ -1,0 +1,118 @@
+opis = "Dotacja 10 000 zł od agencji wykonawczej ze środków budżetu, bez oświadczenia z 10.05.2026: przychodu nie ma, bo oświadczenie nie zostało złożone."
+na_dzien = 2026-05-10
+brak = ["data_oswiadczenia", "umorzenie_wylaczone", "odplatnosc", "wierzytelnosc_ogolem", "odpisano_w_kosztach"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "DOTACJA"
+kwota = "10000.00"
+zwolnione_art_21 = false
+na_srodek_trwaly = false
+z_agencji_z_budzetu = true
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera gałąź dotacji, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "zwolnione_art_21"
+powod = "odpowiedź „nie”, więc zwolnienie nie wyłącza kwoty"
+podstawy = []
+
+[[pominiete]]
+pole = "z_agencji_z_budzetu"
+powod = "pieniądze agencji z budżetu wyłączają kwotę tylko po oświadczeniu, a termin czyta się w kroku z oświadczeniem"
+podstawy = [1]
+
+[[pominiete]]
+pole = "na_srodek_trwaly"
+powod = "dotacja nie jest na środek trwały, wyłączenie idzie z pieniędzy agencji z budżetu"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 9"
+cytat = "jeżeli do upływu terminu złożenia zeznania za rok podatkowy, w którym je otrzymał, określonego w art. 45 ust. 1, złoży"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 45 ust. 1"
+cytat = "do dnia 30 kwietnia roku następującego po roku podatkowym"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[fakt]]
+id = "lat"
+klucz = "pit.dotacja_oswiadczenie"
+wartosc = "1"
+czesc = "lat_po"
+podstawy = [1, 2]
+
+[[fakt]]
+id = "miesiac"
+klucz = "pit.dotacja_oswiadczenie"
+wartosc = "4"
+czesc = "miesiac"
+podstawy = [1, 2]
+
+[[fakt]]
+id = "dzien"
+klucz = "pit.dotacja_oswiadczenie"
+wartosc = "30"
+czesc = "dzien"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "10000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin_ustawowy"
+dzialanie = "data_roku"
+z = ["na_dzien", "fakt.lat", "fakt.miesiac", "fakt.dzien"]
+wynik = 2027-04-30
+podstawy = [2]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_ustawowy"]
+wynik = 2027-04-30
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "przychod"
+dzialanie = "zero"
+z = ["krok.kwota"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "jest_przychodem"
+dzialanie = "ustal"
+z = ["krok.przychod"]
+wynik = false
+podstawy = [1]
+
+[wynik]
+kwota = "10000.00"
+przychod = "0.00"
+
+[ustalenia]
+jest_przychodem = false
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

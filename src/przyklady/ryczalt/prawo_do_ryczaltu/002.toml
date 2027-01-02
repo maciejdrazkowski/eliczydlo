@@ -1,5 +1,27 @@
 opis = "Samodzielna działalność 8 600 000 zł równa się limitowi 8 600 000 zł, więc mieści się w limicie."
 na_dzien = 2027-01-01
+brak = ["pierwszy_przychod", "przychod_spolki"]
+
+[[pominiete]]
+pole = "rozpoczyna"
+powod = "Rozpoczęcie działalności wybiera gałąź przepisu, a nie wchodzi do kwoty."
+podstawy = [1]
+
+[[pominiete]]
+pole = "karta_teraz"
+powod = "Karta podatkowa wybiera gałąź przepisu, a nie wchodzi do kwoty."
+podstawy = [1]
+
+[[pominiete]]
+pole = "karta_rok_wczesniej"
+powod = "Karta w roku poprzednim wybiera gałąź przepisu, a nie wchodzi do kwoty."
+podstawy = [1]
+
+[[pominiete]]
+pole = "dzien_kursu"
+powod = "Dzień kursu jest sprawdzany z dniem wyliczonym z przepisu, a nie wchodzi do kwoty."
+podstawy = [1]
+
 
 [cechy]
 forma = "JDG"

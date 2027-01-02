@@ -1,0 +1,22 @@
+pytanie = "Ile wynosi ulga abolicyjna za podatek zapłacony za granicą od dochodów objętych art. 27g, i kiedy program odmawia liczenia? Stan liczy się na 31 grudnia roku rozliczenia."
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+podatek_proporcjonalny = "podatek od całego dochodu, według skali albo stawki liniowej, bez tej ulgi"
+podatek_z_wylaczeniem = "ten sam podatek od dochodów z objętych źródeł, liczony według art. 27 ust. 8"
+zrodlo_objete = "czy dochód pochodzi z źródła z art. 27g ust. 1 pkt 1 albo 2"
+kraj_wylaczony = "czy kraj jest na liście wyłączonych, None gdy nie wiadomo"
+praca_poza_ladem = "czy praca albo usługi są wykonywane poza terytorium lądowym państw"
+
+[kwoty]
+odliczenie = "Ulga abolicyjna"
+
+[ustalenia]
+praca_poza_ladem = "Praca albo usługi poza lądem państw"
+
+[odmowy]
+"pit.abolicja_brak_kraju" = "nie wiadomo, czy kraj jest na liście wyłączonych"
+"pit.abolicja_ryczalt" = "program nie liczy tej ulgi przy ryczałcie"
+"pit.licz_dla_wspolnika" = "spółka cywilna: dochód liczy się u wspólników, nie w spółce"
+"pit.podatnik_nie_osoba" = "spółka z o.o., PIT jej nie dotyczy"
+"przepisy.brak_reguly" = "na ten dzień nie ma przepisu, bo dzień jest przed 1.04.2026"

@@ -20,6 +20,7 @@ import httpx
 from eliczydlo.moduly import spis
 from eliczydlo.moduly.pit.bramka_edeklaracje import LIMIT_HTTP_S, KlientBramkiEDeklaracji
 from eliczydlo.moduly.rdzen.port_nbp import PortNbpHttp
+from eliczydlo.moduly.rdzen.port_regon import PortRegonBir
 from eliczydlo.moduly.rdzen.port_wydan import PortWydanGitHub
 from eliczydlo.operacje.rejestr import REJESTR, Rejestr
 from eliczydlo.przepisy import zbior
@@ -68,6 +69,8 @@ def porty_z_configu(config: Path) -> Porty:
         nbp=PortNbpHttp(),
         bramka_edeklaracje=KlientBramkiEDeklaracji(httpx.Client(timeout=LIMIT_HTTP_S)),
         wydania=PortWydanGitHub(),
+        # Klucz REGON czyta się dopiero przy szukaniu, więc brak sekretów nie psuje sesji bez tego pobierania.
+        regon=PortRegonBir(config),
     )
 
 

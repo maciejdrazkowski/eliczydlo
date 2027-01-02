@@ -1,0 +1,52 @@
+opis = "Spółka z o.o. opodatkowana CIT nie płaci składki zdrowotnej, więc program odmawia liczenia składki miesięcznej."
+na_dzien = 2026-04-30
+brak = ["limit_zaliczki"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+zwolniony = false
+powod_zwolnienia = "brak zwolnienia"
+miesiace = []
+
+[dane.miesiac]
+od = 2026-04-01
+do = 2026-04-30
+
+[[pominiete]]
+pole = "miesiac"
+powod = "Odmowa zapada przed czytaniem stawki, więc miesiąc nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "miesiace"
+powod = "Spółka nie płaci składki zdrowotnej, więc dochód miesięczny nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "zwolniony"
+powod = "Odmowa zapada przed oceną zwolnienia."
+podstawy = []
+
+[[pominiete]]
+pole = "powod_zwolnienia"
+powod = "Odmowa zapada przed oceną zwolnienia."
+podstawy = []
+
+[[podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 66 ust. 1"
+cytat = "Obowiązkowi ubezpieczenia zdrowotnego podlegają:"
+
+[odmowa]
+kod = "zus.zdrowotna_nie_firma"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "269-E17-Zus-Zdrowotna"
+dzien = 2027-01-02

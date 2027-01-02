@@ -1,0 +1,44 @@
+opis = "Dzień przed 1.04.2026: na ten dzień przepisu nie ma, odmowa."
+na_dzien = 2026-03-31
+brak = ["internet_pierwszy_rok"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zwiazki = "0"
+internet = "0"
+dochod = "100000.00"
+darowizny = []
+
+[[pominiete]]
+pole = "zwiazki"
+powod = "Odmowa albo brak reguły wcześniej, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "internet"
+powod = "Odmowa albo brak reguły wcześniej, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "darowizny"
+powod = "Odmowa albo brak reguły wcześniej, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "dochod"
+powod = "Odmowa albo brak reguły wcześniej, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = []
+podstawy = []
+
+[autor]
+sesja = "264-E12-Pit-Ulgi"
+dzien = 2027-01-02

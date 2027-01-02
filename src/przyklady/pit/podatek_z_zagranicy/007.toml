@@ -1,0 +1,188 @@
+opis = "Skala, podstawa 150 000 zł, DE 30 000 zł i podatek 5 000 zł: podatek 20 400 zł, limit 4 080 zł, zostaje 16 320 zł."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "150000.00"
+na_polowe = false
+dochod_laczny = "150000.00"
+dochod_zwolniony = "0"
+kraje = [{ kraj = "DE", dochod = "30000.00", podatek = "5000.00" }]
+
+[[fakt]]
+id = "stawka1"
+klucz = "pit.skala/1/stawka"
+wartosc = "0.12"
+podstawy = [5]
+
+[[fakt]]
+id = "zmniejszenie1"
+klucz = "pit.skala/1/zmniejszenie"
+wartosc = "3600"
+podstawy = [5]
+
+[[fakt]]
+id = "granica"
+klucz = "pit.skala/2/ponad"
+wartosc = "120000"
+podstawy = [5]
+
+[[fakt]]
+id = "stala2"
+klucz = "pit.skala/2/stala"
+wartosc = "10800"
+podstawy = [5]
+
+[[fakt]]
+id = "stawka2"
+klucz = "pit.skala/2/stawka"
+wartosc = "0.32"
+podstawy = [5]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27 ust. 9"
+cytat = "dochody te łączy się z dochodami ze źródeł przychodów położonych na terytorium Rzeczypospolitej Polskiej"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27 ust. 8"
+cytat = "ustala się stopę procentową tego podatku do tak obliczonej sumy dochodów"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "zaokrągla się do pełnych złotych"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30c ust. 4"
+cytat = "Odliczenie to nie może jednak przekroczyć tej części podatku obliczonego przed dokonaniem odliczenia, która proporcjonalnie przypada na dochód uzyskany w obcym państwie"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27 ust. 1"
+cytat = "12 % minus kwota zmniejszająca podatek 3600 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30c ust. 1"
+cytat = "wynosi 19 % podstawy obliczenia podatku"
+
+[[pominiete]]
+pole = "dochod_zwolniony"
+powod = "zero: przepis nie tworzy kroku, dochód zwolniony nie wchodzi do rachunku"
+podstawy = []
+
+[[rachunek]]
+krok = "na_polowe"
+dzialanie = "ustal"
+z = ["dane.na_polowe"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "dzielnik"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "przyjmij"
+z = ["dane.podstawa"]
+wynik = "150000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dochod_laczny"
+dzialanie = "przyjmij"
+z = ["dane.dochod_laczny"]
+wynik = "150000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa_na_osobe"
+dzialanie = "iloraz"
+z = ["krok.podstawa", "krok.dzielnik"]
+wynik = "150000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatek_na_osobe"
+dzialanie = "ustal"
+z = ["krok.podstawa_na_osobe"]
+wynik = "20400.00"
+podstawy = [5]
+
+[[rachunek]]
+krok = "podatek_obliczony"
+dzialanie = "iloczyn"
+z = ["krok.podatek_na_osobe", "krok.dzielnik"]
+wynik = "20400.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dochod/DE"
+dzialanie = "przyjmij"
+z = ["dane.kraje.0.dochod"]
+wynik = "30000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatek/DE"
+dzialanie = "przyjmij"
+z = ["dane.kraje.0.podatek"]
+wynik = "5000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "udzial/DE"
+dzialanie = "iloraz"
+z = ["krok.dochod/DE", "krok.dochod_laczny"]
+wynik = "0.2"
+podstawy = [1]
+
+[[rachunek]]
+krok = "limit/DE"
+dzialanie = "iloczyn"
+z = ["krok.podatek_obliczony", "krok.udzial/DE"]
+wynik = "4080.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "odliczenie/DE"
+dzialanie = "mniejsza"
+z = ["krok.podatek/DE", "krok.limit/DE"]
+wynik = "4080.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "odliczenie_zagraniczne"
+dzialanie = "suma"
+z = ["krok.odliczenie/DE"]
+wynik = "4080.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatek_po_odliczeniu"
+dzialanie = "roznica"
+z = ["krok.podatek_obliczony", "krok.odliczenie_zagraniczne"]
+wynik = "16320.00"
+podstawy = [1]
+
+
+[wynik]
+podatek_obliczony = "20400.00"
+odliczenie_zagraniczne = "4080.00"
+podatek_po_odliczeniu = "16320.00"
+
+[autor]
+sesja = "265-E13-Pit-Wspolne"
+dzien = 2027-01-02

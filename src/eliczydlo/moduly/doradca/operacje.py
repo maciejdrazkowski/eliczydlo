@@ -1,9 +1,8 @@
-"""Operacje modułu doradca. Karty są tylko do czytania i nie mają operacji w tym kroku."""
+"""Operacje modułu doradca: „Sprawdź pomysł”. Karty są tylko do czytania i nie mają operacji."""
 
 from __future__ import annotations
 
-from typing import Never
+from eliczydlo.moduly.doradca.operacje_pomysly import OPERACJE as OPERACJE_POMYSLOW
+from eliczydlo.moduly.doradca.operacje_pomysly import OperacjaPomyslow
 
-from eliczydlo.operacje.deklaracja import Operacja
-
-OPERACJE: tuple[Operacja[Never, Never, Never, Never], ...] = ()
+OPERACJE: tuple[OperacjaPomyslow, ...] = (*OPERACJE_POMYSLOW,)

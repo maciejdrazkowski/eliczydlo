@@ -1,0 +1,52 @@
+opis = "Poczta spoza UE, nadano 20.04.2026, w polskiej placówce 28.04.2026, termin 27.04.2026: liczy się dzień przyjęcia przez placówkę, więc niezachowany."
+na_dzien = 2026-04-28
+brak = ["dowod_otrzymania"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+droga = "POCZTA_POZA_UE"
+termin = 2026-04-27
+wyslano = 2026-04-20
+dotarlo = 2026-04-28
+
+[[pominiete]]
+pole = "droga"
+powod = "wybór drogi wybiera gałąź przepisu, droga nie wchodzi do rachunku liczbowego"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 6 pkt 2"
+cytat = "lub otrzymane przez polską placówkę pocztową operatora wyznaczonego po nadaniu w państwie spoza Unii Europejskiej"
+
+[[rachunek]]
+krok = "dzien_pisma"
+dzialanie = "ustal"
+z = ["dane.dotarlo"]
+wynik = 2026-04-28
+podstawy = [1]
+
+[[rachunek]]
+krok = "zachowany"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["krok.dzien_pisma", "dane.termin"]
+wynik = false
+podstawy = [1]
+
+[[pominiete]]
+pole = "wyslano"
+powod = "po nadaniu spoza UE liczy się dzień przyjęcia przez polską placówkę, nie dzień nadania"
+podstawy = [1]
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02
+
+[ustalenia]
+zachowany = false
+dzien_pisma = 2026-04-28

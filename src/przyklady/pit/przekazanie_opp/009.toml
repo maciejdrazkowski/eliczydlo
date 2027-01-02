@@ -1,0 +1,27 @@
+opis = "Brak numeru KRS organizacji: odmowa."
+na_dzien = 2026-12-31
+brak = ["krs", "wskazana_kwota"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podatek_nalezny = "10000.00"
+
+[[pominiete]]
+pole = "podatek_nalezny"
+powod = "Odmowa albo brak reguły wcześniej, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[odmowa]
+kod = "pit.opp_brak_krs"
+pole = "krs"
+z = []
+podstawy = []
+
+[autor]
+sesja = "264-E12-Pit-Ulgi"
+dzien = 2027-01-02

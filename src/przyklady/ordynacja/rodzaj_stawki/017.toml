@@ -1,0 +1,45 @@
+opis = "Braku deklaracji w VAT, bez zaniżenia: art. 56b pkt 3 daje stawkę podwyższoną; kod podaje podstawę pkt 2 i 56ba, więc różnica w podstawie."
+na_dzien = 2026-01-26
+brak = ["termin_deklaracji", "korekta", "zanizenie", "nalezna"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+podatek_vat = true
+ujawnienie = "BRAK_DEKLARACJI"
+zaplata = 2026-01-26
+dzien_po_terminie = 2026-01-27
+sankcja_vat = false
+
+[[pominiete]]
+pole = "dzien_po_terminie"
+powod = "w tym stanie faktycznym reguła tego pola nie czyta"
+podstawy = []
+
+[[pominiete]]
+pole = "zaplata"
+powod = "w tym stanie faktycznym reguła tego pola nie czyta"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56b pkt 3"
+cytat = "ujawnienia przez organ podatkowy w toku czynności sprawdzających, kontroli podatkowej, kontroli celno-skarbowej lub postępowania podatkowego niezłożenia deklaracji, mimo ciążącego obowiązku oraz braku zapłaty podatku"
+
+[[rachunek]]
+krok = "rodzaj"
+dzialanie = "ustal"
+z = ["dane.ujawnienie", "dane.podatek_vat", "dane.sankcja_vat"]
+wynik = "PODWYZSZONA"
+podstawy = [1]
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02
+
+[ustalenia]
+rodzaj = "PODWYZSZONA"

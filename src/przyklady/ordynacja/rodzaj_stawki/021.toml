@@ -1,0 +1,42 @@
+opis = "Korekta własna VAT bez daty korekty: ujawnienie KOREKTA_WLASNA wymaga korekty, więc odmowa brak danych stawki."
+na_dzien = 2026-08-03
+brak = ["korekta", "zanizenie", "nalezna"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+podatek_vat = true
+ujawnienie = "KOREKTA_WLASNA"
+termin_deklaracji = 2026-01-26
+zaplata = 2026-08-03
+dzien_po_terminie = 2026-08-04
+sankcja_vat = false
+
+[odmowa]
+kod = "ordynacja.brak_danych_stawki"
+pole = "korekta"
+z = ["dane.ujawnienie", "dane.podatek_vat", "dane.sankcja_vat"]
+podstawy = []
+
+[[pominiete]]
+pole = "termin_deklaracji"
+powod = "odmowa przy braku korekty przychodzi przed czytaniem tej daty"
+podstawy = []
+
+[[pominiete]]
+pole = "zaplata"
+powod = "odmowa przy braku korekty przychodzi przed czytaniem tej daty"
+podstawy = []
+
+[[pominiete]]
+pole = "dzien_po_terminie"
+powod = "odmowa przy braku korekty przychodzi przed czytaniem tej daty"
+podstawy = []
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02

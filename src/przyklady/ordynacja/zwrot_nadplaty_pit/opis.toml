@@ -1,0 +1,19 @@
+pytanie = "W jakim terminie zwraca się nadpłatę PIT po zeznaniu albo korekcie, liczonym od dnia uznania za złożone? Stan liczy się na dzień złożenia."
+dzien = "dzien_zdarzenia"
+
+[pola]
+zlozono = "dzień złożenia zeznania albo korekty"
+uznane_za_zlozone = "dzień uznany za złożenie; zeznanie złożone przed początkiem terminu uznaje się za złożone 15 lutego"
+sposob = "sposób złożenia: ELEKTRONICZNIE albo PAPIEROWO"
+korekta = "czy to korekta zeznania"
+termin_zlozenia = "ostatni dzień terminu złożenia zeznania za rok"
+
+[kwoty]
+
+[ustalenia]
+termin_zwrotu = "ostatni dzień terminu zwrotu nadpłaty po przesunięciu na dzień roboczy"
+
+[odmowy]
+"ordynacja.zwrot_korekty_po_terminie" = "korekta złożona po terminie zeznania, więc dnia zwrotu nie zna się z przepisu"
+"pit.licz_dla_wspolnika" = "spółka cywilna: podatek płacą wspólnicy, więc ta reguła nie liczy zwrotu"
+"pit.podatnik_nie_osoba" = "spółka z o.o. płaci CIT, a nie PIT, więc ta reguła nie liczy zwrotu"

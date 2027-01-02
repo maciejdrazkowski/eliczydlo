@@ -449,22 +449,6 @@ odczytano_z = "DU/2025/1461"
 wartosc = "1"
 podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 81 ust. 2za" }]
 
-[[fakt]]
-klucz = "zus.przedawnienie_skladek_lat"
-nazwa = "Okres przedawnienia składek"
-jednostka = "LATA"
-czytaj_na = "dzien_zdarzenia"
-odnawiane = "nie"
-gdzie_szukac = "art. 24 ust. 4 ustawy o systemie ubezpieczeń społecznych (tekst jednolity Dz.U. 2026 poz. 1474): należności z tytułu składek przedawniają się po 5 latach od dnia, w którym stały się wymagalne"
-
-# Stary rejestr: od 2026-01-01 do bez końca.
-[[fakt.wersja]]
-od = 2026-10-04
-od_rodzaj = "znany_od"
-odczytano_z = "DU/2026/1474"
-wartosc = "5"
-podstawy = [{ eli = "DU/1998/887", jednostka = "art. 24 ust. 4" }]
-
 [[okres]]
 klucz = "zus.wniosek_rzs_r_zwrot_nadplaty"
 nazwa = "Termin wniosku RZS-R o zwrot nadpłaty składki zdrowotnej"
@@ -1190,6 +1174,7 @@ nazwa = "Lata przedawnienia należności z tytułu składek"
 jednostka = "LATA"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
+gdzie_szukac = "art. 24 ust. 4 ustawy o systemie ubezpieczeń społecznych (tekst jednolity Dz.U. 2026 poz. 1474): należności z tytułu składek przedawniają się po 5 latach od dnia, w którym stały się wymagalne"
 
 [[fakt.wersja]]
 od = 2024-04-03

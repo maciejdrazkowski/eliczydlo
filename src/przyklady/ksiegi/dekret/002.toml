@@ -1,0 +1,103 @@
+opis = "Dekret niezbilansowany o 0,01 zł: strona Ma jest o grosz niższa niż Wn."
+na_dzien = 2027-03-10
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[autor]
+sesja = "268-E16-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+rok_operacji_otwarty = false
+data_zaksiegowania = 2027-03-10
+konta_w_dniu = []
+tolerancja = "0"
+
+[dane.okres]
+od = 2027-01-01
+do = 2027-12-31
+
+[dane.polecenie]
+data_operacji = 2027-03-10
+data_ujecia = 2027-03-10
+rodzaj_dowodu = "ZEWNETRZNY_OBCY"
+numer_dowodu = "FV 1"
+opis = "Zakup towaru z VAT"
+osoba_odpowiedzialna = "Osoba Testowa"
+dowody_zrodlowe = []
+
+[[dane.polecenie.pozycje]]
+konto = "402"
+strona = "WN"
+kwota = "1000.00"
+
+[[dane.polecenie.pozycje]]
+konto = "222"
+strona = "WN"
+kwota = "230.00"
+
+[[dane.polecenie.pozycje]]
+konto = "210"
+strona = "MA"
+kwota = "1229.99"
+
+[[pominiete]]
+pole = "okres"
+powod = "Rok obrotowy sprawdza tylko zapis w roku, nie wchodzi do kwot."
+podstawy = []
+
+[[pominiete]]
+pole = "rok_operacji_otwarty"
+powod = "Stan roku steruje odmową zly_rok_ujecia, nie wchodzi do kwot."
+podstawy = []
+
+[[pominiete]]
+pole = "data_zaksiegowania"
+powod = "Dzień zapisu nie jest potrzebny, bo bilans odmawia przed ustaleniem na bieżąco."
+podstawy = []
+
+[[pominiete]]
+pole = "konta_w_dniu"
+powod = "Lista kont na bieżąco nie zmienia odmowy bilansu."
+podstawy = []
+
+[[pominiete]]
+pole = "tolerancja"
+powod = "Tolerancja wchodzi tylko przy dowodzie przeliczanym z waluty obcej."
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 15 ust. 1"
+cytat = "zgodnie z zasadą podwójnego zapisu"
+
+[[rachunek]]
+krok = "suma_wn"
+dzialanie = "suma"
+z = ["dane.polecenie.pozycje.0.kwota", "dane.polecenie.pozycje.1.kwota"]
+wynik = "1230.00"
+podstawy = []
+
+[[rachunek]]
+krok = "suma_ma"
+dzialanie = "suma"
+z = ["dane.polecenie.pozycje.2.kwota"]
+wynik = "1229.99"
+podstawy = []
+
+[[rachunek]]
+krok = "bilans"
+dzialanie = "porownaj:ROWNE"
+z = ["krok.suma_wn", "krok.suma_ma"]
+wynik = false
+podstawy = [1]
+
+[odmowa]
+kod = "ksiegi.dekret_niezbilansowany"
+pole = "pozycje"
+z = ["krok.suma_wn", "krok.suma_ma"]
+podstawy = [1]

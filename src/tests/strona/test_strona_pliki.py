@@ -27,6 +27,7 @@ from eliczydlo.strona.aplikacja import utworz
 from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
 from eliczydlo.strona.pliki import (
     PlikDoPobrania,
+    korzenie_pobierania,
     odpowiedz_archiwum,
     odpowiedz_plikiem,
     wczytaj_plik,
@@ -111,6 +112,43 @@ def test_klucz_pliku_firmy_a_w_sesji_firmy_b_to_brak_pliku(tmp_path: Path, k: Ko
 
     with pytest.raises(Odmowa) as blad:
         znajdz_plik(firma_b, KLUCZ_A, kopia=False)
+
+    assert _kod(blad) == "strona.brak_pliku"
+
+
+def _config_z_zamiana(tmp_path: Path, z: str, na: Path) -> Path:
+    config = tmp_path / "config.toml"
+    config.write_text(f'[[sciezki.zamiana]]\nz = "{z}"\nna = "{na.as_posix()}"\n', encoding="utf-8")
+    return config
+
+
+def test_zamiana_korzenia_z_configu_oddaje_plik_z_nowego_miejsca(tmp_path: Path, k: Kontekst) -> None:
+    nowe = tmp_path / "nowe"
+    nowe.mkdir()
+    k = dataclasses.replace(k, config=_config_z_zamiana(tmp_path, "C:/Firma/20_BIEZACE", nowe))
+    _dodaj_wiersz(k, KLUCZ_A, "Faktura.pdf", "C:\\Firma\\20_BIEZACE\\a.pdf")
+
+    assert znajdz_plik(k, KLUCZ_A, kopia=False).sciezka == nowe / "a.pdf"
+
+
+def test_plik_po_zamianie_poza_katalogiem_firmy_to_403(tmp_path: Path, k: Kontekst) -> None:
+    poza = tmp_path / "poza"
+    poza.mkdir()
+    (poza / "a.pdf").write_bytes(b"%PDF")
+    k = dataclasses.replace(k, config=_config_z_zamiana(tmp_path, "C:/Firma/20_BIEZACE", poza))
+    _dodaj_wiersz(k, KLUCZ_A, "Faktura.pdf", "C:\\Firma\\20_BIEZACE\\a.pdf")
+
+    with pytest.raises(Odmowa) as blad:
+        odpowiedz_plikiem(znajdz_plik(k, KLUCZ_A, kopia=False), korzenie_pobierania(k, kopia=False), POBRANIE)
+
+    assert _kod(blad) == "strona.plik_poza_danymi"
+
+
+def test_sciezka_z_litera_dysku_bez_zamiany_to_brak_pliku(k: Kontekst) -> None:
+    _dodaj_wiersz(k, KLUCZ_A, "Faktura.pdf", "C:\\Firma\\20_BIEZACE\\a.pdf")
+
+    with pytest.raises(Odmowa) as blad:
+        znajdz_plik(k, KLUCZ_A, kopia=False)
 
     assert _kod(blad) == "strona.brak_pliku"
 

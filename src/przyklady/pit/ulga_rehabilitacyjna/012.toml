@@ -1,0 +1,32 @@
+opis = "Dofinansowanie 101 zł większe niż wydatek 100 zł: odmowa."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+
+[[dane.wydatki]]
+rodzaj = "BEZ_LIMITU"
+kwota = "100"
+dofinansowanie = "101.00"
+orzeczenie = true
+dochod_osoby_w_limicie = true
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26 ust. 7b"
+cytat = "odliczeniu podlega różnica pomiędzy poniesionymi wydatkami a kwotą sfinansowaną (dofinansowaną) z tych funduszy (środków) lub zwróconą w jakiejkolwiek formie"
+
+[odmowa]
+kod = "pit.dofinansowanie_za_duze"
+pole = "wydatki.0.dofinansowanie"
+z = ["dane.wydatki.0.dofinansowanie"]
+podstawy = [1]
+
+[autor]
+sesja = "264-E12-Pit-Ulgi"
+dzien = 2027-01-02

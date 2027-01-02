@@ -1,0 +1,30 @@
+opis = "Zwrot 1000 zł z wierzytelności bez podania jej całej kwoty: program odmawia, bo bez całej wierzytelności nie policzy się udziału."
+na_dzien = 2026-10-05
+brak = ["na_srodek_trwaly", "z_agencji_z_budzetu", "data_oswiadczenia", "umorzenie_wylaczone", "odplatnosc", "wierzytelnosc_ogolem"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "WIERZYTELNOSC_ZWROCONA"
+kwota = "1000.00"
+zwolnione_art_21 = false
+odpisano_w_kosztach = "2000.00"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 2 pkt 7"
+cytat = "wartość zwróconych wierzytelności, które zostały, zgodnie z art. 23 ust. 1 pkt 20, odpisane jako nieściągalne"
+
+[odmowa]
+kod = "pit.przychod_brak_danych"
+pole = "wierzytelnosc_ogolem"
+z = ["dane.wierzytelnosc_ogolem"]
+podstawy = [1]
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

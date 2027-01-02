@@ -1,0 +1,90 @@
+opis = "Koszt pośredni 3650 zł za okres 1.07.2026–30.06.2027, dowód 10.01.2027, rok pytany 2026: koszt potrącony w 2027, więc w 2026 zero."
+na_dzien = 2027-01-10
+brak = ["rok_przychodu", "data_zamkniecia", "data_zbycia_inwestycji"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POSREDNI"
+kwota = "3650.00"
+w_celu_przychodu = true
+rok = "2026"
+rozliczenie_memorialowe = true
+okres = { od = 2026-07-01, do = 2027-06-30 }
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera gałąź okresu; okres kończy się w roku poniesienia, więc koszt idzie w całości"
+podstawy = []
+
+[[pominiete]]
+pole = "okres"
+powod = "okres kończy się w roku poniesienia, więc koszt potrąca się w tym roku w całości"
+podstawy = [1]
+
+[[pominiete]]
+pole = "rok"
+powod = "rok pytany porównuje się z rokiem potrącenia w kroku koszt_roku, nie w osobnym kroku"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22 ust. 5c"
+cytat = "są potrącalne w dacie ich poniesienia."
+
+[[rachunek]]
+krok = "w_celu"
+dzialanie = "przyjmij"
+z = ["dane.w_celu_przychodu"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "memorialowe"
+dzialanie = "ustal"
+z = ["dane.rozliczenie_memorialowe"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "3650.00"
+podstawy = []
+
+[[rachunek]]
+krok = "jest_kosztem"
+dzialanie = "ustal"
+z = ["krok.w_celu"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "data_poniesienia"
+dzialanie = "ustal"
+z = ["na_dzien"]
+wynik = 2027-01-10
+podstawy = [1]
+
+[[rachunek]]
+krok = "koszt_roku"
+dzialanie = "zero"
+z = ["krok.kwota"]
+wynik = "0"
+podstawy = [1]
+
+[wynik]
+koszt_roku = "0.00"
+
+[ustalenia]
+jest_kosztem = true
+data_poniesienia = 2027-01-10
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

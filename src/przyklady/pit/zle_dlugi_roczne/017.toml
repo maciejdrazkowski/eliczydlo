@@ -1,0 +1,66 @@
+opis = "Spółka cywilna z wspólnikami: podatku nie liczy spółka, odmowa wyboru wspólnika."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+podstawa_po_ulgach = "0.00"
+strata_ze_zrodla = "0.00"
+wierzytelnosci = "0.00"
+zobowiazania = "0.00"
+wierzytelnosci_uregulowane = "0.00"
+zobowiazania_uregulowane = "0.00"
+reszty = []
+
+[[pominiete]]
+pole = "podstawa_po_ulgach"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [1]
+
+[[pominiete]]
+pole = "strata_ze_zrodla"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [1]
+
+[[pominiete]]
+pole = "wierzytelnosci"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [1]
+
+[[pominiete]]
+pole = "zobowiazania"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [1]
+
+[[pominiete]]
+pole = "wierzytelnosci_uregulowane"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [1]
+
+[[pominiete]]
+pole = "zobowiazania_uregulowane"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [1]
+
+[[pominiete]]
+pole = "reszty"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [1]
+
+[odmowa]
+kod = "pit.licz_dla_wspolnika"
+z = []
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26i ust. 1"
+cytat = "może być zmniejszona o zaliczaną do przychodów należnych wartość wierzytelności o zapłatę świadczenia pieniężnego"
+
+[autor]
+sesja = "263-E11-Pit-ZleDlugi"
+dzien = 2027-01-02

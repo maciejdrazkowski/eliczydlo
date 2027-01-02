@@ -1,0 +1,37 @@
+pytanie = "Czy wierzyciel albo dłużnik ma prawo do zmniejszenia podstawy z wierzytelności (art. 26i), jaka część długu jest objęta ulgą i kiedy program odmawia?"
+dzien = "koniec_okresu"
+
+[pola]
+strona = "WIERZYCIEL albo DLUZNIK, od tej strony zależy, czy ulga jest po stronie wierzyciela"
+wartosc_w_ksiedze = "wartość wierzytelności w księdze, kwota od zera"
+brutto = "wartość faktury brutto, dodatnia"
+nieuregulowane = "kwota nieuregulowana, od zera do brutto"
+udzial_licznik = "licznik udziału w wierzytelności"
+udzial_mianownik = "mianownik udziału w wierzytelności"
+termin_zaplaty = "termin zapłaty z faktury albo umowy"
+data_faktury = "data wystawienia faktury, może być brak"
+data_umowy = "data zawarcia umowy, może być brak"
+dzien_badania = "dzień badania: zeznanie albo stan dłużnika"
+transakcja_handlowa = "czy wierzytelność wynika z transakcji handlowej, odpowiedź tak albo nie"
+powiazany = "czy druga strona jest podmiotem powiązanym, odpowiedź tak albo nie"
+dluznik_w_postepowaniu = "czy dłużnik jest w postępowaniu restrukturyzacyjnym, upadłościowym albo w likwidacji"
+opodatkowane_w_polsce = "czy dochody drugiej strony podlegają opodatkowaniu w Polsce"
+w_kosztach_inaczej = "czy wierzytelność zaliczono do kosztów innymi przepisami"
+metoda_kasowa = "czy podatnik rozlicza się metodą kasową"
+przychod_kasowy_ustalony = "data ustalenia przychodu przy metodzie kasowej, może być brak"
+
+[kwoty]
+czesc_dlugu = "Część długu objęta ulgą"
+
+[ustalenia]
+dzien_prawa = "Dzień prawa, gdy przychód ustalono przy metodzie kasowej"
+powod = "Powód braku prawa"
+spelnione = "Prawo do zmniejszenia podstawy"
+
+[odmowy]
+"pit.licz_dla_wspolnika" = "spółka cywilna bez wybranego wspólnika"
+"pit.podatnik_nie_osoba" = "podatnik to spółka z o.o., PIT się tu nie liczy"
+"pit.zle_dlugi_ryczalt" = "JDG na ryczałcie: złe długi rozlicza ustawa o ryczałcie"
+"pit.zly_dlug_bledna_kwota" = "kwota nieuregulowana spoza przedziału od zera do brutto"
+"pit.zly_dlug_brak_daty" = "brak obu dat: faktury i umowy"
+"pit.zly_dlug_brak_odpowiedzi" = "brak odpowiedzi na pytanie o warunek art. 26i"

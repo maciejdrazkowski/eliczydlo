@@ -1,0 +1,54 @@
+opis = "Zmiana adresu po roku przy kontroli wszczętej w urzędzie Alfa: sprawę dalej prowadzi Alfa."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+sprawa = "OKRES_ROZLICZENIOWY"
+moment = "PO_OKRESIE"
+urzad_pierwszego_dnia = "Alfa"
+urzad_po_zmianie = "Beta"
+urzad_postepowania = "Alfa"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 18b § 1"
+cytat = "Organy podatkowe właściwe w dniu wszczęcia postępowania podatkowego lub kontroli podatkowej do określenia lub ustalenia wysokości zobowiązania podatkowego pozostają właściwe we wszystkich sprawach związanych ze zobowiązaniem podatkowym"
+
+[[rachunek]]
+krok = "urzad"
+dzialanie = "ustal"
+z = ["dane.urzad_postepowania"]
+wynik = "Alfa"
+podstawy = [1]
+
+[[pominiete]]
+pole = "sprawa"
+powod = "okres rozliczeniowy, więc odmowa dla zaliczki i podatku roku tu nie dotyczy"
+podstawy = []
+
+[[pominiete]]
+pole = "moment"
+powod = "postępowanie albo kontrola ma pierwszeństwo przed zmianą adresu"
+podstawy = []
+
+[[pominiete]]
+pole = "urzad_pierwszego_dnia"
+powod = "przy kontroli w toku urząd z pierwszego dnia nie wchodzi do wyboru"
+podstawy = []
+
+[[pominiete]]
+pole = "urzad_po_zmianie"
+powod = "przy kontroli w toku urząd po zmianie nie wchodzi do wyboru"
+podstawy = []
+
+[ustalenia]
+urzad = "Alfa"
+
+[autor]
+sesja = "267-E15-Ord-Korekty"
+dzien = 2027-01-02

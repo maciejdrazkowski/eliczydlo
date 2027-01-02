@@ -261,3 +261,48 @@ wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 15 }
 najwczesniej = { typ = "dzien_miesiaca", miesiecy_po = -2, dzien = 1 }
 przesuniecie = "BRAK"
 podstawy = [{ eli = "DU/1994/591", jednostka = "art. 26 ust. 3 pkt 1" }]
+
+# Próg przychodów dla obowiązku ksiąg rachunkowych: 2 500 000 euro od 1.01.2025 (UoR art. 2 ust. 1 pkt 2, PIT art. 24a ust. 4).
+# Tekstu DU/2024/1863 brak w repozytorium, więc od_podstawa wskazuje tekst UoR, w którym kwota stoi (DU/2026/522).
+[[fakt]]
+klucz = "ksiegi.prog_przychodow_euro"
+nazwa = "Próg przychodów dla obowiązku ksiąg rachunkowych"
+jednostka = "EUR"
+czytaj_na = "poczatek_roku_obrotowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 2 ust. 1 pkt 2 ustawy o rachunkowości (przychody netto ze sprzedaży co najmniej równowartość 2 500 000 euro)"
+
+[[fakt.wersja]]
+od = 2025-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1994/591", jednostka = "art. 2 ust. 1 pkt 2" }
+wartosc = "2500000"
+podstawy = [{ eli = "DU/1994/591", jednostka = "art. 2 ust. 1 pkt 2" }, { eli = "DU/1991/350", jednostka = "art. 24a ust. 4" }]
+
+# Dzień kursu progu: pierwszy dzień roboczy października roku poprzedzającego (UoR art. 3 ust. 3, PIT art. 24a ust. 6).
+[[termin]]
+klucz = "ksiegi.dzien_kursu_progu"
+nazwa = "Dzień kursu euro dla progu ksiąg"
+gdzie_szukac = "art. 3 ust. 3 ustawy o rachunkowości i art. 24a ust. 6 ustawy o PIT: pierwszy dzień roboczy października roku poprzedzającego"
+
+[[termin.wersja]]
+od = 2025-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1994/591", jednostka = "art. 3 ust. 3" }
+wzor = { typ = "data_roku", lat_po = -1, miesiac = 10, dzien = 1 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1994/591", jednostka = "art. 3 ust. 3" }, { eli = "DU/1991/350", jednostka = "art. 24a ust. 6" }]
+
+# Zawiadomienie o prowadzeniu ksiąg przed rozpoczęciem roku obrotowego (UoR art. 2 ust. 2): dzień przed rokiem.
+[[termin]]
+klucz = "ksiegi.zawiadomienie_o_ksiegach"
+nazwa = "Zawiadomienie urzędu skarbowego o prowadzeniu ksiąg"
+gdzie_szukac = "art. 2 ust. 2 ustawy o rachunkowości: przed rozpoczęciem roku obrotowego"
+
+[[termin.wersja]]
+od = 2025-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1994/591", jednostka = "art. 2 ust. 2" }
+wzor = { typ = "przed_dniach", liczba = 1 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1994/591", jednostka = "art. 2 ust. 2" }]

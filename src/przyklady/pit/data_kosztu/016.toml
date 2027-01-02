@@ -1,0 +1,84 @@
+opis = "Koszt zaniechanej inwestycji 3650 zł, zbycie 5.09.2026, rok pytany 2026: koszt potrącany w dacie zbycia, czyli w 2026."
+na_dzien = 2026-03-01
+brak = ["rozliczenie_memorialowe", "rok_przychodu", "data_zamkniecia", "okres"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZANIECHANA_INWESTYCJA"
+kwota = "3650.00"
+w_celu_przychodu = true
+rok = "2026"
+data_zbycia_inwestycji = 2026-09-05
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera gałąź zaniechanej inwestycji, której kroki zapisano niżej"
+podstawy = []
+
+[[pominiete]]
+pole = "rok"
+powod = "rok pytany porównuje się z rokiem potrącenia w kroku koszt_roku, nie w osobnym kroku"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22 ust. 5e"
+cytat = "Koszty zaniechanych inwestycji są potrącalne w dacie zbycia inwestycji lub ich likwidacji."
+
+[[rachunek]]
+krok = "w_celu"
+dzialanie = "przyjmij"
+z = ["dane.w_celu_przychodu"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "3650.00"
+podstawy = []
+
+[[rachunek]]
+krok = "data_zbycia"
+dzialanie = "ustal"
+z = ["dane.data_zbycia_inwestycji"]
+wynik = 2026-09-05
+podstawy = [1]
+
+[[rachunek]]
+krok = "jest_kosztem"
+dzialanie = "ustal"
+z = ["krok.w_celu"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "data_poniesienia"
+dzialanie = "ustal"
+z = ["na_dzien"]
+wynik = 2026-03-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "koszt_roku"
+dzialanie = "suma"
+z = ["krok.kwota"]
+wynik = "3650.00"
+podstawy = [1]
+
+[wynik]
+koszt_roku = "3650.00"
+
+[ustalenia]
+jest_kosztem = true
+data_poniesienia = 2026-03-01
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

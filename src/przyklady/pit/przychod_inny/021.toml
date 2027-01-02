@@ -1,0 +1,41 @@
+opis = "Zwrot 3001 zł z wierzytelności 3000 zł, odpisanej w kosztach 2000 zł: zwrot jest większy niż cała wierzytelność, program odmawia."
+na_dzien = 2026-10-05
+brak = ["na_srodek_trwaly", "z_agencji_z_budzetu", "data_oswiadczenia", "umorzenie_wylaczone", "odplatnosc"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "WIERZYTELNOSC_ZWROCONA"
+kwota = "3001.00"
+zwolnione_art_21 = false
+wierzytelnosc_ogolem = "3000.00"
+odpisano_w_kosztach = "2000.00"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "odmowa następuje przed wyborem gałęzi rachunku, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "zwolnione_art_21"
+powod = "odpowiedź „nie”, więc zwolnienie nie wyłącza kwoty"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 2 pkt 7"
+cytat = "wartość zwróconych wierzytelności, które zostały, zgodnie z art. 23 ust. 1 pkt 20, odpisane jako nieściągalne"
+
+[odmowa]
+kod = "pit.wierzytelnosc_kwoty"
+pole = "kwota"
+z = ["dane.kwota", "dane.wierzytelnosc_ogolem", "dane.odpisano_w_kosztach"]
+podstawy = [1]
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

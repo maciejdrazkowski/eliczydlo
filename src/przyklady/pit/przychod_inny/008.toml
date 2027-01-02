@@ -1,0 +1,61 @@
+opis = "Odsetki od środków na rachunku firmy w banku, 12,34 zł: są przychodem w całej kwocie."
+na_dzien = 2026-06-30
+brak = ["na_srodek_trwaly", "z_agencji_z_budzetu", "data_oswiadczenia", "umorzenie_wylaczone", "odplatnosc", "wierzytelnosc_ogolem", "odpisano_w_kosztach"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ODSETKI_RACHUNKU"
+kwota = "12.34"
+zwolnione_art_21 = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera gałąź, w której cała kwota jest przychodem, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "zwolnione_art_21"
+powod = "odpowiedź „nie”, więc zwolnienie nie wyłącza kwoty"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 2 pkt 5"
+cytat = "odsetki od środków pieniężnych na rachunkach rozliczeniowych"
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "12.34"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przychod"
+dzialanie = "suma"
+z = ["krok.kwota"]
+wynik = "12.34"
+podstawy = [1]
+
+[[rachunek]]
+krok = "jest_przychodem"
+dzialanie = "ustal"
+z = ["krok.przychod"]
+wynik = true
+podstawy = [1]
+
+[wynik]
+kwota = "12.34"
+przychod = "12.34"
+
+[ustalenia]
+jest_przychodem = true
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

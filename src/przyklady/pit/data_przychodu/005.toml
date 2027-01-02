@@ -1,0 +1,54 @@
+opis = "Jak przykład 004, ale zaliczki kwartalne: zapłata 28.02 jest w tym samym kwartale co wykonanie 10.03, więc przychód powstaje 28.02.2026."
+na_dzien = 2026-02-28
+brak = ["koniec_okresu_rozliczeniowego", "koniec_poprzedniego_okresu", "wybrano_date_wplaty"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "RZECZ_PRAWO_USLUGA"
+data_wykonania = 2026-03-10
+data_faktury = 2026-03-10
+data_zaplaty = 2026-02-28
+faktura_zaliczkowa = false
+okres_kwartalny = true
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera gałąź, w której reguła czyta daty usługi, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "faktura_zaliczkowa"
+powod = "faktura nie jest zaliczkowa, więc nie wyłącza dnia"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 1c"
+cytat = "dzień wydania rzeczy, zbycia prawa majątkowego lub wykonania usługi, albo częściowego wykonania usługi, niepóźniej niż dzień:"
+
+[[rachunek]]
+krok = "data_przychodu"
+dzialanie = "ustal"
+z = ["dane.data_wykonania", "dane.data_faktury", "dane.data_zaplaty", "dane.okres_kwartalny"]
+wynik = 2026-02-28
+podstawy = [1]
+
+[[rachunek]]
+krok = "jest_przychodem"
+dzialanie = "ustal"
+z = ["krok.data_przychodu"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+jest_przychodem = true
+data_przychodu = 2026-02-28
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

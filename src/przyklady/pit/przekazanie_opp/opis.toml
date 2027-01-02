@@ -1,0 +1,20 @@
+pytanie = "Ile wynosi przekazanie 1,5 % podatku należnego na rzecz organizacji pożytku publicznego, gdy kwota nie jest wskazana, gdy jest mniejsza albo większa od limitu, i kiedy program odmawia? Stan liczy się na na_dzien z wydruku, czyli 31 grudnia roku podatkowego."
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+podatek_nalezny = "podatek należny wynikający z zeznania"
+krs = "numer KRS organizacji pożytku publicznego"
+wskazana_kwota = "kwota wpisana w zeznaniu, pusto gdy nic nie wpisano"
+
+[kwoty]
+kwota = "Kwota dla organizacji pożytku publicznego"
+
+[ustalenia]
+
+[odmowy]
+"pit.opp_brak_krs" = "brak numeru KRS organizacji"
+"pit.kwota_ujemna" = "kwota jest ujemna, a program jej nie przyjmuje"
+"pit.opp_ryczalt" = "przy ryczałcie kwotę liczy PIT-28, program jej nie liczy"
+"pit.licz_dla_wspolnika" = "spółka cywilna bez wspólnika, program nie liczy podatku"
+"pit.podatnik_nie_osoba" = "podatnik to spółka, podatku od osób fizycznych nie liczy się"
+"przepisy.brak_reguly" = "na ten dzień nie ma przepisu, bo dzień jest przed 1.04.2026"

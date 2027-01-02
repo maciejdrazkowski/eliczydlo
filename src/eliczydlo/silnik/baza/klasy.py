@@ -278,6 +278,7 @@ TABELE: dict[str, OpisTabeli] = {
         klucze=(Klucz(("odpowiedz_na_id",), gdy=(("odpowiedz_na_id", "IS NOT NULL"), ("wycofano", "IS NULL"))),),
     ),
     "kontrola_celno_skarbowa": OpisTabeli(Klasa.KARTOTEKA, "ordynacja"),
+    "interpretacja_indywidualna": OpisTabeli(Klasa.KARTOTEKA, "ordynacja"),
     "inwestycja_zwolniona": OpisTabeli(Klasa.KARTOTEKA, "pit"),
     "inwestycja_kwota": OpisTabeli(
         Klasa.DECYZJA, "pit", klucz_czynny=("inwestycja_id", "miesiac"), klucze=(Klucz(("cofa_id",)),)
@@ -297,6 +298,8 @@ TABELE: dict[str, OpisTabeli] = {
         Klasa.DECYZJA, "pit", klucz_czynny=("inwestycja_id", "osoba_id"), klucze=(Klucz(("cofa_id",)),)
     ),
     "pozyczka_wspolnika": OpisTabeli(Klasa.KARTOTEKA, "cit"),
+    # Transakcja do dokumentacji cen transferowych. Cofnięcie zostawia wiersz z `cofa_id`.
+    "transakcja_tp": OpisTabeli(Klasa.DECYZJA, "cit", klucze=(Klucz(("cofa_id",)),)),
     "doradca_wersja": OpisTabeli(
         Klasa.DZIENNIK, "doradca", klucze=(Klucz(("miesiac", "numer")),)
     ),
@@ -363,6 +366,7 @@ TABELE: dict[str, OpisTabeli] = {
     ),
     "vat_pojazd_faktura": OpisTabeli(Klasa.KARTOTEKA, "vat", klucze=(Klucz(("faktura_zakupu_id",)),)),
     "vat_zmiana_przeznaczenia": OpisTabeli(Klasa.DECYZJA, "vat", klucze=(Klucz(("cofa_id",)),)),
+    "vat_sprzedaz_rodzaj": OpisTabeli(Klasa.DECYZJA, "vat", klucze=(Klucz(("cofa_id",)),)),
     # Pozycje informacji VAT-UE zapisuje wydanie deklaracji jeden raz. Nie mają kolumny zatwierdzono,
     # a poprawia je korekta deklaracji, nie storno, więc klasa DZIENNIK, jak `deklaracja_uzasadnienie`.
     "deklaracja_vat_ue_pozycja": OpisTabeli(Klasa.DZIENNIK, "vat"),

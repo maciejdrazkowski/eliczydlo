@@ -7,8 +7,10 @@ from datetime import date
 from eliczydlo.moduly.faktury.dane import DaneSposobuWystawienia
 from eliczydlo.moduly.faktury.dane_daty import DaneDatFaktury
 from eliczydlo.moduly.faktury.dane_doslanie import DaneDoslania
+from eliczydlo.moduly.faktury.dane_skutki import DaneKary, DaneSankcji
 from eliczydlo.moduly.faktury.reguly_daty import daty_faktury
 from eliczydlo.moduly.faktury.reguly_doslanie import termin_doslania
+from eliczydlo.moduly.faktury.reguly_skutki import KARA_KSEF, SANKCJA_NABYCA
 from eliczydlo.moduly.faktury.reguly_sposob import sposob_wystawienia
 from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.wybor import Gdy, Wiersz, Wybor
@@ -22,6 +24,9 @@ KODY_ODMOW: tuple[str, ...] = (
     "faktury.przyczyna_trwa",
     "faktury.komunikat_przed_wystawieniem",
     "faktury.koniec_przed_poczatkiem",
+    "faktury.naruszenie_niezgodne",
+    "faktury.kwota_ujemna",
+    "faktury.nie_osoba_fizyczna",
 )
 
 # Gdy() bez warunku: obowiązek dotyczy każdej formy i księgi. Zwolnienie z art. 113a jest wyłączeniem, a nie wejściem.
@@ -45,8 +50,13 @@ TERMIN_DOSLANIA = Wybor(
     wiersze=(Wiersz(gdy=Gdy(), regula=termin_doslania, okno=Okno(OD, None)),),
 )
 
-WYBORY: tuple[Wybor[DaneSposobuWystawienia] | Wybor[DaneDatFaktury] | Wybor[DaneDoslania], ...] = (
+WYBORY: tuple[
+    Wybor[DaneSposobuWystawienia] | Wybor[DaneDatFaktury] | Wybor[DaneDoslania] | Wybor[DaneKary] | Wybor[DaneSankcji],
+    ...,
+] = (
     SPOSOB,
     DATY,
     TERMIN_DOSLANIA,
+    KARA_KSEF,
+    SANKCJA_NABYCA,
 )

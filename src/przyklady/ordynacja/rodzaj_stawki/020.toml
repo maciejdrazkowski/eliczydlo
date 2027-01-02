@@ -1,0 +1,60 @@
+opis = "Ujawnione w kontroli, VAT, zaniżenie 30 000 zł bez kwoty należnej: art. 56b pkt 1 nie wymaga należnej, stawka podwyższona; kod zgłasza brak danych, więc różnica."
+na_dzien = 2026-01-26
+brak = ["termin_deklaracji", "korekta", "nalezna"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+podatek_vat = true
+ujawnienie = "UJAWNIONE_W_KONTROLI"
+zaplata = 2026-01-26
+zanizenie = "30000"
+dzien_po_terminie = 2026-01-27
+sankcja_vat = false
+
+[[pominiete]]
+pole = "zaplata"
+powod = "w tym stanie faktycznym reguła tego pola nie czyta"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56b"
+cytat = "Podwyższoną stawkę odsetek za zwłokę w wysokości 150 % stawki odsetek za zwłokę stosuje się do zaległości w podatku od towarów i usług oraz w podatku akcyzowym w przypadku:"
+
+[[rachunek]]
+krok = "dzien_po_terminie"
+dzialanie = "przyjmij"
+z = ["dane.dzien_po_terminie"]
+wynik = 2026-01-27
+podstawy = []
+
+[[rachunek]]
+krok = "zanizenie"
+dzialanie = "przyjmij"
+z = ["dane.zanizenie"]
+wynik = "30000"
+podstawy = []
+
+[[rachunek]]
+krok = "rodzaj"
+dzialanie = "ustal"
+z = ["dane.ujawnienie", "dane.podatek_vat", "dane.sankcja_vat"]
+wynik = "PODWYZSZONA"
+podstawy = [1]
+
+[[pominiete]]
+pole = "nalezna"
+powod = "przy ujawnieniu w kontroli próg z art. 56b pkt 2 nie dotyczy, więc brak należnej nie blokuje stawki"
+podstawy = [1]
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02
+
+[ustalenia]
+rodzaj = "PODWYZSZONA"

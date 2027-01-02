@@ -1,0 +1,33 @@
+opis = "Wierzytelność wniesiona jako wkład: program nie liczy tego przypadku."
+na_dzien = 2027-03-01
+brak = ["wartosc_z_umowy", "wartosc_rynkowa", "podstawa_kosztu", "odpisy", "przejete_wartosci_z_ksiag", "spolka_opodatkowana_w_ue", "uzasadnienie_ekonomiczne"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+przedmiot = "WIERZYTELNOSC_ALBO_UDZIALY"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22 ust. 1ea"
+cytat = "w zamian za wkład niepieniężny w postaci wierzytelności związanej z prowadzoną działalnością gospodarczą"
+
+[[rachunek]]
+krok = "nieobslugiwany"
+dzialanie = "ustal"
+z = ["dane.przedmiot"]
+wynik = true
+podstawy = [1]
+
+[odmowa]
+kod = "rdzen.aport_nieobslugiwany"
+z = ["dane.przedmiot"]
+podstawy = [1]
+
+[autor]
+sesja = "270-E18-Rdzen"
+dzien = 2027-01-02

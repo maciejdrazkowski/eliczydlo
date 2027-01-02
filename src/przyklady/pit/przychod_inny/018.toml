@@ -1,0 +1,61 @@
+opis = "Wynagrodzenie 50 zł za obsługę pracowniczego programu emerytalnego uczestnika: cała kwota jest przychodem."
+na_dzien = 2026-07-20
+brak = ["na_srodek_trwaly", "z_agencji_z_budzetu", "data_oswiadczenia", "umorzenie_wylaczone", "odplatnosc", "wierzytelnosc_ogolem", "odpisano_w_kosztach"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "WYNAGRODZENIE_PPE"
+kwota = "50.00"
+zwolnione_art_21 = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera gałąź wynagrodzenia, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "zwolnione_art_21"
+powod = "odpowiedź „nie”, więc zwolnienie nie wyłącza kwoty"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 2 pkt 9"
+cytat = "otrzymane wynagrodzenie za obsługę pracowniczego programu emerytalnego uczestnika"
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "50.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przychod"
+dzialanie = "suma"
+z = ["krok.kwota"]
+wynik = "50.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "jest_przychodem"
+dzialanie = "ustal"
+z = ["krok.przychod"]
+wynik = true
+podstawy = [1]
+
+[wynik]
+kwota = "50.00"
+przychod = "50.00"
+
+[ustalenia]
+jest_przychodem = true
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

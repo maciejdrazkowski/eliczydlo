@@ -1,0 +1,28 @@
+pytanie = "Czy za rok podatkowy przysługuje małżonkom, samotnemu rodzicowi albo osobie po śmierci małżonka wspólne rozliczenie, a jeśli nie, dlaczego? Stan liczy się na 31 grudnia roku, bo tego dnia czyta się przepisy roku rozliczenia."
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+sposob = "sposób wspólnego rozliczenia: małżonkowie, po śmierci małżonka albo samotny rodzic"
+rok = "rok podatkowy, którego dotyczy rozliczenie"
+slub = "data zawarcia związku małżeńskiego, gdy była w roku"
+wspolnosc = "czy małżonkowie byli we wspólności majątkowej w roku"
+zgon = "data zgonu małżonka, gdy nastąpił"
+zeznanie = "dzień złożenia zeznania, od którego zależy, czy zgon był przed zeznaniem"
+stan_samotny = "czy podatnik samotnie wychowuje dzieci według art. 6 ust. 4c"
+wychowuje_z_drugim_rodzicem = "czy drugi rodzic wychowuje dziecko wspólnie z podatnikiem"
+dzieci = "dzieci w rozliczeniu: rodzaj, data urodzenia i dochód"
+liniowy_lub_ryczalt = "czy ktoś z rozliczenia stosuje art. 30c albo ustawę o ryczałcie"
+tonazowy_lub_okretowy = "czy ktoś podlega podatkowi tonażowemu albo przemysłowi okrętowemu"
+nierezydent = "przychody nierezydenta: w Polsce, całkowite, certyfikat i wymiana informacji"
+
+[kwoty]
+
+[ustalenia]
+przysluguje = "Prawo do wspólnego rozliczenia"
+
+[odmowy]
+"pit.licz_dla_wspolnika" = "spółka cywilna: dochód liczy się u wspólników, nie w spółce"
+"pit.nierezydent_bez_przychodow" = "przychody całkowite nierezydenta są zerem"
+"pit.podatnik_nie_osoba" = "spółka z o.o., PIT jej nie dotyczy"
+"pit.wspolne_brak_daty" = "przy zgonie małżonka brakuje daty zgonu albo dnia zeznania"
+"przepisy.brak_reguly" = "na ten dzień nie ma przepisu, bo dzień jest przed 1.01.2026"

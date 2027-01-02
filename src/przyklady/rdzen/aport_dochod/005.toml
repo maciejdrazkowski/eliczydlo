@@ -1,0 +1,110 @@
+opis = "Przedsiębiorstwo bez przejętych wartości z ksiąg: zwolnienia nie ma, dochód to przychód minus koszt."
+na_dzien = 2027-03-01
+brak = []
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+przedmiot = "PRZEDSIEBIORSTWO"
+wartosc_z_umowy = "300000.00"
+wartosc_rynkowa = "300000.00"
+podstawa_kosztu = "200000.00"
+odpisy = "0"
+przejete_wartosci_z_ksiag = false
+spolka_opodatkowana_w_ue = true
+uzasadnienie_ekonomiczne = true
+
+[[pominiete]]
+pole = "odpisy"
+powod = "Odpisy dotyczą tylko środka trwałego, tu nie wchodzą do kosztu."
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 17 ust. 1 pkt 9"
+cytat = "za przychód uważa się wartość rynkową takiego wkładu określoną na dzień przeniesienia własności przedmiotu wkładu niepieniężnego"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22 ust. 1e pkt 1"
+cytat = "wartości początkowej przedmiotu wkładu, zaktualizowanej zgodnie z odrębnymi przepisami, pomniejszonej o sumę dokonanych przed wniesieniem tego wkładu odpisów amortyzacyjnych"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22 ust. 1e pkt 6"
+cytat = "niewyższej jednak niż wartość tych udziałów (akcji) lub wkładów z dnia ich objęcia"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 1 pkt 109"
+cytat = "jeżeli przedmiotem wkładu niepieniężnego jest przedsiębiorstwo lub jego zorganizowana część"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24 ust. 23"
+cytat = "Przepis art. 21 ust. 1 pkt 109 ma zastosowanie wyłącznie w przypadku, gdy spółka przejmująca majątek podlega opodatkowaniu w państwie członkowskim Unii Europejskiej lub innym państwie należącym do Europejskiego Obszaru Gospodarczego od całości swoich dochodów"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24 ust. 19"
+cytat = "w przypadkach, gdy głównym lub jednym z głównych celów połączenia spółek, podziału spółek, wymiany udziałów lub wniesienia wkładu niepieniężnego jest uniknięcie lub uchylenie się od opodatkowania"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24 ust. 20"
+cytat = "Jeżeli połączenie spółek, podział spółek, wymiana udziałów lub wniesienie wkładu niepieniężnego nie zostały przeprowadzone z uzasadnionych przyczyn ekonomicznych"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30b ust. 2 pkt 5"
+cytat = "różnica pomiędzy przychodem określonym zgodnie z art. 17 ust. 1 pkt 9 a kosztami uzyskania przychodów określonymi na podstawie art. 22 ust. 1e"
+
+[[rachunek]]
+krok = "przychod"
+dzialanie = "wieksza"
+z = ["dane.wartosc_z_umowy", "dane.wartosc_rynkowa"]
+wynik = "300000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "koszt"
+dzialanie = "mniejsza"
+z = ["dane.podstawa_kosztu", "krok.przychod"]
+wynik = "200000.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "zwolnienie"
+dzialanie = "ustal"
+z = ["dane.przedmiot", "dane.przejete_wartosci_z_ksiag", "dane.spolka_opodatkowana_w_ue", "dane.uzasadnienie_ekonomiczne"]
+wynik = false
+podstawy = [4, 5, 6, 7]
+
+[[rachunek]]
+krok = "dochod"
+dzialanie = "roznica"
+z = ["krok.przychod", "krok.koszt"]
+wynik = "100000.00"
+podstawy = [1, 3]
+
+[[rachunek]]
+krok = "zeznanie"
+dzialanie = "ustal"
+z = ["krok.dochod"]
+wynik = "PIT-38"
+podstawy = [8]
+
+[wynik]
+dochod = "100000.00"
+
+[ustalenia]
+zwolnienie = false
+zeznanie = "PIT-38"
+
+[autor]
+sesja = "270-E18-Rdzen"
+dzien = 2027-01-02

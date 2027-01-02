@@ -1,0 +1,39 @@
+opis = "Zaliczka dochodowa nie dostaje urzędu z tej reguły: dla niej obowiązują osobne zasady."
+na_dzien = 2026-12-31
+brak = ["urzad_po_zmianie", "urzad_postepowania"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+sprawa = "ZALICZKA_DOCHODOWA"
+moment = "BEZ_ZMIANY"
+urzad_pierwszego_dnia = "Alfa"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 18 § 2"
+cytat = "w drodze rozporządzenia, przypadki, w których, w razie zmiany właściwości miejscowej w trakcie roku podatkowego lub okresu rozliczeniowego, właściwym organem podatkowym jest organ inny niż wymieniony w § 1"
+
+[[pominiete]]
+pole = "moment"
+powod = "odmowa zapada przed wyborem urzędu, więc moment zmiany nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "urzad_pierwszego_dnia"
+powod = "odmowa zapada przed wyborem urzędu, więc urząd z pierwszego dnia nie wchodzi do rachunku"
+podstawy = []
+
+[odmowa]
+kod = "ordynacja.urzad_podatku_dochodowego"
+pole = "sprawa"
+z = ["dane.sprawa"]
+podstawy = [1]
+
+[autor]
+sesja = "267-E15-Ord-Korekty"
+dzien = 2027-01-02

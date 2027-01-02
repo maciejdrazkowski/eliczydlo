@@ -1,0 +1,66 @@
+opis = "Wpłata z kasy 7.05 przy wyborze, że wpłata jest przychodem w dniu pobrania: przychód powstaje 7.05.2026, a wybór wykazuje się w zeznaniu."
+na_dzien = 2026-05-07
+brak = ["data_wykonania", "data_faktury", "koniec_okresu_rozliczeniowego", "koniec_poprzedniego_okresu"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "WPLATA_Z_KASY"
+data_zaplaty = 2026-05-07
+faktura_zaliczkowa = false
+okres_kwartalny = false
+wybrano_date_wplaty = true
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera gałąź, w której dzień wpłaty zależy od wyboru, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "faktura_zaliczkowa"
+powod = "wpłata z kasy nie jest dokumentowana fakturą zaliczkową"
+podstawy = [1]
+
+[[pominiete]]
+pole = "okres_kwartalny"
+powod = "przy wyborze dzień wpłaty rozstrzyga, okres zaliczek nie zmienia go"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 1j"
+cytat = "za datę powstania przychodu podatnik może uznać dzień pobrania wpłaty."
+
+[[rachunek]]
+krok = "wykazac_w_zeznaniu"
+dzialanie = "ustal"
+z = ["dane.wybrano_date_wplaty"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "data_przychodu"
+dzialanie = "ustal"
+z = ["dane.data_zaplaty", "dane.wybrano_date_wplaty"]
+wynik = 2026-05-07
+podstawy = [1]
+
+[[rachunek]]
+krok = "jest_przychodem"
+dzialanie = "ustal"
+z = ["krok.data_przychodu"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+jest_przychodem = true
+data_przychodu = 2026-05-07
+wykazac_w_zeznaniu = true
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

@@ -1,0 +1,58 @@
+opis = "Spółka z o.o. płaci CIT: PIT się tu nie liczy, odmowa."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+dzien_zeznania = 2027-04-30
+ostatni_rok_formy = false
+
+[dane.warunki]
+strona = "WIERZYCIEL"
+wartosc_w_ksiedze = "10000.00"
+brutto = "12300.00"
+nieuregulowane = "12300.00"
+udzial_licznik = "1"
+udzial_mianownik = "1"
+termin_zaplaty = 2026-07-01
+data_faktury = 2026-06-01
+dzien_badania = 2027-04-30
+transakcja_handlowa = true
+powiazany = false
+dluznik_w_postepowaniu = false
+opodatkowane_w_polsce = true
+w_kosztach_inaczej = false
+metoda_kasowa = false
+
+[[pominiete]]
+pole = "dzien_zeznania"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [1]
+
+[[pominiete]]
+pole = "ostatni_rok_formy"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [1]
+
+[[pominiete]]
+pole = "warunki"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [1]
+
+[odmowa]
+kod = "pit.podatnik_nie_osoba"
+z = []
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26i ust. 1"
+cytat = "może być zmniejszona o zaliczaną do przychodów należnych wartość wierzytelności o zapłatę świadczenia pieniężnego"
+
+[autor]
+sesja = "263-E11-Pit-ZleDlugi"
+dzien = 2027-01-02

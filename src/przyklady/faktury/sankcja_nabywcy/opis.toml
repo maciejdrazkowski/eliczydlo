@@ -1,0 +1,26 @@
+pytanie = "Czy nabywca faktury do paragonu bez numeru identyfikacyjnego ma dodatkowe zobowiązanie podatkowe i w jakiej kwocie? Stan liczy się na dzień ujęcia faktury w ewidencji."
+dzien = "dzien_zdarzenia"
+
+[pola]
+naruszenie = "faktura do paragonu bez numeru identyfikacyjnego była ujęta w ewidencji VAT"
+podatek = "kwota podatku wykazanego na fakturze"
+odpowiada_karnie = "osoba fizyczna odpowiada karnie za ten sam czyn, brak dla spółki"
+
+[kwoty]
+podatek = "podatek wykazany na fakturze"
+dodatkowe_surowe = "dodatkowe zobowiązanie przed zaokrągleniem do grosza"
+dodatkowe_zobowiazanie = "dodatkowe zobowiązanie podatkowe po zaokrągleniu do grosza"
+"faktury.dodatkowe_zobowiazanie_nabywcy" = "procent podatku, 100 %"
+
+[ustalenia]
+
+[odmowy]
+"faktury.bez_ewidencji_vat" = "podatnik zwolniony z VAT nie prowadzi ewidencji, której dotyczy ta sankcja"
+"faktury.nie_osoba_fizyczna" = "spółka nie jest osobą fizyczną, więc nie może odpowiadać karnie za ten czyn"
+"faktury.kwota_ujemna" = "podatek na fakturze jest ujemny"
+"przepisy.brak_reguly" = "dzień ujęcia faktury jest przed 1 stycznia 2020, więc przepisu nie ma"
+
+[[watpliwosc]]
+pole = "podatek"
+jednostka = "art. 109a ustawy o VAT"
+opis = "Zaokrąglenie do grosza to założenie programu, bo kwotę ustala organ w decyzji. Wynik mówi, że urząd może ją zaokrąglić."

@@ -1,0 +1,72 @@
+opis = "Operacja z grudnia 2026 ujęta w styczniu 2027, gdy rok 2026 jest jeszcze otwarty: zapis odmawia."
+na_dzien = 2027-01-05
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[autor]
+sesja = "268-E16-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+rok_operacji_otwarty = true
+data_zaksiegowania = 2027-01-05
+konta_w_dniu = []
+tolerancja = "0"
+
+[dane.okres]
+od = 2027-01-01
+do = 2027-12-31
+
+[dane.polecenie]
+data_operacji = 2026-12-30
+data_ujecia = 2027-01-05
+rodzaj_dowodu = "ZEWNETRZNY_OBCY"
+numer_dowodu = "FV 1"
+opis = "Zakup towaru z VAT"
+osoba_odpowiedzialna = "Osoba Testowa"
+dowody_zrodlowe = []
+
+[[dane.polecenie.pozycje]]
+konto = "402"
+strona = "WN"
+kwota = "1230.00"
+
+[[dane.polecenie.pozycje]]
+konto = "210"
+strona = "MA"
+kwota = "1230.00"
+
+[[pominiete]]
+pole = "okres"
+powod = "Ujęcie w roku 2027 wyznacza okres, ale kwoty go nie czytają."
+podstawy = []
+
+[[pominiete]]
+pole = "data_zaksiegowania"
+powod = "Dzień zapisu nie jest potrzebny, bo odmowa pada przed ustaleniem na bieżąco."
+podstawy = []
+
+[[pominiete]]
+pole = "konta_w_dniu"
+powod = "Lista kont na bieżąco nie zmienia odmowy roku."
+podstawy = []
+
+[[pominiete]]
+pole = "tolerancja"
+powod = "Tolerancja wchodzi tylko przy dowodzie przeliczanym z waluty obcej."
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 20 ust. 1"
+cytat = "Do ksiąg rachunkowych okresu sprawozdawczego należy wprowadzić, w postaci zapisu, każde zdarzenie, które nastąpiło w tym okresie sprawozdawczym."
+
+[odmowa]
+kod = "ksiegi.zly_rok_ujecia"
+pole = "data_ujecia"
+z = ["dane.polecenie.data_operacji", "dane.rok_operacji_otwarty"]
+podstawy = [1]

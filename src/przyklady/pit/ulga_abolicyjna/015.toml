@@ -1,0 +1,49 @@
+opis = "Dzień 31.03.2026 jest przed 1.04.2026, więc program nie zna przepisu na ten dzień."
+na_dzien = 2026-03-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podatek_proporcjonalny = "10000.00"
+podatek_z_wylaczeniem = "8641.00"
+zrodlo_objete = true
+kraj_wylaczony = false
+praca_poza_ladem = false
+
+[[pominiete]]
+pole = "podatek_proporcjonalny"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "podatek_z_wylaczeniem"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "zrodlo_objete"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "kraj_wylaczony"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "praca_poza_ladem"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = []
+podstawy = []
+
+[autor]
+sesja = "265-E13-Pit-Wspolne"
+dzien = 2027-01-02

@@ -1,0 +1,36 @@
+pytanie = "Czy zapis dekretu w księgach rachunkowych jest kompletny, zbilansowany, ujęty w miesiącu operacji i w otwartym roku, z poprawnym przeliczeniem waluty i właściwym rodzajem dowodu?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+okres = "Rok obrotowy, w którym ma się znaleźć zapis"
+polecenie = "Polecenie zapisu: daty, dowód, opis, osoba odpowiedzialna, pozycje, kurs i pola dowodu korygującego lub zastępczego"
+rok_operacji_otwarty = "Czy rok, do którego należy operacja, jest jeszcze otwarty"
+data_zaksiegowania = "Dzień, w którym zapis wprowadzono do ksiąg"
+konta_w_dniu = "Konta ujmowane na bieżąco, których zapis dotyczy"
+tolerancja = "Dopuszczalna różnica między kwotą w złotych a przeliczeniem waluty"
+
+[kwoty]
+suma_wn = "Suma po stronie Wn"
+suma_ma = "Suma po stronie Ma"
+
+[ustalenia]
+bilans = "Strony Wn i Ma są równe"
+miesiac_ujecia = "Miesiąc ujęcia"
+na_biezaco = "Ujęte na bieżąco"
+
+[odmowy]
+"ksiegi.brak_kursu" = "Pozycja w walucie nie ma kursu tej waluty albo kurs dotyczy innej waluty"
+"ksiegi.dekret_niepelny" = "Brak opisu, numeru dowodu, osoby odpowiedzialnej albo mniej niż dwóch pozycji, albo pozycja bez pary waluty i kwoty w walucie"
+"ksiegi.dekret_niezbilansowany" = "Suma po stronie Wn i suma po stronie Ma są różne"
+"ksiegi.dowod_zastepczy" = "Dowód zastępczy bez uzasadnienia, albo uzasadnienie przy innym dowodzie, albo odpowiedź o zakup przy innym dowodzie"
+"ksiegi.dowod_zastepczy_pytanie" = "Dowód zastępczy bez odpowiedzi, czy operacja to zakup VAT albo skup metali nieżelaznych"
+"ksiegi.dowod_zastepczy_zakazany" = "Dowód zastępczy przy zakupie VAT albo skupie metali nieżelaznych od ludności"
+"ksiegi.dowod_zbiorczy" = "Dowód zbiorczy bez wykazu dowodów źródłowych albo wykaz przy innym dowodzie"
+"ksiegi.korekta_pola" = "Dowód korygujący bez wskazanego dekretu albo powodu, albo wskazanie przy innym dowodzie"
+"ksiegi.mieszane_znaki" = "Zapis ma jednocześnie kwoty dodatnie i ujemne"
+"ksiegi.nie_prowadzi_ksiag" = "Firma prowadzi KPiR albo ewidencję ryczałtu, więc dekret z ksiąg rachunkowych jej nie dotyczy"
+"ksiegi.ujecie_przed_operacja" = "Dzień ujęcia jest wcześniejszy niż dzień operacji"
+"ksiegi.zla_kwota" = "Kwota pozycji jest zerowa albo ma więcej niż dwa miejsca po przecinku"
+"ksiegi.zle_przeliczenie" = "Kwota w złotych różni się od przeliczenia waluty o więcej niż tolerancja"
+"ksiegi.zly_miesiac_ujecia" = "Operacja i ujęcie należą do różnych miesięcy, a dowód nie jest korygujący"
+"ksiegi.zly_rok_ujecia" = "Operacja należy do roku, który jest jeszcze otwarty, a ujęcie jest poza tym rokiem"

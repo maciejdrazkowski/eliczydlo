@@ -1,0 +1,81 @@
+opis = "Dekret dla JDG prowadzącej KPiR: firma nie prowadzi ksiąg rachunkowych, więc czynność z ksiąg jej nie dotyczy."
+na_dzien = 2027-03-10
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[autor]
+sesja = "268-E16-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+rok_operacji_otwarty = false
+data_zaksiegowania = 2027-03-10
+konta_w_dniu = []
+tolerancja = "0"
+
+[dane.okres]
+od = 2027-01-01
+do = 2027-12-31
+
+[dane.polecenie]
+data_operacji = 2027-03-10
+data_ujecia = 2027-03-10
+rodzaj_dowodu = "ZEWNETRZNY_OBCY"
+numer_dowodu = "FV 1"
+opis = "Zakup towaru"
+osoba_odpowiedzialna = "Osoba Testowa"
+dowody_zrodlowe = []
+
+[[dane.polecenie.pozycje]]
+konto = "402"
+strona = "WN"
+kwota = "1230.00"
+
+[[dane.polecenie.pozycje]]
+konto = "210"
+strona = "MA"
+kwota = "1230.00"
+
+[[pominiete]]
+pole = "okres"
+powod = "Brak to odmowa wiersza przed czytaniem danych, więc żadne pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "rok_operacji_otwarty"
+powod = "Brak to odmowa wiersza przed czytaniem danych, więc żadne pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "polecenie"
+powod = "Brak to odmowa wiersza przed czytaniem danych, więc żadne pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "data_zaksiegowania"
+powod = "Brak to odmowa wiersza przed czytaniem danych, więc żadne pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "konta_w_dniu"
+powod = "Brak to odmowa wiersza przed czytaniem danych, więc żadne pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "tolerancja"
+powod = "Brak to odmowa wiersza przed czytaniem danych, więc żadne pole nie wchodzi do rachunku."
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 2 ust. 2"
+cytat = "mogą stosować zasady rachunkowości określone ustawą"
+
+[odmowa]
+kod = "ksiegi.nie_prowadzi_ksiag"
+z = []
+podstawy = [1]

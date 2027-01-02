@@ -867,6 +867,18 @@ od_rodzaj = "wprowadzony"
 od_podstawa = { eli = "DU/2026/875", jednostka = "art. 22" }
 podstawy = [{ eli = "DU/2026/875", jednostka = "art. 20 ust. 1" }, { eli = "DU/2026/875", jednostka = "art. 20 ust. 2" }]
 
+# Pisma automatyczne w e-US udostępnia się od 1.01.2027 (N11-2-9).
+[[okres]]
+klucz = "ordynacja.pisma_automatyczne"
+nazwa = "Okres, od którego pisma automatyczne są udostępniane na koncie w e-Urzędzie Skarbowym"
+gdzie_szukac = "art. 35ca ust. 1 ustawy o KAS (DU/2016/1947, wprowadzony DU/2026/1098 art. 42 pkt 2): pisma podatników udostępniane automatycznie"
+
+[[okres.wersja]]
+od = 2027-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2026/1098", jednostka = "art. 46" }
+podstawy = [{ eli = "DU/2016/1947", jednostka = "art. 35ca ust. 1" }]
+
 [[fakt]]
 klucz = "ordynacja.odsetki_handlowe"
 nazwa = "Odsetki za opóźnienie w transakcjach handlowych, dłużnik inny niż publiczny podmiot leczniczy"
@@ -1070,6 +1082,61 @@ wzor = { typ = "po_dniach", liczba = 14 }
 przesuniecie = "BRAK"
 podstawy = [{ eli = "DU/1997/926", jednostka = "art. 150 § 1 pkt 1" }]
 
+# Odbiór pisma w e-US (N11-2-4). Datę wejścia art. 35e ust. 10 pkt 1 przejęto z reguły doręczeń tego kroku (17.07.2024),
+# bo tekst DU/2026/1492 jej nie podaje. Opiekun aktów ma ją potwierdzić.
+[[termin]]
+klucz = "ordynacja.e_us_dni"
+nazwa = "Termin odbioru pisma w e-US, koniec okresu 14 dni licząc od dnia po umieszczeniu"
+gdzie_szukac = "art. 35e ust. 10 pkt 1 ustawy o KAS (DU/2016/1947): 14 dni licząc od dnia następującego po umieszczeniu pisma na koncie"
+
+[[termin.wersja]]
+od = 2024-07-17
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2016/1947", jednostka = "art. 35e ust. 10 pkt 1" }
+wzor = { typ = "po_dniach", liczba = 14 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2016/1947", jednostka = "art. 35e ust. 10 pkt 1" }]
+
+# Pisma automatyczne w e-US, wpłaty po akceptacji i korekty bez odsetek (N11-2-9). Od 1.01.2027 według art. 46 DU/2026/1098.
+[[termin]]
+klucz = "ordynacja.informacja_o_wplacie"
+nazwa = "Termin informacji o braku wpłaty po piśmie automatycznym: miesiąc po terminie płatności"
+gdzie_szukac = "art. 35cc ust. 1 ustawy o KAS (DU/2016/1947, wprowadzony DU/2026/1098 art. 42 pkt 2): w terminie miesiąca po dniu upływu terminu płatności"
+
+[[termin.wersja]]
+od = 2027-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2026/1098", jednostka = "art. 46" }
+wzor = { typ = "po_miesiacach", liczba = 1 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2016/1947", jednostka = "art. 35cc ust. 1" }]
+
+[[termin]]
+klucz = "ordynacja.wplata_po_informacji"
+nazwa = "Termin wpłaty po informacji o braku wpłaty z pisma automatycznego: 7 dni od doręczenia"
+gdzie_szukac = "art. 35cc ust. 1 ustawy o KAS (DU/2016/1947): 7 dni od doręczenia informacji"
+
+[[termin.wersja]]
+od = 2027-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2026/1098", jednostka = "art. 46" }
+wzor = { typ = "po_dniach", liczba = 7 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2016/1947", jednostka = "art. 35cc ust. 1" }]
+
+[[termin]]
+klucz = "ordynacja.sprzeciw_od_korekty"
+nazwa = "Termin sprzeciwu od korekty organu: 14 dni od doręczenia informacji o korekcie"
+gdzie_szukac = "art. 274 § 3 ustawy Ordynacja podatkowa: 14 dni od doręczenia informacji o korekcie"
+
+[[termin.wersja]]
+od = 2026-04-21
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/1997/926", jednostka = "art. 274 § 3" }
+wzor = { typ = "po_dniach", liczba = 14 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 274 § 3" }]
+
 [[termin]]
 klucz = "ordynacja.dzien_nastepny_roboczy"
 nazwa = "Następny dzień roboczy, gdy ostatni dzień terminu przypada na dzień wolny"
@@ -1108,4 +1175,48 @@ od_podstawa = { eli = "DU/1997/926", jednostka = "art. 236 § 2" }
 wzor = { typ = "po_dniach", liczba = 7 }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1997/926", jednostka = "art. 236 § 2" }]
+
+# Interpretacja indywidualna. Opłata i termin wydania od nowelizacji z 21.04.2026, a liczba miesięcy z tekstu DU/2023/2383.
+[[fakt]]
+klucz = "ordynacja.interpretacja_oplata"
+nazwa = "Opłata za wniosek o interpretację indywidualną, za każdy odrębny stan faktyczny"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 14f § 1 i 2 ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): wniosek podlega opłacie 40 zł od każdego odrębnego stanu faktycznego"
+
+[[fakt.wersja]]
+od = 2026-04-21
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/622"
+wartosc = "40"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 14f § 1" }, { eli = "DU/1997/926", jednostka = "art. 14f § 2" }]
+
+[[termin]]
+klucz = "ordynacja.interpretacja_oplata_termin"
+nazwa = "Termin wpłaty opłaty za wniosek o interpretację"
+gdzie_szukac = "art. 14f § 1 ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2026 poz. 622): opłatę wpłaca się w terminie 7 dni od złożenia wniosku; dzień wolny przesuwa termin na następny dzień roboczy (art. 12 § 5)"
+
+[[termin.wersja]]
+od = 2026-04-21
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/622"
+wzor = { typ = "po_dniach", liczba = 7 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 14f § 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[fakt]]
+klucz = "ordynacja.interpretacja_miesiace"
+nazwa = "Liczba miesięcy na wydanie interpretacji indywidualnej"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 14d § 1 ustawy Ordynacja podatkowa (tekst jednolity Dz.U. 2023 poz. 2383, stan 2023-11-06): interpretację wydaje się nie później niż w terminie 3 miesięcy od dnia otrzymania wniosku, a do terminu nie wlicza się okresów z art. 139 § 4"
+
+[[fakt.wersja]]
+od = 2023-11-06
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/2383"
+wartosc = "3"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 14d § 1" }]
 

@@ -1,0 +1,152 @@
+opis = "Samotny rodzic, dziecko uczące się urodzone 2.01.2001: 25 lat przypada 2.01.2026, więc dziecko jeszcze spełnia warunek."
+na_dzien = 2026-12-31
+brak = ["slub", "zgon", "zeznanie", "nierezydent"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+sposob = "SAMOTNY_RODZIC"
+rok = "2026"
+wspolnosc = false
+stan_samotny = true
+wychowuje_z_drugim_rodzicem = false
+dzieci = [{ rodzaj = "UCZACE_SIE", urodzone = 2001-01-02, dochody = "23741.87" }]
+liniowy_lub_ryczalt = false
+tonazowy_lub_okretowy = false
+
+[[fakt]]
+id = "wiek"
+klucz = "pit.wiek_uczacego"
+wartosc = "25"
+podstawy = [3]
+
+[[fakt]]
+id = "renta"
+klucz = "pit.renta_socjalna"
+wartosc = "1978.49"
+podstawy = [5, 6]
+
+[[fakt]]
+id = "krotnosc"
+klucz = "pit.renta_krotnosc"
+wartosc = "12"
+podstawy = [4]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 4c"
+cytat = "jeżeli ten rodzic lub opiekun w roku podatkowym samotnie wychowuje dzieci"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 4f"
+cytat = "nie ma zastosowania do osoby, która wychowuje wspólnie z drugim rodzicem albo opiekunem prawnym co najmniej jedno dziecko"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 4c pkt 3"
+cytat = "pełnoletnie do ukończenia 25. roku życia, uczące się w szkołach"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 4e"
+cytat = "w łącznej wysokości przekraczającej dwunastokrotność kwoty renty socjalnej"
+
+[[podstawa]]
+eli = "DU/2003/1268"
+jednostka = "art. 6 ust. 1"
+cytat = "Renta socjalna wynosi 100 % kwoty najniższej renty z tytułu całkowitej niezdolności do pracy ustalonej"
+
+[[podstawa]]
+eli = "MP/2026/220"
+jednostka = "pkt 1 lit. a"
+cytat = "1978,49 zł miesięcznie"
+
+[[pominiete]]
+pole = "sposob"
+powod = "wybiera gałąź samotnego rodzica, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "rok"
+powod = "służy tylko do porównania z datą urodzenia w przesunięciu"
+podstawy = []
+
+[[pominiete]]
+pole = "wspolnosc"
+powod = "czytana tylko przy małżonkach"
+podstawy = []
+
+[[rachunek]]
+krok = "stan_samotny"
+dzialanie = "ustal"
+z = ["dane.stan_samotny"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "bez_wspolnego_wychowania"
+dzialanie = "ustal"
+z = ["dane.wychowuje_z_drugim_rodzicem"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "dziecko1_25_urodziny"
+dzialanie = "przesun:LATA"
+z = ["dane.dzieci.0.urodzone", "fakt.wiek"]
+wynik = 2026-01-02
+podstawy = [3]
+
+[[rachunek]]
+krok = "limit_dochodu_1"
+dzialanie = "iloczyn"
+z = ["fakt.renta", "fakt.krotnosc"]
+wynik = "23741.88"
+podstawy = [4]
+
+[[rachunek]]
+krok = "dziecko1_dochod_w_limicie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.dzieci.0.dochody", "krok.limit_dochodu_1"]
+wynik = true
+podstawy = [4]
+
+[[rachunek]]
+krok = "liniowy_lub_ryczalt"
+dzialanie = "ustal"
+z = ["dane.liniowy_lub_ryczalt"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "tonazowy_lub_okretowy"
+dzialanie = "ustal"
+z = ["dane.tonazowy_lub_okretowy"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "dziecko_ust_4c"
+dzialanie = "ustal"
+z = ["krok.dziecko1_25_urodziny", "krok.dziecko1_dochod_w_limicie"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "przysluguje"
+dzialanie = "ustal"
+z = ["krok.stan_samotny", "krok.bez_wspolnego_wychowania", "krok.dziecko_ust_4c", "krok.liniowy_lub_ryczalt", "krok.tonazowy_lub_okretowy"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+przysluguje = true
+
+[autor]
+sesja = "265-E13-Pit-Wspolne"
+dzien = 2027-01-02

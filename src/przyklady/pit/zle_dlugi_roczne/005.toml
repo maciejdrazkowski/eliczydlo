@@ -1,0 +1,149 @@
+opis = "Podstawa 50 000 zł, uregulowane zobowiązania 6 000 zł: zmniejszenie 6 000 zł."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podstawa_po_ulgach = "50000"
+strata_ze_zrodla = "0"
+wierzytelnosci = "0"
+zobowiazania = "0"
+wierzytelnosci_uregulowane = "0"
+zobowiazania_uregulowane = "6000"
+reszty = []
+
+[[fakt]]
+id = "lata"
+klucz = "pit.zly_dlug_lata_przeniesienia"
+wartosc = "3"
+podstawy = [1]
+
+[[rachunek]]
+krok = "doliczenia"
+dzialanie = "suma"
+z = ["dane.zobowiazania", "dane.wierzytelnosci_uregulowane"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "prawo_roku"
+dzialanie = "suma"
+z = ["dane.wierzytelnosci", "dane.zobowiazania_uregulowane"]
+wynik = "6000"
+podstawy = [3]
+
+[[rachunek]]
+krok = "zmniejszenie_roku"
+dzialanie = "mniejsza"
+z = ["krok.prawo_roku", "dane.podstawa_po_ulgach"]
+wynik = "6000"
+podstawy = [3, 1]
+
+[[rachunek]]
+krok = "zwiekszenie"
+dzialanie = "suma"
+z = ["krok.doliczenia"]
+wynik = "0"
+podstawy = [4]
+
+[[rachunek]]
+krok = "strata_po"
+dzialanie = "zero"
+z = ["dane.strata_ze_zrodla"]
+wynik = "0"
+podstawy = [5]
+
+[[rachunek]]
+krok = "prawo_niewykorzystane"
+dzialanie = "roznica"
+z = ["krok.prawo_roku", "krok.zmniejszenie_roku"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa_po_zmniejszeniu_roku"
+dzialanie = "roznica"
+z = ["dane.podstawa_po_ulgach", "krok.zmniejszenie_roku"]
+wynik = "44000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "reszty_wazne"
+dzialanie = "zero"
+z = ["dane.podstawa_po_ulgach"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zmniejszenie_z_lat"
+dzialanie = "mniejsza"
+z = ["krok.reszty_wazne", "krok.podstawa_po_zmniejszeniu_roku"]
+wynik = "0"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "zmniejszenie"
+dzialanie = "suma"
+z = ["krok.zmniejszenie_roku", "krok.zmniejszenie_z_lat"]
+wynik = "6000"
+podstawy = [3]
+
+[[rachunek]]
+krok = "reszta_wazna_niewykorzystana"
+dzialanie = "roznica"
+z = ["krok.reszty_wazne", "krok.zmniejszenie_z_lat"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "reszta_razem"
+dzialanie = "suma"
+z = ["krok.prawo_niewykorzystane", "krok.reszta_wazna_niewykorzystana"]
+wynik = "0"
+podstawy = [1]
+
+[[pominiete]]
+pole = "reszty"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [3]
+
+[wynik]
+zmniejszenie_roku = "6000"
+zmniejszenie_z_lat = "0"
+zmniejszenie = "6000"
+zwiekszenie = "0"
+strata_po = "0"
+reszta_razem = "0"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26i ust. 3"
+cytat = "niedłużej jednak niż przez okres 3 lat, licząc od końca roku podatkowego, za który powstało prawo do zmniejszenia"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26i ust. 8"
+cytat = "zobowiązanie zostanie uregulowane, podatnik zmniejsza podstawę obliczenia podatku lub zwiększa stratę"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26i ust. 1"
+cytat = "może być zmniejszona o zaliczaną do przychodów należnych wartość wierzytelności o zapłatę świadczenia pieniężnego"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26i ust. 4"
+cytat = "Jeżeli wartość zobowiązania, o którym mowa w ust. 2 pkt 2, jest wyższa od kwoty straty podlegającej zmniejszeniu na podstawie ust. 2 pkt 2"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26i ust. 2"
+cytat = "Jeżeli podatnik poniósł stratę ze źródła, z którym związana jest transakcja handlowa"
+
+[autor]
+sesja = "263-E11-Pit-ZleDlugi"
+dzien = 2027-01-02

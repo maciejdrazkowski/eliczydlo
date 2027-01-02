@@ -1,0 +1,20 @@
+opis = "Wspólnik na ryczałcie: program nie liczy wystąpienia, więc dane nie mają znaczenia."
+na_dzien = 2026-07-10
+brak = ["srodki", "nadwyzka", "wyplaty", "wydatki_niekosztowe", "wydatki_na_udzial"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "EWIDENCJA"
+opodatkowanie = "RYCZALT"
+vat = "CZYNNY"
+
+[dane]
+
+[odmowa]
+kod = "rdzen.wystapienie_ryczalt"
+z = []
+podstawy = []
+
+[autor]
+sesja = "270-E18-Rdzen"
+dzien = 2027-01-02

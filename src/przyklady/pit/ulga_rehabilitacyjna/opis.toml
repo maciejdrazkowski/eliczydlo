@@ -1,0 +1,19 @@
+pytanie = "Ile wynosi ulga rehabilitacyjna z wydatków z limitem 2280 zł na rodzaj, z progiem 100 zł miesięcznie na leki i bez limitu, i kiedy program odmawia? Stan liczy się na na_dzien z wydruku, czyli 31 grudnia roku podatkowego."
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+wydatki = "lista wydatków rehabilitacyjnych z rodzajem, kwotą, dofinansowaniem, miesiącem dla leków i odpowiedziami o orzeczeniu i dochodzie osoby"
+
+[kwoty]
+odliczenie = "Ulga rehabilitacyjna"
+
+[ustalenia]
+
+[odmowy]
+"pit.rehabilitacja_brak_odpowiedzi" = "brak odpowiedzi o orzeczeniu albo o dochodzie osoby"
+"pit.leki_brak_miesiaca" = "wydatek na leki nie ma miesiąca"
+"pit.dofinansowanie_za_duze" = "dofinansowanie jest większe niż wydatek"
+"pit.odliczenie_nie_dla_liniowego" = "przy podatku liniowym ulgi rehabilitacyjnej nie ma"
+"pit.licz_dla_wspolnika" = "spółka cywilna bez wspólnika, program nie liczy podatku"
+"pit.podatnik_nie_osoba" = "podatnik to spółka, podatku od osób fizycznych nie liczy się"
+"przepisy.brak_reguly" = "na ten dzień nie ma przepisu, bo dzień jest przed 1.04.2026"

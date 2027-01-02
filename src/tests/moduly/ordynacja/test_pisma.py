@@ -58,7 +58,11 @@ def _d(dzien: str) -> date:
 
 
 def _doreczono(o: Obliczenie) -> date:
-    wartosc = o.ustalenie("doreczono").wartosc
+    return _data_ustalenia(o, "doreczono")
+
+
+def _data_ustalenia(o: Obliczenie, klucz: str) -> date:
+    wartosc = o.ustalenie(klucz).wartosc
     assert isinstance(wartosc, date)
     return wartosc
 
@@ -140,6 +144,16 @@ def test_e_us_bez_odbioru_daje_koniec_okresu_i_zalozone() -> None:
     o = _e_dor(SposobElektroniczny.E_US, _d("14.12.2026"), None)
     assert _doreczono(o) == _d("28.12.2026")
     assert _flaga(o, "zalozone") is True
+
+
+def test_e_us_ostatni_dzien_fikcji_i_dzien_po_nim_z_faktu() -> None:
+    # Liczbę dni czyta fakt ordynacja.e_us_dni: umieszczenie 14.12.2026, ostatni dzień fikcji 28.12.2026, dzień po nim 29.12.2026.
+    ostatni = _e_dor(SposobElektroniczny.E_US, _d("14.12.2026"), _d("28.12.2026"))
+    assert _data_ustalenia(ostatni, "fikcja") == _d("28.12.2026")
+    assert _doreczono(ostatni) == _d("28.12.2026")
+    po_fikcji = _e_dor(SposobElektroniczny.E_US, _d("14.12.2026"), _d("29.12.2026"))
+    assert _data_ustalenia(po_fikcji, "fikcja") == _d("28.12.2026")
+    assert _doreczono(po_fikcji) == _d("28.12.2026")
 
 
 @pytest.mark.parametrize(

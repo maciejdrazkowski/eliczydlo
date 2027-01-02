@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Never
 
 from eliczydlo.moduly.place.reguly_fundusze import WYBOR_FUNDUSZY
+from eliczydlo.moduly.place.reguly_pozycja import WYBOR_MINIMUM_GODZINOWE, WYBOR_MINIMUM_MIESIECZNE, WYBOR_POZYCJI
 from eliczydlo.moduly.place.reguly_skladki import SKLADKI_SPOLECZNE
 from eliczydlo.moduly.place.reguly_student import WYBOR_STUDENTA
 from eliczydlo.moduly.place.reguly_tytul import WYBOR_TYTULU
@@ -28,4 +29,7 @@ WYBORY: tuple[Wybor[Never], ...] = (
     WYBOR_FUNDUSZY,
     WYBOR_STUDENTA,
     WYBOR_TYTULU,
+    WYBOR_POZYCJI,
+    WYBOR_MINIMUM_GODZINOWE,
+    WYBOR_MINIMUM_MIESIECZNE,
 )

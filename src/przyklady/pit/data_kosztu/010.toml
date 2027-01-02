@@ -1,0 +1,56 @@
+opis = "Koszt z 20.11.2025, rok przychodu 2026: data poniesienia przed 1.01.2026, od której program zna przepis, daje odmowę braku wersji przepisu."
+na_dzien = 2025-11-20
+brak = ["data_zamkniecia", "okres", "data_zbycia_inwestycji"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "BEZPOSREDNI"
+kwota = "3650.00"
+w_celu_przychodu = true
+rok = "2026"
+rozliczenie_memorialowe = true
+rok_przychodu = "2026"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "odmowa następuje przed wyborem gałęzi rodzaju, nie wchodzi do kroków"
+podstawy = []
+
+[[pominiete]]
+pole = "kwota"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "w_celu_przychodu"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "rok"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "rozliczenie_memorialowe"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "rok_przychodu"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = []
+podstawy = []
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

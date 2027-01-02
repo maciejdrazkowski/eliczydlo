@@ -1,0 +1,108 @@
+opis = "Korekta własna VAT 27.07.2026 i zapłata 3.08.2026: obniżona stawka, bo korekta mieści się w 6 miesiącach, a zapłata w 7 dniach od korekty."
+na_dzien = 2026-08-03
+brak = ["zanizenie", "nalezna"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+podatek_vat = true
+ujawnienie = "KOREKTA_WLASNA"
+termin_deklaracji = 2026-01-26
+korekta = 2026-07-27
+zaplata = 2026-08-03
+dzien_po_terminie = 2026-08-04
+sankcja_vat = false
+
+[[fakt]]
+id = "korekta_liczba"
+klucz = "ordynacja.obnizona_korekta"
+czesc = "liczba"
+wartosc = "6"
+podstawy = [2]
+
+[[fakt]]
+id = "zaplata_liczba"
+klucz = "ordynacja.obnizona_zaplata"
+czesc = "liczba"
+wartosc = "7"
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56a § 1 pkt 1"
+cytat = "złożenia prawnie skutecznej korekty deklaracji, niepóźniej niż w terminie 6 miesięcy od dnia upływu terminu do złożenia deklaracji"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56a § 1 pkt 2"
+cytat = "zapłaty zaległości podatkowej w ciągu 7 dni od dnia złożenia korekty"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[rachunek]]
+krok = "ordynacja.obnizona_korekta.ustawowy"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.termin_deklaracji", "fakt.korekta_liczba"]
+wynik = 2026-07-26
+podstawy = [1]
+
+[[rachunek]]
+krok = "ordynacja.obnizona_korekta"
+dzialanie = "nastepny_roboczy"
+z = ["krok.ordynacja.obnizona_korekta.ustawowy"]
+wynik = 2026-07-27
+podstawy = [3]
+
+[[rachunek]]
+krok = "korekta_w_terminie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.korekta", "krok.ordynacja.obnizona_korekta"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "ordynacja.obnizona_zaplata.ustawowy"
+dzialanie = "przesun:DNI"
+z = ["dane.korekta", "fakt.zaplata_liczba"]
+wynik = 2026-08-03
+podstawy = [2]
+
+[[rachunek]]
+krok = "ordynacja.obnizona_zaplata"
+dzialanie = "nastepny_roboczy"
+z = ["krok.ordynacja.obnizona_zaplata.ustawowy"]
+wynik = 2026-08-03
+podstawy = [3]
+
+[[rachunek]]
+krok = "zaplata_w_terminie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.zaplata", "krok.ordynacja.obnizona_zaplata"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "rodzaj"
+dzialanie = "ustal"
+z = ["dane.ujawnienie", "dane.podatek_vat", "dane.sankcja_vat", "krok.korekta_w_terminie", "krok.zaplata_w_terminie"]
+wynik = "OBNIZONA"
+podstawy = [1, 2]
+
+[[pominiete]]
+pole = "dzien_po_terminie"
+powod = "w tej gałęzi płaca minimalna nie jest czytana"
+podstawy = []
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02
+
+[ustalenia]
+rodzaj = "OBNIZONA"

@@ -1,0 +1,31 @@
+opis = "Dzień przed 1.04.2026: na ten dzień przepisu nie ma, odmowa."
+na_dzien = 2026-03-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+
+[[dane.wydatki]]
+rodzaj = "BEZ_LIMITU"
+kwota = "1000.00"
+dofinansowanie = "0.00"
+orzeczenie = true
+dochod_osoby_w_limicie = true
+
+[[pominiete]]
+pole = "wydatki"
+powod = "Odmowa przed rachunkiem, wydatki nie wchodzą do wyniku."
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = []
+podstawy = []
+
+[autor]
+sesja = "264-E12-Pit-Ulgi"
+dzien = 2027-01-02

@@ -1,0 +1,94 @@
+opis = "Małżonkowie we wspólności, jeden z nich podlega podatkowi tonażowemu: wspólne rozliczenie nie przysługuje."
+na_dzien = 2026-12-31
+brak = ["slub", "zgon", "zeznanie", "nierezydent"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+sposob = "MALZONKOWIE"
+rok = "2026"
+wspolnosc = true
+stan_samotny = false
+wychowuje_z_drugim_rodzicem = false
+dzieci = []
+liniowy_lub_ryczalt = false
+tonazowy_lub_okretowy = true
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 2"
+cytat = "mogą być, z zastrzeżeniem ust. 8, na wspólny wniosek wyrażony w zeznaniu podatkowym, opodatkowani łącznie od sumy swoich dochodów"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 8 pkt 1"
+cytat = "a) art. 30c lub"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 8 pkt 2"
+cytat = "podlega opodatkowaniu na zasadach wynikających z ustawy z dnia 24 sierpnia 2006 r. o podatku tonażowym"
+
+[[pominiete]]
+pole = "rok"
+powod = "służy tylko do ustalenia roku, w którym nie ma ślubu ani zgonu"
+podstawy = []
+
+[[pominiete]]
+pole = "sposob"
+powod = "wybiera gałąź małżonków, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "stan_samotny"
+powod = "czytany tylko przy samotnym rodzicu"
+podstawy = []
+
+[[pominiete]]
+pole = "wychowuje_z_drugim_rodzicem"
+powod = "czytany tylko przy samotnym rodzicu"
+podstawy = []
+
+[[pominiete]]
+pole = "dzieci"
+powod = "czytane tylko przy samotnym rodzicu"
+podstawy = []
+
+[[rachunek]]
+krok = "wspolnosc"
+dzialanie = "ustal"
+z = ["dane.wspolnosc"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "liniowy_lub_ryczalt"
+dzialanie = "ustal"
+z = ["dane.liniowy_lub_ryczalt"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "tonazowy_lub_okretowy"
+dzialanie = "ustal"
+z = ["dane.tonazowy_lub_okretowy"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "przysluguje"
+dzialanie = "ustal"
+z = ["krok.wspolnosc", "krok.liniowy_lub_ryczalt", "krok.tonazowy_lub_okretowy"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+przysluguje = false
+
+[autor]
+sesja = "265-E13-Pit-Wspolne"
+dzien = 2027-01-02

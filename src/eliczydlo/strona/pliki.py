@@ -24,6 +24,8 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from starlette.datastructures import UploadFile
 
+from eliczydlo.moduly.rdzen import usluga_o_programie
+from eliczydlo.moduly.rdzen.usluga_pliki import sciezka_na_dysku, zamiany_korzeni
 from eliczydlo.operacje.srodowisko import Srodowisko, sesja
 from eliczydlo.silnik.baza.plik import plik_po_kluczu
 from eliczydlo.silnik.kontekst import Kontekst, Wejscie, Wykonawca
@@ -79,8 +81,13 @@ def znajdz_plik(k: Kontekst, klucz: str, *, kopia: bool) -> PlikDoPobrania:
             komunikat=f"Plik „{nazwa}” nie ma zapisanej ścieżki na dysku.",
             co_dalej="Ponów zapis pliku z listy brakujących plików.",
         )
-    # Plik przeniesiony zostaje tam, gdzie był. Względna ścieżka liczy się od katalogu configu, jak w starym programie.
-    return PlikDoPobrania(klucz=klucz, nazwa=nazwa, typ_mime=typ_mime, sciezka=k.config.parent / sciezka)
+    # Zamiana korzenia z configu mapuje ścieżkę zapisaną przed przeniesieniem na miejsce na tym komputerze.
+    miejsce = sciezka_na_dysku(sciezka, zamiany_korzeni(k.config))
+    pobranie = PlikDoPobrania(klucz=klucz, nazwa=nazwa, typ_mime=typ_mime, sciezka=miejsce)
+    # Ścieżka z innego systemu nie wskazuje pliku na tym komputerze, więc strona jej nie otwiera.
+    if not miejsce.is_absolute():
+        raise _brak_na_dysku(pobranie)
+    return pobranie
 
 
 def nazwa_do_pobrania(nazwa: str, teraz: datetime) -> str:
@@ -349,6 +356,16 @@ def _pokaz(request: Request, klucz: str) -> Response:
     return _bez_tresci()
 
 
+def _otworz_program(request: Request, miejsce: str) -> Response:
+    # Folder bierze usługa z configu i bazy firmy, nigdy z żądania. Tryb serwera nie ma folderów do otwarcia.
+    _wymagaj_trybu(request, Tryb.LOKALNY)
+    if miejsce not in usluga_o_programie.MIEJSCA:
+        raise HTTPException(status_code=404)
+    with _firma(request) as k:
+        _otworz_w_systemie(usluga_o_programie.katalog_miejsca(k, miejsce))
+    return _bez_tresci()
+
+
 def _wymagaj_trybu(request: Request, *dozwolone: Tryb) -> None:
     # Tryb serwera nie ma archiwum lokalnego i programu do otwierania, więc takie trasy tam nie istnieją
     ust: object = request.app.state.ustawienia
@@ -362,3 +379,4 @@ def podlacz_pliki(aplikacja: FastAPI) -> None:
     aplikacja.add_api_route("/pliki/{klucz}", _pobierz, methods=["GET"], name="pliki-pobierz")
     aplikacja.add_api_route("/pliki/{klucz}/otworz", _otworz, methods=["POST"], name="pliki-otworz")
     aplikacja.add_api_route("/pliki/{klucz}/pokaz", _pokaz, methods=["POST"], name="pliki-pokaz")
+    aplikacja.add_api_route("/o-programie/otworz/{miejsce}", _otworz_program, methods=["POST"], name="o-programie-otworz")

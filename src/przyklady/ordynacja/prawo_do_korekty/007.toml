@@ -1,0 +1,131 @@
+opis = "Postępowanie o unikanie, zawiadomienie doręczono 10.04.2026, korekta 24.04.2026, ostatni dzień 14 dni: wolno, z uzasadnieniem."
+na_dzien = 2026-04-24
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dzien = 2026-04-24
+korekty_zlozone = []
+
+[[dane.postepowania]]
+id = "1"
+rodzaj = "UNIKANIE"
+organ = "Alfa"
+podatek = "PIT"
+wszczeto = 2026-04-01
+doreczono_zawiadomienie = 2026-04-10
+[dane.postepowania.okres]
+od = 2026-01-01
+do = 2026-12-31
+
+[[fakt]]
+id = "termin"
+klucz = "ordynacja.korekta_119g_termin_dni"
+wartosc = "14"
+czesc = "liczba"
+dzien = 2026-04-10
+podstawy = [4]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 81b § 1 pkt 1"
+cytat = "ulega zawieszeniu na czas trwania postępowania podatkowego lub kontroli podatkowej – w zakresie objętym tym postępowaniem lub kontrolą"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 81b § 1 pkt 2 lit. a"
+cytat = "a) kontroli podatkowej,"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 81b § 1 pkt 2 lit. b"
+cytat = "b) postępowania podatkowego – w zakresie nieobjętym decyzją określającą wysokość zobowiązania podatkowego"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 81b § 1a"
+cytat = "w toku postępowania podatkowego, o którym mowa w art. 119g, przed wydaniem decyzji w pierwszej instancji, w terminie 14 dni od dnia doręczenia zawiadomienia o wyznaczeniu terminu, o którym mowa w art. 200 § 3"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 81b § 1f"
+cytat = "Korektę, o której mowa w § 1a, składa się wraz z uzasadnieniem przyczyn korekty."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[rachunek]]
+krok = "przed_doreczeniem.1"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.dzien", "dane.postepowania.0.doreczono_zawiadomienie"]
+wynik = false
+podstawy = [4]
+
+[[rachunek]]
+krok = "termin_119g.1.ustawowy"
+dzialanie = "przesun:DNI"
+z = ["dane.postepowania.0.doreczono_zawiadomienie", "fakt.termin"]
+wynik = 2026-04-24
+podstawy = [4]
+
+[[rachunek]]
+krok = "termin_119g.1"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_119g.1.ustawowy"]
+wynik = 2026-04-24
+podstawy = [6]
+
+[[rachunek]]
+krok = "korekta_byla.1"
+dzialanie = "ustal"
+z = ["dane.postepowania.0.doreczono_zawiadomienie"]
+wynik = false
+podstawy = [4]
+
+[[rachunek]]
+krok = "po_terminie.1"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["dane.dzien", "krok.termin_119g.1"]
+wynik = false
+podstawy = [4]
+
+[[rachunek]]
+krok = "przyczyna"
+dzialanie = "ustal"
+z = ["krok.korekta_byla.1", "krok.po_terminie.1"]
+wynik = "BRAK"
+podstawy = [1, 3, 4]
+
+[[rachunek]]
+krok = "wolno"
+dzialanie = "ustal"
+z = ["krok.przyczyna"]
+wynik = true
+podstawy = [1, 2, 3, 4]
+
+[[rachunek]]
+krok = "wymaga_uzasadnienia"
+dzialanie = "ustal"
+z = ["krok.przyczyna"]
+wynik = true
+podstawy = [5]
+
+[[pominiete]]
+pole = "korekty_zlozone"
+powod = "w tym przykładzie nie ma wcześniejszych korekt tego okresu, więc reguła ich nie bierze"
+podstawy = []
+
+[ustalenia]
+wolno = true
+przyczyna = "BRAK"
+wymaga_uzasadnienia = true
+
+[autor]
+sesja = "267-E15-Ord-Korekty"
+dzien = 2027-01-02

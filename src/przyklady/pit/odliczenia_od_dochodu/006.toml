@@ -1,0 +1,53 @@
+opis = "Rok 2027, internet 800 zł, pierwszy rok 2025: ulga nie przysługuje, odmowa."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zwiazki = "0"
+internet = "800"
+internet_pierwszy_rok = "2025"
+dochod = "100000.00"
+darowizny = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26 ust. 1 pkt 2c"
+cytat = "składek członkowskich zapłaconych na rzecz związków zawodowych, w wysokości nieprzekraczającej w roku podatkowym kwoty 840 zł"
+
+[[fakt]]
+id = "zwiazki_limit"
+klucz = "pit.zwiazki_limit"
+wartosc = "840"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zwiazki"
+dzialanie = "mniejsza"
+z = ["dane.zwiazki", "fakt.zwiazki_limit"]
+wynik = "0"
+podstawy = [1]
+
+[[pominiete]]
+pole = "darowizny"
+powod = "Odmowa albo brak reguły wcześniej, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "dochod"
+powod = "Odmowa albo brak reguły wcześniej, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[odmowa]
+kod = "pit.internet_brak_prawa"
+pole = "internet_pierwszy_rok"
+z = ["dane.internet", "dane.internet_pierwszy_rok"]
+podstawy = []
+
+[autor]
+sesja = "264-E12-Pit-Ulgi"
+dzien = 2027-01-02

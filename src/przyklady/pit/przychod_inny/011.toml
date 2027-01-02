@@ -1,0 +1,61 @@
+opis = "Zobowiązanie 700 zł przedawnione: wartość przedawnionego zobowiązania jest przychodem w całości."
+na_dzien = 2026-09-15
+brak = ["na_srodek_trwaly", "z_agencji_z_budzetu", "data_oswiadczenia", "umorzenie_wylaczone", "odplatnosc", "wierzytelnosc_ogolem", "odpisano_w_kosztach"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZOBOWIAZANIE_PRZEDAWNIONE"
+kwota = "700.00"
+zwolnione_art_21 = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera gałąź przedawnienia, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "zwolnione_art_21"
+powod = "odpowiedź „nie”, więc zwolnienie nie wyłącza kwoty"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 2 pkt 6"
+cytat = "wartość umorzonych lub przedawnionych zobowiązań"
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "700.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przychod"
+dzialanie = "suma"
+z = ["krok.kwota"]
+wynik = "700.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "jest_przychodem"
+dzialanie = "ustal"
+z = ["krok.przychod"]
+wynik = true
+podstawy = [1]
+
+[wynik]
+kwota = "700.00"
+przychod = "700.00"
+
+[ustalenia]
+jest_przychodem = true
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

@@ -1,0 +1,58 @@
+opis = "Okres rozliczeniowy do 31.03.2027 po poprzednim końcu 31.03.2026: dokładnie rok, granica mieści się w przepisie, przychód powstaje 31.03.2027."
+na_dzien = 2027-03-31
+brak = ["data_wykonania", "data_faktury", "data_zaplaty", "wybrano_date_wplaty"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "OKRES_ROZLICZENIOWY"
+koniec_okresu_rozliczeniowego = 2027-03-31
+koniec_poprzedniego_okresu = 2026-03-31
+faktura_zaliczkowa = false
+okres_kwartalny = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera gałąź, w której przychód bierze się z końca okresu, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "faktura_zaliczkowa"
+powod = "w okresie rozliczeniowym faktura nie wyłącza dnia"
+podstawy = [1]
+
+[[pominiete]]
+pole = "okres_kwartalny"
+powod = "okres z umowy ustala dzień, zaliczki nie zmieniają go"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 1e"
+cytat = "za datę powstania przychodu uznaje się ostatni dzień okresu rozliczeniowego określonego w umowie lub na wystawionej fakturze, nierzadziej niż raz w roku."
+
+[[rachunek]]
+krok = "data_przychodu"
+dzialanie = "ustal"
+z = ["dane.koniec_okresu_rozliczeniowego", "dane.koniec_poprzedniego_okresu"]
+wynik = 2027-03-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "jest_przychodem"
+dzialanie = "ustal"
+z = ["krok.data_przychodu"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+jest_przychodem = true
+data_przychodu = 2027-03-31
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

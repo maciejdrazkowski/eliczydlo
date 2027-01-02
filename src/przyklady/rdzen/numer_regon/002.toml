@@ -1,0 +1,80 @@
+opis = "Numer REGON podmiotu ma dziewięć cyfr; od 17.12.2026 obowiązuje nowe rozporządzenie, które podaje tę samą liczbę."
+na_dzien = 2026-12-17
+brak = ["regon_podmiotu"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+numer = "123456785"
+rodzaj = "PODMIOT"
+
+[[fakt]]
+id = "cyfry"
+klucz = "rdzen.regon_cyfry_podmiotu"
+wartosc = "9"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2026/1676"
+jednostka = "§ 11 ust. 3"
+cytat = "Numer identyfikacyjny REGON podmiotu gospodarki narodowej składa się z dziewięciu cyfr"
+
+[[rachunek]]
+krok = "podmiot"
+dzialanie = "ustal"
+z = ["dane.rodzaj"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "wymagana"
+dzialanie = "przyjmij"
+z = ["fakt.cyfry"]
+wynik = "9"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dlugosc"
+dzialanie = "ustal"
+z = ["dane.numer"]
+wynik = "9"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dlugosc_nie_mniejsza"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["krok.dlugosc", "krok.wymagana"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "dlugosc_nie_wieksza"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.dlugosc", "krok.wymagana"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "znaki"
+dzialanie = "ustal"
+z = ["dane.numer"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "cyfra_kontrolna"
+dzialanie = "ustal"
+z = ["dane.numer"]
+wynik = "nie sprawdzono"
+podstawy = [1]
+
+[ustalenia]
+cyfra_kontrolna = "nie sprawdzono"
+
+[autor]
+sesja = "270-E18-Rdzen"
+dzien = 2027-01-02

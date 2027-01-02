@@ -1,0 +1,57 @@
+opis = "Podatek 3 333 zł: 49,995 zł zaokrąglone w dół do dziesiątek groszy daje 49,90 zł."
+na_dzien = 2026-12-31
+brak = ["wskazana_kwota"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podatek_nalezny = "3333.00"
+krs = "0000123456"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 45c ust. 1"
+cytat = "kwotę w wysokości nieprzekraczającej 1,5 % podatku należnego wynikającego"
+
+[[fakt]]
+id = "stawka"
+klucz = "pit.opp_stawka"
+wartosc = "0.015"
+podstawy = [1]
+
+[[rachunek]]
+krok = "najwyzsza_surowa"
+dzialanie = "iloczyn"
+z = ["dane.podatek_nalezny", "fakt.stawka"]
+wynik = "49.995"
+podstawy = [1]
+
+[[rachunek]]
+krok = "najwyzsza"
+dzialanie = "zaokraglij:DZIESIEC_GROSZY_W_DOL"
+z = ["krok.najwyzsza_surowa"]
+wynik = "49.9"
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "suma"
+z = ["krok.najwyzsza"]
+wynik = "49.9"
+podstawy = [1]
+
+[[pominiete]]
+pole = "krs"
+powod = "Numer KRS tylko sprawdza, czy organizacja jest podana; kwoty nie zmienia."
+podstawy = []
+
+[wynik]
+kwota = "49.90"
+
+[autor]
+sesja = "264-E12-Pit-Ulgi"
+dzien = 2027-01-02

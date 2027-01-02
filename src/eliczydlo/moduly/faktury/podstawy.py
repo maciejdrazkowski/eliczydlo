@@ -162,6 +162,21 @@ VAT_145N_1_2 = Podstawa(
     "art. 145n ust. 1 pkt 2",
     "paragony fiskalne uznane za faktury wystawione zgodnie z art. 106e ust. 5 pkt 3.",
 )
+VAT_106NI_1 = Podstawa(
+    "DU/2004/535",
+    "art. 106ni ust. 1",
+    "naczelnik urzędu skarbowego nakłada, w drodze decyzji, na podatnika karę pieniężną w wysokości do 100 % kwoty podatku wykazanego na tej fakturze wystawionej poza Krajowym Systemem e-Faktur.",
+)
+VAT_106NI_4 = Podstawa(
+    "DU/2004/535",
+    "art. 106ni ust. 4",
+    "W przypadku niedopełnienia przez podatnika obowiązku, o którym mowa w art. 106ga ust. 1, art. 106nda ust. 2, art. 106nf ust. 4 lub art. 106nh ust. 2, nie wszczyna się postępowania w sprawach o przestępstwa skarbowe lub wykroczenia skarbowe.",
+)
+VAT_109A = Podstawa(
+    "DU/2004/535",
+    "art. 109a",
+    "organ podatkowy ustala temu podatnikowi dodatkowe zobowiązanie podatkowe w wysokości odpowiadającej 100 % kwoty podatku wykazanego na tej fakturze.",
+)
 WYL_2_1 = Podstawa(
     "DU/2025/1740", "§ 2 pkt 1", "świadczenia usług przejazdu autostradą płatną"
 )

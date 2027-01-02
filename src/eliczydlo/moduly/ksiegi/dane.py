@@ -23,6 +23,7 @@ from eliczydlo.moduly.ksiegi.dane_konto import (
     ZmienKonto,
 )
 from eliczydlo.moduly.ksiegi.dane_korekta import DaneFormy, DaneKorekty
+from eliczydlo.moduly.ksiegi.dane_obowiazek import DaneObowiazku, SprawdzObowiazekKsiag
 from eliczydlo.moduly.ksiegi.dane_okres import (
     DaneRoku,
     OkresObrotowy,
@@ -41,6 +42,7 @@ __all__ = [
     "DaneDekretu",
     "DaneFormy",
     "DaneKorekty",
+    "DaneObowiazku",
     "DaneRoku",
     "DodajKonto",
     "KontoPlanu",
@@ -57,6 +59,7 @@ __all__ = [
     "RodzajDowodu",
     "RodzajKonta",
     "RodzajOkresu",
+    "SprawdzObowiazekKsiag",
     "Strona",
     "TypSalda",
     "UsunOkres",

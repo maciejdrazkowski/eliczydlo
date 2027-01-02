@@ -123,6 +123,16 @@ czytaj_na = "poczatek_roku_podatkowego"
 odnawiane = "nie"
 gdzie_szukac = "art. 7 ust. 4 pkt 1 ustawy o VAT (100 zł bez podatku w roku)"
 
+# Tekst DU/2025/775 (stan 16.05.2025) ma ten sam limit w art. 7 ust. 4 pkt 1, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "100.00"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 7 ust. 4 pkt 1" }]
+
 # Stary rejestr: od 2004-05-01 do bez końca.
 [[fakt.wersja]]
 od = 2026-08-26
@@ -138,6 +148,16 @@ jednostka = "ZL"
 czytaj_na = "poczatek_roku_podatkowego"
 odnawiane = "nie"
 gdzie_szukac = "art. 7 ust. 4 pkt 2 ustawy o VAT (20 zł jednostkowej ceny nabycia)"
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma ten sam limit w art. 7 ust. 4 pkt 2, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "20.00"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 7 ust. 4 pkt 2" }]
 
 # Stary rejestr: od 2004-05-01 do bez końca.
 [[fakt.wersja]]
@@ -285,6 +305,16 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "obwieszczenie Ministra Finansów w Monitorze Polskim o końcu okresu stawek z art. 146ef ust. 2 ustawy o VAT (stawka 8 %, art. 146ef ust. 1 pkt 2)"
 
+# Tekst DU/2025/775 (stan 16.05.2025) ma 8 % w art. 146ef ust. 1 pkt 2. Początek okresu z tekstu to 1.01.2024, ale tekstu DU/2024/361 nie ma w przepisach, więc wersja zaczyna się od stanu DU/2025/775.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "0.08"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 146ef ust. 1 pkt 2" }]
+
 # Stary rejestr: od 2024-01-01 do bez końca.
 [[fakt.wersja]]
 od = 2026-08-26
@@ -316,6 +346,16 @@ jednostka = "ULAMEK"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 41 ust. 2a ustawy o VAT (stawka 5 % dla załącznika nr 10, stała)"
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma 5 % w art. 41 ust. 2a, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "0.05"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 41 ust. 2a" }]
 
 # Stary rejestr: od 2011-01-01 do bez końca.
 [[fakt.wersja]]

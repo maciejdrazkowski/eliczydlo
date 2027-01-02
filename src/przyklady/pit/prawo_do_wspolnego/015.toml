@@ -1,0 +1,119 @@
+opis = "Samotny rodzic, który wychowuje dziecko wspólnie z drugim rodzicem: wspólne rozliczenie nie przysługuje."
+na_dzien = 2026-12-31
+brak = ["slub", "zgon", "zeznanie", "nierezydent"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+sposob = "SAMOTNY_RODZIC"
+rok = "2026"
+wspolnosc = false
+stan_samotny = true
+wychowuje_z_drugim_rodzicem = true
+dzieci = [{ rodzaj = "MALOLETNIE", urodzone = 2015-05-01, dochody = "30000.00" }]
+liniowy_lub_ryczalt = false
+tonazowy_lub_okretowy = false
+
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 4c"
+cytat = "jeżeli ten rodzic lub opiekun w roku podatkowym samotnie wychowuje dzieci"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 4f"
+cytat = "nie ma zastosowania do osoby, która wychowuje wspólnie z drugim rodzicem albo opiekunem prawnym co najmniej jedno dziecko"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 4c pkt 3"
+cytat = "pełnoletnie do ukończenia 25. roku życia, uczące się w szkołach"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 4e"
+cytat = "w łącznej wysokości przekraczającej dwunastokrotność kwoty renty socjalnej"
+
+[[podstawa]]
+eli = "DU/2003/1268"
+jednostka = "art. 6 ust. 1"
+cytat = "Renta socjalna wynosi 100 % kwoty najniższej renty z tytułu całkowitej niezdolności do pracy ustalonej"
+
+[[podstawa]]
+eli = "MP/2026/220"
+jednostka = "pkt 1 lit. a"
+cytat = "1978,49 zł miesięcznie"
+
+[[pominiete]]
+pole = "sposob"
+powod = "wybiera gałąź samotnego rodzica, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "rok"
+powod = "służy tylko do porównania z datą urodzenia w przesunięciu"
+podstawy = []
+
+[[pominiete]]
+pole = "wspolnosc"
+powod = "czytana tylko przy małżonkach"
+podstawy = []
+
+[[pominiete]]
+pole = "dzieci"
+powod = "małoletnie albo z rentą spełniają warunek bez wieku i dochodu, więc kroki wieku nie są liczone"
+podstawy = []
+
+[[rachunek]]
+krok = "stan_samotny"
+dzialanie = "ustal"
+z = ["dane.stan_samotny"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "bez_wspolnego_wychowania"
+dzialanie = "ustal"
+z = ["dane.wychowuje_z_drugim_rodzicem"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "liniowy_lub_ryczalt"
+dzialanie = "ustal"
+z = ["dane.liniowy_lub_ryczalt"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "tonazowy_lub_okretowy"
+dzialanie = "ustal"
+z = ["dane.tonazowy_lub_okretowy"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "dziecko_ust_4c"
+dzialanie = "ustal"
+z = ["krok.stan_samotny"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "przysluguje"
+dzialanie = "ustal"
+z = ["krok.stan_samotny", "krok.bez_wspolnego_wychowania", "krok.dziecko_ust_4c", "krok.liniowy_lub_ryczalt", "krok.tonazowy_lub_okretowy"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+przysluguje = false
+
+[autor]
+sesja = "265-E13-Pit-Wspolne"
+dzien = 2027-01-02

@@ -1,0 +1,88 @@
+opis = "Wspólnik spółki cywilnej odchodzi: przychód to środki bez wyłączonej nadwyżki, dochód po odjęciu wydatków na udział."
+na_dzien = 2026-07-10
+brak = []
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+srodki = "100000.00"
+nadwyzka = "60000.00"
+wyplaty = "20000.00"
+wydatki_niekosztowe = "5000.00"
+wydatki_na_udzial = "50000.00"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 1i"
+cytat = "za datę powstania przychodu uznaje się dzień otrzymania zapłaty"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 17 ust. 1 pkt 12"
+cytat = "przychody z tytułu otrzymania składników majątku w związku z likwidacją spółki niebędącej osobą prawną, wystąpieniem wspólnika z takiej spółki"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24 ust. 3c"
+cytat = "Dochodem z tytułu wystąpienia wspólnika ze spółki niebędącej osobą prawną w przypadku otrzymania środków pieniężnych jest różnica między przychodem z tego tytułu, ustalonym zgodnie z art. 14, a wydatkami na nabycie lub objęcie prawa do udziałów w takiej spółce"
+
+[[rachunek]]
+krok = "suma_wyplat"
+dzialanie = "suma"
+z = ["dane.wyplaty", "dane.wydatki_niekosztowe"]
+wynik = "25000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "roznica_nadwyzki"
+dzialanie = "roznica"
+z = ["dane.nadwyzka", "krok.suma_wyplat"]
+wynik = "35000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "roznica"
+z = ["dane.srodki", "dane.srodki"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "wylaczone_bez_ograniczenia"
+dzialanie = "wieksza"
+z = ["krok.roznica_nadwyzki", "krok.zero"]
+wynik = "35000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "wylaczone"
+dzialanie = "mniejsza"
+z = ["krok.wylaczone_bez_ograniczenia", "dane.srodki"]
+wynik = "35000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "przychod"
+dzialanie = "roznica"
+z = ["dane.srodki", "krok.wylaczone"]
+wynik = "65000.00"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "dochod"
+dzialanie = "roznica"
+z = ["krok.przychod", "dane.wydatki_na_udzial"]
+wynik = "15000.00"
+podstawy = [3]
+
+[wynik]
+przychod = "65000.00"
+dochod = "15000.00"
+
+[autor]
+sesja = "270-E18-Rdzen"
+dzien = 2027-01-02

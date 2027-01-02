@@ -1,0 +1,49 @@
+opis = "Spółka cywilna: nadpłatę zwraca się wspólnikom, więc ta reguła nie liczy zwrotu."
+na_dzien = 2027-03-01
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+zlozono = 2027-03-01
+uznane_za_zlozone = 2027-03-01
+sposob = "ELEKTRONICZNIE"
+korekta = false
+termin_zlozenia = 2027-04-30
+
+[[pominiete]]
+pole = "zlozono"
+powod = "ta forma nie liczy zwrotu tą regułą, więc pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "uznane_za_zlozone"
+powod = "ta forma nie liczy zwrotu tą regułą, więc pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "sposob"
+powod = "ta forma nie liczy zwrotu tą regułą, więc pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "korekta"
+powod = "ta forma nie liczy zwrotu tą regułą, więc pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "termin_zlozenia"
+powod = "ta forma nie liczy zwrotu tą regułą, więc pole nie wchodzi do rachunku"
+podstawy = []
+
+[odmowa]
+kod = "pit.licz_dla_wspolnika"
+z = []
+podstawy = []
+
+[autor]
+sesja = "267-E15-Ord-Korekty"
+dzien = 2027-01-02

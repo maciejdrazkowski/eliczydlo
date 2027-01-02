@@ -16,11 +16,14 @@ from eliczydlo.silnik.porty import (
     CelKopii,
     OdpowiedzEDeklaracji,
     PortKopiiZdalnej,
+    OdpowiedzRegon,
     PortNbp,
+    PortRegon,
     PortWydan,
     PrzesylkaEDeklaracji,
     Porty,
     Srodowisko,
+    SrodowiskoRegon,
     Wydanie,
 )
 
@@ -92,6 +95,26 @@ class AtrapaBramkiEDeklaracji:
 
 
 @dataclass
+class AtrapaRegon:
+    """Oddaje `odpowiedz` bez sieci i zapisuje każde szukanie. `blad` zgłasza zamiast odpowiedzi, jak port przy awarii.
+
+    Bez `odpowiedz` i bez `blad` użycie to błąd testu, bo test nie podał, co ma odpowiedzieć.
+    """
+
+    odpowiedz: OdpowiedzRegon | None = None
+    blad: Odmowa | None = None
+    szukania: list[tuple[str, SrodowiskoRegon]] = field(default_factory=list)
+
+    def szukaj_po_nip(self, nip: str, srodowisko: SrodowiskoRegon) -> OdpowiedzRegon:
+        self.szukania.append((nip, srodowisko))
+        if self.blad is not None:
+            raise self.blad
+        if self.odpowiedz is None:
+            raise ValueError("atrapa rejestru REGON bez odpowiedzi to błąd testu")
+        return self.odpowiedz
+
+
+@dataclass
 class AtrapaWydan:
     """Oddaje `wydanie` bez sieci. `blad` zgłasza zamiast odpowiedzi, jak port przy awarii.
 
@@ -115,6 +138,7 @@ def atrapy_portow(
     nbp: PortNbp | None = None,
     bramka_edeklaracje: BramkaEDeklaracji | None = None,
     wydania: PortWydan | None = None,
+    regon: PortRegon | None = None,
     **podmiany: object,
 ) -> Porty:
     if podmiany:
@@ -124,4 +148,5 @@ def atrapy_portow(
         nbp=AtrapaNbp() if nbp is None else nbp,
         bramka_edeklaracje=AtrapaBramkiEDeklaracji() if bramka_edeklaracje is None else bramka_edeklaracje,
         wydania=AtrapaWydan() if wydania is None else wydania,
+        regon=AtrapaRegon() if regon is None else regon,
     )

@@ -1,0 +1,45 @@
+opis = "Dotacja 10 000 zł, nie na środek trwały, bez odpowiedzi, czy pieniądze pochodzą od agencji z budżetu: program odmawia, bo od tej odpowiedzi zależy przychód."
+na_dzien = 2026-05-10
+brak = ["z_agencji_z_budzetu", "data_oswiadczenia", "umorzenie_wylaczone", "odplatnosc", "wierzytelnosc_ogolem", "odpisano_w_kosztach"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "DOTACJA"
+kwota = "10000.00"
+zwolnione_art_21 = false
+na_srodek_trwaly = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "odmowa następuje przed wyborem gałęzi rachunku, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "zwolnione_art_21"
+powod = "odpowiedź „nie”, odmowa dotyczy pola agencji"
+podstawy = []
+
+[[pominiete]]
+pole = "na_srodek_trwaly"
+powod = "odpowiedź „nie”, odmowa dotyczy pola agencji"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 3 pkt 13"
+cytat = "jeżeli agencje te otrzymały środki na ten cel z budżetu państwa"
+
+[odmowa]
+kod = "pit.przychod_brak_danych"
+pole = "z_agencji_z_budzetu"
+z = ["dane.z_agencji_z_budzetu"]
+podstawy = [1]
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

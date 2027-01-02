@@ -1,0 +1,44 @@
+opis = "Przedsiębiorstwo z przejętymi wartościami i spółką w UE, lecz bez wiadomości o uzasadnieniu: odmowa."
+na_dzien = 2027-03-01
+brak = ["uzasadnienie_ekonomiczne"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+przedmiot = "PRZEDSIEBIORSTWO"
+wartosc_z_umowy = "300000.00"
+wartosc_rynkowa = "300000.00"
+podstawa_kosztu = "200000.00"
+odpisy = "0"
+przejete_wartosci_z_ksiag = true
+spolka_opodatkowana_w_ue = true
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 1 pkt 109"
+cytat = "jeżeli przedmiotem wkładu niepieniężnego jest przedsiębiorstwo lub jego zorganizowana część"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24 ust. 20"
+cytat = "Jeżeli połączenie spółek, podział spółek, wymiana udziałów lub wniesienie wkładu niepieniężnego nie zostały przeprowadzone z uzasadnionych przyczyn ekonomicznych"
+
+[[rachunek]]
+krok = "warunki_ksiegi_ue"
+dzialanie = "ustal"
+z = ["dane.przedmiot", "dane.przejete_wartosci_z_ksiag", "dane.spolka_opodatkowana_w_ue"]
+wynik = true
+podstawy = [1]
+
+[odmowa]
+kod = "rdzen.aport_brak_uzasadnienia"
+z = ["dane.uzasadnienie_ekonomiczne"]
+podstawy = [2]
+
+[autor]
+sesja = "270-E18-Rdzen"
+dzien = 2027-01-02

@@ -1,0 +1,92 @@
+opis = "Turnus 1 000 zł przy braku orzeczenia: wydatek się nie odlicza."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+
+[[dane.wydatki]]
+rodzaj = "BEZ_LIMITU"
+kwota = "1000"
+dofinansowanie = "0.00"
+orzeczenie = false
+dochod_osoby_w_limicie = true
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26 ust. 7a pkt 3a"
+cytat = "pieluchomajtki, pieluchy anatomiczne, chłonne majtki, podkłady, wkłady anatomiczne, w kwocie nieprzekraczającej w roku podatkowym 2280 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26 ust. 7a pkt 7"
+cytat = "opłacenie przewodników osób niewidomych I lub II grupy inwalidztwa oraz osób z niepełnosprawnością narządu ruchu zaliczonych do I grupy inwalidztwa, w kwocie nieprzekraczającej w roku podatkowym 2280 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26 ust. 7a pkt 8"
+cytat = "utrzymanie psa asystującego, o którym mowa w ustawie o rehabilitacji zawodowej, w kwocie nieprzekraczającej w roku podatkowym 2280 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26 ust. 7a pkt 14"
+cytat = "w wysokości nieprzekraczającej w roku podatkowym kwoty 2280 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26 ust. 7a pkt 12"
+cytat = "w wysokości stanowiącej różnicę pomiędzy faktycznie poniesionymi wydatkami w danym miesiącu a kwotą 100 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26 ust. 7d"
+cytat = "Warunkiem odliczenia wydatków, o których mowa w ust. 7a, jest posiadanie przez osobę, której dotyczy wydatek"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26 ust. 1 pkt 6"
+cytat = "wydatków na cele rehabilitacyjne oraz wydatków związanych z ułatwieniem wykonywania czynności życiowych, poniesionych w roku podatkowym przez podatnika będącego osobą niepełnosprawną lub podatnika, na którego utrzymaniu są osoby niepełnosprawne"
+
+[[fakt]]
+id = "limit_rehab"
+klucz = "pit.rehabilitacja_limit"
+wartosc = "2280"
+podstawy = [1, 2, 3, 4]
+
+[[fakt]]
+id = "prog_lekow"
+klucz = "pit.leki_prog_miesieczny"
+wartosc = "100"
+podstawy = [5]
+
+[[rachunek]]
+krok = "wydatki.0.bez_prawa"
+dzialanie = "zero"
+z = ["dane.wydatki.0.orzeczenie"]
+wynik = "0"
+podstawy = [6]
+
+[[rachunek]]
+krok = "bez_limitu"
+dzialanie = "suma"
+z = ["krok.wydatki.0.bez_prawa"]
+wynik = "0"
+podstawy = [7]
+
+[[rachunek]]
+krok = "odliczenie"
+dzialanie = "suma"
+z = ["krok.bez_limitu"]
+wynik = "0"
+podstawy = [7]
+
+[wynik]
+odliczenie = "0.00"
+
+[autor]
+sesja = "264-E12-Pit-Ulgi"
+dzien = 2027-01-02

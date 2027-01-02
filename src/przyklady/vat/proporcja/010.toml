@@ -1,0 +1,93 @@
+opis = "Sprzedaż 98 001 zł z obrotu 100 000 zł bez uproszczenia; proporcja 99 % obowiązuje."
+na_dzien = 2026-12-31
+brak = ["szacunkowa", "nieodliczony_rok", "pierwsze_zastosowanie", "przeslanie_jpk"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "SPRZEDAZ"
+cel = "WSTEPNA"
+licznik = "98001.00"
+mianownik = "100000.00"
+niereprezentatywna = false
+uproszczenie = false
+
+[[fakt]]
+id = "prog"
+klucz = "vat.proporcja_obrot"
+wartosc = "30000.00"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 90 ust. 8"
+cytat = "u których obrót ten w poprzednim roku podatkowym był niższy niż 30 000 zł"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 90 ust. 9"
+cytat = "stosuje się również, gdy podatnik uzna, że w odniesieniu do niego kwota obrotu, o której mowa w tym przepisie, byłaby niereprezentatywna"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 90 ust. 4"
+cytat = "Proporcję tę zaokrągla się w górę do najbliższej liczby całkowitej"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 90 ust. 10 pkt 1"
+cytat = "przekroczyła 98 % oraz kwota podatku naliczonego niepodlegająca odliczeniu, wynikająca z zastosowania tej proporcji, w skali roku, była mniejsza niż 10 000 zł"
+
+[[rachunek]]
+krok = "obrot_ponizej_progu"
+dzialanie = "porownaj:MNIEJSZE"
+z = ["dane.mianownik", "fakt.prog"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "szacunek"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.cel", "dane.niereprezentatywna", "krok.obrot_ponizej_progu"]
+wynik = false
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "iloraz"
+dzialanie = "iloraz"
+z = ["dane.licznik", "dane.mianownik"]
+wynik = "0.98001"
+podstawy = [3]
+
+[[rachunek]]
+krok = "proporcja_zaokraglona"
+dzialanie = "zaokraglij:PROCENT_W_GORE"
+z = ["krok.iloraz"]
+wynik = "0.99"
+podstawy = [3]
+
+[[rachunek]]
+krok = "proporcja"
+dzialanie = "suma"
+z = ["krok.proporcja_zaokraglona"]
+wynik = "0.99"
+podstawy = [3]
+
+[[pominiete]]
+pole = "uproszczenie"
+powod = "W tym stanie faktycznym pole nie zmienia kroków rachunku."
+podstawy = [4]
+
+[wynik]
+proporcja = "0.99"
+
+[ustalenia]
+szacunek = false
+
+[autor]
+sesja = "206-V2-PrzykladyVat"
+dzien = 2027-01-02

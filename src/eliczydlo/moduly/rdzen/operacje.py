@@ -25,6 +25,7 @@ from eliczydlo.moduly.rdzen.dane import (
     WynikWysylkiKopii,
 )
 from eliczydlo.moduly.rdzen.operacje_firma import OPERACJE_FIRMY
+from eliczydlo.moduly.rdzen.operacje_gus import OPERACJE_GUS
 from eliczydlo.moduly.rdzen.operacje_haslo import OPERACJE_HASLO
 from eliczydlo.moduly.rdzen.operacje_kontrahent import OPERACJE_KONTRAHENTOW
 from eliczydlo.moduly.rdzen.operacje_kopie import OPERACJE_KOPII, OPERACJE_WYSYLKI_KOPII
@@ -35,9 +36,11 @@ from eliczydlo.moduly.rdzen.operacje_odpady import OPERACJE_ODPADOW
 from eliczydlo.moduly.rdzen.operacje_odtworzenie import OPERACJE_ODTWORZENIA
 from eliczydlo.moduly.rdzen.operacje_osoby import OPERACJE_OSOB
 from eliczydlo.moduly.rdzen.operacje_profile import OPERACJE_PROFILU
+from eliczydlo.moduly.rdzen.operacje_zmiany_firmy import OPERACJE_ZMIANY_FIRMY
 from eliczydlo.moduly.rdzen.operacje_reorganizacja import OPERACJE_REORGANIZACJI
 from eliczydlo.moduly.rdzen.operacje_udzialy_podatek import OPERACJE_UDZIALOW
 from eliczydlo.moduly.rdzen.operacje_zawiazanie import OPERACJE_ZAWIAZANIA
+from eliczydlo.moduly.rdzen.operacje_o_programie import OPERACJE_O_PROGRAMIE
 from eliczydlo.moduly.rdzen.operacje_wersja import OPERACJE_WERSJI
 from eliczydlo.moduly.rdzen.operacje_wplata_podatku import OPERACJE_WPLATA_PODATKU
 from eliczydlo.moduly.rdzen.operacje_wycena import OPERACJE_WYCENA
@@ -46,9 +49,11 @@ from eliczydlo.moduly.rdzen.operacje_wysylka_plikow import (
     stan_wysylki_kopii,
     zdanie_wysylki_kopii,
 )
+from eliczydlo.moduly.rdzen.operacje_pliki import OPERACJE_PLIKOW
 from eliczydlo.moduly.rdzen.usluga_wysylka_plikow import wyslij_kopie_i_pliki
 from eliczydlo.moduly.rdzen.operacje_wystapienie import OPERACJE_WYSTAPIENIA
 from eliczydlo.moduly.rdzen.operacje_dzialalnosc import OPERACJE_DZIALALNOSCI
+from eliczydlo.moduly.rdzen.operacje_eksport_historii import OPERACJE_EKSPORTU_HISTORII
 from eliczydlo.moduly.rdzen.operacje_zapisy import OPERACJE_ZAPISY
 from eliczydlo.moduly.rdzen.operacje_wysylki import OPERACJE_WYSYLKI
 from eliczydlo.moduly.rdzen.operacje_zlozenia import OPERACJE_ZLOZENIA
@@ -353,6 +358,7 @@ OPERACJE = (
     *OPERACJE_RDZENIA,
     *OPERACJE_FIRMY,
     *OPERACJE_PROFILU,
+    *OPERACJE_ZMIANY_FIRMY,
     *OPERACJE_ZAPISY,
     *OPERACJE_WPLATA_PODATKU,
     *OPERACJE_ZLOZENIA,
@@ -363,16 +369,20 @@ OPERACJE = (
     *OPERACJE_NIEWYPLACALNOSCI,
     *OPERACJE_HASLO,
     *OPERACJE_KONTRAHENTOW,
+    *OPERACJE_GUS,
     *OPERACJE_KOPII,
     *OPERACJE_WYSYLKI_KOPII,
     *OPERACJE_ODTWORZENIA,
     *OPERACJE_WYSYLKI_PLIKOW,
+    *OPERACJE_PLIKOW,
     *OPERACJE_KURS,
     *OPERACJE_REORGANIZACJI,
     *OPERACJE_UDZIALOW,
     *OPERACJE_ZAWIAZANIA,
     *OPERACJE_WYCENA,
     *OPERACJE_WERSJI,
+    *OPERACJE_O_PROGRAMIE,
     *OPERACJE_WYSTAPIENIA,
     *OPERACJE_DZIALALNOSCI,
+    *OPERACJE_EKSPORTU_HISTORII,
 )

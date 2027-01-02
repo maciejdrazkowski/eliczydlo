@@ -1,0 +1,57 @@
+opis = "Nabycie akcji za 5000 zł, 16.02.2025: w tym roku nie są kosztem, a przy zbyciu wracają jako koszt."
+na_dzien = 2025-02-16
+brak = ["inwestycja_trwa", "ubytek_zwolniony_z_akcyzy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "PAPIERY_WARTOSCIOWE"
+kwota = "5000.00"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 23 ust. 1 pkt 38"
+cytat = "wydatków na objęcie lub nabycie udziałów albo wkładów w spółdzielni, udziałów (akcji) oraz papierów wartościowych"
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "5000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "jest_kosztem"
+dzialanie = "ustal"
+z = ["dane.rodzaj"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "koszt_przy_zbyciu"
+dzialanie = "ustal"
+z = ["dane.rodzaj"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "koszt"
+dzialanie = "zero"
+z = ["krok.kwota"]
+wynik = "0"
+podstawy = [1]
+
+[wynik]
+koszt = "0.00"
+
+[ustalenia]
+jest_kosztem = false
+koszt_przy_zbyciu = true
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

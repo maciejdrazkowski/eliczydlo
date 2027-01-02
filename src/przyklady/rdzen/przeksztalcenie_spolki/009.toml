@@ -16,8 +16,13 @@ drugie = 2027-05-24
 
 [odmowa]
 kod = "rdzen.brak_pierwszego_zawiadomienia"
-z = ["dane.drugie"]
-podstawy = []
+z = ["dane.pierwsze"]
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 560 § 1"
+cytat = "Pierwsze zawiadomienie powinno być dokonane nie później niż na miesiąc przed planowanym dniem podjęcia tej uchwały, a drugie w odstępie nie krótszym niż dwa tygodnie od daty pierwszego zawiadomienia."
 
 [autor]
 sesja = "133-P5-PrzykladyRdzen"

@@ -50,9 +50,11 @@ from eliczydlo.moduly.rdzen import (
     usluga_firma,
     usluga_kurs,
     usluga_profile,
+    usluga_zmiany_firmy,
     usluga_osoby,
     usluga_qr,
     usluga_udzialy_podatek,
+    usluga_o_programie,
     usluga_wersja,
     usluga_wplata_podatku,
     usluga_wycena,
@@ -116,6 +118,13 @@ from eliczydlo.moduly.rdzen.usluga_profile import (
     zmien_profil_vat as zmien_profil_vat,
 )
 from eliczydlo.moduly.rdzen.usluga_odtworzenie import KODY_ODMOW as KODY_ODMOW_ODTWORZENIA
+from eliczydlo.moduly.rdzen.usluga_pliki import (
+    ponow_pliki as ponow_pliki,
+    sciezka_na_dysku as sciezka_na_dysku,
+    sciezka_pliku as sciezka_pliku,
+    stan_plikow as stan_plikow,
+    zamiany_korzeni as zamiany_korzeni,
+)
 from eliczydlo.moduly.rdzen.usluga_qr import obraz_qr as obraz_qr, tekst_qr as tekst_qr
 from eliczydlo.okno_plik import PLIK_OKNA, BladOkna, zapisz_motyw, zapisz_skroty
 from eliczydlo.silnik.nip import suma_kontrolna_ok
@@ -184,6 +193,7 @@ KODY_ODMOW: tuple[str, ...] = (
     *usluga_osoby.KODY_ODMOW,
     *usluga_qr.KODY_ODMOW,
     *usluga_udzialy_podatek.KODY_ODMOW,
+    *usluga_o_programie.KODY_ODMOW,
     *usluga_wersja.KODY_ODMOW,
     *usluga_wplata_podatku.KODY_ODMOW,
     *usluga_wycena.KODY_ODMOW,
@@ -191,6 +201,7 @@ KODY_ODMOW: tuple[str, ...] = (
     *usluga_wystapienie.KODY_ODMOW,
     *usluga_firma.KODY_ODMOW,
     *usluga_profile.KODY_ODMOW,
+    *usluga_zmiany_firmy.KODY_ODMOW,
     *usluga_zapisy.KODY_ODMOW,
     *usluga_dzialalnosc.KODY_ODMOW,
     *usluga_zlozenia.KODY_ODMOW,

@@ -1,0 +1,80 @@
+opis = "Wydatek poniesiony bez związku z przychodem, POSREDNI, dowód 10.06.2026: nie jest kosztem, koszt pytanego roku 0 zł."
+na_dzien = 2026-06-10
+brak = ["okres", "data_zamkniecia", "rok_przychodu", "data_zbycia_inwestycji"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POSREDNI"
+kwota = "3650.00"
+w_celu_przychodu = false
+rok = "2026"
+rozliczenie_memorialowe = true
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "gałąź rodzaju nie wchodzi do kroków, bo wydatek bez związku z przychodem nie jest kosztem"
+podstawy = [1]
+
+[[pominiete]]
+pole = "kwota"
+powod = "kwota nie wchodzi do wyniku, bo wydatek nie jest kosztem"
+podstawy = [1]
+
+[[pominiete]]
+pole = "rok"
+powod = "rok pytany nie wpływa na wynik, bo wydatek nie jest kosztem"
+podstawy = [1]
+
+[[pominiete]]
+pole = "rozliczenie_memorialowe"
+powod = "odpowiedź nie wpływa na wynik, bo wydatek nie jest kosztem"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22 ust. 1"
+cytat = "Kosztami uzyskania przychodów są koszty poniesione w celu osiągnięcia przychodów lub zachowania albo zabezpieczenia źródła przychodów"
+
+[[rachunek]]
+krok = "w_celu"
+dzialanie = "ustal"
+z = ["dane.w_celu_przychodu"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "jest_kosztem"
+dzialanie = "ustal"
+z = ["krok.w_celu"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "data_poniesienia"
+dzialanie = "ustal"
+z = ["na_dzien"]
+wynik = 2026-06-10
+podstawy = [1]
+
+[[rachunek]]
+krok = "koszt_roku"
+dzialanie = "zero"
+z = ["krok.w_celu"]
+wynik = "0"
+podstawy = [1]
+
+[wynik]
+koszt_roku = "0.00"
+
+[ustalenia]
+jest_kosztem = false
+data_poniesienia = 2026-06-10
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

@@ -1,0 +1,29 @@
+pytanie = "Ile wynosi odliczenie od dochodu za składki na związki zawodowe, ulga na internet i darowizny w limicie 6 % dochodu oraz darowizny spoza limitu, i kiedy program odmawia? Stan liczy się na na_dzien z wydruku, czyli 31 grudnia roku podatkowego."
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+zwiazki = "składki na związki zawodowe zapłacone w roku"
+internet = "wydatki na internet w roku, bez wypłat"
+internet_pierwszy_rok = "rok, w którym ulgę na internet odliczono po raz pierwszy, pusto gdy jej nie odliczano"
+darowizny = "lista darowizn w roku z rodzajem i odpowiedziami o obdarowanym i o kosztach, a przy krwi z litrami"
+dochod = "dochód z art. 9 przed składkami, od którego liczy się limit darowizn"
+
+[kwoty]
+zwiazki = "Składki na związki zawodowe do odliczenia"
+internet = "Odliczenie za internet"
+darowizny = "Darowizny do odliczenia w limicie"
+darowizny_odrebne = "Darowizny spoza limitu"
+
+[ustalenia]
+internet_prawo = "Czy w tym roku przysługuje ulga na internet"
+
+[odmowy]
+"pit.kwota_ujemna" = "kwota jest ujemna, a program jej nie przyjmuje"
+"pit.internet_brak_roku" = "wydatki na internet bez roku pierwszego odliczenia"
+"pit.internet_brak_prawa" = "w tym roku ulga na internet nie przysługuje"
+"pit.darowizna_brak_ilosci" = "krew bez litrów albo darowizna bez kwoty"
+"pit.darowizna_brak_odpowiedzi" = "brak odpowiedzi o obdarowanym albo o kosztach"
+"pit.odliczenie_nie_dla_liniowego" = "przy podatku liniowym tego odliczenia nie ma"
+"pit.licz_dla_wspolnika" = "spółka cywilna bez wspólnika, program nie liczy podatku"
+"pit.podatnik_nie_osoba" = "podatnik to spółka, podatku od osób fizycznych nie liczy się"
+"przepisy.brak_reguly" = "na ten dzień nie ma przepisu, bo dzień jest przed 1.04.2026"

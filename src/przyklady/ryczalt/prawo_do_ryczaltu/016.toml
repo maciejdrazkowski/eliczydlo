@@ -1,0 +1,62 @@
+opis = "Brakuje kursu euro, więc program odmawia liczenia limitu; dzień kursu jest podany."
+na_dzien = 2027-01-01
+brak = ["kurs", "przychod_spolki", "pierwszy_przychod"]
+
+[[pominiete]]
+pole = "poczatek_roku"
+powod = "Początek roku wyznacza dzień kursu, a nie wchodzi do kwoty."
+podstawy = [1]
+
+[[pominiete]]
+pole = "rozpoczyna"
+powod = "Rozpoczęcie działalności wybiera gałąź przepisu, a nie wchodzi do kwoty."
+podstawy = [1]
+
+[[pominiete]]
+pole = "karta_teraz"
+powod = "Karta podatkowa wybiera gałąź przepisu, a nie wchodzi do kwoty."
+podstawy = [1]
+
+[[pominiete]]
+pole = "karta_rok_wczesniej"
+powod = "Karta w roku poprzednim wybiera gałąź przepisu, a nie wchodzi do kwoty."
+podstawy = [1]
+
+[[pominiete]]
+pole = "przychod_samodzielny"
+powod = "Przychód samodzielny nie wchodzi do rachunku w tym przykładzie."
+podstawy = [1]
+
+[[pominiete]]
+pole = "dzien_kursu"
+powod = "Dzień kursu jest sprawdzany z dniem wyliczonym z przepisu, a nie wchodzi do kwoty."
+podstawy = [1]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+poczatek_roku = 2027-01-01
+rozpoczyna = false
+karta_teraz = false
+karta_rok_wczesniej = false
+przychod_samodzielny = "100.00"
+dzien_kursu = 2026-10-01
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 4 ust. 2"
+cytat = "Kwoty wyrażone w euro przelicza się na walutę polską według średniego kursu euro ogłaszanego przez Narodowy Bank Polski na pierwszy dzień roboczy października roku poprzedzającego rok podatkowy."
+
+[odmowa]
+kod = "ryczalt.brak_kursu"
+pole = "kurs"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "208-R1-PrzykladyRyczalt"
+dzien = 2027-01-02

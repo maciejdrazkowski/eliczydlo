@@ -1,0 +1,61 @@
+opis = "Świadczenie nieodpłatne 800 zł od rodziny, zwolnione z podatku z art. 21 ust. 1 pkt 125: zwolnienie wyłącza całą kwotę, przychód wynosi zero."
+na_dzien = 2026-11-10
+brak = ["na_srodek_trwaly", "z_agencji_z_budzetu", "data_oswiadczenia", "umorzenie_wylaczone", "odplatnosc", "wierzytelnosc_ogolem", "odpisano_w_kosztach"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "SWIADCZENIE_NIEODPLATNE"
+kwota = "800.00"
+zwolnione_art_21 = true
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "zwolnienie wyłącza całą kwotę, więc gałąź świadczenia nie wchodzi do rachunku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "zwolnione_art_21"
+powod = "odpowiedź „tak” wyłącza kwotę, o czym decyduje reguła przed rachunkiem"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 1"
+cytat = "Wolne od podatku dochodowego są:"
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "800.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przychod"
+dzialanie = "zero"
+z = ["krok.kwota"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "jest_przychodem"
+dzialanie = "ustal"
+z = ["krok.przychod"]
+wynik = false
+podstawy = [1]
+
+[wynik]
+kwota = "800.00"
+przychod = "0.00"
+
+[ustalenia]
+jest_przychodem = false
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

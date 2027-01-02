@@ -1,0 +1,49 @@
+opis = "Składki 200 zł od nagrody wypłaconej z zysku po opodatkowaniu, 15.02.2025: nie są kosztem."
+na_dzien = 2025-02-15
+brak = ["inwestycja_trwa", "ubytek_zwolniony_z_akcyzy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "SKLADKI_OD_NAGROD_Z_ZYSKU"
+kwota = "200.00"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 23 ust. 1 pkt 37"
+cytat = "składek na ubezpieczenie społeczne oraz Fundusz Pracy, Fundusz Solidarnościowy i inne fundusze celowe utworzone na podstawie odrębnych ustaw – od nagród i premii wypłaconych w gotówce lub papierach wartościowych z dochodu po opodatkowaniu podatkiem dochodowym"
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "200.00"
+podstawy = []
+
+[[rachunek]]
+krok = "jest_kosztem"
+dzialanie = "ustal"
+z = ["dane.rodzaj"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "koszt"
+dzialanie = "zero"
+z = ["krok.kwota"]
+wynik = "0"
+podstawy = [1]
+
+[wynik]
+koszt = "0.00"
+
+[ustalenia]
+jest_kosztem = false
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

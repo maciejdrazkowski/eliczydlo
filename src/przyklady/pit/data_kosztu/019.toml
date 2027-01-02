@@ -1,0 +1,50 @@
+opis = "KPiR bez odpowiedzi, czy firma stale rozlicza koszty memoriałowo: program odmawia, bo od tego zależy rok potrącenia."
+na_dzien = 2026-12-28
+brak = ["rozliczenie_memorialowe", "rok_przychodu", "data_zamkniecia", "okres", "data_zbycia_inwestycji"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "BEZPOSREDNI"
+kwota = "3650.00"
+w_celu_przychodu = true
+rok = "2026"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "odmowa następuje przed wyborem gałęzi rodzaju, nie wchodzi do kroków"
+podstawy = []
+
+[[pominiete]]
+pole = "kwota"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "w_celu_przychodu"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "rok"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22 ust. 6"
+cytat = "Zasady określone w ust. 5–5c, z zastrzeżeniem ust. 6b, mają zastosowanie również do podatników prowadzących podatkowe księgi przychodów i rozchodów"
+
+[odmowa]
+kod = "pit.koszt_brak_danych"
+pole = "rozliczenie_memorialowe"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

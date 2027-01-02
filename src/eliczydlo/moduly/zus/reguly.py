@@ -2,8 +2,17 @@
 
 from __future__ import annotations
 
+from eliczydlo.moduly.zus.dane_korekta import DaneKorekty
+from eliczydlo.moduly.zus.dane_naleznosci import DanePrzedawnienia, DaneZwrotu
 from eliczydlo.moduly.zus.dane_terminy import DaneChorobowego, DaneTerminu, DaneTerminuMzp, DaneZgloszenia
 from eliczydlo.moduly.zus.dane_zdrowotna import DaneKwotowe, DaneSkladkiDochodowej, DaneSkladkiRyczaltowej, DaneZwolnienia
+from eliczydlo.moduly.zus.reguly_korekta import KOD_DEKLAROWANA_BEZ_KOREKTY, WYBOR_KOREKTY
+from eliczydlo.moduly.zus.reguly_naleznosci import (
+    KOD_ZAWIESZENIA_NAKLADAJA_SIE,
+    KOD_ZWROT_PRZEDAWNIONY,
+    WYBOR_PRZEDAWNIENIA,
+    WYBOR_ZWROTU,
+)
 from eliczydlo.moduly.zus.reguly_terminy import WYBOR_CHOROBOWEGO, WYBOR_MZP, WYBOR_SKLADEK, WYBOR_ZGLOSZENIA
 from eliczydlo.moduly.zus.reguly_zdrowotna import (
     ZDROWOTNA_KWOTOWA,
@@ -32,6 +41,9 @@ KODY_ODMOW: tuple[str, ...] = (
     "zus.brak_wspolnika_wspolpracujacej",
     "zus.wspolpracuje_z_zla_osoba",
     "zus.wspolpracuje_z_zbedne",
+    KOD_DEKLAROWANA_BEZ_KOREKTY,
+    KOD_ZAWIESZENIA_NAKLADAJA_SIE,
+    KOD_ZWROT_PRZEDAWNIONY,
 )
 
 WYBORY: tuple[
@@ -42,13 +54,19 @@ WYBORY: tuple[
     | Wybor[DaneZwolnienia]
     | Wybor[DaneKwotowe]
     | Wybor[DaneSkladkiDochodowej]
-    | Wybor[DaneSkladkiRyczaltowej],
+    | Wybor[DaneSkladkiRyczaltowej]
+    | Wybor[DaneKorekty]
+    | Wybor[DanePrzedawnienia]
+    | Wybor[DaneZwrotu],
     ...,
 ] = (
     WYBOR_SKLADEK,
     WYBOR_ZGLOSZENIA,
     WYBOR_MZP,
     WYBOR_CHOROBOWEGO,
+    WYBOR_KOREKTY,
+    WYBOR_PRZEDAWNIENIA,
+    WYBOR_ZWROTU,
     ZDROWOTNA_ZWOLNIENIE,
     ZDROWOTNA_ZWOLNIENIE_KWOTOWE,
     ZDROWOTNA_KWOTOWA,

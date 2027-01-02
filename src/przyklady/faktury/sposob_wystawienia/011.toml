@@ -43,13 +43,13 @@ pole = "brutto"
 powod = "wyjątek z art. 145n działa przed limitami, do rachunku nie wchodzi"
 podstawy = []
 
-[[okres]]
+[[fakt]]
 id = "obowiazek"
 klucz = "faktury.obowiazek_ksef"
 wartosc = true
 podstawy = [1]
 
-[[okres]]
+[[fakt]]
 id = "poza_145n"
 klucz = "faktury.poza_ksef_145n"
 wartosc = true

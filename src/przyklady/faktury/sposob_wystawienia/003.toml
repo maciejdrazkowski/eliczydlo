@@ -38,13 +38,13 @@ pole = "brutto"
 powod = "limit miesięczny nie był liczony, do rachunku nie wchodzi"
 podstawy = []
 
-[[okres]]
+[[fakt]]
 id = "obowiazek"
 klucz = "faktury.obowiazek_ksef"
 wartosc = true
 podstawy = [1]
 
-[[okres]]
+[[fakt]]
 id = "poza_145l"
 klucz = "faktury.poza_ksef_145l"
 wartosc = true
@@ -56,7 +56,7 @@ klucz = "faktury.limit_sprzedazy_2024"
 wartosc = "200000000"
 podstawy = [2]
 
-[[okres]]
+[[fakt]]
 id = "poza_145m"
 klucz = "faktury.poza_ksef_145m"
 wartosc = false

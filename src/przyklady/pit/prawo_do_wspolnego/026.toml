@@ -1,0 +1,69 @@
+opis = "Spółka cywilna: dochód liczy się u wspólników, program nie liczy wspólnego rozliczenia w spółce."
+na_dzien = 2026-12-31
+brak = ["slub", "zgon", "zeznanie", "nierezydent"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+sposob = "MALZONKOWIE"
+rok = "2026"
+wspolnosc = true
+stan_samotny = false
+wychowuje_z_drugim_rodzicem = false
+dzieci = []
+liniowy_lub_ryczalt = false
+tonazowy_lub_okretowy = false
+
+[[pominiete]]
+pole = "sposob"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "rok"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "wspolnosc"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "stan_samotny"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "wychowuje_z_drugim_rodzicem"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "dzieci"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "liniowy_lub_ryczalt"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "tonazowy_lub_okretowy"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+
+[odmowa]
+kod = "pit.licz_dla_wspolnika"
+z = []
+podstawy = []
+
+[autor]
+sesja = "265-E13-Pit-Wspolne"
+dzien = 2027-01-02

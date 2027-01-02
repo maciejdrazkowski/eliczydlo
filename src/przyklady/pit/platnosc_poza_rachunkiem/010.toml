@@ -1,0 +1,224 @@
+opis = "Jak przykład 9, zawiadomienie 10.03.2026: po terminie, korekta 20 000 zł w marcu 2026 r."
+na_dzien = 2026-03-02
+brak = ["dzien_zdarzenia"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+przedsiebiorca = true
+wartosc_transakcji = "24600.00"
+platnosc = "24600.00"
+koszt_transakcji = "20000.00"
+zaliczono_do_kosztow = true
+koszty_okresu = "50000.00"
+data_faktury = 2026-03-02
+przez_rachunek = true
+sprzedawca_vat_czynny = true
+rachunek_w_wykazie = false
+adnotacja_podzielonej = false
+zaplacono_podzielona = false
+pierwszy_przelew = 2026-03-02
+zawiadomienie = 2026-03-10
+rachunek_banku = false
+rozlicza_nabywca = false
+po_platnosci = "NIC"
+
+[[fakt]]
+id = "prog"
+klucz = "pit.platnosc_prog_rachunku"
+wartosc = "15000"
+podstawy = [1]
+
+[[fakt]]
+id = "brz"
+klucz = "pit.platnosci_brzmienie_2027"
+wartosc = false
+dzien = 2026-03-02
+podstawy = [2]
+
+[[fakt]]
+id = "zaw"
+klucz = "rdzen.termin_zawiadomienia_o_rachunku"
+wartosc = "7"
+czesc = "liczba"
+podstawy = [3]
+
+[[rachunek]]
+krok = "przez_rachunek_wymagane"
+dzialanie = "porownaj:WIEKSZE"
+z = ["dane.wartosc_transakcji", "fakt.prog"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "przedsiebiorca"
+dzialanie = "ustal"
+z = ["dane.przedsiebiorca"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "faktura_wczesniejsza"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.data_faktury", "na_dzien"]
+wynik = true
+podstawy = [4]
+
+[[rachunek]]
+krok = "brzmienie"
+dzialanie = "przyjmij"
+z = ["fakt.brz"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "wyjatki_ust4"
+dzialanie = "ustal"
+z = ["dane.rachunek_banku", "dane.zaplacono_podzielona", "dane.rozlicza_nabywca"]
+wynik = false
+podstawy = [4]
+
+[[rachunek]]
+krok = "sprzedawca_czynny"
+dzialanie = "ustal"
+z = ["dane.sprzedawca_vat_czynny"]
+wynik = true
+podstawy = [5]
+
+[[rachunek]]
+krok = "w_wykazie"
+dzialanie = "ustal"
+z = ["dane.rachunek_w_wykazie"]
+wynik = false
+podstawy = [5]
+
+[[rachunek]]
+krok = "termin_zawiadomienia"
+dzialanie = "przesun:DNI"
+z = ["dane.pierwszy_przelew", "fakt.zaw"]
+wynik = 2026-03-09
+podstawy = [3]
+
+[[rachunek]]
+krok = "zawiadomienie_w_terminie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.zawiadomienie", "krok.termin_zawiadomienia"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "naruszenie"
+dzialanie = "ustal"
+z = ["krok.zawiadomienie_w_terminie"]
+wynik = "INNY_RACHUNEK"
+podstawy = [3]
+
+[[rachunek]]
+krok = "dzien_korekty"
+dzialanie = "koniec_miesiaca"
+z = ["na_dzien"]
+wynik = 2026-03-31
+podstawy = [6]
+
+[[rachunek]]
+krok = "udzial"
+dzialanie = "iloraz"
+z = ["dane.platnosc", "dane.wartosc_transakcji"]
+wynik = "1"
+podstawy = [4]
+
+[[rachunek]]
+krok = "czesc_kosztu"
+dzialanie = "iloczyn"
+z = ["dane.koszt_transakcji", "krok.udzial"]
+wynik = "20000.00"
+podstawy = [4]
+
+[[rachunek]]
+krok = "kwota_wylaczona"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.czesc_kosztu"]
+wynik = "20000.00"
+podstawy = [4]
+
+[[rachunek]]
+krok = "koszt_zaliczony"
+dzialanie = "ustal"
+z = ["dane.zaliczono_do_kosztow"]
+wynik = true
+podstawy = [6]
+
+[[rachunek]]
+krok = "zmniejszenie_kosztow"
+dzialanie = "mniejsza"
+z = ["krok.kwota_wylaczona", "dane.koszty_okresu"]
+wynik = "20000.00"
+podstawy = [6]
+
+[[rachunek]]
+krok = "zwiekszenie_przychodu"
+dzialanie = "roznica"
+z = ["krok.kwota_wylaczona", "krok.zmniejszenie_kosztow"]
+wynik = "0.00"
+podstawy = [6]
+
+[[pominiete]]
+pole = "przez_rachunek"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [4]
+
+[[pominiete]]
+pole = "adnotacja_podzielonej"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [4]
+
+[[pominiete]]
+pole = "po_platnosci"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [4]
+
+[wynik]
+kwota_wylaczona = "20000.00"
+zmniejszenie_kosztow = "20000.00"
+zwiekszenie_przychodu = "0.00"
+
+[ustalenia]
+naruszenie = "INNY_RACHUNEK"
+
+[[podstawa]]
+eli = "DU/2018/646"
+jednostka = "art. 19 pkt 2"
+cytat = "jednorazowa wartość transakcji, bez względu na liczbę wynikających z niej płatności, przekracza 15 000 zł"
+
+[[podstawa]]
+eli = "DU/2026/1371"
+jednostka = "art. 3 ust. 2"
+cytat = "Do płatności wynikającej z faktury wystawionej przed dniem 1 stycznia 2027 r. mają zastosowanie przepisy art. 22p ustawy zmienianej w art. 1, w brzmieniu dotychczasowym"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22p ust. 4 pkt 1"
+cytat = "w terminie 7 dni od dnia zlecenia przelewu"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22p ust. 1"
+cytat = "została dokonana bez pośrednictwa rachunku płatniczego"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22p ust. 1"
+cytat = "została dokonana przelewem na rachunek inny niż zawarty na dzień zlecenia przelewu w wykazie podmiotów"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22p ust. 2"
+cytat = "w miesiącu, w którym odpowiednio została dokonana płatność bez pośrednictwa rachunku płatniczego"
+
+[autor]
+sesja = "263-E11-Pit-ZleDlugi"
+dzien = 2027-01-02

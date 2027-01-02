@@ -1,0 +1,7 @@
+"""Operacje modułu zus: składa `OPERACJE` z plików tematycznych. Żadnych reguł, SQL ani sieci."""
+
+from __future__ import annotations
+
+from eliczydlo.moduly.zus import operacje_korekta, operacje_naleznosci
+
+OPERACJE = (*operacje_korekta.OPERACJE, *operacje_naleznosci.OPERACJE)

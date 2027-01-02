@@ -1,0 +1,34 @@
+opis = "Zbywanych udziałów jest więcej niż objętych: odmowa."
+na_dzien = 2027-03-01
+brak = ["przychod", "wartosc_podatkowa_majatku", "wartosc_z_objecia"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+udzialy_zbywane = "101"
+udzialy_razem = "100"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22 ust. 1ł"
+cytat = "niewyższej jednak niż ich wartość z dnia objęcia, określona zgodnie z art. 17 ust. 1 pkt 9"
+
+[[rachunek]]
+krok = "zbywane_ponad_razem"
+dzialanie = "porownaj:WIEKSZE"
+z = ["dane.udzialy_zbywane", "dane.udzialy_razem"]
+wynik = true
+podstawy = [1]
+
+[odmowa]
+kod = "rdzen.zbycie_za_duzo"
+z = ["dane.udzialy_zbywane", "dane.udzialy_razem"]
+podstawy = [1]
+
+[autor]
+sesja = "270-E18-Rdzen"
+dzien = 2027-01-02

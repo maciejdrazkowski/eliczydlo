@@ -1,0 +1,52 @@
+opis = "Ryczałt ewidencjonowany: składki miesięcznej na skali i podatku liniowym program nie liczy, bo przy ryczałcie składkę liczy się od progów przychodu."
+na_dzien = 2026-04-30
+brak = ["limit_zaliczki"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+zwolniony = false
+powod_zwolnienia = "brak zwolnienia"
+miesiace = []
+
+[dane.miesiac]
+od = 2026-04-01
+do = 2026-04-30
+
+[[pominiete]]
+pole = "miesiac"
+powod = "Przy ryczałcie odmowa zapada przed czytaniem stawki, więc miesiąc nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "miesiace"
+powod = "Przy ryczałcie składka nie liczy się z dochodu miesięcznego, więc miesiące nie wchodzą do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "zwolniony"
+powod = "Przy ryczałcie odmowa zapada przed oceną zwolnienia."
+podstawy = []
+
+[[pominiete]]
+pole = "powod_zwolnienia"
+powod = "Przy ryczałcie odmowa zapada przed oceną zwolnienia."
+podstawy = []
+
+[[podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 81 ust. 2e"
+cytat = "które stosują opodatkowanie w formie ryczałtu od przychodów ewidencjonowanych"
+
+[odmowa]
+kod = "zus.zdrowotna_od_przychodu"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "269-E17-Zus-Zdrowotna"
+dzien = 2027-01-02

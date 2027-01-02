@@ -1,0 +1,28 @@
+opis = "Podatek należny ujemny (-100 zł): 1,5 % nie ma od czego liczyć, odmowa."
+na_dzien = 2026-12-31
+brak = ["wskazana_kwota"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podatek_nalezny = "-100.00"
+krs = "0000123456"
+
+[[pominiete]]
+pole = "krs"
+powod = "Odmowa albo brak reguły wcześniej, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[odmowa]
+kod = "pit.kwota_ujemna"
+pole = "podatek_nalezny"
+z = ["dane.podatek_nalezny"]
+podstawy = []
+
+[autor]
+sesja = "264-E12-Pit-Ulgi"
+dzien = 2027-01-02

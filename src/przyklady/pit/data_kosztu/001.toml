@@ -1,0 +1,84 @@
+opis = "KPiR bez rozliczenia memoriałowego, dowód 28.12.2026, rok pytany 2026: koszt 3650 zł potrącony w 2026 w całości."
+na_dzien = 2026-12-28
+brak = ["rok_przychodu", "data_zamkniecia", "okres", "data_zbycia_inwestycji"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "BEZPOSREDNI"
+kwota = "3650.00"
+w_celu_przychodu = true
+rok = "2026"
+rozliczenie_memorialowe = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj nie zmienia roku, gdy koszt nie jest memoriałowy; gałęzie rodzaju czyta dopiero rozliczenie memoriałowe"
+podstawy = []
+
+[[pominiete]]
+pole = "rok"
+powod = "rok pytany porównuje się z rokiem potrącenia w kroku koszt_roku, nie w osobnym kroku"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22 ust. 4"
+cytat = "Koszty uzyskania przychodów są potrącane tylko w tym roku podatkowym, w którym zostały poniesione"
+
+[[rachunek]]
+krok = "w_celu"
+dzialanie = "przyjmij"
+z = ["dane.w_celu_przychodu"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "memorialowe"
+dzialanie = "ustal"
+z = ["dane.rozliczenie_memorialowe"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "3650.00"
+podstawy = []
+
+[[rachunek]]
+krok = "jest_kosztem"
+dzialanie = "ustal"
+z = ["krok.w_celu"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "data_poniesienia"
+dzialanie = "ustal"
+z = ["na_dzien"]
+wynik = 2026-12-28
+podstawy = [1]
+
+[[rachunek]]
+krok = "koszt_roku"
+dzialanie = "suma"
+z = ["krok.kwota"]
+wynik = "3650.00"
+podstawy = [1]
+
+[wynik]
+koszt_roku = "3650.00"
+
+[ustalenia]
+jest_kosztem = true
+data_poniesienia = 2026-12-28
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

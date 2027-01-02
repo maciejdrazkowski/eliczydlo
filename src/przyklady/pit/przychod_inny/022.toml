@@ -1,0 +1,34 @@
+opis = "Kara umowna wpisana z minusem, kwota −1 zł: program odmawia, bo zwrot zapisuje się osobno, a nie ujemnym przychodem."
+na_dzien = 2026-06-01
+brak = ["na_srodek_trwaly", "z_agencji_z_budzetu", "data_oswiadczenia", "umorzenie_wylaczone", "odplatnosc", "wierzytelnosc_ogolem", "odpisano_w_kosztach"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "KARA_UMOWNA"
+kwota = "-1.00"
+zwolnione_art_21 = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "odmowa następuje przed wyborem gałęzi, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "zwolnione_art_21"
+powod = "odpowiedź „nie”, odmowa dotyczy kwoty"
+podstawy = []
+
+[odmowa]
+kod = "pit.kwota_ujemna"
+pole = "kwota"
+z = ["dane.kwota"]
+podstawy = []
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

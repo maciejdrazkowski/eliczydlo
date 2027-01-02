@@ -1,0 +1,23 @@
+pytanie = "Ile wynosi podatek po odliczeniu podatku zapłaconego za granicą, osobno dla każdego kraju, i kiedy program odmawia liczenia? Stan liczy się na 31 grudnia roku rozliczenia."
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+podstawa = "podstawa opodatkowania po odliczeniach, przed zaokrągleniem"
+na_polowe = "czy rozliczenie jest wspólne albo samotnego rodzica, wtedy podstawa dzieli się na pół"
+dochod_laczny = "suma dochodów przed odliczeniami, z dochodami z krajów"
+dochod_zwolniony = "dochód zwolniony z art. 27 ust. 8, tylko na skali"
+kraje = "kraje: dochód i podatek zapłacony w każdym kraju"
+
+[kwoty]
+podatek_obliczony = "Podatek obliczony"
+odliczenie_zagraniczne = "Podatek zapłacony za granicą do odliczenia"
+podatek_po_odliczeniu = "Podatek po odliczeniu zagranicznego"
+
+[ustalenia]
+
+[odmowy]
+"pit.licz_dla_wspolnika" = "spółka cywilna: dochód liczy się u wspólników, nie w spółce"
+"pit.podatnik_nie_osoba" = "spółka z o.o., PIT jej nie dotyczy"
+"pit.przy_ryczalcie" = "przy ryczałcie nie liczy się podatku od dochodu"
+"pit.zagranica_ponad_dochod" = "dochody z krajów są wyższe niż dochód łączny"
+"przepisy.brak_reguly" = "na ten dzień nie ma przepisu, bo dzień jest przed 1.01.2026"

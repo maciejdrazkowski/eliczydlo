@@ -7,10 +7,12 @@ roku poprzedzającego rok podatkowy. Kurs i jego dzień podaje wołający, więc
 from __future__ import annotations
 
 from datetime import date
+from typing import assert_never
 
-from eliczydlo.moduly.ryczalt.dane_prawo import DanePrawa
+from eliczydlo.moduly.ryczalt.dane_prawo import DanePrawa, DaneUtraty, Przyczyna
 from eliczydlo.moduly.ryczalt.podstawy import (
     BRAK_KURSU,
+    INNA_FORMA,
     SPOLKA_ZOO,
     U_4_2,
     U_6_4_1A,
@@ -20,7 +22,18 @@ from eliczydlo.moduly.ryczalt.podstawy import (
     U_6_6,
     U_7_1,
     U_8_1_1,
+    U_8_1_2,
+    U_8_1_3_A,
+    U_8_1_3_C,
+    U_8_1_3_F,
+    U_8_1_4,
+    U_8_1_5,
+    U_8_2,
+    U_8_3,
+    U_22_1,
+    U_22_3,
     U_WSPOLNIKA,
+    odmowa_brak_odpowiedzi,
 )
 from eliczydlo.silnik.firma import Opodatkowanie
 from eliczydlo.silnik.kwoty import Jednostka
@@ -161,6 +174,124 @@ PRAWO_DO_RYCZALTU = Wybor(
             gdy=Gdy(opodatkowanie=(Opodatkowanie.RYCZALT, Opodatkowanie.SKALA, Opodatkowanie.LINIOWY)),
             regula=prawo_do_ryczaltu,
             okno=Okno(OD, None),
+        ),
+        Brak(
+            gdy=Gdy(opodatkowanie=(Opodatkowanie.U_WSPOLNIKOW,)),
+            stan=Stan.NIE_DOTYCZY,
+            kod=U_WSPOLNIKA.kod,
+            komunikat=U_WSPOLNIKA.komunikat,
+            co_dalej=U_WSPOLNIKA.co_dalej,
+            okno=Okno(OD, None),
+            przepisy=U_WSPOLNIKA.przepisy,
+        ),
+        Brak(
+            gdy=Gdy(opodatkowanie=(Opodatkowanie.CIT, Opodatkowanie.CIT_ESTONSKI)),
+            stan=Stan.NIE_DOTYCZY,
+            kod=SPOLKA_ZOO.kod,
+            komunikat=SPOLKA_ZOO.komunikat,
+            co_dalej=SPOLKA_ZOO.co_dalej,
+            okno=Okno(OD, None),
+            przepisy=SPOLKA_ZOO.przepisy,
+        ),
+    ),
+)
+
+
+def utrata_ryczaltu(r: Rachunek, d: DaneUtraty) -> Obliczenie:
+    match d.przyczyna:
+        case Przyczyna.KARTA:
+            return _utrata(r, d.dzien, _poczatek_roku(d.dzien), (U_8_1_1,))
+        case Przyczyna.ZWOLNIENIE_OKRESOWE:
+            return _utrata(r, d.dzien, _poczatek_roku(d.dzien), (U_8_1_2,))
+        case Przyczyna.APTEKA:
+            return _po_roku_wczesniej(r, d, U_8_1_3_A)
+        case Przyczyna.WARTOSCI_DEWIZOWE:
+            return _po_roku_wczesniej(r, d, U_8_1_3_C)
+        case Przyczyna.CZESCI_POJAZDOW:
+            return _po_roku_wczesniej(r, d, U_8_1_3_F)
+        case Przyczyna.AKCYZA:
+            if d.tylko_energia_oze is None:
+                raise odmowa_brak_odpowiedzi("tylko_energia_oze")
+            # Energia z odnawialnych źródeł jest wyjęta z zakazu, więc przy niej ryczałt przysługuje.
+            if d.tylko_energia_oze:
+                return _przysluguje(r, (U_8_1_4,))
+            return _po_roku_wczesniej(r, d, U_8_1_4)
+        case Przyczyna.MALZONEK:
+            if d.malzonek_na_skali is None:
+                raise odmowa_brak_odpowiedzi("malzonek_na_skali")
+            if d.malzonek_na_skali:
+                return _utrata(r, d.dzien, d.dzien, (U_8_1_5,))
+            return _przysluguje(r, (U_8_1_5,))
+        case Przyczyna.PRACODAWCA:
+            if d.czynnosci_ze_stosunku_pracy is None:
+                raise odmowa_brak_odpowiedzi("czynnosci_ze_stosunku_pracy")
+            if d.czynnosci_ze_stosunku_pracy:
+                return _utrata(r, d.dzien, d.dzien, (U_8_2,))
+            return _przysluguje(r, (U_8_2,))
+        case Przyczyna.SPRZEDAZ_PRODUKTOW:
+            # Utrata dotyczy też działalności prowadzonej samodzielnie, bo art. 22 ust. 3 rozciąga ją na nią.
+            return _utrata(r, d.dzien, d.dzien, (U_22_1, U_22_3))
+        case _:
+            assert_never(d.przyczyna)
+
+
+def _utrata(r: Rachunek, dzien: date, od: date, przepisy: tuple[Podstawa, ...]) -> Obliczenie:
+    r.ustal(
+        "przysluguje",
+        "Ryczałt nadal przysługuje",
+        False,
+        "Od tej przyczyny podatek liczy się na zasadach ogólnych, więc ryczałt przestaje przysługiwać.",
+        przepisy,
+    )
+    r.ustal("ogolne_od", "Skala podatkowa od dnia", od, "Od tego dnia obowiązuje skala podatkowa.", przepisy)
+    r.koniec_roku("ogolne_do", "Skala podatkowa do dnia", dzien, przepisy)
+    return r.wynik()
+
+
+def _przysluguje(r: Rachunek, przepisy: tuple[Podstawa, ...]) -> Obliczenie:
+    r.ustal(
+        "przysluguje",
+        "Ryczałt nadal przysługuje",
+        True,
+        "Przyczyna utraty nie zachodzi, więc ryczałt przysługuje dalej.",
+        przepisy,
+    )
+    return r.wynik()
+
+
+def _po_roku_wczesniej(r: Rachunek, d: DaneUtraty, podstawa: Podstawa) -> Obliczenie:
+    if d.byla_rok_wczesniej is None:
+        raise odmowa_brak_odpowiedzi("byla_rok_wczesniej")
+    przepisy = (podstawa, U_8_3)
+    # Przychód z tej przyczyny w roku poprzednim przesuwa utratę na 1 stycznia. Brak takiego przychodu daje utratę
+    # od dnia przychodu, bo art. 8 ust. 3 liczy ją wtedy od tego dnia.
+    if d.byla_rok_wczesniej:
+        return _utrata(r, d.dzien, _poczatek_roku(d.dzien), przepisy)
+    return _utrata(r, d.dzien, d.dzien, przepisy)
+
+
+def _poczatek_roku(dzien: date) -> date:
+    return date(dzien.year, 1, 1)
+
+
+UTRATA_RYCZALTU = Wybor(
+    klucz="ryczalt.utrata_ryczaltu",
+    od=OD,
+    dotyczy=(Podmiot.FIRMA, Podmiot.WSPOLNIK),
+    wiersze=(
+        Wiersz(
+            gdy=Gdy(opodatkowanie=(Opodatkowanie.RYCZALT,)),
+            regula=utrata_ryczaltu,
+            okno=Okno(OD, None),
+        ),
+        Brak(
+            gdy=Gdy(opodatkowanie=(Opodatkowanie.SKALA, Opodatkowanie.LINIOWY)),
+            stan=Stan.NIE_DOTYCZY,
+            kod=INNA_FORMA.kod,
+            komunikat=INNA_FORMA.komunikat,
+            co_dalej=INNA_FORMA.co_dalej,
+            okno=Okno(OD, None),
+            przepisy=INNA_FORMA.przepisy,
         ),
         Brak(
             gdy=Gdy(opodatkowanie=(Opodatkowanie.U_WSPOLNIKOW,)),

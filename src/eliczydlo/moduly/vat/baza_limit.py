@@ -12,12 +12,14 @@ from eliczydlo.silnik.baza.zapis import dodaj_zapis
 
 _OZNACZENIE = "vat_sprzedaz_rodzaj"
 _WPIS = "vat_wpis"
+# Czynny wiersz decyzji to taki, którego nie cofnięto. Cofnięcie jest osobnym wierszem (jak w rdzen/baza_zapisy).
+_CZYNNE = "o.cofa_id IS NULL AND NOT EXISTS (SELECT 1 FROM vat_sprzedaz_rodzaj AS c WHERE c.cofa_id = o.id)"
 
 
 def oznaczenia(conn: sqlite3.Connection) -> dict[str, RodzajCzynnosci]:
     # Klucz to zrodlo sprzedaży: `faktura:<id>` albo `wpis:<id>:<pole>`, tak jak w odczytach usługi.
     wiersze: list[tuple[int | None, int | None, str | None, str]] = conn.execute(
-        f"SELECT o.faktura_sprzedazy_id, o.vat_wpis_id, o.pole, o.rodzaj FROM {sql_czynne(_OZNACZENIE)} AS o"
+        f"SELECT o.faktura_sprzedazy_id, o.vat_wpis_id, o.pole, o.rodzaj FROM {_OZNACZENIE} AS o WHERE {_CZYNNE}"
     ).fetchall()
     wynik: dict[str, RodzajCzynnosci] = {}
     for faktura_id, wpis_id, pole, rodzaj in wiersze:
@@ -28,7 +30,7 @@ def oznaczenia(conn: sqlite3.Connection) -> dict[str, RodzajCzynnosci]:
 
 def oznaczenie_czynne(conn: sqlite3.Connection, oznaczenie_id: int) -> bool:
     wiersz: tuple[int] | None = conn.execute(
-        f"SELECT o.id FROM {sql_czynne(_OZNACZENIE)} AS o WHERE o.id = ?", (oznaczenie_id,)
+        f"SELECT o.id FROM {_OZNACZENIE} AS o WHERE o.id = ? AND {_CZYNNE}", (oznaczenie_id,)
     ).fetchone()
     return wiersz is not None
 

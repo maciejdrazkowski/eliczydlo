@@ -1,6 +1,6 @@
 """Zamiana wydania kart doradcy z JSON na pliki TOML z sprawdzonymi cytatami.
 
-Karta składa się z JSON wydania, nakładki autora, wpisów ostrzeżeń i wykazu nazw aktów. Każdy cytat
+Karta składa się z JSON wydania, nakładki autora, wpisów ostrzeżeń, wykazu nazw aktów i poprawek jednostek. Każdy cytat
 sprawdza się w brzmieniu jednostki, a potem w tekście aktu. Cytat bez potwierdzenia wstrzymuje wyjście
 i trafia do raportu. Karta z błędem nie powstaje, pozostałe tak. Na tych samych danych w tym samym dniu
 pliki nie zmieniają się bajtem.
@@ -17,7 +17,7 @@ import json
 import re
 import sys
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -36,6 +36,7 @@ KATALOG_KART = SRC / "eliczydlo" / "moduly" / "doradca" / "karty"
 NAKLADKI = TU / "karty_nakladki"
 OSTRZEZENIA = TU / "karty_ostrzezenia"
 AKTY_KART = TU / "karty_akty.toml"
+JEDNOSTKI_KART = TU / "karty_jednostki.toml"
 
 # Zdanie pokazywane, gdy ostrzeżenie nie ma jeszcze połączenia z przepisem. Brak połączenia jest dopuszczalny, bo karta może powstać przed opisaniem przepisu.
 _BEZ_PRZEPISU = "Jeszcze nie połączone z przepisem."
@@ -73,6 +74,7 @@ _POLA_KROKU = frozenset({"wyjscie", "numer", "poczatek", "tekst", "operacja", "d
 _POLA_WYJSCIA = frozenset({"numer", "poczatek", "dotyczy", "operacja_w_programie", "obowiazuje_od", "obowiazuje_do"})
 _POLA_PRZYSZLEGO = frozenset({"jednostka", "sha256"})
 _POLA_WPISU_OSTRZEZENIA = frozenset({"pole", "numer", "poczatek", "podstawa", "bez_przepisu", "usun"})
+_POLA_POPRAWKI = frozenset({"eli", "zapis", "jednostka", "powod"})
 
 
 class BladKarty(ValueError):
@@ -87,6 +89,7 @@ class Ustawienia:
     nakladki: Path
     ostrzezenia: Path
     akty_kart: Path
+    jednostki: Path
     dzien: date
     przepisy: Przepisy
 
@@ -97,6 +100,7 @@ class Raport:
     karty_niezgodne: int = 0
     cytaty_przeniesione: int = 0
     cytaty_niezgodne: int = 0
+    poprawki_nieuzyte: int = 0
     wiersze: list[str] = field(default_factory=list)
 
     def wiersz(self, tekst: str) -> None:
@@ -116,6 +120,7 @@ class _Kontekst:
     u: Ustawienia
     raport: Raport
     karty_akty: tuple[tuple[str, str], ...]
+    poprawki: Mapping[tuple[str, str], str]
     # Napisy aktów już rozpoznane w tej karcie, żeby napis bez pozycji znalazł się w tej samej karcie.
     pary: list[tuple[str, str]] = field(default_factory=list)
     # Dodatkowe sumy brzmień z nakładki, po jednostce.
@@ -133,8 +138,9 @@ class _Kontekst:
 def przetworz(u: Ustawienia, kody: list[str]) -> Raport:
     raport = Raport()
     akty = _wczytaj_akty_kart(u.akty_kart)
+    poprawki = _wczytaj_poprawki(u.jednostki)
     for kod in kody:
-        ctx = _Kontekst(kod=kod, u=u, raport=raport, karty_akty=akty)
+        ctx = _Kontekst(kod=kod, u=u, raport=raport, karty_akty=akty, poprawki=poprawki)
         try:
             dane = _karta_toml(ctx)
             tekst = toml_tekst(dane)
@@ -152,6 +158,7 @@ def przetworz(u: Ustawienia, kody: list[str]) -> Raport:
     for plik in sorted(u.ostrzezenia.glob("*.toml")):
         if plik.stem not in kody:
             raport.wiersz(f"{plik.stem}: plik ostrzeżeń pominięty, bo tej karty nie ma w biegu.")
+    _sprawdz_poprawki(u, akty, poprawki, raport)
     return raport
 
 
@@ -462,8 +469,142 @@ def _liczenia(ctx: _Kontekst, j: Mapping[str, object], nak: Mapping[str, object]
         )
     for k, wpis in enumerate(wpisy):
         if k not in uzyte:
-            raise BladKarty(f"{kod}: liczenie w nakładce nie pasuje do żadnego wyliczenia z JSON: {wpis}.")
+            wynik.append(_liczenie_bez_pozycji(kod, wpis))
+    _sprawdz_nazwy_liczen(kod, wynik)
+    _sprawdz_sumy(kod, wynik)
     return wynik
+
+
+def _liczenie_bez_pozycji(kod: str, wpis: Mapping[str, object]) -> dict[str, object]:
+    """Liczenie z nakładki bez pozycji w JSON. Wolno tylko SUMA, bo pozostałe rodzaje liczą się z danych wydania."""
+    _sprawdz_pola(wpis, _POLA_LICZENIA, f"{kod} liczenie bez pozycji")
+    nazwa = _napis_wymagany(wpis, "nazwa", kod)
+    if "numer" in wpis:
+        raise BladKarty(f"{kod}: liczenie {nazwa} ma numer {wpis['numer']}, którego nie ma w JSON.")
+    rodzaj = _napis_wymagany(wpis, "rodzaj", kod)
+    if rodzaj != "SUMA":
+        raise BladKarty(f"{kod}: liczenie {nazwa} bez pozycji w JSON może być tylko SUMA, jest {rodzaj}.")
+    return {
+        "nazwa": nazwa,
+        "etykieta": _napis_wymagany(wpis, "etykieta", kod),
+        "rodzaj": rodzaj,
+        "parametry": _pary(wpis, "parametry", kod),
+        "wzor": "",
+        "dane": "",
+    }
+
+
+def _sprawdz_nazwy_liczen(kod: str, wynik: list[dict[str, object]]) -> None:
+    nazwy: set[str] = set()
+    for liczenie in wynik:
+        nazwa = str(liczenie["nazwa"])
+        if nazwa in nazwy:
+            raise BladKarty(f"{kod}: dwa liczenia o nazwie {nazwa}.")
+        nazwy.add(nazwa)
+
+
+def _sprawdz_sumy(kod: str, wynik: list[dict[str, object]]) -> None:
+    """SUMA składa się tylko z liczeń, które stoją na karcie wcześniej, bo liczy się je z gotowych wyników."""
+    for n, liczenie in enumerate(wynik):
+        if liczenie["rodzaj"] != "SUMA":
+            continue
+        nazwa = str(liczenie["nazwa"])
+        skladniki = _skladniki(liczenie)
+        if not skladniki:
+            raise BladKarty(f"{kod}: SUMA {nazwa} bez składników.")
+        wczesniej = {str(w["nazwa"]) for w in wynik[:n]}
+        for skladnik in skladniki:
+            if skladnik not in wczesniej:
+                raise BladKarty(f"{kod}: SUMA {nazwa} wskazuje pozycję {skladnik}, której nie ma wcześniej na karcie.")
+
+
+def _skladniki(liczenie: dict[str, object]) -> list[str]:
+    parametry = liczenie["parametry"]
+    if not isinstance(parametry, list):
+        return []
+    for para in parametry:
+        if isinstance(para, list) and len(para) == 2 and para[0] == "skladniki" and isinstance(para[1], str):
+            return [s.strip() for s in para[1].split(",") if s.strip()]
+    return []
+
+
+def _wczytaj_poprawki(plik: Path) -> dict[tuple[str, str], str]:
+    """Poprawki zapisów jednostek: (akt, zapis z JSON) na poprawną jednostkę. Brak pliku to brak poprawek."""
+    if not plik.is_file():
+        return {}
+    dane = tomllib.loads(plik.read_text(encoding="utf-8"))
+    obce = sorted(set(dane) - {"poprawka"})
+    if obce:
+        raise ValueError(f"{plik.name}: nieznane pole {obce[0]}")
+    lista = dane.get("poprawka", [])
+    if not isinstance(lista, list):
+        raise ValueError(f"{plik.name}: poprawka musi być listą tabel")
+    wynik: dict[tuple[str, str], str] = {}
+    for n, wpis in enumerate(lista, 1):
+        gdzie = f"{plik.name} poprawka {n}"
+        if not isinstance(wpis, dict) or set(wpis) != _POLA_POPRAWKI:
+            raise ValueError(f"{gdzie}: oczekiwano pól {', '.join(sorted(_POLA_POPRAWKI))}")
+        for pole in sorted(_POLA_POPRAWKI):
+            wartosc = wpis[pole]
+            if not isinstance(wartosc, str) or not wartosc.strip():
+                raise ValueError(f"{gdzie}: pole {pole} musi być niepustym tekstem")
+        eli, zapis, jednostka = str(wpis["eli"]), str(wpis["zapis"]), str(wpis["jednostka"])
+        try:
+            sprawdz_jednostke(eli, jednostka)
+        except ValueError as blad:
+            raise ValueError(f"{gdzie}: poprawna jednostka nie przechodzi gramatyki: {blad}") from blad
+        if (eli, zapis) in wynik:
+            raise ValueError(f"{gdzie}: ta sama para akt i zapis jest już w pliku")
+        wynik[(eli, zapis)] = jednostka
+    return wynik
+
+
+def _sprawdz_poprawki(
+    u: Ustawienia,
+    akty: tuple[tuple[str, str], ...],
+    poprawki: Mapping[tuple[str, str], str],
+    raport: Raport,
+) -> None:
+    """Poprawka bez zapisu pod tym aktem w żadnym tekście wydania nikogo nie dotyczy, więc to błąd biegu."""
+    uzyte = _pary_w_zrodlach(u, akty)
+    for eli, zapis in poprawki:
+        if (eli, zapis) not in uzyte:
+            raport.poprawki_nieuzyte += 1
+            raport.wiersz(f"BŁĄD poprawka jednostki {eli} „{zapis}”: w wydaniu nie ma tego zapisu pod tym aktem.")
+
+
+def _pary_w_zrodlach(u: Ustawienia, akty: tuple[tuple[str, str], ...]) -> set[tuple[str, str]]:
+    """Pary (akt, zapis) z podstaw w JSON kart, nakładkach i ostrzeżeniach. Plik z błędem składni pomija, jego karta zgłosi błąd."""
+    pliki = [*sorted(u.zrodlo.glob("*.json")), *sorted(u.nakladki.glob("*.toml")), *sorted(u.ostrzezenia.glob("*.toml"))]
+    uzyte: set[tuple[str, str]] = set()
+    for plik in pliki:
+        tekst = plik.read_text(encoding="utf-8")
+        try:
+            dane = json.loads(tekst) if plik.suffix == ".json" else tomllib.loads(tekst)
+        except (json.JSONDecodeError, tomllib.TOMLDecodeError):
+            continue
+        for napis in _napisy_w(dane):
+            czesci = [c.strip() for c in napis.split(" | ")]
+            if len(czesci) != 3:
+                continue
+            try:
+                eli = rozpoznaj_akt(czesci[0], akty)
+            except ValueError:
+                continue
+            for zapis in czesci[1].split(" w zw. z "):
+                uzyte.add((eli, zapis.strip()))
+    return uzyte
+
+
+def _napisy_w(obiekt: object) -> Iterator[str]:
+    if isinstance(obiekt, str):
+        yield obiekt
+    elif isinstance(obiekt, dict):
+        for wartosc in obiekt.values():
+            yield from _napisy_w(wartosc)
+    elif isinstance(obiekt, list):
+        for element in obiekt:
+            yield from _napisy_w(element)
 
 
 def _ostrzezenia(
@@ -529,7 +670,9 @@ def _podstawy(ctx: _Kontekst, teksty: list[str], dzien: date, gdzie: str) -> lis
             eli = ctx.eli(napis)
         except ValueError as blad:
             raise BladKarty(f"{kod} {gdzie}: {blad}") from blad
-        for jednostka in (c.strip() for c in zapis.split(" w zw. z ")):
+        for zapis_jednostki in (c.strip() for c in zapis.split(" w zw. z ")):
+            # Poprawka dotyczy tylko tego aktu i tego zapisu z JSON, więc klucz to pełny zapis.
+            jednostka = ctx.poprawki.get((eli, zapis_jednostki), zapis_jednostki)
             try:
                 sprawdz_jednostke(eli, jednostka)
             except ValueError as blad:
@@ -746,6 +889,7 @@ def main(argv: list[str] | None = None) -> int:
         nakladki=NAKLADKI,
         ostrzezenia=OSTRZEZENIA,
         akty_kart=AKTY_KART,
+        jednostki=JEDNOSTKI_KART,
         dzien=date.today(),
         przepisy=zbior.wczytaj(),
     )
@@ -756,7 +900,7 @@ def main(argv: list[str] | None = None) -> int:
     wszystkie_cytaty = raport.cytaty_przeniesione + raport.cytaty_niezgodne
     print(f"Karty: przeniesione {raport.karty_przeniesione}, niezgodne {raport.karty_niezgodne}, wszystkie {wszystkie_karty}.")
     print(f"Cytaty: przeniesione {raport.cytaty_przeniesione}, niezgodne {raport.cytaty_niezgodne}, wszystkie {wszystkie_cytaty}.")
-    return 0 if raport.karty_niezgodne == 0 else 1
+    return 0 if raport.karty_niezgodne == 0 and raport.poprawki_nieuzyte == 0 else 1
 
 
 if __name__ == "__main__":

@@ -1,0 +1,66 @@
+opis = "Działalność rozpoczęta 10.05.2027 nie ma limitu, a ryczałt stosuje się od dnia pierwszego przychodu."
+na_dzien = 2027-01-01
+brak = ["przychod_samodzielny", "przychod_spolki", "kurs", "dzien_kursu"]
+
+[[pominiete]]
+pole = "poczatek_roku"
+powod = "Początek roku wyznacza dzień kursu, a nie wchodzi do kwoty."
+podstawy = [1]
+
+[[pominiete]]
+pole = "karta_rok_wczesniej"
+powod = "Karta w roku poprzednim wybiera gałąź przepisu, a nie wchodzi do kwoty."
+podstawy = [1]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+poczatek_roku = 2027-01-01
+rozpoczyna = true
+karta_teraz = false
+karta_rok_wczesniej = false
+pierwszy_przychod = 2027-05-10
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 6 ust. 4 pkt 2"
+cytat = "rozpoczną wykonywanie działalności w roku podatkowym i nie korzystają z opodatkowania w formie karty podatkowej – bez względu na wysokość przychodów."
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 7 ust. 1"
+cytat = "Do podatników rozpoczynających działalność w roku podatkowym, którzy w poprzednim roku podatkowym nie prowadzili działalności, opodatkowanie ryczałtem od przychodów ewidencjonowanych stosuje się od dnia uzyskania pierwszego przychodu."
+
+[[rachunek]]
+krok = "bez_limitu"
+dzialanie = "ustal"
+z = ["dane.rozpoczyna"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "przysluguje"
+dzialanie = "ustal"
+z = ["dane.rozpoczyna", "dane.karta_teraz"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "ryczalt_od"
+dzialanie = "przyjmij"
+z = ["dane.pierwszy_przychod"]
+wynik = 2027-05-10
+podstawy = [2]
+
+[ustalenia]
+bez_limitu = true
+przysluguje = true
+ryczalt_od = 2027-05-10
+
+[autor]
+sesja = "208-R1-PrzykladyRyczalt"
+dzien = 2027-01-02

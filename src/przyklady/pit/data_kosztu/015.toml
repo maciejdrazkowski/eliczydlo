@@ -1,0 +1,194 @@
+opis = "Księgi rachunkowe, koszt bezpośredni do przychodu 2026, dowód 1.04.2027, sprawozdanie 31.03.2027: granica to 31.03.2027, koszt w 2027."
+na_dzien = 2027-04-01
+brak = ["rozliczenie_memorialowe", "okres", "data_zbycia_inwestycji"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "BEZPOSREDNI"
+kwota = "3650.00"
+w_celu_przychodu = true
+rok = "2027"
+rok_przychodu = "2026"
+data_zamkniecia = 2027-03-31
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera gałąź bezpośrednią, której kroki zapisano niżej"
+podstawy = []
+
+[[pominiete]]
+pole = "rok_przychodu"
+powod = "rok przychodu określa przesunięcie w kroku koniec_roku_przychodu; kalkulator nie wyciąga roku z daty, więc przesunięcie −1 jest stałą"
+podstawy = [1]
+
+[[pominiete]]
+pole = "rok"
+powod = "rok pytany porównuje się z rokiem potrącenia w kroku koszt_roku, nie w osobnym kroku"
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22 ust. 5"
+cytat = "są potrącalne w tym roku podatkowym, w którym osiągnięte zostały odpowiadające im przychody, z zastrzeżeniem ust. 5a i 5b"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22 ust. 5a"
+cytat = "są potrącalne w roku podatkowym, w którym osiągnięte zostały odpowiadające im przychody."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22 ust. 5b"
+cytat = "są potrącalne w roku podatkowym następującym po roku, za który sporządzane jest sprawozdanie finansowe lub składane jest zeznanie."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 45 ust. 1"
+cytat = "do dnia 30 kwietnia roku następującego po roku podatkowym"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[fakt]]
+id = "lat"
+klucz = "pit.koszt_po_roku"
+wartosc = "1"
+czesc = "lat_po"
+podstawy = [2, 4]
+
+[[fakt]]
+id = "miesiac"
+klucz = "pit.koszt_po_roku"
+wartosc = "4"
+czesc = "miesiac"
+podstawy = [2, 4]
+
+[[fakt]]
+id = "dzien"
+klucz = "pit.koszt_po_roku"
+wartosc = "30"
+czesc = "dzien"
+podstawy = [2, 4]
+
+[[rachunek]]
+krok = "w_celu"
+dzialanie = "przyjmij"
+z = ["dane.w_celu_przychodu"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "3650.00"
+podstawy = []
+
+[[rachunek]]
+krok = "koniec_roku_dowodu"
+dzialanie = "koniec_roku"
+z = ["na_dzien"]
+wynik = 2027-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zero_lat"
+dzialanie = "roznica"
+z = ["krok.jeden", "krok.jeden"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "roznica_lat"
+dzialanie = "roznica"
+z = ["krok.zero_lat", "krok.jeden"]
+wynik = "-1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "koniec_roku_przychodu"
+dzialanie = "przesun:LATA"
+z = ["krok.koniec_roku_dowodu", "krok.roznica_lat"]
+wynik = 2026-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "poniesiony_w_roku_przychodu"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["na_dzien", "krok.koniec_roku_przychodu"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin_ustawowy"
+dzialanie = "data_roku"
+z = ["krok.koniec_roku_przychodu", "fakt.lat", "fakt.miesiac", "fakt.dzien"]
+wynik = 2027-04-30
+podstawy = [4]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_ustawowy"]
+wynik = 2027-04-30
+podstawy = [5]
+
+[[rachunek]]
+krok = "granica"
+dzialanie = "ustal"
+z = ["dane.data_zamkniecia", "krok.termin"]
+wynik = 2027-03-31
+podstawy = [2]
+
+[[rachunek]]
+krok = "poniesiony_do_granicy"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["na_dzien", "krok.granica"]
+wynik = false
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "jest_kosztem"
+dzialanie = "ustal"
+z = ["krok.w_celu"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "data_poniesienia"
+dzialanie = "ustal"
+z = ["na_dzien"]
+wynik = 2027-04-01
+podstawy = [3]
+
+[[rachunek]]
+krok = "koszt_roku"
+dzialanie = "suma"
+z = ["krok.kwota"]
+wynik = "3650.00"
+podstawy = [3]
+
+[wynik]
+koszt_roku = "3650.00"
+
+[ustalenia]
+jest_kosztem = true
+data_poniesienia = 2027-04-01
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

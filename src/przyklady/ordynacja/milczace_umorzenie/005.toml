@@ -1,0 +1,189 @@
+opis = "Wniosek 4.01.2027, decyzja 6.03.2027, dzień po końcu terminu: rozstrzygnięcie przyszło za późno, więc wniosek załatwiono milcząco 6.03.2027."
+na_dzien = 2027-01-04
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+wniosek = 2027-01-04
+rok_podatkowy_od = 2027-01-01
+kwota_w_roku = "4950"
+wezwanie = false
+odmowa_zgody = false
+stan_nadzwyczajny = false
+dni_zawieszenia = "0"
+rozstrzygnieto = 2027-03-06
+
+[[pominiete]]
+pole = "wezwanie"
+powod = "jest fałszem, więc nie wyłącza milczącego załatwienia"
+podstawy = []
+
+[[pominiete]]
+pole = "odmowa_zgody"
+powod = "jest fałszem, więc nie wyłącza milczącego załatwienia"
+podstawy = []
+
+[[pominiete]]
+pole = "stan_nadzwyczajny"
+powod = "jest fałszem, więc nie wyłącza milczącego załatwienia"
+podstawy = []
+
+[[fakt]]
+id = "okres"
+klucz = "ordynacja.milczace_okres"
+wartosc = true
+dzien = 2027-01-01
+podstawy = [4]
+
+[[fakt]]
+id = "placa"
+klucz = "rdzen.minimalne_wynagrodzenie"
+wartosc = "4950"
+podstawy = [2]
+
+[[fakt]]
+id = "termin"
+klucz = "ordynacja.milczace_umorzenie"
+czesc = "liczba"
+wartosc = "60"
+podstawy = [1]
+
+[[fakt]]
+id = "skutek"
+klucz = "ordynacja.milczace_skutek"
+wartosc = "14"
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 67a § 3"
+cytat = "w terminie 60 dni od dnia złożenia wniosku o umorzenie"
+
+[[podstawa]]
+eli = "DU/2026/1213"
+jednostka = "§ 1"
+cytat = "ustala się minimalne wynagrodzenie za pracę w wysokości 4950 zł"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 67a § 13"
+cytat = "Przyjmuje się, że skutek wydania decyzji ostatecznej powstał w terminie 14 dni od dnia upływu terminu"
+
+[[podstawa]]
+eli = "DU/2026/875"
+jednostka = "art. 20 ust. 1"
+cytat = "w roku podatkowym, który rozpoczyna się najwcześniej w dniu wejścia w życie niniejszej ustawy"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 67a § 4"
+cytat = "nie przekracza w roku podatkowym wysokości minimalnego wynagrodzenia za pracę"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 67a § 6"
+cytat = "Zawieszenie postępowania wstrzymuje bieg terminu, o którym mowa w § 3"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 67a § 7"
+cytat = "Milczące załatwienie sprawy, o której mowa w § 3, następuje w dniu następującym po upływie terminu"
+
+[[rachunek]]
+krok = "rok_podatkowy_od"
+dzialanie = "przyjmij"
+z = ["dane.rok_podatkowy_od"]
+wynik = 2027-01-01
+podstawy = [4]
+
+[[rachunek]]
+krok = "nowe_zasady"
+dzialanie = "przyjmij"
+z = ["fakt.okres"]
+wynik = true
+podstawy = [4]
+
+[[rachunek]]
+krok = "rdzen.minimalne_wynagrodzenie"
+dzialanie = "przyjmij"
+z = ["fakt.placa"]
+wynik = "4950"
+podstawy = [2]
+
+[[rachunek]]
+krok = "w_limicie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.kwota_w_roku", "krok.rdzen.minimalne_wynagrodzenie"]
+wynik = true
+podstawy = [5]
+
+[[rachunek]]
+krok = "poczatek_biegu"
+dzialanie = "przesun:DNI"
+z = ["dane.wniosek", "dane.dni_zawieszenia"]
+wynik = 2027-01-04
+podstawy = [6]
+
+[[rachunek]]
+krok = "koniec.ustawowy"
+dzialanie = "przesun:DNI"
+z = ["krok.poczatek_biegu", "fakt.termin"]
+wynik = 2027-03-05
+podstawy = [1]
+
+[[rachunek]]
+krok = "koniec"
+dzialanie = "nastepny_roboczy"
+z = ["krok.koniec.ustawowy"]
+wynik = 2027-03-05
+podstawy = [1]
+
+[[rachunek]]
+krok = "rozstrzygnieto"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.rozstrzygnieto", "krok.koniec"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "milczaco"
+dzialanie = "ustal"
+z = ["krok.rozstrzygnieto"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [7]
+
+[[rachunek]]
+krok = "zalatwiono"
+dzialanie = "przesun:DNI"
+z = ["krok.koniec", "krok.jeden"]
+wynik = 2027-03-06
+podstawy = [7]
+
+[[rachunek]]
+krok = "ostateczne"
+dzialanie = "przesun:DNI"
+z = ["krok.koniec", "fakt.skutek"]
+wynik = 2027-03-19
+podstawy = [3]
+
+[ustalenia]
+milczaco = true
+koniec = 2027-03-05
+zalatwiono = 2027-03-06
+ostateczne = 2027-03-19
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02

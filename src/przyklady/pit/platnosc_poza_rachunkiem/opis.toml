@@ -1,0 +1,40 @@
+pytanie = "Czy płatność za transakcję poza rachunkiem płatniczym wyłącza koszt z art. 22p i w jakiej kwocie?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+przedsiebiorca = "czy druga strona jest przedsiębiorcą, tak albo nie"
+wartosc_transakcji = "wartość transakcji brutto"
+platnosc = "płatność w złotych, dodatnia i nie większa niż wartość"
+koszt_transakcji = "koszt albo odpisy od środka trwałego"
+zaliczono_do_kosztow = "czy koszt zaliczono do kosztów"
+koszty_okresu = "koszty okresu korekty przed tą korektą"
+data_faktury = "data faktury, może być brak"
+przez_rachunek = "czy płatność przez rachunek płatniczy, tak albo nie"
+sprzedawca_vat_czynny = "czy sprzedawca jest czynnym podatnikiem VAT, może być brak"
+rachunek_w_wykazie = "czy rachunek jest w wykazie na dzień przelewu, może być brak"
+adnotacja_podzielonej = "czy faktura ma wyrazy mechanizmu podzielonej płatności, może być brak"
+zaplacono_podzielona = "czy zapłacono w mechanizmie podzielonej płatności, może być brak"
+pierwszy_przelew = "data pierwszego przelewu na rachunek spoza wykazu, może być brak"
+zawiadomienie = "data zawiadomienia o rachunku, może być brak"
+rachunek_banku = "czy przelew na rachunek banku, tak albo nie"
+rozlicza_nabywca = "czy dostawę rozlicza nabywca, tak albo nie"
+po_platnosci = "co się stało po płatności: NIC, LIKWIDACJA albo ZMIANA_FORMY"
+dzien_zdarzenia = "dzień likwidacji albo zmiany formy, może być brak"
+
+[kwoty]
+kwota_wylaczona = "Kwota wyłączona z kosztów"
+zmniejszenie_kosztow = "Zmniejszenie kosztów"
+zwiekszenie_przychodu = "Zwiększenie przychodu"
+
+[ustalenia]
+naruszenie = "Rodzaj naruszenia art. 22p"
+
+[odmowy]
+"pit.platnosc_bledna_kwota" = "płatność zero albo większa niż wartość transakcji"
+"pit.platnosc_brak_adnotacji" = "nie wiadomo, czy faktura ma wyrazy mechanizmu podzielonej płatności"
+"pit.platnosc_brak_dnia_zdarzenia" = "likwidacja albo zmiana formy bez dnia zdarzenia"
+"pit.platnosc_brak_sposobu" = "nie wiadomo, czy zapłacono w mechanizmie podzielonej płatności"
+"pit.platnosc_brak_statusu_strony" = "nie wiadomo, czy druga strona jest przedsiębiorcą"
+"pit.platnosc_brak_wykazu" = "nie wiadomo, czy sprzedawca albo rachunek jest w wykazie VAT"
+"pit.podatnik_nie_osoba" = "podatnik to spółka z o.o., PIT się tu nie liczy"
+"pit.ryczalt_bez_kosztow" = "ryczałt: nie ustala się kosztów podatkowych"

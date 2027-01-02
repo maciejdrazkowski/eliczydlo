@@ -1,0 +1,63 @@
+opis = "Okres rozliczeniowy do 31.03 i faktura 25.03 w tym okresie: przychód powstaje ostatniego dnia okresu, 31.03.2026."
+na_dzien = 2026-03-31
+brak = ["data_wykonania", "data_zaplaty", "koniec_poprzedniego_okresu", "wybrano_date_wplaty"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "OKRES_ROZLICZENIOWY"
+data_faktury = 2026-03-25
+koniec_okresu_rozliczeniowego = 2026-03-31
+faktura_zaliczkowa = false
+okres_kwartalny = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera gałąź, w której przychód bierze się z końca okresu, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "data_faktury"
+powod = "faktura w okresie nie zmienia dnia przychodu, bo liczy się koniec okresu"
+podstawy = [1]
+
+[[pominiete]]
+pole = "faktura_zaliczkowa"
+powod = "w okresie rozliczeniowym faktura nie wyłącza dnia"
+podstawy = [1]
+
+[[pominiete]]
+pole = "okres_kwartalny"
+powod = "okres rozliczeniowy z umowy ustala dzień, zaliczki nie zmieniają go"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 1e"
+cytat = "za datę powstania przychodu uznaje się ostatni dzień okresu rozliczeniowego określonego w umowie lub na wystawionej fakturze, nierzadziej niż raz w roku."
+
+[[rachunek]]
+krok = "data_przychodu"
+dzialanie = "ustal"
+z = ["dane.koniec_okresu_rozliczeniowego"]
+wynik = 2026-03-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "jest_przychodem"
+dzialanie = "ustal"
+z = ["krok.data_przychodu"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+jest_przychodem = true
+data_przychodu = 2026-03-31
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

@@ -1,0 +1,157 @@
+opis = "Gotówka 15.01.2025 za 24 600 zł, koszt 20 000 zł zaliczony: korekta 20 000 zł w styczniu 2025 r."
+na_dzien = 2025-01-15
+brak = ["sprzedawca_vat_czynny", "rachunek_w_wykazie", "pierwszy_przelew", "zawiadomienie", "dzien_zdarzenia"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+przedsiebiorca = true
+wartosc_transakcji = "24600.00"
+platnosc = "24600.00"
+koszt_transakcji = "20000.00"
+zaliczono_do_kosztow = true
+koszty_okresu = "50000.00"
+data_faktury = 2025-01-15
+przez_rachunek = false
+adnotacja_podzielonej = false
+zaplacono_podzielona = false
+rachunek_banku = false
+rozlicza_nabywca = false
+po_platnosci = "NIC"
+
+[[fakt]]
+id = "prog"
+klucz = "pit.platnosc_prog_rachunku"
+wartosc = "15000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przez_rachunek_wymagane"
+dzialanie = "porownaj:WIEKSZE"
+z = ["dane.wartosc_transakcji", "fakt.prog"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "przedsiebiorca"
+dzialanie = "ustal"
+z = ["dane.przedsiebiorca"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "naruszenie"
+dzialanie = "ustal"
+z = ["dane.przez_rachunek"]
+wynik = "BEZ_RACHUNKU"
+podstawy = [2]
+
+[[rachunek]]
+krok = "dzien_korekty"
+dzialanie = "koniec_miesiaca"
+z = ["na_dzien"]
+wynik = 2025-01-31
+podstawy = [3]
+
+[[rachunek]]
+krok = "udzial"
+dzialanie = "iloraz"
+z = ["dane.platnosc", "dane.wartosc_transakcji"]
+wynik = "1"
+podstawy = [2]
+
+[[rachunek]]
+krok = "czesc_kosztu"
+dzialanie = "iloczyn"
+z = ["dane.koszt_transakcji", "krok.udzial"]
+wynik = "20000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "kwota_wylaczona"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.czesc_kosztu"]
+wynik = "20000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "koszt_zaliczony"
+dzialanie = "ustal"
+z = ["dane.zaliczono_do_kosztow"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "zmniejszenie_kosztow"
+dzialanie = "mniejsza"
+z = ["krok.kwota_wylaczona", "dane.koszty_okresu"]
+wynik = "20000.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "zwiekszenie_przychodu"
+dzialanie = "roznica"
+z = ["krok.kwota_wylaczona", "krok.zmniejszenie_kosztow"]
+wynik = "0.00"
+podstawy = [3]
+
+[[pominiete]]
+pole = "data_faktury"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [2]
+
+[[pominiete]]
+pole = "adnotacja_podzielonej"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [2]
+
+[[pominiete]]
+pole = "zaplacono_podzielona"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [2]
+
+[[pominiete]]
+pole = "rachunek_banku"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [2]
+
+[[pominiete]]
+pole = "rozlicza_nabywca"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [2]
+
+[[pominiete]]
+pole = "po_platnosci"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [2]
+
+[wynik]
+kwota_wylaczona = "20000.00"
+zmniejszenie_kosztow = "20000.00"
+zwiekszenie_przychodu = "0.00"
+
+[ustalenia]
+naruszenie = "BEZ_RACHUNKU"
+
+[[podstawa]]
+eli = "DU/2018/646"
+jednostka = "art. 19 pkt 2"
+cytat = "jednorazowa wartość transakcji, bez względu na liczbę wynikających z niej płatności, przekracza 15 000 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22p ust. 1"
+cytat = "została dokonana bez pośrednictwa rachunku płatniczego"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22p ust. 2"
+cytat = "w miesiącu, w którym odpowiednio została dokonana płatność bez pośrednictwa rachunku płatniczego"
+
+[autor]
+sesja = "263-E11-Pit-ZleDlugi"
+dzien = 2027-01-02

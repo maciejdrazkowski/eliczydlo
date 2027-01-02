@@ -1,0 +1,41 @@
+opis = "Spółka w upadłości nie może się przekształcić; uchwała i zawiadomienia nie mają znaczenia."
+na_dzien = 2027-06-10
+brak = ["pierwsze", "drugie", "wszyscy_prowadza_sprawy"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+uchwala = 2027-06-10
+dzieli_majatek_w_likwidacji = false
+w_upadlosci = true
+
+[[pominiete]]
+pole = "uchwala"
+powod = "Dzień uchwały nie wpływa na odmowę z powodu upadłości."
+podstawy = []
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 551 § 4"
+cytat = "Nie może być przekształcana spółka w likwidacji, która rozpoczęła podział majątku, ani spółka w upadłości."
+
+[[rachunek]]
+krok = "przeksztalcenie_dozwolone"
+dzialanie = "ustal"
+z = ["dane.dzieli_majatek_w_likwidacji", "dane.w_upadlosci"]
+wynik = false
+podstawy = [1]
+
+[odmowa]
+kod = "rdzen.przeksztalcenie_zakazane"
+pole = "w_upadlosci"
+z = ["dane.w_upadlosci"]
+podstawy = [1]
+
+[autor]
+sesja = "270-E18-Rdzen"
+dzien = 2027-01-02

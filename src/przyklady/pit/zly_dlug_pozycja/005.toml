@@ -1,0 +1,193 @@
+opis = "Faktura z 1.09.2025, termin 2.10.2025: 90. dzień to 31.12.2025, wcześniejszy rok, kwota 0 zł."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dzien_zeznania = 2027-04-30
+ostatni_rok_formy = false
+
+[dane.warunki]
+strona = "WIERZYCIEL"
+wartosc_w_ksiedze = "10000.00"
+brutto = "12300.00"
+nieuregulowane = "12300.00"
+udzial_licznik = "1"
+udzial_mianownik = "1"
+termin_zaplaty = 2025-10-02
+data_faktury = 2025-09-01
+dzien_badania = 2027-04-30
+transakcja_handlowa = true
+powiazany = false
+dluznik_w_postepowaniu = false
+opodatkowane_w_polsce = true
+w_kosztach_inaczej = false
+metoda_kasowa = false
+
+[[fakt]]
+id = "dni"
+klucz = "pit.zly_dlug_dni"
+wartosc = "90"
+podstawy = [1, 2]
+
+[[fakt]]
+id = "lata"
+klucz = "pit.zly_dlug_lata_od_faktury"
+wartosc = "2"
+podstawy = [3]
+
+[[rachunek]]
+krok = "dzien_prawa"
+dzialanie = "przesun:DNI"
+z = ["dane.warunki.termin_zaplaty", "fakt.dni"]
+wynik = 2025-12-31
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "koniec_roku_pozniejszej"
+dzialanie = "koniec_roku"
+z = ["dane.warunki.data_faktury"]
+wynik = 2025-12-31
+podstawy = [3]
+
+[[rachunek]]
+krok = "koniec_dwoch_lat"
+dzialanie = "przesun:LATA"
+z = ["krok.koniec_roku_pozniejszej", "fakt.lata"]
+wynik = 2027-12-31
+podstawy = [3]
+
+[[rachunek]]
+krok = "dwa_lata"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.warunki.dzien_badania", "krok.koniec_dwoch_lat"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "odpowiedzi"
+dzialanie = "ustal"
+z = ["dane.warunki.transakcja_handlowa", "dane.warunki.powiazany", "dane.warunki.dluznik_w_postepowaniu", "dane.warunki.opodatkowane_w_polsce"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "prawo_kosztach"
+dzialanie = "ustal"
+z = ["dane.warunki.strona", "dane.warunki.w_kosztach_inaczej", "dane.warunki.metoda_kasowa"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "spelnione"
+dzialanie = "ustal"
+z = ["krok.dwa_lata", "krok.odpowiedzi", "krok.prawo_kosztach"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc_razy_licznik"
+dzialanie = "iloczyn"
+z = ["dane.warunki.wartosc_w_ksiedze", "dane.warunki.udzial_licznik"]
+wynik = "10000.00"
+podstawy = [4]
+
+[[rachunek]]
+krok = "czesc_iloczyn"
+dzialanie = "iloczyn"
+z = ["krok.wartosc_razy_licznik", "dane.warunki.nieuregulowane"]
+wynik = "123000000.0000"
+podstawy = [4]
+
+[[rachunek]]
+krok = "brutto_razy_mianownik"
+dzialanie = "iloczyn"
+z = ["dane.warunki.brutto", "dane.warunki.udzial_mianownik"]
+wynik = "12300.00"
+podstawy = [4]
+
+[[rachunek]]
+krok = "czesc_przed_zaokragleniem"
+dzialanie = "iloraz"
+z = ["krok.czesc_iloczyn", "krok.brutto_razy_mianownik"]
+wynik = "10000.00"
+podstawy = [1, 4]
+
+[[rachunek]]
+krok = "czesc_dlugu"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.czesc_przed_zaokragleniem"]
+wynik = "10000.00"
+podstawy = [1, 4]
+
+[[rachunek]]
+krok = "poczatek_roku"
+dzialanie = "ustal"
+z = ["na_dzien"]
+wynik = 2026-01-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "uplynelo_od_poczatku_roku"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["krok.dzien_prawa", "krok.poczatek_roku"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "powod"
+dzialanie = "ustal"
+z = ["krok.uplynelo_od_poczatku_roku"]
+wynik = "wczesniejszy_rok"
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota_ulgi"
+dzialanie = "zero"
+z = ["krok.uplynelo_od_poczatku_roku"]
+wynik = "0"
+podstawy = [1]
+
+[[pominiete]]
+pole = "dzien_zeznania"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [1]
+
+[[pominiete]]
+pole = "ostatni_rok_formy"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [1]
+
+[wynik]
+kwota_ulgi = "0"
+
+[ustalenia]
+powod = "wczesniejszy_rok"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26i ust. 1"
+cytat = "może być zmniejszona o zaliczaną do przychodów należnych wartość wierzytelności o zapłatę świadczenia pieniężnego"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26i ust. 11"
+cytat = "Okres 90 dni, o którym mowa w ust. 1 i 2, liczy się począwszy od pierwszego dnia następującego po określonym na fakturze (rachunku) lub w umowie upływie terminu do uregulowania zobowiązania."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26i ust. 10 pkt 2"
+cytat = "od daty wystawienia faktury (rachunku) lub zawarcia umowy dokumentującej wierzytelność nie upłynęły 2 lata, licząc od końca roku kalendarzowego, w którym została wystawiona faktura (rachunek) lub została zawarta umowa"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26i ust. 17"
+cytat = "Przepisy ust. 1–16 stosuje się odpowiednio w przypadku uregulowania lub zbycia części wierzytelności."
+
+[autor]
+sesja = "263-E11-Pit-ZleDlugi"
+dzien = 2027-01-02

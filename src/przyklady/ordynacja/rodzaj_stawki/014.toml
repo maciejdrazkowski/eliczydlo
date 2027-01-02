@@ -1,0 +1,97 @@
+opis = "Ujawnione w kontroli, VAT, zaniżenie 23 500 zł przy należnej 10 000 zł, dzień po terminie 27.01.2026 (płaca 4 806 zł): stawka podwyższona według art. 56b pkt 1; kod stosuje próg z pkt 2 i wychodzi podstawowa, więc różnica."
+na_dzien = 2026-01-26
+brak = ["termin_deklaracji", "korekta"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+podatek_vat = true
+ujawnienie = "UJAWNIONE_W_KONTROLI"
+zaplata = 2026-01-26
+zanizenie = "23500"
+nalezna = "10000"
+dzien_po_terminie = 2026-01-27
+sankcja_vat = false
+
+[[fakt]]
+id = "udzial"
+klucz = "ordynacja.podwyzszona_udzial_kwoty"
+wartosc = "0.25"
+podstawy = [2]
+
+[[fakt]]
+id = "placa"
+klucz = "rdzen.minimalne_wynagrodzenie"
+dzien = 2026-01-27
+wartosc = "4806"
+podstawy = [3]
+
+[[fakt]]
+id = "krotnosc"
+klucz = "ordynacja.podwyzszona_krotnosc_placy"
+wartosc = "5"
+podstawy = [2]
+
+[[pominiete]]
+pole = "zaplata"
+powod = "w tym stanie faktycznym reguła tego pola nie czyta"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56b"
+cytat = "Podwyższoną stawkę odsetek za zwłokę w wysokości 150 % stawki odsetek za zwłokę stosuje się do zaległości w podatku od towarów i usług oraz w podatku akcyzowym w przypadku:"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56b pkt 2"
+cytat = "jeżeli kwota zaniżenia zobowiązania podatkowego, zawyżenia kwoty nadpłaty lub zwrotu podatku przekracza 25 % kwoty należnej i jest wyższa niż pięciokrotna wysokość minimalnego wynagrodzenia"
+
+[[podstawa]]
+eli = "DU/2025/1242"
+jednostka = "§ 1"
+cytat = "ustala się minimalne wynagrodzenie za pracę"
+
+[[rachunek]]
+krok = "dzien_po_terminie"
+dzialanie = "przyjmij"
+z = ["dane.dzien_po_terminie"]
+wynik = 2026-01-27
+podstawy = []
+
+[[rachunek]]
+krok = "zanizenie"
+dzialanie = "przyjmij"
+z = ["dane.zanizenie"]
+wynik = "23500"
+podstawy = []
+
+[[rachunek]]
+krok = "nalezna"
+dzialanie = "przyjmij"
+z = ["dane.nalezna"]
+wynik = "10000"
+podstawy = []
+
+[[rachunek]]
+krok = "rodzaj"
+dzialanie = "ustal"
+z = ["dane.ujawnienie", "dane.podatek_vat", "dane.sankcja_vat"]
+wynik = "PODWYZSZONA"
+podstawy = [1]
+
+[[pominiete]]
+pole = "zanizenie"
+powod = "przy ujawnieniu w kontroli próg z art. 56b pkt 2 nie dotyczy"
+podstawy = [1]
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02
+
+[ustalenia]
+rodzaj = "PODWYZSZONA"

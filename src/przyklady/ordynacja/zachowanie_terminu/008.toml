@@ -1,0 +1,52 @@
+opis = "Kurier odebrał 27.04.2026, w urzędzie 28.04.2026, termin 27.04.2026: liczy się dzień dotarcia do urzędu, więc niezachowany."
+na_dzien = 2026-04-28
+brak = ["dowod_otrzymania"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+droga = "KURIER"
+termin = 2026-04-27
+wyslano = 2026-04-27
+dotarlo = 2026-04-28
+
+[[pominiete]]
+pole = "droga"
+powod = "wybór drogi wybiera gałąź przepisu, droga nie wchodzi do rachunku liczbowego"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 6"
+cytat = "Termin uważa się za zachowany, jeżeli przed jego upływem pismo zostało"
+
+[[rachunek]]
+krok = "dzien_pisma"
+dzialanie = "ustal"
+z = ["dane.dotarlo"]
+wynik = 2026-04-28
+podstawy = [1]
+
+[[rachunek]]
+krok = "zachowany"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["krok.dzien_pisma", "dane.termin"]
+wynik = false
+podstawy = [1]
+
+[[pominiete]]
+pole = "wyslano"
+powod = "kurier liczy się od dnia dotarcia do urzędu, nie od odebrania"
+podstawy = [1]
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02
+
+[ustalenia]
+zachowany = false
+dzien_pisma = 2026-04-28

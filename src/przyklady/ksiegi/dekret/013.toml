@@ -1,0 +1,78 @@
+opis = "Dowód zastępczy z uzasadnieniem, bez odpowiedzi, czy to zakup VAT: program pyta przed zapisem."
+na_dzien = 2027-03-10
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[autor]
+sesja = "268-E16-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+rok_operacji_otwarty = false
+data_zaksiegowania = 2027-03-10
+konta_w_dniu = []
+tolerancja = "0"
+
+[dane.okres]
+od = 2027-01-01
+do = 2027-12-31
+
+[dane.polecenie]
+data_operacji = 2027-03-10
+data_ujecia = 2027-03-10
+rodzaj_dowodu = "ZASTEPCZY"
+numer_dowodu = "DZ 1"
+opis = "Zakup usługi bez faktury"
+osoba_odpowiedzialna = "Osoba Testowa"
+uzasadnienie_braku = "Dostawca nie wystawił faktury w terminie"
+dowody_zrodlowe = []
+
+[[dane.polecenie.pozycje]]
+konto = "402"
+strona = "WN"
+kwota = "1230.00"
+
+[[dane.polecenie.pozycje]]
+konto = "210"
+strona = "MA"
+kwota = "1230.00"
+
+[[pominiete]]
+pole = "okres"
+powod = "Rok obrotowy sprawdza tylko zapis w roku, nie wchodzi do kwot."
+podstawy = []
+
+[[pominiete]]
+pole = "rok_operacji_otwarty"
+powod = "Stan roku steruje odmową zly_rok_ujecia, nie wchodzi do kwot."
+podstawy = []
+
+[[pominiete]]
+pole = "data_zaksiegowania"
+powod = "Dzień zapisu nie jest potrzebny, bo odmowa pada przed ustaleniem na bieżąco."
+podstawy = []
+
+[[pominiete]]
+pole = "konta_w_dniu"
+powod = "Lista kont na bieżąco nie zmienia odmowy pytania o zakup."
+podstawy = []
+
+[[pominiete]]
+pole = "tolerancja"
+powod = "Tolerancja wchodzi tylko przy dowodzie przeliczanym z waluty obcej."
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 20 ust. 4"
+cytat = "Nie może to jednak dotyczyć operacji gospodarczych, których przedmiotem są zakupy opodatkowane podatkiem od towarów i usług oraz skup metali nieżelaznych od ludności."
+
+[odmowa]
+kod = "ksiegi.dowod_zastepczy_pytanie"
+pole = "zakup_vat_lub_metale"
+z = ["dane.polecenie.rodzaj_dowodu"]
+podstawy = [1]

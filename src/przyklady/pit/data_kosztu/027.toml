@@ -1,0 +1,44 @@
+opis = "Ewidencja ryczałtu, koszt bezpośredni 3650 zł: przy ryczałcie program nie ustala kosztów podatkowych i odmawia."
+na_dzien = 2026-12-28
+brak = ["rozliczenie_memorialowe", "rok_przychodu", "data_zamkniecia", "okres", "data_zbycia_inwestycji"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "BEZPOSREDNI"
+kwota = "3650.00"
+w_celu_przychodu = true
+rok = "2026"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "odmowa następuje przed liczeniem, rodzaj nie jest czytany"
+podstawy = []
+
+[[pominiete]]
+pole = "kwota"
+powod = "odmowa następuje przed liczeniem, kwota nie jest czytana"
+podstawy = []
+
+[[pominiete]]
+pole = "w_celu_przychodu"
+powod = "odmowa następuje przed liczeniem, odpowiedź nie jest czytana"
+podstawy = []
+
+[[pominiete]]
+pole = "rok"
+powod = "odmowa następuje przed liczeniem, rok nie jest czytany"
+podstawy = []
+
+[odmowa]
+kod = "pit.ryczalt_bez_kosztow"
+z = []
+podstawy = []
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

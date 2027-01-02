@@ -25,7 +25,6 @@ from eliczydlo.moduly.rdzen.dane_niewyplacalnosc import (
     SprawdzTerminDecyzji,
     ZamknijOstrzezenie,
 )
-from eliczydlo.moduly.rdzen.usluga_zobowiazania import zobowiazania
 from eliczydlo.przepisy.zbior import wczytaj
 from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, Opodatkowanie, OkresCech, StatusVat
 from eliczydlo.silnik.kontekst import Kontekst

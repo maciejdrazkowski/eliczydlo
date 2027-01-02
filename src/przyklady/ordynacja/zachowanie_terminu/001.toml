@@ -1,0 +1,59 @@
+opis = "e-Doręczenia, pismo wysłane 27.04.2026 z dowodem otrzymania, termin 27.04.2026: ostatni dzień terminu, zachowany."
+na_dzien = 2026-04-27
+brak = ["dotarlo"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+droga = "E_DORECZENIA"
+termin = 2026-04-27
+wyslano = 2026-04-27
+dowod_otrzymania = true
+
+[[pominiete]]
+pole = "droga"
+powod = "wybór drogi wybiera gałąź przepisu, droga nie wchodzi do rachunku liczbowego"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 6 pkt 1"
+cytat = "wysłane na adres do doręczeń elektronicznych, o którym mowa w art. 2 pkt 1 ustawy z dnia 18 listopada 2020 r. o doręczeniach elektronicznych"
+
+[[podstawa]]
+eli = "DU/2020/2320"
+jednostka = "art. 41"
+cytat = "Dowód otrzymania jest wystawiany po"
+
+[[rachunek]]
+krok = "dowod"
+dzialanie = "przyjmij"
+z = ["dane.dowod_otrzymania"]
+wynik = true
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "dzien_pisma"
+dzialanie = "ustal"
+z = ["dane.wyslano"]
+wynik = 2026-04-27
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "zachowany"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["krok.dzien_pisma", "dane.termin"]
+wynik = true
+podstawy = [1, 2]
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02
+
+[ustalenia]
+zachowany = true
+dzien_pisma = 2026-04-27

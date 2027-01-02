@@ -1,0 +1,88 @@
+opis = "Numer jednostki lokalnej zaczyna się od innych dziewięciu cyfr niż numer podmiotu: odmowa."
+na_dzien = 2026-12-16
+brak = []
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+numer = "98765432100012"
+rodzaj = "JEDNOSTKA_LOKALNA"
+regon_podmiotu = "123456785"
+
+[[fakt]]
+id = "cyfry"
+klucz = "rdzen.regon_cyfry_jednostki"
+wartosc = "14"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2015/2009"
+jednostka = "§ 12 ust. 8"
+cytat = "Numer identyfikacyjny REGON jednostki lokalnej składa się z czternastu cyfr"
+
+[[podstawa]]
+eli = "DU/2015/2009"
+jednostka = "§ 12 ust. 8"
+cytat = "dziewięć pierwszych cyfr jest tożsame z numerem identyfikacyjnym REGON osoby prawnej"
+
+[[rachunek]]
+krok = "jednostka"
+dzialanie = "ustal"
+z = ["dane.rodzaj"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "wymagana"
+dzialanie = "przyjmij"
+z = ["fakt.cyfry"]
+wynik = "14"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dlugosc"
+dzialanie = "ustal"
+z = ["dane.numer"]
+wynik = "14"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dlugosc_nie_mniejsza"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["krok.dlugosc", "krok.wymagana"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "dlugosc_nie_wieksza"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.dlugosc", "krok.wymagana"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "znaki"
+dzialanie = "ustal"
+z = ["dane.numer"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "prefiks_podmiotu"
+dzialanie = "ustal"
+z = ["dane.numer", "dane.regon_podmiotu"]
+wynik = false
+podstawy = [2]
+
+[odmowa]
+kod = "rdzen.regon_inny_podmiot"
+z = ["dane.numer", "dane.regon_podmiotu"]
+podstawy = [2]
+
+[autor]
+sesja = "270-E18-Rdzen"
+dzien = 2027-01-02

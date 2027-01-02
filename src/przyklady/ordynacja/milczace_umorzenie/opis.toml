@@ -21,3 +21,4 @@ ostateczne = "dzień, w którym milczące załatwienie staje się ostateczne, gd
 
 [odmowy]
 "ordynacja.dni_ujemne" = "liczba dni zawieszenia jest ujemna"
+"przepisy.brak_reguly" = "wniosek złożono przed 1.01.2027, więc przepisu o milczącym załatwieniu na ten dzień nie ma"

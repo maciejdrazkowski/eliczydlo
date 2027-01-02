@@ -1,0 +1,132 @@
+opis = "Darowizna 8 000 zł z odrębnej ustawy: idzie spoza limitu, w limicie zero."
+na_dzien = 2026-12-31
+brak = ["internet_pierwszy_rok"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zwiazki = "0"
+internet = "0"
+dochod = "100000.00"
+
+[[dane.darowizny]]
+rodzaj = "ODREBNA"
+kwota = "8000"
+obdarowany_wylaczony = false
+w_kosztach = false
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26 ust. 1 pkt 2c"
+cytat = "składek członkowskich zapłaconych na rzecz związków zawodowych, w wysokości nieprzekraczającej w roku podatkowym kwoty 840 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26 ust. 5"
+cytat = "Łączna kwota odliczeń z tytułów określonych w ust. 1 pkt 9 nie może przekroczyć w roku podatkowym kwoty stanowiącej 6 % dochodu"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26 ust. 1 pkt 6a"
+cytat = "wydatków ponoszonych przez podatnika z tytułu użytkowania sieci Internet, w wysokości nieprzekraczającej w roku podatkowym kwoty 760 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26 ust. 6b"
+cytat = "Podatnicy korzystający z odliczenia darowizn, o którym mowa w ust. 1 pkt 9 oraz wynikającego z odrębnych ustaw, są obowiązani wykazać w zeznaniu"
+
+[[fakt]]
+id = "zwiazki_limit"
+klucz = "pit.zwiazki_limit"
+wartosc = "840"
+podstawy = [1]
+
+[[fakt]]
+id = "udzial"
+klucz = "pit.darowizny_limit_udzial"
+wartosc = "0.06"
+podstawy = [2]
+
+[[rachunek]]
+krok = "zwiazki"
+dzialanie = "mniejsza"
+z = ["dane.zwiazki", "fakt.zwiazki_limit"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "internet"
+dzialanie = "zero"
+z = ["dane.internet"]
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "darowizna.0"
+dzialanie = "przyjmij"
+z = ["dane.darowizny.0.kwota"]
+wynik = "8000"
+podstawy = [2]
+
+[[rachunek]]
+krok = "darowizny.suma"
+dzialanie = "zero"
+z = ["dane.dochod"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "darowizny.limit_surowy"
+dzialanie = "iloczyn"
+z = ["dane.dochod", "fakt.udzial"]
+wynik = "6000"
+podstawy = [2]
+
+[[rachunek]]
+krok = "darowizny.limit_zaokraglony"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.darowizny.limit_surowy"]
+wynik = "6000"
+podstawy = [2]
+
+[[rachunek]]
+krok = "darowizny.limit_zero"
+dzialanie = "zero"
+z = ["dane.dochod"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "darowizny.limit"
+dzialanie = "wieksza"
+z = ["krok.darowizny.limit_zaokraglony", "krok.darowizny.limit_zero"]
+wynik = "6000"
+podstawy = [2]
+
+[[rachunek]]
+krok = "darowizny"
+dzialanie = "mniejsza"
+z = ["krok.darowizny.suma", "krok.darowizny.limit"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "darowizny_odrebne"
+dzialanie = "suma"
+z = ["krok.darowizna.0"]
+wynik = "8000"
+podstawy = [4]
+
+[wynik]
+zwiazki = "0.00"
+internet = "0.00"
+darowizny = "0.00"
+darowizny_odrebne = "8000.00"
+
+[autor]
+sesja = "264-E12-Pit-Ulgi"
+dzien = 2027-01-02

@@ -1,0 +1,62 @@
+opis = "Wniosek 31.12.2026, przed 1.01.2027: przepisu o milczącym załatwieniu na ten dzień nie ma, więc odmowa brak reguły."
+na_dzien = 2026-12-31
+brak = ["rozstrzygnieto"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+wniosek = 2026-12-31
+rok_podatkowy_od = 2027-01-01
+kwota_w_roku = "4950"
+wezwanie = false
+odmowa_zgody = false
+stan_nadzwyczajny = false
+dni_zawieszenia = "0"
+
+[[pominiete]]
+pole = "wniosek"
+powod = "przed 1.01.2027 nie ma przepisu, więc wybór odrzuca wniosek przed odczytem danych"
+podstawy = []
+
+[[pominiete]]
+pole = "rok_podatkowy_od"
+powod = "przed 1.01.2027 nie ma przepisu, więc wybór odrzuca wniosek przed odczytem danych"
+podstawy = []
+
+[[pominiete]]
+pole = "kwota_w_roku"
+powod = "przed 1.01.2027 nie ma przepisu, więc wybór odrzuca wniosek przed odczytem danych"
+podstawy = []
+
+[[pominiete]]
+pole = "wezwanie"
+powod = "przed 1.01.2027 nie ma przepisu, więc wybór odrzuca wniosek przed odczytem danych"
+podstawy = []
+
+[[pominiete]]
+pole = "odmowa_zgody"
+powod = "przed 1.01.2027 nie ma przepisu, więc wybór odrzuca wniosek przed odczytem danych"
+podstawy = []
+
+[[pominiete]]
+pole = "stan_nadzwyczajny"
+powod = "przed 1.01.2027 nie ma przepisu, więc wybór odrzuca wniosek przed odczytem danych"
+podstawy = []
+
+[[pominiete]]
+pole = "dni_zawieszenia"
+powod = "przed 1.01.2027 nie ma przepisu, więc wybór odrzuca wniosek przed odczytem danych"
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["na_dzien"]
+podstawy = []
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02

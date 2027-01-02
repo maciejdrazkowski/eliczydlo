@@ -1,0 +1,187 @@
+opis = "Przelew i faktura 1.01.2027: nowe brzmienie, brak korekty."
+na_dzien = 2027-01-01
+brak = ["pierwszy_przelew", "zawiadomienie", "dzien_zdarzenia"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+przedsiebiorca = true
+wartosc_transakcji = "24600.00"
+platnosc = "24600.00"
+koszt_transakcji = "20000.00"
+zaliczono_do_kosztow = true
+koszty_okresu = "50000.00"
+data_faktury = 2027-01-01
+przez_rachunek = true
+sprzedawca_vat_czynny = true
+rachunek_w_wykazie = false
+adnotacja_podzielonej = false
+zaplacono_podzielona = false
+rachunek_banku = false
+rozlicza_nabywca = false
+po_platnosci = "NIC"
+
+[[fakt]]
+id = "prog"
+klucz = "pit.platnosc_prog_rachunku"
+wartosc = "15000"
+podstawy = [1]
+
+[[fakt]]
+id = "brz"
+klucz = "pit.platnosci_brzmienie_2027"
+wartosc = true
+dzien = 2027-01-01
+podstawy = [2]
+
+[[rachunek]]
+krok = "przez_rachunek_wymagane"
+dzialanie = "porownaj:WIEKSZE"
+z = ["dane.wartosc_transakcji", "fakt.prog"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "przedsiebiorca"
+dzialanie = "ustal"
+z = ["dane.przedsiebiorca"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "faktura_wczesniejsza"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.data_faktury", "na_dzien"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "brzmienie"
+dzialanie = "przyjmij"
+z = ["fakt.brz"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "naruszenie"
+dzialanie = "ustal"
+z = ["krok.brzmienie"]
+wynik = "BRAK"
+podstawy = [2]
+
+[[rachunek]]
+krok = "kwota_wylaczona"
+dzialanie = "zero"
+z = ["krok.naruszenie"]
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "zmniejszenie_kosztow"
+dzialanie = "zero"
+z = ["krok.naruszenie"]
+wynik = "0"
+podstawy = [4]
+
+[[rachunek]]
+krok = "zwiekszenie_przychodu"
+dzialanie = "zero"
+z = ["krok.naruszenie"]
+wynik = "0"
+podstawy = [4]
+
+[[pominiete]]
+pole = "platnosc"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [3]
+
+[[pominiete]]
+pole = "koszt_transakcji"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [3]
+
+[[pominiete]]
+pole = "zaliczono_do_kosztow"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [3]
+
+[[pominiete]]
+pole = "koszty_okresu"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [3]
+
+[[pominiete]]
+pole = "przez_rachunek"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [3]
+
+[[pominiete]]
+pole = "sprzedawca_vat_czynny"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [3]
+
+[[pominiete]]
+pole = "rachunek_w_wykazie"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [3]
+
+[[pominiete]]
+pole = "adnotacja_podzielonej"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [3]
+
+[[pominiete]]
+pole = "zaplacono_podzielona"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [3]
+
+[[pominiete]]
+pole = "rachunek_banku"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [3]
+
+[[pominiete]]
+pole = "rozlicza_nabywca"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [3]
+
+[[pominiete]]
+pole = "po_platnosci"
+powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
+podstawy = [3]
+
+[wynik]
+kwota_wylaczona = "0"
+zmniejszenie_kosztow = "0"
+zwiekszenie_przychodu = "0"
+
+[ustalenia]
+naruszenie = "BRAK"
+
+[[podstawa]]
+eli = "DU/2018/646"
+jednostka = "art. 19 pkt 2"
+cytat = "jednorazowa wartość transakcji, bez względu na liczbę wynikających z niej płatności, przekracza 15 000 zł"
+
+[[podstawa]]
+eli = "DU/2026/1371"
+jednostka = "art. 3 ust. 2"
+cytat = "Do płatności wynikającej z faktury wystawionej przed dniem 1 stycznia 2027 r. mają zastosowanie przepisy art. 22p ustawy zmienianej w art. 1, w brzmieniu dotychczasowym"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22p ust. 1"
+cytat = "została dokonana bez pośrednictwa rachunku płatniczego"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22p ust. 2"
+cytat = "w miesiącu, w którym odpowiednio została dokonana płatność bez pośrednictwa rachunku płatniczego"
+
+[autor]
+sesja = "263-E11-Pit-ZleDlugi"
+dzien = 2027-01-02

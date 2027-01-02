@@ -1,0 +1,28 @@
+opis = "Reprezentacja −1,00 zł: program odmawia, bo zwrot wydatku zapisuje się stornem, a nie ujemnym kosztem."
+na_dzien = 2025-01-15
+brak = ["inwestycja_trwa", "ubytek_zwolniony_z_akcyzy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "REPREZENTACJA"
+kwota = "-1.00"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[odmowa]
+kod = "pit.kwota_ujemna"
+pole = "kwota"
+z = ["dane.kwota"]
+podstawy = []
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

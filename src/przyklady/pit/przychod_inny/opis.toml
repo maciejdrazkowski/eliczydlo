@@ -1,0 +1,34 @@
+pytanie = "Czy kwota otrzymana poza sprzedażą, czyli dotacja, kara, odsetki, umorzenie, zwrot wierzytelności, świadczenie nieodpłatne albo wynagrodzenie płatnika, jest przychodem z art. 14 ust. 2 i ile z niej wchodzi do przychodu? Stan liczy się na dzień otrzymania, umorzenia albo przedawnienia."
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "rodzaj przychodu z art. 14 ust. 2 PIT; wybiera gałąź reguły"
+kwota = "kwota otrzymana, umorzona, zwrócona albo wartość rynkowa świadczenia, art. 11 ust. 2 i 2a; bez minusa"
+zwolnione_art_21 = "odpowiedź użytkownika, czy świadczenie jest zwolnione z podatku, np. od rodziny z art. 21 ust. 1 pkt 125; wyłącza całą kwotę"
+na_srodek_trwaly = "dotacja na środek trwały, od której odpisy amortyzacyjne są wyłączone z przychodu, art. 14 ust. 2 pkt 2; tylko przy DOTACJA"
+z_agencji_z_budzetu = "pieniądze agencji wykonawczej, która dostała je na ten cel z budżetu państwa, art. 14 ust. 3 pkt 13; tylko przy DOTACJA"
+data_oswiadczenia = "dzień oświadczenia o zaliczeniu dotacji do przychodów, art. 14 ust. 9; brak daty znaczy brak oświadczenia"
+umorzenie_wylaczone = "postępowanie restrukturyzacyjne albo upadłościowe, albo pożyczka z Funduszu Pracy, art. 14 ust. 3 pkt 6; tylko przy ZOBOWIAZANIE_UMORZONE"
+odplatnosc = "zapłacona część świadczenia nieodpłatnego, 0 znaczy bez opłaty; tylko przy SWIADCZENIE_NIEODPLATNE"
+wierzytelnosc_ogolem = "cała wierzytelność, z której zwrócono część; tylko przy WIERZYTELNOSC_ZWROCONA"
+odpisano_w_kosztach = "część wierzytelności zaliczona wcześniej do kosztów uzyskania przychodów; tylko przy WIERZYTELNOSC_ZWROCONA"
+
+[kwoty]
+kwota = "Kwota"
+odplatnosc = "Zapłacona część"
+nadwyzka = "Wartość ponad zapłatę"
+wierzytelnosc_ogolem = "Cała wierzytelność"
+odpisano_w_kosztach = "Odpisano w kosztach"
+przychod_surowy = "Przychód przed zaokrągleniem"
+przychod = "Przychód"
+
+[ustalenia]
+oswiadczenie_w_terminie = "oświadczenie o zaliczeniu dotacji złożone w terminie, gdy dotacja jest wyłączona z przychodu"
+jest_przychodem = "kwota jest przychodem, czyli przychód jest większy od zera"
+
+[odmowy]
+"pit.kwota_ujemna" = "kwota, zapłata, wierzytelność albo odpis jest ujemny"
+"pit.podatnik_nie_osoba" = "podatnik to spółka z o.o., która płaci CIT, a nie PIT"
+"pit.przychod_brak_danych" = "brakuje pola potrzebnego do ustalenia przychodu tego rodzaju"
+"pit.wierzytelnosc_kwoty" = "zwrot albo odpis jest większy niż cała wierzytelność"
+"przepisy.brak_reguly" = "dzień otrzymania jest przed 9.01.2025, a program nie zna przepisu na ten dzień"

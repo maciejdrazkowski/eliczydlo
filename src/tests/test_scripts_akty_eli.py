@@ -1149,3 +1149,8 @@ def test_sprawdz_zglasza_wycinek_zmieniony_po_przyjeciu(tmp_path: Path) -> None:
     (s.korzen / "wycinki/DU-2024-7.fragment-art99.txt").write_text("Art. 99. Zmieniony.\n", encoding="utf-8")
 
     assert "wycinki/DU-2024-7.fragment-art99.txt: suma nie zgadza się z SHA256SUMS" in akty_eli.sprawdz(s.korzen).roznice
+
+
+def test_uchylenie_punktu_ustepu_w_nowelizacji() -> None:
+    # Zapis z tekstu DU/2026/1713: punkt nowelizacji uchyla punkt ustępu, a nie cały ustęp.
+    assert akty_eli._uchylenie_punktu("2) w art. 11 w ust. 1 uchyla się pkt 4a;") == ("2", ("art. 11 ust. 1 pkt 4a",))

@@ -1,0 +1,80 @@
+opis = "Numer jednostki lokalnej bez numeru podmiotu: program sprawdza tylko długość i znaki."
+na_dzien = 2026-12-16
+brak = ["regon_podmiotu"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+numer = "12345678500012"
+rodzaj = "JEDNOSTKA_LOKALNA"
+
+[[fakt]]
+id = "cyfry"
+klucz = "rdzen.regon_cyfry_jednostki"
+wartosc = "14"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2015/2009"
+jednostka = "§ 12 ust. 8"
+cytat = "Numer identyfikacyjny REGON jednostki lokalnej składa się z czternastu cyfr"
+
+[[rachunek]]
+krok = "jednostka"
+dzialanie = "ustal"
+z = ["dane.rodzaj"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "wymagana"
+dzialanie = "przyjmij"
+z = ["fakt.cyfry"]
+wynik = "14"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dlugosc"
+dzialanie = "ustal"
+z = ["dane.numer"]
+wynik = "14"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dlugosc_nie_mniejsza"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["krok.dlugosc", "krok.wymagana"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "dlugosc_nie_wieksza"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.dlugosc", "krok.wymagana"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "znaki"
+dzialanie = "ustal"
+z = ["dane.numer"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "cyfra_kontrolna"
+dzialanie = "ustal"
+z = ["dane.numer"]
+wynik = "nie sprawdzono"
+podstawy = [1]
+
+[ustalenia]
+cyfra_kontrolna = "nie sprawdzono"
+
+[autor]
+sesja = "270-E18-Rdzen"
+dzien = 2027-01-02

@@ -1,0 +1,50 @@
+opis = "Usługa bez daty wykonania, z fakturą 12.03: program odmawia, bo przychód z usługi wymaga dnia wykonania, i nie przyjmuje dnia faktury."
+na_dzien = 2026-03-12
+brak = ["data_wykonania", "data_zaplaty", "koniec_okresu_rozliczeniowego", "koniec_poprzedniego_okresu", "wybrano_date_wplaty"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "RZECZ_PRAWO_USLUGA"
+data_faktury = 2026-03-12
+faktura_zaliczkowa = false
+okres_kwartalny = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera gałąź, w której odmowa dotyczy daty wykonania, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "data_faktury"
+powod = "odmowa następuje przed liczeniem, faktura nie zastępuje dnia wykonania"
+podstawy = []
+
+[[pominiete]]
+pole = "faktura_zaliczkowa"
+powod = "odmowa następuje przed liczeniem, faktura nie jest zaliczkowa"
+podstawy = []
+
+[[pominiete]]
+pole = "okres_kwartalny"
+powod = "odmowa następuje przed liczeniem, okres nie ma znaczenia"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 1c"
+cytat = "dzień wydania rzeczy, zbycia prawa majątkowego lub wykonania usługi, albo częściowego wykonania usługi, niepóźniej niż dzień:"
+
+[odmowa]
+kod = "pit.przychod_brak_daty"
+pole = "data_wykonania"
+z = ["dane.data_wykonania"]
+podstawy = [1]
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

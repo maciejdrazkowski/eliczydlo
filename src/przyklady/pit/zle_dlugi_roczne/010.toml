@@ -1,0 +1,187 @@
+opis = "Rok 2027, strata 5 000 zł i podstawa 0 zł, reszta z 2026 w kwocie 20 000 zł zostaje na później."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podstawa_po_ulgach = "0"
+strata_ze_zrodla = "5000"
+wierzytelnosci = "0"
+zobowiazania = "0"
+wierzytelnosci_uregulowane = "0"
+zobowiazania_uregulowane = "0"
+
+[[dane.reszty]]
+rok_prawa = "2026"
+kwota = "20000"
+
+[[fakt]]
+id = "lata"
+klucz = "pit.zly_dlug_lata_przeniesienia"
+wartosc = "3"
+podstawy = [1]
+
+[[rachunek]]
+krok = "doliczenia"
+dzialanie = "suma"
+z = ["dane.zobowiazania", "dane.wierzytelnosci_uregulowane"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "prawo_roku"
+dzialanie = "suma"
+z = ["dane.wierzytelnosci", "dane.zobowiazania_uregulowane"]
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "strata_zwiekszona"
+dzialanie = "suma"
+z = ["dane.strata_ze_zrodla", "krok.prawo_roku"]
+wynik = "5000"
+podstawy = [4, 2]
+
+[[rachunek]]
+krok = "zmniejszenie_straty"
+dzialanie = "mniejsza"
+z = ["krok.doliczenia", "krok.strata_zwiekszona"]
+wynik = "0"
+podstawy = [4, 5]
+
+[[rachunek]]
+krok = "zwiekszenie"
+dzialanie = "roznica"
+z = ["krok.doliczenia", "krok.zmniejszenie_straty"]
+wynik = "0"
+podstawy = [6, 5]
+
+[[rachunek]]
+krok = "strata_po"
+dzialanie = "roznica"
+z = ["krok.strata_zwiekszona", "krok.zmniejszenie_straty"]
+wynik = "5000"
+podstawy = [4]
+
+[[rachunek]]
+krok = "zmniejszenie_roku"
+dzialanie = "zero"
+z = ["krok.prawo_roku"]
+wynik = "0"
+podstawy = [4]
+
+[[rachunek]]
+krok = "prawo_niewykorzystane"
+dzialanie = "zero"
+z = ["krok.prawo_roku"]
+wynik = "0"
+podstawy = [4]
+
+[[rachunek]]
+krok = "podstawa_po_zmniejszeniu_roku"
+dzialanie = "roznica"
+z = ["dane.podstawa_po_ulgach", "krok.zmniejszenie_roku"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "koniec_roku_reszty"
+dzialanie = "ustal"
+z = ["dane.reszty.0.rok_prawa"]
+wynik = 2026-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "koniec_przeniesienia"
+dzialanie = "przesun:LATA"
+z = ["krok.koniec_roku_reszty", "fakt.lata"]
+wynik = 2029-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "reszta_wazna"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["na_dzien", "krok.koniec_przeniesienia"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "reszty_wazne"
+dzialanie = "suma"
+z = ["dane.reszty.0.kwota"]
+wynik = "20000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zmniejszenie_z_lat"
+dzialanie = "mniejsza"
+z = ["krok.reszty_wazne", "krok.podstawa_po_zmniejszeniu_roku"]
+wynik = "0"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "zmniejszenie"
+dzialanie = "suma"
+z = ["krok.zmniejszenie_roku", "krok.zmniejszenie_z_lat"]
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "reszta_wazna_niewykorzystana"
+dzialanie = "roznica"
+z = ["krok.reszty_wazne", "krok.zmniejszenie_z_lat"]
+wynik = "20000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "reszta_razem"
+dzialanie = "suma"
+z = ["krok.prawo_niewykorzystane", "krok.reszta_wazna_niewykorzystana"]
+wynik = "20000"
+podstawy = [1]
+
+[wynik]
+zmniejszenie_roku = "0"
+zmniejszenie_z_lat = "0"
+zmniejszenie = "0"
+zwiekszenie = "0"
+strata_po = "5000"
+reszta_razem = "20000"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26i ust. 3"
+cytat = "niedłużej jednak niż przez okres 3 lat, licząc od końca roku podatkowego, za który powstało prawo do zmniejszenia"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26i ust. 8"
+cytat = "zobowiązanie zostanie uregulowane, podatnik zmniejsza podstawę obliczenia podatku lub zwiększa stratę"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26i ust. 1"
+cytat = "może być zmniejszona o zaliczaną do przychodów należnych wartość wierzytelności o zapłatę świadczenia pieniężnego"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26i ust. 2"
+cytat = "Jeżeli podatnik poniósł stratę ze źródła, z którym związana jest transakcja handlowa"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26i ust. 7"
+cytat = "o wartość kwot uprzednio odliczonych albo doliczonych"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26i ust. 4"
+cytat = "Jeżeli wartość zobowiązania, o którym mowa w ust. 2 pkt 2, jest wyższa od kwoty straty podlegającej zmniejszeniu na podstawie ust. 2 pkt 2"
+
+[autor]
+sesja = "263-E11-Pit-ZleDlugi"
+dzien = 2027-01-02

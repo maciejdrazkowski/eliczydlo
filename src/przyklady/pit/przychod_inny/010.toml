@@ -1,0 +1,72 @@
+opis = "Zobowiązanie 3000 zł umorzone w postępowaniu restrukturyzacyjnym: umorzenie nie jest przychodem, przychód wynosi zero."
+na_dzien = 2026-08-20
+brak = ["na_srodek_trwaly", "z_agencji_z_budzetu", "data_oswiadczenia", "odplatnosc", "wierzytelnosc_ogolem", "odpisano_w_kosztach"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZOBOWIAZANIE_UMORZONE"
+kwota = "3000.00"
+zwolnione_art_21 = false
+umorzenie_wylaczone = true
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera gałąź umorzenia, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "zwolnione_art_21"
+powod = "odpowiedź „nie”, więc zwolnienie nie wyłącza kwoty"
+podstawy = []
+
+[[pominiete]]
+pole = "umorzenie_wylaczone"
+powod = "postępowanie restrukturyzacyjne wyłącza umorzenie z przychodu, o tym decyduje gałąź, nie kwota"
+podstawy = [1, 2]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 2 pkt 6"
+cytat = "wartość umorzonych lub przedawnionych zobowiązań"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 3 pkt 6"
+cytat = "jeżeli umorzenie zobowiązań jest związane z postępowaniem restrukturyzacyjnym lub postępowaniem upadłościowym"
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "3000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przychod"
+dzialanie = "zero"
+z = ["krok.kwota"]
+wynik = "0"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "jest_przychodem"
+dzialanie = "ustal"
+z = ["krok.przychod"]
+wynik = false
+podstawy = [1, 2]
+
+[wynik]
+kwota = "3000.00"
+przychod = "0.00"
+
+[ustalenia]
+jest_przychodem = false
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

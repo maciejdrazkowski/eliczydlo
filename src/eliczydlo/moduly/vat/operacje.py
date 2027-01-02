@@ -5,6 +5,7 @@ from __future__ import annotations
 from eliczydlo.moduly.vat import (
     operacje_import,
     operacje_kurs,
+    operacje_limit,
     operacje_pojazd,
     operacje_przekazanie,
     operacje_przelew,
@@ -28,4 +29,5 @@ OPERACJE = (
     *operacje_przekazanie.OPERACJE,
     *operacje_stan_ue.OPERACJE,
     *operacje_rejestracja.OPERACJE,
+    *operacje_limit.OPERACJE,
 )

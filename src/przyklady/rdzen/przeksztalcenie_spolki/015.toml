@@ -13,11 +13,31 @@ uchwala = 2027-06-10
 dzieli_majatek_w_likwidacji = false
 w_upadlosci = false
 
+[[pominiete]]
+pole = "uchwala"
+powod = "Dzień uchwały nie wchodzi do odmowy, bo o trybie decyduje forma działalności."
+podstawy = []
+
+[[pominiete]]
+pole = "dzieli_majatek_w_likwidacji"
+powod = "Podział majątku nie ma znaczenia dla jednoosobowej działalności."
+podstawy = []
+
+[[pominiete]]
+pole = "w_upadlosci"
+powod = "Upadłość nie ma znaczenia dla odmowy z powodu formy."
+podstawy = []
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 551 § 5"
+cytat = "Przedsiębiorca będący osobą fizyczną wykonującą we własnym imieniu działalność gospodarczą"
+
 [odmowa]
 kod = "rdzen.przeksztalcenie_jdg_osobno"
 z = []
-podstawy = []
+podstawy = [1]
 
 [autor]
-sesja = "133-P5-PrzykladyRdzen"
+sesja = "270-E18-Rdzen"
 dzien = 2027-01-02

@@ -405,6 +405,222 @@ od_rodzaj = "wprowadzony"
 od_podstawa = { eli = "DU/2026/1585", jednostka = "art. 4 ust. 2 pkt 1" }
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 11g ust. 1 pkt 1" }, { eli = "DU/2026/1585", jednostka = "art. 4 ust. 2 pkt 1" }]
 
+# Dokumentacja cen transferowych, spółka z o.o., art. 11k do 11s ustawy o CIT. Stan prawny tekstu DU/2026/554 (t.j. 18.03.2026).
+[[tabela]]
+klucz = "cit.tp_progi"
+nazwa = "Progi dokumentacyjne transakcji kontrolowanej według rodzaju, CIT"
+kolumny = { prog = "ZL" }
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 11k ust. 2 pkt 1 do 4 ustawy o CIT (DU/1992/86)"
+
+[[tabela.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 11k ust. 2 pkt 1" }, { eli = "DU/1992/86", jednostka = "art. 11k ust. 2 pkt 2" }, { eli = "DU/1992/86", jednostka = "art. 11k ust. 2 pkt 3" }, { eli = "DU/1992/86", jednostka = "art. 11k ust. 2 pkt 4" }]
+wiersze = [
+  { kod = "towarowa", nazwa = "transakcja towarowa", prog = "10000000" },
+  { kod = "finansowa", nazwa = "transakcja finansowa", prog = "10000000" },
+  { kod = "uslugowa", nazwa = "transakcja usługowa", prog = "2000000" },
+  { kod = "inna", nazwa = "inna transakcja", prog = "2000000" },
+]
+
+[[tabela]]
+klucz = "cit.tp_progi_raj"
+nazwa = "Progi dokumentacyjne transakcji z podmiotem z kraju stosującego szkodliwą konkurencję, CIT"
+kolumny = { prog = "ZL" }
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 11k ust. 2a pkt 1 i 2 ustawy o CIT (DU/1992/86)"
+
+[[tabela.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 11k ust. 2a pkt 1" }, { eli = "DU/1992/86", jednostka = "art. 11k ust. 2a pkt 2" }]
+wiersze = [
+  { kod = "finansowa", nazwa = "transakcja finansowa", prog = "2500000" },
+  { kod = "inna_niz_finansowa", nazwa = "inna niż finansowa", prog = "500000" },
+]
+
+[[fakt]]
+klucz = "cit.tp_prog_grupy"
+nazwa = "Próg skonsolidowanych przychodów grupy dla grupowej dokumentacji, CIT"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 11p ust. 1 pkt 2 ustawy o CIT (200 000 000 zł w poprzednim roku obrotowym)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "200000000"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 11p ust. 1 pkt 2" }]
+
+[[fakt]]
+klucz = "cit.tp_aktualizacja"
+nazwa = "Okres, po którym analiza cen transferowych podlega aktualizacji, CIT"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 11r ustawy o CIT (nie rzadziej niż co 3 lata)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "3"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 11r" }]
+
+[[termin]]
+klucz = "cit.tp_lokalna_termin"
+nazwa = "Termin sporządzenia lokalnej dokumentacji cen transferowych, CIT"
+gdzie_szukac = "art. 11k ust. 1 ustawy o CIT (do końca dziesiątego miesiąca po zakończeniu roku podatkowego)"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 10, dzien = "ostatni" }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 11k ust. 1" }]
+
+[[termin]]
+klucz = "cit.tp_grupowa_termin"
+nazwa = "Termin sporządzenia grupowej dokumentacji cen transferowych, CIT"
+gdzie_szukac = "art. 11p ust. 1 ustawy o CIT (do końca dwunastego miesiąca po zakończeniu roku podatkowego)"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 12, dzien = "ostatni" }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 11p ust. 1" }]
+
+[[termin]]
+klucz = "cit.tp_zadanie_termin"
+nazwa = "Termin przedłożenia dokumentacji na żądanie organu, CIT"
+gdzie_szukac = "art. 11s ust. 1 ustawy o CIT (14 dni od doręczenia żądania)"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "po_dniach", liczba = 14 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 11s ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Dokumentacja cen transferowych, JDG i spółka cywilna, art. 23w do 23ze ustawy o PIT. Stan prawny tekstu DU/2026/592 od 1.04.2026.
+[[tabela]]
+klucz = "cit.tp_progi_pit"
+nazwa = "Progi dokumentacyjne transakcji kontrolowanej według rodzaju, PIT"
+kolumny = { prog = "ZL" }
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 23w ust. 2 pkt 1 do 4 ustawy o PIT (DU/1991/350)"
+
+[[tabela.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 23w ust. 2 pkt 1" }, { eli = "DU/1991/350", jednostka = "art. 23w ust. 2 pkt 2" }, { eli = "DU/1991/350", jednostka = "art. 23w ust. 2 pkt 3" }, { eli = "DU/1991/350", jednostka = "art. 23w ust. 2 pkt 4" }]
+wiersze = [
+  { kod = "towarowa", nazwa = "transakcja towarowa", prog = "10000000" },
+  { kod = "finansowa", nazwa = "transakcja finansowa", prog = "10000000" },
+  { kod = "uslugowa", nazwa = "transakcja usługowa", prog = "2000000" },
+  { kod = "inna", nazwa = "inna transakcja", prog = "2000000" },
+]
+
+[[tabela]]
+klucz = "cit.tp_progi_raj_pit"
+nazwa = "Progi dokumentacyjne transakcji z podmiotem z kraju stosującego szkodliwą konkurencję, PIT"
+kolumny = { prog = "ZL" }
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 23w ust. 2a pkt 1 i 2 ustawy o PIT (DU/1991/350)"
+
+[[tabela.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 23w ust. 2a pkt 1" }, { eli = "DU/1991/350", jednostka = "art. 23w ust. 2a pkt 2" }]
+wiersze = [
+  { kod = "finansowa", nazwa = "transakcja finansowa", prog = "2500000" },
+  { kod = "inna_niz_finansowa", nazwa = "inna niż finansowa", prog = "500000" },
+]
+
+[[fakt]]
+klucz = "cit.tp_prog_grupy_pit"
+nazwa = "Próg skonsolidowanych przychodów grupy dla grupowej dokumentacji, PIT"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 23zb ust. 1 pkt 2 ustawy o PIT (200 000 000 zł w poprzednim roku obrotowym)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "200000000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 23zb ust. 1 pkt 2" }]
+
+[[fakt]]
+klucz = "cit.tp_aktualizacja_pit"
+nazwa = "Okres, po którym analiza cen transferowych podlega aktualizacji, PIT"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 23zd ustawy o PIT (nie rzadziej niż co 3 lata)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "3"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 23zd" }]
+
+[[termin]]
+klucz = "cit.tp_lokalna_termin_pit"
+nazwa = "Termin sporządzenia lokalnej dokumentacji cen transferowych, PIT"
+gdzie_szukac = "art. 23w ust. 1 ustawy o PIT (do końca dziesiątego miesiąca po zakończeniu roku podatkowego)"
+
+[[termin.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 10, dzien = "ostatni" }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 23w ust. 1" }]
+
+[[termin]]
+klucz = "cit.tp_grupowa_termin_pit"
+nazwa = "Termin sporządzenia grupowej dokumentacji cen transferowych, PIT"
+gdzie_szukac = "art. 23zb ust. 1 ustawy o PIT (do końca dwunastego miesiąca po zakończeniu roku podatkowego)"
+
+[[termin.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 12, dzien = "ostatni" }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 23zb ust. 1" }]
+
+[[termin]]
+klucz = "cit.tp_zadanie_termin_pit"
+nazwa = "Termin przedłożenia dokumentacji na żądanie organu, PIT"
+gdzie_szukac = "art. 23ze ust. 1 ustawy o PIT (14 dni od doręczenia żądania)"
+
+[[termin.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wzor = { typ = "po_dniach", liczba = 14 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 23ze ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
 [[fakt]]
 klucz = "cit.rok_podatkowy_miesiace"
 nazwa = "Liczba miesięcy roku podatkowego, CIT"

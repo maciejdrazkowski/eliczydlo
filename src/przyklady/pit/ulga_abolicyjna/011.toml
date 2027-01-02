@@ -1,0 +1,117 @@
+opis = "Ulga abolicyjna, różnica 1 000,005 zł: zaokrąglona w górę do grosza, 1 000,01 zł."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podatek_proporcjonalny = "10000.005"
+podatek_z_wylaczeniem = "9000.00"
+zrodlo_objete = true
+kraj_wylaczony = false
+praca_poza_ladem = false
+
+[[fakt]]
+id = "limit"
+klucz = "pit.ulga_abolicyjna_limit"
+wartosc = "1360"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27g ust. 1"
+cytat = "rozliczający na zasadach określonych w art. 27 ust. 9 albo 9a uzyskane w roku podatkowym poza terytorium Rzeczypospolitej Polskiej dochody"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27g ust. 2"
+cytat = "Odliczenie to nie może jednak przekroczyć kwoty 1360 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27g ust. 3"
+cytat = "Odliczenia nie stosuje się, gdy dochody ze źródeł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27g ust. 4"
+cytat = "Przepisy ust. 1–3 stosuje się odpowiednio do podatku obliczanego zgodnie z art. 30c"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27g ust. 5"
+cytat = "Przepisu ust. 2 zdanie drugie nie stosuje się do dochodów osiąganych"
+
+[[pominiete]]
+pole = "kraj_wylaczony"
+powod = "zgodne źródło, kraj poza listą i brak pracy poza lądem nie tworzą kroku przy tej kwocie"
+podstawy = []
+
+[[pominiete]]
+pole = "praca_poza_ladem"
+powod = "zgodne źródło, kraj poza listą i brak pracy poza lądem nie tworzą kroku przy tej kwocie"
+podstawy = []
+
+[[pominiete]]
+pole = "zrodlo_objete"
+powod = "zgodne źródło, kraj poza listą i brak pracy poza lądem nie tworzą kroku przy tej kwocie"
+podstawy = []
+
+[[rachunek]]
+krok = "podatek_proporcjonalny"
+dzialanie = "przyjmij"
+z = ["dane.podatek_proporcjonalny"]
+wynik = "10000.005"
+podstawy = []
+
+[[rachunek]]
+krok = "podatek_z_wylaczeniem"
+dzialanie = "przyjmij"
+z = ["dane.podatek_z_wylaczeniem"]
+wynik = "9000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "roznica_podatkow"
+dzialanie = "roznica"
+z = ["krok.podatek_proporcjonalny", "krok.podatek_z_wylaczeniem"]
+wynik = "1000.005"
+podstawy = [2]
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["krok.roznica_podatkow"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "roznica_dodatnia"
+dzialanie = "wieksza"
+z = ["krok.roznica_podatkow", "krok.zero"]
+wynik = "1000.005"
+podstawy = [2]
+
+[[rachunek]]
+krok = "odliczenie_z_limitem"
+dzialanie = "mniejsza"
+z = ["krok.roznica_dodatnia", "fakt.limit"]
+wynik = "1000.005"
+podstawy = [2]
+
+[[rachunek]]
+krok = "odliczenie"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.odliczenie_z_limitem"]
+wynik = "1000.01"
+podstawy = [2]
+
+[wynik]
+odliczenie = "1000.01"
+
+[autor]
+sesja = "265-E13-Pit-Wspolne"
+dzien = 2027-01-02

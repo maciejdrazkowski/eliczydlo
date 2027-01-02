@@ -1,0 +1,49 @@
+opis = "Kara umowna 1000 zł za odstąpienie od umowy, dzień poniesienia 12.02.2025: kara spoza wyliczenia pkt 19 jest kosztem."
+na_dzien = 2025-02-12
+brak = ["inwestycja_trwa", "ubytek_zwolniony_z_akcyzy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "KARA_UMOWNA_INNA"
+kwota = "1000.00"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 23 ust. 1 pkt 19"
+cytat = "kar umownych i odszkodowań z tytułu wad dostarczonych towarów, wykonanych robót i usług oraz zwłoki w dostarczeniu towaru wolnego od wad lub zwłoki w usunięciu wad towarów albo wykonanych robót i usług"
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "1000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "jest_kosztem"
+dzialanie = "ustal"
+z = ["dane.rodzaj"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "koszt"
+dzialanie = "suma"
+z = ["krok.kwota"]
+wynik = "1000.00"
+podstawy = [1]
+
+[wynik]
+koszt = "1000.00"
+
+[ustalenia]
+jest_kosztem = true
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

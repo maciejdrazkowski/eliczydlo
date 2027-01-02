@@ -1,0 +1,45 @@
+opis = "Wpłata z kasy 7.05 bez odpowiedzi, czy wpłata jest przychodem w dniu pobrania: program odmawia i nie zgaduje wyboru."
+na_dzien = 2026-05-07
+brak = ["data_wykonania", "data_faktury", "koniec_okresu_rozliczeniowego", "koniec_poprzedniego_okresu", "wybrano_date_wplaty"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "WPLATA_Z_KASY"
+data_zaplaty = 2026-05-07
+faktura_zaliczkowa = false
+okres_kwartalny = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera gałąź, w której odmowa dotyczy braku wyboru, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "faktura_zaliczkowa"
+powod = "wpłata z kasy nie jest dokumentowana fakturą zaliczkową, odmowa nie zależy od tego"
+podstawy = []
+
+[[pominiete]]
+pole = "okres_kwartalny"
+powod = "odmowa następuje przed wyborem okresu, nie zmienia wyniku"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 1j"
+cytat = "za datę powstania przychodu podatnik może uznać dzień pobrania wpłaty."
+
+[odmowa]
+kod = "pit.przychod_brak_wyboru"
+pole = "wybrano_date_wplaty"
+z = ["dane.data_zaplaty", "dane.wybrano_date_wplaty"]
+podstawy = [1]
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

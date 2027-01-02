@@ -177,7 +177,7 @@ cit_zle_dlugi_dni	cit.zle_dlugi_dni	przeniesiony_z_roznica	DU/1992/86 art. 18f u
 cit_zle_dlugi_lat_od_faktury	cit.zle_dlugi_lat_od_faktury	przeniesiony_z_roznica	DU/1992/86 art. 18f ust. 10 pkt 2: od 2026-01-01 sprzed najstarszego tekstu DU/2026/554, wartość znana od stanu 2026-03-18
 korekta_prog_uzasadnienia	ordynacja.korekta_prog_uzasadnienia	przeniesiony	
 przedawnienie_zobowiazania_lat	ordynacja.przedawnienie_zobowiazania_lat	przeniesiony_z_roznica	DU/1997/926 art. 70 § 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/622, wartość znana od stanu 2026-04-21
-przedawnienie_skladek_lat	zus.przedawnienie_skladek_lat	przeniesiony_z_roznica	DU/1998/887 art. 24 ust. 4: od 2026-01-01 sprzed najstarszego tekstu DU/2026/1474, wartość znana od stanu 2026-10-04
+przedawnienie_skladek_lat	zus.przedawnienie_lata	przeniesiony_z_roznica	DU/1998/887 art. 24 ust. 4: od 2026-01-01 sprzed najstarszego tekstu DU/2026/1474, wartość znana od stanu 2026-10-04
 zwrot_nadplaty_miesiecy_korekta	ordynacja.zwrot_nadplaty_miesiecy_korekta	przeniesiony	
 zwrot_nadplaty_miesiecy_zlozenia	ordynacja.zwrot_nadplaty_miesiecy_zlozenia	przeniesiony_z_roznica	DU/1997/926 art. 77 § 2: od 2026-01-01 sprzed najstarszego tekstu DU/2026/622, wartość znana od stanu 2026-04-21
 zwrot_nadplaty_skladki_wniosek_rzs_r	zus.wniosek_rzs_r_zwrot_nadplaty	przeniesiony_z_roznica	DU/2004/2135 art. 81 ust. 2n: od 2022-01-01 sprzed najstarszego tekstu DU/2025/1461, wartość znana od stanu 2025-09-25

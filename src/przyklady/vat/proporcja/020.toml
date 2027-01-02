@@ -1,0 +1,25 @@
+opis = "Firma zwolniona z VAT w roku 2025; proporcja dotyczy tylko czynnego podatnika, więc nie ma wyniku."
+na_dzien = 2025-12-31
+brak = ["rodzaj", "cel", "licznik", "mianownik", "niereprezentatywna", "uproszczenie", "szacunkowa", "nieodliczony_rok", "pierwsze_zastosowanie", "przeslanie_jpk"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 88 ust. 4"
+cytat = "nie stosuje się również do podatników, którzy nie są zarejestrowani jako podatnicy VAT czynni"
+
+[odmowa]
+kod = "vat.tylko_czynny"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "206-V2-PrzykladyVat"
+dzien = 2027-01-02

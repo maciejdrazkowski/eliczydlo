@@ -1,0 +1,91 @@
+opis = "Postępowanie zakończone 20.05.2026 bez decyzji o kwocie, korekta 21.05.2026: korektę wolno złożyć."
+na_dzien = 2026-05-21
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dzien = 2026-05-21
+korekty_zlozone = []
+
+[[dane.postepowania]]
+id = "1"
+rodzaj = "POSTEPOWANIE"
+organ = "Alfa"
+podatek = "PIT"
+wszczeto = 2026-04-10
+zakonczono = 2026-05-20
+decyzja = false
+[dane.postepowania.okres]
+od = 2026-01-01
+do = 2026-12-31
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 81b § 1 pkt 1"
+cytat = "ulega zawieszeniu na czas trwania postępowania podatkowego lub kontroli podatkowej – w zakresie objętym tym postępowaniem lub kontrolą"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 81b § 1 pkt 2 lit. a"
+cytat = "a) kontroli podatkowej,"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 81b § 1 pkt 2 lit. b"
+cytat = "b) postępowania podatkowego – w zakresie nieobjętym decyzją określającą wysokość zobowiązania podatkowego"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 81b § 1a"
+cytat = "w toku postępowania podatkowego, o którym mowa w art. 119g, przed wydaniem decyzji w pierwszej instancji, w terminie 14 dni od dnia doręczenia zawiadomienia o wyznaczeniu terminu, o którym mowa w art. 200 § 3"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 81b § 1f"
+cytat = "Korektę, o której mowa w § 1a, składa się wraz z uzasadnieniem przyczyn korekty."
+
+[[rachunek]]
+krok = "trwa.1"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.dzien", "dane.postepowania.0.zakonczono"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "przyczyna"
+dzialanie = "ustal"
+z = ["krok.trwa.1", "dane.postepowania.0.decyzja"]
+wynik = "BRAK"
+podstawy = [1, 3, 4]
+
+[[rachunek]]
+krok = "wolno"
+dzialanie = "ustal"
+z = ["krok.przyczyna"]
+wynik = true
+podstawy = [1, 2, 3, 4]
+
+[[rachunek]]
+krok = "wymaga_uzasadnienia"
+dzialanie = "ustal"
+z = ["krok.przyczyna"]
+wynik = false
+podstawy = [5]
+
+[[pominiete]]
+pole = "korekty_zlozone"
+powod = "w tym przykładzie nie ma wcześniejszych korekt tego okresu, więc reguła ich nie bierze"
+podstawy = []
+
+[ustalenia]
+wolno = true
+przyczyna = "BRAK"
+wymaga_uzasadnienia = false
+
+[autor]
+sesja = "267-E15-Ord-Korekty"
+dzien = 2027-01-02

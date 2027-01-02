@@ -1,0 +1,79 @@
+# Los ewidencji przychodów ryczałtu ze starej tabeli `ryczalt_przychod`.
+# Wpis i każda jego korekta to jeden wiersz starej tabeli, więc przenosi się jako jeden wiersz z tym samym numerem.
+# Stara baza nie rozdzielała storna od poprawki, więc rodzaj wybiera moduł `ryczalt` według kwoty, daty i zdjęcia.
+#
+# Los kolumn:
+#   id                 przeniesiona bez zmiany (zachowany numer, korekta też)
+#   data_wpisu         przeniesiona bez zmiany
+#   data_uzyskania     przeniesiona bez zmiany
+#   numer_dowodu       przeniesiona bez zmiany
+#   kwota              zmieniona na `kwota_gr`: grosze ze znakiem, bez zaokrąglania
+#   punkt              przeniesiona bez zmiany
+#   stawka_procent     zmieniona na `stawka_przeniesiona`: procent podzielony przez 100, odtworzenie mnoży
+#   korygowany_id      zmieniona na `koryguje_id`
+#   zdjeto_z_id        zmieniona na `dotyczy_id`; korekta bez zdjęcia wskazuje wpis korygowany, a znacznik w `uwagi`
+#                      zapamiętuje, że zdjęcia nie było
+#   entity_id          pominięta: jeden podmiot ma jedną bazę, wiersz z innym podmiotem to odmowa
+#   podmiot_powiazany  przeniesiona bez zmiany
+#   najem_prywatny     zmieniona na `zrodlo`: 1 to najem_prywatny, 0 to dzialalnosc (tylko w punkcie 4);
+#                      pusta wartość poza punktem 4 to dzialalnosc, a w punkcie 4 to sprawa ryczalt.najem_nieustalony
+#   nr_ksef            przeniesiona bez zmiany
+#   kontrahent_kraj    przeniesiona bez zmiany
+#   kontrahent_id      zmieniona na `kontrahent_numer`
+#   bez_kontrahenta    przeniesiona bez zmiany
+#
+# Kolumny nowej tabeli bez odpowiednika w starym programie zostają puste (NULL): `punkt_reszty`,
+# `data_otrzymania`. Znacznik w `uwagi` nie jest kolumną starej tabeli, więc odtworzenie go tylko czyta.
+
+[[tabela]]
+stara = "ryczalt_przychod"
+nowe = ["ryczalt_przychod"]
+klucz = ["id"]
+odtworzenie = """SELECT r.id, r.data_wpisu, r.data_uzyskania, r.numer_dowodu,
+  kwota_tekst(r.kwota_gr) AS kwota,
+  CAST(ROUND(CAST(r.stawka_przeniesiona AS REAL) * 100, 6) AS TEXT) AS stawka_procent,
+  r.punkt, r.koryguje_id AS korygowany_id, r.podmiot_powiazany,
+  CASE WHEN r.zrodlo = 'najem_prywatny' THEN 1 WHEN r.punkt = '4' THEN 0 END AS najem_prywatny,
+  CASE WHEN r.rodzaj_zapisu = 'poprawka' AND r.uwagi IS NULL THEN r.dotyczy_id END AS zdjeto_z_id,
+  r.nr_ksef, r.kontrahent_kraj, r.kontrahent_numer AS kontrahent_id, r.bez_kontrahenta
+  FROM ryczalt_przychod r
+  JOIN przeniesienie_id p ON p.nowa_tabela = 'ryczalt_przychod' AND p.nowe_id = r.id
+    AND p.stara_tabela = 'ryczalt_przychod'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+data_wpisu = "DATA"
+data_uzyskania = "DATA"
+numer_dowodu = "TEKST"
+kwota = "KWOTA"
+punkt = "TEKST"
+stawka_procent = "LICZBA"
+korygowany_id = "CALKOWITA"
+entity_id = "ENTITY_ID"
+podmiot_powiazany = "CALKOWITA"
+najem_prywatny = "CALKOWITA"
+nr_ksef = "TEKST"
+kontrahent_kraj = "TEKST"
+kontrahent_id = "TEKST"
+bez_kontrahenta = "CALKOWITA"
+zdjeto_z_id = "CALKOWITA"
+
+# Suma kwot według roku i punktu po obu stronach. Grosze sumuje się przed zamianą na złote, więc nic się nie zaokrągla.
+[[kontrola]]
+nazwa = "ewidencja: suma kwot według roku i punktu"
+kolumny = ["ryczalt_przychod.kwota"]
+stary = """SELECT group_concat(linia, '; ') FROM (
+  SELECT substr(data_uzyskania, 1, 4) || ' ' || punkt || ' ' || kwota_tekst(SUM(grosze(kwota))) AS linia
+  FROM ryczalt_przychod
+  GROUP BY substr(data_uzyskania, 1, 4), punkt
+  ORDER BY substr(data_uzyskania, 1, 4), punkt)"""
+nowy = """SELECT group_concat(linia, '; ') FROM (
+  SELECT substr(data_uzyskania, 1, 4) || ' ' || punkt || ' ' || kwota_tekst(SUM(kwota_gr)) AS linia
+  FROM ryczalt_przychod
+  GROUP BY substr(data_uzyskania, 1, 4), punkt
+  ORDER BY substr(data_uzyskania, 1, 4), punkt)"""
+
+# Wpis dopisany w nowym programie po przełączeniu nie był w przeniesieniu, więc cofnięcie go blokuje.
+[[blokada_cofniecia]]
+tabela = "ryczalt_przychod"
+warunek = "id > 0"
+opis = "wpis ewidencji dopisany w nowym programie"

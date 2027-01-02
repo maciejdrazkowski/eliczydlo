@@ -1,0 +1,62 @@
+opis = "Ujawnione w kontroli, VAT, zaniżenie 24 030,01 zł przy należnej 50 000 zł, ale z dodatkowym zobowiązaniem VAT (art. 112b/112c): art. 56b nie stosuje się, stawka podstawowa."
+na_dzien = 2026-01-26
+brak = ["termin_deklaracji", "korekta"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+podatek_vat = true
+ujawnienie = "UJAWNIONE_W_KONTROLI"
+zaplata = 2026-01-26
+zanizenie = "24030.01"
+nalezna = "50000"
+dzien_po_terminie = 2026-01-27
+sankcja_vat = true
+
+[[pominiete]]
+pole = "dzien_po_terminie"
+powod = "w tym stanie faktycznym reguła tego pola nie czyta"
+podstawy = []
+
+[[pominiete]]
+pole = "nalezna"
+powod = "w tym stanie faktycznym reguła tego pola nie czyta"
+podstawy = []
+
+[[pominiete]]
+pole = "zaplata"
+powod = "w tym stanie faktycznym reguła tego pola nie czyta"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56ba"
+cytat = "Przepisu art. 56b nie stosuje się do zaległości w podatku od towarów i usług, w przypadku gdy ustala się dodatkowe zobowiązanie podatkowe"
+
+[[rachunek]]
+krok = "rodzaj"
+dzialanie = "ustal"
+z = ["dane.ujawnienie", "dane.podatek_vat", "dane.sankcja_vat"]
+wynik = "PODSTAWOWA"
+podstawy = [1]
+
+[[pominiete]]
+pole = "sankcja_vat"
+powod = "dodatkowe zobowiązanie z art. 112b albo 112c ustawy o VAT wyłącza art. 56b"
+podstawy = [1]
+
+[[pominiete]]
+pole = "zanizenie"
+powod = "przy sankcji VAT próg nie jest czytany"
+podstawy = []
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02
+
+[ustalenia]
+rodzaj = "PODSTAWOWA"

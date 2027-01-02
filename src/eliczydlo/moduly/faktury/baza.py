@@ -13,6 +13,7 @@ from decimal import Decimal
 from enum import Enum, auto
 from pathlib import Path
 
+from eliczydlo.moduly.rdzen import usluga as rdzen_usluga
 from eliczydlo.silnik.baza import zapis
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.kwoty import z_groszy
@@ -432,8 +433,5 @@ def ostatnia_wysylka(conn: sqlite3.Connection, faktura_id: int) -> WierszWysylki
 
 
 def sciezka_pliku(k: Kontekst, plik_id: int) -> Path:
-    # Do N14-1-6 plik leży w katalogu firmy pod kluczem z tabeli plik.
-    wiersze = _wiersze(k.conn, "SELECT klucz FROM plik WHERE id = ?", (plik_id,))
-    if not wiersze:
-        raise ValueError(f"Plik {plik_id} nie ma wiersza, a klucz obcy na niego wskazuje: błąd programu.")
-    return k.katalog_plikow / wiersze[0]["klucz"]
+    # Plik czyta się tylko przez usługę plików rdzenia, bo ona mapuje zapisaną ścieżkę na miejsce na tym komputerze.
+    return rdzen_usluga.sciezka_pliku(k, plik_id)

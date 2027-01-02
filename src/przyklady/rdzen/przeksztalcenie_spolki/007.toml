@@ -1,0 +1,125 @@
+opis = "Drugie zawiadomienie w dniu uchwały: nie jest wysłane przed nią."
+na_dzien = 2027-06-10
+brak = ["wszyscy_prowadza_sprawy"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+uchwala = 2027-06-10
+pierwsze = 2027-05-10
+drugie = 2027-06-10
+dzieli_majatek_w_likwidacji = false
+w_upadlosci = false
+
+[[fakt]]
+id = "miesiac"
+klucz = "rdzen.przeksztalcenie_zawiadomienie_miesiace"
+wartosc = "1"
+podstawy = [1]
+
+[[fakt]]
+id = "tydzien"
+klucz = "rdzen.przeksztalcenie_odstep_tygodnie"
+wartosc = "2"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 560 § 1"
+cytat = "Pierwsze zawiadomienie powinno być dokonane nie później niż na miesiąc przed planowanym dniem podjęcia tej uchwały, a drugie w odstępie nie krótszym niż dwa tygodnie od daty pierwszego zawiadomienia."
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 551 § 4"
+cytat = "Nie może być przekształcana spółka w likwidacji, która rozpoczęła podział majątku, ani spółka w upadłości."
+
+[[rachunek]]
+krok = "przeksztalcenie_dozwolone"
+dzialanie = "ustal"
+z = ["dane.dzieli_majatek_w_likwidacji", "dane.w_upadlosci"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "zawiadomienia_wymagane"
+dzialanie = "ustal"
+z = ["dane.uchwala"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.uchwala"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "miesiac_przed"
+dzialanie = "przyjmij"
+z = ["fakt.miesiac"]
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "minus_miesiace"
+dzialanie = "roznica"
+z = ["krok.zero", "krok.miesiac_przed"]
+wynik = "-1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.uchwala", "krok.minus_miesiace"]
+wynik = 2027-05-10
+podstawy = [1]
+
+[[rachunek]]
+krok = "dwa_tygodnie"
+dzialanie = "przyjmij"
+z = ["fakt.tydzien"]
+wynik = "2"
+podstawy = [1]
+
+[[rachunek]]
+krok = "pierwsze_w_terminie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.pierwsze", "krok.termin"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "najwczesniej_drugie"
+dzialanie = "przesun:TYGODNIE"
+z = ["dane.pierwsze", "krok.dwa_tygodnie"]
+wynik = 2027-05-24
+podstawy = [1]
+
+[[rachunek]]
+krok = "odstep_zachowany"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["dane.drugie", "krok.najwczesniej_drugie"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "drugie_przed_uchwala"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.drugie", "dane.uchwala"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+zawiadomienia_wymagane = true
+pierwsze_w_terminie = true
+odstep_zachowany = true
+drugie_przed_uchwala = false
+
+[autor]
+sesja = "270-E18-Rdzen"
+dzien = 2027-01-02

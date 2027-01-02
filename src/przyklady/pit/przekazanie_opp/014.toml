@@ -1,0 +1,32 @@
+opis = "Dzień przed 1.04.2026: na ten dzień przepisu nie ma, odmowa."
+na_dzien = 2026-03-31
+brak = ["wskazana_kwota"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podatek_nalezny = "10000.00"
+krs = "0000123456"
+
+[[pominiete]]
+pole = "podatek_nalezny"
+powod = "Odmowa albo brak reguły wcześniej, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "krs"
+powod = "Odmowa albo brak reguły wcześniej, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = []
+podstawy = []
+
+[autor]
+sesja = "264-E12-Pit-Ulgi"
+dzien = 2027-01-02

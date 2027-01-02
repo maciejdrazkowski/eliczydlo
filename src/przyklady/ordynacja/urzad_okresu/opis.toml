@@ -1,0 +1,18 @@
+pytanie = "Który urząd skarbowy jest właściwy za okres rozliczeniowy, gdy adres podatnika zmienił się w trakcie roku albo po jego zakończeniu? Stan liczy się na koniec okresu."
+dzien = "koniec_okresu"
+
+[pola]
+sprawa = "czego dotyczy urząd: okres rozliczeniowy, zaliczka dochodowa albo podatek dochodowy za rok"
+moment = "kiedy nastąpiła zmiana adresu: BEZ_ZMIANY, W_OKRESIE albo PO_OKRESIE"
+urzad_pierwszego_dnia = "urząd właściwy pierwszego dnia okresu"
+urzad_po_zmianie = "urząd właściwy po zmianie adresu, brak, gdy nie podano"
+urzad_postepowania = "urząd prowadzący postępowanie albo kontrolę, brak, gdy żadne nie toczy się"
+
+[kwoty]
+
+[ustalenia]
+urzad = "urząd właściwy dla okresu"
+
+[odmowy]
+"ordynacja.brak_urzedu_po_zmianie" = "zmiana adresu po okresie, a nie podano urzędu po zmianie"
+"ordynacja.urzad_podatku_dochodowego" = "sprawa to zaliczka dochodowa albo podatek dochodowy za rok: dla nich urząd wybiera się według osobnych przepisów"

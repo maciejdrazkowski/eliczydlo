@@ -1,0 +1,34 @@
+opis = "Świadczenie nieodpłatne 800 zł bez odpowiedzi, czy i ile zapłacono: program odmawia, bo od opłaty zależy przychód."
+na_dzien = 2026-11-10
+brak = ["na_srodek_trwaly", "z_agencji_z_budzetu", "data_oswiadczenia", "umorzenie_wylaczone", "odplatnosc", "wierzytelnosc_ogolem", "odpisano_w_kosztach"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "SWIADCZENIE_NIEODPLATNE"
+kwota = "800.00"
+zwolnione_art_21 = false
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 2 pkt 8"
+cytat = "wartość otrzymanych świadczeń w naturze i innych nieodpłatnych świadczeń"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 11 ust. 2b"
+cytat = "przychodem podatnika jest różnica pomiędzy wartością tych świadczeń, ustaloną według zasad określonych w ust. 2 lub 2a, a odpłatnością ponoszoną przez podatnika"
+
+[odmowa]
+kod = "pit.przychod_brak_danych"
+pole = "odplatnosc"
+z = ["dane.odplatnosc"]
+podstawy = [1, 2]
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

@@ -1,0 +1,49 @@
+opis = "Reprezentacja 300 zł (usługi gastronomiczne), dzień poniesienia 15.01.2025: koszty reprezentacji nie są kosztem."
+na_dzien = 2025-01-15
+brak = ["inwestycja_trwa", "ubytek_zwolniony_z_akcyzy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "REPREZENTACJA"
+kwota = "300.00"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 23 ust. 1 pkt 23"
+cytat = "kosztów reprezentacji, w szczególności poniesionych na usługi gastronomiczne, zakup żywności oraz napojów, w tym alkoholowych"
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "300.00"
+podstawy = []
+
+[[rachunek]]
+krok = "jest_kosztem"
+dzialanie = "ustal"
+z = ["dane.rodzaj"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "koszt"
+dzialanie = "zero"
+z = ["krok.kwota"]
+wynik = "0"
+podstawy = [1]
+
+[wynik]
+koszt = "0.00"
+
+[ustalenia]
+jest_kosztem = false
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

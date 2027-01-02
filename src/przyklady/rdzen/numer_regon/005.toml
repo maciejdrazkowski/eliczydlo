@@ -1,0 +1,68 @@
+opis = "Numer jednostki lokalnej ma trzynaście cyfr zamiast czternastu: odmowa z powodu długości."
+na_dzien = 2026-12-16
+brak = ["regon_podmiotu"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+numer = "1234567850001"
+rodzaj = "JEDNOSTKA_LOKALNA"
+
+[[fakt]]
+id = "cyfry"
+klucz = "rdzen.regon_cyfry_jednostki"
+wartosc = "14"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2015/2009"
+jednostka = "§ 12 ust. 8"
+cytat = "Numer identyfikacyjny REGON jednostki lokalnej składa się z czternastu cyfr"
+
+[[rachunek]]
+krok = "jednostka"
+dzialanie = "ustal"
+z = ["dane.rodzaj"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "wymagana"
+dzialanie = "przyjmij"
+z = ["fakt.cyfry"]
+wynik = "14"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dlugosc"
+dzialanie = "ustal"
+z = ["dane.numer"]
+wynik = "13"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dlugosc_nie_mniejsza"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["krok.dlugosc", "krok.wymagana"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "dlugosc_nie_wieksza"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.dlugosc", "krok.wymagana"]
+wynik = true
+podstawy = [1]
+
+[odmowa]
+kod = "rdzen.regon_dlugosc"
+z = ["dane.numer"]
+podstawy = [1]
+
+[autor]
+sesja = "270-E18-Rdzen"
+dzien = 2027-01-02

@@ -1,0 +1,42 @@
+opis = "Odpisy amortyzacyjne są większe niż wartość początkowa środka trwałego: odmowa."
+na_dzien = 2027-03-01
+brak = ["wartosc_z_umowy", "wartosc_rynkowa", "przejete_wartosci_z_ksiag", "spolka_opodatkowana_w_ue", "uzasadnienie_ekonomiczne"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+przedmiot = "SRODEK_TRWALY"
+podstawa_kosztu = "10000.00"
+odpisy = "10001.00"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22 ust. 1e pkt 1"
+cytat = "wartości początkowej przedmiotu wkładu, zaktualizowanej zgodnie z odrębnymi przepisami, pomniejszonej o sumę dokonanych przed wniesieniem tego wkładu odpisów amortyzacyjnych"
+
+[[rachunek]]
+krok = "srodek"
+dzialanie = "ustal"
+z = ["dane.przedmiot"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "odpisy_za_duze"
+dzialanie = "porownaj:WIEKSZE"
+z = ["dane.odpisy", "dane.podstawa_kosztu"]
+wynik = true
+podstawy = [1]
+
+[odmowa]
+kod = "rdzen.aport_odpisy_za_duze"
+z = ["dane.odpisy", "dane.podstawa_kosztu"]
+podstawy = [1]
+
+[autor]
+sesja = "270-E18-Rdzen"
+dzien = 2027-01-02

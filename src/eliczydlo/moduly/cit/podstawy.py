@@ -144,3 +144,33 @@ CIT_28M_7 = Podstawa("DU/1992/86", "art. 28m ust. 7")
 
 # Kwoty z rozdziału 3a, które liczą się do nieujawnionych operacji.
 CIT_28H_2 = Podstawa("DU/1992/86", "art. 28h ust. 2")
+
+# Dokumentacja cen transferowych, art. 11k do 11s. Progi, terminy i wyłączenia, w tekście DU/2026/554.
+CIT_11K_1 = Podstawa("DU/1992/86", "art. 11k ust. 1")
+CIT_11K_2 = Podstawa("DU/1992/86", "art. 11k ust. 2")
+CIT_11K_2A = Podstawa("DU/1992/86", "art. 11k ust. 2a")
+CIT_11N = Podstawa("DU/1992/86", "art. 11n")
+CIT_11O_1 = Podstawa("DU/1992/86", "art. 11o ust. 1")
+CIT_11P_1 = Podstawa("DU/1992/86", "art. 11p ust. 1")
+CIT_11P_1_2 = Podstawa("DU/1992/86", "art. 11p ust. 1 pkt 2")
+CIT_11Q_3A_1 = Podstawa("DU/1992/86", "art. 11q ust. 3a pkt 1")
+CIT_11Q_3A_2 = Podstawa("DU/1992/86", "art. 11q ust. 3a pkt 2")
+CIT_11Q_3B = Podstawa("DU/1992/86", "art. 11q ust. 3b")
+CIT_11R = Podstawa("DU/1992/86", "art. 11r")
+CIT_11S_1 = Podstawa("DU/1992/86", "art. 11s ust. 1")
+CIT_11S_3 = Podstawa("DU/1992/86", "art. 11s ust. 3")
+
+# To samo dla podatników PIT, art. 23w do 23ze ustawy o PIT (DU/1991/350, tekst DU/2026/592).
+PIT_23W_1 = Podstawa("DU/1991/350", "art. 23w ust. 1")
+PIT_23W_2 = Podstawa("DU/1991/350", "art. 23w ust. 2")
+PIT_23W_2A = Podstawa("DU/1991/350", "art. 23w ust. 2a")
+PIT_23Z = Podstawa("DU/1991/350", "art. 23z")
+PIT_23ZA_1 = Podstawa("DU/1991/350", "art. 23za ust. 1")
+PIT_23ZB_1_2 = Podstawa("DU/1991/350", "art. 23zb ust. 1 pkt 2")
+PIT_23ZB_1 = Podstawa("DU/1991/350", "art. 23zb ust. 1")
+PIT_23ZC_3A_1 = Podstawa("DU/1991/350", "art. 23zc ust. 3a pkt 1")
+PIT_23ZC_3A_2 = Podstawa("DU/1991/350", "art. 23zc ust. 3a pkt 2")
+PIT_23ZC_3B = Podstawa("DU/1991/350", "art. 23zc ust. 3b")
+PIT_23ZD = Podstawa("DU/1991/350", "art. 23zd")
+PIT_23ZE_1 = Podstawa("DU/1991/350", "art. 23ze ust. 1")
+PIT_23ZE_3 = Podstawa("DU/1991/350", "art. 23ze ust. 3")

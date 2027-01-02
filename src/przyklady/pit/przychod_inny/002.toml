@@ -1,0 +1,123 @@
+opis = "Dotacja 10 000 zł na środek trwały otrzymana 10.05.2026, bez oświadczenia: dotacja jest wyłączona z przychodu i przychód wynosi zero."
+na_dzien = 2026-05-10
+brak = ["data_oswiadczenia", "umorzenie_wylaczone", "odplatnosc", "wierzytelnosc_ogolem", "odpisano_w_kosztach"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "DOTACJA"
+kwota = "10000.00"
+zwolnione_art_21 = false
+na_srodek_trwaly = true
+z_agencji_z_budzetu = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera gałąź dotacji, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "zwolnione_art_21"
+powod = "odpowiedź „nie”, więc zwolnienie nie wyłącza kwoty"
+podstawy = []
+
+[[pominiete]]
+pole = "z_agencji_z_budzetu"
+powod = "pieniądze nie są od agencji z budżetu, kwota wyłączona jest przez środek trwały"
+podstawy = []
+
+[[pominiete]]
+pole = "na_srodek_trwaly"
+powod = "dotacja na środek trwały wyłącza kwotę, a o przychodzie rozstrzyga oświadczenie i termin, nie samo pole"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 2 pkt 2"
+cytat = "dotacje, subwencje, dopłaty, z zastrzeżeniem ust. 3 pkt 13 i ust. 9, i inne nieodpłatne świadczenia otrzymane na pokrycie kosztów albo jako zwrot wydatków"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 9"
+cytat = "jeżeli do upływu terminu złożenia zeznania za rok podatkowy, w którym je otrzymał, określonego w art. 45 ust. 1, złoży"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 45 ust. 1"
+cytat = "do dnia 30 kwietnia roku następującego po roku podatkowym"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[fakt]]
+id = "lat"
+klucz = "pit.dotacja_oswiadczenie"
+wartosc = "1"
+czesc = "lat_po"
+podstawy = [2, 3]
+
+[[fakt]]
+id = "miesiac"
+klucz = "pit.dotacja_oswiadczenie"
+wartosc = "4"
+czesc = "miesiac"
+podstawy = [2, 3]
+
+[[fakt]]
+id = "dzien"
+klucz = "pit.dotacja_oswiadczenie"
+wartosc = "30"
+czesc = "dzien"
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "10000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin_ustawowy"
+dzialanie = "data_roku"
+z = ["na_dzien", "fakt.lat", "fakt.miesiac", "fakt.dzien"]
+wynik = 2027-04-30
+podstawy = [3]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_ustawowy"]
+wynik = 2027-04-30
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "przychod"
+dzialanie = "zero"
+z = ["krok.kwota"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "jest_przychodem"
+dzialanie = "ustal"
+z = ["krok.przychod"]
+wynik = false
+podstawy = [2]
+
+[wynik]
+kwota = "10000.00"
+przychod = "0.00"
+
+[ustalenia]
+jest_przychodem = false
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

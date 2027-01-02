@@ -1,0 +1,87 @@
+opis = "Korekta po czynnościach sprawdzających, VAT, zaniżenie 30 000 zł przy należnej 50 000 zł, płaca 4 806 zł: próg z pkt 2 spełniony, stawka podwyższona."
+na_dzien = 2026-01-26
+brak = ["termin_deklaracji", "korekta"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+podatek_vat = true
+ujawnienie = "KOREKTA_PO_CZYNNOSCIACH"
+zaplata = 2026-01-26
+zanizenie = "30000"
+nalezna = "50000"
+dzien_po_terminie = 2026-01-27
+sankcja_vat = false
+
+[[fakt]]
+id = "udzial"
+klucz = "ordynacja.podwyzszona_udzial_kwoty"
+wartosc = "0.25"
+podstawy = [1]
+
+[[fakt]]
+id = "placa"
+klucz = "rdzen.minimalne_wynagrodzenie"
+dzien = 2026-01-27
+wartosc = "4806"
+podstawy = [2]
+
+[[fakt]]
+id = "krotnosc"
+klucz = "ordynacja.podwyzszona_krotnosc_placy"
+wartosc = "5"
+podstawy = [1]
+
+[[pominiete]]
+pole = "zaplata"
+powod = "w tym stanie faktycznym reguła tego pola nie czyta"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56b pkt 2"
+cytat = "jeżeli kwota zaniżenia zobowiązania podatkowego, zawyżenia kwoty nadpłaty lub zwrotu podatku przekracza 25 % kwoty należnej i jest wyższa niż pięciokrotna wysokość minimalnego wynagrodzenia"
+
+[[podstawa]]
+eli = "DU/2025/1242"
+jednostka = "§ 1"
+cytat = "ustala się minimalne wynagrodzenie za pracę"
+
+[[rachunek]]
+krok = "dzien_po_terminie"
+dzialanie = "przyjmij"
+z = ["dane.dzien_po_terminie"]
+wynik = 2026-01-27
+podstawy = []
+
+[[rachunek]]
+krok = "zanizenie"
+dzialanie = "przyjmij"
+z = ["dane.zanizenie"]
+wynik = "30000"
+podstawy = []
+
+[[rachunek]]
+krok = "nalezna"
+dzialanie = "przyjmij"
+z = ["dane.nalezna"]
+wynik = "50000"
+podstawy = []
+
+[[rachunek]]
+krok = "rodzaj"
+dzialanie = "ustal"
+z = ["dane.ujawnienie", "dane.podatek_vat", "dane.sankcja_vat"]
+wynik = "PODWYZSZONA"
+podstawy = [1]
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02
+
+[ustalenia]
+rodzaj = "PODWYZSZONA"

@@ -1,0 +1,38 @@
+opis = "Odsetki 800 zł od kredytu, bez odpowiedzi, czy inwestycja trwa: program odmawia, bo od tego zależy, czy odsetki są kosztem."
+na_dzien = 2025-02-13
+brak = ["inwestycja_trwa", "ubytek_zwolniony_z_akcyzy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "FINANSOWANIE_INWESTYCJI"
+kwota = "800.00"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "odmowa następuje przed wyborem gałęzi, rodzaj nie wchodzi do kroków"
+podstawy = []
+
+[[pominiete]]
+pole = "kwota"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 23 ust. 1 pkt 33"
+cytat = "odsetek, prowizji i różnic kursowych od pożyczek (kredytów) zwiększających koszty inwestycji w okresie realizacji tych inwestycji"
+
+[odmowa]
+kod = "pit.wydatek_brak_odpowiedzi"
+pole = "inwestycja_trwa"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

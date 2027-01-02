@@ -1,0 +1,44 @@
+opis = "Spółka z o.o. płaci CIT, a nie PIT: usługa z 10.03.2026 nie ma przychodu z PIT, program odmawia."
+na_dzien = 2026-03-10
+brak = ["data_faktury", "data_zaplaty", "koniec_okresu_rozliczeniowego", "koniec_poprzedniego_okresu", "wybrano_date_wplaty"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "RZECZ_PRAWO_USLUGA"
+data_wykonania = 2026-03-10
+faktura_zaliczkowa = false
+okres_kwartalny = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "odmowa następuje przed liczeniem, rodzaj nie zmienia wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "data_wykonania"
+powod = "odmowa następuje przed liczeniem, data wykonania nie jest czytana"
+podstawy = []
+
+[[pominiete]]
+pole = "faktura_zaliczkowa"
+powod = "odmowa następuje przed liczeniem, faktura nie jest czytana"
+podstawy = []
+
+[[pominiete]]
+pole = "okres_kwartalny"
+powod = "odmowa następuje przed liczeniem, zaliczki nie są czytane"
+podstawy = []
+
+[odmowa]
+kod = "pit.podatnik_nie_osoba"
+z = []
+podstawy = []
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

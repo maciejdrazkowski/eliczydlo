@@ -1,0 +1,127 @@
+opis = "Dekret JDG na podatku liniowym z księgami rachunkowymi, zwolniona z VAT: Wn i Ma po 1230,00 zł, przechodzi."
+na_dzien = 2027-03-10
+
+[cechy]
+forma = "JDG"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "LINIOWY"
+vat = "ZWOLNIONY"
+
+[autor]
+sesja = "268-E16-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+rok_operacji_otwarty = false
+data_zaksiegowania = 2027-03-10
+konta_w_dniu = []
+tolerancja = "0"
+
+[dane.okres]
+od = 2027-01-01
+do = 2027-12-31
+
+[dane.polecenie]
+data_operacji = 2027-03-10
+data_ujecia = 2027-03-10
+rodzaj_dowodu = "ZEWNETRZNY_OBCY"
+numer_dowodu = "FV 1"
+opis = "Zakup towaru"
+osoba_odpowiedzialna = "Osoba Testowa"
+dowody_zrodlowe = []
+
+[[dane.polecenie.pozycje]]
+konto = "402"
+strona = "WN"
+kwota = "1230.00"
+
+[[dane.polecenie.pozycje]]
+konto = "210"
+strona = "MA"
+kwota = "1230.00"
+
+[[pominiete]]
+pole = "okres"
+powod = "Rok obrotowy sprawdza tylko zapis w roku, nie wchodzi do kwot."
+podstawy = []
+
+[[pominiete]]
+pole = "rok_operacji_otwarty"
+powod = "Stan roku steruje odmową zly_rok_ujecia, nie wchodzi do kwot."
+podstawy = []
+
+[[pominiete]]
+pole = "konta_w_dniu"
+powod = "Brak kont ujmowanych na bieżąco, więc skutek na_biezaco nie zachodzi."
+podstawy = []
+
+[[pominiete]]
+pole = "tolerancja"
+powod = "Tolerancja wchodzi tylko przy dowodzie przeliczanym z waluty obcej."
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 15 ust. 1"
+cytat = "zgodnie z zasadą podwójnego zapisu"
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 21 ust. 1 pkt 6"
+cytat = "stwierdzenie sprawdzenia i zakwalifikowania dowodu do ujęcia w księgach rachunkowych przez wskazanie miesiąca oraz sposobu ujęcia dowodu w księgach rachunkowych (dekretacja)"
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 24 ust. 5 pkt 3"
+cytat = "ujęcie wpłat i wypłat gotówką, czekami i wekslami obcymi oraz obrotu detalicznego i gastronomii następuje w tym samym dniu, w którym zostały dokonane"
+
+[[rachunek]]
+krok = "suma_wn"
+dzialanie = "suma"
+z = ["dane.polecenie.pozycje.0.kwota"]
+wynik = "1230.00"
+podstawy = []
+
+[[rachunek]]
+krok = "suma_ma"
+dzialanie = "suma"
+z = ["dane.polecenie.pozycje.1.kwota"]
+wynik = "1230.00"
+podstawy = []
+
+[[rachunek]]
+krok = "bilans"
+dzialanie = "porownaj:ROWNE"
+z = ["krok.suma_wn", "krok.suma_ma"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "zaksiegowano_w_dniu_operacji"
+dzialanie = "porownaj_dni:ROWNE"
+z = ["dane.data_zaksiegowania", "dane.polecenie.data_operacji"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "miesiac_ujecia"
+dzialanie = "ustal"
+z = ["dane.polecenie.data_ujecia"]
+wynik = "2027-03"
+podstawy = [2]
+
+[[rachunek]]
+krok = "na_biezaco"
+dzialanie = "ustal"
+z = ["krok.zaksiegowano_w_dniu_operacji"]
+wynik = false
+podstawy = [3]
+
+[wynik]
+suma_wn = "1230.00"
+suma_ma = "1230.00"
+
+[ustalenia]
+bilans = true
+miesiac_ujecia = "2027-03"
+na_biezaco = false

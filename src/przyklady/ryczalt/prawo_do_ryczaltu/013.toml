@@ -1,0 +1,55 @@
+opis = "Firma rozpoczyna działalność i płaci podatek w formie karty podatkowej, więc ryczałt nie przysługuje."
+na_dzien = 2027-05-10
+brak = ["przychod_samodzielny", "przychod_spolki", "kurs", "dzien_kursu"]
+
+[[pominiete]]
+pole = "poczatek_roku"
+powod = "Początek roku wyznacza dzień kursu, a nie wchodzi do kwoty."
+podstawy = [1]
+
+[[pominiete]]
+pole = "rozpoczyna"
+powod = "Rozpoczęcie działalności wybiera gałąź przepisu, a nie wchodzi do kwoty."
+podstawy = [1]
+
+[[pominiete]]
+pole = "karta_rok_wczesniej"
+powod = "Karta w roku poprzednim wybiera gałąź przepisu, a nie wchodzi do kwoty."
+podstawy = [1]
+
+[[pominiete]]
+pole = "pierwszy_przychod"
+powod = "Dzień pierwszego przychodu nie wchodzi do limitu w tym przykładzie."
+podstawy = [1]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+poczatek_roku = 2027-01-01
+rozpoczyna = true
+karta_teraz = true
+karta_rok_wczesniej = false
+pierwszy_przychod = 2027-05-10
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 8 ust. 1 pkt 1"
+cytat = "opłacających podatek w formie karty podatkowej na zasadach określonych w rozdziale 3;"
+
+[[rachunek]]
+krok = "przysluguje"
+dzialanie = "ustal"
+z = ["dane.karta_teraz"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+przysluguje = false
+
+[autor]
+sesja = "208-R1-PrzykladyRyczalt"
+dzien = 2027-01-02

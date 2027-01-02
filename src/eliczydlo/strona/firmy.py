@@ -265,16 +265,10 @@ def podlacz_firmy(aplikacja: FastAPI) -> None:
     aplikacja.add_api_route("/firmy/{id}/otworz", wybierz_firme, methods=["POST"], name="firmy-otworz")
     # Ekrany, na które wskazują przekierowania. Dopóki ich nie ma, pokazują przyczynę i radę zamiast 404.
     aplikacja.add_api_route("/firmy/{id}/awaria", _ekran_awarii, methods=["GET"], name="firmy-awaria")
-    aplikacja.add_api_route("/firmy/{id}/nowe-ksiegi", _ekran_nowych_ksiag, methods=["GET"], name="firmy-nowe-ksiegi")
 
 
 def _ekran_awarii(request: Request, id: str) -> Response:
     # Ekran awarii firmy: na razie sam komunikat, adres zostaje.
-    return _stan_firmy_strona(request, id)
-
-
-def _ekran_nowych_ksiag(request: Request, id: str) -> Response:
-    # Ekran przełączenia na nowe księgi: na razie sam komunikat, adres zostaje.
     return _stan_firmy_strona(request, id)
 
 

@@ -4,6 +4,7 @@ dzien = "dzien_zdarzenia"
 [pola]
 kwota = "zaległość bez odsetek w złotych"
 okresy = "dni zwłoki, za które nalicza się odsetki, rozłączne"
+zaplata = "dzień zapłaty; termin i zdarzenia z usługi składa usługa, reguła czyta tylko odcinki okresów"
 rodzaj = "rodzaj stawki: podstawowa, obniżona albo podwyższona"
 surowe_wczesniej = "odsetki z wcześniejszych wpłat przed zaokrągleniem, w złotych"
 odsetki_wczesniej = "odsetki pokryte wcześniejszymi wpłatami, w złotych"

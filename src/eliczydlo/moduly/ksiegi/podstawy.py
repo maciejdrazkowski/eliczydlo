@@ -59,3 +59,8 @@ UOR_26_4 = Podstawa("DU/1994/591", "art. 26 ust. 4")
 UOR_26_5_2 = Podstawa("DU/1994/591", "art. 26 ust. 5 pkt 2")
 UOR_26_5_3 = Podstawa("DU/1994/591", "art. 26 ust. 5 pkt 3")
 UOR_12_3B = Podstawa("DU/1994/591", "art. 12 ust. 3b")
+# Obowiązek ksiąg i dzień kursu progu: UoR art. 3 ust. 3 oraz PIT art. 24a ust. 4 do 6.
+UOR_3_3 = Podstawa("DU/1994/591", "art. 3 ust. 3")
+PIT_24A_4 = Podstawa("DU/1991/350", "art. 24a ust. 4")
+PIT_24A_5 = Podstawa("DU/1991/350", "art. 24a ust. 5")
+PIT_24A_6 = Podstawa("DU/1991/350", "art. 24a ust. 6")

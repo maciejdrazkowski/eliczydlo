@@ -1,0 +1,134 @@
+opis = "Koszt pośredni memoriałowy za okres 1.07.2026–30.06.2027, dowód 1.07.2026, rok pytany 2027: reszta 3650 − 1840 = 1810,00 zł."
+na_dzien = 2026-07-01
+brak = ["rok_przychodu", "data_zamkniecia", "data_zbycia_inwestycji"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POSREDNI"
+kwota = "3650.00"
+w_celu_przychodu = true
+rok = "2027"
+rozliczenie_memorialowe = true
+okres = { od = 2026-07-01, do = 2027-06-30 }
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera gałąź okresu, której kroki zapisano niżej"
+podstawy = []
+
+[[pominiete]]
+pole = "rok"
+powod = "rok pytany porównuje się z rokiem potrącenia w kroku koszt_roku, nie w osobnym kroku"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22 ust. 5c"
+cytat = "są potrącalne w dacie ich poniesienia."
+
+[[rachunek]]
+krok = "w_celu"
+dzialanie = "przyjmij"
+z = ["dane.w_celu_przychodu"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "memorialowe"
+dzialanie = "ustal"
+z = ["dane.rozliczenie_memorialowe"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "3650.00"
+podstawy = []
+
+[[rachunek]]
+krok = "dni_okresu"
+dzialanie = "dni"
+z = ["dane.okres.od", "dane.okres.do"]
+wynik = "365"
+podstawy = [1]
+
+[[rachunek]]
+krok = "koniec_roku_od"
+dzialanie = "koniec_roku"
+z = ["dane.okres.od"]
+wynik = 2026-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "dni_roku_2026"
+dzialanie = "dni"
+z = ["dane.okres.od", "krok.koniec_roku_od"]
+wynik = "184"
+podstawy = [1]
+
+[[rachunek]]
+krok = "iloczyn_2026"
+dzialanie = "iloczyn"
+z = ["krok.kwota", "krok.dni_roku_2026"]
+wynik = "671600.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "iloraz_2026"
+dzialanie = "iloraz"
+z = ["krok.iloczyn_2026", "krok.dni_okresu"]
+wynik = "1840.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "czesc_2026"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.iloraz_2026"]
+wynik = "1840.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "czesc_2027"
+dzialanie = "roznica"
+z = ["krok.kwota", "krok.czesc_2026"]
+wynik = "1810.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "jest_kosztem"
+dzialanie = "ustal"
+z = ["krok.w_celu"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "data_poniesienia"
+dzialanie = "ustal"
+z = ["na_dzien"]
+wynik = 2026-07-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "koszt_roku"
+dzialanie = "suma"
+z = ["krok.czesc_2027"]
+wynik = "1810.00"
+podstawy = [1]
+
+[wynik]
+koszt_roku = "1810.00"
+
+[ustalenia]
+jest_kosztem = true
+data_poniesienia = 2026-07-01
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

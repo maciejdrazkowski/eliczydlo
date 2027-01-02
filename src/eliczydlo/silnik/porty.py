@@ -126,6 +126,32 @@ class Wydanie:
     adres: str
 
 
+class SrodowiskoRegon(Enum):
+    PRAWDZIWE = "prawdziwe"
+    PROBNE = "probne"
+
+
+@dataclass(frozen=True, slots=True)
+class OdpowiedzRegon:
+    """Wynik szukania w REGON. Brak podmiotu to `znaleziony=False`, a nie odmowa."""
+
+    znaleziony: bool
+    nazwa: str | None
+    adres: str | None
+    regon: str | None
+    zakonczona: date | None
+
+
+class PortRegon(Protocol):
+    """Dane podmiotu z rejestru REGON po NIP-ie. Nic nie zapisuje.
+
+    Awarię sieci, odrzucony klucz i błąd usługi zgłasza implementacja jako `Odmowa`, bo tylko ona wie, co się stało.
+    """
+
+    def szukaj_po_nip(self, nip: str, srodowisko: SrodowiskoRegon) -> OdpowiedzRegon:
+        """Jedno szukanie po NIP-ie w wybranym środowisku."""
+
+
 class PortWydan(Protocol):
     """Najnowsze wydanie programu z repozytorium.
 
@@ -146,6 +172,8 @@ class Porty:
     bramka_edeklaracje: BramkaEDeklaracji = field(default_factory=lambda: _BramkaEDeklaracjiZabroniona(), kw_only=True)
     # Ten sam zakaz co przy kursach: zapomniany port wydań nie może po cichu połączyć się z siecią.
     wydania: PortWydan = field(default_factory=lambda: _WydaniaZabroniony(), kw_only=True)
+    # Ten sam zakaz: zapomniany port rejestru nie może po cichu wysłać NIP-u do sieci.
+    regon: PortRegon = field(default_factory=lambda: _RegonZabroniony(), kw_only=True)
 
     @staticmethod
     def zabronione() -> Porty:
@@ -154,6 +182,7 @@ class Porty:
             nbp=_NbpZabroniony(),
             bramka_edeklaracje=_BramkaEDeklaracjiZabroniona(),
             wydania=_WydaniaZabroniony(),
+            regon=_RegonZabroniony(),
         )
 
 
@@ -169,6 +198,13 @@ class _NbpZabroniony:
 
     def tabela_a(self, dzien: date) -> bytes | None:
         raise ValueError("port `nbp` użyty w miejscu, gdzie sieć jest zabroniona; to błąd programu")
+
+
+class _RegonZabroniony:
+    __slots__ = ()
+
+    def szukaj_po_nip(self, nip: str, srodowisko: SrodowiskoRegon) -> OdpowiedzRegon:
+        raise ValueError("port `regon` użyty w miejscu, gdzie sieć jest zabroniona; to błąd programu")
 
 
 class _WydaniaZabroniony:

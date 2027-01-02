@@ -1520,6 +1520,21 @@ wzor = { typ = "data_roku", lat_po = 0, miesiac = 2, dzien = 20 }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1991/350", jednostka = "art. 14c ust. 11" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
+[[fakt]]
+klucz = "pit.rozwojowe_miesiace"
+nazwa = "Najdłuższy okres, w którym koszt prac rozwojowych można rozłożyć w równych częściach"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22 ust. 7b pkt 1 ustawy o PIT (DU/1991/350): koszty prac rozwojowych w równych częściach w okresie niedłuższym niż 12 miesięcy"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "12"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22 ust. 7b pkt 1" }]
+
 [[termin]]
 klucz = "pit.koszt_po_roku"
 nazwa = "Koniec roku podatkowego dla kosztu bezpośredniego: zeznanie za rok, w którym osiągnięto przychody"
@@ -1735,6 +1750,22 @@ od_rodzaj = "przepis"
 od_podstawa = { eli = "DU/1991/350", jednostka = "art. 22p ust. 1" }
 wartosc = "15000"
 podstawy = [{ eli = "DU/2018/646", jednostka = "art. 19 pkt 2" }]
+
+# Pakiet wierzytelności z art. 24e ust. 1: od 9 stycznia 2025 r. to co najmniej 100 wierzytelności w transakcji.
+[[fakt]]
+klucz = "pit.pakiet_wierzytelnosci_minimum"
+nazwa = "Najmniejsza liczba wierzytelności w jednej transakcji, od której nabycie jest pakietem"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 24e ust. 1 ustawy o PIT: nabycie co najmniej 100 wierzytelności bez wyodrębniania ceny"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "100"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 24e ust. 1" }]
 
 # Od 1.01.2027 płatność przelewem ani podzielona nie są już osobną przesłanką, zostaje tylko płatność bez rachunku.
 [[okres]]

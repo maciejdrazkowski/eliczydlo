@@ -18,6 +18,12 @@ from eliczydlo.moduly.ordynacja.dane_pisma import (
     DaneTerminuOdpowiedzi,
     DaneZlozeniaEus,
 )
+from eliczydlo.moduly.ordynacja.dane_e_us import (
+    DaneKorektyOrganu,
+    DanePismaAutomatycznego,
+    DaneWplatyPoAkceptacji,
+    DaneZadaniaJpk,
+)
 from eliczydlo.moduly.ordynacja.dane_pismo_termin import DanePisma
 from eliczydlo.moduly.ordynacja.dane_sprawozdanie import DaneSprawozdania
 from eliczydlo.moduly.ordynacja.dane_wplata import DaneWplaty, DaneWplatyZSymbolem
@@ -25,7 +31,13 @@ from eliczydlo.moduly.ordynacja.dane_zaliczenie import DaneFormyZaplaty, DaneZal
 from eliczydlo.moduly.ordynacja.reguly_czynny_zal import KODY_ODMOW as KODY_ODMOW_CZYNNY_ZAL
 from eliczydlo.moduly.ordynacja.reguly_czynny_zal import WYBORY as WYBORY_CZYNNY_ZAL
 from eliczydlo.moduly.ordynacja.reguly_decyzja import WYBORY as WYBORY_DECYZJA
+from eliczydlo.moduly.ordynacja.dane_interpretacja import DaneMilczacej, DaneOchrony, DaneOplaty
+from eliczydlo.moduly.ordynacja.reguly_e_us import KODY_ODMOW as KODY_ODMOW_E_US
+from eliczydlo.moduly.ordynacja.reguly_e_us import WYBORY_E_US
 from eliczydlo.moduly.ordynacja.reguly_handlowe import ODSETKI_HANDLOWE, REKOMPENSATA_HANDLOWA
+from eliczydlo.moduly.ordynacja.reguly_interpretacja import KODY_ODMOW as KODY_ODMOW_INTERPRETACJA
+from eliczydlo.moduly.ordynacja.reguly_interpretacja import WYBORY_INTERPRETACJA
+from eliczydlo.moduly.ordynacja.usluga_interpretacja import KODY_ODMOW as KODY_ODMOW_USLUGA_INTERPRETACJA
 from eliczydlo.moduly.ordynacja.reguly_nadplata import KODY_ODMOW as KODY_ODMOW_NADPLATA
 from eliczydlo.moduly.ordynacja.reguly_nadplata import WYBORY as WYBORY_NADPLATA
 from eliczydlo.moduly.ordynacja.reguly_naleznosci import KOSZTY_EGZEKUCJI, ODSETKI_STALE, ODSETKI_USTAWOWE
@@ -50,6 +62,7 @@ from eliczydlo.moduly.ordynacja.reguly_wplata import WYBORY_WPLATA
 from eliczydlo.moduly.ordynacja.reguly_ulgi import WYBORY as WYBORY_ULGI
 from eliczydlo.moduly.ordynacja.reguly_zaliczenie import KODY_ODMOW as KODY_ODMOW_ZALICZENIA
 from eliczydlo.moduly.ordynacja.reguly_zaliczenie import WYBORY as WYBORY_ZALICZENIA
+from eliczydlo.moduly.ordynacja.usluga_kalendarz import KODY_ODMOW as KODY_ODMOW_KALENDARZ
 from eliczydlo.moduly.ordynacja.usluga_sprawy_roczne import KODY_ODMOW as KODY_ODMOW_SPRAWY_ROCZNE
 from eliczydlo.silnik.wybor import Wybor
 
@@ -82,7 +95,14 @@ WYBORY: tuple[
     | Wybor[DaneRekompensaty]
     | Wybor[DaneCzynnegoZalu]
     | Wybor[DaneProguKks]
-    | Wybor[DaneWidelek],
+    | Wybor[DaneWidelek]
+    | Wybor[DaneOplaty]
+    | Wybor[DaneMilczacej]
+    | Wybor[DaneOchrony]
+    | Wybor[DanePismaAutomatycznego]
+    | Wybor[DaneWplatyPoAkceptacji]
+    | Wybor[DaneKorektyOrganu]
+    | Wybor[DaneZadaniaJpk],
     ...
 ] = (
     ODSETKI_USTAWOWE,
@@ -106,6 +126,8 @@ WYBORY: tuple[
     ODSETKI_HANDLOWE,
     REKOMPENSATA_HANDLOWA,
     *WYBORY_CZYNNY_ZAL,
+    *WYBORY_INTERPRETACJA,
+    *WYBORY_E_US,
 )
 
 KODY_ODMOW: tuple[str, ...] = (
@@ -123,4 +145,8 @@ KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_WPLATA,
     *KODY_ODMOW_CZYNNY_ZAL,
     *KODY_ODMOW_SPRAWY_ROCZNE,
+    *KODY_ODMOW_INTERPRETACJA,
+    *KODY_ODMOW_USLUGA_INTERPRETACJA,
+    *KODY_ODMOW_KALENDARZ,
+    *KODY_ODMOW_E_US,
 )

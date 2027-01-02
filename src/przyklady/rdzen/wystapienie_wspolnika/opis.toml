@@ -15,4 +15,5 @@ dochod = "dochód z wystąpienia"
 [ustalenia]
 
 [odmowy]
+"rdzen.kwota_ujemna" = "wypłata z wystąpienia jest ujemna"
 "rdzen.wystapienie_ryczalt" = "wspólnik na ryczałcie: program nie liczy wystąpienia"

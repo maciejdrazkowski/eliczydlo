@@ -1,0 +1,74 @@
+opis = "Ulga abolicyjna, dochód z źródła spoza art. 27g ust. 1: odliczenie zero."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podatek_proporcjonalny = "10000.00"
+podatek_z_wylaczeniem = "8641.00"
+zrodlo_objete = false
+kraj_wylaczony = false
+praca_poza_ladem = false
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27g ust. 1"
+cytat = "rozliczający na zasadach określonych w art. 27 ust. 9 albo 9a uzyskane w roku podatkowym poza terytorium Rzeczypospolitej Polskiej dochody"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27g ust. 2"
+cytat = "Odliczenie to nie może jednak przekroczyć kwoty 1360 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27g ust. 3"
+cytat = "Odliczenia nie stosuje się, gdy dochody ze źródeł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27g ust. 4"
+cytat = "Przepisy ust. 1–3 stosuje się odpowiednio do podatku obliczanego zgodnie z art. 30c"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27g ust. 5"
+cytat = "Przepisu ust. 2 zdanie drugie nie stosuje się do dochodów osiąganych"
+
+[[pominiete]]
+pole = "podatek_proporcjonalny"
+powod = "źródło spoza art. 27g ust. 1 zeruje ulgę, więc kwoty i kraj nie wchodzą do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "podatek_z_wylaczeniem"
+powod = "źródło spoza art. 27g ust. 1 zeruje ulgę, więc kwoty i kraj nie wchodzą do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "kraj_wylaczony"
+powod = "źródło spoza art. 27g ust. 1 zeruje ulgę, więc kwoty i kraj nie wchodzą do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "praca_poza_ladem"
+powod = "źródło spoza art. 27g ust. 1 zeruje ulgę, więc kwoty i kraj nie wchodzą do rachunku"
+podstawy = []
+
+[[rachunek]]
+krok = "odliczenie"
+dzialanie = "zero"
+z = ["dane.zrodlo_objete"]
+wynik = "0"
+podstawy = [1]
+
+[wynik]
+odliczenie = "0.00"
+
+[autor]
+sesja = "265-E13-Pit-Wspolne"
+dzien = 2027-01-02

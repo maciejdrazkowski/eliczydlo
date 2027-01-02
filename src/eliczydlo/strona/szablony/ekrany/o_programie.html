@@ -1,0 +1,9 @@
+{# Ekran „O programie”: pary z danymi programu i przyciski otwarcia folderów. Tylko makra, bez własnego HTML. #}
+{% extends "baza.html" %}
+{% from "skladniki.html" import naglowek, pary, czynnosci with context %}
+{% block tytul %}O programie{% endblock %}
+{% block tresc %}
+{{ naglowek("O programie", "") }}
+{{ pary(e.pary) }}
+{{ czynnosci(e.czynnosci) }}
+{% endblock %}

@@ -1,0 +1,67 @@
+opis = "Ujawnione w kontroli, podatek dochodowy (nie VAT), zaniżenie 24 030,01 zł przy należnej 50 000 zł: art. 56b dotyczy VAT i akcyzy, stawka podstawowa."
+na_dzien = 2026-01-26
+brak = ["termin_deklaracji", "korekta"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+podatek_vat = false
+ujawnienie = "UJAWNIONE_W_KONTROLI"
+zaplata = 2026-01-26
+zanizenie = "24030.01"
+nalezna = "50000"
+dzien_po_terminie = 2026-01-27
+sankcja_vat = false
+
+[[pominiete]]
+pole = "dzien_po_terminie"
+powod = "w tym stanie faktycznym reguła tego pola nie czyta"
+podstawy = []
+
+[[pominiete]]
+pole = "nalezna"
+powod = "w tym stanie faktycznym reguła tego pola nie czyta"
+podstawy = []
+
+[[pominiete]]
+pole = "zanizenie"
+powod = "w tym stanie faktycznym reguła tego pola nie czyta"
+podstawy = []
+
+[[pominiete]]
+pole = "zaplata"
+powod = "w tym stanie faktycznym reguła tego pola nie czyta"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56b"
+cytat = "Podwyższoną stawkę odsetek za zwłokę w wysokości 150 % stawki odsetek za zwłokę stosuje się do zaległości w podatku od towarów i usług oraz w podatku akcyzowym w przypadku:"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56 § 1"
+cytat = "Stawka odsetek za zwłokę jest równa sumie 200 % podstawowej stopy oprocentowania kredytu lombardowego"
+
+[[rachunek]]
+krok = "rodzaj"
+dzialanie = "ustal"
+z = ["dane.ujawnienie", "dane.podatek_vat", "dane.sankcja_vat"]
+wynik = "PODSTAWOWA"
+podstawy = [2]
+
+[[pominiete]]
+pole = "podatek_vat"
+powod = "art. 56b dotyczy zaległości w VAT i akcyzie, a to jest podatek dochodowy"
+podstawy = [1]
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02
+
+[ustalenia]
+rodzaj = "PODSTAWOWA"

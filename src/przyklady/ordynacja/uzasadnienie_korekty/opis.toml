@@ -1,0 +1,21 @@
+pytanie = "Czy korektę deklaracji składa się z pisemnym uzasadnieniem, bo nadpłata z korekty albo spadek zobowiązania przekracza 10 000 zł? Stan liczy się na dzień korekty."
+dzien = "dzien_zdarzenia"
+
+[pola]
+nadplata_z_korekty = "nadpłata wykazana w korekcie, w złotych"
+zobowiazanie_przed = "zobowiązanie podatkowe przed korektą, w złotych"
+zobowiazanie_po = "zobowiązanie podatkowe po korekcie, w złotych"
+
+[kwoty]
+spadek_zobowiazania = "spadek zobowiązania, czyli zobowiązanie przed korektą minus po korekcie, w złotych"
+nadplata = "większa z nadpłaty wykazanej w korekcie i spadku zobowiązania, w złotych"
+
+[ustalenia]
+wymagane = "czy korekta wymaga pisemnego uzasadnienia, czyli nadpłata jest większa niż próg"
+
+[odmowy]
+
+[[watpliwosc]]
+pole = "nadplata"
+jednostka = "art. 81 § 2b"
+opis = "Przepis nie rozstrzyga, czy próg dotyczy nadpłaty wykazanej w korekcie, czy spadku zobowiązania. Reguła bierze większą z tych kwot."

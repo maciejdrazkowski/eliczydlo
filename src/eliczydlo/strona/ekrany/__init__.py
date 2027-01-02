@@ -63,6 +63,7 @@ from eliczydlo.strona.ekrany.firma_dane import EKRAN_FIRMA_DANE  # noqa: E402
 from eliczydlo.strona.ekrany.wspolnicy import EKRAN_OSOBY, EKRAN_WSPOLNICY  # noqa: E402
 from eliczydlo.strona.ekrany.wspolnik_wystapil import EKRAN as EKRAN_WSPOLNIK_WYSTAPIL  # noqa: E402
 from eliczydlo.strona.ekrany.pit_darowizna import EKRAN as EKRAN_PIT_DAROWIZNA  # noqa: E402
+from eliczydlo.strona.ekrany.o_programie import EKRAN as EKRAN_O_PROGRAMIE  # noqa: E402
 
 EKRANY: tuple[Ekran, ...] = (
     EKRAN_PCC_CZYNNOSC,
@@ -73,4 +74,5 @@ EKRANY: tuple[Ekran, ...] = (
     EKRAN_WSPOLNICY,
     EKRAN_WSPOLNIK_WYSTAPIL,
     EKRAN_PIT_DAROWIZNA,
+    EKRAN_O_PROGRAMIE,
 )

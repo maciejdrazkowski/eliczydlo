@@ -588,3 +588,51 @@ def test_punkt_bez_wlasnego_zamkniecia_czyta_sie_bez_nawiasu_ustepu() -> None:
     # więc nie dostają nawiasu ustępu.
     assert wytnij_jednostke(ART_15D_Z_NAWIASEM, "art. 15d ust. 1 pkt 1") == "1) płatność została dokonana bez pośrednictwa rachunku;"
     assert wytnij_jednostke(ART_15D_Z_NAWIASEM, "art. 15d ust. 1 pkt 2") == "2) została dokonana przelewem na rachunek inny niż zawarty;"
+
+
+# Fragmenty prawdziwych tekstów ustaw z `akty/`, przepisane bez zmian. Krótkie, bo testują jeden wzorzec.
+# Ustawa o VAT (DU/2025/775): numer przypisu doklejony do numeru artykułu przed numerem ustępu.
+VAT_ART_113A_PRZYPIS_PRZY_NAGLOWKU = """    Art. 113a.150) 1. Zwalnia się od podatku sprzedaż dokonywaną przez podatnika posiadającego siedzibę działalności
+gospodarczej na terytorium państwa członkowskiego innym niż terytorium kraju, jeżeli łącznie są spełnione następujące
+warunki:
+1)   całkowita roczna wartość dostaw towarów i świadczenia usług dokonanych przez podatnika w roku podatkowym, dla
+"""
+
+# Ustawa o VAT (DU/2025/775): przypis przy numerze artykułu w innym artykule tego samego tekstu.
+VAT_ART_106NG_PRZYPIS_PRZY_NAGLOWKU = """    Art. 106ng.116) W przypadku, o którym mowa w art. 106ne ust. 3, podatnik w okresie trwania awarii wystawia
+faktury w postaci papierowej lub faktury elektroniczne.
+"""
+
+# Ustawa o PIT (DU/2024/226): artykuł 26i bez ustępu 20, który doszedł w późniejszym tekście.
+PIT_ART_26I_BEZ_USTEPU_20 = """     Art. 26i. 1. Podstawa obliczenia podatku ustalona zgodnie z art. 26 ust. 1, art. 30c ust. 2 lub art. 30ca ust. 3 oraz po
+uprzednim odliczeniu kwot określonych w art. 26e, art. 26ga, art. 26gb, art. 26h–26hd i art. 52jb:
+     19. (uchylony)
+      Art. 27. 1. Podatek dochodowy, z zastrzeżeniem art. 29–30f, pobiera się od podstawy jego obliczenia według następującej
+"""
+
+
+def test_przypis_przy_numerze_artykulu_nie_zmienia_ustepu_ani_punktu() -> None:
+    punkt = wytnij_jednostke(VAT_ART_113A_PRZYPIS_PRZY_NAGLOWKU, "art. 113a ust. 1 pkt 1")
+    assert punkt == "1)   całkowita roczna wartość dostaw towarów i świadczenia usług dokonanych przez podatnika w roku podatkowym, dla"
+    ustep = wytnij_jednostke(VAT_ART_113A_PRZYPIS_PRZY_NAGLOWKU, "art. 113a ust. 1")
+    assert ustep is not None
+    assert ustep.startswith("1. Zwalnia się od podatku sprzedaż dokonywaną")
+    assert "150)" not in ustep
+
+
+def test_przypis_przy_numerze_artykulu_znika_z_brzmienia_artykulu() -> None:
+    assert wytnij_jednostke(VAT_ART_106NG_PRZYPIS_PRZY_NAGLOWKU, "art. 106ng") == (
+        "Art. 106ng. W przypadku, o którym mowa w art. 106ne ust. 3, podatnik w okresie trwania awarii wystawia\n"
+        "faktury w postaci papierowej lub faktury elektroniczne."
+    )
+
+
+def test_ustep_nieobecny_w_starszym_tekscie_to_nieobecnosc_a_nie_sprawa() -> None:
+    assert jednostka_nieobecna(PIT_ART_26I_BEZ_USTEPU_20, "art. 26i ust. 20 pkt 1") is True
+    assert wytnij_jednostke(PIT_ART_26I_BEZ_USTEPU_20, "art. 26i ust. 20 pkt 1") is None
+
+
+def test_ustep_obecny_i_artykul_nieobecny_nie_sa_nieobecnoscia_jednostki() -> None:
+    assert jednostka_nieobecna(PIT_ART_26I_BEZ_USTEPU_20, "art. 26i ust. 19") is False
+    assert wytnij_jednostke(PIT_ART_26I_BEZ_USTEPU_20, "art. 26i ust. 19") == "19. (uchylony)"
+    assert jednostka_nieobecna(PIT_ART_26I_BEZ_USTEPU_20, "art. 26j ust. 1") is False

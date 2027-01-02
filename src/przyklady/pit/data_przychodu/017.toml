@@ -1,0 +1,46 @@
+opis = "Okres rozliczeniowy do 1.04.2027 po poprzednim końcu 31.03.2026: okres jest dłuższy niż rok, program odmawia i każe podzielić przychód."
+na_dzien = 2027-04-01
+brak = ["data_wykonania", "data_faktury", "data_zaplaty", "wybrano_date_wplaty"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "OKRES_ROZLICZENIOWY"
+koniec_okresu_rozliczeniowego = 2027-04-01
+koniec_poprzedniego_okresu = 2026-03-31
+faktura_zaliczkowa = false
+okres_kwartalny = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera gałąź, w której odmowa dotyczy długości okresu, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "faktura_zaliczkowa"
+powod = "odmowa następuje przed liczeniem, faktura nie zmienia długości okresu"
+podstawy = []
+
+[[pominiete]]
+pole = "okres_kwartalny"
+powod = "odmowa następuje przed liczeniem, zaliczki nie zmieniają długości okresu"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 1e"
+cytat = "za datę powstania przychodu uznaje się ostatni dzień okresu rozliczeniowego określonego w umowie lub na wystawionej fakturze, nierzadziej niż raz w roku."
+
+[odmowa]
+kod = "pit.okres_dluzszy_niz_rok"
+pole = "koniec_okresu_rozliczeniowego"
+z = ["dane.koniec_okresu_rozliczeniowego", "dane.koniec_poprzedniego_okresu"]
+podstawy = [1]
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02

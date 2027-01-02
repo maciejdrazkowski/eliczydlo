@@ -1,0 +1,32 @@
+opis = "Ryczałt: kwotę liczy PIT-28, odmowa."
+na_dzien = 2026-12-31
+brak = ["wskazana_kwota"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "CZYNNY"
+
+[dane]
+podatek_nalezny = "10000.00"
+krs = "0000123456"
+
+[[pominiete]]
+pole = "podatek_nalezny"
+powod = "Przy ryczałcie kwotę liczy PIT-28, program jej nie czyta."
+podstawy = []
+
+[[pominiete]]
+pole = "krs"
+powod = "Numer KRS tylko sprawdza, czy organizacja jest podana; kwoty nie zmienia."
+podstawy = []
+
+[odmowa]
+kod = "pit.opp_ryczalt"
+z = []
+podstawy = []
+
+[autor]
+sesja = "264-E12-Pit-Ulgi"
+dzien = 2027-01-02

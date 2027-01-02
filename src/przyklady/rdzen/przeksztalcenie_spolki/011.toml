@@ -13,11 +13,27 @@ uchwala = 2027-06-10
 dzieli_majatek_w_likwidacji = true
 w_upadlosci = false
 
+[[pominiete]]
+pole = "uchwala"
+powod = "Dzień uchwały nie wpływa na odmowę z powodu podziału majątku."
+podstawy = []
+
+[[pominiete]]
+pole = "w_upadlosci"
+powod = "Spółka nie jest w upadłości, więc o odmowie decyduje podział majątku."
+podstawy = []
+
 [[podstawa]]
 eli = "DU/2000/1037"
 jednostka = "art. 551 § 4"
-cytat = "Nie może być przekształcana spółka w likwidacji, która rozpoczęła podział majątku,"
-tekst = "DU-2000-1037.tj-2024-18.txt:19699"
+cytat = "Nie może być przekształcana spółka w likwidacji, która rozpoczęła podział majątku, ani spółka w upadłości."
+
+[[rachunek]]
+krok = "przeksztalcenie_dozwolone"
+dzialanie = "ustal"
+z = ["dane.dzieli_majatek_w_likwidacji"]
+wynik = false
+podstawy = [1]
 
 [odmowa]
 kod = "rdzen.przeksztalcenie_zakazane"
@@ -26,5 +42,5 @@ z = ["dane.dzieli_majatek_w_likwidacji"]
 podstawy = [1]
 
 [autor]
-sesja = "133-P5-PrzykladyRdzen"
+sesja = "270-E18-Rdzen"
 dzien = 2027-01-02

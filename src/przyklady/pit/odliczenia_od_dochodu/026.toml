@@ -1,0 +1,44 @@
+opis = "Spółka cywilna bez wspólnika: program nie liczy podatku, odmowa."
+na_dzien = 2026-12-31
+brak = ["internet_pierwszy_rok"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+zwiazki = "0"
+internet = "0"
+dochod = "100000.00"
+darowizny = []
+
+[[pominiete]]
+pole = "zwiazki"
+powod = "Odmowa albo brak reguły wcześniej, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "internet"
+powod = "Odmowa albo brak reguły wcześniej, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "darowizny"
+powod = "Odmowa albo brak reguły wcześniej, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "dochod"
+powod = "Odmowa albo brak reguły wcześniej, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[odmowa]
+kod = "pit.licz_dla_wspolnika"
+z = []
+podstawy = []
+
+[autor]
+sesja = "264-E12-Pit-Ulgi"
+dzien = 2027-01-02

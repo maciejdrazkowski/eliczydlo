@@ -1,0 +1,23 @@
+pytanie = "Czy wydatek jest kosztem uzyskania przychodów, czy wyłącza go art. 23 ust. 1 według rodzaju wydatku: reprezentacja, grzywna, kara za wady albo zwłokę, inna kara umowna, odsetki od kredytu na inwestycję, składki od nagród, papiery wartościowe albo ubytek akcyzowy? Stan liczy się na dzień poniesienia wydatku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "rodzaj wydatku z art. 23 ust. 1; wybiera gałąź reguły"
+kwota = "kwota wydatku z dokumentu w złotych, bez minusa; zwrot zapisuje się stornem"
+inwestycja_trwa = "czy inwestycja, na którą pożyczono, trwa w dniu naliczenia odsetek, art. 23 ust. 1 pkt 33; tylko przy FINANSOWANIE_INWESTYCJI"
+ubytek_zwolniony_z_akcyzy = "czy ubytek wyrobu akcyzowego jest objęty zwolnieniem z akcyzy, art. 23 ust. 1 pkt 44; tylko przy UBYTEK_AKCYZOWY"
+
+[kwoty]
+kwota = "Kwota wydatku"
+koszt = "Koszt uzyskania przychodów"
+
+[ustalenia]
+jest_kosztem = "wydatek jest kosztem uzyskania przychodów"
+koszt_przy_zbyciu = "wydatek stanie się kosztem przy odpłatnym zbyciu albo umorzeniu papierów wartościowych"
+
+[odmowy]
+"pit.kwota_ujemna" = "kwota wydatku jest ujemna"
+"pit.wydatek_brak_odpowiedzi" = "brakuje odpowiedzi, od której zależy, czy wydatek jest kosztem"
+"pit.ryczalt_bez_kosztow" = "ewidencja ryczałtu nie ustala kosztów podatkowych"
+"pit.podatnik_nie_osoba" = "podatnik to spółka z o.o., która płaci CIT, a nie PIT"
+"przepisy.brak_reguly" = "dzień poniesienia jest przed 6.02.2024, a program nie zna przepisu na ten dzień"

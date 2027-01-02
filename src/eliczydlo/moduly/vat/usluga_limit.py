@@ -180,14 +180,7 @@ def _rodzaj_wpisu(
     if wpis.srodek_trwaly is None:
         uwagi.append(_UWAGA_SRODEK)
     if wpis.rodzaj is RodzajWpisu.PRZEMIESZCZENIE:
-        return RodzajCzynnosci.SPRZEDAZ_DO_UE
-    if wpis.pole == "K_10":
-        raise Odmowa(
-            kod="vat.brak_rodzaju_sprzedazy",
-            komunikat="Nie wiadomo, czy sprzedaż zwolniona wchodzi do limitu.",
-            co_dalej="Oznacz rodzaj tej sprzedaży.",
-            pole="zrodlo",
-        )
+        return RodzajCzynnosci.PRZEMIESZCZENIE_WLASNYCH_TOWAROW_UE
     return RodzajCzynnosci.SPRZEDAZ_KRAJOWA
 
 
@@ -280,9 +273,6 @@ def czynnosci_roku(k: Kontekst, rok: int) -> CzynnosciRoku:
         if not _poza_suma(granica, dzien):
             continue
         rodzaj = _rodzaj_z_kodu(kwota.kod)
-        # Ręczny wpis przemieszczenia z dnia czynnego to dostawa do UE (art. 13 ust. 6 i art. 113 ust. 1a).
-        if rodzaj is RodzajCzynnosci.PRZEMIESZCZENIE_WLASNYCH_TOWAROW_UE and _czynny_w(czesci, dzien):
-            rodzaj = RodzajCzynnosci.SPRZEDAZ_DO_UE
         pozycje.append(
             _Pozycja(
                 dzien,
@@ -785,6 +775,13 @@ def _zrodlo_sprzedazy(zrodlo: str) -> tuple[int | None, int | None, str | None]:
 
 def sprzedaz_oznacz(k: Kontekst, o: OznaczSprzedaz) -> Zapisane:
     faktura_id, wpis_id, pole = _zrodlo_sprzedazy(o.zrodlo)
+    if faktura_id is not None and not faktury_odczyt.jest_wystawiona(k, faktura_id):
+        raise Odmowa(
+            kod="vat.brak_sprzedazy_do_oznaczenia",
+            komunikat="Nie ma takiej sprzedaży.",
+            co_dalej="Wybierz sprzedaż z listy.",
+            pole="zrodlo",
+        )
     if wpis_id is not None and pole is not None and not baza_limit.wpis_ma_pole(k.conn, wpis_id, pole):
         raise Odmowa(
             kod="vat.brak_sprzedazy_do_oznaczenia",

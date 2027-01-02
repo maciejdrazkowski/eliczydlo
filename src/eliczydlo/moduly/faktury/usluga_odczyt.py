@@ -6,12 +6,14 @@ jednej faktury, a nie zbioru. Zakupy nie mają odczytu w `baza.py`, więc kolumn
 
 from __future__ import annotations
 
+import sqlite3
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
-from eliczydlo.moduly.faktury import baza
+from eliczydlo.moduly.faktury import baza, baza_odczyt
 from eliczydlo.moduly.faktury.dane import DokumentKasowy, SposobWystawienia
+from eliczydlo.moduly.faktury.dane_odczyt import LiczbaFaktur
 from eliczydlo.moduly.faktury.dane_szkic import RodzajFaktury, RodzajIdNabywcy
 from eliczydlo.moduly.faktury.usluga_stan import (
     data_wystawienia,
@@ -21,6 +23,7 @@ from eliczydlo.moduly.faktury.usluga_stan import (
     wczytaj_fakture,
     wymagane,
 )
+from eliczydlo.moduly.rdzen.dane_dokumenty import CelDokumentu, SzukajWpisu, TrafienieWpisu
 from eliczydlo.moduly.vat.dane import PodstawaZwolnienia
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.kwoty import z_groszy
@@ -150,6 +153,11 @@ def sprzedaz_wystawiona(k: Kontekst, okres: Okres) -> tuple[SprzedazZFaktury, ..
 def zakupy(k: Kontekst, okres: Okres) -> tuple[Zakup, ...]:
     wiersze = k.conn.execute(_ZAKUPY_SQL, (okres.od.isoformat(), okres.do.isoformat())).fetchall()
     return tuple(_zakup(*wiersz) for wiersz in wiersze)
+
+
+def jest_wystawiona(k: Kontekst, faktura_id: int) -> bool:
+    """Prawda tylko dla faktury sprzedaży, która istnieje, nie jest szkicem i nie ma odrzuconej ostatniej próby."""
+    return baza_odczyt.wystawiona(k.conn, faktura_id)
 
 
 def faktura_do_vat(k: Kontekst, faktura_sprzedazy_id: int) -> FakturaDoVat:
@@ -306,3 +314,57 @@ def _pierwsza_opcjonalna(*wartosci: str | None) -> date | None:
         if wartosc is not None:
             return date.fromisoformat(wartosc)
     return None
+
+
+def liczby_faktur(k: Kontekst, okres: Okres) -> tuple[LiczbaFaktur, ...]:
+    """Liczby faktur każdego kontrahenta z kartoteki i z faktur. Kontrahent bez faktur w okresie ma zera."""
+    return tuple(
+        LiczbaFaktur(
+            identyfikator=str(wiersz["identyfikator"]),
+            sprzedaz=int(wiersz["sprzedaz"]),
+            zakup=int(wiersz["zakup"]),
+            nabywca=bool(wiersz["nabywca"]),
+            dostawca=bool(wiersz["dostawca"]),
+        )
+        for wiersz in baza_odczyt.liczby_wiersze(k.conn, okres)
+    )
+
+
+def wpisy_do_dokumentu(k: Kontekst, p: SzukajWpisu) -> tuple[TrafienieWpisu, ...]:
+    """Czynne dokumenty celu uszeregowane pod kryteria. Oddaje najwyżej `p.limit` wierszy."""
+    if p.limit < 0:
+        raise ValueError("Limit wyników wyszukiwania nie może być ujemny: błąd programu.")
+    wiersze = baza_odczyt.wpisy_wiersze(
+        k.conn,
+        p.cel,
+        tekst=p.tekst,
+        kwota_gr=_grosze(p.kwota),
+        dzien=p.dzien,
+        limit=p.limit,
+    )
+    return tuple(_trafienie(p.cel, wiersz) for wiersz in wiersze)
+
+
+def wpis_dokumentu(k: Kontekst, cel: CelDokumentu, wiersz_id: int) -> TrafienieWpisu | None:
+    """Dokument o tym id albo None przy braku wiersza, wycofanego i odrzuconego."""
+    wiersze = baza_odczyt.wpisy_wiersze(
+        k.conn, cel, tekst=None, kwota_gr=None, dzien=None, limit=1, wiersz_id=wiersz_id
+    )
+    return None if not wiersze else _trafienie(cel, wiersze[0])
+
+
+def _grosze(kwota: Decimal | None) -> int | None:
+    return None if kwota is None else int((kwota * 100).to_integral_value(rounding=ROUND_HALF_UP))
+
+
+def _trafienie(cel: CelDokumentu, wiersz: sqlite3.Row) -> TrafienieWpisu:
+    brutto_gr = wiersz["brutto_gr"]
+    return TrafienieWpisu(
+        cel=cel,
+        wiersz_id=int(wiersz["wiersz_id"]),
+        numer=str(wiersz["numer"]),
+        opis=str(wiersz["opis"]),
+        dzien=_data_opcjonalna(wiersz["dzien"]),
+        kwota=None if brutto_gr is None else z_groszy(int(brutto_gr)),
+        zaksiegowany=bool(wiersz["zaksiegowany"]),
+    )

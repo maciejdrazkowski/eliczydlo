@@ -1,0 +1,46 @@
+opis = "Konsulat, złożono 27.04.2026, termin 27.04.2026: ostatni dzień terminu, zachowany."
+na_dzien = 2026-04-27
+brak = ["dowod_otrzymania", "dotarlo"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+droga = "KONSULAT"
+termin = 2026-04-27
+wyslano = 2026-04-27
+
+[[pominiete]]
+pole = "droga"
+powod = "wybór drogi wybiera gałąź przepisu, droga nie wchodzi do rachunku liczbowego"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 6 pkt 2"
+cytat = "albo złożone w polskim urzędzie konsularnym"
+
+[[rachunek]]
+krok = "dzien_pisma"
+dzialanie = "ustal"
+z = ["dane.wyslano"]
+wynik = 2026-04-27
+podstawy = [1]
+
+[[rachunek]]
+krok = "zachowany"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["krok.dzien_pisma", "dane.termin"]
+wynik = true
+podstawy = [1]
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02
+
+[ustalenia]
+zachowany = true
+dzien_pisma = 2026-04-27

@@ -1,0 +1,107 @@
+opis = "Dekret w euro bez kursu: pozycja w walucie nie ma kursu, więc zapis odmawia."
+na_dzien = 2027-03-10
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[autor]
+sesja = "268-E16-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+rok_operacji_otwarty = false
+data_zaksiegowania = 2027-03-10
+konta_w_dniu = []
+tolerancja = "0.02"
+
+[dane.okres]
+od = 2027-01-01
+do = 2027-12-31
+
+[dane.polecenie]
+data_operacji = 2027-03-10
+data_ujecia = 2027-03-10
+rodzaj_dowodu = "ZEWNETRZNY_OBCY"
+numer_dowodu = "FV 1"
+opis = "Zakup towaru w euro"
+osoba_odpowiedzialna = "Osoba Testowa"
+dowody_zrodlowe = []
+
+[[dane.polecenie.pozycje]]
+konto = "402"
+strona = "WN"
+kwota = "426.50"
+waluta = "EUR"
+kwota_waluty = "100.00"
+
+[[dane.polecenie.pozycje]]
+konto = "210"
+strona = "MA"
+kwota = "426.50"
+waluta = "EUR"
+kwota_waluty = "100.00"
+
+[[pominiete]]
+pole = "okres"
+powod = "Rok obrotowy sprawdza tylko zapis w roku, nie wchodzi do kwot."
+podstawy = []
+
+[[pominiete]]
+pole = "rok_operacji_otwarty"
+powod = "Stan roku steruje odmową zly_rok_ujecia, nie wchodzi do kwot."
+podstawy = []
+
+[[pominiete]]
+pole = "data_zaksiegowania"
+powod = "Zapis odmawia przed ustaleniem na bieżąco, więc dzień zapisu nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "konta_w_dniu"
+powod = "Lista kont na bieżąco nie zmienia odmowy braku kursu."
+podstawy = []
+
+[[pominiete]]
+pole = "tolerancja"
+powod = "Przeliczenie się nie zaczyna, bo brak kursu zatrzymuje zapis wcześniej."
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 15 ust. 1"
+cytat = "zgodnie z zasadą podwójnego zapisu"
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 21 ust. 3"
+cytat = "według kursu obowiązującego w dniu przeprowadzenia operacji gospodarczej"
+
+[[rachunek]]
+krok = "suma_wn"
+dzialanie = "suma"
+z = ["dane.polecenie.pozycje.0.kwota"]
+wynik = "426.50"
+podstawy = []
+
+[[rachunek]]
+krok = "suma_ma"
+dzialanie = "suma"
+z = ["dane.polecenie.pozycje.1.kwota"]
+wynik = "426.50"
+podstawy = []
+
+[[rachunek]]
+krok = "bilans"
+dzialanie = "porownaj:ROWNE"
+z = ["krok.suma_wn", "krok.suma_ma"]
+wynik = true
+podstawy = [1]
+
+[odmowa]
+kod = "ksiegi.brak_kursu"
+pole = "kurs"
+z = ["dane.polecenie.pozycje.0.kwota_waluty"]
+podstawy = [2]

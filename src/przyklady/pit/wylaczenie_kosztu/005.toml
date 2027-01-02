@@ -1,0 +1,55 @@
+opis = "Odsetki 800 zł od kredytu inwestycyjnego, inwestycja trwa w dniu naliczenia, 13.02.2025: odsetki zwiększają koszt inwestycji, nie są kosztem teraz."
+na_dzien = 2025-02-13
+brak = ["ubytek_zwolniony_z_akcyzy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "FINANSOWANIE_INWESTYCJI"
+kwota = "800.00"
+inwestycja_trwa = true
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera gałąź, której kroki zapisano niżej; rachunek czyta wskazane pole"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 23 ust. 1 pkt 33"
+cytat = "odsetek, prowizji i różnic kursowych od pożyczek (kredytów) zwiększających koszty inwestycji w okresie realizacji tych inwestycji"
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "800.00"
+podstawy = []
+
+[[rachunek]]
+krok = "jest_kosztem"
+dzialanie = "ustal"
+z = ["dane.inwestycja_trwa"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "koszt"
+dzialanie = "zero"
+z = ["krok.kwota"]
+wynik = "0"
+podstawy = [1]
+
+[wynik]
+koszt = "0.00"
+
+[ustalenia]
+jest_kosztem = false
+
+[autor]
+sesja = "262-E10-Pit-Daty"
+dzien = 2027-01-02
