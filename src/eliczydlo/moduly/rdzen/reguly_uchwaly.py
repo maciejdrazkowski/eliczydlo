@@ -56,6 +56,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "rdzen.uchwala_bez_wzorca",
     "rdzen.uchwala_bez_glosow",
     "rdzen.uchwala_wiekszosc_umowy",
+    "rdzen.uchwala_bez_bilansu",
 )
 
 # Uchwały, których większość to zmiana umowy: art. 246 § 1 KSH, dwie trzecie głosów.
@@ -64,6 +65,15 @@ _RODZAJE_ZMIANY_UMOWY = (
     RodzajUchwaly.OBNIZENIE_KAPITALU,
     RodzajUchwaly.ROZWIAZANIE_SPOLKI,
     RodzajUchwaly.ZBYCIE_PRZEDSIEBIORSTWA,
+)
+
+# Uchwały, które dotyczą roku obrotowego i bez dnia bilansu nie mają do czego się odnieść. Ta sama lista jest w CHECK migracji.
+_RODZAJE_Z_BILANSEM = (
+    RodzajUchwaly.ZATWIERDZENIE_SPRAWOZDANIA,
+    RodzajUchwaly.ABSOLUTORIUM,
+    RodzajUchwaly.PODZIAL_ZYSKU,
+    RodzajUchwaly.POKRYCIE_STRATY,
+    RodzajUchwaly.BEZ_ZGROMADZENIA_ZAWIESZENIE,
 )
 
 
@@ -147,6 +157,13 @@ def _sprawdz_przed_glosami(d: DaneUchwaly) -> None:
                 pole="bilans",
                 przepisy=(KSH_231_6,),
             )
+    if u.rodzaj in _RODZAJE_Z_BILANSEM and u.bilans is None:
+        raise Odmowa(
+            "rdzen.uchwala_bez_bilansu",
+            "Ta uchwała dotyczy roku obrotowego, więc trzeba podać dzień bilansu.",
+            "Wpisz dzień bilansu.",
+            pole="bilans",
+        )
     if u.rodzaj is RodzajUchwaly.PODZIAL_ZYSKU and (u.kwota is None or u.kwota <= 0):
         raise Odmowa(
             "rdzen.uchwala_bez_kwoty",

@@ -7,7 +7,8 @@ from datetime import date
 from decimal import Decimal
 from typing import Never
 
-from eliczydlo.moduly.cit import usluga_amortyzacja
+from eliczydlo.moduly.cit import usluga_amortyzacja, usluga_rok
+from eliczydlo.moduly.cit.dane import PokazRok
 from eliczydlo.moduly.cit.dane_amortyzacja import DaneStawkiWykazu, PrzyczynaWspolczynnika
 from eliczydlo.operacje.deklaracja import Operacja, PoleWejscia, Skutek, WynikKarta
 from eliczydlo.silnik.kontekst import Kontekst
@@ -34,16 +35,24 @@ def _wykaz(k: Kontekst, p: PolecenieWykazu) -> tuple[WierszTabeli, ...]:
     return usluga_amortyzacja.wiersze_wykazu(k.przepisy.tabela("cit.wykaz_stawek", k.zegar.dzis()), p.symbol)
 
 
+def _przyczyna(tekst: str) -> PrzyczynaWspolczynnika:
+    if tekst not in PrzyczynaWspolczynnika.__members__:
+        raise ValueError(f"Nieznana przyczyna współczynnika: {tekst!r}.")
+    return PrzyczynaWspolczynnika[tekst]
+
+
 def _sprawdz(k: Kontekst, p: PolecenieSprawdzStawke) -> Obliczenie:
+    # Stawka obowiązuje na koniec roku podatkowego, w którym składnik wprowadzono, więc rok ustala usługa roku.
+    rok = usluga_rok.pokaz_rok(k, PokazRok(dzien=p.wprowadzono)).okres
     return usluga_amortyzacja.stawka_wykazu(
         k,
         DaneStawkiWykazu(
             kod_wiersza=p.kod_wiersza,
-            przyczyna=PrzyczynaWspolczynnika[p.przyczyna],
+            przyczyna=_przyczyna(p.przyczyna),
             wspolczynnik=p.wspolczynnik,
             stawka_obnizona=p.stawka_obnizona,
         ),
-        p.wprowadzono,
+        rok.do,
     )
 
 
@@ -54,7 +63,7 @@ def _zdanie_wykazu(wiersze: tuple[WierszTabeli, ...]) -> str:
 
 
 def _zdanie_stawki(wynik: Obliczenie) -> str:
-    return "Stawka z Wykazu po sprawdzeniu, wynik: " + ", ".join(wynik.wyniki) + "."
+    return "Stawka z Wykazu po sprawdzeniu: " + ", ".join(wynik.wyniki) + "."
 
 
 type OperacjaAmortyzacja = (
@@ -81,11 +90,11 @@ OPERACJE_AMORTYZACJA: tuple[OperacjaAmortyzacja, ...] = (
         polecenie=PolecenieSprawdzStawke,
         wykonaj=_sprawdz,
         pola=(
-            PoleWejscia("kod_wiersza", "Kod wiersza Wykazu, np. 05_20_506"),
+            PoleWejscia("kod_wiersza", "Kod wiersza Wykazu, np. 07_20_741"),
             PoleWejscia("przyczyna", "Przyczyna współczynnika: BRAK, POGORSZONE, ZLE, INTENSYWNE, POSTEP albo OBNIZENIE"),
             PoleWejscia("wspolczynnik", "Współczynnik podwyższenia, np. 1,2", nieobowiazkowe=True),
             PoleWejscia("stawka_obnizona", "Stawka obniżona, np. 0,1", nieobowiazkowe=True),
-            PoleWejscia("wprowadzono", "Dzień wprowadzenia środka do ewidencji"),
+            PoleWejscia("wprowadzono", "Dzień wprowadzenia składnika do ewidencji"),
         ),
         wynik=WynikKarta(_zdanie_stawki),
     ),

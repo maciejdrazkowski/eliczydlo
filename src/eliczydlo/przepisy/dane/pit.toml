@@ -1468,6 +1468,42 @@ odczytano_z = "DU/2026/592"
 wartosc = "2000000"
 podstawy = [{ eli = "DU/1991/350", jednostka = "art. 14c ust. 1 pkt 1" }]
 
+# Fragment dla src/eliczydlo/przepisy/dane/pit.toml, krok N01-3-3.
+# Wstawić po bloku [[fakt]] pit.kasowa_limit_przychodu, przed [[termin]] pit.kasowa_wybor.
+# Wstawić dopiero, gdy DU/2024/1593 jest w akty.toml (opiekun aktów, paczka 1, wykonawca 239).
+
+# Zapłata w ciągu dwóch lat od wystawienia faktury wyznacza dzień przychodu przy metodzie kasowej, art. 14c ust. 3.
+[[fakt]]
+klucz = "pit.kasowa_lata"
+nazwa = "Liczba lat od dnia wystawienia faktury, do których zapłata wyznacza dzień przychodu przy metodzie kasowej"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 14c ust. 3 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2025-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2024/1593", jednostka = "art. 1 pkt 2" }
+wartosc = "2"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 14c ust. 3" }]
+
+# Udział nabywcy w powiązaniu, od którego metoda kasowa nie obejmuje faktury: 5 %, art. 14c ust. 1.
+[[fakt]]
+klucz = "pit.kasowa_powiazany_udzial"
+nazwa = "Udział nabywcy w powiązaniu, od którego metoda kasowa nie obejmuje faktury"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 14c ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2025-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2024/1593", jednostka = "art. 1 pkt 2" }
+wartosc = "0.05"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 14c ust. 1" }]
+
 [[termin]]
 klucz = "pit.kasowa_wybor"
 nazwa = "Oświadczenie o wyborze metody kasowej, gdy działalność trwa z poprzednich lat"

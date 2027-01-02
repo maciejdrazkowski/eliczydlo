@@ -287,9 +287,17 @@ def test_absolutorium_wylaczony_glos_jest_odmowa() -> None:
 
 
 def test_absolutorium_bez_wylaczonego_glosu_jest_podjete() -> None:
-    # 3-19: bez wyłączenia 60 × 2 = 120 > 60, podjęta.
-    u = _uchwala(rodzaj=RodzajUchwaly.ABSOLUTORIUM, za=60, przeciw=0, wstrzymane=0)
+    # 3-19: bez wyłączenia 60 × 2 = 120 > 60, podjeta.
+    u = _uchwala(rodzaj=RodzajUchwaly.ABSOLUTORIUM, za=60, przeciw=0, wstrzymane=0, bilans=date(2025, 12, 31))
     assert _podjeta(u) is True
+
+
+def test_absolutorium_bez_bilansu_jest_odmowa() -> None:
+    # Absolutorium dotyczy roku obrotowego, więc bez dnia bilansu nie ma czego zatwierdzić.
+    u = _uchwala(rodzaj=RodzajUchwaly.ABSOLUTORIUM, za=60, przeciw=0, wstrzymane=0)
+    with pytest.raises(Odmowa) as blad:
+        _podjeta(u)
+    assert blad.value.kod == "rdzen.uchwala_bez_bilansu"
 
 
 def test_zerowe_glosy_sa_odmowa() -> None:
@@ -360,7 +368,7 @@ def test_uchwala_z_2_stycznia_2025_jest_podjeta() -> None:
     ],
 )
 def test_rodzaje_uchwal_maja_wlasna_wiekszosc(rodzaj: RodzajUchwaly, oczekiwana: bool) -> None:
-    u = _uchwala(rodzaj=rodzaj, za=51, przeciw=49, wstrzymane=0)
+    u = _uchwala(rodzaj=rodzaj, za=51, przeciw=49, wstrzymane=0, bilans=date(2025, 12, 31))
     assert _podjeta(u) is oczekiwana
 
 

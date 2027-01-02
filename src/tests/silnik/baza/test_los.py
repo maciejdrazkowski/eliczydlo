@@ -64,16 +64,16 @@ def test_nowa_ma_149_roznych_nazw() -> None:
     assert len(_nowe_nazwy()) == 149
 
 
-def test_kazda_nazwa_z_nowa_jest_na_liscie_256_tabel() -> None:
-    assert len(_tabele()) == 256
+def test_kazda_nazwa_z_nowa_jest_na_liscie_255_tabel() -> None:
+    assert len(_tabele()) == 255
     lista = {wiersz[0] for wiersz in _tabele()}
     assert _nowe_nazwy() <= lista
 
 
-def test_107_tabel_nie_ma_starego_zrodla_w_los() -> None:
-    # Zbiorcza deklaracja PCC i uchwały wspólników to nowe tabele bez wiersza w los_tabel.tsv, więc licznik rośnie.
+def test_106_tabel_nie_ma_starego_zrodla_w_los() -> None:
+    # Zbiorcza deklaracja PCC to nowa tabela bez wiersza w los_tabel.tsv, więc licznik rośnie o jeden.
     lista = {wiersz[0] for wiersz in _tabele()}
-    assert len(lista - _nowe_nazwy()) == 107
+    assert len(lista - _nowe_nazwy()) == 106
 
 
 def test_modul_i_tworzy_sa_na_liscie_zamknietej() -> None:

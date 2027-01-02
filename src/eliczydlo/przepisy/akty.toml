@@ -221,6 +221,12 @@ rodzaj = "T"
 stan_prawny = 2026-08-27
 plik = "akty/DU-1974-141/DU-2026-1245-T/tekst.txt"
 uwzglednione = []
+[[akt.tekst]]
+eli_tekstu = "DU/2023/1465"
+rodzaj = "T"
+stan_prawny = 2023-06-13
+plik = "akty/DU-1974-141/DU-2023-1465-T/tekst.txt"
+uwzglednione = []
 
 [[akt]]
 eli = "DU/1992/86"
@@ -490,6 +496,12 @@ rodzaj = "U"
 stan_prawny = 2026-08-05
 plik = "akty/DU-2003-2255/DU-2026-1240-U/tekst.txt"
 uwzglednione = ["DU/2026/1542"]
+[[akt.tekst]]
+eli_tekstu = "DU/2025/1208"
+rodzaj = "T"
+stan_prawny = 2025-08-13
+plik = "akty/DU-2003-2255/DU-2025-1208-T/tekst.txt"
+uwzglednione = []
 
 [[akt]]
 eli = "DU/2004/1001"
@@ -532,6 +544,12 @@ eli_tekstu = "DU/2024/146"
 rodzaj = "T"
 stan_prawny = 2024-02-06
 plik = "akty/DU-2004-2135/DU-2024-146-T/tekst.txt"
+uwzglednione = []
+[[akt.tekst]]
+eli_tekstu = "DU/2022/2561"
+rodzaj = "T"
+stan_prawny = 2022-11-24
+plik = "akty/DU-2004-2135/DU-2022-2561-T/tekst.txt"
 uwzglednione = []
 
 [[akt]]
@@ -631,6 +649,12 @@ rodzaj = "T"
 stan_prawny = 2026-12-29
 plik = "akty/DU-2026-1801/DU-2026-1801-T/tekst.txt"
 nowelizacja = true
+[[akt.tekst]]
+eli_tekstu = "DU/2023/1124"
+rodzaj = "T"
+stan_prawny = 2023-04-14
+plik = "akty/DU-2018-723/DU-2023-1124-T/tekst.txt"
+uwzglednione = []
 
 [[akt]]
 eli = "DU/2019/1751"
@@ -1683,6 +1707,12 @@ rodzaj = "T"
 stan_prawny = 2026-05-19
 plik = "akty/DU-1964-93/DU-2026-795-T/tekst.txt"
 uwzglednione = []
+[[akt.tekst]]
+eli_tekstu = "DU/2024/1061"
+rodzaj = "T"
+stan_prawny = 2024-06-19
+plik = "akty/DU-1964-93/DU-2024-1061-T/tekst.txt"
+uwzglednione = []
 
 [[akt]]
 eli = "DU/1966/151"
@@ -2287,6 +2317,12 @@ rodzaj = "U"
 stan_prawny = 2026-10-14
 plik = "akty/DU-2001-627/DU-2026-1453-U/tekst.txt"
 uwzglednione = ["DU/2026/1604"]
+[[akt.tekst]]
+eli_tekstu = "DU/2024/54"
+rodzaj = "T"
+stan_prawny = 2023-12-05
+plik = "akty/DU-2001-627/DU-2024-54-T/tekst.txt"
+uwzglednione = []
 
 [[akt]]
 eli = "DU/2006/1635"
@@ -2298,5 +2334,142 @@ eli_tekstu = "DU/2026/1395"
 rodzaj = "T"
 stan_prawny = 2026-10-01
 plik = "akty/DU-2006-1635/DU-2026-1395-T/tekst.txt"
+uwzglednione = ["DU/2026/1206", "DU/2026/875"]
+[[akt.tekst]]
+eli_tekstu = "DU/2023/2111"
+rodzaj = "T"
+stan_prawny = 2023-08-30
+plik = "akty/DU-2006-1635/DU-2023-2111-T/tekst.txt"
 uwzglednione = []
 
+[[akt]]
+eli = "DU/2020/2123"
+tytul = "Ustawa z dnia 28 listopada 2020 r. o zmianie ustawy o podatku dochodowym od osób fizycznych, ustawy o podatku dochodowym od osób prawnych, ustawy o zryczałtowanym podatku dochodowym od niektórych przychodów osiąganych przez osoby fizyczne oraz niektórych innych ustaw"
+skrot = "nowelizacja PIT, CIT i ryczałtu, poz. 2123 z 2020"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2020/2123"
+rodzaj = "T"
+stan_prawny = 2020-11-30
+plik = "akty/DU-2020-2123/DU-2020-2123-T/tekst.txt"
+nowelizacja = true
+
+[[akt]]
+eli = "DU/2018/1629"
+tytul = "Ustawa z dnia 5 lipca 2018 r. o zarządzie sukcesyjnym przedsiębiorstwem osoby fizycznej i innych ułatwieniach związanych z sukcesją przedsiębiorstw"
+skrot = "zarząd sukcesyjny"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2021/170"
+rodzaj = "U"
+stan_prawny = 2020-12-03
+plik = "akty/DU-2018-1629/DU-2021-170-U/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2021/67"
+tytul = "Rozporządzenie Ministra Finansów, Funduszy i Polityki Regionalnej z dnia 5 stycznia 2021 r. w sprawie wysokości kosztów upomnienia doręczanego zobowiązanemu przed wszczęciem egzekucji administracyjnej"
+skrot = "koszty upomnienia"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2021/67"
+rodzaj = "T"
+stan_prawny = 2021-01-12
+plik = "akty/DU-2021-67/DU-2021-67-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2017/1831"
+tytul = "Rozporządzenie Rady Ministrów z dnia 21 września 2017 r. w sprawie szczegółowych zasad i trybu postępowania w sprawach rozliczania składek, do których poboru jest zobowiązany Zakład Ubezpieczeń Społecznych"
+skrot = "rozliczanie składek ZUS, rozporządzenie"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2022/1771"
+rodzaj = "T"
+stan_prawny = 2022-08-24
+plik = "akty/DU-2017-1831/DU-2022-1771-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2023/1077"
+tytul = "Komunikat Ministra Cyfryzacji z dnia 29 maja 2023 r. w sprawie określenia terminu wdrożenia rozwiązań technicznych niezbędnych do doręczania korespondencji z wykorzystaniem publicznej usługi rejestrowanego doręczenia elektronicznego lub publicznej usługi hybrydowej oraz udostępnienia w systemie teleinformatycznym punktu dostępu do usług rejestrowanego doręczenia elektronicznego w ruchu transgranicznym"
+skrot = "komunikat o terminie doręczeń elektronicznych"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2023/1077"
+rodzaj = "T"
+stan_prawny = 2023-06-07
+plik = "akty/DU-2023-1077/DU-2023-1077-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2024/1593"
+tytul = "Ustawa z dnia 27 września 2024 r. o zmianie ustawy o podatku dochodowym od osób fizycznych oraz niektórych innych ustaw"
+skrot = "nowelizacja PIT, poz. 1593 z 2024"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2024/1593"
+rodzaj = "T"
+stan_prawny = 2024-10-30
+plik = "akty/DU-2024-1593/DU-2024-1593-T/tekst.txt"
+nowelizacja = true
+
+[[akt]]
+eli = "DU/2024/1863"
+tytul = "Ustawa z dnia 6 grudnia 2024 r. o zmianie ustawy o rachunkowości, ustawy o biegłych rewidentach, firmach audytorskich oraz nadzorze publicznym oraz niektórych innych ustaw"
+skrot = "nowelizacja ustawy o rachunkowości, poz. 1863 z 2024"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2024/1863"
+rodzaj = "T"
+stan_prawny = 2024-12-17
+plik = "akty/DU-2024-1863/DU-2024-1863-T/tekst.txt"
+nowelizacja = true
+
+[[akt]]
+eli = "DU/2024/863"
+tytul = "Ustawa z dnia 9 maja 2024 r. o zmianie ustawy o systemie ubezpieczeń społecznych oraz niektórych innych ustaw"
+skrot = "nowelizacja ustawy systemowej, poz. 863 z 2024"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2024/863"
+rodzaj = "T"
+stan_prawny = 2024-06-12
+plik = "akty/DU-2024-863/DU-2024-863-T/tekst.txt"
+nowelizacja = true
+
+[[akt]]
+eli = "DU/2025/1858"
+tytul = "Ustawa z dnia 21 listopada 2025 r. o zmianie ustawy o podatku dochodowym od osób fizycznych"
+skrot = "nowelizacja PIT, poz. 1858 z 2025"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2025/1858"
+rodzaj = "T"
+stan_prawny = 2025-12-23
+plik = "akty/DU-2025-1858/DU-2025-1858-T/tekst.txt"
+nowelizacja = true
+
+[[akt]]
+eli = "DU/2009/11"
+tytul = "Ustawa z dnia 6 grudnia 2008 r. o podatku akcyzowym"
+skrot = "ustawa o podatku akcyzowym"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2026/412"
+rodzaj = "T"
+stan_prawny = 2026-03-10
+plik = "akty/DU-2009-11/DU-2026-412-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2003/592"
+tytul = "Ustawa z dnia 11 kwietnia 2003 r. o kształtowaniu ustroju rolnego"
+skrot = "ustawa o kształtowaniu ustroju rolnego"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2026/941"
+rodzaj = "T"
+stan_prawny = 2026-07-07
+plik = "akty/DU-2003-592/DU-2026-941-T/tekst.txt"
+uwzglednione = []

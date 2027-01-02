@@ -220,19 +220,13 @@ CIT_16I_2_3 = Podstawa("DU/1992/86", "art. 16i ust. 2 pkt 3")
 CIT_16I_3 = Podstawa("DU/1992/86", "art. 16i ust. 3")
 CIT_16I_4 = Podstawa("DU/1992/86", "art. 16i ust. 4")
 CIT_16I_5 = Podstawa("DU/1992/86", "art. 16i ust. 5")
-CIT_16I_8 = Podstawa("DU/1992/86", "art. 16i ust. 8")
 CIT_16I_9 = Podstawa("DU/1992/86", "art. 16i ust. 9")
 CIT_16I_9_WPROWADZENIE = Podstawa("DU/2026/1585", "art. 2 pkt 8")
-CIT_16I_9_WEJSCIE_W_ZYCIE = Podstawa("DU/2026/1585", "art. 6")
 
 # Indywidualne stawki używanych i ulepszonych środków trwałych, art. 16j.
 CIT_16J_1 = Podstawa("DU/1992/86", "art. 16j ust. 1")
 CIT_16J_1_1 = Podstawa("DU/1992/86", "art. 16j ust. 1 pkt 1")
-CIT_16J_1_2 = Podstawa("DU/1992/86", "art. 16j ust. 1 pkt 2")
-CIT_16J_1_3 = Podstawa("DU/1992/86", "art. 16j ust. 1 pkt 3")
 CIT_16J_1_4 = Podstawa("DU/1992/86", "art. 16j ust. 1 pkt 4")
-CIT_16J_2 = Podstawa("DU/1992/86", "art. 16j ust. 2")
-CIT_16J_3 = Podstawa("DU/1992/86", "art. 16j ust. 3")
 
 # Wartości niematerialne i prawne, art. 16m ust. 1 i 2.
 CIT_16M_1 = Podstawa("DU/1992/86", "art. 16m ust. 1")

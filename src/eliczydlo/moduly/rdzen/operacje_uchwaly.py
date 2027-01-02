@@ -174,6 +174,7 @@ OPERACJE_UCHWAL: tuple[OperacjaUchwaly, ...] = (
             PoleWejscia(
                 nazwa="zmienia_umowe",
                 etykieta="Czy uchwała zmienia umowę spółki?",
+                podpowiedz="Odpowiedz nie tylko wtedy, gdy umowa przewiduje to podwyższenie, z najwyższą kwotą i terminem.",
                 nieobowiazkowe=True,
             ),
             PoleWejscia(nazwa="zwieksza_swiadczenia", etykieta="Uchwała zwiększa świadczenia wspólników"),

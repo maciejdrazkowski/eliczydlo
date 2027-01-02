@@ -79,7 +79,7 @@ _POZYCJE_WSPOLCZYNNIKA: dict[PrzyczynaWspolczynnika, frozenset[str]] = {
     PrzyczynaWspolczynnika.POGORSZONE: frozenset({"01", "02"}),
     PrzyczynaWspolczynnika.ZLE: frozenset({"01", "02"}),
     PrzyczynaWspolczynnika.POSTEP: frozenset({"04", "05", "06", "08"}),
-    PrzyczynaWspolczynnika.INTENSYWNE: frozenset({"03", "04", "05", "06", "07", "08"}),
+    PrzyczynaWspolczynnika.INTENSYWNE: frozenset({"03", "04", "05", "06", "07"}),
 }
 _KOD_WNIP: dict[RodzajWnip, str] = {
     RodzajWnip.LICENCJA_I_PRAWA_AUTORSKIE: "licencja_i_prawa_autorskie",
@@ -102,7 +102,7 @@ def _odmowa_wspolczynnika(przepisy: tuple[Podstawa, ...]) -> Odmowa:
 
 
 def _wspolczynnik_dozwolony(przyczyna: PrzyczynaWspolczynnika, kod_pozycji: str, symbol: str) -> bool:
-    # Morski tabor pływający, symbol KŚT 77, nie podlega podwyższeniu intensywnemu, bo to nie maszyna ani zwykły transport.
+    # Morski tabor pływający (symbole KŚT 77, 770, 773) jest wyłączony z podwyższenia intensywnego, art. 16i ust. 2 pkt 2.
     if przyczyna is PrzyczynaWspolczynnika.INTENSYWNE and symbol.startswith("77"):
         return False
     return kod_pozycji in _POZYCJE_WSPOLCZYNNIKA[przyczyna]
@@ -137,7 +137,7 @@ def stawka_wykazu(r: Rachunek, d: DaneStawkiWykazu) -> Obliczenie:
             )
         return r.wynik(obnizona)
     podstawa = _PODSTAWA_WSPOLCZYNNIKA[d.przyczyna]
-    if d.wspolczynnik is None or not _wspolczynnik_dozwolony(d.przyczyna, wiersz.kod[:2], wiersz.symbol):
+    if d.wspolczynnik is None or not _wspolczynnik_dozwolony(d.przyczyna, wiersz.kod.split("_")[0], wiersz.symbol):
         raise _odmowa_wspolczynnika((podstawa,))
     najwyzszy = r.wiersz_tabeli(
         KLUCZ_WSPOLCZYNNIKI, kod=_KOD_WSPOLCZYNNIKA[d.przyczyna], jako="najwyzszy_wspolczynnik"
@@ -294,7 +294,8 @@ def stawka_indywidualna(r: Rachunek, d: DaneStawkiIndywidualnejCit) -> Obliczeni
         )
     dwanascie = r.dana("dwanascie_miesiecy", "Miesięcy w roku", Decimal(12), Jednostka.MIESIACE)
     stawka = r.iloraz("stawka", "Stawka amortyzacji", dwanascie, okres, przepisy=(CIT_16J_1,))
-    return r.wynik(najkrotszy, stawka)
+    najkrotszy_wynik = r.mniejsza("najkrotszy_okres", "Najkrótszy okres z tabeli", najkrotszy, przepisy=(CIT_16J_1,))
+    return r.wynik(najkrotszy_wynik, stawka)
 
 
 def stawka_wnip(r: Rachunek, d: DaneStawkiWnip) -> Obliczenie:
