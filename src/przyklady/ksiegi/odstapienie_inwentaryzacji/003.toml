@@ -1,0 +1,43 @@
+opis = "Spółka cywilna łączy się bez pisemnej umowy, więc nie może odstąpić od inwentaryzacji."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "ZWOLNIONY"
+
+[dane]
+powod = "POLACZENIE_LUB_PODZIAL"
+umowa_pisemna = false
+zawieszona_caly_rok = false
+odpisy_lub_inne_zdarzenia = false
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 26 ust. 5 pkt 2"
+cytat = "jeżeli strony w drodze umowy pisemnej odstąpią od przeprowadzenia inwentaryzacji"
+
+[[pominiete]]
+pole = "zawieszona_caly_rok"
+powod = "przy połączeniu nie czyta się zawieszenia"
+podstawy = []
+
+[[pominiete]]
+pole = "odpisy_lub_inne_zdarzenia"
+powod = "przy połączeniu nie czyta się odpisów"
+podstawy = []
+
+[[rachunek]]
+krok = "wolno_odstapic"
+dzialanie = "ustal"
+z = ["dane.powod", "dane.umowa_pisemna"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+wolno_odstapic = false
+
+[autor]
+sesja = "337-E46-KsiegiB"
+dzien = 2027-01-02

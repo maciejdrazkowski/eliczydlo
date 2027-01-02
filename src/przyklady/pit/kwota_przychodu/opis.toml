@@ -1,0 +1,31 @@
+pytanie = "Ile wynosi przychód ze sprzedaży po zwrotach, bonifikatach i skontach, bez należnego VAT? Stan liczy się na dzień przychodu."
+dzien = "dzien_zdarzenia"
+
+[pola]
+naleznosc = "należność z VAT za sprzedaż przed zmniejszeniami, art. 14 ust. 1"
+zwroty = "wartość zwróconych towarów, art. 14 ust. 1; bez minusa"
+bonifikaty = "udzielone bonifikaty, art. 14 ust. 1; bez minusa"
+skonta = "udzielone skonta, art. 14 ust. 1; bez minusa"
+vat_nalezny = "VAT należny od tej sprzedaży, art. 14 ust. 1; przy zwolnieniu z VAT musi wynosić zero"
+podatek_innego_panstwa = "podatek innego państwa wliczony w należność, bez minusa; zero, gdy go nie ma"
+
+[kwoty]
+naleznosc = "Należność z VAT"
+zwroty = "Zwroty towaru"
+bonifikaty = "Bonifikaty"
+skonta = "Skonta"
+naleznosc_po_zmniejszeniach = "Należność po zmniejszeniach"
+vat_nalezny = "VAT należny"
+podatek_innego_panstwa = "Podatek innego państwa"
+przychod = "Przychód"
+przychod_bez_podatku_innego_panstwa = "Przychód przy odliczeniu podatku innego państwa"
+
+[ustalenia]
+
+[odmowy]
+"pit.kwota_ujemna" = "kwota należności, zwrotu, bonifikaty, skonta, VAT albo podatku innego państwa jest ujemna"
+"pit.podatek_obcy_ponad_przychod" = "podatek innego państwa jest większy niż przychód"
+"pit.podatnik_nie_osoba" = "podatnik to spółka z o.o., która płaci CIT, a nie PIT"
+"pit.przychod_ujemny" = "zmniejszenia są większe niż sprzedaż"
+"pit.przychod_vat_zwolniony" = "firma zwolniona z VAT ma VAT należny różny od zera"
+"przepisy.brak_reguly" = "dzień przychodu jest przed 9.01.2025, a program nie zna przepisu na ten dzień"

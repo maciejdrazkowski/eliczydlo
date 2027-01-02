@@ -1,0 +1,202 @@
+opis = "Przychód 1000 euro: zapłata po kursie 4,3000 przy średnim 4,2900 z dnia zapłaty: dodatnia różnica 100 zł."
+na_dzien = 2026-06-15
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "PRZYCHOD"
+waluta = "EUR"
+kwota_wal = "1000"
+sredni_nbp_zaplaty = "4.2900"
+
+[dane.kurs_poczatkowy]
+kurs = "4.2000"
+data_kursu = 2026-06-12
+zrodlo = "SREDNI_NBP"
+tabela = "FIKCYJNA-1"
+
+[dane.kurs_zaplaty]
+kurs = "4.3000"
+data_kursu = 2026-06-15
+zrodlo = "FAKTYCZNY"
+
+[[fakt]]
+id = "prog"
+klucz = "pit.kurs_odchylenie_prog"
+wartosc = "0.05"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24c ust. 5"
+cytat = "Jeżeli faktycznie zastosowany kurs waluty, o którym mowa w ust. 2 i 3, jest wyższy lub niższy odpowiednio o więcej niż powiększona lub pomniejszona o 5 % wartość kursu średniego ogłaszanego przez Narodowy Bank Polski z ostatniego dnia roboczego poprzedzającego dzień faktycznie zastosowanego kursu waluty"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24c ust. 1"
+cytat = "Różnice kursowe zwiększają odpowiednio przychody jako dodatnie różnice kursowe albo koszty uzyskania przychodów jako ujemne różnice kursowe w kwocie wynikającej z różnicy między wartościami określonymi w ust. 2 i 3."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24c ust. 2"
+cytat = "Dodatnie różnice kursowe powstają, jeżeli wartość:"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24c ust. 2 pkt 1"
+cytat = "1) przychodu należnego wyrażonego w walucie obcej po przeliczeniu na złote według kursu średniego ogłaszanego przez Narodowy Bank Polski jest niższa od wartości tego przychodu w dniu jego otrzymania, przeliczonej według faktycznie zastosowanego kursu waluty z tego dnia;"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24c ust. 3"
+cytat = "Ujemne różnice kursowe powstają, jeżeli wartość:"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Rodzaj wybiera, która wartość jest wyższa; do rachunku nie wchodzi."
+podstawy = []
+
+[[pominiete]]
+pole = "waluta"
+powod = "Kod waluty tylko potwierdza, że kwota jest w walucie."
+podstawy = []
+
+[[rachunek]]
+krok = "kwota_waluta"
+dzialanie = "przyjmij"
+z = ["dane.kwota_wal"]
+wynik = "1000"
+podstawy = []
+
+[[rachunek]]
+krok = "kurs_poczatkowy"
+dzialanie = "przyjmij"
+z = ["dane.kurs_poczatkowy.kurs"]
+wynik = "4.2000"
+podstawy = []
+
+[[rachunek]]
+krok = "kurs_zaplaty"
+dzialanie = "przyjmij"
+z = ["dane.kurs_zaplaty.kurs"]
+wynik = "4.3000"
+podstawy = []
+
+[[rachunek]]
+krok = "wartosc_poczatkowa_surowa"
+dzialanie = "iloczyn"
+z = ["krok.kwota_waluta", "krok.kurs_poczatkowy"]
+wynik = "4200.0000"
+podstawy = []
+
+[[rachunek]]
+krok = "wartosc_zaplaty_surowa"
+dzialanie = "iloczyn"
+z = ["krok.kwota_waluta", "krok.kurs_zaplaty"]
+wynik = "4300.0000"
+podstawy = []
+
+[[rachunek]]
+krok = "wartosc_poczatkowa"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.wartosc_poczatkowa_surowa"]
+wynik = "4200.00"
+podstawy = []
+
+[[rachunek]]
+krok = "wartosc_zaplaty"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.wartosc_zaplaty_surowa"]
+wynik = "4300.00"
+podstawy = []
+
+[[rachunek]]
+krok = "dodatnia"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["krok.wartosc_zaplaty", "krok.wartosc_poczatkowa"]
+wynik = true
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "roznica_dodatnia"
+dzialanie = "roznica"
+z = ["krok.wartosc_zaplaty", "krok.wartosc_poczatkowa"]
+wynik = "100.00"
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "roznica_ujemna"
+dzialanie = "zero"
+z = ["krok.dodatnia"]
+wynik = "0"
+podstawy = [5]
+
+[[rachunek]]
+krok = "sredni_nbp"
+dzialanie = "przyjmij"
+z = ["dane.sredni_nbp_zaplaty"]
+wynik = "4.2900"
+podstawy = []
+
+[[rachunek]]
+krok = "odchylenie"
+dzialanie = "iloczyn"
+z = ["krok.sredni_nbp", "fakt.prog"]
+wynik = "0.214500"
+podstawy = [1]
+
+[[rachunek]]
+krok = "gorna"
+dzialanie = "suma"
+z = ["krok.sredni_nbp", "krok.odchylenie"]
+wynik = "4.504500"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dolna"
+dzialanie = "roznica"
+z = ["krok.sredni_nbp", "krok.odchylenie"]
+wynik = "4.075500"
+podstawy = [1]
+
+[[rachunek]]
+krok = "kurs_za_wysoki"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.kurs_zaplaty", "krok.gorna"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "kurs_za_niski"
+dzialanie = "porownaj:MNIEJSZE"
+z = ["krok.kurs_zaplaty", "krok.dolna"]
+wynik = false
+podstawy = [1]
+
+[wynik]
+kwota_waluta = "1000"
+kurs_poczatkowy = "4.2000"
+kurs_zaplaty = "4.3000"
+wartosc_poczatkowa_surowa = "4200.0000"
+wartosc_zaplaty_surowa = "4300.0000"
+wartosc_poczatkowa = "4200.00"
+wartosc_zaplaty = "4300.00"
+roznica_dodatnia = "100.00"
+roznica_ujemna = "0"
+sredni_nbp = "4.2900"
+odchylenie = "0.214500"
+gorna = "4.504500"
+dolna = "4.075500"
+
+[ustalenia]
+dodatnia = true
+kurs_za_wysoki = false
+kurs_za_niski = false
+
+[autor]
+sesja = "331-E40-PitWaluty"
+dzien = 2027-01-02

@@ -1,6 +1,16 @@
 opis = "Spółka cywilna z ewidencją i opodatkowaniem u wspólników."
 na_dzien = 2026-12-31
 
+[[pominiete]]
+pole = "punkty"
+powod = "Odmowa przychodzi przed wyborem stawki, więc punkty nie wchodzą do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "ewidencja_dla_kazdego_rodzaju"
+powod = "Odmowa przychodzi przed wyborem stawki, więc ewidencja nie wchodzi do rachunku."
+podstawy = []
+
 [cechy]
 forma = "SPOLKA_CYWILNA"
 ksiega = "EWIDENCJA_RYCZALTU"

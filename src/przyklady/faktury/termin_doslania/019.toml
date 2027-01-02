@@ -1,0 +1,29 @@
+opis = "Komunikat, którego koniec 8.02.2026 jest przed zamieszczeniem 9.02.2026, jest odrzucany."
+na_dzien = 2026-02-06
+brak = ["koniec_przyczyny"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+tryb = "OFFLINE24"
+kolejne = [ { zamieszczono = 2026-02-09, koniec = 2026-02-08, srodki_przekazu = false } ]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106nf ust. 4"
+cytat = "W terminie 7 dni roboczych od dnia zakończenia awarii Krajowego Systemu e-Faktur, o której mowa w ust. 1, wskazanego w komunikacie o zakończeniu tej awarii, podatnik jest obowiązany do przesłania do Krajowego Systemu e-Faktur faktur, o których mowa w ust. 1"
+
+
+[odmowa]
+kod = "faktury.koniec_przed_poczatkiem"
+pole = "kolejne.0.koniec"
+z = ["dane.tryb", "dane.kolejne.0.koniec", "dane.kolejne.0.zamieszczono"]
+podstawy = [1]
+
+[autor]
+sesja = "335-E44-Faktury"
+dzien = 2027-01-02

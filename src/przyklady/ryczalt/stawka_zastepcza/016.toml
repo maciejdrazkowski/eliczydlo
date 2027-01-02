@@ -1,5 +1,16 @@
 opis = "Punkty 5 i 6 od 1.01.2027: nadal 8,5 %."
+
 na_dzien = 2027-01-01
+
+[[pominiete]]
+pole = "punkty"
+powod = "Punkty wybierają wiersze tabeli stawek, a w rachunku są stawki z faktów."
+podstawy = [1]
+
+[[pominiete]]
+pole = "ewidencja_dla_kazdego_rodzaju"
+powod = "Gdy ewidencja pozwala ustalić każdy rodzaj, liczą się stawki punktów, a pole tylko wybiera gałąź."
+podstawy = [1]
 
 [cechy]
 forma = "JDG"
@@ -11,12 +22,6 @@ vat = "ZWOLNIONY"
 punkty = ["P5", "P6"]
 ewidencja_dla_kazdego_rodzaju = true
 
-[[fakt]]
-id = "k_inne"
-klucz = "ryczalt.stawka_zastepcza/inne/stawka"
-wartosc = "0.085"
-podstawy = [1, 2]
-
 [[podstawa]]
 eli = "DU/1998/930"
 jednostka = "art. 12 ust. 3"
@@ -27,11 +32,24 @@ eli = "DU/2026/1585"
 jednostka = "art. 3 pkt 3 lit. b"
 cytat = "ust. 1 pkt 4, ryczałt wynosi 15 %"
 
+[[fakt]]
+id = "k_inne"
+klucz = "ryczalt.stawka_zastepcza/inne/stawka"
+wartosc = "0.085"
+podstawy = [1]
+
 [[rachunek]]
 krok = "stawka"
-dzialanie = "wieksza"
+dzialanie = "przyjmij"
 z = ["fakt.k_inne"]
 wynik = "0.085"
+podstawy = [1]
+
+[[rachunek]]
+krok = "kilka_stawek"
+dzialanie = "ustal"
+z = ["fakt.k_inne"]
+wynik = false
 podstawy = [1]
 
 [wynik]

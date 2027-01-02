@@ -24,3 +24,13 @@ dodatkowe_zobowiazanie = "dodatkowe zobowiązanie podatkowe po zaokrągleniu do 
 pole = "podatek"
 jednostka = "art. 109a ustawy o VAT"
 opis = "Zaokrąglenie do grosza to założenie programu, bo kwotę ustala organ w decyzji. Wynik mówi, że urząd może ją zaokrąglić."
+
+[[nieosiagalne]]
+klucz = "dodatkowe_zobowiazanie"
+strona = "koncowka_od_040"
+powod = "stawka 1 i podatek w groszach nie dają końcówki od 0,40 do 0,50 grosza, więc ta strona zaokrąglenia nie wystąpi"
+
+[[nieosiagalne]]
+klucz = "dodatkowe_zobowiazanie"
+strona = "koncowka_050"
+powod = "stawka 1 i podatek w groszach nie dają końcówki równej 0,50 grosza, więc ta strona zaokrąglenia nie wystąpi"

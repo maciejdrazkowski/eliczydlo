@@ -16,6 +16,7 @@ wpis_transport = "czy trzeba wpis do rejestru za transport odpadów cudzych"
 wpis_ewidencja = "czy trzeba wpis do rejestru za ewidencję wytwórcy"
 wpis_na_wniosek = "czy wpis składa się na wniosek"
 wpis_z_urzedu = "czy wpis dokonuje się z urzędu, bo jest pozwolenie"
+wpis_wymagany = "czy wpis do rejestru jest wymagany przed rozpoczęciem działalności, na wniosek albo z urzędu"
 "rdzen.termin_sprawozdania_bdo" = "termin złożenia sprawozdania za rok po przesunięciu na dzień roboczy, tylko gdy jest ewidencja wytwórcy"
 
 [odmowy]

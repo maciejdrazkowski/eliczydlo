@@ -1,0 +1,21 @@
+pytanie = "Ile rekompensaty za koszty odzyskiwania należności przysługuje wierzycielowi od świadczenia pieniężnego w transakcji handlowej, przy kursie euro z dnia kursu?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+swiadczenie = "wartość świadczenia pieniężnego w złotych; od niej zależy kwota w euro"
+wymagalne_od = "dzień wymagalności świadczenia"
+kurs_euro = "średni kurs euro NBP z dnia kursu, podany przez usługę"
+
+[kwoty]
+rekompensata = "rekompensata w złotych, zaokrąglona do grosza od połowy"
+
+[ustalenia]
+dzien_kursu = "ostatni dzień roboczy miesiąca poprzedzającego miesiąc wymagalności"
+
+[odmowy]
+"przepisy.brak_reguly" = "wymagalne przed pierwszym przepisem reguły"
+
+[[watpliwosc]]
+pole = "kurs_euro"
+jednostka = "art. 10 ust. 1a"
+opis = "przepis mówi o kursie z ostatniego dnia roboczego; kurs podaje dane wejściowe, dzień kursu liczy reguła"

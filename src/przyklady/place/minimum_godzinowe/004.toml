@@ -1,0 +1,100 @@
+opis = "Zlecenie na 10 godzin w styczniu 2027 roku, wynagrodzenie 314 zł przy stawce 32,30 zł: brakuje 9 zł, bo stawka z 1 stycznia 2027 jest wyższa."
+na_dzien = 2027-01-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+wynagrodzenie = "314"
+godziny = "10"
+wylaczone = false
+
+[[fakt]]
+id = "stawka"
+klucz = "place.minimalna_stawka_godzinowa"
+wartosc = "32.30"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2026/1213"
+jednostka = "§ 2"
+cytat = "Od dnia 1 stycznia 2027 r. ustala się minimalną stawkę godzinową w wysokości 32,30 zł."
+
+[[podstawa]]
+eli = "DU/2002/1679"
+jednostka = "art. 8a ust. 1"
+cytat = "nie była niższa niż wysokość minimalnej stawki godzinowej ustalonej zgodnie z art. 2 ust. 3a, 3b i 5"
+
+[[podstawa]]
+eli = "DU/2002/1679"
+jednostka = "art. 8a ust. 2"
+cytat = "przysługuje wynagrodzenie w wysokości obliczonej z uwzględnieniem minimalnej stawki godzinowej ustalonej zgodnie z art. 2 ust. 3a, 3b i 5"
+
+[[rachunek]]
+krok = "wynagrodzenie"
+dzialanie = "przyjmij"
+z = ["dane.wynagrodzenie"]
+wynik = "314.00"
+podstawy = []
+
+[[rachunek]]
+krok = "godziny"
+dzialanie = "przyjmij"
+z = ["dane.godziny"]
+wynik = "10"
+podstawy = []
+
+[[rachunek]]
+krok = "stawka"
+dzialanie = "przyjmij"
+z = ["fakt.stawka"]
+wynik = "32.30"
+podstawy = [1]
+
+[[rachunek]]
+krok = "naleznosc"
+dzialanie = "iloczyn"
+z = ["krok.stawka", "krok.godziny"]
+wynik = "323.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "stawka_zachowana"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["krok.wynagrodzenie", "krok.naleznosc"]
+wynik = false
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "surowy"
+dzialanie = "roznica"
+z = ["krok.naleznosc", "krok.wynagrodzenie"]
+wynik = "9.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "roznica"
+z = ["krok.surowy", "krok.surowy"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "brakuje"
+dzialanie = "wieksza"
+z = ["krok.surowy", "krok.zero"]
+wynik = "9.00"
+podstawy = [3]
+
+[wynik]
+brakuje = "9.00"
+
+[ustalenia]
+stawka_zachowana = false
+
+[autor]
+sesja = "348-E48-PlaceB"
+dzien = 2027-01-02

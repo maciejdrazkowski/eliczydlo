@@ -1,0 +1,21 @@
+pytanie = "Czy płatnik może jeszcze odzyskać nienależnie opłacone składki, do kiedy złożyć wniosek o zwrot, od kiedy są oprocentowane i w jakiej kolejności ZUS zalicza je na składki?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+oplacono = "dzień opłacenia nienależnej składki"
+zawiadomiono = "dzień otrzymania zawiadomienia o kwocie nienależnie opłaconych składek (art. 24 ust. 6b); brak, gdy zawiadomienia nie było"
+wniosek = "dzień wniosku płatnika o zwrot (art. 24 ust. 6c); brak, gdy wniosku nie złożono"
+zwrocono = "dzień zwrotu środków; brak, gdy jeszcze nie zwrócono"
+zawieszenia = "okres zawieszenia biegu przedawnienia: od i do; brak, gdy go nie było"
+
+[kwoty]
+
+[ustalenia]
+koniec = "ostatni dzień, w którym można jeszcze żądać zwrotu"
+przedawnione = "czy dzień odczytu jest późniejszy niż koniec przedawnienia zwrotu"
+kolejnosc_zaliczenia = "kolejność zaliczania nienależnie opłaconych składek na należności według daty odczytu"
+"zus.termin_zwrotu_skladek" = "ostatni dzień zwrotu po wniosku: 30 dni od dnia jego wpływu"
+oprocentowanie_od = "dzień wniosku, od którego liczy się oprocentowanie, gdy zwrot jest po terminie"
+
+[odmowy]
+"zus.zwrot_przedawniony" = "prawo do zwrotu nienależnie opłaconych składek się przedawniło"

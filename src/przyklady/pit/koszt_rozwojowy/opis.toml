@@ -1,0 +1,33 @@
+pytanie = "W którym miesiącu albo w jakich częściach zaliczyć koszt prac rozwojowych do kosztów uzyskania przychodów? Stan liczy się na ostatni dzień miesiąca, o którego koszt pytamy."
+dzien = "koniec_okresu"
+
+[pola]
+sposob = "sposób z art. 22 ust. 7b: W_MIESIACU, ROWNE_CZESCI, PO_ZAKONCZENIU albo AMORTYZACJA; wybiera gałąź"
+kwota = "koszt prac rozwojowych w złotych, bez minusa"
+data_poniesienia = "dzień poniesienia kosztu z dowodu"
+liczba_miesiecy = "liczba miesięcy rozłożenia na równe części, od 1 do 12; tylko przy ROWNE_CZESCI"
+data_zakonczenia = "dzień zakończenia prac, art. 22 ust. 7b pkt 2; tylko przy PO_ZAKONCZENIU, brak znaczy, że prace trwają"
+
+[kwoty]
+kwota = "Koszt prac rozwojowych"
+liczba_miesiecy = "Liczba miesięcy"
+czesc_surowa = "Część miesięczna przed zaokrągleniem"
+czesc = "Część miesięczna po zaokrągleniu do grosza"
+wczesniejsze = "Części wcześniejszych miesięcy, w ostatnim miesiącu"
+koszt = "Koszt miesiąca"
+
+[ustalenia]
+okres_dozwolony = "rozłożenie na dozwoloną liczbę miesięcy, art. 22 ust. 7b pkt 1"
+
+[odmowy]
+"pit.koszt_brak_danych" = "brakuje liczby miesięcy przy równych częściach albo innej daty potrzebnej do ustalenia kosztu"
+"pit.podatnik_nie_osoba" = "podatnik to spółka z o.o., która płaci CIT, a nie PIT"
+"pit.rozwojowe_amortyzacja" = "sposób rozlicza się odpisami amortyzacyjnymi, a nie tą regułą"
+"pit.rozwojowe_za_dlugo" = "koszt rozłożono na mniej niż 1 albo więcej niż 12 miesięcy"
+"pit.ryczalt_bez_kosztow" = "ewidencja ryczałtu nie ustala kosztów podatkowych"
+"przepisy.brak_reguly" = "dzień poniesienia jest przed 9.01.2025, a program nie zna przepisu na ten dzień"
+
+[[watpliwosc]]
+pole = "czesc"
+jednostka = "ZL"
+opis = "Zaokrąglenie części miesięcznej do grosza od połowy: ustawa nie mówi o groszach, to założenie planu."

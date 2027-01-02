@@ -1,6 +1,16 @@
 opis = "Firma na KPiR przy skali: nie jest na ryczałcie."
 na_dzien = 2026-12-31
 
+[[pominiete]]
+pole = "punkty"
+powod = "Odmowa przychodzi przed wyborem stawki, więc punkty nie wchodzą do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "ewidencja_dla_kazdego_rodzaju"
+powod = "Odmowa przychodzi przed wyborem stawki, więc ewidencja nie wchodzi do rachunku."
+podstawy = []
+
 [cechy]
 forma = "JDG"
 ksiega = "KPIR"

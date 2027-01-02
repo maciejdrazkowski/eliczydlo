@@ -116,6 +116,13 @@ wynik = "PISEMNA"
 podstawy = [1]
 
 [[rachunek]]
+krok = "przewidziane"
+dzialanie = "ustal"
+z = ["dane.przewidziane_w_umowie", "krok.forma"]
+wynik = true
+podstawy = [11]
+
+[[rachunek]]
 krok = "wartosc"
 dzialanie = "przyjmij"
 z = ["dane.wartosc"]

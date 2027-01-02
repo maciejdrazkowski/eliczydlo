@@ -1,0 +1,111 @@
+opis = "Pierwszy rok obrotowy od 15 marca 2027, mieszczący się w przyjętym roku od 1 stycznia 2027."
+na_dzien = 2027-03-15
+brak = ["podstawa_zamkniecia", "koniec_przed_skroceniem"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[autor]
+sesja = "323-E34-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+rodzaj = "PIERWSZY"
+przyjety_od = 2027-01-01
+
+[dane.okres]
+od = 2027-03-15
+do = 2027-12-31
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Rodzaj wybiera gałąź reguły i nie wchodzi do dni."
+podstawy = []
+
+[[fakt]]
+id = "rok"
+klucz = "ksiegi.rok_obrotowy_miesiace"
+wartosc = "12"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przyjety_rok_nastepny"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.przyjety_od", "fakt.rok"]
+wynik = 2028-01-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "od_od_przyjetego"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["dane.okres.od", "dane.przyjety_od"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "od_przed_nastepnym"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.okres.od", "krok.przyjety_rok_nastepny"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["na_dzien"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "minus_jeden"
+dzialanie = "roznica"
+z = ["krok.zero", "krok.jeden"]
+wynik = "-1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dzien_przed_nastepnego"
+dzialanie = "przesun:DNI"
+z = ["krok.przyjety_rok_nastepny", "krok.minus_jeden"]
+wynik = 2027-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "zgodne"
+dzialanie = "porownaj_dni:ROWNE"
+z = ["dane.okres.do", "krok.dzien_przed_nastepnego"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "ostatni_dzien"
+dzialanie = "ustal"
+z = ["krok.od_od_przyjetego", "krok.od_przed_nastepnym", "krok.zgodne", "dane.okres.do"]
+wynik = 2027-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "granice_zgodne"
+dzialanie = "ustal"
+z = ["krok.od_od_przyjetego", "krok.od_przed_nastepnym", "krok.zgodne"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+granice_zgodne = true
+ostatni_dzien = 2027-12-31
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 3 ust. 1 pkt 9"
+cytat = "rok kalendarzowy lub inny okres trwający 12 kolejnych pełnych miesięcy kalendarzowych"

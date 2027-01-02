@@ -1,0 +1,22 @@
+pytanie = "Jaką metodą i w jakim oknie przeprowadza się inwentaryzację składnika na dany dzień, czy jest wymagana i od kiedy do kiedy można ją zrobić?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "rodzaj składnika majątku, wybiera metodę i częstotliwość"
+powod = "koniec roku obrotowego, zakończenie działalności, likwidacja albo upadłość"
+data_zdarzenia = "dzień bilansowy albo dzień zakończenia, likwidacji albo upadłości"
+nastepny_dzien_bilansowy = "koniec następnego roku obrotowego, liczony przez usługę"
+data_poprzedniej = "dzień, na który ustalono stan przy ostatniej inwentaryzacji tego rodzaju, brak, gdy jej nie było"
+metoda_podstawowa_niemozliwa = "czy spis albo potwierdzenie salda są niemożliwe"
+
+[kwoty]
+
+[ustalenia]
+dzien_inwentaryzacji = "dzień, na który ustala się stan"
+metoda = "metoda inwentaryzacji: spis, potwierdzenie salda albo weryfikacja"
+wymagana = "inwentaryzacja jest wymagana"
+rozpocznij_od = "inwentaryzację wolno rozpocząć od dnia"
+zakoncz_do = "inwentaryzację trzeba zakończyć do dnia"
+
+[odmowy]
+"ksiegi.nie_prowadzi_ksiag" = "firma prowadzi KPiR albo ewidencję ryczałtu, więc inwentaryzacja z ksiąg rachunkowych jej nie dotyczy"

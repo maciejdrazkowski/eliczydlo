@@ -1,6 +1,6 @@
 opis = "Pozostałe rzeczy używane bez końca okresu oddania: program prosi o datę."
 na_dzien = 2027-06-14
-brak = ["wartosc_poczatkowa", "rok_oddania", "rok_pierwszej_korekty", "proporcja_roku_zmiany", "koniec_okresu_oddania", "niewykorzystany"]
+brak = ["wartosc_poczatkowa", "rok_oddania", "proporcja_roku_zmiany", "koniec_okresu_oddania", "niewykorzystany"]
 
 [cechy]
 forma = "JDG"
@@ -9,6 +9,7 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
+rok_pierwszej_korekty = "2027"
 rodzaj = "POZOSTALE_UZYWANE"
 kierunek = "NABYCIE_PRAWA"
 podatek = "230.00"
@@ -29,3 +30,8 @@ podstawy = [1]
 [autor]
 sesja = "207-V3-PrzykladyVat"
 dzien = 2027-01-02
+
+[[pominiete]]
+pole = "rok_pierwszej_korekty"
+powod = "rok zmiany to rok dnia zdarzenia, ta gałąź reguły go nie czyta, więc nie wchodzi do rachunku"
+podstawy = []

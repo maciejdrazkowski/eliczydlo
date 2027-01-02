@@ -17,14 +17,17 @@ wszyscy_prowadza_sprawy = false
 
 [[fakt]]
 id = "miesiac"
-klucz = "rdzen.przeksztalcenie_zawiadomienie_miesiace"
+klucz = "rdzen.zawiadomienie_miesiac_przed"
+czesc = "liczba"
 wartosc = "1"
 podstawy = [1]
 
 [[fakt]]
 id = "tydzien"
-klucz = "rdzen.przeksztalcenie_odstep_tygodnie"
+klucz = "rdzen.zawiadomienie_drugie"
+czesc = "liczba"
 wartosc = "2"
+dzien = 2027-05-10
 podstawy = [1]
 
 [[podstawa]]
@@ -36,11 +39,6 @@ cytat = "Pierwsze zawiadomienie powinno być dokonane nie później niż na mies
 eli = "DU/2000/1037"
 jednostka = "art. 551 § 4"
 cytat = "Nie może być przekształcana spółka w likwidacji, która rozpoczęła podział majątku, ani spółka w upadłości."
-
-[[podstawa]]
-eli = "DU/2000/1037"
-jednostka = "art. 572"
-cytat = "W przypadku przekształcenia spółki jawnej, w której wszyscy wspólnicy prowadzili sprawy spółki, nie stosuje się przepisów art. 557-561."
 
 [[rachunek]]
 krok = "przeksztalcenie_dozwolone"
@@ -54,7 +52,7 @@ krok = "zawiadomienia_wymagane"
 dzialanie = "ustal"
 z = ["dane.wszyscy_prowadza_sprawy"]
 wynik = true
-podstawy = [3]
+podstawy = [1]
 
 [[rachunek]]
 krok = "zero"
@@ -120,6 +118,7 @@ wynik = true
 podstawy = [1]
 
 [ustalenia]
+przeksztalcenie_dozwolone = true
 zawiadomienia_wymagane = true
 pierwsze_w_terminie = true
 odstep_zachowany = true

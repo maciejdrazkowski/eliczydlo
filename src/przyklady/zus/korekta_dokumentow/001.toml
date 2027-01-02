@@ -1,0 +1,80 @@
+opis = "Własna korekta: różnica w podstawie 2,19 zł, podstawa niezadeklarowana, nie przekracza 2,20 zł, więc korekty nie składa się."
+na_dzien = 2027-03-03
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+przyczyna = "WLASNA"
+dzien = 2027-03-03
+roznica_podstawy = "2.19"
+podstawa_deklarowana = false
+obnizenie_deklarowanej = false
+tylko_deklaracja = false
+
+[[pominiete]]
+pole = "przyczyna"
+powod = "Przy różnicy do 2,20 zł przyczyna nie zmienia wyniku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "dzien"
+powod = "Bez korekty termin się nie liczy, więc dzień stwierdzenia nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "obnizenie_deklarowanej"
+powod = "Obniżenie podstawy to odmowa, a ten przykład jej nie dotyczy."
+podstawy = []
+
+[[pominiete]]
+pole = "tylko_deklaracja"
+powod = "Bez korekty raport korygujący się nie ustala."
+podstawy = []
+
+[[rachunek]]
+krok = "prog"
+dzialanie = "przyjmij"
+z = ["fakt.prog"]
+wynik = "2.20"
+podstawy = [1]
+
+[[rachunek]]
+krok = "prog_nieprzekroczony"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.roznica_podstawy", "krok.prog"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "korekta_wymagana"
+dzialanie = "ustal"
+z = ["dane.podstawa_deklarowana", "krok.prog_nieprzekroczony"]
+wynik = false
+podstawy = [1, 2]
+
+[[fakt]]
+id = "prog"
+klucz = "zus.korekta_prog_podstawy"
+wartosc = "2.20"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 41 ust. 6a"
+cytat = "Nie koryguje się danych podanych w imiennym raporcie miesięcznym w przypadku stwierdzenia przez płatnika składek we własnym zakresie lub przez Zakład różnicy w podstawie wymiaru składek w wysokości nieprzekraczającej 2,20 zł"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 41 ust. 6b"
+cytat = "Przepisu ust. 6a nie stosuje się w przypadku, gdy podstawę wymiaru składek stanowi zadeklarowana kwota."
+
+[ustalenia]
+korekta_wymagana = false
+
+[autor]
+sesja = "336-E45-Zus"
+dzien = 2027-01-02

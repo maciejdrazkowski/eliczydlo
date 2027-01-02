@@ -1,0 +1,18 @@
+opis = "Firma ZWOLNIONA z VAT: korekty zakupu nie ma, reguła tylko dla czynnego podatnika."
+na_dzien = 2027-05-10
+brak = ["rodzaj", "wystawiono", "otrzymano", "prawo_do_odliczenia", "odliczono_oryginal", "dzien_przyczyny", "warunki_uzgodniono", "warunki_spelniono"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[odmowa]
+kod = "vat.tylko_czynny"
+z = ["na_dzien"]
+podstawy = []
+
+[autor]
+sesja = "317-E29-VatA"
+dzien = 2027-01-02

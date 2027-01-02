@@ -1,0 +1,116 @@
+opis = "Rok po zmianie trwa 24 miesiące, a przepis dopuszcza najwyżej 23: odmowa zle_granice_roku."
+na_dzien = 2027-01-01
+brak = ["przyjety_od", "podstawa_zamkniecia", "koniec_przed_skroceniem"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[autor]
+sesja = "323-E34-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+rodzaj = "PO_ZMIANIE"
+
+[dane.okres]
+od = 2027-01-01
+do = 2028-12-31
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Rodzaj wybiera gałąź reguły i nie wchodzi do dni."
+podstawy = []
+
+[[fakt]]
+id = "rok"
+klucz = "ksiegi.rok_obrotowy_miesiace"
+wartosc = "12"
+podstawy = [1]
+
+[[fakt]]
+id = "najdluzej"
+klucz = "ksiegi.rok_po_zmianie_najwyzej"
+wartosc = "23"
+podstawy = [2]
+
+[[rachunek]]
+krok = "po_zmianie_rok_krotki"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.okres.od", "fakt.rok"]
+wynik = 2028-01-01
+podstawy = [2]
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["na_dzien"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [2]
+
+[[rachunek]]
+krok = "minus_jeden"
+dzialanie = "roznica"
+z = ["krok.zero", "krok.jeden"]
+wynik = "-1"
+podstawy = [2]
+
+[[rachunek]]
+krok = "najkrotszy_koniec"
+dzialanie = "przesun:DNI"
+z = ["krok.po_zmianie_rok_krotki", "krok.minus_jeden"]
+wynik = 2027-12-31
+podstawy = [2]
+
+[[rachunek]]
+krok = "po_zmianie_rok_dlugi"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.okres.od", "fakt.najdluzej"]
+wynik = 2028-12-01
+podstawy = [2]
+
+[[rachunek]]
+krok = "najdluzszy_koniec"
+dzialanie = "przesun:DNI"
+z = ["krok.po_zmianie_rok_dlugi", "krok.minus_jeden"]
+wynik = 2028-11-30
+podstawy = [2]
+
+[[rachunek]]
+krok = "do_wiekszy_niz_krotki"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["dane.okres.do", "krok.najkrotszy_koniec"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "do_nie_wiekszy_niz_dlugi"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.okres.do", "krok.najdluzszy_koniec"]
+wynik = false
+podstawy = [2]
+
+[odmowa]
+kod = "ksiegi.zle_granice_roku"
+pole = "okres.do"
+z = ["krok.do_nie_wiekszy_niz_dlugi", "dane.okres.do"]
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 3 ust. 1 pkt 9"
+cytat = "rok kalendarzowy lub inny okres trwający 12 kolejnych pełnych miesięcy kalendarzowych"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 8 ust. 3"
+cytat = "Okres ten nie może być krótszy niż dwanaście i dłuższy niż dwadzieścia trzy kolejne miesiące kalendarzowe."

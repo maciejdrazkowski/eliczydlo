@@ -741,7 +741,7 @@ nazwa = "Symbol formularza na przelewie do urzędu skarbowego według tytułu wp
 kolumny = {}
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
-gdzie_szukac = "rozporządzenie DU/2026/1510 § 3: symbol formularza w części przelewu, obowiązuje od 1.01.2027"
+gdzie_szukac = "załącznik do rozporządzenia DU/2026/1510 (wykaz rodzajów płatności mikrorachunkiem): symbol formularza w części przelewu, wejście w życie według § 3 od 1.01.2027"
 
 # Symbole z DU/2026/1510: skala lp. 1 cz. II, liniowy lp. 22, PIT-36 i PIT-36L lp. 7 i 8, danina cz. XI lp. 1,
 # CIT lp. 1 cz. I, CIT-8 lp. 4, ryczałt lp. 21, PIT-28 lp. 5, JPK_V7K i JPK_V7M lp. 1 i 2 cz. IV.
@@ -749,7 +749,7 @@ gdzie_szukac = "rozporządzenie DU/2026/1510 § 3: symbol formularza w części 
 od = 2027-01-01
 od_rodzaj = "przepis"
 od_podstawa = { eli = "DU/2026/1510", jednostka = "§ 3" }
-podstawy = [{ eli = "DU/2026/1510", jednostka = "§ 3" }]
+podstawy = [{ eli = "DU/2026/1510", jednostka = "zał. 1" }]
 wiersze = [
   { kod = "pit_zaliczka_skala", nazwa = "zaliczka PIT na skali", symbol = "PIT" },
   { kod = "pit_zaliczka_liniowy", nazwa = "zaliczka PIT liniowa", symbol = "PPL" },
@@ -878,6 +878,29 @@ od = 2027-01-01
 od_rodzaj = "wprowadzony"
 od_podstawa = { eli = "DU/2026/1098", jednostka = "art. 46" }
 podstawy = [{ eli = "DU/2016/1947", jednostka = "art. 35ca ust. 1" }]
+
+# Obowiązek doręczeń elektronicznych KAS i ZUS od dnia z komunikatu (pkt 1). Data z planu N11-2-4; tekst pkt 1 nie ma w akty-eli, sprawdzić w PDF DU/2023/1077.
+[[okres]]
+klucz = "ordynacja.e_doreczenia_kas"
+nazwa = "Obowiązek doręczeń elektronicznych dla organów KAS"
+gdzie_szukac = "art. 155 ust. 1 ustawy o doręczeniach elektronicznych (DU/2020/2320) i komunikat DU/2023/1077 pkt 1: od dnia określonego w komunikacie"
+
+[[okres.wersja]]
+od = 2025-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2023/1077", jednostka = "pkt 1" }
+podstawy = [{ eli = "DU/2020/2320", jednostka = "art. 155 ust. 1" }]
+
+[[okres]]
+klucz = "ordynacja.e_doreczenia_zus"
+nazwa = "Obowiązek doręczeń elektronicznych dla ZUS"
+gdzie_szukac = "art. 155 ust. 3 ustawy o doręczeniach elektronicznych (DU/2020/2320) i komunikat DU/2023/1077 pkt 1: od dnia określonego w komunikacie"
+
+[[okres.wersja]]
+od = 2025-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2023/1077", jednostka = "pkt 1" }
+podstawy = [{ eli = "DU/2020/2320", jednostka = "art. 155 ust. 3" }]
 
 [[fakt]]
 klucz = "ordynacja.odsetki_handlowe"

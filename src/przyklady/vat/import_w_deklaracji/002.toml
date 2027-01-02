@@ -14,6 +14,7 @@ oswiadczenie = false
 dokumenty_u_naczelnika = false
 przedstawiciel = true
 aeo_lub_uproszczenie = false
+przedstawiciel_uzupelnienie_lub_zamkniecie = false
 
 [[fakt]]
 id = "zaswiadczenie_miesiace"
@@ -47,6 +48,11 @@ eli = "DU/2004/535"
 jednostka = "art. 33a ust. 2 pkt 3"
 cytat = "przez przedstawiciela bezpośredniego lub pośredniego w rozumieniu przepisów celnych"
 
+[[podstawa]]
+eli = "DU/2026/1270"
+jednostka = "art. 1 pkt 11 lit. a"
+cytat = "lub zgłoszeń uzupełniających lub przedstawiania rozliczeń zamknięcia"
+
 [[rachunek]]
 krok = "zaswiadczenie_plus_6"
 dzialanie = "przesun:MIESIACE"
@@ -71,12 +77,12 @@ podstawy = [2, 3, 4]
 [[rachunek]]
 krok = "przedstawiciel_lub_aeo"
 dzialanie = "ustal"
-z = ["dane.przedstawiciel", "dane.aeo_lub_uproszczenie"]
+z = ["dane.przedstawiciel", "dane.przedstawiciel_uzupelnienie_lub_zamkniecie", "dane.aeo_lub_uproszczenie"]
 wynik = true
-podstawy = [5]
+podstawy = [5, 6]
 
 [[rachunek]]
-krok = "w_deklaracja"
+krok = "w_deklaracji"
 dzialanie = "ustal"
 z = ["krok.dokumenty", "krok.przedstawiciel_lub_aeo"]
 wynik = false
@@ -90,9 +96,10 @@ podstawy = [1]
 [odmowa]
 kod = "vat.import_bez_warunkow"
 pole = "zaswiadczenia"
-z = ["dane.zaswiadczenia", "krok.w_deklaracja"]
+z = ["dane.zaswiadczenia", "krok.w_deklaracji"]
 podstawy = [2, 3, 4, 5]
 
 [autor]
 sesja = "320-E31-VatC"
 dzien = 2027-01-02
+

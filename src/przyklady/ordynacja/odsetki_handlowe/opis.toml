@@ -1,0 +1,33 @@
+pytanie = "Ile odsetek ustawowych za opóźnienie w transakcji handlowej należy się od długu w odcinkach, każdy według stawki obwieszczenia na swój okres?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+dluznik = "rodzaj dłużnika: NIEPUBLICZNY, PUBLICZNY albo PUBLICZNY_LECZNICZY; wybiera stawkę"
+odcinki = "odcinki długu, każdy w jednym półroczu i jednym roku kalendarzowym: okres dni (oba końce włącznie) i kwota"
+spelniono_swiadczenie = "czy wierzyciel spełnił swoje świadczenie; odmowę zgłasza usługa"
+obie_strony_objete = "czy obie strony są przedsiębiorcami, podmiotami publicznymi, osobami wolnego zawodu albo oddziałami"
+upadlosc_lub_restrukturyzacja = "czy dług jest objęty upadłością albo restrukturyzacją"
+wyzsza_stopa_umowna = "czy strony uzgodniły wyższe odsetki niż ustawowe"
+
+[kwoty]
+odsetki = "odsetki za opóźnienie do zapłaty, zaokrąglone do grosza od połowy"
+
+[ustalenia]
+
+[odmowy]
+"ordynacja.nie_transakcja_handlowa" = "strona nie jest przedsiębiorcą, podmiotem publicznym, osobą wolnego zawodu ani oddziałem"
+"ordynacja.odsetki_umowne" = "strony uzgodniły wyższe odsetki, a dłużnik nie jest podmiotem publicznym"
+"ordynacja.dlug_w_upadlosci" = "dług objęty upadłością albo restrukturyzacją"
+"ordynacja.swiadczenie_niespelnione" = "wierzyciel nie spełnił swojego świadczenia"
+"przepisy.brak_reguly" = "dzień przed najstarszym przepisem reguły"
+"przepisy.brak_wartosci" = "brak obwieszczonej stawki na dzień odcinka"
+
+[[watpliwosc]]
+pole = "odcinki"
+jednostka = "art. 7 ust. 1"
+opis = "przepis nie mówi, czy dzień zapłaty należy do okresu; przyjęto, że należy"
+
+[[watpliwosc]]
+pole = "odcinki"
+jednostka = "art. 7 ust. 1"
+opis = "ustawa nie podaje liczby dni w roku; przyjęto rzeczywistą liczbę dni roku kalendarzowego (366 w roku przestępnym), jak w planie 3-09 i 3-30"

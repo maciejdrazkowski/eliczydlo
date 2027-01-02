@@ -1,0 +1,28 @@
+# plan N11-2-9, wiersz 9-10, brak doręczenia korekty i brak własnej korekty (odmowa)
+opis = "Nie podano ani doręczenia korekty organu, ani własnej korekty, więc nie wiadomo, od kiedy liczyć brak odsetek."
+na_dzien = 2027-04-30
+brak = ["doreczono_korekte", "wlasna_korekta"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "ZWOLNIONY"
+
+[dane]
+termin_platnosci = 2027-04-30
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 274 § 2"
+cytat = "W przypadku, o którym mowa w § 1 pkt 1, organ podatkowy doręcza podatnikowi informację o przyczynie korekty"
+
+[odmowa]
+kod = "ordynacja.brak_doreczenia_korekty"
+pole = "doreczono_korekte"
+z = ["dane.doreczono_korekte", "dane.wlasna_korekta"]
+podstawy = [1]
+
+[autor]
+sesja = "325-E36-OrdD"
+dzien = 2027-01-02

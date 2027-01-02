@@ -140,3 +140,18 @@ podstawy = [1, 2, 3]
 [autor]
 sesja = "302-E22-CitEst3"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B01"
+dzien = 2027-01-02
+skrot = "3fb530371b95f77f8ad9fc47aafbb8a480ea5af191b73c8712e96fca5cd4219c"
+podstawy = ["DU/1992/86 art. 28m ust. 1 pkt 1 lit. a-b"]
+rachunek = "Rok 2027-12-31: wyplata 80001.00 + pokrycie strat 0.00 > zysk netto 80000.00."
+
+[sprawdzenie.odmowa]
+kod = "cit.estonski_podzial_ponad_zysk"
+pole = "lata.0.wyplacono_wspolnikom"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 28d ust. 1 pkt 2; DU/1992/86 art. 28d ust. 2; DU/1992/86 art. 28m ust. 1 pkt 5. Tylko drugi rachunek podaje: DU/1992/86 art. 28m ust. 1 pkt 1 lit. a-b."

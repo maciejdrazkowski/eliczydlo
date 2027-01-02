@@ -17,7 +17,6 @@ przewaga_od = 2025-01-01
 id = "majatek"
 klucz = "rdzen.niewyplacalnosc_majatek"
 wartosc = "24"
-czesc = "liczba"
 podstawy = [3]
 
 [[fakt]]
@@ -105,7 +104,7 @@ podstawy = [1, 3]
 krok = "obowiazani_czlonkowie_zarzadu"
 dzialanie = "ustal"
 z = ["krok.niewyplacalny"]
-wynik = true
+wynik = "każdy członek zarządu, samodzielnie lub łącznie"
 podstawy = [5]
 
 [ustalenia]
@@ -113,7 +112,7 @@ niewyplacalny = true
 przewaga_koniec = 2027-01-01
 podstawa_od = 2027-01-02
 "rdzen.termin_wniosku_o_upadlosc" = 2027-02-01
-obowiazani_czlonkowie_zarzadu = true
+obowiazani_czlonkowie_zarzadu = "każdy członek zarządu, samodzielnie lub łącznie"
 
 [autor]
 sesja = "307-E27-RdzenA"

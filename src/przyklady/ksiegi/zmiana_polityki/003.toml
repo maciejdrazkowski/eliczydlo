@@ -1,0 +1,43 @@
+opis = "Zmiana polityki od 2 stycznia 2027, nie pierwszy dzień roku obrotowego: odmowa polityka_od."
+na_dzien = 2027-01-02
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[autor]
+sesja = "323-E34-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+od = 2027-01-02
+uchwala_data = 2026-12-15
+
+[dane.rok]
+od = 2027-01-01
+do = 2027-12-31
+
+[[pominiete]]
+pole = "uchwala_data"
+powod = "Data uchwały nie wchodzi do odmowy: liczy się dzień zmiany."
+podstawy = []
+
+[[rachunek]]
+krok = "od_poczatku_roku"
+dzialanie = "porownaj_dni:ROWNE"
+z = ["dane.od", "dane.rok.od"]
+wynik = false
+podstawy = [1]
+
+[odmowa]
+kod = "ksiegi.polityka_od"
+pole = "od"
+z = ["krok.od_poczatku_roku", "dane.od"]
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 8 ust. 2"
+cytat = "ze skutkiem od pierwszego dnia roku obrotowego, bez względu na datę podjęcia decyzji"

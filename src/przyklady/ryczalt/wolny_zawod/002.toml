@@ -1,6 +1,11 @@
 opis = "Tłumacz, który zatrudnia do istoty zawodu: to nie wolny zawód."
 na_dzien = 2026-12-31
 
+[[pominiete]]
+pole = "zawod"
+powod = "Zawód wybiera wiersz listy wolnych zawodów, a w rachunku liczy się tylko odpowiedź o zatrudnianiu."
+podstawy = [1]
+
 [cechy]
 forma = "JDG"
 ksiega = "EWIDENCJA_RYCZALTU"
@@ -13,8 +18,8 @@ zatrudnia_do_istoty_zawodu = true
 
 [[fakt]]
 id = "zawod"
-klucz = "ryczalt.wolne_zawody/tlumacz"
-wartosc = true
+klucz = "ryczalt.wolne_zawody"
+wartosc = "tlumacz"
 podstawy = [1]
 
 [[podstawa]]
@@ -26,6 +31,13 @@ cytat = "przez tłumaczy, adwokatów, notariuszy, radców prawnych, biegłych re
 eli = "DU/1998/930"
 jednostka = "art. 4 ust. 1 pkt 11"
 cytat = "za osobiste wykonywanie wolnego zawodu uważa się wykonywanie działalności bez zatrudniania"
+
+[[rachunek]]
+krok = "wolny_zawod"
+dzialanie = "ustal"
+z = ["dane.zatrudnia_do_istoty_zawodu"]
+wynik = false
+podstawy = [2]
 
 [ustalenia]
 "wolny_zawod" = false

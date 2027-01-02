@@ -1,0 +1,55 @@
+opis = "Zwrot składek po przedawnieniu: opłacono 10.03.2022, na 11.03.2027 prawo do zwrotu się przedawniło, więc ZUS odmawia zwrotu."
+na_dzien = 2027-03-11
+brak = ["zawiadomiono", "wniosek", "zwrocono", "zawieszenia"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+oplacono = 2022-03-10
+
+[[rachunek]]
+krok = "koniec_bazowy"
+dzialanie = "przesun:LATA"
+z = ["dane.oplacono", "fakt.piec"]
+wynik = 2027-03-10
+podstawy = [1]
+
+[[rachunek]]
+krok = "koniec"
+dzialanie = "przyjmij"
+z = ["krok.koniec_bazowy"]
+wynik = 2027-03-10
+podstawy = [1]
+
+[[rachunek]]
+krok = "przedawnione"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["na_dzien", "krok.koniec"]
+wynik = true
+podstawy = [1]
+
+[[fakt]]
+id = "piec"
+klucz = "zus.zwrot_przedawnienie_lat"
+wartosc = "5"
+czesc = "liczba"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 24 ust. 6g"
+cytat = "Nienależnie opłacone składki ulegają przedawnieniu po upływie 5 lat, licząc od dnia: 1) otrzymania zawiadomienia, o którym mowa w ust. 6b; 2) opłacenia składek, w przypadku braku zawiadomienia, o którym mowa w ust. 6b."
+
+[odmowa]
+kod = "zus.zwrot_przedawniony"
+pole = "oplacono"
+z = ["dane.oplacono", "krok.przedawnione"]
+podstawy = [1]
+
+[autor]
+sesja = "336-E45-Zus"
+dzien = 2027-01-02

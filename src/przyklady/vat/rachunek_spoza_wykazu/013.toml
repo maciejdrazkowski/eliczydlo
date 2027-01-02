@@ -32,7 +32,7 @@ cytat = "zarejestrowanym na potrzeby podatku od towarów i usług jako podatnik 
 [[rachunek]]
 krok = "ryzyko"
 dzialanie = "ustal"
-z = ["dane.dostawca_czynny"]
+z = ["dane.dostawca_czynny", "dane.kontrahent_przedsiebiorca", "dane.wartosc_transakcji", "dane.wykaz", "dane.mpp", "dane.rozlicza_nabywca", "dane.rachunek_banku_z_informacja", "dane.zlecenie", "dane.pierwsza_zaplata"]
 wynik = false
 podstawy = [1]
 

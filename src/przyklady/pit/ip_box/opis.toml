@@ -1,0 +1,30 @@
+pytanie = "Ile dochodu z praw własności intelektualnej wchodzi do podstawy 5 % po stratach, B+R i wskaźniku nexus, ile zostaje na skali albo 19 %, i kiedy program odmawia? Stan liczy się na na_dzien z wydruku, czyli 31 grudnia roku podatkowego."
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+prawa = "prawa własności intelektualnej w roku: udziały, przychody i koszty części, koszty nexus, B+R, straty i reszty B+R od najstarszej"
+
+[kwoty]
+podstawa = "Podstawa podatku z IP Box"
+podatek = "Podatek z IP Box"
+dochod_wylaczony = "Dochód wyłączony z podstawy"
+dochod_poza_5 = "Dochód poza stawką 5 %"
+przychod_razem = "Przychód praw na stawce 5 %"
+koszt_razem = "Koszt praw na stawce 5 %"
+dochod_razem = "Dochód dodatni praw na stawce 5 %"
+br_razem = "Koszty B+R odliczone w IP Box"
+strata_razem = "Strata tego roku z praw"
+
+[ustalenia]
+"poza.1" = "Prawo poza stawką 5 %"
+
+[odmowy]
+"pit.ip_box_bez_kosztow" = "prawo ma dochód do wskaźnika, a suma kosztów nexus jest zerowa"
+"pit.ip_box_ryczalt" = "ryczałt: IP Box nie działa przy ryczałcie"
+"pit.ip_box_spolka" = "spółka z o.o. rozlicza IP Box w module CIT"
+"pit.ip_box_u_wspolnika" = "spółka cywilna nie rozlicza IP Box sama, rozlicza go wspólnik według udziału"
+
+[[watpliwosc]]
+pole = "prawa"
+jednostka = "art. 30ca ust. 4"
+opis = "Przepis nie podaje okresu, za który liczy się koszty wskaźnika. Przyjęto narastająco od początku prawa."

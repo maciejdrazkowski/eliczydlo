@@ -1,0 +1,69 @@
+opis = "Q-12 podatek innego państwa -1"
+na_dzien = 2026-03-10
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+naleznosc = "100.00"
+zwroty = "0.00"
+bonifikaty = "0.00"
+skonta = "0.00"
+vat_nalezny = "0.00"
+podatek_innego_panstwa = "-1.00"
+
+[[rachunek]]
+krok = "naleznosc"
+dzialanie = "przyjmij"
+z = ["dane.naleznosc"]
+wynik = "100.00"
+podstawy = []
+
+[[rachunek]]
+krok = "zwroty"
+dzialanie = "przyjmij"
+z = ["dane.zwroty"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "bonifikaty"
+dzialanie = "przyjmij"
+z = ["dane.bonifikaty"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "skonta"
+dzialanie = "przyjmij"
+z = ["dane.skonta"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "vat_nalezny"
+dzialanie = "przyjmij"
+z = ["dane.vat_nalezny"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "podatek_innego_panstwa"
+dzialanie = "przyjmij"
+z = ["dane.podatek_innego_panstwa"]
+wynik = "-1.00"
+podstawy = []
+
+[odmowa]
+kod = "pit.kwota_ujemna"
+pole = "podatek_innego_panstwa"
+z = ["dane.podatek_innego_panstwa"]
+podstawy = []
+
+[autor]
+sesja = "333-E42-PitKwoty"
+dzien = 2027-01-02

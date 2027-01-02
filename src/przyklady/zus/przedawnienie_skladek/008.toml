@@ -1,0 +1,102 @@
+opis = "Składki za styczeń 2021 r.; zawieszenie od 1.02.2026 zaczyna się po końcu 21.01.2026, więc nie wydłuża terminu; na 22.01.2026 należność jest przedawniona."
+na_dzien = 2026-01-22
+brak = ["bieg_na_nowo"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "SKLADKI"
+dzien_odniesienia = 2021-01-20
+zabezpieczona = false
+
+[[dane.zawieszenia]]
+od = 2026-02-01
+do = 2026-03-31
+
+[[pominiete]]
+pole = "zabezpieczona"
+powod = "Bez hipoteki i zastawu należność przedawnia się zwykłym biegiem; ustalenie o braku przedawnienia się nie pojawia."
+podstawy = []
+
+[[rachunek]]
+krok = "skladki"
+dzialanie = "ustal"
+z = ["dane.rodzaj"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "poczatek_ustawowy"
+dzialanie = "przesun:DNI"
+z = ["dane.dzien_odniesienia", "fakt.dzien_po"]
+wynik = 2021-01-21
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "koniec_bazowy"
+dzialanie = "przesun:LATA"
+z = ["krok.poczatek_ustawowy", "fakt.piec"]
+wynik = 2026-01-21
+podstawy = [1]
+
+[[rachunek]]
+krok = "zawieszenie_przed_koncem"
+dzialanie = "ustal"
+z = ["dane.zawieszenia.0.od", "krok.koniec_bazowy"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "koniec"
+dzialanie = "przyjmij"
+z = ["krok.koniec_bazowy"]
+wynik = 2026-01-21
+podstawy = [1]
+
+[[rachunek]]
+krok = "przedawnione"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["na_dzien", "krok.koniec"]
+wynik = true
+podstawy = [1]
+
+[[fakt]]
+id = "dzien_po"
+klucz = "zus.przedawnienie_dzien_po_terminie"
+wartosc = "1"
+czesc = "liczba"
+podstawy = [1]
+
+[[fakt]]
+id = "piec"
+klucz = "zus.przedawnienie_lat"
+wartosc = "5"
+czesc = "liczba"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 24 ust. 4"
+cytat = "Należności z tytułu składek ulegają przedawnieniu po upływie 5 lat, licząc od dnia, w którym stały się wymagalne"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 47 ust. 1 pkt 4"
+cytat = "do 20 dnia następnego miesiąca – dla pozostałych płatników składek"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 24 ust. 5b"
+cytat = "Bieg terminu przedawnienia zostaje zawieszony od pierwszego dnia miesiąca"
+
+[ustalenia]
+koniec = 2026-01-21
+przedawnione = true
+
+[autor]
+sesja = "336-E45-Zus"
+dzien = 2027-01-02

@@ -1,0 +1,75 @@
+opis = "Faktura offline24 z awarią po wystawieniu: odbiór 10.02.2026 jest przed nadaniem numeru 19.02.2026."
+na_dzien = 2026-02-06
+brak = ["przeslano"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+sposob = "OFFLINE24"
+numer_nadano = 2026-02-19
+otrzymano_poza_ksef = 2026-02-10
+nabywca_ust4 = false
+awaria_po_wystawieniu = true
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106nda ust. 10"
+cytat = "Za datę wystawienia faktury, o której mowa w ust. 1, uznaje się datę, o której mowa w art. 106e ust. 1 pkt 1, wskazaną przez podatnika na tej fakturze."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106nha pkt 1"
+cytat = "przepisy art. 106nf ust. 4, 5, 7–11 i 13 stosuje się odpowiednio"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106nf ust. 10"
+cytat = "Za datę otrzymania faktury, o której mowa w ust. 1, uznaje się datę jej faktycznego otrzymania przez nabywcę. W przypadku gdy data otrzymania faktury, o której mowa w ust. 1, jest późniejsza niż data przydzielenia numeru identyfikującego tę fakturę w Krajowym Systemie e-Faktur, za datę otrzymania tej faktury przez nabywcę uznaje się datę przydzielenia tego numeru, z tym że w przypadku gdy faktura, o której mowa w ust. 1, została wystawiona na rzecz nabywcy, o którym mowa w art. 106gb ust. 4, który uzgodnił sposób udostępnienia inny niż przy użyciu Krajowego Systemu e-Faktur, za datę otrzymania tej faktury uznaje się datę jej faktycznego otrzymania."
+
+
+[[rachunek]]
+krok = "data_wystawienia"
+dzialanie = "ustal"
+z = ["dane.sposob", "na_dzien"]
+wynik = 2026-02-06
+podstawy = [1]
+
+[[rachunek]]
+krok = "otrzymano_po_numerze"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["dane.otrzymano_poza_ksef", "dane.numer_nadano"]
+wynik = false
+podstawy = []
+
+[[rachunek]]
+krok = "otrzymana"
+dzialanie = "ustal"
+z = ["dane.sposob", "dane.awaria_po_wystawieniu", "dane.numer_nadano", "dane.otrzymano_poza_ksef"]
+wynik = true
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "data_otrzymania"
+dzialanie = "ustal"
+z = ["dane.otrzymano_poza_ksef"]
+wynik = 2026-02-10
+podstawy = [3]
+
+[ustalenia]
+data_wystawienia = 2026-02-06
+otrzymana = true
+data_otrzymania = 2026-02-10
+otrzymano_po_numerze = false
+
+[[pominiete]]
+pole = "nabywca_ust4"
+powod = "w tym stanie faktycznym pole nie wchodzi do wyniku"
+podstawy = []
+
+[autor]
+sesja = "335-E44-Faktury"
+dzien = 2027-01-02

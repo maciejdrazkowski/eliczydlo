@@ -1,0 +1,17 @@
+pytanie = "Czy dowód korygujący ma tylko kwoty dodatnie albo tylko ujemne, jak wymaga ustawa o rachunkowości?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+najmniejsza = "Najmniejsza kwota pozycji dowodu, ze znakiem"
+najwieksza = "Największa kwota pozycji dowodu, ze znakiem"
+
+[kwoty]
+
+[ustalenia]
+tylko_dodatnie = "Wszystkie kwoty pozycji są dodatnie"
+tylko_ujemne = "Wszystkie kwoty pozycji są ujemne"
+
+[odmowy]
+"ksiegi.korekta_mieszane_znaki" = "kwoty są dodatnie i ujemne albo jest zero, więc dowodu korygującego nie wolno zapisać jako jednego"
+"ksiegi.nie_prowadzi_ksiag" = "firma na KPiR albo w ewidencji ryczałtu nie prowadzi ksiąg rachunkowych"
+"przepisy.brak_reguly" = "dzień jest przed początkiem reguły ksiąg, więc przepisu nie ma"

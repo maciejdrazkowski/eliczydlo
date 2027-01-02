@@ -75,7 +75,7 @@ podstawy = [2]
 [odmowa]
 kod = "pcc.oplaty_bez_odliczenia"
 pole = "oplaty"
-z = ["dane.oplaty"]
+z = ["dane.oplaty", "dane.czas_uzywania"]
 podstawy = [3, 4]
 
 [autor]

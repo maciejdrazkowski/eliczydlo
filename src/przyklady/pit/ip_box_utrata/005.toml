@@ -1,0 +1,28 @@
+opis = "Spółka z o.o.: utratę prawa IP Box rozlicza spółka w module CIT, a nie osoba fizyczna, więc program odmawia."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+lata = [
+  { rok = "2025", kwalifikowany = "20000.00", podstawa_surowa = "50000.00", podatek = "2500.00" },
+  { rok = "2026", kwalifikowany = "10000.00", podstawa_surowa = "10000.00", podatek = "500.00" },
+]
+
+[[pominiete]]
+pole = "lata"
+powod = "Przy spółce z o.o. program odmawia przed rachunkiem, więc lata nie wchodzą do obliczeń."
+podstawy = []
+
+[odmowa]
+kod = "pit.ip_box_utrata_spolka"
+z = []
+podstawy = []
+
+[autor]
+sesja = "330-E39-PitBR"
+dzien = 2027-01-02

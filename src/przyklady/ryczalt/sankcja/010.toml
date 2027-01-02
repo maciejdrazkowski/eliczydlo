@@ -8,6 +8,7 @@ opodatkowanie = "RYCZALT"
 vat = "ZWOLNIONY"
 
 [dane]
+dzien = 2026-01-01
 przychod = "3"
 stawka = "0.15"
 sprzedaz_rolna = false
@@ -96,6 +97,11 @@ dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
 z = ["krok.ryczalt_przed_zaokragleniem"]
 wynik = "2"
 podstawy = [2]
+
+[[pominiete]]
+pole = "dzien"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
 
 [[pominiete]]
 pole = "sprzedaz_rolna"

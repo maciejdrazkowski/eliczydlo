@@ -1,0 +1,50 @@
+# plan N11-2-9, wiersz 9-04, termin przed 1.01.2027 (odmowa)
+opis = "Termin złożenia 31 grudnia 2026 r.: przepisu o piśmie automatycznym jeszcze nie ma."
+na_dzien = 2026-12-31
+brak = ["zatwierdzono"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+termin_zlozenia = 2026-12-31
+pelne_dane = true
+odrzucono = false
+zlozono_inaczej = false
+
+[[podstawa]]
+eli = "DU/2026/1098"
+jednostka = "art. 46"
+cytat = "Ustawa wchodzi w życie z dniem 1 stycznia 2027 r."
+
+[[pominiete]]
+pole = "termin_zlozenia"
+powod = "odmowa zapada przed czytaniem dnia złożenia, bo przepisu na ten dzień nie ma"
+podstawy = []
+
+[[pominiete]]
+pole = "pelne_dane"
+powod = "odmowa zapada przed czytaniem danych pisma"
+podstawy = []
+
+[[pominiete]]
+pole = "odrzucono"
+powod = "odmowa zapada przed czytaniem danych pisma"
+podstawy = []
+
+[[pominiete]]
+pole = "zlozono_inaczej"
+powod = "odmowa zapada przed czytaniem danych pisma"
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["na_dzien"]
+podstawy = [1]
+
+[autor]
+sesja = "325-E36-OrdD"
+dzien = 2027-01-02

@@ -36,8 +36,8 @@ cytat = "wydatków ponoszonych przez podatnika z tytułu użytkowania sieci Inte
 
 [[podstawa]]
 eli = "DU/2026/1541"
-jednostka = "art. 5 ust. 2"
-cytat = "Przepis ust. 1 stosuje się odpowiednio do podatników"
+jednostka = "art. 1 pkt 1 lit. a"
+cytat = "uchyla się pkt 6a"
 
 [[podstawa]]
 eli = "DU/2026/1541"
@@ -72,6 +72,7 @@ podstawy = [3]
 id = "internet_bez_ulgi"
 klucz = "pit.internet_bez_ulgi"
 wartosc = true
+podstawy = [4]
 
 [[rachunek]]
 krok = "zwiazki"
@@ -92,7 +93,7 @@ krok = "internet_prawo"
 dzialanie = "ustal"
 z = ["dane.internet_pierwszy_rok"]
 wynik = true
-podstawy = [4, 3, 5]
+podstawy = [3, 5]
 
 [[rachunek]]
 krok = "internet"

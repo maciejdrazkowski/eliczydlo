@@ -1,0 +1,68 @@
+opis = "Komunikat w środkach przekazu 8.01.2027 w terminie zwalnia z dosyłki faktury z awarii."
+na_dzien = 2027-01-04
+brak = []
+dni_wolne = [2027-01-06]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+tryb = "AWARIA"
+koniec_przyczyny = 2027-01-04
+kolejne = [ { zamieszczono = 2027-01-08, srodki_przekazu = true } ]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106nf ust. 4"
+cytat = "W terminie 7 dni roboczych od dnia zakończenia awarii Krajowego Systemu e-Faktur, o której mowa w ust. 1, wskazanego w komunikacie o zakończeniu tej awarii, podatnik jest obowiązany do przesłania do Krajowego Systemu e-Faktur faktur, o których mowa w ust. 1"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 1"
+cytat = "Jeżeli początkiem terminu określonego w dniach jest pewne zdarzenie, przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło. Upływ ostatniego z wyznaczonej liczby dni uważa się za koniec terminu."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106nf ust. 7"
+cytat = "W przypadku gdy w okresie trwania awarii Krajowego Systemu e-Faktur, o której mowa w art. 106ne ust. 1, albo w terminie, o którym mowa w ust. 4 i 5, został zamieszczony komunikat o wystąpieniu awarii, o którym mowa w art. 106ne ust. 3, przepisów ust. 4–6 nie stosuje się."
+
+
+[[fakt]]
+id = "awaria"
+klucz = "faktury.doslanie_awaria"
+czesc = "liczba"
+dzien = 2027-01-04
+wartosc = "7"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "granica"
+dzialanie = "przesun:DNI_ROBOCZE"
+z = ["dane.koniec_przyczyny", "fakt.awaria"]
+wynik = 2027-01-14
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "w_terminie.0"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.kolejne.0.zamieszczono", "krok.granica"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "dosylka_wymagana"
+dzialanie = "ustal"
+z = ["dane.tryb", "dane.kolejne.0.srodki_przekazu"]
+wynik = false
+podstawy = [3]
+
+[ustalenia]
+"w_terminie.0" = true
+dosylka_wymagana = false
+
+[autor]
+sesja = "335-E44-Faktury"
+dzien = 2027-01-02

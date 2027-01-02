@@ -1,0 +1,29 @@
+pytanie = "Jaki symbol, okres, typ i numer identyfikatora oraz numer mikrorachunku przypadają na wpłatę podatku z mikrorachunku?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+tytul = "rodzaj wpłaty z listy TytulWplaty"
+okres = "okres, za który płaci się podatek; rodzaj okresu wynika z długości"
+zaplata = "dzień zapłaty; od niego zależy, czy obowiązuje mikrorachunek"
+osoba_fizyczna = "czy podatnik jest osobą fizyczną"
+podatnik_vat = "czy podatnik jest zarejestrowany w VAT na dzień zapłaty, czynny albo zwolniony"
+nierejestrowana_z_kasa = "działalność nierejestrowana z kasą rejestrującą"
+nip = "NIP podatnika, gdy go ma"
+pesel = "PESEL podatnika, gdy go ma"
+
+[kwoty]
+
+[ustalenia]
+symbol = "symbol formularza, który trafia na przelew"
+okres = "okres w formacie rok, kwartał albo miesiąc"
+typ_identyfikatora = "NIP albo PESEL"
+identyfikator = "numer NIP albo PESEL"
+numer = "26-cyfrowy numer mikrorachunku podatkowego"
+
+[odmowy]
+"ordynacja.brak_nip" = "podatnik z VAT albo niebędący osobą fizyczną nie podał NIP"
+"ordynacja.brak_pesel" = "osoba fizyczna bez VAT nie podała PESEL"
+"ordynacja.brak_vat_wspolnika" = "wspólnik nie zaznaczył, czy jest zarejestrowany w VAT"
+"ordynacja.zly_identyfikator" = "numer ma złą długość albo cyfrę kontrolną"
+"ordynacja.zly_okres_wplaty" = "wpłata nie dotyczy takiego okresu"
+"przepisy.brak_reguly" = "dzień zapłaty jest przed 1.01.2027 r., więc mikrorachunku nie ma w przepisach"

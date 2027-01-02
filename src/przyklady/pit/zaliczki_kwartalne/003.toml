@@ -1,0 +1,69 @@
+opis = "Sprzedaż 2025 r. 8 517 001 zł przekracza limit 8 517 000 zł: zaliczek kwartalnych nie można płacić."
+na_dzien = 2026-12-31
+brak = ["wczesniejsza_dzialalnosc"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rok = "2026"
+rozpoczecie = 2015-03-01
+sprzedaz_brutto_poprzedni_rok = "8517001"
+kurs_euro = "4.2587"
+
+[[pominiete]]
+pole = "rok"
+powod = "rok podatkowy wyznacza na_dzien, w rachunku nie wchodzi"
+podstawy = []
+
+[[fakt]]
+id = "limit_eur"
+klucz = "pit.maly_podatnik_limit"
+wartosc = "2000000"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 5a pkt 20"
+cytat = "nie przekroczyła w poprzednim roku podatkowym wyrażonej w złotych kwoty odpowiadającej równowartości 2 000 000 euro"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 3g"
+cytat = "mogą wpłacać zaliczki kwartalne"
+
+[[rachunek]]
+krok = "limit_eur_zl"
+dzialanie = "iloczyn"
+z = ["fakt.limit_eur", "dane.kurs_euro"]
+wynik = "8517400"
+podstawy = [1]
+
+[[rachunek]]
+krok = "limit_zl"
+dzialanie = "zaokraglij:TYSIAC_ZL_OD_POLOWY"
+z = ["krok.limit_eur_zl"]
+wynik = "8517000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "sprzedaz_w_limicie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.sprzedaz_brutto_poprzedni_rok", "krok.limit_zl"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwartalne_dozwolone"
+dzialanie = "ustal"
+z = ["dane.rozpoczecie", "krok.sprzedaz_w_limicie"]
+wynik = false
+podstawy = [2]
+
+[odmowa]
+kod = "pit.kwartalne_niedozwolone"
+z = ["dane.sprzedaz_brutto_poprzedni_rok", "krok.limit_zl"]
+podstawy = [1]

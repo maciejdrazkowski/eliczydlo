@@ -36,6 +36,7 @@ podstawy = [1]
 
 [odmowa]
 kod = "rdzen.aport_brak_uzasadnienia"
+pole = "uzasadnienie_ekonomiczne"
 z = ["dane.uzasadnienie_ekonomiczne"]
 podstawy = [2]
 

@@ -1,0 +1,77 @@
+opis = "Działalność prowadzona od 2019 roku, przychodu za poprzedni rok brak: program odmawia, limitu nie wolno liczyć od zera."
+na_dzien = 2026-01-01
+brak = ["data_oswiadczenia", "data_rezygnacji", "przychod_poprzedni", "rozpoczecie"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+wybor_z_lat = false
+
+[[fakt]]
+id = "k_lat"
+klucz = "pit.kasowa_wybor"
+czesc = "lat_po"
+wartosc = "0"
+podstawy = [1]
+
+[[fakt]]
+id = "k_mies"
+klucz = "pit.kasowa_wybor"
+czesc = "miesiac"
+wartosc = "2"
+podstawy = [1]
+
+[[fakt]]
+id = "k_dzien"
+klucz = "pit.kasowa_wybor"
+czesc = "dzien"
+wartosc = "20"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14c ust. 1 pkt 3"
+cytat = "złoży właściwemu naczelnikowi urzędu skarbowego sporządzone na piśmie oświadczenie o wyborze metody kasowej rozliczania przychodów w terminie do dnia 20 lutego roku podatkowego"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy, chyba że ustawy podatkowe stanowią inaczej."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14c ust. 1 pkt 1"
+cytat = "nie przekroczyły kwoty 2 000 000 zł"
+
+[[pominiete]]
+pole = "wybor_z_lat"
+powod = "Wybór z lat wchodzi do wyniku przez krok stosuje."
+podstawy = []
+
+[[rachunek]]
+krok = "termin_bazowy"
+dzialanie = "data_roku"
+z = ["na_dzien", "fakt.k_lat", "fakt.k_mies", "fakt.k_dzien"]
+wynik = 2026-02-20
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_bazowy"]
+wynik = 2026-02-20
+podstawy = [1, 2]
+
+[odmowa]
+kod = "pit.kasowa_brak_przychodu"
+pole = "przychod_poprzedni"
+z = ["dane.przychod_poprzedni"]
+podstawy = [3]
+
+[autor]
+sesja = "331-E40-PitWaluty"
+dzien = 2027-01-02

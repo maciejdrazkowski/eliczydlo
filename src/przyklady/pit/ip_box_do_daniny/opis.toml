@@ -1,0 +1,15 @@
+pytanie = "Ile dochodu z IP Box wchodzi do podstawy daniny solidarnościowej za dany rok i kiedy program odmawia? Stan liczy się na na_dzien z wydruku, czyli 31 grudnia roku podatkowego."
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+podstawa = "podstawa z IP Box za rok, w pełnych złotych"
+
+[kwoty]
+ip_box_danina = "Podstawa daniny z IP Box"
+
+[ustalenia]
+
+[odmowy]
+"pit.ip_box_do_daniny_ryczalt" = "ryczałt: daniny z IP Box program nie liczy"
+"pit.ip_box_do_daniny_spolka" = "spółka z o.o. rozlicza daninę w module CIT"
+"pit.ip_box_do_daniny_u_wspolnika" = "spółka cywilna nie płaci daniny sama, płaci ją wspólnik według udziału"

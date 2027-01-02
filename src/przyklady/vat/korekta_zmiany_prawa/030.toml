@@ -1,6 +1,6 @@
 opis = "Pozostałe rzeczy używane, utrata 1.01.2029 po granicy: korekty nie ma."
 na_dzien = 2029-01-01
-brak = ["wartosc_poczatkowa", "rok_oddania", "rok_pierwszej_korekty", "proporcja_roku_zmiany", "niewykorzystany"]
+brak = ["wartosc_poczatkowa", "rok_oddania", "proporcja_roku_zmiany", "niewykorzystany"]
 
 [cechy]
 forma = "JDG"
@@ -9,6 +9,7 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
+rok_pierwszej_korekty = "2029"
 rodzaj = "POZOSTALE_UZYWANE"
 kierunek = "UTRATA_PRAWA"
 podatek = "2300.00"
@@ -91,3 +92,8 @@ korekta = false
 [autor]
 sesja = "207-V3-PrzykladyVat"
 dzien = 2027-01-02
+
+[[pominiete]]
+pole = "rok_pierwszej_korekty"
+powod = "rok zmiany to rok dnia zdarzenia, ta gałąź reguły go nie czyta, więc nie wchodzi do rachunku"
+podstawy = []

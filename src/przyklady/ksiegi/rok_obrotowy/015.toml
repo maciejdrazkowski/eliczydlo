@@ -1,0 +1,35 @@
+opis = "Firma na KPiR nie prowadzi ksiąg rachunkowych, więc granic roku obrotowego nie sprawdza się: odmowa."
+na_dzien = 2027-01-01
+brak = ["przyjety_od", "podstawa_zamkniecia", "koniec_przed_skroceniem"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[autor]
+sesja = "323-E34-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+rodzaj = "ZWYKLY"
+
+[dane.okres]
+od = 2027-01-01
+do = 2027-12-31
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Dla KPiR ta reguła nie czyta tego pola, bo księgi rachunkowe nie dotyczą firmy."
+podstawy = []
+
+[[pominiete]]
+pole = "okres"
+powod = "Dla KPiR ta reguła nie czyta tego pola, bo księgi rachunkowe nie dotyczą firmy."
+podstawy = []
+
+[odmowa]
+kod = "ksiegi.nie_prowadzi_ksiag"
+z = []
+podstawy = []

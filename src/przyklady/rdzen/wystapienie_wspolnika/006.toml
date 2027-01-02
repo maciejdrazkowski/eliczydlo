@@ -1,14 +1,43 @@
 opis = "Wspólnik na ryczałcie: program nie liczy wystąpienia, więc dane nie mają znaczenia."
 na_dzien = 2026-07-10
-brak = ["srodki", "nadwyzka", "wyplaty", "wydatki_niekosztowe", "wydatki_na_udzial"]
 
 [cechy]
 forma = "SPOLKA_CYWILNA"
-ksiega = "EWIDENCJA"
+ksiega = "EWIDENCJA_RYCZALTU"
 opodatkowanie = "RYCZALT"
 vat = "CZYNNY"
 
 [dane]
+srodki = "100000.00"
+nadwyzka = "60000.00"
+wyplaty = "20000.00"
+wydatki_niekosztowe = "5000.00"
+wydatki_na_udzial = "50000.00"
+
+[[pominiete]]
+pole = "srodki"
+powod = "program nie liczy wystąpienia na ryczałcie, kwota nie wchodzi do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "nadwyzka"
+powod = "program nie liczy wystąpienia na ryczałcie, kwota nie wchodzi do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "wyplaty"
+powod = "program nie liczy wystąpienia na ryczałcie, kwota nie wchodzi do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "wydatki_niekosztowe"
+powod = "program nie liczy wystąpienia na ryczałcie, kwota nie wchodzi do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "wydatki_na_udzial"
+powod = "program nie liczy wystąpienia na ryczałcie, kwota nie wchodzi do odmowy"
+podstawy = []
 
 [odmowa]
 kod = "rdzen.wystapienie_ryczalt"

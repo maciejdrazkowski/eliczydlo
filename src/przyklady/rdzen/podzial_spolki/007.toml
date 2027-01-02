@@ -14,10 +14,31 @@ uchwala = 2027-06-10
 plan_na_stronie = false
 drugie = 2027-05-13
 
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera przebieg podziału, odmowa zapada przy drugim zawiadomieniu"
+podstawy = []
+
+[[pominiete]]
+pole = "uchwala"
+powod = "termin liczy się od dnia uchwały, ale odmowa zapada przed porównaniem dni"
+podstawy = []
+
+[[pominiete]]
+pole = "plan_na_stronie"
+powod = "sposób jawności planu nie wchodzi do odmowy o drugim zawiadomieniu"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 539 § 1"
+cytat = "a drugiego w odstępie nie krótszym niż dwa tygodnie od daty pierwszego zawiadomienia."
+
 [odmowa]
 kod = "rdzen.brak_pierwszego_zawiadomienia"
+pole = "pierwsze"
 z = ["dane.drugie"]
-podstawy = []
+podstawy = [1]
 
 [autor]
 sesja = "133-P5-PrzykladyRdzen"

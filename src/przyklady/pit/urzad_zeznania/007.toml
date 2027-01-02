@@ -1,0 +1,23 @@
+opis = "Wspólnik spółki cywilnej mieszkający w Polsce bez podanego urzędu właściwego: program nie wskazuje urzędu."
+na_dzien = 2027-04-30
+brak = ["urzad_w_dniu", "urzad_ostatni", "urzad_zagraniczny"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+rezydencja = "POLSKA"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 45 ust. 1b"
+cytat = "jest urząd skarbowy, przy pomocy którego naczelnik urzędu skarbowego właściwy według miejsca zamieszkania podatnika w dniu składania zeznania wykonuje swoje zadania"
+
+[odmowa]
+kod = "pit.zeznanie_brak_urzedu"
+pole = "urzad_w_dniu"
+z = ["dane.rezydencja"]
+podstawy = [1]

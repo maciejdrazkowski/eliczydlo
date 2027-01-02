@@ -15,7 +15,7 @@ stawka = "stawka ryczałtu od przychodu ze zbycia"
 
 [ustalenia]
 sposob = "sposób opodatkowania: ryczalt, art_30e albo poza_ryczaltem"
-punkt = "punkt ewidencji, według którego liczy się stawka: PUNKT_7 albo ZBYCIE_PRAW"
+punkt = "punkt ewidencji, według którego liczy się stawka: P7 albo ZBYCIE_PRAW"
 przed_uplywem = "zbycie mieszkania nastąpiło przed upływem pięciu lat"
 niskocenny_wylaczony = "wartość początkowa nie przekracza 1500 zł, więc składnik jest poza ryczałtem"
 nabyte_przed_2022 = "rzecz po leasingu nabyta do 31.12.2021 r."

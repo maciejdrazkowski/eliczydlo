@@ -1,0 +1,227 @@
+opis = "Jedno prawo IP Box, koszty nexus 10 i 3,10 zł: wskaźnik 0,9923664122137404580152671756, podstawa 59 542 zł, podatek 2 977 zł, poza stawką 458,02 zł."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+prawa = [
+  { id = "1", mozna_ustalic = true, utracone = false, czesci = [ { przychod = "100000.00", koszt = "40000.00", udzial_licznik = "1", udzial_mianownik = "1" } ], nexus_a = "10.00", nexus_b = "0.00", nexus_c = "3.10", nexus_d = "0.00", br_biezace = "0.00", straty = [], br_reszty = [] },
+]
+
+[[fakt]]
+id = "stawka"
+klucz = "pit.ip_box_stawka"
+wartosc = "0.05"
+podstawy = [1]
+
+[[fakt]]
+id = "mnoznik"
+klucz = "pit.ip_box_mnoznik"
+wartosc = "1.3"
+podstawy = [2]
+
+[[fakt]]
+id = "maksimum"
+klucz = "pit.ip_box_wskaznik_max"
+wartosc = "1"
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30ca ust. 1"
+cytat = "wynosi 5 % podstawy opodatkowania"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30ca ust. 4"
+cytat = "w którym poszczególne litery oznaczają koszty faktycznie poniesione przez podatnika na"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30ca ust. 6"
+cytat = "jest większa od 1, przyjmuje się, że wartość ta wynosi 1"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "zaokrągla się do pełnych złotych w ten sposób, że końcówki kwot wynoszące mniej niż 50 groszy pomija się, a końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+
+[[rachunek]]
+krok = "netto_1_1"
+dzialanie = "roznica"
+z = ["dane.prawa.0.czesci.0.przychod", "dane.prawa.0.czesci.0.koszt"]
+wynik = "60000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "zero_1"
+dzialanie = "zero"
+z = ["krok.netto_1_1"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dochod_1"
+dzialanie = "wieksza"
+z = ["krok.netto_1_1", "krok.zero_1"]
+wynik = "60000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "nexus_ab_1"
+dzialanie = "suma"
+z = ["dane.prawa.0.nexus_a", "dane.prawa.0.nexus_b"]
+wynik = "10.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "mianownik_1"
+dzialanie = "suma"
+z = ["dane.prawa.0.nexus_a", "dane.prawa.0.nexus_b", "dane.prawa.0.nexus_c", "dane.prawa.0.nexus_d"]
+wynik = "13.10"
+podstawy = [2]
+
+[[rachunek]]
+krok = "licznik_1"
+dzialanie = "iloczyn"
+z = ["krok.nexus_ab_1", "fakt.mnoznik"]
+wynik = "13.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "surowy_1"
+dzialanie = "iloraz"
+z = ["krok.licznik_1", "krok.mianownik_1"]
+wynik = "0.9923664122137404580152671756"
+podstawy = [2]
+
+[[rachunek]]
+krok = "wskaznik_1"
+dzialanie = "mniejsza"
+z = ["krok.surowy_1", "fakt.maksimum"]
+wynik = "0.9923664122137404580152671756"
+podstawy = [3]
+
+[[rachunek]]
+krok = "kwalifikowany_1"
+dzialanie = "iloczyn"
+z = ["krok.dochod_1", "krok.wskaznik_1"]
+wynik = "59541.98473282442748091603054"
+podstawy = [1]
+
+[[rachunek]]
+krok = "poza_5_1"
+dzialanie = "roznica"
+z = ["krok.dochod_1", "krok.kwalifikowany_1"]
+wynik = "458.01526717557251908396946"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa_surowa"
+dzialanie = "suma"
+z = ["krok.kwalifikowany_1"]
+wynik = "59541.98473282442748091603054"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podstawa_surowa"]
+wynik = "59542"
+podstawy = [4]
+
+[[rachunek]]
+krok = "podatek_surowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "fakt.stawka"]
+wynik = "2977.10"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_surowy"]
+wynik = "2977"
+podstawy = [4]
+
+[[rachunek]]
+krok = "dochod_poza_5"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.poza_5_1"]
+wynik = "458.02"
+podstawy = [1]
+
+[[rachunek]]
+krok = "netto_suma"
+dzialanie = "suma"
+z = ["krok.netto_1_1"]
+wynik = "60000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "dochod_wylaczony_surowy"
+dzialanie = "roznica"
+z = ["krok.netto_suma", "krok.dochod_poza_5"]
+wynik = "59541.98"
+podstawy = []
+
+[[rachunek]]
+krok = "dochod_wylaczony"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.dochod_wylaczony_surowy"]
+wynik = "59541.98"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przychod_razem"
+dzialanie = "suma"
+z = ["dane.prawa.0.czesci.0.przychod"]
+wynik = "100000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "koszt_razem"
+dzialanie = "suma"
+z = ["dane.prawa.0.czesci.0.koszt"]
+wynik = "40000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "dochod_razem"
+dzialanie = "suma"
+z = ["krok.dochod_1"]
+wynik = "60000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "br_razem"
+dzialanie = "zero"
+z = ["krok.zero_1"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "strata_razem"
+dzialanie = "zero"
+z = ["krok.zero_1"]
+wynik = "0.00"
+podstawy = [1]
+
+[wynik]
+podstawa = "59542"
+podatek = "2977"
+dochod_wylaczony = "59541.98"
+dochod_poza_5 = "458.02"
+przychod_razem = "100000.00"
+koszt_razem = "40000.00"
+dochod_razem = "60000.00"
+br_razem = "0.00"
+strata_razem = "0.00"
+
+[autor]
+sesja = "330-E39-PitBR"
+dzien = 2027-01-02

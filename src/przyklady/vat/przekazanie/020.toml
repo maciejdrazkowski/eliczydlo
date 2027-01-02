@@ -1,0 +1,32 @@
+opis = "Towar na cele osobiste, nie wiadomo, czy przysługiwało odliczenie: odmowa."
+na_dzien = 2026-04-10
+brak = ["prawo_do_odliczenia", "suma_roku_osoby", "cena_jednostkowa", "probka_spelnia_warunki"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "TOWAR_CELE_OSOBISTE"
+cel_firmowy = false
+podstawa = "200.00"
+stawka = "PODSTAWOWA"
+w_ewidencji_osob = false
+pojazd_50 = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 7 ust. 2"
+cytat = "jeżeli podatnikowi przysługiwało, w całości lub w części, prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego"
+
+[odmowa]
+kod = "vat.przekazanie_brak_odliczenia"
+pole = "prawo_do_odliczenia"
+z = ["dane.prawo_do_odliczenia"]
+podstawy = [1]
+
+[autor]
+sesja = "352-E51-VatUe"
+dzien = 2027-01-02

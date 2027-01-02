@@ -1,0 +1,105 @@
+opis = "Korekta po kontroli z różnicą 50 zł: protokół 5.03.2027, 30 dni wypada w niedzielę 4.04.2027 i termin nie przesuwa się na dzień roboczy."
+na_dzien = 2027-03-05
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+przyczyna = "KONTROLA"
+dzien = 2027-03-05
+roznica_podstawy = "50.00"
+podstawa_deklarowana = false
+obnizenie_deklarowanej = false
+tylko_deklaracja = false
+
+[[pominiete]]
+pole = "obnizenie_deklarowanej"
+powod = "Obniżenie podstawy to odmowa, a ten przykład jej nie dotyczy."
+podstawy = []
+
+[[rachunek]]
+krok = "prog"
+dzialanie = "przyjmij"
+z = ["fakt.prog"]
+wynik = "2.20"
+podstawy = [1]
+
+[[rachunek]]
+krok = "prog_nieprzekroczony"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.roznica_podstawy", "krok.prog"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "korekta_wymagana"
+dzialanie = "ustal"
+z = ["dane.podstawa_deklarowana", "krok.prog_nieprzekroczony"]
+wynik = true
+podstawy = [1, 3]
+
+[[rachunek]]
+krok = "po_kontroli"
+dzialanie = "ustal"
+z = ["dane.przyczyna"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "raport_korygujacy"
+dzialanie = "ustal"
+z = ["dane.tylko_deklaracja"]
+wynik = true
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "zus.termin_korekty_po_kontroli"
+dzialanie = "przesun:DNI"
+z = ["dane.dzien", "fakt.termin_kontrola"]
+wynik = 2027-04-04
+podstawy = [2]
+
+[[fakt]]
+id = "prog"
+klucz = "zus.korekta_prog_podstawy"
+wartosc = "2.20"
+podstawy = [1]
+
+[[fakt]]
+id = "termin_kontrola"
+klucz = "zus.termin_korekty_po_kontroli"
+wartosc = "30"
+czesc = "liczba"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 41 ust. 6a"
+cytat = "Nie koryguje się danych podanych w imiennym raporcie miesięcznym w przypadku stwierdzenia przez płatnika składek we własnym zakresie lub przez Zakład różnicy w podstawie wymiaru składek w wysokości nieprzekraczającej 2,20 zł"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 41 ust. 7b pkt 2"
+cytat = "imienny raport miesięczny korygujący powinien być złożony niepóźniej niż w terminie 30 dni od dnia otrzymania protokołu kontroli"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 47 ust. 3"
+cytat = "Płatnik składek jest obowiązany złożyć, z zastrzeżeniem ust. 3a, deklarację rozliczeniową korygującą w formie nowego dokumentu zawierającego wszystkie prawidłowe dane określone w art. 46 ust. 4 w każdym przypadku, o którym mowa w art. 41 ust. 6, łącznie z raportem miesięcznym korygującym"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 47 ust. 3a"
+cytat = "Imiennych raportów miesięcznych nie składa się w przypadku, gdy korekta dotyczy wyłącznie danych wykazanych w deklaracji rozliczeniowej."
+
+[ustalenia]
+korekta_wymagana = true
+raport_korygujacy = true
+"zus.termin_korekty_po_kontroli" = 2027-04-04
+
+[autor]
+sesja = "336-E45-Zus"
+dzien = 2027-01-02

@@ -37,7 +37,7 @@ cytat = "na rachunek inny niż zawarty na dzień zlecenia przelewu w wykazie pod
 [odmowa]
 kod = "vat.wykaz_nieznany"
 pole = "wykaz"
-z = ["dane.zlecenie"]
+z = ["dane.dostawca_czynny", "dane.kontrahent_przedsiebiorca", "dane.wartosc_transakcji", "dane.wykaz", "dane.mpp", "dane.rozlicza_nabywca", "dane.rachunek_banku_z_informacja", "dane.zlecenie", "dane.pierwsza_zaplata"]
 podstawy = [1, 2]
 
 [autor]

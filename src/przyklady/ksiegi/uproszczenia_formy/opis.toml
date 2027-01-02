@@ -1,0 +1,14 @@
+pytanie = "Czy jednostka może stosować uproszczenia formy: amortyzację według zasad podatkowych i pominięcie rozliczeń międzyokresowych pracowniczych?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+
+[kwoty]
+
+[ustalenia]
+forma_dopuszcza_amortyzacje_podatkowa = "Forma dopuszcza amortyzację według zasad podatkowych"
+forma_dopuszcza_pominiecie_rmk = "Forma dopuszcza pominięcie rozliczeń międzyokresowych pracowniczych"
+
+[odmowy]
+"ksiegi.nie_prowadzi_ksiag" = "firma na KPiR albo w ewidencji ryczałtu nie prowadzi ksiąg rachunkowych"
+"przepisy.brak_reguly" = "dzień jest przed początkiem reguły ksiąg, więc przepisu nie ma"

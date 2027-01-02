@@ -1,0 +1,29 @@
+opis = "Komunikat zamieszczony 5.02.2026 przed wystawieniem faktury 6.02.2026 jest odrzucany."
+na_dzien = 2026-02-06
+brak = ["koniec_przyczyny"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+tryb = "OFFLINE24"
+kolejne = [ { zamieszczono = 2026-02-05, srodki_przekazu = false } ]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106nha pkt 1"
+cytat = "przepisy art. 106nf ust. 4, 5, 7–11 i 13 stosuje się odpowiednio"
+
+
+[odmowa]
+kod = "faktury.komunikat_przed_wystawieniem"
+pole = "kolejne.0.zamieszczono"
+z = ["dane.tryb", "dane.kolejne.0.zamieszczono", "na_dzien"]
+podstawy = [1]
+
+[autor]
+sesja = "335-E44-Faktury"
+dzien = 2027-01-02

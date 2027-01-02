@@ -7,6 +7,7 @@ straż sesji, pliki stanu i szablony działają naprawdę. Pliki stanu powstają
 from __future__ import annotations
 
 import json
+import re
 import stat
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,7 +19,10 @@ from fastapi.testclient import TestClient
 
 from eliczydlo.okno.wybor import NAZWA_WYNIKU_KSIEG, NAZWA_ZLECENIA_KSIEG
 from eliczydlo.operacje.deklaracja import StanWykonania
-from eliczydlo.operacje.wykonanie import Przygotowane, Wykonanie
+from eliczydlo.operacje.wykonanie import Przygotowane, Wykonanie, Zlecenie
+from eliczydlo.przeniesienie.dowod import DowodTabeli, Suma
+from eliczydlo.przeniesienie.operacje import ZATWIERDZ
+from eliczydlo.przeniesienie.raport import Raport
 from eliczydlo.przeniesienie.zlecenie import ZlecenieKsiag
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
@@ -41,6 +45,7 @@ ADRES_ZATWIERDZ = f"/firmy/{NIP}/nowe-ksiegi/zatwierdz"
 ADRES_COFNIJ = f"/firmy/{NIP}/nowe-ksiegi/cofnij"
 ADRES_AKTUALIZUJ = f"/firmy/{NIP}/nowe-ksiegi/aktualizuj"
 ADRES_DALEJ = f"/firmy/{NIP}/nowe-ksiegi/dalej"
+ADRES_RAPORT = f"/firmy/{NIP}/nowe-ksiegi/raport"
 ADRES_SPRAWDZ = f"/firmy/{NIP}/nowe-ksiegi/sprawdz"
 SKROT_RAPORTU = "raport-fikcyjny"
 SKROT_PODGLADU = "podglad-fikcyjny"
@@ -368,3 +373,71 @@ def test_polecenia_administratora_niosa_skrot_i_id(tmp_path: Path) -> None:
     assert "--skrot-raportu " + "a" * 16 in polecenia[1]
     for polecenie in polecenia:
         assert len(polecenie.rsplit(" ", 1)[1]) == 32
+
+
+def _raport_zgodny() -> Raport:
+    # Raport z fikcyjnymi sumami, taki jak zapisuje sprawdzenie bez różnic
+    return Raport(
+        skrot=SKROT_RAPORTU,
+        zgodny=True,
+        pelny=True,
+        brakujace_moduly=(),
+        tabele=(DowodTabeli(tabela="faktura", wierszy_przed=3, wierszy_po=3, sumy=(), roznice=()),),
+        kontrole=(Suma(nazwa="przychod", przed="1500.00", po="1500.00"),),
+        sprawy=(),
+        przyjete=(),
+        pominiete=(),
+        zmiany=(),
+        ostrzezenia=(),
+        odmowy=(),
+        niesprawdzone=(),
+    )
+
+
+def test_raport_zgodny_niesie_id_polecenia_do_zgody(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ust = _ustawienia(tmp_path)
+    _firma(ust, tmp_path)
+    klient = _klient(ust, [])
+    monkeypatch.setattr(nowe_ksiegi, "_raport_zapisany", lambda _config: _raport_zgodny())
+
+    tekst = klient.get(ADRES_RAPORT).text
+
+    # Zgoda z tego formularza dostaje id, a ponowne wysłanie z tym samym id nie tworzy drugiego zatwierdzenia
+    assert re.search(r'name="id_polecenia" value="[0-9a-f]{32}"', tekst) is not None
+    assert f'name="skrot_raportu" value="{SKROT_RAPORTU}"' in tekst
+
+
+def test_zgoda_z_tym_samym_id_idzie_do_operacji_dwa_razy_z_ta_sama_wartoscia(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ust = _ustawienia(tmp_path)
+    _firma(ust, tmp_path)
+    klient = _klient(ust, [])
+    wywolania: list[tuple[str, str]] = []
+
+    def wykonaj_stub(*argumenty: object) -> Wykonanie[object]:
+        # Operacja po pierwszym wywołaniu zna id i odpowiada tak samo, więc druga zgoda nie jest nowym zatwierdzeniem
+        zlecenie = argumenty[1]
+        assert isinstance(zlecenie, Zlecenie)
+        wywolania.append((zlecenie.op.klucz, zlecenie.id_polecenia))
+        return Wykonanie(
+            id_polecenia=zlecenie.id_polecenia,
+            operacja=zlecenie.op.klucz,
+            stan=StanWykonania.WYKONANE,
+            wynik=None,
+            odmowa=None,
+            powtorka=len(wywolania) > 1,
+        )
+
+    monkeypatch.setattr(przelaczenie, "wykonaj", wykonaj_stub)
+    monkeypatch.setattr(przelaczenie, "przygotuj", lambda *_a: _podglad(SKROT_PODGLADU))
+    dane = {"csrf": CSRF, "skrot_raportu": SKROT_RAPORTU, "id_polecenia": ID}
+
+    pierwsza = klient.post(ADRES_ZATWIERDZ, data=dane, headers=NAGLOWEK_ZRODLA)
+    druga = klient.post(ADRES_ZATWIERDZ, data=dane, headers=NAGLOWEK_ZRODLA)
+
+    assert pierwsza.status_code == 200
+    assert druga.status_code == 200
+    assert "Przełącz" in pierwsza.text
+    assert "Przełącz" in druga.text
+    assert wywolania == [(ZATWIERDZ.klucz, ID), (ZATWIERDZ.klucz, ID)]

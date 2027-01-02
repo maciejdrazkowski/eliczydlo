@@ -1,0 +1,36 @@
+opis = "Rok po zmianie dla jednoosobowej działalności: rok ma być kalendarzowy, odmowa rok_nie_kalendarzowy."
+na_dzien = 2027-01-01
+brak = ["przyjety_od", "podstawa_zamkniecia", "koniec_przed_skroceniem"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[autor]
+sesja = "323-E34-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+rodzaj = "PO_ZMIANIE"
+
+[dane.okres]
+od = 2027-01-01
+do = 2028-11-30
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Rodzaj wybiera gałąź reguły i nie wchodzi do dni."
+podstawy = []
+
+[odmowa]
+kod = "ksiegi.rok_nie_kalendarzowy"
+pole = "okres.od"
+z = ["dane.okres.od"]
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 11"
+cytat = "Rokiem podatkowym jest rok kalendarzowy, chyba że ustawa podatkowa stanowi inaczej."

@@ -30,15 +30,8 @@ cytat = "a w przypadku podatników zarejestrowanych jako podatnicy VAT zwolnieni
 
 [[rachunek]]
 krok = "vat.vat_r_utrata_zwolnienia"
-dzialanie = "przesun:DNI"
+dzialanie = "ustal"
 z = ["na_dzien", "fakt.utrata"]
-wynik = 2026-01-09
-podstawy = [1]
-
-[[rachunek]]
-krok = "vat.vat_r_utrata_zwolnienia.ustawowy"
-dzialanie = "przyjmij"
-z = ["krok.vat.vat_r_utrata_zwolnienia"]
 wynik = 2026-01-09
 podstawy = [1]
 
@@ -60,7 +53,6 @@ podstawy = [1]
 obowiazek = true
 rodzaj_zgloszenia = "aktualizacja VAT-R"
 "vat.vat_r_utrata_zwolnienia" = 2026-01-09
-"vat.vat_r_utrata_zwolnienia.ustawowy" = 2026-01-09
 
 [autor]
 sesja = "318-E30-VatB"

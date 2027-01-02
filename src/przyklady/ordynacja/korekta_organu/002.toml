@@ -1,0 +1,53 @@
+# plan N11-2-9, wiersz 9-09, własna korekta bez korekty organu
+opis = "Własna korekta podatnika bez korekty organu kończy brak odsetek w dniu tej korekty."
+na_dzien = 2027-04-30
+brak = ["doreczono_korekte"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+termin_platnosci = 2027-04-30
+wlasna_korekta = 2027-05-12
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 1"
+cytat = "Jeżeli początkiem terminu określonego w dniach jest pewne zdarzenie, przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło."
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 35cb ust. 3"
+cytat = "W przypadku gdy przed dokonaniem korekty pisma przez organ podatkowy podatnik skoryguje zeznanie w zakresie, o którym mowa w ust. 1, od zaległości związanych z korektą pisma nie nalicza się odsetek za zwłokę za okres od dnia następującego po dniu upływu terminu płatności podatku do dnia złożenia korekty."
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "bez_odsetek_od"
+dzialanie = "przesun:DNI"
+z = ["dane.termin_platnosci", "krok.jeden"]
+wynik = 2027-05-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "bez_odsetek_do"
+dzialanie = "przyjmij"
+z = ["dane.wlasna_korekta"]
+wynik = 2027-05-12
+podstawy = [2]
+
+[ustalenia]
+bez_odsetek_od = 2027-05-01
+bez_odsetek_do = 2027-05-12
+
+[autor]
+sesja = "325-E36-OrdD"
+dzien = 2027-01-02

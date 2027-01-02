@@ -1,0 +1,23 @@
+pytanie = "Ile zaliczki na PIT trzeba wpłacić za miesiąc, ile jest zaległości i ile można wpłacić dobrowolnie? Zaliczkę za okres można nie wpłacać, gdy podatek od początku roku pomniejszony o wpłaty nie przekracza 1000 zł."
+dzien = "koniec_okresu"
+
+[pola]
+tryb = "MIESIECZNE albo UPROSZCZONE (sposób wpłacania zaliczek)"
+zaliczka = "zaliczka należna za miesiąc przy formie uproszczonej, brak w pozostałych"
+podatek_od_poczatku_roku = "podatek należny od dochodu od początku roku, brak przy formie uproszczonej"
+wymagane_wczesniej = "suma wymaganych zaliczek z poprzednich okresów roku"
+wplacone_do_terminu = "należność pokryta wpłatami z datą nie późniejszą niż termin okresu"
+wplacone_razem = "należność pokryta wszystkimi wpłatami do dnia przykładu"
+bez_zaliczki = "czy cały okres jest zawieszony albo zwolniony"
+
+[kwoty]
+wymagane = "suma zaliczek, które trzeba wpłacić do końca okresu"
+nalezna_za_okres = "zaliczka za okres, czyli wymagane minus wymagane wcześniej"
+zalegla_wczesniejsza = "zaległe z wcześniejszych okresów"
+do_zaplaty = "kwota do zapłaty, obejmuje zaległe z wcześniejszych okresów"
+dobrowolna = "kwota, którą można wpłacić dobrowolnie"
+
+[ustalenia]
+mozna_nie_wplacac = "czy zaliczkę za okres można nie wpłacać przy progu 1000 zł"
+
+[odmowy]

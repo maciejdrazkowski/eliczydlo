@@ -1,0 +1,110 @@
+opis = "B-07 3 miesiące, 10 000, trzeci miesiąc"
+na_dzien = 2026-05-31
+brak = ["data_zakonczenia"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+sposob = "ROWNE_CZESCI"
+kwota = "10000.00"
+data_poniesienia = 2026-03-10
+liczba_miesiecy = "3"
+
+[[pominiete]]
+pole = "sposob"
+powod = "wybiera gałąź, nie wchodzi do rachunku"
+podstawy = []
+
+[[fakt]]
+id = "miesiace"
+klucz = "pit.rozwojowe_miesiace"
+wartosc = "12"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22 ust. 7b pkt 1"
+cytat = "w miesiącu, w którym zostały poniesione albo począwszy od tego miesiąca w równych częściach w okresie niedłuższym niż 12 miesięcy"
+tekst = "DU-1991-350.tj-2026-592.txt:1395"
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "10000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "liczba_miesiecy"
+dzialanie = "przyjmij"
+z = ["dane.liczba_miesiecy"]
+wynik = "3.00"
+podstawy = []
+
+[[rachunek]]
+krok = "okres_dozwolony"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.liczba_miesiecy", "fakt.miesiace"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "czesc_surowa"
+dzialanie = "iloraz"
+z = ["krok.kwota", "krok.liczba_miesiecy"]
+wynik = "3333.333333333333333333333333"
+podstawy = [1]
+
+[[rachunek]]
+krok = "czesc"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.czesc_surowa"]
+wynik = "3333.33"
+podstawy = []
+
+[[rachunek]]
+krok = "ostatni"
+dzialanie = "ustal"
+z = ["na_dzien", "dane.data_poniesienia", "dane.liczba_miesiecy"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "razem_czesci"
+dzialanie = "iloczyn"
+z = ["krok.czesc", "krok.liczba_miesiecy"]
+wynik = "9999.99"
+podstawy = []
+
+[[rachunek]]
+krok = "wczesniejsze"
+dzialanie = "roznica"
+z = ["krok.razem_czesci", "krok.czesc"]
+wynik = "6666.66"
+podstawy = []
+
+[[rachunek]]
+krok = "koszt"
+dzialanie = "roznica"
+z = ["krok.kwota", "krok.wczesniejsze"]
+wynik = "3333.34"
+podstawy = []
+
+[wynik]
+kwota = "10000.00"
+liczba_miesiecy = "3"
+czesc_surowa = "3333.333333333333333333333333"
+czesc = "3333.33"
+wczesniejsze = "6666.66"
+koszt = "3333.34"
+
+[ustalenia]
+okres_dozwolony = true
+
+[autor]
+sesja = "333-E42-PitKwoty"
+dzien = 2027-01-02

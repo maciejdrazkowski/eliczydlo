@@ -1,0 +1,48 @@
+opis = "Spółka cywilna: ulgi B+R nie rozlicza sama spółka, program odmawia i wskazuje wspólnika."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+dochod_dzialalnosci = "100000.00"
+dochod_dostepny = "100000.00"
+przyslugujace = "13000.00"
+reszty = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 8 ust. 2 pkt 2"
+cytat = "ulg podatkowych związanych z prowadzoną działalnością w formie spółki niebędącej osobą prawną"
+
+[[pominiete]]
+pole = "dochod_dzialalnosci"
+powod = "Przy spółce cywilnej program odmawia przed rachunkiem, więc dana nie wchodzi do obliczeń."
+podstawy = [1]
+
+[[pominiete]]
+pole = "dochod_dostepny"
+powod = "Przy spółce cywilnej program odmawia przed rachunkiem, więc dana nie wchodzi do obliczeń."
+podstawy = [1]
+
+[[pominiete]]
+pole = "przyslugujace"
+powod = "Przy spółce cywilnej program odmawia przed rachunkiem, więc dana nie wchodzi do obliczeń."
+podstawy = [1]
+
+[[pominiete]]
+pole = "reszty"
+powod = "Przy spółce cywilnej program odmawia przed rachunkiem, więc dana nie wchodzi do obliczeń."
+podstawy = [1]
+
+[odmowa]
+kod = "pit.ulga_br_u_wspolnika"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "330-E39-PitBR"
+dzien = 2027-01-02

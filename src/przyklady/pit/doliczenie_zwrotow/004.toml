@@ -1,0 +1,32 @@
+opis = "F3 JDG, ewidencja, ryczałt"
+na_dzien = 2026-06-15
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "CZYNNY"
+
+[dane]
+od_dochodu = "200.00"
+od_podatku = "40.00"
+
+[[pominiete]]
+pole = "od_dochodu"
+powod = "odmowa zapada przed rachunkiem, więc pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "od_podatku"
+powod = "odmowa zapada przed rachunkiem, więc pole nie wchodzi do rachunku"
+podstawy = []
+
+[odmowa]
+kod = "pit.przy_ryczalcie"
+z = []
+podstawy = []
+
+[autor]
+sesja = "333-E42-PitKwoty"
+dzien = 2027-01-02

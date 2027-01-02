@@ -44,13 +44,6 @@ wynik = 2027-01-07
 podstawy = [1]
 
 [[rachunek]]
-krok = "rodzaj_zgloszenia"
-dzialanie = "ustal"
-z = ["dane.zarejestrowany"]
-wynik = "aktualizacja VAT-R"
-podstawy = [1]
-
-[[rachunek]]
 krok = "obowiazek"
 dzialanie = "ustal"
 z = ["dane.zarejestrowany", "dane.tylko_dane_z_nip", "dane.zmiana_urzedu"]
@@ -59,7 +52,6 @@ podstawy = [2]
 
 [ustalenia]
 obowiazek = true
-rodzaj_zgloszenia = "aktualizacja VAT-R"
 "vat.vat_r_zmiana_danych" = 2027-01-07
 "vat.vat_r_zmiana_danych.ustawowy" = 2027-01-07
 

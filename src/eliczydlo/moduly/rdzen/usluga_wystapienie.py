@@ -184,25 +184,7 @@ def _sprawdz(k: Kontekst, p: Wystap) -> _Wejscie:
             "Sprawdź obie daty.",
             pole="dzien_otrzymania",
         )
-    _sprawdz_kwoty(p)
     return _Wejscie(osoba_id=osoba_id, okno_do=do)
-
-
-def _sprawdz_kwoty(p: Wystap) -> None:
-    # Nadwyżka może być ujemna, bo strata nie wyłącza niczego. Pozostałe kwoty są wpłatami, więc nie mogą być ujemne.
-    for pole, kwota in (
-        ("srodki", p.srodki),
-        ("wyplaty", p.wyplaty),
-        ("wydatki_niekosztowe", p.wydatki_niekosztowe),
-        ("wydatki_na_udzial", p.wydatki_na_udzial),
-    ):
-        if kwota < 0:
-            raise Odmowa(
-                "rdzen.kwota_ujemna",
-                "Ta kwota nie może być ujemna.",
-                "Popraw kwotę.",
-                pole=pole,
-            )
 
 
 def _sklad(k: Kontekst, p: Wystap, wejscie: _Wejscie) -> _Sklad:

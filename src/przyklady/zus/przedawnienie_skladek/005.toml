@@ -1,0 +1,50 @@
+opis = "Składki zabezpieczone hipoteką przymusową: należność nie przedawnia się, a egzekucja jest tylko z przedmiotu hipoteki; brak daty końca."
+na_dzien = 2027-01-02
+brak = ["zawieszenia", "bieg_na_nowo"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "SKLADKI"
+dzien_odniesienia = 2021-01-20
+zabezpieczona = true
+
+[[pominiete]]
+pole = "dzien_odniesienia"
+powod = "Należność zabezpieczona nie przedawnia się, więc termin płatności nie wchodzi do rachunku."
+podstawy = [2]
+
+[[rachunek]]
+krok = "skladki"
+dzialanie = "ustal"
+z = ["dane.rodzaj"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "nie_przedawnia_sie"
+dzialanie = "ustal"
+z = ["dane.zabezpieczona"]
+wynik = true
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 24 ust. 4"
+cytat = "Należności z tytułu składek ulegają przedawnieniu po upływie 5 lat, licząc od dnia, w którym stały się wymagalne"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 24 ust. 5"
+cytat = "Nie ulegają przedawnieniu należności z tytułu składek zabezpieczone hipoteką lub zastawem"
+
+[ustalenia]
+nie_przedawnia_sie = true
+
+[autor]
+sesja = "336-E45-Zus"
+dzien = 2027-01-02

@@ -1,0 +1,60 @@
+opis = "Maj 2026 r., JDG na skali bez zasiłku: wybór ocenia tylko zasiłek, więc świadczenie 2500 zł i przychód 100 zł nie zmieniają wyniku, zwolnienia nie ma."
+na_dzien = 2026-05-31
+brak = ["zasilek", "podstawa_etatu"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+stopien = "BRAK"
+swiadczenie = "2500.00"
+przychod = "100.00"
+
+[dane.miesiac]
+od = 2026-05-01
+do = 2026-05-31
+
+[[pominiete]]
+pole = "miesiac"
+powod = "Miesiąc wyznacza dzień odczytu świadczenia, nie wchodzi do porównania."
+podstawy = []
+
+[[pominiete]]
+pole = "stopien"
+powod = "Wybór zasiłkowy nie ocenia stopnia niepełnosprawności, ocenia go wybór zdrowotna_zwolnienie."
+podstawy = []
+
+[[pominiete]]
+pole = "swiadczenie"
+powod = "Wybór zasiłkowy ocenia tylko zasiłek macierzyński, emerytura albo renta nie wchodzi do wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "przychod"
+powod = "Wybór zasiłkowy nie ocenia przychodu, przychód ocenia wybór zdrowotna_zwolnienie."
+podstawy = []
+
+[[rachunek]]
+krok = "zwolnienie"
+dzialanie = "ustal"
+z = []
+wynik = false
+podstawy = []
+
+[[rachunek]]
+krok = "zwolnienie_przepis"
+dzialanie = "ustal"
+z = []
+wynik = "nie dotyczy"
+podstawy = []
+
+[ustalenia]
+zwolnienie = false
+zwolnienie_przepis = "nie dotyczy"
+
+[autor]
+sesja = "349-E49-Wplaty"
+dzien = 2027-01-02

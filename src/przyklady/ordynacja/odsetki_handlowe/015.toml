@@ -1,0 +1,56 @@
+opis = "3-20: dług objęty postępowaniem upadłościowym."
+na_dzien = 2026-09-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dluznik = "NIEPUBLICZNY"
+odcinki = [{ okres = { od = 2026-09-01, do = 2026-09-30 }, kwota = "10000" }]
+spelniono_swiadczenie = true
+obie_strony_objete = true
+upadlosc_lub_restrukturyzacja = true
+wyzsza_stopa_umowna = false
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 3 pkt 1"
+cytat = "długów objętych postępowaniami prowadzonymi na podstawie ustawy z dnia 28 lutego 2003 r. - Prawo upadłościowe"
+
+[[pominiete]]
+pole = "dluznik"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "odcinki"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "spelniono_swiadczenie"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "obie_strony_objete"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "wyzsza_stopa_umowna"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[odmowa]
+kod = "ordynacja.dlug_w_upadlosci"
+pole = "upadlosc_lub_restrukturyzacja"
+z = ["dane.upadlosc_lub_restrukturyzacja"]
+podstawy = [1]
+
+[autor]
+sesja = "324-E35-OrdC"
+dzien = 2027-01-02

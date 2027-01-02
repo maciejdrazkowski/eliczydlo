@@ -32,7 +32,7 @@ cytat = "wynika z transakcji innej niż określona w art. 19 ustawy z dnia 6 mar
 [[rachunek]]
 krok = "ryzyko"
 dzialanie = "ustal"
-z = ["dane.kontrahent_przedsiebiorca"]
+z = ["dane.dostawca_czynny", "dane.kontrahent_przedsiebiorca", "dane.wartosc_transakcji", "dane.wykaz", "dane.mpp", "dane.rozlicza_nabywca", "dane.rachunek_banku_z_informacja", "dane.zlecenie", "dane.pierwsza_zaplata"]
 wynik = false
 podstawy = [1]
 

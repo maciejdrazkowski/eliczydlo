@@ -39,7 +39,6 @@ dzien = "koniec_okresu"
 [ustalenia]
 
 [odmowy]
-"ryczalt.inna_forma" = "Podatnik rozlicza się na skali albo liniowo bez przychodu z najmu prywatnego"
 "ryczalt.odliczenie_ujemne" = "Kwota odliczenia w jednym z pól jest ujemna"
 "ryczalt.przychod_ujemny" = "Przychód z jednej części jest ujemny"
 "ryczalt.spolka_zoo" = "Spółka z o.o. na CIT, ryczałt nie dotyczy tej formy"

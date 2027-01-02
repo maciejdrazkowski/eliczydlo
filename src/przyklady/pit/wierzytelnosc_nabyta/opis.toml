@@ -2,8 +2,8 @@ pytanie = "Ile z przychodu z nabytej wierzytelności jest kosztem, ile dochodem,
 dzien = "koniec_okresu"
 
 [pola]
-nabycie = "PAKIET albo POJEDYNCZA: sposób nabycia wierzytelności w jednej transakcji"
-liczba = "liczba wierzytelności w jednej transakcji"
+nabycie = "PAKIET albo POJEDYNCZA: sposób nabycia w jednej transakcji"
+liczba = "liczba wierzytelności w transakcji; przy pojedynczej nie wpływa na wynik"
 cena = "cena pakietu albo jednej wierzytelności"
 przychod_okresu = "spłaty i zbycie w okresie bez opłat, odsetek i kar"
 oplaty_i_odsetki = "opłaty i odsetki naliczone po dniu nabycia"
@@ -13,17 +13,19 @@ potracone_wczesniej = "koszt potrącony w poprzednich okresach"
 liczba = "Liczba wierzytelności w pakiecie"
 cena = "Cena nabycia"
 potracone_wczesniej = "Koszt potrącony wcześniej"
-cena_pozostala = "Cena pomniejszona o potrącony koszt"
 przychod = "Przychód z wierzytelności w okresie"
 oplaty_i_odsetki = "Opłaty i odsetki po nabyciu"
+cena_pozostala = "Cena pomniejszona o potrącony koszt"
 koszt = "Koszt uzyskania przychodów"
 dochod = "Dochód z wierzytelności"
 poza_rozliczeniem = "Opłaty i odsetki poza rozliczeniem"
 
 [ustalenia]
 nabycie = "Sposób nabycia"
+pakiet = "Nabycie jest pakietem, co najmniej 100 wierzytelności"
+potracono_za_duzo = "Potrącony koszt jest większy niż cena"
 
 [odmowy]
 "pit.kwota_ujemna" = "cena, przychód, opłaty albo potrącony koszt są ujemne"
-"pit.pakiet_za_maly" = "nabycie pakietu z mniej niż 100 wierzytelnościami"
-"pit.potracono_za_duzo" = "potrącony koszt większy niż cena"
+"pit.pakiet_za_maly" = "pakiet ma mniej niż 100 wierzytelności"
+"pit.potracono_za_duzo" = "potrącony koszt jest większy niż cena"

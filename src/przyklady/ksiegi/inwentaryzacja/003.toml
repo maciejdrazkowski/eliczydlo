@@ -1,0 +1,82 @@
+opis = "Zapasy przy zakończeniu działalności 30.11.2026: spis z natury na dzień zakończenia, inwentaryzacja wymagana, okno to ten sam dzień."
+na_dzien = 2026-11-30
+brak = ["data_poprzedniej"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZAPASY"
+powod = "ZAKONCZENIE_DZIALALNOSCI"
+data_zdarzenia = 2026-11-30
+nastepny_dzien_bilansowy = 2027-12-31
+metoda_podstawowa_niemozliwa = false
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 26 ust. 4"
+cytat = "przeprowadza się również na dzień zakończenia działalności przez jednostkę"
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 26 ust. 1 pkt 1"
+cytat = "drogą spisu ich ilości z natury"
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 26 ust. 3 pkt 1"
+cytat = "rozpoczęto niewcześniej niż 3 miesiące przed końcem roku obrotowego, a zakończono do 15 dnia następnego roku"
+
+[[pominiete]]
+pole = "nastepny_dzien_bilansowy"
+powod = "częstotliwość z przepisów dotyczy spisu przy końcu roku, nie przy zakończeniu działalności"
+podstawy = []
+
+[[rachunek]]
+krok = "dzien_inwentaryzacji"
+dzialanie = "przyjmij"
+z = ["dane.data_zdarzenia"]
+wynik = 2026-11-30
+podstawy = [1]
+
+[[rachunek]]
+krok = "metoda"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.metoda_podstawowa_niemozliwa"]
+wynik = "SPIS"
+podstawy = [2]
+
+[[rachunek]]
+krok = "wymagana"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.powod"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "rozpocznij_od"
+dzialanie = "przyjmij"
+z = ["krok.dzien_inwentaryzacji"]
+wynik = 2026-11-30
+podstawy = [3]
+
+[[rachunek]]
+krok = "zakoncz_do"
+dzialanie = "przyjmij"
+z = ["krok.dzien_inwentaryzacji"]
+wynik = 2026-11-30
+podstawy = [3]
+
+[ustalenia]
+dzien_inwentaryzacji = 2026-11-30
+metoda = "SPIS"
+wymagana = true
+rozpocznij_od = 2026-11-30
+zakoncz_do = 2026-11-30
+
+[autor]
+sesja = "337-E46-KsiegiB"
+dzien = 2027-01-02

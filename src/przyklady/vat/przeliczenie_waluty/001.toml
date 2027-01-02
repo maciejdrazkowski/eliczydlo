@@ -1,0 +1,86 @@
+opis = "Nabycie w euro przeliczone kursem NBP z dnia roboczego poprzedzającego dzień odniesienia w poniedziałek."
+na_dzien = 2026-09-14
+brak = ["ostatni_dzien_ebc"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+kwota = "230.00"
+waluta = "EUR"
+zrodlo = "NBP"
+kurs = "4.2586"
+dzien_kursu = 2026-09-11
+dzien_odniesienia = 2026-09-14
+przeznaczenie = "PODSTAWA"
+
+[[fakt]]
+id = "przed"
+klucz = "vat.kurs_nbp_dzien"
+czesc = "liczba"
+wartosc = "-1"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31a ust. 1"
+cytat = "kursu średniego danej waluty obcej ogłoszonego przez Narodowy Bank Polski na ostatni dzień roboczy poprzedzający dzień powstania obowiązku podatkowego"
+
+[[rachunek]]
+krok = "dzien_kursu_termin"
+dzialanie = "przesun:DNI_ROBOCZE"
+z = ["dane.dzien_odniesienia", "fakt.przed"]
+wynik = 2026-09-11
+podstawy = [1]
+
+[[rachunek]]
+krok = "dzien_kursu_zgodny"
+dzialanie = "porownaj_dni:ROWNE"
+z = ["dane.dzien_kursu", "krok.dzien_kursu_termin"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota_surowa"
+dzialanie = "iloczyn"
+z = ["dane.kwota", "dane.kurs"]
+wynik = "979.478"
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota_zl"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.kwota_surowa"]
+wynik = "979.48"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zrodlo_nbp"
+dzialanie = "ustal"
+z = ["dane.zrodlo"]
+wynik = "NBP"
+podstawy = [1]
+
+[[rachunek]]
+krok = "waluta_eur"
+dzialanie = "ustal"
+z = ["dane.waluta"]
+wynik = "EUR"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przeznaczenie_podstawa"
+dzialanie = "ustal"
+z = ["dane.przeznaczenie"]
+wynik = "PODSTAWA"
+podstawy = [1]
+
+[wynik]
+kwota_zl = "979.48"
+
+[autor]
+sesja = "317-E29-VatA"
+dzien = 2027-01-02

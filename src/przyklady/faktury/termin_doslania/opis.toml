@@ -1,0 +1,24 @@
+pytanie = "Do kiedy trzeba przesłać fakturę wystawioną offline do KSeF albo czy wystarczy komunikat w środkach przekazu? Stan liczy się na dzień wystawienia."
+dzien = "dzien_zdarzenia"
+
+[pola]
+tryb = "tryb offline: OFFLINE24, NIEDOSTEPNOSC, AWARIA albo AWARIA_CALKOWITA"
+koniec_przyczyny = "dzień zakończenia niedostępności albo awarii, w której wystawiono fakturę, brak gdy trwa"
+kolejne = "komunikaty po wystawieniu i przed dosłaniem, po kolei, każdy z dniem zamieszczenia, końcem i oznaczeniem środków przekazu"
+
+[kwoty]
+
+[ustalenia]
+dosylka_wymagana = "faktura trzeba dosłać do KSeF"
+termin_doslania = "ostatni dzień dosłania"
+"w_terminie.0" = "pierwszy komunikat zamieszczono przed upływem terminu"
+
+[odmowy]
+"faktury.komunikat_przed_wystawieniem" = "komunikat zamieszczono przed dniem wystawienia faktury"
+"faktury.koniec_przed_poczatkiem" = "koniec komunikatu jest przed jego zamieszczeniem"
+"faktury.przyczyna_trwa" = "awaria albo niedostępność jeszcze trwa, więc termin się nie liczy"
+
+[[watpliwosc]]
+pole = "kolejne"
+jednostka = "art. 106nha pkt 1"
+opis = "Przepis nie mówi wprost, czy komunikat o awarii zamieszczony po upływie terminu offline24 daje nowy termin. Przyjęto, że nie."

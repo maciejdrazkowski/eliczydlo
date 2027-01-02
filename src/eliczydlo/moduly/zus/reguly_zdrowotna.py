@@ -33,6 +33,7 @@ from eliczydlo.moduly.zus.podstawy_zdrowotna import (
     UZ_82_9B,
     UZ_82_9_PKT1,
     ZM_ART_3,
+    ZM_ART_4_1_A,
 )
 from eliczydlo.silnik.firma import Forma, Opodatkowanie
 from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie
@@ -486,14 +487,18 @@ def _dochod_poprzedniego_miesiaca(r: Rachunek, d: DaneSkladkiDochodowej, bez_zby
     return dochody[-1] if dochody else zero
 
 
+# Udział 75 % w roku składkowym od 1.02.2025 do 31.01.2026 wynika z art. 4 pkt 1 lit. a ustawy z 6.12.2024 (DU/2024/1915).
+_UDZIAL_75_OD = date(2025, 2, 1)
+_UDZIAL_75_DO = date(2026, 2, 1)
+
+
 def _minimum(r: Rachunek, dzien: date) -> Kwota:
     # Minimum i udział czyta się pierwszego dnia roku składkowego (art. 79a ust. 1 pkt 1 i art. 81 ust. 2d).
     start = _rok_skladkowy_start(dzien)
     wynagrodzenie = r.przepis("rdzen.minimalne_wynagrodzenie", start)
     udzial = r.przepis(ZDROWOTNA_MINIMUM_UDZIAL, start)
-    return r.iloczyn(
-        "minimum", "Minimalna podstawa składki za miesiąc", wynagrodzenie, udzial, przepisy=(UZ_79A_1, UZ_81_2D)
-    )
+    przepisy = (UZ_79A_1, UZ_81_2D, ZM_ART_4_1_A) if _UDZIAL_75_OD <= start < _UDZIAL_75_DO else (UZ_79A_1, UZ_81_2D)
+    return r.iloczyn("minimum", "Minimalna podstawa składki za miesiąc", wynagrodzenie, udzial, przepisy=przepisy)
 
 
 def _podstawa(r: Rachunek, d: DaneSkladkiDochodowej) -> tuple[Kwota, Kwota]:

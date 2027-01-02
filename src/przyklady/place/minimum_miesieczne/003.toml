@@ -1,0 +1,101 @@
+opis = "Pracownik na pół etatu, wynagrodzenie 2404 zł przy minimum 2403 zł w 2026 roku: brakuje zero, bo wynagrodzenie jest wyższe."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+wynagrodzenie = "2404"
+wymiar_licznik = "1"
+wymiar_mianownik = "2"
+
+[[fakt]]
+id = "minimum"
+klucz = "rdzen.minimalne_wynagrodzenie"
+wartosc = "4806"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2025/1242"
+jednostka = "§ 1"
+cytat = "Od dnia 1 stycznia 2026 r. ustala się minimalne wynagrodzenie za pracę w wysokości 4806 zł."
+
+[[podstawa]]
+eli = "DU/2002/1679"
+jednostka = "art. 8 ust. 1"
+cytat = "Jeżeli pracownik jest zatrudniony w niepełnym miesięcznym wymiarze czasu pracy, wysokość minimalnego wynagrodzenia ustala się w kwocie proporcjonalnej do liczby godzin pracy przypadającej do przepracowania przez pracownika w danym miesiącu"
+
+[[rachunek]]
+krok = "minimalne"
+dzialanie = "przyjmij"
+z = ["fakt.minimum"]
+wynik = "4806.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "licznik"
+dzialanie = "przyjmij"
+z = ["dane.wymiar_licznik"]
+wynik = "1"
+podstawy = []
+
+[[rachunek]]
+krok = "mianownik"
+dzialanie = "przyjmij"
+z = ["dane.wymiar_mianownik"]
+wynik = "2"
+podstawy = []
+
+[[rachunek]]
+krok = "iloczyn_minimum"
+dzialanie = "iloczyn"
+z = ["krok.minimalne", "krok.licznik"]
+wynik = "4806.00"
+podstawy = []
+
+[[rachunek]]
+krok = "naleznosc"
+dzialanie = "iloraz"
+z = ["krok.iloczyn_minimum", "krok.mianownik"]
+wynik = "2403.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "wynagrodzenie"
+dzialanie = "przyjmij"
+z = ["dane.wynagrodzenie"]
+wynik = "2404.00"
+podstawy = []
+
+[[rachunek]]
+krok = "surowy"
+dzialanie = "roznica"
+z = ["krok.naleznosc", "krok.wynagrodzenie"]
+wynik = "-1.00"
+podstawy = []
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "roznica"
+z = ["krok.surowy", "krok.surowy"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "brakuje"
+dzialanie = "wieksza"
+z = ["krok.surowy", "krok.zero"]
+wynik = "0.00"
+podstawy = []
+
+[wynik]
+brakuje = "0.00"
+
+[ustalenia]
+
+[autor]
+sesja = "348-E48-PlaceB"
+dzien = 2027-01-02

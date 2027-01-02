@@ -19,7 +19,7 @@ cytat = "i dotychczas nie zostały zarejestrowane jako „podatnik VAT zwolniony
 [[rachunek]]
 krok = "obowiazek"
 dzialanie = "ustal"
-z = ["dane.zarejestrowany"]
+z = ["dane.zdarzenie", "dane.zarejestrowany"]
 wynik = false
 podstawy = [1]
 

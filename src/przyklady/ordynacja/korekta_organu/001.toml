@@ -1,0 +1,84 @@
+# plan N11-2-9, wiersz 9-08, korekta organu bez własnej korekty
+opis = "Korekta organu doręczona 10 maja 2027 r. daje brak odsetek do upływu 14 dni od doręczenia."
+na_dzien = 2027-04-30
+brak = ["wlasna_korekta"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+termin_platnosci = 2027-04-30
+doreczono_korekte = 2027-05-10
+
+[[fakt]]
+id = "sprzeciw"
+klucz = "ordynacja.sprzeciw_od_korekty"
+wartosc = "14"
+czesc = "liczba"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 1"
+cytat = "Jeżeli początkiem terminu określonego w dniach jest pewne zdarzenie, przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 274 § 3"
+cytat = "Na korektę deklaracji, o której mowa w § 1 pkt 1, podatnik może wnieść sprzeciw do organu, który dokonuje korekty, w terminie 14 dni od dnia doręczenia informacji, o której mowa w § 2."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy, chyba że ustawy podatkowe stanowią inaczej."
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 35cb ust. 2"
+cytat = "Od zaległości związanych z korektą pisma, o której mowa w ust. 1, nie nalicza się odsetek za zwłokę za okres od dnia następującego po dniu upływu terminu płatności podatku do dnia upływu terminu wniesienia sprzeciwu, o którym mowa w art. 274 § 3 Ordynacji podatkowej."
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "bez_odsetek_od"
+dzialanie = "przesun:DNI"
+z = ["dane.termin_platnosci", "krok.jeden"]
+wynik = 2027-05-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "sprzeciw_bazowy"
+dzialanie = "przesun:DNI"
+z = ["dane.doreczono_korekte", "fakt.sprzeciw"]
+wynik = 2027-05-24
+podstawy = [2]
+
+[[rachunek]]
+krok = "sprzeciw_do"
+dzialanie = "nastepny_roboczy"
+z = ["krok.sprzeciw_bazowy"]
+wynik = 2027-05-24
+podstawy = [3]
+
+[[rachunek]]
+krok = "bez_odsetek_do"
+dzialanie = "przyjmij"
+z = ["krok.sprzeciw_do"]
+wynik = 2027-05-24
+podstawy = [4]
+
+[ustalenia]
+bez_odsetek_od = 2027-05-01
+bez_odsetek_do = 2027-05-24
+
+[autor]
+sesja = "325-E36-OrdD"
+dzien = 2027-01-02

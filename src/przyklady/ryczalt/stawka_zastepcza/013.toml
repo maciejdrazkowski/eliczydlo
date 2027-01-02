@@ -1,6 +1,11 @@
 opis = "Punkt 8 ma osobną ewidencję produktów rolnych."
 na_dzien = 2026-12-31
 
+[[pominiete]]
+pole = "ewidencja_dla_kazdego_rodzaju"
+powod = "Odmowa przychodzi przed wyborem stawki, więc ewidencja nie wchodzi do rachunku."
+podstawy = []
+
 [cechy]
 forma = "JDG"
 ksiega = "EWIDENCJA_RYCZALTU"

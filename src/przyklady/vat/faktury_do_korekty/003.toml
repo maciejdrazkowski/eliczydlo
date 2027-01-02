@@ -20,15 +20,50 @@ id = "4"
 kolejnosc = "4"
 zwolniona = true
 
-[[pominiete]]
-pole = "kolejnosc_utraty"
-powod = "kolejność z wejścia, bez rachunku przepisów"
-podstawy = []
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106j ust. 1 pkt 1"
+cytat = "podstawa opodatkowania lub kwota podatku wskazana w fakturze uległa zmianie"
 
-[[pominiete]]
-pole = "faktury"
-powod = "lista faktur z wejścia, bez rachunku przepisów"
-podstawy = []
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 5"
+cytat = "zwolnienie traci moc począwszy od czynności, którą przekroczono tę kwotę"
+
+[[rachunek]]
+krok = "po_utracie.3"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["dane.faktury.0.kolejnosc", "dane.kolejnosc_utraty"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "po_utracie.4"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["dane.faktury.1.kolejnosc", "dane.kolejnosc_utraty"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "faktura.3"
+dzialanie = "ustal"
+z = ["krok.po_utracie.3", "dane.faktury.0.zwolniona"]
+wynik = false
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "faktura.4"
+dzialanie = "ustal"
+z = ["krok.po_utracie.4", "dane.faktury.1.zwolniona"]
+wynik = true
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "korekta_potrzebna"
+dzialanie = "ustal"
+z = ["krok.faktura.3", "krok.faktura.4"]
+wynik = true
+podstawy = [1, 2]
 
 [ustalenia]
 "faktura.3" = false

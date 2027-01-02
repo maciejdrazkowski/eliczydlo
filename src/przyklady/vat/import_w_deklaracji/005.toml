@@ -14,6 +14,7 @@ oswiadczenie = true
 dokumenty_u_naczelnika = false
 przedstawiciel = true
 aeo_lub_uproszczenie = false
+przedstawiciel_uzupelnienie_lub_zamkniecie = false
 
 [[fakt]]
 id = "korekta_miesiace"
@@ -26,8 +27,15 @@ podstawy = [2]
 id = "korekta_dzien"
 klucz = "vat.import_korekta"
 czesc = "dzien"
-wartosc = "ostatni"
+wartosc = "31"
 podstawy = [2]
+
+[[fakt]]
+id = "zaswiadczenie_miesiace"
+klucz = "vat.import_zaswiadczenia"
+czesc = "liczba"
+wartosc = "6"
+podstawy = [7]
 
 [[podstawa]]
 eli = "DU/2004/535"
@@ -54,6 +62,16 @@ eli = "DU/2004/535"
 jednostka = "art. 33a ust. 2 pkt 3"
 cytat = "przez przedstawiciela bezpośredniego lub pośredniego w rozumieniu przepisów celnych"
 
+[[podstawa]]
+eli = "DU/2026/1270"
+jednostka = "art. 1 pkt 11 lit. a"
+cytat = "lub zgłoszeń uzupełniających lub przedstawiania rozliczeń zamknięcia"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 33a ust. 2 pkt 1"
+cytat = "wydanych niewcześniej niż 6 miesięcy przed dokonaniem importu"
+
 [[rachunek]]
 krok = "dokumenty"
 dzialanie = "ustal"
@@ -64,12 +82,12 @@ podstawy = [3, 4]
 [[rachunek]]
 krok = "przedstawiciel_lub_aeo"
 dzialanie = "ustal"
-z = ["dane.przedstawiciel", "dane.aeo_lub_uproszczenie"]
+z = ["dane.przedstawiciel", "dane.przedstawiciel_uzupelnienie_lub_zamkniecie", "dane.aeo_lub_uproszczenie"]
 wynik = true
-podstawy = [5]
+podstawy = [5, 6]
 
 [[rachunek]]
-krok = "w_deklaracja"
+krok = "w_deklaracji"
 dzialanie = "ustal"
 z = ["krok.dokumenty", "krok.przedstawiciel_lub_aeo"]
 wynik = true
@@ -83,7 +101,7 @@ wynik = 2027-05-15
 podstawy = [2]
 
 [[rachunek]]
-krok = "termin_korekty"
+krok = "vat.import_korekta"
 dzialanie = "koniec_miesiaca"
 z = ["krok.po_czterech_miesiacach"]
 wynik = 2027-05-31
@@ -95,9 +113,10 @@ powod = "Dzień przykładu, czyli na_dzien, jest tym samym dniem długu celnego.
 podstawy = [1]
 
 [ustalenia]
-w_deklaracja = true
-termin_korekty = 2027-05-31
+w_deklaracji = true
+"vat.import_korekta" = 2027-05-31
 
 [autor]
 sesja = "320-E31-VatC"
 dzien = 2027-01-02
+

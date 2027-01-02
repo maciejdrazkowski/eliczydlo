@@ -1,0 +1,84 @@
+opis = "Awaria całkowita przy nieprzesłaniu faktury: kary nie ma, bo nie trzeba dosyłać."
+na_dzien = 2028-01-03
+brak = ["doreczono_decyzje"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+naruszenie = "NIE_PRZESLANO_W_TERMINIE"
+sposob = "AWARIA_CALKOWITA"
+podatek = "230.00"
+naleznosc = "1230.00"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106ni ust. 1"
+cytat = "naczelnik urzędu skarbowego nakłada, w drodze decyzji, na podatnika karę pieniężną w wysokości do 100 % kwoty podatku wykazanego na tej fakturze wystawionej poza Krajowym Systemem e-Faktur"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106ni ust. 4"
+cytat = "W przypadku niedopełnienia przez podatnika obowiązku, o którym mowa w art. 106ga ust. 1, art. 106nda ust. 2, art. 106nf ust. 4 lub art. 106nh ust. 2, nie wszczyna się postępowania w sprawach o przestępstwa skarbowe lub wykroczenia skarbowe."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106nf ust. 7"
+cytat = "W przypadku gdy w okresie trwania awarii Krajowego Systemu e-Faktur, o której mowa w art. 106ne ust. 1, albo w terminie, o którym mowa w ust. 4 i 5, został zamieszczony komunikat o wystąpieniu awarii, o którym mowa w art. 106ne ust. 3, przepisów ust. 4–6 nie stosuje się."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106ng"
+cytat = "W przypadku, o którym mowa w art. 106ne ust. 3, podatnik w okresie trwania awarii wystawia faktury w postaci papierowej lub faktury elektroniczne."
+
+
+[[rachunek]]
+krok = "bez_postepowania_karnego"
+dzialanie = "ustal"
+z = ["dane.naruszenie", "dane.sposob"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "faktury.kary_ksef"
+dzialanie = "przyjmij"
+z = ["okres.kary"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "gorna_granica"
+dzialanie = "zero"
+z = ["dane.sposob"]
+wynik = "0"
+podstawy = [3, 4]
+
+[[pominiete]]
+pole = "podatek"
+powod = "przy awarii całkowitej kwota nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "naleznosc"
+powod = "przy awarii całkowitej kwota nie wchodzi do rachunku"
+podstawy = []
+
+[[okres]]
+id = "kary"
+klucz = "faktury.kary_ksef"
+wartosc = true
+podstawy = [1]
+
+[ustalenia]
+bez_postepowania_karnego = true
+"faktury.kary_ksef" = true
+
+[wynik]
+gorna_granica = "0"
+
+[autor]
+sesja = "335-E44-Faktury"
+dzien = 2027-01-02

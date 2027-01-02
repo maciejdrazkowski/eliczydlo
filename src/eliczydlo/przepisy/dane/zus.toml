@@ -785,7 +785,7 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2024/497"
 wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 15 }
 przesuniecie = "NASTEPNY_ROBOCZY"
-podstawy = [{ eli = "DU/1998/887", jednostka = "art. 47 ust. 1 pkt 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 47 ust. 1 pkt 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }, { eli = "DU/1998/887", jednostka = "art. 31" }]
 
 [[termin.wersja]]
 od = 2026-10-04
@@ -793,7 +793,7 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/1474"
 wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 15 }
 przesuniecie = "NASTEPNY_ROBOCZY"
-podstawy = [{ eli = "DU/1998/887", jednostka = "art. 47 ust. 1 pkt 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 47 ust. 1 pkt 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }, { eli = "DU/1998/887", jednostka = "art. 31" }]
 
 [[termin]]
 klucz = "zus.termin_skladek_pozostali"
@@ -808,7 +808,7 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2024/497"
 wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
 przesuniecie = "NASTEPNY_ROBOCZY"
-podstawy = [{ eli = "DU/1998/887", jednostka = "art. 47 ust. 1 pkt 4" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 47 ust. 1 pkt 4" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }, { eli = "DU/1998/887", jednostka = "art. 31" }]
 
 [[termin.wersja]]
 od = 2026-10-04
@@ -816,7 +816,7 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/1474"
 wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
 przesuniecie = "NASTEPNY_ROBOCZY"
-podstawy = [{ eli = "DU/1998/887", jednostka = "art. 47 ust. 1 pkt 4" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 47 ust. 1 pkt 4" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }, { eli = "DU/1998/887", jednostka = "art. 31" }]
 
 [[termin]]
 klucz = "zus.termin_zgloszenia"
@@ -831,7 +831,7 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2024/497"
 wzor = { typ = "po_dniach", liczba = 7 }
 przesuniecie = "NASTEPNY_ROBOCZY"
-podstawy = [{ eli = "DU/1998/887", jednostka = "art. 36 ust. 4" }, { eli = "DU/1998/887", jednostka = "art. 36 ust. 11" }, { eli = "DU/1998/887", jednostka = "art. 36 ust. 13" }, { eli = "DU/1998/887", jednostka = "art. 43 ust. 1" }, { eli = "DU/1998/887", jednostka = "art. 44 ust. 1" }, { eli = "DU/1998/887", jednostka = "art. 123" }]
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 36 ust. 4" }, { eli = "DU/1998/887", jednostka = "art. 36 ust. 11" }, { eli = "DU/1998/887", jednostka = "art. 36 ust. 13" }, { eli = "DU/1998/887", jednostka = "art. 43 ust. 1" }, { eli = "DU/1998/887", jednostka = "art. 44 ust. 1" }, { eli = "DU/1998/887", jednostka = "art. 123" }, { eli = "DU/1960/168", jednostka = "art. 57 § 4" }]
 
 [[termin.wersja]]
 od = 2026-10-04
@@ -839,7 +839,7 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/1474"
 wzor = { typ = "po_dniach", liczba = 7 }
 przesuniecie = "NASTEPNY_ROBOCZY"
-podstawy = [{ eli = "DU/1998/887", jednostka = "art. 36 ust. 4" }, { eli = "DU/1998/887", jednostka = "art. 36 ust. 11" }, { eli = "DU/1998/887", jednostka = "art. 36 ust. 13" }, { eli = "DU/1998/887", jednostka = "art. 43 ust. 1" }, { eli = "DU/1998/887", jednostka = "art. 44 ust. 1" }, { eli = "DU/1998/887", jednostka = "art. 123" }]
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 36 ust. 4" }, { eli = "DU/1998/887", jednostka = "art. 36 ust. 11" }, { eli = "DU/1998/887", jednostka = "art. 36 ust. 13" }, { eli = "DU/1998/887", jednostka = "art. 43 ust. 1" }, { eli = "DU/1998/887", jednostka = "art. 44 ust. 1" }, { eli = "DU/1998/887", jednostka = "art. 123" }, { eli = "DU/1960/168", jednostka = "art. 57 § 4" }]
 
 [[termin]]
 klucz = "zus.termin_zgloszenia_mzp_styczen"
@@ -854,7 +854,7 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2024/497"
 wzor = { typ = "dzien_miesiaca", miesiecy_po = 0, dzien = "ostatni" }
 przesuniecie = "NASTEPNY_ROBOCZY"
-podstawy = [{ eli = "DU/1998/887", jednostka = "art. 36 ust. 14a pkt 1" }, { eli = "DU/1998/887", jednostka = "art. 36 ust. 4b" }, { eli = "DU/1998/887", jednostka = "art. 123" }]
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 36 ust. 14a pkt 1" }, { eli = "DU/1998/887", jednostka = "art. 36 ust. 4b" }, { eli = "DU/1998/887", jednostka = "art. 123" }, { eli = "DU/1960/168", jednostka = "art. 57 § 4" }]
 
 [[termin.wersja]]
 od = 2026-10-04
@@ -862,7 +862,7 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/1474"
 wzor = { typ = "dzien_miesiaca", miesiecy_po = 0, dzien = "ostatni" }
 przesuniecie = "NASTEPNY_ROBOCZY"
-podstawy = [{ eli = "DU/1998/887", jednostka = "art. 36 ust. 14a pkt 1" }, { eli = "DU/1998/887", jednostka = "art. 36 ust. 4b" }, { eli = "DU/1998/887", jednostka = "art. 123" }]
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 36 ust. 14a pkt 1" }, { eli = "DU/1998/887", jednostka = "art. 36 ust. 4b" }, { eli = "DU/1998/887", jednostka = "art. 123" }, { eli = "DU/1960/168", jednostka = "art. 57 § 4" }]
 
 [[termin]]
 klucz = "zus.termin_zgloszenia_mzp"
@@ -877,7 +877,7 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2024/497"
 wzor = { typ = "po_dniach", liczba = 7 }
 przesuniecie = "NASTEPNY_ROBOCZY"
-podstawy = [{ eli = "DU/1998/887", jednostka = "art. 36 ust. 14a pkt 2" }, { eli = "DU/1998/887", jednostka = "art. 36 ust. 4b" }, { eli = "DU/1998/887", jednostka = "art. 123" }]
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 36 ust. 14a pkt 2" }, { eli = "DU/1998/887", jednostka = "art. 36 ust. 4b" }, { eli = "DU/1998/887", jednostka = "art. 123" }, { eli = "DU/1960/168", jednostka = "art. 57 § 4" }]
 
 [[termin.wersja]]
 od = 2026-10-04
@@ -885,7 +885,7 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/1474"
 wzor = { typ = "po_dniach", liczba = 7 }
 przesuniecie = "NASTEPNY_ROBOCZY"
-podstawy = [{ eli = "DU/1998/887", jednostka = "art. 36 ust. 14a pkt 2" }, { eli = "DU/1998/887", jednostka = "art. 36 ust. 4b" }, { eli = "DU/1998/887", jednostka = "art. 123" }]
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 36 ust. 14a pkt 2" }, { eli = "DU/1998/887", jednostka = "art. 36 ust. 4b" }, { eli = "DU/1998/887", jednostka = "art. 123" }, { eli = "DU/1960/168", jednostka = "art. 57 § 4" }]
 
 [[termin]]
 klucz = "zus.termin_przechowywania_dokumentow"

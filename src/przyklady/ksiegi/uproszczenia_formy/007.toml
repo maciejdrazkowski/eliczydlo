@@ -1,0 +1,32 @@
+opis = "Jednoosobowa działalność z księgami rachunkowymi: uproszczenia z art. 32 ust. 7 i art. 39 ust. 6, oba ustalenia prawdziwe."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[autor]
+sesja = "323-E34-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+
+[[rachunek]]
+krok = "forma_dopuszcza_amortyzacje_podatkowa"
+dzialanie = "porownaj_dni:ROWNE"
+z = ["na_dzien", "na_dzien"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "forma_dopuszcza_pominiecie_rmk"
+dzialanie = "porownaj_dni:ROWNE"
+z = ["na_dzien", "na_dzien"]
+wynik = true
+podstawy = []
+
+[ustalenia]
+forma_dopuszcza_amortyzacje_podatkowa = true
+forma_dopuszcza_pominiecie_rmk = true

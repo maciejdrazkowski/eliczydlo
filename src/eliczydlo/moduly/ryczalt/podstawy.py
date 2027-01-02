@@ -52,6 +52,7 @@ INNA_KSIEGA = OpisOdmowy(
 # Zmniejszenie przychodu wynika z art. 14 ust. 1m PIT. Art. 6 ust. 1c i 1e ustawy o ryczałcie mówi o ujemnych różnicach kursowych i o przechodzeniu reszty na kolejne okresy.
 U_6_1C = Podstawa("DU/1998/930", "art. 6 ust. 1c")
 U_6_1E = Podstawa("DU/1998/930", "art. 6 ust. 1e")
+U_15_1 = Podstawa("DU/1998/930", "art. 15 ust. 1")
 PIT_14_1M = Podstawa("DU/1991/350", "art. 14 ust. 1m")
 
 # Podstawy prawa do ryczałtu: dzień kursu euro, limit przychodu, rozpoczęcie działalności i karta podatkowa.
@@ -122,6 +123,22 @@ R_8_5_1 = Podstawa("DU/2025/1294", "§ 8 ust. 5 pkt 1")
 R_8_5_2 = Podstawa("DU/2025/1294", "§ 8 ust. 5 pkt 2")
 PIT_22D_1 = Podstawa("DU/1991/350", "art. 22d ust. 1")
 PIT_22D_2 = Podstawa("DU/1991/350", "art. 22d ust. 2")
+# Wykaz i zbycie: pozycje wpisu i odmów przy naprawie przykładów. Od 2026 r. wykaz wg DU/2025/1294 § 8, przed 2026 r. wg DU/2021/2414 § 12.
+PIT_22C_1 = Podstawa("DU/1991/350", "art. 22c pkt 1")
+U_6_1 = Podstawa("DU/1998/930", "art. 6 ust. 1")
+R_8_1_2B = Podstawa("DU/2025/1294", "§ 8 ust. 1 pkt 2 lit. b")
+R_8_1_2C = Podstawa("DU/2025/1294", "§ 8 ust. 1 pkt 2 lit. c")
+R_8_1_2D = Podstawa("DU/2025/1294", "§ 8 ust. 1 pkt 2 lit. d")
+R_8_1_3 = Podstawa("DU/2025/1294", "§ 8 ust. 1 pkt 3")
+R_8_1_4 = Podstawa("DU/2025/1294", "§ 8 ust. 1 pkt 4")
+R_8_1_5 = Podstawa("DU/2025/1294", "§ 8 ust. 1 pkt 5")
+R_8_1_6 = Podstawa("DU/2025/1294", "§ 8 ust. 1 pkt 6")
+S21_12_1_2 = Podstawa("DU/2021/2414", "§ 12 ust. 1 pkt 2")
+S21_12_1_4 = Podstawa("DU/2021/2414", "§ 12 ust. 1 pkt 4")
+S21_12_1_5 = Podstawa("DU/2021/2414", "§ 12 ust. 1 pkt 5")
+S21_12_1_6 = Podstawa("DU/2021/2414", "§ 12 ust. 1 pkt 6")
+S21_12_1_7 = Podstawa("DU/2021/2414", "§ 12 ust. 1 pkt 7")
+S21_12_1_8 = Podstawa("DU/2021/2414", "§ 12 ust. 1 pkt 8")
 
 # Sankcja z art. 17: pięciokrotność stawki, granica 75 % przychodu, a przy sprzedaży rolnej bez granicy.
 # Kwoty zaokrągla się do pełnych złotych według art. 63 § 1 Ordynacji podatkowej.

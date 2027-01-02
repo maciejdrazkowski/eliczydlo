@@ -88,3 +88,17 @@ dochod = "1200.00"
 [autor]
 sesja = "300-E20-CitEst1"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B02"
+dzien = 2027-01-02
+skrot = "a07a18b1b89de4401e6bc470094ab09667651e7b4138df50f071455a312fa0e7"
+podstawy = ["DU/1992/86 art. 28m ust. 3 (wstęp)", "DU/2026/1585 art. 2 pkt 16 lit. a", "DU/1992/86 art. 28m ust. 3 pkt 1", "DU/1992/86 art. 28m ust. 1 pkt 2"]
+rachunek = "1200.00 = dochód z ukrytego zysku (ust. 3 pkt 1)"
+
+[sprawdzenie.wynik]
+"dochod" = "1200.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2026/1585 art. 4 ust. 2; DU/2026/1585 art. 6. Tylko drugi rachunek podaje: DU/1992/86 art. 28m ust. 1 pkt 2; DU/1992/86 art. 28m ust. 3 (wstęp)."

@@ -13,62 +13,62 @@ podstawy = [2]
 [[pominiete]]
 pole = "czesci"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [3]
+podstawy = []
 
 [[pominiete]]
 pole = "strata_dzialalnosci"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [3]
+podstawy = []
 
 [[pominiete]]
 pole = "strata_najmu"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [3]
+podstawy = []
 
 [[pominiete]]
 pole = "spoleczne"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [3]
+podstawy = []
 
 [[pominiete]]
 pole = "skladki_zagraniczne"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [3]
+podstawy = []
 
 [[pominiete]]
 pole = "zwrot_swiadczen"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [3]
+podstawy = []
 
 [[pominiete]]
 pole = "osobiste_pit"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [3]
+podstawy = []
 
 [[pominiete]]
 pole = "zdrowotna_zaplacona"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [3]
+podstawy = []
 
 [[pominiete]]
 pole = "zdrowotna_odliczona"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [3]
+podstawy = []
 
 [[pominiete]]
 pole = "terminal"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [3]
+podstawy = []
 
 [[pominiete]]
 pole = "zabytki"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [3]
+podstawy = []
 
 [[pominiete]]
 pole = "termomodernizacja"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [3]
+podstawy = []
 
 [cechy]
 forma = "SPOLKA_ZOO"
@@ -95,7 +95,7 @@ termomodernizacja = "0"
 [odmowa]
 kod = "ryczalt.spolka_zoo"
 z = []
-podstawy = [3]
+podstawy = []
 
 [autor]
 sesja = "305-E25-RyczaltB"
@@ -110,9 +110,4 @@ cytat = "odliczeń tych dokonuje w takim stosunku, w jakim w roku podatkowym poz
 eli = "DU/1998/930"
 jednostka = "art. 21 ust. 3"
 cytat = "mogą uwzględniać odliczenia i obniżki, o których mowa w art. 11, z zastrzeżeniem art. 26 ust. 6g, art. 26h ust. 6, art. 26hb ust. 7 i art. 26hd ust. 12"
-
-[[podstawa]]
-eli = "DU/1998/930"
-jednostka = "art. 6 ust. 1"
-cytat = "Opodatkowaniu ryczałtem od przychodów ewidencjonowanych podlegają przychody osób fizycznych lub przedsiębiorstw w spadku z pozarolniczej działalności gospodarczej"
 

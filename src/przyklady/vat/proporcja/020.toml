@@ -1,6 +1,6 @@
 opis = "Firma zwolniona z VAT w roku 2025; proporcja dotyczy tylko czynnego podatnika, więc nie ma wyniku."
 na_dzien = 2025-12-31
-brak = ["rodzaj", "cel", "licznik", "mianownik", "niereprezentatywna", "uproszczenie", "szacunkowa", "nieodliczony_rok", "pierwsze_zastosowanie", "przeslanie_jpk"]
+brak = ["szacunkowa", "nieodliczony_rok", "pierwsze_zastosowanie", "przeslanie_jpk"]
 
 [cechy]
 forma = "JDG"
@@ -9,6 +9,12 @@ opodatkowanie = "SKALA"
 vat = "ZWOLNIONY"
 
 [dane]
+rodzaj = "SPRZEDAZ"
+cel = "WSTEPNA"
+licznik = "72001.00"
+mianownik = "100000.00"
+niereprezentatywna = false
+uproszczenie = false
 
 [[podstawa]]
 eli = "DU/2004/535"
@@ -23,3 +29,33 @@ podstawy = [1]
 [autor]
 sesja = "206-V2-PrzykladyVat"
 dzien = 2027-01-02
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "firma zwolniona, odmowa przed rachunkiem, więc pole nie wchodzi do wyniku; typ danych wymaga wartości"
+podstawy = []
+
+[[pominiete]]
+pole = "cel"
+powod = "firma zwolniona, odmowa przed rachunkiem, więc pole nie wchodzi do wyniku; typ danych wymaga wartości"
+podstawy = []
+
+[[pominiete]]
+pole = "licznik"
+powod = "firma zwolniona, odmowa przed rachunkiem, więc pole nie wchodzi do wyniku; typ danych wymaga wartości"
+podstawy = []
+
+[[pominiete]]
+pole = "mianownik"
+powod = "firma zwolniona, odmowa przed rachunkiem, więc pole nie wchodzi do wyniku; typ danych wymaga wartości"
+podstawy = []
+
+[[pominiete]]
+pole = "niereprezentatywna"
+powod = "firma zwolniona, odmowa przed rachunkiem, więc pole nie wchodzi do wyniku; typ danych wymaga wartości"
+podstawy = []
+
+[[pominiete]]
+pole = "uproszczenie"
+powod = "firma zwolniona, odmowa przed rachunkiem, więc pole nie wchodzi do wyniku; typ danych wymaga wartości"
+podstawy = []

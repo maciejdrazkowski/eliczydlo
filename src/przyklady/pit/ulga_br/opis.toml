@@ -1,0 +1,25 @@
+pytanie = "Ile ulgi B+R odlicza się od podstawy w roku, z limitem dochodu ze źródła i resztami z lat poprzednich, i kiedy program odmawia? Stan liczy się na na_dzien z wydruku, czyli 31 grudnia roku podatkowego."
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+dochod_dzialalnosci = "dochód ze źródła przychodów, ujemny oznacza stratę"
+dochod_dostepny = "dochód dostępny po stratach, składkach i wcześniejszych ulgach"
+przyslugujace = "ulga B+R przysługująca za ten rok, przed limitem"
+reszty = "reszty ulgi z lat poprzednich, od najstarszej, z rokiem powstania i kwotą"
+
+[kwoty]
+odliczenie = "Odliczenie w roku"
+uzyto_biezace = "Odliczenie z roku bieżącego"
+nieodliczone = "Ulga nieodliczona"
+
+[ustalenia]
+
+[odmowy]
+"pit.ulga_br_ryczalt" = "ryczałt: ulga B+R nie działa przy ryczałcie"
+"pit.ulga_br_spolka" = "spółka z o.o.: ulga B+R jest dla osób fizycznych"
+"pit.ulga_br_u_wspolnika" = "spółka cywilna nie rozlicza ulgi sama, rozlicza ją wspólnik według udziału"
+
+[[watpliwosc]]
+pole = "reszty"
+jednostka = "art. 26e ust. 8"
+opis = "Przepis nie ustala kolejności odliczania reszt. Przyjęto najstarszą pierwszą, bo wygasa wcześniej."

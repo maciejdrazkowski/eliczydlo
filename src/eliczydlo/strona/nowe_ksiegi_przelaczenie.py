@@ -83,7 +83,7 @@ def podlacz_przelaczenie(aplikacja: FastAPI, ust: UstawieniaStrony, zakoncz: Cal
                 _id_z_formularza(form),
                 zakoncz,
             )
-        return _zgoda(request, id, _pole(form, POLE_SKROT_RAPORTU))
+        return _zgoda(request, id, _pole(form, POLE_SKROT_RAPORTU), _id_z_formularza(form))
 
     def cofnij_ekran(request: Request, id: str) -> Response:
         return _podglad_cofniecia(request, id)
@@ -111,7 +111,7 @@ def podlacz_przelaczenie(aplikacja: FastAPI, ust: UstawieniaStrony, zakoncz: Cal
     aplikacja.add_api_route("/firmy/{id}/nowe-ksiegi/dalej", dalej, methods=["POST"], name="nowe-ksiegi-dalej")
 
 
-def _zgoda(request: Request, id: str, skrot: str) -> Response:
+def _zgoda(request: Request, id: str, skrot: str, id_polecenia: str) -> Response:
     # Zgodę zapisuje operacja przeniesienia.zatwierdz. Ona odmawia, gdy skrót nie jest z ostatniego sprawdzenia
     # albo gdy sprawa jest otwarta. Dopiero po zgodzie pokazuje się podgląd przełączenia.
     if not skrot:
@@ -124,7 +124,7 @@ def _zgoda(request: Request, id: str, skrot: str) -> Response:
                 wykonawca=_wykonawca(request),
                 op=ZATWIERDZ,
                 dane=Zatwierdz(skrot=skrot, wybory=None),
-                id_polecenia=_nowy_id(),
+                id_polecenia=id_polecenia,
             ),
         )
     except Odmowa as blad:

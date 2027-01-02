@@ -45,7 +45,7 @@ podstawy = [2, 3]
 [[rachunek]]
 krok = "podatek"
 dzialanie = "zero"
-z = ["dane.pozyczkodawca"]
+z = ["dane.pozyczkodawca", "dane.oprocentowana"]
 wynik = "0"
 podstawy = [2, 3]
 

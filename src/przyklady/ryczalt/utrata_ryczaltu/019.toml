@@ -5,17 +5,17 @@ brak = ["byla_rok_wczesniej", "tylko_energia_oze", "malzonek_na_skali"]
 [[pominiete]]
 pole = "przyczyna"
 powod = "Pole nie zmienia wyniku w tym przypadku."
-podstawy = [1, 2]
+podstawy = [1]
 
 [[pominiete]]
 pole = "dzien"
 powod = "Pole nie zmienia wyniku w tym przypadku."
-podstawy = [1, 2]
+podstawy = [1]
 
 [[pominiete]]
 pole = "czynnosci_ze_stosunku_pracy"
 powod = "Pole nie zmienia wyniku w tym przypadku."
-podstawy = [1, 2]
+podstawy = [1]
 
 [cechy]
 forma = "JDG"
@@ -31,7 +31,7 @@ czynnosci_ze_stosunku_pracy = true
 [odmowa]
 kod = "ryczalt.inna_forma"
 z = []
-podstawy = [1, 2]
+podstawy = [1]
 
 [autor]
 sesja = "305-E25-RyczaltB"
@@ -42,8 +42,4 @@ eli = "DU/1998/930"
 jednostka = "art. 6 ust. 1"
 cytat = "Opodatkowaniu ryczałtem od przychodów ewidencjonowanych podlegają przychody osób fizycznych lub przedsiębiorstw w spadku z pozarolniczej działalności gospodarczej"
 
-[[podstawa]]
-eli = "DU/1998/930"
-jednostka = "art. 9 ust. 1"
-cytat = "Sporządzone na piśmie oświadczenie o wyborze opodatkowania przychodów z pozarolniczej działalności gospodarczej w formie ryczałtu od przychodów ewidencjonowanych na dany rok podatkowy podatnik składa"
 

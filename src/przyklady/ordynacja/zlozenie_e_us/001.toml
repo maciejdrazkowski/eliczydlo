@@ -13,6 +13,16 @@ termin = 2027-01-04
 zgoda = "BRAK"
 obowiazek_konta = false
 
+[[pominiete]]
+pole = "zarejestrowano"
+powod = "odmowa zapada przed porównaniem terminu, więc dzień rejestracji nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "termin"
+powod = "odmowa zapada przed porównaniem terminu, więc termin nie wchodzi do rachunku"
+podstawy = []
+
 [odmowa]
 kod = "ordynacja.e_us_brak_zgody"
 z = ["dane.zgoda", "dane.obowiazek_konta"]

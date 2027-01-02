@@ -78,3 +78,19 @@ dochod = "40000.00"
 [autor]
 sesja = "300-E20-CitEst1"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B01"
+dzien = 2027-01-02
+skrot = "1375ddfb18c7d87325db6215fb8cccac4d844a811378857ae7ca0df7ecc2094f"
+podstawy = ["DU/1992/86 art. 28m ust. 1 pkt 1 lit. a", "DU/1992/86 art. 28m ust. 1 pkt 1 lit. b", "DU/1992/86 art. 28n ust. 1 pkt 1", "DU/1992/86 art. 28m ust. 2"]
+rachunek = "dochod podzielony 40000.00 + dochod na straty 0.00 = 40000.00"
+
+[sprawdzenie.wynik]
+"dochod_podzielony" = "40000.00"
+"dochod_na_straty" = "0.00"
+"dochod" = "40000.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1992/86 art. 28m ust. 1 pkt 1 lit. b; DU/1992/86 art. 28n ust. 1 pkt 1."

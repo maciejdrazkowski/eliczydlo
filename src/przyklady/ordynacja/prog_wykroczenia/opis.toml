@@ -1,0 +1,15 @@
+pytanie = "Czy kwota uszczuplenia albo wartość przedmiotu czynu nie przekracza progu wykroczenia skarbowego w dniu czynu?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+kwota = "kwota uszczuplenia albo wartość przedmiotu czynu w złotych"
+dzien_czynu = "dzień czynu: według niego płaca minimalna"
+
+[kwoty]
+prog = "próg wykroczenia: pięciokrotność minimalnego wynagrodzenia w dniu czynu, w złotych"
+
+[ustalenia]
+wykroczenie = "czy czyn jest wykroczeniem skarbowym, czyli kwota nie przekracza progu"
+
+[odmowy]
+"ordynacja.kwota_kks_ujemna" = "kwota jest ujemna"

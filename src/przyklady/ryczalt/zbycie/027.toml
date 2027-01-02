@@ -14,6 +14,11 @@ grupa = "PO_LEASINGU"
 przychod = "1000.00"
 
 [[podstawa]]
+eli = "DU/2021/2105"
+jednostka = "art. 51"
+cytat = "Przepisy art. 10 ust. 2 pkt 4 i art. 14 ust. 2 pkt 19 ustawy zmienianej w art. 1 mają zastosowanie do składników nabytych po dniu 31 grudnia 2021 r."
+
+[[podstawa]]
 eli = "DU/1991/350"
 jednostka = "art. 14 ust. 2 pkt 19"
 cytat = "19) przychody z odpłatnego zbycia składników będących rzeczami ruchomymi, wykorzystywanych na potrzeby związane z działalnością gospodarczą lub przy prowadzeniu działów specjalnych produkcji rolnej, na podstawie umowy, o której mowa w art. 23b ust. 1"
@@ -37,7 +42,7 @@ podstawy = []
 kod = "ryczalt.brak_daty_nabycia"
 pole = "nabyto"
 z = ["dane.nabyto"]
-podstawy = [1]
+podstawy = [1, 2]
 
 [autor]
 sesja = "304-E24-RyczaltA"

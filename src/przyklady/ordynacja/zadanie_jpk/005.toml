@@ -1,0 +1,33 @@
+# plan N11-2-9, wiersz 9-12, KSIEGA na papierze
+opis = "Księga prowadzona na papierze nie może być zażądana w pliku JPK."
+na_dzien = 2027-02-15
+
+[cechy]
+forma = "JDG"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+dzien = 2027-02-15
+dokument = "KSIEGA"
+prowadzone_programem = false
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 193a § 1"
+cytat = "W przypadku prowadzenia ksiąg podatkowych przy użyciu programów komputerowych, organ podatkowy może żądać przekazania całości lub części tych ksiąg oraz dowodów księgowych"
+
+[[rachunek]]
+krok = "moze_zadac"
+dzialanie = "ustal"
+z = ["dane.dzien", "dane.dokument", "dane.prowadzone_programem"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+moze_zadac = false
+
+[autor]
+sesja = "325-E36-OrdD"
+dzien = 2027-01-02

@@ -1,0 +1,42 @@
+opis = "Zlecenie na 10 godzin z wyłączeniem z art. 8d: stawki za godziny się nie porównuje, brakuje zero."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+wynagrodzenie = "100"
+godziny = "10"
+wylaczone = true
+
+[[pominiete]]
+pole = "wynagrodzenie"
+powod = "Przy wyłączeniu z art. 8d stawki nie porównuje się, więc wynagrodzenie nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "godziny"
+powod = "Przy wyłączeniu z art. 8d stawki nie porównuje się, więc liczba godzin nie wchodzi do rachunku."
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2002/1679"
+jednostka = "art. 8d ust. 1"
+cytat = "Przepisów art. 8a-8c nie stosuje się do:"
+
+[[rachunek]]
+krok = "brakuje"
+dzialanie = "zero"
+z = ["dane.wylaczone"]
+wynik = "0.00"
+podstawy = [1]
+
+[wynik]
+brakuje = "0.00"
+
+[autor]
+sesja = "348-E48-PlaceB"
+dzien = 2027-01-02

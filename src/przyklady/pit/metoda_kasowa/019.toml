@@ -1,0 +1,43 @@
+opis = "Firma prowadząca księgi rachunkowe: program odmawia, bo przy księgach nie ma metody kasowej w PIT."
+na_dzien = 2026-01-01
+brak = ["data_rezygnacji", "rozpoczecie"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+wybor_z_lat = false
+przychod_poprzedni = "100000"
+data_oswiadczenia = 2026-02-20
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14c ust. 1 pkt 2"
+cytat = "w związku z prowadzoną działalnością gospodarczą nie prowadzi ksiąg rachunkowych"
+
+[[pominiete]]
+pole = "wybor_z_lat"
+powod = "Wybór z lat wchodzi do wyniku przez krok stosuje."
+podstawy = []
+
+[[pominiete]]
+pole = "przychod_poprzedni"
+powod = "Dana nie wchodzi do rachunku w tym stanie faktycznym."
+podstawy = []
+
+[[pominiete]]
+pole = "data_oswiadczenia"
+powod = "Dana nie wchodzi do rachunku w tym stanie faktycznym."
+podstawy = []
+
+[odmowa]
+kod = "pit.kasowa_ksiegi"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "331-E40-PitWaluty"
+dzien = 2027-01-02

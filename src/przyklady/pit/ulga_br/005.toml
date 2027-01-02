@@ -1,0 +1,133 @@
+opis = "Dochód 3 000 zł, ulga 5 000 zł i dwie reszty: reszta z 2019 roku wygasła, z 2020 roku wykorzystano 2 000 zł, bieżąca ulga 1 000 zł."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dochod_dzialalnosci = "3000.00"
+dochod_dostepny = "3000.00"
+przyslugujace = "5000.00"
+reszty = [
+  { id = "1", rok = "2019", kwota = "1000.00" },
+  { id = "2", rok = "2020", kwota = "2000.00" },
+]
+
+[[fakt]]
+id = "lata"
+klucz = "pit.br_lata_odliczenia"
+wartosc = "6"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26e ust. 1"
+cytat = "Kwota odliczenia nie może w roku podatkowym przekroczyć kwoty dochodu uzyskanego przez podatnika ze źródła określonego w art. 10 ust. 1 pkt 3"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26e ust. 8"
+cytat = "za kolejno następujące po sobie sześć lat podatkowych"
+
+[[rachunek]]
+krok = "mniejszy"
+dzialanie = "mniejsza"
+z = ["dane.dochod_dzialalnosci", "dane.dochod_dostepny"]
+wynik = "3000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zero_limitu"
+dzialanie = "zero"
+z = ["krok.mniejszy"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "limit_surowy"
+dzialanie = "wieksza"
+z = ["krok.mniejszy", "krok.zero_limitu"]
+wynik = "3000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "limit"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.limit_surowy"]
+wynik = "3000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wazna_1"
+dzialanie = "ustal"
+z = ["dane.reszty.0.rok", "na_dzien", "fakt.lata"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "uzyto_1"
+dzialanie = "zero"
+z = ["krok.wazna_1"]
+wynik = "0.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "wolne_1"
+dzialanie = "roznica"
+z = ["krok.limit", "krok.uzyto_1"]
+wynik = "3000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "wazna_2"
+dzialanie = "ustal"
+z = ["dane.reszty.1.rok", "na_dzien", "fakt.lata"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "uzyto_2"
+dzialanie = "mniejsza"
+z = ["dane.reszty.1.kwota", "krok.wolne_1"]
+wynik = "2000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "wolne_2"
+dzialanie = "roznica"
+z = ["krok.wolne_1", "krok.uzyto_2"]
+wynik = "1000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "uzyto_biezace"
+dzialanie = "mniejsza"
+z = ["dane.przyslugujace", "krok.wolne_2"]
+wynik = "1000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "nieodliczone"
+dzialanie = "roznica"
+z = ["dane.przyslugujace", "krok.uzyto_biezace"]
+wynik = "4000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "odliczenie"
+dzialanie = "suma"
+z = ["krok.uzyto_1", "krok.uzyto_2", "krok.uzyto_biezace"]
+wynik = "3000.00"
+podstawy = [2]
+
+[wynik]
+odliczenie = "3000.00"
+uzyto_biezace = "1000.00"
+nieodliczone = "4000.00"
+
+[autor]
+sesja = "330-E39-PitBR"
+dzien = 2027-01-02

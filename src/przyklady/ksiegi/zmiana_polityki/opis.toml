@@ -1,0 +1,18 @@
+pytanie = "Czy zmiana polityki rachunkowości zaczyna się pierwszego dnia roku obrotowego, a data uchwały względem tego dnia jest zapisana?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+od = "Dzień, od którego działa zmiana"
+rok = "Rok obrotowy, do którego należy zmiana"
+uchwala_data = "Data uchwały o zmianie polityki"
+
+[kwoty]
+
+[ustalenia]
+od_poczatku_roku = "Zmiana działa od początku roku obrotowego"
+decyzja_po_poczatku = "Uchwała zapadła po początku roku obrotowego"
+
+[odmowy]
+"ksiegi.nie_prowadzi_ksiag" = "firma na KPiR albo w ewidencji ryczałtu nie prowadzi ksiąg rachunkowych"
+"ksiegi.polityka_od" = "zmiana nie zaczyna się pierwszego dnia roku obrotowego"
+"przepisy.brak_reguly" = "dzień jest przed początkiem reguły ksiąg, więc przepisu nie ma"

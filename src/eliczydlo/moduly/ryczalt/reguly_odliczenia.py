@@ -54,7 +54,8 @@ def odliczenia_od_przychodu(r: Rachunek, d: DaneOdliczen) -> Obliczenie:
 
 
 def _policz(r: Rachunek, d: DaneOdliczen) -> Obliczenie:
-    zero = r.zero("zero", "Zero", _POWOD_ZERA, ())
+    # Zero jako dolna granica odliczenia to brak odliczenia z art. 11 ust. 1, więc niesie tę podstawę.
+    zero = r.zero("zero", "Zero", _POWOD_ZERA, (RYCZ_11_1,))
     przychody = tuple(
         r.dana(f"przychod.{czesc.kod}", f"Przychód ze stawką {wartosc_tekst(czesc.stawka, Jednostka.ULAMEK)}",
                czesc.przychod, Jednostka.ZL)
@@ -219,9 +220,10 @@ def _odlicz(r: Rachunek, pole: str, nazwa: str, wpisana: Decimal, zostalo: Kwota
 
 
 def _bez_czesci(r: Rachunek) -> Obliczenie:
-    uzyte = tuple(r.zero(klucz, nazwa, _POWOD_BEZ_CZESCI, ()) for klucz, nazwa in _NAZWY_UZYTYCH)
-    dostepne_d = r.zero("dostepne_dzialalnosci", "Pozostało do odliczeń z działalności", _POWOD_BEZ_CZESCI, ())
-    dostepne_ogolne = r.zero("dostepne_ogolne", "Pozostało do odliczeń", _POWOD_BEZ_CZESCI, ())
+    # Bez części przychodu art. 11 ust. 1 nie daje żadnego odliczenia, więc każde zero niesie tę podstawę.
+    uzyte = tuple(r.zero(klucz, nazwa, _POWOD_BEZ_CZESCI, (RYCZ_11_1,)) for klucz, nazwa in _NAZWY_UZYTYCH)
+    dostepne_d = r.zero("dostepne_dzialalnosci", "Pozostało do odliczeń z działalności", _POWOD_BEZ_CZESCI, (RYCZ_11_1,))
+    dostepne_ogolne = r.zero("dostepne_ogolne", "Pozostało do odliczeń", _POWOD_BEZ_CZESCI, (RYCZ_11_1,))
     return r.wynik(*uzyte, dostepne_d, dostepne_ogolne)
 
 

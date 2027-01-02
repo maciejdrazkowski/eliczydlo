@@ -1,0 +1,41 @@
+opis = "Naruszenie polegające na braku wystawienia w KSeF nie pasuje do faktury offline24, więc program odmawia."
+na_dzien = 2028-01-03
+brak = ["doreczono_decyzje"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+naruszenie = "NIE_WYSTAWIONO_W_KSEF"
+sposob = "OFFLINE24"
+podatek = "230.00"
+naleznosc = "1230.00"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106ni ust. 1"
+cytat = "naczelnik urzędu skarbowego nakłada, w drodze decyzji, na podatnika karę pieniężną w wysokości do 100 % kwoty podatku wykazanego na tej fakturze wystawionej poza Krajowym Systemem e-Faktur"
+
+
+[odmowa]
+kod = "faktury.naruszenie_niezgodne"
+pole = "sposob"
+z = ["dane.naruszenie", "dane.sposob"]
+podstawy = [1]
+
+[[pominiete]]
+pole = "podatek"
+powod = "do odmowy nie wchodzi, para naruszenia ze sposobem decyduje"
+podstawy = []
+
+[[pominiete]]
+pole = "naleznosc"
+powod = "do odmowy nie wchodzi, para naruszenia ze sposobem decyduje"
+podstawy = []
+
+[autor]
+sesja = "335-E44-Faktury"
+dzien = 2027-01-02

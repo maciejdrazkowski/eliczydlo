@@ -1,0 +1,91 @@
+opis = "Zwykła awaria 7.01.2027 po niedostępności przedłuża termin dosłania do 19.01.2027."
+na_dzien = 2027-01-02
+brak = []
+dni_wolne = [2027-01-06]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+tryb = "NIEDOSTEPNOSC"
+koniec_przyczyny = 2027-01-05
+kolejne = [ { zamieszczono = 2027-01-07, koniec = 2027-01-08, srodki_przekazu = false } ]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106nh ust. 2"
+cytat = "niepóźniej niż w następnym dniu roboczym po dniu zakończenia okresu trwania niedostępności Krajowego Systemu e-Faktur, o której mowa w art. 106ne ust. 4."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 1"
+cytat = "Jeżeli początkiem terminu określonego w dniach jest pewne zdarzenie, przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło. Upływ ostatniego z wyznaczonej liczby dni uważa się za koniec terminu."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106nf ust. 4"
+cytat = "W terminie 7 dni roboczych od dnia zakończenia awarii Krajowego Systemu e-Faktur, o której mowa w ust. 1, wskazanego w komunikacie o zakończeniu tej awarii, podatnik jest obowiązany do przesłania do Krajowego Systemu e-Faktur faktur, o których mowa w ust. 1"
+
+
+[[fakt]]
+id = "niedostepnosc"
+klucz = "faktury.doslanie_niedostepnosc"
+czesc = "liczba"
+dzien = 2027-01-05
+wartosc = "1"
+podstawy = [1, 2]
+
+[[fakt]]
+id = "awaria_kolejna"
+klucz = "faktury.doslanie_awaria"
+czesc = "liczba"
+dzien = 2027-01-08
+wartosc = "7"
+podstawy = [3, 2]
+
+[[rachunek]]
+krok = "granica"
+dzialanie = "przesun:DNI_ROBOCZE"
+z = ["dane.koniec_przyczyny", "fakt.niedostepnosc"]
+wynik = 2027-01-07
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "w_terminie.0"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.kolejne.0.zamieszczono", "krok.granica"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "termin_awarii.0"
+dzialanie = "przesun:DNI_ROBOCZE"
+z = ["dane.kolejne.0.koniec", "fakt.awaria_kolejna"]
+wynik = 2027-01-19
+podstawy = [3, 2]
+
+[[rachunek]]
+krok = "dosylka_wymagana"
+dzialanie = "ustal"
+z = ["dane.tryb"]
+wynik = true
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "termin_doslania"
+dzialanie = "przyjmij"
+z = ["krok.termin_awarii.0"]
+wynik = 2027-01-19
+podstawy = []
+
+[ustalenia]
+"w_terminie.0" = true
+dosylka_wymagana = true
+termin_doslania = 2027-01-19
+
+[autor]
+sesja = "335-E44-Faktury"
+dzien = 2027-01-02

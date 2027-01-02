@@ -19,18 +19,6 @@ pole = "uchwala"
 powod = "Dzień uchwały nie zmienia, czy zawiadomienia są wymagane, gdy wszyscy wspólnicy prowadzą sprawy."
 podstawy = []
 
-[[fakt]]
-id = "miesiac"
-klucz = "rdzen.przeksztalcenie_zawiadomienie_miesiace"
-wartosc = "1"
-podstawy = [1]
-
-[[fakt]]
-id = "tydzien"
-klucz = "rdzen.przeksztalcenie_odstep_tygodnie"
-wartosc = "2"
-podstawy = [1]
-
 [[podstawa]]
 eli = "DU/2000/1037"
 jednostka = "art. 560 § 1"
@@ -61,6 +49,7 @@ wynik = false
 podstawy = [3]
 
 [ustalenia]
+przeksztalcenie_dozwolone = true
 zawiadomienia_wymagane = false
 
 [autor]

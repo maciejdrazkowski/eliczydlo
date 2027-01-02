@@ -1,0 +1,146 @@
+opis = "Rok połączony od 1 lipca 2027, druga połowa przyjętego roku, do 31 grudnia 2028: zgodne."
+na_dzien = 2027-07-01
+brak = ["podstawa_zamkniecia", "koniec_przed_skroceniem"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[autor]
+sesja = "323-E34-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+rodzaj = "PIERWSZY_POLACZONY"
+przyjety_od = 2027-01-01
+
+[dane.okres]
+od = 2027-07-01
+do = 2028-12-31
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Rodzaj wybiera gałąź reguły i nie wchodzi do dni."
+podstawy = []
+
+[[fakt]]
+id = "rok"
+klucz = "ksiegi.rok_obrotowy_miesiace"
+wartosc = "12"
+podstawy = [1]
+
+[[fakt]]
+id = "polowa"
+klucz = "ksiegi.polowa_roku_miesiace"
+wartosc = "6"
+podstawy = [2]
+
+[[rachunek]]
+krok = "poczatek_drugiej_polowy"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.przyjety_od", "fakt.polowa"]
+wynik = 2027-07-01
+podstawy = [2, 3, 4]
+
+[[rachunek]]
+krok = "koniec_przyjetego"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.przyjety_od", "fakt.rok"]
+wynik = 2028-01-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "od_w_drugiej_polowie"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["dane.okres.od", "krok.poczatek_drugiej_polowy"]
+wynik = true
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "od_przed_koncem"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.okres.od", "krok.koniec_przyjetego"]
+wynik = true
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "rok_laczony_nastepny"
+dzialanie = "przesun:MIESIACE"
+z = ["krok.koniec_przyjetego", "fakt.rok"]
+wynik = 2029-01-01
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["na_dzien"]
+wynik = "0"
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "minus_jeden"
+dzialanie = "roznica"
+z = ["krok.zero", "krok.jeden"]
+wynik = "-1"
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "dzien_przed_nastepnego"
+dzialanie = "przesun:DNI"
+z = ["krok.rok_laczony_nastepny", "krok.minus_jeden"]
+wynik = 2028-12-31
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "zgodne"
+dzialanie = "porownaj_dni:ROWNE"
+z = ["dane.okres.do", "krok.dzien_przed_nastepnego"]
+wynik = true
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "ostatni_dzien"
+dzialanie = "ustal"
+z = ["krok.od_w_drugiej_polowie", "krok.od_przed_koncem", "krok.zgodne", "dane.okres.do"]
+wynik = 2028-12-31
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "granice_zgodne"
+dzialanie = "ustal"
+z = ["krok.od_w_drugiej_polowie", "krok.od_przed_koncem", "krok.zgodne"]
+wynik = true
+podstawy = [1, 2, 3]
+
+[ustalenia]
+granice_zgodne = true
+ostatni_dzien = 2028-12-31
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 3 ust. 1 pkt 9"
+cytat = "rok kalendarzowy lub inny okres trwający 12 kolejnych pełnych miesięcy kalendarzowych"
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 3 ust. 1 pkt 9"
+cytat = "w drugiej połowie przyjętego roku obrotowego"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 8 ust. 2"
+cytat = "pierwszy rok podatkowy trwa od dnia rozpoczęcia działalności do końca roku kalendarzowego albo do ostatniego dnia wybranego roku podatkowego"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 8 ust. 2a"
+cytat = "pierwszy rok podatkowy może trwać od dnia rozpoczęcia działalności do końca roku kalendarzowego następującego po roku, w którym rozpoczęto działalność"

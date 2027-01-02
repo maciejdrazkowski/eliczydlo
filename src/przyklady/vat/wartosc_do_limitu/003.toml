@@ -18,6 +18,13 @@ jednostka = "art. 113 ust. 12"
 cytat = "uwzględnia się wartość rynkową tych transakcji"
 
 [[rachunek]]
+krok = "powiazanie"
+dzialanie = "ustal"
+z = ["dane.powiazany_zaniza"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
 krok = "wartosc_do_limitu"
 dzialanie = "przyjmij"
 z = ["dane.wartosc"]

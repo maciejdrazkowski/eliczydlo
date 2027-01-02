@@ -1,0 +1,19 @@
+pytanie = "Czy pismo udostępnione na koncie w e-Urzędzie Skarbowym staje się złożone przez automatyczną akceptację albo zatwierdzenie i od którego dnia?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+termin_zlozenia = "ostatni dzień terminu złożenia pisma; to też dzień na dzień przykładu"
+pelne_dane = "czy pismo ma dane umożliwiające obliczenie podatku albo realizację celu złożenia"
+zatwierdzono = "dzień zatwierdzenia pisma przez podatnika; brak, gdy podatnik nie zatwierdził"
+odrzucono = "czy podatnik odrzucił pismo udostępnione na koncie"
+zlozono_inaczej = "czy pismo albo rozliczenie złożono poza e-Urzędem Skarbowym"
+
+[kwoty]
+
+[ustalenia]
+zaakceptowane = "czy pismo jest złożone przez automatyczną akceptację albo zatwierdzenie"
+zlozone_dnia = "dzień, od którego pismo uznaje się za złożone"
+uwaga = "podpowiedź dla podatnika, gdy pisma nie przyjmuje się z konta"
+
+[odmowy]
+"przepisy.brak_reguly" = "dzień przykładu jest przed 1 stycznia 2027 r., gdy przepisu o piśmie automatycznym jeszcze nie ma"

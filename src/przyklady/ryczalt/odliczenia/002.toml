@@ -3,12 +3,12 @@ na_dzien = 2026-01-31
 [[pominiete]]
 pole = "okres"
 powod = "Okres wyznacza na_dzien, a nie wchodzi do kwoty."
-podstawy = [1]
+podstawy = []
 
 [[pominiete]]
 pole = "roczne"
 powod = "Zeznanie albo wpłata zmienia tylko odmowę, a w tym przykładzie żadne pole zeznaniowe nie jest wpisane."
-podstawy = [2]
+podstawy = [1]
 
 [cechy]
 forma = "JDG"
@@ -36,287 +36,280 @@ termomodernizacja = "0"
 id = "udzial"
 klucz = "ryczalt.skladka_zdrowotna_udzial"
 wartosc = "0.5"
-podstawy = [3]
+podstawy = [2]
 
 [[rachunek]]
 krok = "zero"
 dzialanie = "zero"
 z = ["dane.spoleczne"]
 wynik = "0"
-podstawy = [1]
-
-[[rachunek]]
-krok = "stawka.D_85"
-dzialanie = "przyjmij"
-z = ["dane.czesci.0.stawka"]
-wynik = "0.085"
-podstawy = [4]
+podstawy = [3]
 
 [[rachunek]]
 krok = "przychod_dzialalnosci"
 dzialanie = "przyjmij"
 z = ["dane.czesci.0.przychod"]
 wynik = "100"
-podstawy = [1]
+podstawy = []
 
 [[rachunek]]
 krok = "przychod_najmu"
 dzialanie = "zero"
 z = ["dane.spoleczne"]
 wynik = "0"
-podstawy = [1]
+podstawy = [3]
 
 [[rachunek]]
 krok = "przychod_razem"
 dzialanie = "suma"
 z = ["krok.przychod_dzialalnosci", "krok.przychod_najmu"]
 wynik = "100"
-podstawy = [1]
+podstawy = []
 
 [[rachunek]]
 krok = "uzyte.strata_dzialalnosci"
 dzialanie = "mniejsza"
 z = ["dane.strata_dzialalnosci", "krok.przychod_dzialalnosci"]
 wynik = "0"
-podstawy = [5, 6]
+podstawy = [4]
 
 [[rachunek]]
 krok = "uzyte.strata_najmu"
 dzialanie = "mniejsza"
 z = ["dane.strata_najmu", "krok.przychod_najmu"]
 wynik = "0"
-podstawy = [5, 6]
+podstawy = [4]
 
 [[rachunek]]
 krok = "rem.1"
 dzialanie = "roznica"
 z = ["krok.przychod_razem", "krok.uzyte.strata_dzialalnosci"]
 wynik = "100"
-podstawy = [5]
+podstawy = []
 
 [[rachunek]]
 krok = "rem.2"
 dzialanie = "roznica"
 z = ["krok.rem.1", "krok.uzyte.strata_najmu"]
 wynik = "100"
-podstawy = [5]
+podstawy = []
 
 [[rachunek]]
 krok = "uzyte.spoleczne"
 dzialanie = "mniejsza"
 z = ["dane.spoleczne", "krok.rem.2"]
 wynik = "0"
-podstawy = [5]
+podstawy = [3]
 
 [[rachunek]]
 krok = "rem.3"
 dzialanie = "roznica"
 z = ["krok.rem.2", "krok.uzyte.spoleczne"]
 wynik = "100"
-podstawy = [5]
+podstawy = []
 
 [[rachunek]]
 krok = "uzyte.skladki_zagraniczne"
 dzialanie = "mniejsza"
 z = ["dane.skladki_zagraniczne", "krok.rem.3"]
 wynik = "0"
-podstawy = [5]
+podstawy = [3]
 
 [[rachunek]]
 krok = "rem.4"
 dzialanie = "roznica"
 z = ["krok.rem.3", "krok.uzyte.skladki_zagraniczne"]
 wynik = "100"
-podstawy = [5]
+podstawy = []
 
 [[rachunek]]
 krok = "uzyte.zwrot_swiadczen"
 dzialanie = "mniejsza"
 z = ["dane.zwrot_swiadczen", "krok.rem.4"]
 wynik = "0"
-podstawy = [5]
+podstawy = [3]
 
 [[rachunek]]
 krok = "rem.5"
 dzialanie = "roznica"
 z = ["krok.rem.4", "krok.uzyte.zwrot_swiadczen"]
 wynik = "100"
-podstawy = [5]
+podstawy = []
 
 [[rachunek]]
 krok = "uzyte.osobiste_pit"
 dzialanie = "mniejsza"
 z = ["dane.osobiste_pit", "krok.rem.5"]
 wynik = "0"
-podstawy = [5]
+podstawy = [3]
 
 [[rachunek]]
 krok = "rem.6"
 dzialanie = "roznica"
 z = ["krok.rem.5", "krok.uzyte.osobiste_pit"]
 wynik = "100"
-podstawy = [5]
+podstawy = []
 
 [[rachunek]]
 krok = "ogolne_1"
 dzialanie = "roznica"
 z = ["krok.przychod_razem", "krok.rem.6"]
 wynik = "0"
-podstawy = [5]
+podstawy = [3]
 
 [[rachunek]]
 krok = "ogolne1.D_85"
 dzialanie = "zero"
 z = ["krok.ogolne_1"]
 wynik = "0"
-podstawy = [1]
+podstawy = [3]
 
 [[rachunek]]
 krok = "ogolne1.dshare"
 dzialanie = "przyjmij"
 z = ["krok.ogolne1.D_85"]
 wynik = "0"
-podstawy = [1]
+podstawy = []
 
 [[rachunek]]
 krok = "dostepne_dzialalnosci_1"
 dzialanie = "roznica"
 z = ["krok.przychod_dzialalnosci", "krok.ogolne1.dshare"]
 wynik = "100"
-podstawy = [1]
+podstawy = []
 
 [[rachunek]]
 krok = "zdrowotna.polowa"
 dzialanie = "iloczyn"
 z = ["dane.zdrowotna_zaplacona", "fakt.udzial"]
 wynik = "500.0"
-podstawy = [3]
+podstawy = [2]
 
 [[rachunek]]
 krok = "zdrowotna.prawo_1"
 dzialanie = "roznica"
 z = ["krok.zdrowotna.polowa", "dane.zdrowotna_odliczona"]
 wynik = "500.0"
-podstawy = [3]
+podstawy = [2]
 
 [[rachunek]]
 krok = "zdrowotna.prawo"
 dzialanie = "wieksza"
 z = ["krok.zdrowotna.prawo_1", "krok.zero"]
 wynik = "500.0"
-podstawy = [3]
+podstawy = [2]
 
 [[rachunek]]
 krok = "uzyte.zdrowotna"
 dzialanie = "mniejsza"
 z = ["krok.zdrowotna.prawo", "krok.dostepne_dzialalnosci_1"]
 wynik = "100"
-podstawy = [3]
+podstawy = [2]
 
 [[rachunek]]
 krok = "dostepne_dzialalnosci"
 dzialanie = "roznica"
 z = ["krok.dostepne_dzialalnosci_1", "krok.uzyte.zdrowotna"]
 wynik = "0"
-podstawy = [1]
+podstawy = []
 
 [[rachunek]]
 krok = "uzyte.terminal"
 dzialanie = "mniejsza"
 z = ["dane.terminal", "krok.dostepne_dzialalnosci"]
 wynik = "0"
-podstawy = [7]
+podstawy = [5]
 
 [[rachunek]]
 krok = "tylko_dzialalnosc"
 dzialanie = "suma"
 z = ["krok.uzyte.zdrowotna", "krok.uzyte.terminal"]
 wynik = "100"
-podstawy = [1]
+podstawy = []
 
 [[rachunek]]
 krok = "dostepne_ogolne.1"
 dzialanie = "roznica"
 z = ["krok.przychod_razem", "krok.ogolne_1"]
 wynik = "100"
-podstawy = [1]
+podstawy = []
 
 [[rachunek]]
 krok = "dostepne_ogolne"
 dzialanie = "roznica"
 z = ["krok.dostepne_ogolne.1", "krok.tylko_dzialalnosc"]
 wynik = "0"
-podstawy = [1]
+podstawy = []
 
 [[rachunek]]
 krok = "uzyte.zabytki"
 dzialanie = "mniejsza"
 z = ["dane.zabytki", "krok.dostepne_ogolne"]
 wynik = "0"
-podstawy = [5]
+podstawy = [3]
 
 [[rachunek]]
 krok = "termo.reszta"
 dzialanie = "roznica"
 z = ["krok.dostepne_ogolne", "krok.uzyte.zabytki"]
 wynik = "0"
-podstawy = [5]
+podstawy = [3]
 
 [[rachunek]]
 krok = "uzyte.termomodernizacja"
 dzialanie = "mniejsza"
 z = ["dane.termomodernizacja", "krok.termo.reszta"]
 wynik = "0"
-podstawy = [5]
+podstawy = [3]
 
 [[rachunek]]
 krok = "odliczenia_ogolne.1"
 dzialanie = "suma"
 z = ["krok.ogolne_1", "krok.uzyte.zabytki"]
 wynik = "0"
-podstawy = [1]
+podstawy = []
 
 [[rachunek]]
 krok = "odliczenia_ogolne"
 dzialanie = "suma"
 z = ["krok.odliczenia_ogolne.1", "krok.uzyte.termomodernizacja"]
 wynik = "0"
-podstawy = [1]
+podstawy = []
 
 [[rachunek]]
 krok = "ogolne.D_85"
 dzialanie = "zero"
 z = ["krok.odliczenia_ogolne"]
 wynik = "0"
-podstawy = [1]
+podstawy = [3]
 
 [[rachunek]]
 krok = "po.a.D_85"
 dzialanie = "roznica"
 z = ["dane.czesci.0.przychod", "krok.ogolne.D_85"]
 wynik = "100"
-podstawy = [1]
+podstawy = []
 
 [[rachunek]]
 krok = "dzialalnosci.D_85"
 dzialanie = "przyjmij"
 z = ["krok.po.a.D_85"]
 wynik = "100"
-podstawy = [1]
+podstawy = []
 
 [[rachunek]]
 krok = "po.b.D_85"
 dzialanie = "roznica"
 z = ["krok.po.a.D_85", "krok.dzialalnosci.D_85"]
 wynik = "0"
-podstawy = [1]
+podstawy = []
 
 [[rachunek]]
 krok = "po_odliczeniach.D_85"
 dzialanie = "wieksza"
 z = ["krok.po.b.D_85", "krok.zero"]
 wynik = "0"
-podstawy = [1]
+podstawy = []
 
 [wynik]
 "uzyte.strata_dzialalnosci" = "0"
@@ -339,11 +332,6 @@ dzien = 2027-01-02
 
 [[podstawa]]
 eli = "DU/1998/930"
-jednostka = "art. 11 ust. 3"
-cytat = "odliczeń tych dokonuje w takim stosunku, w jakim w roku podatkowym pozostają poszczególne przychody wymienione w art. 6 ust. 1, 1a lub 1d"
-
-[[podstawa]]
-eli = "DU/1998/930"
 jednostka = "art. 21 ust. 3"
 cytat = "mogą uwzględniać odliczenia i obniżki, o których mowa w art. 11, z zastrzeżeniem art. 26 ust. 6g, art. 26h ust. 6, art. 26hb ust. 7 i art. 26hd ust. 12"
 
@@ -351,11 +339,6 @@ cytat = "mogą uwzględniać odliczenia i obniżki, o których mowa w art. 11, z
 eli = "DU/1998/930"
 jednostka = "art. 11 ust. 1a"
 cytat = "Przychody, o których mowa w art. 6 ust. 1, mogą być pomniejszone o 50 % składek na ubezpieczenie zdrowotne zapłaconych w roku podatkowym"
-
-[[podstawa]]
-eli = "DU/1998/930"
-jednostka = "art. 12 ust. 1 pkt 5"
-cytat = "8,5 %:"
 
 [[podstawa]]
 eli = "DU/1998/930"

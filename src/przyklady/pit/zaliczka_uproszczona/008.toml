@@ -1,0 +1,82 @@
+opis = "Liniowy, I 2026: oba zeznania na 30 000 zł, nie przekraczają progu, więc wpłaty uproszczone nie są możliwe."
+na_dzien = 2026-01-31
+brak = ["zdrowotna_w_miesiacu", "zdrowotna_wykorzystana"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+miesiac = 2026-01-31
+pierwszy_rok_dzialalnosci = "2020"
+bez_zaliczki = false
+
+[[dane.zlozone_rok_wczesniej]]
+rok_dochodu = "2024"
+zlozono = 2025-04-20
+dochod = "30000.00"
+
+[[dane.zlozone_dwa_lata_wczesniej]]
+rok_dochodu = "2023"
+zlozono = 2024-04-20
+dochod = "30000.00"
+
+[[pominiete]]
+pole = "bez_zaliczki"
+powod = "zawieszenie nie dotyczy tego przykładu"
+podstawy = []
+
+[[fakt]]
+id = "zmniejszenie"
+klucz = "pit.skala/1/zmniejszenie"
+wartosc = "3600"
+podstawy = [2]
+
+[[fakt]]
+id = "stawka"
+klucz = "pit.skala/1/stawka"
+wartosc = "0.12"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 6b"
+cytat = "nie są możliwe wpłaty zaliczek w uproszczonej formie"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27 ust. 1"
+cytat = "12 % minus kwota zmniejszająca podatek 3600 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 6e"
+cytat = "nie mają zastosowania do podatników, którzy po raz pierwszy podjęli działalność w roku podatkowym albo w roku poprzedzającym rok podatkowy"
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.miesiac"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "nie_za_wczesnie"
+dzialanie = "ustal"
+z = ["dane.pierwszy_rok_dzialalnosci", "dane.miesiac"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "prog"
+dzialanie = "iloraz"
+z = ["fakt.zmniejszenie", "fakt.stawka"]
+wynik = "30000"
+podstawy = [2]
+
+[odmowa]
+kod = "pit.uproszczone_brak_dochodu"
+z = ["dane.zlozone_rok_wczesniej.0.dochod", "dane.zlozone_dwa_lata_wczesniej.0.dochod", "krok.prog"]
+podstawy = [1]

@@ -1,0 +1,39 @@
+opis = "Nabywca z ZWOLNIONYM VAT nie prowadzi ewidencji VAT, więc sankcja go nie dotyczy."
+na_dzien = 2027-01-05
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+naruszenie = true
+podatek = "230.00"
+odpowiada_karnie = false
+
+
+[[pominiete]]
+pole = "naruszenie"
+powod = "brak ewidencji VAT, wynik zależy tylko od statusu VAT"
+podstawy = []
+
+[[pominiete]]
+pole = "podatek"
+powod = "brak ewidencji VAT, wynik zależy tylko od statusu VAT"
+podstawy = []
+
+[[pominiete]]
+pole = "odpowiada_karnie"
+powod = "brak ewidencji VAT, wynik zależy tylko od statusu VAT"
+podstawy = []
+
+[odmowa]
+kod = "faktury.bez_ewidencji_vat"
+z = []
+podstawy = []
+
+[autor]
+sesja = "335-E44-Faktury"
+dzien = 2027-01-02

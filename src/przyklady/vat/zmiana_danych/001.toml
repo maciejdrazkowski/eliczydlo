@@ -1,5 +1,6 @@
 opis = "Zarejestrowany zwolniony zmienia dane spoza NIP 1.03.2027: aktualizacja VAT-R w ciągu 7 dni od zmiany."
 na_dzien = 2027-03-01
+brak = ["zmiana_urzedu"]
 
 [cechy]
 forma = "JDG"
@@ -10,7 +11,6 @@ vat = "ZWOLNIONY"
 [dane]
 zarejestrowany = true
 tylko_dane_z_nip = false
-zmiana_urzedu = false
 
 [[fakt]]
 id = "termin"
@@ -44,13 +44,6 @@ wynik = 2027-03-08
 podstawy = [1]
 
 [[rachunek]]
-krok = "rodzaj_zgloszenia"
-dzialanie = "ustal"
-z = ["dane.zarejestrowany"]
-wynik = "aktualizacja VAT-R"
-podstawy = [1]
-
-[[rachunek]]
 krok = "obowiazek"
 dzialanie = "ustal"
 z = ["dane.zarejestrowany", "dane.tylko_dane_z_nip"]
@@ -59,7 +52,6 @@ podstawy = [1, 2]
 
 [ustalenia]
 obowiazek = true
-rodzaj_zgloszenia = "aktualizacja VAT-R"
 "vat.vat_r_zmiana_danych" = 2027-03-08
 "vat.vat_r_zmiana_danych.ustawowy" = 2027-03-08
 

@@ -1,0 +1,19 @@
+pytanie = "Ile darowizny odlicza się od dochodu przy podatku liniowym, najwyżej 6 % dochodu po stracie? Stan liczy się na koniec roku podatkowego."
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+kwota = "kwota dokonanej darowizny, bez minusa, art. 30c ust. 2 pkt 4"
+dochod_po_stracie = "dochód po odliczeniu straty, przed składkami i darowizną, art. 30c ust. 2 i art. 9"
+
+[kwoty]
+limit = "Limit darowizny, 6 % dochodu po stracie"
+odliczenie = "Darowizna odliczona od dochodu"
+
+[ustalenia]
+
+[odmowy]
+"pit.licz_dla_wspolnika" = "spółka cywilna: podatek płacą wspólnicy, więc ta reguła nie liczy darowizny"
+"pit.podatnik_nie_osoba" = "podatnik to spółka z o.o., która płaci CIT, a nie PIT"
+"pit.przy_ryczalcie" = "JDG na ryczałcie, ten podatek się tu nie liczy"
+"pit.zeznanie_inna_forma" = "forma opodatkowania to skala, a ta reguła liczy tylko podatek liniowy"
+"przepisy.brak_reguly" = "dzień jest przed 9.01.2025, a program nie zna przepisu na ten dzień"

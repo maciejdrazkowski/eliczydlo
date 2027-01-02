@@ -1,0 +1,62 @@
+opis = "B-09 do zakończenia, listopad"
+na_dzien = 2026-11-30
+brak = ["liczba_miesiecy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+sposob = "PO_ZAKONCZENIU"
+kwota = "12000.00"
+data_poniesienia = 2026-03-10
+data_zakonczenia = 2026-11-20
+
+[[pominiete]]
+pole = "sposob"
+powod = "wybiera gałąź, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "data_poniesienia"
+powod = "nie wchodzi do tego rachunku"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22 ust. 7b pkt 2"
+cytat = "jednorazowo w roku podatkowym, w którym zostały zakończone"
+tekst = "DU-1991-350.tj-2026-592.txt:1396"
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "12000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "w_okresie"
+dzialanie = "ustal"
+z = ["na_dzien", "dane.data_zakonczenia"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "koszt"
+dzialanie = "przyjmij"
+z = ["krok.kwota"]
+wynik = "12000.00"
+podstawy = [1]
+
+[wynik]
+kwota = "12000.00"
+koszt = "12000.00"
+
+[ustalenia]
+
+[autor]
+sesja = "333-E42-PitKwoty"
+dzien = 2027-01-02

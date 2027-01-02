@@ -1,0 +1,18 @@
+opis = "O-19: Firma ZWOLNIONA z VAT: znacznika nie wyliczamy, odmowa tylko czynnego."
+na_dzien = 2026-02-28
+brak = ["kierunek", "rodzaj", "nr_ksef", "offline", "offline_inny", "poza_ksef", "faktura_z_kasy", "metoda_kasowa_sprzedawcy", "grupa_towarow"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[odmowa]
+kod = "vat.tylko_czynny"
+z = ["na_dzien"]
+podstawy = []
+
+[autor]
+sesja = "317-E29-VatA"
+dzien = 2027-01-02

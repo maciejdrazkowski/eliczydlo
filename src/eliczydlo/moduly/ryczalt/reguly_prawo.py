@@ -6,6 +6,7 @@ roku poprzedzającego rok podatkowy. Kurs i jego dzień podaje wołający, więc
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from typing import assert_never
 
@@ -16,6 +17,7 @@ from eliczydlo.moduly.ryczalt.podstawy import (
     SPOLKA_ZOO,
     U_4_2,
     U_6_4_1A,
+    U_6_1,
     U_6_4_1B,
     U_6_4_2,
     U_6_5,
@@ -211,20 +213,20 @@ def utrata_ryczaltu(r: Rachunek, d: DaneUtraty) -> Obliczenie:
             return _po_roku_wczesniej(r, d, U_8_1_3_F)
         case Przyczyna.AKCYZA:
             if d.tylko_energia_oze is None:
-                raise odmowa_brak_odpowiedzi("tylko_energia_oze")
+                raise replace(odmowa_brak_odpowiedzi("tylko_energia_oze"), przepisy=(U_8_1_4,))
             # Energia z odnawialnych źródeł jest wyjęta z zakazu, więc przy niej ryczałt przysługuje.
             if d.tylko_energia_oze:
                 return _przysluguje(r, (U_8_1_4,))
             return _po_roku_wczesniej(r, d, U_8_1_4)
         case Przyczyna.MALZONEK:
             if d.malzonek_na_skali is None:
-                raise odmowa_brak_odpowiedzi("malzonek_na_skali")
+                raise replace(odmowa_brak_odpowiedzi("malzonek_na_skali"), przepisy=(U_8_1_5,))
             if d.malzonek_na_skali:
                 return _utrata(r, d.dzien, d.dzien, (U_8_1_5,))
             return _przysluguje(r, (U_8_1_5,))
         case Przyczyna.PRACODAWCA:
             if d.czynnosci_ze_stosunku_pracy is None:
-                raise odmowa_brak_odpowiedzi("czynnosci_ze_stosunku_pracy")
+                raise replace(odmowa_brak_odpowiedzi("czynnosci_ze_stosunku_pracy"), przepisy=(U_8_2,))
             if d.czynnosci_ze_stosunku_pracy:
                 return _utrata(r, d.dzien, d.dzien, (U_8_2,))
             return _przysluguje(r, (U_8_2,))
@@ -261,7 +263,7 @@ def _przysluguje(r: Rachunek, przepisy: tuple[Podstawa, ...]) -> Obliczenie:
 
 def _po_roku_wczesniej(r: Rachunek, d: DaneUtraty, podstawa: Podstawa) -> Obliczenie:
     if d.byla_rok_wczesniej is None:
-        raise odmowa_brak_odpowiedzi("byla_rok_wczesniej")
+        raise replace(odmowa_brak_odpowiedzi("byla_rok_wczesniej"), przepisy=(podstawa, U_8_3))
     przepisy = (podstawa, U_8_3)
     # Przychód z tej przyczyny w roku poprzednim przesuwa utratę na 1 stycznia. Brak takiego przychodu daje utratę
     # od dnia przychodu, bo art. 8 ust. 3 liczy ją wtedy od tego dnia.
@@ -291,7 +293,7 @@ UTRATA_RYCZALTU = Wybor(
             komunikat=INNA_FORMA.komunikat,
             co_dalej=INNA_FORMA.co_dalej,
             okno=Okno(OD, None),
-            przepisy=INNA_FORMA.przepisy,
+            przepisy=(U_6_1,),
         ),
         Brak(
             gdy=Gdy(opodatkowanie=(Opodatkowanie.U_WSPOLNIKOW,)),
@@ -300,7 +302,7 @@ UTRATA_RYCZALTU = Wybor(
             komunikat=U_WSPOLNIKA.komunikat,
             co_dalej=U_WSPOLNIKA.co_dalej,
             okno=Okno(OD, None),
-            przepisy=U_WSPOLNIKA.przepisy,
+            przepisy=(U_6_1,),
         ),
         Brak(
             gdy=Gdy(opodatkowanie=(Opodatkowanie.CIT, Opodatkowanie.CIT_ESTONSKI)),
@@ -309,7 +311,7 @@ UTRATA_RYCZALTU = Wybor(
             komunikat=SPOLKA_ZOO.komunikat,
             co_dalej=SPOLKA_ZOO.co_dalej,
             okno=Okno(OD, None),
-            przepisy=SPOLKA_ZOO.przepisy,
+            przepisy=(U_6_1,),
         ),
     ),
 )

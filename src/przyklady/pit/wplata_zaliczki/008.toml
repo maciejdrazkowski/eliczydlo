@@ -1,0 +1,90 @@
+opis = "Forma uproszczona: zaliczka 300 zł za miesiąc przy wpłatach 600 zł; do zapłaty 300 zł, bez wpłaty dobrowolnej."
+na_dzien = 2026-05-31
+brak = ["podatek_od_poczatku_roku"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+tryb = "UPROSZCZONE"
+zaliczka = "300"
+wymagane_wczesniej = "600"
+wplacone_do_terminu = "600"
+wplacone_razem = "600"
+bez_zaliczki = false
+
+[[pominiete]]
+pole = "wplacone_do_terminu"
+powod = "w formie uproszczonej termin wpłat nie zmienia wyniku, liczy się należność razem"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 15"
+cytat = "obliczonej według zasad określonych w ust. 3 i ust. 3f–3h"
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["na_dzien"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wymagane"
+dzialanie = "suma"
+z = ["dane.wymagane_wczesniej", "dane.zaliczka"]
+wynik = "900"
+podstawy = []
+
+[[rachunek]]
+krok = "nalezna_za_okres"
+dzialanie = "roznica"
+z = ["krok.wymagane", "dane.wymagane_wczesniej"]
+wynik = "300"
+podstawy = []
+
+[[rachunek]]
+krok = "zalegla_raw"
+dzialanie = "roznica"
+z = ["dane.wymagane_wczesniej", "dane.wplacone_razem"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "zalegla_wczesniejsza"
+dzialanie = "wieksza"
+z = ["krok.zalegla_raw", "krok.zero"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "do_zaplaty_raw"
+dzialanie = "roznica"
+z = ["krok.wymagane", "dane.wplacone_razem"]
+wynik = "300"
+podstawy = []
+
+[[rachunek]]
+krok = "do_zaplaty"
+dzialanie = "wieksza"
+z = ["krok.do_zaplaty_raw", "krok.zero"]
+wynik = "300"
+podstawy = []
+
+[[rachunek]]
+krok = "dobrowolna"
+dzialanie = "ustal"
+z = ["dane.tryb", "dane.bez_zaliczki", "krok.wymagane"]
+wynik = "0"
+podstawy = [1]
+
+[wynik]
+wymagane = "900"
+nalezna_za_okres = "300"
+zalegla_wczesniejsza = "0"
+do_zaplaty = "300"
+dobrowolna = "0"

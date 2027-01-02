@@ -1,0 +1,50 @@
+opis = "Kwota w walucie równa zero: program odmawia."
+na_dzien = 2026-06-15
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "PRZYCHOD"
+kwota_wal = "0"
+waluta = "EUR"
+kurs = "4.2567"
+data_kursu = 2026-06-12
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 11a ust. 1"
+cytat = "Przychody w walutach obcych przelicza się na złote według kursu średniego walut obcych ogłaszanego przez Narodowy Bank Polski z ostatniego dnia roboczego poprzedzającego dzień uzyskania przychodu."
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Odmowa zapada przed wyborem przepisu, więc rodzaj nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "waluta"
+powod = "Kod waluty tylko potwierdza, że kwota jest w walucie."
+podstawy = []
+
+[[pominiete]]
+pole = "kurs"
+powod = "Odmowa kursu zapada przed przeliczeniem."
+podstawy = []
+
+[[pominiete]]
+pole = "data_kursu"
+powod = "Odmowa zapada przed sprawdzeniem dnia kursu."
+podstawy = []
+
+[odmowa]
+kod = "pit.przeliczenie_kwota"
+pole = "kwota_wal"
+z = ["dane.kwota_wal"]
+podstawy = [1]
+
+[autor]
+sesja = "331-E40-PitWaluty"
+dzien = 2027-01-02

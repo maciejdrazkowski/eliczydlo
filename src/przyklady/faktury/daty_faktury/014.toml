@@ -1,0 +1,45 @@
+opis = "Faktura w KSeF bez dnia przesłania nie jest wystawiona, więc program odmawia."
+na_dzien = 2026-03-10
+brak = ["przeslano", "numer_nadano", "otrzymano_poza_ksef"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+sposob = "KSEF"
+nabywca_ust4 = false
+awaria_po_wystawieniu = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106na ust. 1"
+cytat = "Fakturę ustrukturyzowaną uznaje się za wystawioną w dniu jej przesłania do Krajowego Systemu e-Faktur."
+
+
+[odmowa]
+kod = "faktury.nie_przeslano"
+pole = "przeslano"
+z = ["dane.przeslano"]
+podstawy = [1]
+
+[[pominiete]]
+pole = "sposob"
+powod = "w tym stanie faktycznym pole nie wchodzi do wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "nabywca_ust4"
+powod = "w tym stanie faktycznym pole nie wchodzi do wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "awaria_po_wystawieniu"
+powod = "w tym stanie faktycznym pole nie wchodzi do wyniku"
+podstawy = []
+
+[autor]
+sesja = "335-E44-Faktury"
+dzien = 2027-01-02

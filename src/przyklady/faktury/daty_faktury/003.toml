@@ -1,0 +1,70 @@
+opis = "Faktura przesłana przed dniem z faktury wystawiona dniem przesłania, nie dniem z faktury."
+na_dzien = 2026-03-10
+brak = ["otrzymano_poza_ksef"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+sposob = "KSEF"
+przeslano = 2026-03-09
+numer_nadano = 2026-03-09
+nabywca_ust4 = false
+awaria_po_wystawieniu = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106na ust. 1"
+cytat = "Fakturę ustrukturyzowaną uznaje się za wystawioną w dniu jej przesłania do Krajowego Systemu e-Faktur."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106na ust. 3"
+cytat = "Faktura ustrukturyzowana jest uznana za otrzymaną przy użyciu Krajowego Systemu e-Faktur w dniu przydzielenia w tym systemie numeru identyfikującego tę fakturę."
+
+
+[[rachunek]]
+krok = "przeslano_po_dacie"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["dane.przeslano", "na_dzien"]
+wynik = false
+podstawy = []
+
+[[rachunek]]
+krok = "data_wystawienia"
+dzialanie = "ustal"
+z = ["dane.sposob", "dane.przeslano"]
+wynik = 2026-03-09
+podstawy = [1]
+
+[[rachunek]]
+krok = "otrzymana"
+dzialanie = "ustal"
+z = ["dane.sposob", "dane.numer_nadano", "dane.nabywca_ust4"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "data_otrzymania"
+dzialanie = "ustal"
+z = ["dane.numer_nadano"]
+wynik = 2026-03-09
+podstawy = [2]
+
+[ustalenia]
+przeslano_po_dacie = false
+data_wystawienia = 2026-03-09
+otrzymana = true
+data_otrzymania = 2026-03-09
+
+[[pominiete]]
+pole = "awaria_po_wystawieniu"
+powod = "w tym stanie faktycznym pole nie wchodzi do wyniku"
+podstawy = []
+
+[autor]
+sesja = "335-E44-Faktury"
+dzien = 2027-01-02

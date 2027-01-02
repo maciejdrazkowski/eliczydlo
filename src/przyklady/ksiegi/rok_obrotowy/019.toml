@@ -1,0 +1,69 @@
+opis = "Skrócenie roku do 14 października 2028 po otwarciu likwidacji, przed pierwotnym końcem 31 grudnia 2028: zgodne."
+na_dzien = 2027-07-01
+brak = ["przyjety_od"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[autor]
+sesja = "323-E34-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+rodzaj = "KONIEC_KSIAG"
+podstawa_zamkniecia = "OTWARCIE_LIKWIDACJI"
+koniec_przed_skroceniem = 2028-12-31
+
+[dane.okres]
+od = 2027-07-01
+do = 2028-10-14
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Rodzaj wybiera gałąź reguły i nie wchodzi do dni."
+podstawy = []
+
+[[pominiete]]
+pole = "podstawa_zamkniecia"
+powod = "Przyczyna zamknięcia wybiera przepis, nie wchodzi do dni."
+podstawy = []
+
+[[rachunek]]
+krok = "do_przed_skroceniem"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.okres.do", "dane.koniec_przed_skroceniem"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "do_nie_przed_od"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["dane.okres.do", "dane.okres.od"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "ostatni_dzien"
+dzialanie = "ustal"
+z = ["krok.do_przed_skroceniem", "krok.do_nie_przed_od", "dane.okres.do"]
+wynik = 2028-10-14
+podstawy = [1]
+
+[[rachunek]]
+krok = "granice_zgodne"
+dzialanie = "ustal"
+z = ["krok.do_przed_skroceniem", "krok.do_nie_przed_od"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+granice_zgodne = true
+ostatni_dzien = 2028-10-14
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 8 ust. 6"
+cytat = "za rok podatkowy uważa się okres od pierwszego dnia miesiąca następującego po zakończeniu poprzedniego roku podatkowego do dnia zamknięcia ksiąg rachunkowych"

@@ -1,0 +1,117 @@
+opis = "Prezent osobie z ewidencją, suma roku 100,01 zł: przekroczony limit, podatek 23,00 zł."
+na_dzien = 2026-04-10
+brak = ["cena_jednostkowa", "probka_spelnia_warunki"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "PREZENT"
+cel_firmowy = true
+prawo_do_odliczenia = true
+podstawa = "100.01"
+stawka = "PODSTAWOWA"
+w_ewidencji_osob = true
+suma_roku_osoby = "100.01"
+pojazd_50 = false
+
+[[fakt]]
+id = "limit_osoby"
+klucz = "vat.prezent_limit_roczny_ewidencja"
+wartosc = "100.00"
+podstawy = [1]
+
+[[fakt]]
+id = "stawka"
+klucz = "vat.stawka_podstawowa"
+wartosc = "0.23"
+podstawy = [4]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 7 ust. 4 pkt 1"
+cytat = "o łącznej wartości nieprzekraczającej w roku podatkowym kwoty 100 zł (bez podatku)"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 7 ust. 2"
+cytat = "jeżeli podatnikowi przysługiwało, w całości lub w części, prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 29a ust. 2"
+cytat = "W przypadku dostawy towarów, o której mowa w art. 7 ust. 2, podstawą opodatkowania jest cena nabycia towarów lub towarów podobnych"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 146ef ust. 1 pkt 1"
+cytat = "stawka podatku, o której mowa w art. 41 ust. 1 i 13, art. 109 ust. 2, art. 110, art. 120 ust. 3a i art. 138i ust. 4, wynosi 23 %"
+
+[[rachunek]]
+krok = "suma_roku_osoby"
+dzialanie = "przyjmij"
+z = ["dane.suma_roku_osoby"]
+wynik = "100.01"
+podstawy = []
+
+[[rachunek]]
+krok = "suma_w_limicie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.suma_roku_osoby", "fakt.limit_osoby"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "opodatkowane"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.cel_firmowy", "dane.prawo_do_odliczenia", "dane.w_ewidencji_osob", "krok.suma_w_limicie"]
+wynik = true
+podstawy = [2, 1, 3]
+
+[[rachunek]]
+krok = "stawka"
+dzialanie = "ustal"
+z = ["dane.stawka"]
+wynik = "0.23"
+podstawy = [4]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "przyjmij"
+z = ["dane.podstawa"]
+wynik = "100.01"
+podstawy = []
+
+[[rachunek]]
+krok = "podatek_surowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "krok.stawka"]
+wynik = "23.0023"
+podstawy = [3]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.podatek_surowy"]
+wynik = "23.00"
+podstawy = [3]
+
+[[pominiete]]
+pole = "pojazd_50"
+powod = "Przy tym stanie faktycznym dana nie wchodzi do rachunku."
+podstawy = [2]
+
+[wynik]
+podstawa = "100.01"
+stawka = "0.23"
+podatek = "23.00"
+
+[ustalenia]
+opodatkowane = true
+
+[autor]
+sesja = "352-E51-VatUe"
+dzien = 2027-01-02

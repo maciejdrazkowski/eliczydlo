@@ -37,16 +37,6 @@ cytat = "Odliczeniu podlega za każdy miesiąc kalendarzowy roku podatkowego"
 
 [[podstawa]]
 eli = "DU/1991/350"
-jednostka = "art. 27f ust. 2 pkt 3 lit. b"
-cytat = "166,67 zł na trzecie dziecko"
-
-[[podstawa]]
-eli = "DU/1991/350"
-jednostka = "art. 27f ust. 2 pkt 3 lit. c"
-cytat = "225 zł na czwarte i każde kolejne dziecko"
-
-[[podstawa]]
-eli = "DU/1991/350"
 jednostka = "art. 27f ust. 4"
 cytat = "Odliczenie dotyczy łącznie obojga rodziców"
 
@@ -83,13 +73,13 @@ podstawy = [2]
 id = "stawka3"
 klucz = "pit.ulga_dziecko/3/miesiecznie"
 wartosc = "166.67"
-podstawy = [3]
+podstawy = [2]
 
 [[fakt]]
 id = "stawka4"
 klucz = "pit.ulga_dziecko/4/miesiecznie"
 wartosc = "225"
-podstawy = [4]
+podstawy = [2]
 
 [[rachunek]]
 krok = "jeden"
@@ -183,32 +173,32 @@ wynik = "12"
 podstawy = [2]
 
 [[rachunek]]
-krok = "stawka.1"
+krok = "stawka_k1"
 dzialanie = "przyjmij"
 z = ["fakt.stawka1"]
 wynik = "92.67"
 podstawy = [2]
 
 [[rachunek]]
-krok = "stawka.2"
+krok = "stawka_k2"
 dzialanie = "przyjmij"
 z = ["fakt.stawka2"]
 wynik = "92.67"
 podstawy = [2]
 
 [[rachunek]]
-krok = "stawka.3"
+krok = "stawka_k3"
 dzialanie = "przyjmij"
 z = ["fakt.stawka3"]
 wynik = "166.67"
-podstawy = [3]
+podstawy = [2]
 
 [[rachunek]]
-krok = "stawka.4"
+krok = "stawka_k4"
 dzialanie = "przyjmij"
 z = ["fakt.stawka4"]
 wynik = "225"
-podstawy = [4]
+podstawy = [2]
 
 [[rachunek]]
 krok = "dni_miesiaca_krok"
@@ -218,114 +208,114 @@ wynik = "30"
 podstawy = [1]
 
 [[rachunek]]
-krok = "za_miesiace.0.1"
+krok = "za_miesiace_d0_k1"
 dzialanie = "iloczyn"
-z = ["krok.stawka.1", "krok.n12", "dane.dzieci.0.udzial"]
+z = ["krok.stawka_k1", "krok.n12", "dane.dzieci.0.udzial"]
 wynik = "1112.04"
-podstawy = [2, 5]
+podstawy = [2, 3]
 
 [[rachunek]]
-krok = "suma_dziecka.0"
+krok = "suma_dziecka_d0"
 dzialanie = "suma"
-z = ["krok.za_miesiace.0.1"]
+z = ["krok.za_miesiace_d0_k1"]
 wynik = "1112.04"
 podstawy = [2]
 
 [[rachunek]]
-krok = "dziecko.0"
+krok = "dziecko_d0"
 dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
-z = ["krok.suma_dziecka.0"]
+z = ["krok.suma_dziecka_d0"]
 wynik = "1112.04"
 podstawy = []
 
 [[rachunek]]
-krok = "za_miesiace.1.2"
+krok = "za_miesiace_d1_k2"
 dzialanie = "iloczyn"
-z = ["krok.stawka.2", "krok.n12", "dane.dzieci.1.udzial"]
+z = ["krok.stawka_k2", "krok.n12", "dane.dzieci.1.udzial"]
 wynik = "1112.04"
-podstawy = [2, 5]
+podstawy = [2, 3]
 
 [[rachunek]]
-krok = "suma_dziecka.1"
+krok = "suma_dziecka_d1"
 dzialanie = "suma"
-z = ["krok.za_miesiace.1.2"]
+z = ["krok.za_miesiace_d1_k2"]
 wynik = "1112.04"
 podstawy = [2]
 
 [[rachunek]]
-krok = "dziecko.1"
+krok = "dziecko_d1"
 dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
-z = ["krok.suma_dziecka.1"]
+z = ["krok.suma_dziecka_d1"]
 wynik = "1112.04"
 podstawy = []
 
 [[rachunek]]
-krok = "za_miesiace.2.3"
+krok = "za_miesiace_d2_k3"
 dzialanie = "iloczyn"
-z = ["krok.stawka.3", "krok.n12", "dane.dzieci.2.udzial"]
+z = ["krok.stawka_k3", "krok.n12", "dane.dzieci.2.udzial"]
 wynik = "2000.04"
-podstawy = [2, 5]
+podstawy = [2, 3]
 
 [[rachunek]]
-krok = "suma_dziecka.2"
+krok = "suma_dziecka_d2"
 dzialanie = "suma"
-z = ["krok.za_miesiace.2.3"]
+z = ["krok.za_miesiace_d2_k3"]
 wynik = "2000.04"
 podstawy = [2]
 
 [[rachunek]]
-krok = "dziecko.2"
+krok = "dziecko_d2"
 dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
-z = ["krok.suma_dziecka.2"]
+z = ["krok.suma_dziecka_d2"]
 wynik = "2000.04"
 podstawy = []
 
 [[rachunek]]
-krok = "za_miesiace.3.4"
+krok = "za_miesiace_d3_k4"
 dzialanie = "iloczyn"
-z = ["krok.stawka.4", "krok.n12", "dane.dzieci.3.udzial"]
+z = ["krok.stawka_k4", "krok.n12", "dane.dzieci.3.udzial"]
 wynik = "2700"
-podstawy = [2, 5]
+podstawy = [2, 3]
 
 [[rachunek]]
-krok = "suma_dziecka.3"
+krok = "suma_dziecka_d3"
 dzialanie = "suma"
-z = ["krok.za_miesiace.3.4"]
+z = ["krok.za_miesiace_d3_k4"]
 wynik = "2700"
 podstawy = [2]
 
 [[rachunek]]
-krok = "dziecko.3"
+krok = "dziecko_d3"
 dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
-z = ["krok.suma_dziecka.3"]
+z = ["krok.suma_dziecka_d3"]
 wynik = "2700.00"
 podstawy = []
 
 [[rachunek]]
-krok = "za_miesiace.4.4"
+krok = "za_miesiace_d4_k4"
 dzialanie = "iloczyn"
-z = ["krok.stawka.4", "krok.n12", "dane.dzieci.4.udzial"]
+z = ["krok.stawka_k4", "krok.n12", "dane.dzieci.4.udzial"]
 wynik = "2700"
-podstawy = [2, 5]
+podstawy = [2, 3]
 
 [[rachunek]]
-krok = "suma_dziecka.4"
+krok = "suma_dziecka_d4"
 dzialanie = "suma"
-z = ["krok.za_miesiace.4.4"]
+z = ["krok.za_miesiace_d4_k4"]
 wynik = "2700"
 podstawy = [2]
 
 [[rachunek]]
-krok = "dziecko.4"
+krok = "dziecko_d4"
 dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
-z = ["krok.suma_dziecka.4"]
+z = ["krok.suma_dziecka_d4"]
 wynik = "2700.00"
 podstawy = []
 
 [[rachunek]]
 krok = "przysluguje"
 dzialanie = "suma"
-z = ["krok.dziecko.0", "krok.dziecko.1", "krok.dziecko.2", "krok.dziecko.3", "krok.dziecko.4"]
+z = ["krok.dziecko_d0", "krok.dziecko_d1", "krok.dziecko_d2", "krok.dziecko_d3", "krok.dziecko_d4"]
 wynik = "9624.12"
 podstawy = [2]
 
@@ -334,21 +324,21 @@ krok = "odliczenie"
 dzialanie = "mniejsza"
 z = ["krok.przysluguje", "dane.podatek"]
 wynik = "9624.12"
-podstawy = [6]
+podstawy = [4]
 
 [[rachunek]]
 krok = "nieodliczone"
 dzialanie = "roznica"
 z = ["krok.przysluguje", "krok.odliczenie"]
 wynik = "0.00"
-podstawy = [6]
+podstawy = [4]
 
 [[rachunek]]
 krok = "zwrot"
 dzialanie = "mniejsza"
 z = ["krok.nieodliczone", "dane.skladki"]
 wynik = "0.00"
-podstawy = [7]
+podstawy = [5]
 
 [wynik]
 przysluguje = "9624.12"

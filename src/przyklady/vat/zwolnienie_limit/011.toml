@@ -45,11 +45,6 @@ cytat = "wlicza się również czynności, o których mowa w art. 13 ust. 3"
 
 [[podstawa]]
 eli = "DU/2004/535"
-jednostka = "art. 13 ust. 3"
-cytat = "Za wewnątrzwspólnotową dostawę towarów uznaje się również przemieszczenie przez podatnika"
-
-[[podstawa]]
-eli = "DU/2004/535"
 jednostka = "art. 113 ust. 5"
 cytat = "zwolnienie traci moc począwszy od czynności, którą przekroczono tę kwotę"
 
@@ -65,21 +60,42 @@ krok = "wartosc_sprzedazy"
 dzialanie = "suma"
 z = ["dane.czynnosci.1.wartosc_bez_podatku", "dane.czynnosci.2.wartosc_bez_podatku"]
 wynik = "240100.00"
-podstawy = [2, 3]
+podstawy = [2]
 
 [[rachunek]]
 krok = "sprzedaz_ponad_limit"
 dzialanie = "porownaj:WIEKSZE"
 z = ["krok.wartosc_sprzedazy", "fakt.limit"]
 wynik = true
-podstawy = [1, 4]
+podstawy = [1]
 
 [[rachunek]]
 krok = "nadwyzka"
 dzialanie = "roznica"
 z = ["krok.wartosc_sprzedazy", "fakt.limit"]
 wynik = "100.00"
-podstawy = [4]
+podstawy = [3]
+
+[[rachunek]]
+krok = "poprzedni_rok_ponad_limit"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.wartosc_poprzedniego_roku", "fakt.limit"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "zwolnienie"
+dzialanie = "ustal"
+z = ["krok.poprzedni_rok_ponad_limit", "krok.sprzedaz_ponad_limit"]
+wynik = false
+podstawy = [1, 3]
+
+[[rachunek]]
+krok = "czynnosc_przekraczajaca"
+dzialanie = "ustal"
+z = ["krok.sprzedaz_ponad_limit"]
+wynik = "C2"
+podstawy = [3]
 
 [wynik]
 wartosc_poprzedniego_roku = "0.00"

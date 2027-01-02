@@ -17,7 +17,7 @@ from tests.przyklady.przyklad_tymczasowy import zapisz
 
 
 class _Tryb(Enum):
-    PELNY = "PELNY"
+    ZWYKLY = "ZWYKLY"
     SKROCONY = "SKROCONY"
 
 
@@ -79,14 +79,14 @@ def test_zbuduj_dane_zamienia_napisy_na_typy_pola() -> None:
             "miesiace": ("1", "2"),
             "dowody": ("R1",),
             "terminy": (date(2027, 1, 1),),
-            "tryb": ("PELNY",),
+            "tryb": ("ZWYKLY",),
         },
     )
     assert dane.miesiace == (1, 2)
     assert all(type(element) is int for element in dane.miesiace)
     assert dane.dowody == ("R1",)
     assert dane.terminy == (date(2027, 1, 1),)
-    assert dane.tryb == (_Tryb.PELNY,)
+    assert dane.tryb == (_Tryb.ZWYKLY,)
 
 
 def test_zbuduj_dane_napis_bez_liczby_w_polu_int_jest_bledem() -> None:
@@ -97,6 +97,12 @@ def test_zbuduj_dane_napis_bez_liczby_w_polu_int_jest_bledem() -> None:
 def test_zbuduj_dane_nieznany_czlon_enum_jest_bledem() -> None:
     with pytest.raises(ValueError, match="tryb"):
         zbuduj_dane(_Dane, {"miesiace": (), "dowody": (), "terminy": (), "tryb": ("NIEZNANY",)})
+
+
+def test_zly_czlon_enum_podaje_nazwe_czlonka() -> None:
+    # Enum wpisuje się nazwą członka, a wartość, np. liczba, nie wystarcza.
+    with pytest.raises(ValueError, match="Wpisz nazwę członka, np. ZWYKLY, a nie jego wartość"):
+        zbuduj_dane(_Dane, {"miesiace": (), "dowody": (), "terminy": (), "tryb": ("7",)})
 
 
 _RACHUNEK_Z_ELEMENTEM = (

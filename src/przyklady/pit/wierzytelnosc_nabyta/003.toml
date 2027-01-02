@@ -1,0 +1,69 @@
+opis = "Pakiet 99 wierzytelności: program odmawia, bo pakiet ma co najmniej 100 wierzytelności."
+na_dzien = 2025-01-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+nabycie = "PAKIET"
+liczba = "99"
+cena = "10000.00"
+przychod_okresu = "4000.00"
+oplaty_i_odsetki = "0.00"
+potracone_wczesniej = "0.00"
+
+[[fakt]]
+id = "prog"
+klucz = "pit.pakiet_wierzytelnosci_minimum"
+wartosc = "100"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24e ust. 1"
+cytat = "W przypadku nabycia w ramach jednej transakcji co najmniej 100 wierzytelności bez wyodrębniania ceny nabycia poszczególnych wierzytelności (pakiet wierzytelności) dochód z pakietu wierzytelności stanowi nadwyżka przychodów uzyskanych z wierzytelności wchodzących w skład pakietu wierzytelności nad kosztem nabycia pakietu wierzytelności."
+
+[[pominiete]]
+pole = "nabycie"
+powod = "Dana nie wchodzi do rachunku w tym stanie faktycznym."
+podstawy = []
+
+[[pominiete]]
+pole = "cena"
+powod = "Dana nie wchodzi do rachunku w tym stanie faktycznym."
+podstawy = []
+
+[[pominiete]]
+pole = "przychod_okresu"
+powod = "Dana nie wchodzi do rachunku w tym stanie faktycznym."
+podstawy = []
+
+[[pominiete]]
+pole = "oplaty_i_odsetki"
+powod = "Opłaty i odsetki wchodzą do wyniku, gdy są w rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "potracone_wczesniej"
+powod = "Dana nie wchodzi do rachunku w tym stanie faktycznym."
+podstawy = []
+
+[[rachunek]]
+krok = "pakiet"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["dane.liczba", "fakt.prog"]
+wynik = false
+podstawy = [1]
+
+[odmowa]
+kod = "pit.pakiet_za_maly"
+pole = "liczba"
+z = ["dane.liczba", "fakt.prog"]
+podstawy = [1]
+
+[autor]
+sesja = "331-E40-PitWaluty"
+dzien = 2027-01-02

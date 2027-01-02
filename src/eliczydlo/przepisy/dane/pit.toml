@@ -1463,10 +1463,10 @@ koniec = "nastepna_wartosc"
 
 [[fakt.wersja]]
 od = 2026-01-01
-od_rodzaj = "znany_od"
-odczytano_z = "DU/2026/592"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2025/1858", jednostka = "art. 2" }
 wartosc = "2000000"
-podstawy = [{ eli = "DU/1991/350", jednostka = "art. 14c ust. 1 pkt 1" }]
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 14c ust. 1 pkt 1" }, { eli = "DU/2025/1858", jednostka = "art. 1" }]
 
 [[termin]]
 klucz = "pit.kasowa_wybor"

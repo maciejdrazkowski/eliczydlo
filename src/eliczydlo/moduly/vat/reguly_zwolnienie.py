@@ -119,13 +119,14 @@ def _sprawdz_lata(r: Rachunek, czynnosci: tuple[Czynnosc, ...], lata: tuple[int,
             raise _poza_latami(indeks)
 
 
-def _sprawdz_poczatek(pierwsza: date, czynnosci: tuple[Czynnosc, ...]) -> None:
+def _sprawdz_poczatek(pierwsza: date, czynnosci: tuple[Czynnosc, ...], podstawy: tuple[Podstawa, ...]) -> None:
     if any(czynnosc.dzien < pierwsza for czynnosc in czynnosci):
         raise Odmowa(
             kod="vat.czynnosc_przed_pierwsza",
             komunikat="Jest sprzedaż wcześniejsza niż podany dzień pierwszej sprzedaży.",
             co_dalej="Popraw dzień pierwszej sprzedaży.",
             pole="pierwsza_czynnosc",
+            przepisy=podstawy,
         )
 
 
@@ -230,7 +231,7 @@ def _zwolnienie_rozpoczecie(r: Rachunek, d: DaneRozpoczecia, podstawy: tuple[Pod
     if d.pierwsza_czynnosc.year != rok:
         raise _rozpoczecie_inny_rok(podstawy)
     _sprawdz_lata(r, d.czynnosci, (rok,))
-    _sprawdz_poczatek(d.pierwsza_czynnosc, d.czynnosci)
+    _sprawdz_poczatek(d.pierwsza_czynnosc, d.czynnosci, podstawy)
     limit = _limit(r)
     dni_dzialalnosci = r.dni(
         "dni_dzialalnosci", "Dni działalności w roku", Okres(d.pierwsza_czynnosc, date(rok, 12, 31)), podstawy
@@ -260,7 +261,7 @@ def _zwolnienie_drugi_rok(r: Rachunek, d: DaneDrugiegoRoku, podstawy: tuple[Pods
     if d.pierwsza_czynnosc.year != rok - 1:
         raise _rozpoczecie_inny_rok(podstawy)
     _sprawdz_lata(r, d.czynnosci, (rok - 1, rok))
-    _sprawdz_poczatek(d.pierwsza_czynnosc, d.czynnosci)
+    _sprawdz_poczatek(d.pierwsza_czynnosc, d.czynnosci, podstawy)
     limit = _limit(r)
     dni_dzialalnosci = r.dni(
         "dni_dzialalnosci", "Dni działalności w roku poprzednim",
@@ -324,6 +325,10 @@ def zwolnienie_drugi_rok(r: Rachunek, d: DaneDrugiegoRoku) -> Obliczenie:
 
 def wartosc_do_limitu(r: Rachunek, d: DaneWartosci) -> Obliczenie:
     if not d.powiazany_zaniza:
+        r.ustal(
+            "powiazanie", "Kontrahent powiązany, a cena zaniża wartość", False,
+            "Bez powiązania do limitu wchodzi wartość sprzedaży, a nie rynkowa.", (VAT_113_12,),
+        )
         return r.wynik(r.dana("wartosc_do_limitu", "Wartość liczona do limitu", d.wartosc, Jednostka.ZL))
     if d.wartosc_rynkowa is None:
         raise Odmowa(
@@ -333,6 +338,10 @@ def wartosc_do_limitu(r: Rachunek, d: DaneWartosci) -> Obliczenie:
             pole="wartosc_rynkowa",
             przepisy=(VAT_113_12,),
         )
+    r.ustal(
+        "powiazanie", "Kontrahent powiązany, a cena zaniża wartość", True,
+        "Powiązanie zaniża cenę, więc do limitu liczy się wartość rynkowa.", (VAT_113_12,),
+    )
     wartosc = r.dana("wartosc", "Wartość sprzedaży", d.wartosc, Jednostka.ZL)
     rynkowa = r.dana("wartosc_rynkowa", "Wartość rynkowa sprzedaży", d.wartosc_rynkowa, Jednostka.ZL)
     # Powiązanie zaniżające cenę nie może obniżyć wartości do limitu poniżej ceny rynkowej.

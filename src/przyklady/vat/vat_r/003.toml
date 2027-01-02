@@ -1,4 +1,4 @@
-opis = "Niezarejestrowany zwolniony zaczyna sprzedaż opodatkowaną 1.03.2027: zgłoszenie VAT-R przed tym dniem, termin wypada w niedzielę."
+opis = "Niezarejestrowany zwolniony zaczyna sprzedaż opodatkowaną 1.03.2027: zgłoszenie VAT-R przed tym dniem, czyli 28.02.2027 (niedziela, bez przesunięcia)."
 na_dzien = 2027-03-01
 
 [cechy]
@@ -25,15 +25,8 @@ cytat = "przed dniem dokonania pierwszej sprzedaży towaru lub usługi"
 
 [[rachunek]]
 krok = "vat.vat_r_pierwsza_sprzedaz"
-dzialanie = "przesun:DNI"
+dzialanie = "ustal"
 z = ["na_dzien", "fakt.przed"]
-wynik = 2027-02-28
-podstawy = [1]
-
-[[rachunek]]
-krok = "vat.vat_r_pierwsza_sprzedaz.ustawowy"
-dzialanie = "przyjmij"
-z = ["krok.vat.vat_r_pierwsza_sprzedaz"]
 wynik = 2027-02-28
 podstawy = [1]
 
@@ -55,7 +48,6 @@ podstawy = [1]
 obowiazek = true
 rodzaj_zgloszenia = "zgłoszenie VAT-R"
 "vat.vat_r_pierwsza_sprzedaz" = 2027-02-28
-"vat.vat_r_pierwsza_sprzedaz.ustawowy" = 2027-02-28
 
 [autor]
 sesja = "318-E30-VatB"

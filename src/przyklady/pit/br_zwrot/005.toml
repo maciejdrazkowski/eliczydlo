@@ -1,0 +1,29 @@
+opis = "Rozpoczęcie w 2025 roku, rok 2026, a o tym, czy firma jest mała lub średnia, nie wiadomo: program odmawia, zamiast przyjąć zero."
+na_dzien = 2026-12-31
+brak = ["msp"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+nieodliczone = "1000.00"
+rok_rozpoczecia = "2025"
+wczesniejsza_dzialalnosc = false
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26ea ust. 2"
+cytat = "Przepis ust. 1 stosuje się również w roku następującym bezpośrednio po roku rozpoczęcia działalności gospodarczej, jeżeli w tym roku podatnik, o którym mowa w ust. 1, jest mikroprzedsiębiorcą, małym lub średnim przedsiębiorcą"
+
+[odmowa]
+kod = "pit.br_brak_msp"
+pole = "msp"
+z = ["dane.rok_rozpoczecia", "dane.nieodliczone", "dane.wczesniejsza_dzialalnosc"]
+podstawy = [1]
+
+[autor]
+sesja = "330-E39-PitBR"
+dzien = 2027-01-02

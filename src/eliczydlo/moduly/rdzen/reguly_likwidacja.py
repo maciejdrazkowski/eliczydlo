@@ -10,6 +10,7 @@ from eliczydlo.moduly.rdzen.podstawy import (
     KSH_270_2_1,
     KSH_274_2,
     KSH_275_2,
+    KSH_279,
     KSH_286_1,
     KSH_289_1,
     KSH_289_2,
@@ -51,7 +52,7 @@ def likwidacja(r: Rachunek, d: DaneLikwidacji) -> Obliczenie:
     ogloszenie = d.ogloszenie
     r.ustal(
         "ogloszono", "Likwidacja jest ogłoszona", ogloszenie is not None,
-        "Bez ogłoszenia terminy likwidacji jeszcze nie biegną.", (),
+        "Bez ogłoszenia terminy likwidacji jeszcze nie biegną.", (KSH_279,),
     )
     if ogloszenie is None:
         return r.wynik()

@@ -1,0 +1,147 @@
+opis = "8-12: korekta w czasie kontroli, nieprawnie skuteczna, brak formy zawiadomienia."
+na_dzien = 2026-03-10
+brak = ["forma"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dzien = 2026-03-10
+czyn = "DEKLARACJA_LUB_KSIEGA"
+zlozono_korekte = true
+korekta_prawnie_skuteczna = false
+wszczeto_postepowanie = false
+ujawniono_w_postepowaniu = false
+organ_wiedzial = false
+rozpoczeto_czynnosci = false
+czynnosci_bez_podstaw = false
+ujawnia_istotne_okolicznosci = true
+organ_finansowy = false
+uszczuplenie = "0"
+zaplacono_w_terminie_organu = false
+wylaczony_sprawca = false
+
+[[podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 16a § 1"
+cytat = "Nie podlega karze za przestępstwo skarbowe lub wykroczenie skarbowe sprawca czynu zabronionego dotyczącego złożenia deklaracji lub przesłania księgi, jeżeli po jego popełnieniu została złożona organowi podatkowemu prawnie skuteczna korekta deklaracji lub księgi"
+
+[[podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 16 § 1"
+cytat = "Nie podlega karze za przestępstwo skarbowe lub wykroczenie skarbowe sprawca, który po popełnieniu czynu zabronionego zawiadomił o tym organ powołany do ścigania, ujawniając istotne okoliczności tego czynu"
+
+[[podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 16 § 4"
+cytat = "Zawiadomienie wnosi się na piśmie albo ustnie do protokołu"
+
+[[podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 16 § 5 pkt 1"
+cytat = "w czasie, kiedy organ ścigania miał już wyraźnie udokumentowaną wiadomość o popełnieniu przestępstwa skarbowego lub wykroczenia skarbowego"
+
+[[podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 16 § 5 pkt 2"
+cytat = "chyba że czynność ta nie dostarczyła podstaw do wszczęcia postępowania o ten czyn zabroniony"
+
+[[podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 16 § 6"
+cytat = "Przepisu § 1 nie stosuje się wobec sprawcy, który:"
+
+[[podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 16 § 2"
+cytat = "uiszczono w całości wymagalną należność publicznoprawną uszczuploną popełnionym czynem zabronionym"
+
+[[rachunek]]
+krok = "korekta_skuteczna"
+dzialanie = "ustal"
+z = ["dane.czyn", "dane.zlozono_korekte", "dane.korekta_prawnie_skuteczna", "dane.wszczeto_postepowanie", "dane.ujawniono_w_postepowaniu", "dane.uszczuplenie", "dane.zaplacono_w_terminie_organu"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "droga"
+dzialanie = "ustal"
+z = ["krok.korekta_skuteczna"]
+wynik = "zawiadomienie"
+podstawy = [2]
+
+[[rachunek]]
+krok = "powod_brak_formy"
+dzialanie = "ustal"
+z = ["dane.czyn"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "powod_brak_okolicznosci"
+dzialanie = "ustal"
+z = ["dane.ujawnia_istotne_okolicznosci"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "powod_wiedza_organu"
+dzialanie = "ustal"
+z = ["dane.organ_wiedzial"]
+wynik = false
+podstawy = [4]
+
+[[rachunek]]
+krok = "powod_czynnosci_organu"
+dzialanie = "ustal"
+z = ["dane.rozpoczeto_czynnosci", "dane.czynnosci_bez_podstaw"]
+wynik = false
+podstawy = [5]
+
+[[rachunek]]
+krok = "powod_wylaczony_sprawca"
+dzialanie = "ustal"
+z = ["dane.wylaczony_sprawca"]
+wynik = false
+podstawy = [6]
+
+[[rachunek]]
+krok = "powod_nieuiszczone_uszczuplenie"
+dzialanie = "ustal"
+z = ["dane.uszczuplenie", "dane.zaplacono_w_terminie_organu"]
+wynik = false
+podstawy = [7]
+
+[[rachunek]]
+krok = "skuteczne"
+dzialanie = "ustal"
+z = ["krok.powod_brak_formy", "krok.powod_brak_okolicznosci", "krok.powod_wiedza_organu", "krok.powod_czynnosci_organu", "krok.powod_wylaczony_sprawca", "krok.powod_nieuiszczone_uszczuplenie"]
+wynik = false
+podstawy = [2]
+
+[[pominiete]]
+pole = "dzien"
+powod = "zawiadomienie liczy się tylko bez skutecznej korekty; pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "organ_finansowy"
+powod = "zawiadomienie liczy się tylko bez skutecznej korekty; pole nie wchodzi do rachunku"
+podstawy = []
+
+[ustalenia]
+droga = "zawiadomienie"
+powod_brak_formy = true
+powod_brak_okolicznosci = false
+powod_wiedza_organu = false
+powod_czynnosci_organu = false
+powod_wylaczony_sprawca = false
+powod_nieuiszczone_uszczuplenie = false
+skuteczne = false
+
+[autor]
+sesja = "324-E35-OrdC"
+dzien = 2027-01-02

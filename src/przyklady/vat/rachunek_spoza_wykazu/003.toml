@@ -1,4 +1,4 @@
-opis = "Przelew 15 000,01 zł na rachunek spoza wykazu, bez zawiadomienia: ryzyko, termin zawiadomienia 8.03.2027."
+opis = "Przelew 15 000,01 zł na rachunek spoza wykazu, bez zawiadomienia: art. 117ba § 1 nie ma progu kwotowego, termin zawiadomienia 8.03.2027."
 na_dzien = 2027-03-01
 brak = ["zawiadomienie"]
 
@@ -63,7 +63,7 @@ podstawy = [3]
 [[rachunek]]
 krok = "ryzyko"
 dzialanie = "ustal"
-z = ["dane.dostawca_czynny", "dane.kontrahent_przedsiebiorca", "dane.wykaz", "dane.mpp", "dane.rozlicza_nabywca", "dane.rachunek_banku_z_informacja"]
+z = ["dane.dostawca_czynny", "dane.kontrahent_przedsiebiorca", "dane.wartosc_transakcji", "dane.wykaz", "dane.mpp", "dane.rozlicza_nabywca", "dane.rachunek_banku_z_informacja", "dane.zlecenie", "dane.pierwsza_zaplata"]
 wynik = true
 podstawy = [1, 2]
 

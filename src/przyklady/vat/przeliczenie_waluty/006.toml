@@ -1,0 +1,80 @@
+opis = "Zasada EBC: kurs z ostatniego dnia roboczego przed dniem odniesienia, opublikowany przez EBC w piątek."
+na_dzien = 2026-09-14
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+kwota = "100.00"
+waluta = "EUR"
+zrodlo = "EBC"
+kurs = "4.2500"
+dzien_kursu = 2026-09-11
+dzien_odniesienia = 2026-09-14
+ostatni_dzien_ebc = 2026-09-11
+przeznaczenie = "PODSTAWA"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31a ust. 1"
+cytat = "Podatnik może wybrać sposób przeliczania tych kwot na złote według ostatniego kursu wymiany opublikowanego przez Europejski Bank Centralny na ostatni dzień poprzedzający dzień powstania obowiązku podatkowego"
+
+[[rachunek]]
+krok = "ebc_dzien_zgodny"
+dzialanie = "porownaj_dni:ROWNE"
+z = ["dane.dzien_kursu", "dane.ostatni_dzien_ebc"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "ostatni_dzien_przed_odniesieniem"
+dzialanie = "ustal"
+z = ["dane.dzien_odniesienia", "dane.ostatni_dzien_ebc"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota_surowa"
+dzialanie = "iloczyn"
+z = ["dane.kwota", "dane.kurs"]
+wynik = "425.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota_zl"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.kwota_surowa"]
+wynik = "425.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zrodlo_ebc"
+dzialanie = "ustal"
+z = ["dane.zrodlo"]
+wynik = "EBC"
+podstawy = [1]
+
+[[rachunek]]
+krok = "waluta_eur"
+dzialanie = "ustal"
+z = ["dane.waluta"]
+wynik = "EUR"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przeznaczenie_podstawa"
+dzialanie = "ustal"
+z = ["dane.przeznaczenie"]
+wynik = "PODSTAWA"
+podstawy = [1]
+
+[wynik]
+kwota_zl = "425.00"
+
+[autor]
+sesja = "317-E29-VatA"
+dzien = 2027-01-02

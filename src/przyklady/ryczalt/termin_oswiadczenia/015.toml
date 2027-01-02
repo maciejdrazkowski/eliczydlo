@@ -3,7 +3,7 @@ na_dzien = 2027-12-01
 
 [cechy]
 forma = "JDG"
-ksiega = "EWIDENCJA_RYCZALTU"
+ksiega = "KPIR"
 opodatkowanie = "SKALA"
 vat = "ZWOLNIONY"
 
@@ -63,6 +63,13 @@ krok = "w_terminie"
 dzialanie = "porownaj_dni:NIE_WIEKSZE"
 z = ["dane.zlozono", "krok.termin"]
 wynik = true
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "skutek"
+dzialanie = "ustal"
+z = ["krok.w_terminie"]
+wynik = "przyjete"
 podstawy = [1, 2]
 
 [[pominiete]]

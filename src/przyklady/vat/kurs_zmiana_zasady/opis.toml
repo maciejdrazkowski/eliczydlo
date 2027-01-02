@@ -15,5 +15,4 @@ obowiazuje_od = "pierwszy dzień, od którego obowiązuje nowa zasada"
 najwczesniejsza_zmiana = "najwcześniejszy dzień zmiany po 12 miesiącach od obecnej zasady; podany, gdy zmiana dotyczy rezygnacji albo ponownego wyboru"
 
 [odmowy]
-"przepisy.brak_reguly" = "zdarzenie przed 1.02.2026, gdy zasady kursu jeszcze nie obowiązują"
 "vat.kurs_zasada_wiaze" = "zmiana wypada przed upływem 12 miesięcy od początku obecnej zasady dochodowej albo od ponownego wyboru"

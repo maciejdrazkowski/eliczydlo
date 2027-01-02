@@ -1,0 +1,31 @@
+pytanie = "Czy nieodpłatne przekazanie albo użycie towaru lub usługi podlega opodatkowaniu VAT i jaki podatek należny wynika z przekazania?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "rodzaj przekazania: towar na cele osobiste, darowizna, prezent, próbka, użycie towaru, usługa na cele osobiste albo usługa inna"
+cel_firmowy = "przekazanie na cele związane z działalnością gospodarczą"
+prawo_do_odliczenia = "czy przy zakupie przysługiwało prawo do odliczenia; brak, gdy nie wiadomo"
+podstawa = "cena nabycia towaru albo koszt świadczenia usługi, bez podatku, w złotych"
+stawka = "stawka podatku: podstawowa, obniżona 8 % albo obniżona 5 %"
+w_ewidencji_osob = "prezent wpisany do ewidencji osób"
+suma_roku_osoby = "suma prezentów osoby w roku, z tym prezentem; brak bez ewidencji osoby"
+cena_jednostkowa = "cena nabycia jednej sztuki prezentu bez podatku; brak, gdy nie podano"
+probka_spelnia_warunki = "próbka spełnia warunki art. 7 ust. 7; brak, gdy nie odpowiedziano"
+pojazd_50 = "pojazd z odliczeniem według art. 86a ust. 1, którego użycie nie jest opodatkowane"
+
+[kwoty]
+podstawa = "podstawa opodatkowania w złotych, bez podatku"
+stawka = "stawka podatku przyjęta dla przekazania"
+podatek = "podatek należny po zaokrągleniu do grosza; 0,00 gdy przekazanie nie podlega opodatkowaniu"
+
+[ustalenia]
+opodatkowane = "przekazanie podlega opodatkowaniu"
+
+[odmowy]
+"vat.przekazanie_kwota" = "wartość przekazania jest zerowa albo ujemna; pole podstawa"
+"vat.przekazanie_brak_odliczenia" = "nie wiadomo, czy przy zakupie przysługiwało prawo do odliczenia; pole prawo_do_odliczenia"
+"vat.prezent_brak_ceny" = "prezent na cele firmowe bez osoby albo bez ceny jednostkowej nie da się ocenić; pole cena_jednostkowa"
+"vat.probka_brak_odpowiedzi" = "nie wiadomo, czy próbka spełnia warunki art. 7 ust. 7; pole probka_spelnia_warunki"
+"vat.przekazanie_to_prezent" = "cofnięcie wskazuje prezent zamiast wpisu VAT spoza ewidencji"
+"vat.przekazanie_wskazanie" = "cofnięcie bez wskazania wpisu albo wskazanie obu pól naraz"
+"vat.przekazanie_zwolniony" = "firma zwolniona z VAT nie nalicza podatku od przekazania"

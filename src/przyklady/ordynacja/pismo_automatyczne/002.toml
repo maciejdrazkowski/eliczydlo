@@ -1,0 +1,59 @@
+# plan N11-2-9, wiersz 9-02
+opis = "Pismo zatwierdzone przez podatnika przed terminem jest złożone dnia zatwierdzenia."
+na_dzien = 2027-04-30
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+termin_zlozenia = 2027-04-30
+zatwierdzono = 2027-03-10
+pelne_dane = true
+odrzucono = false
+zlozono_inaczej = false
+
+[[okres]]
+id = "pisma"
+klucz = "ordynacja.pisma_automatyczne"
+wartosc = true
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 35ca ust. 5"
+cytat = "Zatwierdzenie przez podatnika pisma udostępnionego na koncie w e-Urzędzie Skarbowym oraz automatyczna akceptacja takiego pisma są równoznaczne ze złożeniem pisma przez podatnika."
+
+[[podstawa]]
+eli = "DU/2026/1098"
+jednostka = "art. 46"
+cytat = "Ustawa wchodzi w życie z dniem 1 stycznia 2027 r."
+
+[[pominiete]]
+pole = "termin_zlozenia"
+powod = "zatwierdzenie przed terminem wyprzedza automatyczną akceptację, więc dzień terminu nie wchodzi do wyniku"
+podstawy = []
+
+[[rachunek]]
+krok = "zlozone_dnia"
+dzialanie = "przyjmij"
+z = ["dane.zatwierdzono"]
+wynik = 2027-03-10
+podstawy = [1]
+
+[[rachunek]]
+krok = "zaakceptowane"
+dzialanie = "ustal"
+z = ["okres.pisma", "dane.zatwierdzono", "dane.pelne_dane", "dane.odrzucono", "dane.zlozono_inaczej"]
+wynik = true
+podstawy = [1, 2]
+
+[ustalenia]
+zaakceptowane = true
+zlozone_dnia = 2027-03-10
+
+[autor]
+sesja = "325-E36-OrdD"
+dzien = 2027-01-02

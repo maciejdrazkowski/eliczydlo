@@ -1,0 +1,38 @@
+opis = "Przedsiębiorca z czworgiem dzieci zgłasza 85 529 zł zwolnionych u płatników; to więcej niż roczny limit, więc program odmawia."
+na_dzien = 2026-12-31
+brak = ["powrot", "senior"]
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+[dane]
+zwolnione_u_platnikow = "85529.00"
+[[dane.przychody]]
+dzien = 2026-12-31
+kwota = "90000.00"
+udzial_licznik = "1"
+udzial_mianownik = "1"
+[dane.rodzina]
+liczba_dzieci = "4"
+[[fakt]]
+id = "limit"
+klucz = "rdzen.limit_przychodow_zwolnionych"
+wartosc = "85528.00"
+podstawy = [2]
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 1 pkt 152"
+cytat = "przychody podatnika, który przeniósł miejsce zamieszkania na terytorium Rzeczypospolitej Polskiej, do wysokości nieprzekraczającej w roku podatkowym kwoty 85 528 zł, osiągnięte:"
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 44"
+cytat = "Suma przychodów zwolnionych od podatku na podstawie ust. 1 pkt 148 i 152–154 nie może w roku podatkowym przekroczyć kwoty 85 528 zł."
+[odmowa]
+kod = "pit.zwolnienie_u_platnikow_ponad_limit"
+pole = "zwolnione_u_platnikow"
+z = ["dane.zwolnione_u_platnikow", "fakt.limit", "dane.przychody.0.kwota", "dane.rodzina.liczba_dzieci"]
+podstawy = [2]
+[autor]
+sesja = "332-E41-PitZwolnienia"
+dzien = 2027-01-02

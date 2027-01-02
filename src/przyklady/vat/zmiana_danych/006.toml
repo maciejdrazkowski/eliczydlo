@@ -1,5 +1,6 @@
 opis = "Niezarejestrowany 1.03.2027 zmienia dane spoza NIP: w zgłoszeniu rejestracyjnym nie ma jego danych, więc obowiązku nie ma."
 na_dzien = 2027-03-01
+brak = ["zmiana_urzedu"]
 
 [cechy]
 forma = "JDG"
@@ -10,7 +11,11 @@ vat = "ZWOLNIONY"
 [dane]
 zarejestrowany = false
 tylko_dane_z_nip = false
-zmiana_urzedu = false
+
+[[pominiete]]
+pole = "tylko_dane_z_nip"
+powod = "Niezarejestrowany nie ma zgłoszenia rejestracyjnego, więc zmienione dane nie wchodzą w ust. 12."
+podstawy = [1]
 
 [[podstawa]]
 eli = "DU/2004/535"

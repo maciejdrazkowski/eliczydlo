@@ -11,7 +11,15 @@ from datetime import date
 
 from eliczydlo.moduly.vat.dane import DaneMomentu, RodzajSprzedazy
 from eliczydlo.moduly.vat.dane_obowiazek import DaneMediaNajem
-from eliczydlo.moduly.vat.podstawy import ART_106I_3_PKT_4, ART_19A_5, ART_19A_5_PKT_4, ART_19A_5A, ART_19A_7, OD_T
+from eliczydlo.moduly.vat.podstawy import (
+    ART_106I_3_PKT_4,
+    ART_19A_5,
+    ART_19A_5_PKT_4,
+    ART_19A_5A,
+    ART_19A_5A_PKT_1,
+    ART_19A_7,
+    OD_T,
+)
 from eliczydlo.moduly.vat.reguly_moment import WYBOR_MOMENT
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno
@@ -55,9 +63,19 @@ def _dzien(obliczenie: Obliczenie) -> date:
 def moment_media_najem(r: Rachunek, d: DaneMediaNajem) -> Obliczenie:
     if d.import_uslug:
         raise _import_uslug()
-    if d.procedura_szczegolna and r.obowiazuje(KLUCZ_WYLACZENIE) and (
+    r.ustal(
+        "import_uslug", "Usługa z importu", False,
+        "Usługa nie jest z importu, więc zasada z art. 19a ust. 5 pkt 4 obowiązuje.", (ART_19A_5_PKT_4,),
+    )
+    wylaczenie = d.procedura_szczegolna and r.obowiazuje(KLUCZ_WYLACZENIE) and (
         d.faktura is None or r.obowiazuje(KLUCZ_WYLACZENIE, d.faktura, jako="faktura_po_zmianie")
-    ):
+    )
+    r.ustal(
+        "procedura_szczegolna", "Procedura szczególna wyłącza zasadę z faktury", bool(wylaczenie),
+        "Procedura szczególna z art. 19a ust. 5a wyłącza zasadę z faktury, gdy wyłączenie obowiązuje.",
+        (ART_19A_5A_PKT_1,),
+    )
+    if wylaczenie:
         wewnetrzne = r.policz(
             WYBOR_MOMENT,
             DaneMomentu(RodzajSprzedazy.OGOLNA, d.wykonanie, d.faktura, None, None),
@@ -74,15 +92,15 @@ def moment_media_najem(r: Rachunek, d: DaneMediaNajem) -> Obliczenie:
         raise _brak_terminu()
     if d.faktura is not None and r.porownaj_dni(
         "faktura_w_terminie", "Faktura wystawiona w terminie płatności", d.faktura, Relacja.NIE_WIEKSZE, termin,
-        (ART_19A_5,),
+        (ART_19A_5, ART_106I_3_PKT_4),
     ):
-        dzien, podstawa = d.faktura, ART_19A_5
+        dzien, podstawa = d.faktura, (ART_19A_5,)
     else:
         # Brak faktury albo faktura po terminie: obowiązek powstaje z chwilą upływu terminu płatności.
-        dzien, podstawa = termin, ART_19A_7
+        dzien, podstawa = termin, (ART_19A_7, ART_106I_3_PKT_4)
     r.ustal(
         "dzien_obowiazku", "Dzień powstania obowiązku", dzien,
-        "Dzień powstania obowiązku wynika z faktury wystawionej w terminie albo z terminu płatności.", (podstawa,),
+        "Dzień powstania obowiązku wynika z faktury wystawionej w terminie albo z terminu płatności.", podstawa,
     )
     return r.wynik()
 

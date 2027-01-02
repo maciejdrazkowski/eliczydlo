@@ -22,7 +22,7 @@ podstawy = [1]
 [[fakt]]
 id = "styczen_dzien"
 klucz = "zus.termin_zgloszenia_mzp_styczen"
-wartosc = "ostatni"
+wartosc = "31"
 czesc = "dzien"
 podstawy = [1]
 
@@ -54,7 +54,7 @@ jednostka = "art. 36b ust. 1"
 cytat = "Osoby, o których mowa w art. 6 ust. 1 pkt 5, będące przedsiębiorcami w rozumieniu ustawy z dnia 6 marca 2018 r. – Prawo przedsiębiorców, mogą dokonywać zgłoszeń"
 
 [[podstawa]]
-eli = "DU/2025/1691"
+eli = "DU/1960/168"
 jednostka = "art. 57 § 4"
 cytat = "Jeżeli koniec terminu do wykonania czynności przypada na dzień uznany ustawowo za wolny od pracy lub na sobotę, termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą."
 

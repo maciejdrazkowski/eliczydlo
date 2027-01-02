@@ -20,6 +20,16 @@ z = ["dane.zarejestrowano", "dane.termin"]
 wynik = true
 podstawy = []
 
+[[pominiete]]
+pole = "zgoda"
+powod = "przy obowiązku konta brak zgody nie blokuje złożenia"
+podstawy = []
+
+[[pominiete]]
+pole = "obowiazek_konta"
+powod = "obowiązek konta dopuszcza złożenie, więc termin liczy się bez odmowy"
+podstawy = []
+
 [ustalenia]
 w_terminie = true
 

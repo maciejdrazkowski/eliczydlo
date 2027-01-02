@@ -1,6 +1,6 @@
 opis = "Pozostałe rzeczy używane z VAT 230 zł, nabyte 14.06.2027 przed granicą 31.03.2028: korekta 230 zł tego dnia."
 na_dzien = 2027-06-14
-brak = ["wartosc_poczatkowa", "rok_oddania", "rok_pierwszej_korekty", "proporcja_roku_zmiany", "niewykorzystany"]
+brak = ["wartosc_poczatkowa", "rok_oddania", "proporcja_roku_zmiany", "niewykorzystany"]
 
 [cechy]
 forma = "JDG"
@@ -9,6 +9,7 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
+rok_pierwszej_korekty = "2027"
 rodzaj = "POZOSTALE_UZYWANE"
 kierunek = "NABYCIE_PRAWA"
 podatek = "230.00"
@@ -92,3 +93,8 @@ pierwszy_dzien_ujecia = 2027-06-14
 [autor]
 sesja = "207-V3-PrzykladyVat"
 dzien = 2027-01-02
+
+[[pominiete]]
+pole = "rok_pierwszej_korekty"
+powod = "rok zmiany to rok dnia zdarzenia, ta gałąź reguły go nie czyta, więc nie wchodzi do rachunku"
+podstawy = []

@@ -1,0 +1,21 @@
+pytanie = "Czy płatnik musi złożyć korektę deklaracji i raportu po własnym stwierdzeniu, zawiadomieniu, decyzji albo kontroli, i do kiedy? Termin korekty nie przesuwa się na dzień roboczy."
+dzien = "dzien_zdarzenia"
+
+[pola]
+przyczyna = "WLASNA, ZAWIADOMIENIE, DECYZJA albo KONTROLA: skąd płatnik wie o nieprawidłowości"
+dzien = "dzień stwierdzenia, otrzymania zawiadomienia, uprawomocnienia decyzji albo protokołu kontroli; to też dzień odczytu"
+roznica_podstawy = "wartość bezwzględna różnicy w podstawie wymiaru składek w złotych; brak, gdy nie podano różnicy albo podstawa bez zmian"
+podstawa_deklarowana = "czy podstawą wymiaru jest zadeklarowana kwota (art. 41 ust. 6b)"
+obnizenie_deklarowanej = "czy korekta obniża podstawę podwyższoną w deklaracji"
+tylko_deklaracja = "czy zmieniają się wyłącznie dane wykazane w deklaracji rozliczeniowej (art. 47 ust. 3a)"
+
+[kwoty]
+
+[ustalenia]
+korekta_wymagana = "czy trzeba złożyć korektę deklaracji rozliczeniowej (art. 47 ust. 3)"
+raport_korygujacy = "czy składa się też imienny raport miesięczny korygujący (art. 47 ust. 3a)"
+"zus.termin_korekty" = "ostatni dzień korekty po stwierdzeniu, zawiadomieniu albo uprawomocnieniu decyzji"
+"zus.termin_korekty_po_kontroli" = "ostatni dzień korekty po otrzymaniu protokołu kontroli"
+
+[odmowy]
+"zus.deklarowana_bez_korekty" = "podwyższonej podstawy nie można obniżyć za miesiąc, w którym ją zadeklarowano; zmienia się ją od następnego miesiąca"

@@ -1,0 +1,87 @@
+opis = "Rozliczenie za 2025 rok przy skali: dochód 10 000 zł, dochód dostępny 9 999 zł i ulga 13 000 zł, odliczenie 9 999 zł."
+na_dzien = 2025-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dochod_dzialalnosci = "10000.00"
+dochod_dostepny = "9999.00"
+przyslugujace = "13000.00"
+reszty = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26e ust. 1"
+cytat = "Kwota odliczenia nie może w roku podatkowym przekroczyć kwoty dochodu uzyskanego przez podatnika ze źródła określonego w art. 10 ust. 1 pkt 3"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26e ust. 8"
+cytat = "dokonuje się w zeznaniach za kolejno następujące po sobie sześć lat podatkowych następujących bezpośrednio po roku, w którym podatnik skorzystał lub miał prawo skorzystać z odliczenia"
+
+[[rachunek]]
+krok = "mniejszy"
+dzialanie = "mniejsza"
+z = ["dane.dochod_dzialalnosci", "dane.dochod_dostepny"]
+wynik = "9999.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zero_limitu"
+dzialanie = "zero"
+z = ["krok.mniejszy"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "limit_surowy"
+dzialanie = "wieksza"
+z = ["krok.mniejszy", "krok.zero_limitu"]
+wynik = "9999.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "limit"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.limit_surowy"]
+wynik = "9999.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "uzyto_biezace"
+dzialanie = "mniejsza"
+z = ["dane.przyslugujace", "krok.limit"]
+wynik = "9999.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "nieodliczone"
+dzialanie = "roznica"
+z = ["dane.przyslugujace", "krok.uzyto_biezace"]
+wynik = "3001.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "odliczenie"
+dzialanie = "suma"
+z = ["krok.uzyto_biezace"]
+wynik = "9999.00"
+podstawy = [1]
+
+[[pominiete]]
+pole = "reszty"
+powod = "Pusta lista: bez reszt z lat poprzednich rachunek nie ma czego odliczać."
+podstawy = [2]
+
+[wynik]
+odliczenie = "9999.00"
+uzyto_biezace = "9999.00"
+nieodliczone = "3001.00"
+
+[autor]
+sesja = "330-E39-PitBR"
+dzien = 2027-01-02

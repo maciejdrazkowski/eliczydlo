@@ -1,0 +1,78 @@
+opis = "Maj 2026 r., spółka z o.o. z CIT: zasiłek 999,99 zł jest poniżej świadczenia rodzicielskiego 1000 zł, więc składki zdrowotnej nie płaci się z art. 82 ust. 9a."
+na_dzien = 2026-05-31
+brak = ["swiadczenie", "podstawa_etatu", "przychod"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+stopien = "BRAK"
+zasilek = "999.99"
+
+[dane.miesiac]
+od = 2026-05-01
+do = 2026-05-31
+
+[[fakt]]
+id = "swiadczenie"
+klucz = "rdzen.swiadczenie_rodzicielskie"
+wartosc = "1000.00"
+dzien = 2026-05-01
+podstawy = [1, 2]
+
+[[pominiete]]
+pole = "miesiac"
+powod = "Miesiąc wyznacza dzień odczytu świadczenia, nie wchodzi do porównania."
+podstawy = []
+
+[[pominiete]]
+pole = "stopien"
+powod = "Wybór zasiłkowy nie ocenia stopnia niepełnosprawności, ocenia go wybór zdrowotna_zwolnienie."
+podstawy = []
+
+[[podstawa]]
+eli = "DU/2003/2255"
+jednostka = "art. 17c ust. 5 (tekst DU/2025/1208)"
+cytat = "Świadczenie rodzicielskie przysługuje w wysokości 1000,00 zł miesięcznie, z uwzględnieniem ust. 6."
+
+[[podstawa]]
+eli = "DU/2003/2255"
+jednostka = "art. 17c ust. 5 (tekst DU/2026/1240)"
+cytat = "Świadczenie rodzicielskie przysługuje w wysokości 1000,00 zł miesięcznie, z uwzględnieniem ust. 6."
+
+[[podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 82 ust. 9a"
+cytat = "Składka na ubezpieczenie zdrowotne nie jest opłacana przez osobę, której zasiłek macierzyński nie przekracza miesięcznie kwoty świadczenia rodzicielskiego, o którym mowa w przepisach o świadczeniach rodzinnych, od tytułu do objęcia obowiązkiem ubezpieczenia zdrowotnego, o którym mowa w art. 66 ust. 1 pkt 1 lit. c, lub tytułu, o którym mowa w art. 66 ust. 1 pkt 1a."
+
+[[rachunek]]
+krok = "zasilek_w_limicie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.zasilek", "fakt.swiadczenie"]
+wynik = true
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "zwolnienie"
+dzialanie = "ustal"
+z = ["krok.zasilek_w_limicie"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "zwolnienie_przepis"
+dzialanie = "ustal"
+z = ["krok.zasilek_w_limicie"]
+wynik = "art. 82 ust. 9a"
+podstawy = [3]
+
+[ustalenia]
+zwolnienie = true
+zwolnienie_przepis = "art. 82 ust. 9a"
+
+[autor]
+sesja = "349-E49-Wplaty"
+dzien = 2027-01-02

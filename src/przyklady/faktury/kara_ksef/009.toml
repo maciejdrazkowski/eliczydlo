@@ -1,0 +1,74 @@
+opis = "Faktura poza KSeF z 1.02.2026: kary z art. 106ni mają początek 1.01.2028 (ustawa z DU/2026/1745), więc jeszcze nie obowiązują."
+na_dzien = 2026-02-01
+brak = ["doreczono_decyzje"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+naruszenie = "NIE_WYSTAWIONO_W_KSEF"
+sposob = "POZA_KSEF"
+podatek = "230.00"
+naleznosc = "1230.00"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106ni ust. 1"
+cytat = "naczelnik urzędu skarbowego nakłada, w drodze decyzji, na podatnika karę pieniężną w wysokości do 100 % kwoty podatku wykazanego na tej fakturze wystawionej poza Krajowym Systemem e-Faktur"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106ni ust. 4"
+cytat = "W przypadku niedopełnienia przez podatnika obowiązku, o którym mowa w art. 106ga ust. 1, art. 106nda ust. 2, art. 106nf ust. 4 lub art. 106nh ust. 2, nie wszczyna się postępowania w sprawach o przestępstwa skarbowe lub wykroczenia skarbowe."
+
+
+[[rachunek]]
+krok = "bez_postepowania_karnego"
+dzialanie = "ustal"
+z = ["dane.naruszenie", "dane.sposob"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "faktury.kary_ksef"
+dzialanie = "przyjmij"
+z = ["okres.kary"]
+wynik = false
+podstawy = []
+
+[[rachunek]]
+krok = "gorna_granica"
+dzialanie = "zero"
+z = ["okres.kary"]
+wynik = "0"
+podstawy = [1]
+
+[[pominiete]]
+pole = "podatek"
+powod = "przed 1.01.2028 kary nie ma, kwota nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "naleznosc"
+powod = "przed 1.01.2028 kary nie ma, kwota nie wchodzi do rachunku"
+podstawy = []
+
+[[okres]]
+id = "kary"
+klucz = "faktury.kary_ksef"
+wartosc = false
+podstawy = [1]
+
+[ustalenia]
+bez_postepowania_karnego = true
+"faktury.kary_ksef" = false
+
+[wynik]
+gorna_granica = "0"
+
+[autor]
+sesja = "335-E44-Faktury"
+dzien = 2027-01-02

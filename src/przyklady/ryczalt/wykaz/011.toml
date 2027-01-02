@@ -26,33 +26,15 @@ data_uzyskania = 2026-03-05
 
 [[podstawa]]
 eli = "DU/2025/1294"
-jednostka = "§ 10 ust. 1 pkt 1"
-cytat = "dotyczących danego środka trwałego lub danej wartości niematerialnej i prawnej wprowadzonych do wykazu przed dniem 1 stycznia 2026 r."
-
-[[podstawa]]
-eli = "DU/2025/1294"
 jednostka = "§ 8 ust. 5 pkt 1"
 cytat = "budynki mieszkalne, lokale mieszkalne stanowiące odrębną nieruchomość, grunty lub prawo użytkowania wieczystego gruntu, związane z tym budynkiem lub lokalem"
-
-[[okres]]
-id = "pelne"
-klucz = "ryczalt.wykaz_pelne_dane"
-wartosc = true
-podstawy = [1]
-
-[[rachunek]]
-krok = "pelne"
-dzialanie = "przyjmij"
-z = ["okres.pelne"]
-wynik = true
-podstawy = [1]
 
 [[rachunek]]
 krok = "podlega"
 dzialanie = "ustal"
 z = ["dane.rodzaj"]
 wynik = false
-podstawy = [2]
+podstawy = [1]
 
 [[pominiete]]
 pole = "grupa"

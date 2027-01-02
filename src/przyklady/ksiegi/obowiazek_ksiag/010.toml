@@ -13,6 +13,16 @@ rok_od = 2027-01-01
 przychody_ze_sprzedazy = "1000.00"
 chce_dobrowolnie = false
 
+[[pominiete]]
+pole = "rok_od"
+powod = "dzień rachunku to na_dzien, pole służy tylko do jego ustalenia"
+podstawy = []
+
+[[pominiete]]
+pole = "chce_dobrowolnie"
+powod = "spółka kapitałowa nie ma wyboru dobrowolnego, pole nie wchodzi do wyniku"
+podstawy = []
+
 [odmowa]
 kod = "ksiegi.pola_spolki"
 pole = "przychody_ze_sprzedazy"

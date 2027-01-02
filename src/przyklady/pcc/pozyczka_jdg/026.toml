@@ -175,6 +175,13 @@ z = ["dane.akt_notarialny"]
 wynik = false
 podstawy = [11]
 
+[[rachunek]]
+krok = "drugie_odczytanie"
+dzialanie = "ustal"
+z = ["krok.oprocentowana"]
+wynik = true
+podstawy = [9, 10]
+
 [wynik]
 podstawa = "10000"
 podatek = "50"

@@ -1,0 +1,61 @@
+opis = "Faktura z awarii całkowitej 4.01.2027 odebrana 5.01.2027 ma datę otrzymania z odbioru."
+na_dzien = 2027-01-04
+brak = ["przeslano", "numer_nadano"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+sposob = "AWARIA_CALKOWITA"
+otrzymano_poza_ksef = 2027-01-05
+nabywca_ust4 = false
+awaria_po_wystawieniu = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106ng"
+cytat = "W przypadku, o którym mowa w art. 106ne ust. 3, podatnik w okresie trwania awarii wystawia faktury w postaci papierowej lub faktury elektroniczne."
+
+
+[[rachunek]]
+krok = "data_wystawienia"
+dzialanie = "ustal"
+z = ["dane.sposob", "na_dzien"]
+wynik = 2027-01-04
+podstawy = [1]
+
+[[rachunek]]
+krok = "otrzymana"
+dzialanie = "ustal"
+z = ["dane.sposob", "dane.otrzymano_poza_ksef"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "data_otrzymania"
+dzialanie = "ustal"
+z = ["dane.otrzymano_poza_ksef"]
+wynik = 2027-01-05
+podstawy = [1]
+
+[ustalenia]
+data_wystawienia = 2027-01-04
+otrzymana = true
+data_otrzymania = 2027-01-05
+
+[[pominiete]]
+pole = "nabywca_ust4"
+powod = "w tym stanie faktycznym pole nie wchodzi do wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "awaria_po_wystawieniu"
+powod = "w tym stanie faktycznym pole nie wchodzi do wyniku"
+podstawy = []
+
+[autor]
+sesja = "335-E44-Faktury"
+dzien = 2027-01-02

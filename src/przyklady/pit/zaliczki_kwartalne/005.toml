@@ -1,0 +1,29 @@
+opis = "Działalność od 2020 r., nie podano sprzedaży z poprzedniego roku: program nie ustala, czy podatnik jest małym podatnikiem."
+na_dzien = 2026-12-31
+brak = ["wczesniejsza_dzialalnosc", "sprzedaz_brutto_poprzedni_rok", "kurs_euro"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rok = "2026"
+rozpoczecie = 2020-03-01
+
+[[pominiete]]
+pole = "rok"
+powod = "rok podatkowy wyznacza na_dzien, w rachunku nie wchodzi"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 5a pkt 20"
+cytat = "nie przekroczyła w poprzednim roku podatkowym wyrażonej w złotych kwoty odpowiadającej równowartości 2 000 000 euro"
+
+[odmowa]
+kod = "pit.brak_sprzedazy_poprzedniego_roku"
+pole = "sprzedaz_brutto_poprzedni_rok"
+z = ["dane.rozpoczecie"]
+podstawy = [1]

@@ -1,0 +1,49 @@
+opis = "Spółka z o.o. łączy się i ma pisemną umowę, ale od inwentaryzacji nie wolno odstąpić, bo wyjątek nie obejmuje spółek kapitałowych."
+na_dzien = 2026-12-31
+brak = []
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+powod = "POLACZENIE_LUB_PODZIAL"
+umowa_pisemna = true
+zawieszona_caly_rok = false
+odpisy_lub_inne_zdarzenia = false
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 26 ust. 5 pkt 2"
+cytat = "w przypadku połączenia lub podziału jednostek, z wyjątkiem spółek kapitałowych"
+
+[[pominiete]]
+pole = "umowa_pisemna"
+powod = "spółka kapitałowa nie odstępuje przy połączeniu, więc umowa nie wchodzi do wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "zawieszona_caly_rok"
+powod = "przy połączeniu nie czyta się zawieszenia"
+podstawy = []
+
+[[pominiete]]
+pole = "odpisy_lub_inne_zdarzenia"
+powod = "przy połączeniu nie czyta się odpisów"
+podstawy = []
+
+[[rachunek]]
+krok = "wolno_odstapic"
+dzialanie = "ustal"
+z = ["dane.powod"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+wolno_odstapic = false
+
+[autor]
+sesja = "337-E46-KsiegiB"
+dzien = 2027-01-02

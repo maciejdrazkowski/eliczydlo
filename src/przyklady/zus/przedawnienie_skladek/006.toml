@@ -1,0 +1,85 @@
+opis = "Po przerwaniu upadłością bieg terminu zaczyna się na nowo 1.06.2023; koniec przypada 1.06.2028, więc na 2.01.2027 należność nie jest przedawniona."
+na_dzien = 2027-01-02
+brak = ["zawieszenia"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "SKLADKI"
+dzien_odniesienia = 2021-01-20
+bieg_na_nowo = 2023-06-01
+zabezpieczona = false
+
+[[pominiete]]
+pole = "dzien_odniesienia"
+powod = "Bieg na nowo zastępuje początek od termin płatności, więc termin nie wchodzi do rachunku."
+podstawy = [2]
+
+[[pominiete]]
+pole = "zabezpieczona"
+powod = "Bez hipoteki i zastawu należność przedawnia się zwykłym biegiem; ustalenie o braku przedawnienia się nie pojawia."
+podstawy = []
+
+[[rachunek]]
+krok = "skladki"
+dzialanie = "ustal"
+z = ["dane.rodzaj"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "poczatek"
+dzialanie = "przyjmij"
+z = ["dane.bieg_na_nowo"]
+wynik = 2023-06-01
+podstawy = [2]
+
+[[rachunek]]
+krok = "koniec_bazowy"
+dzialanie = "przesun:LATA"
+z = ["krok.poczatek", "fakt.piec"]
+wynik = 2028-06-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "koniec"
+dzialanie = "przyjmij"
+z = ["krok.koniec_bazowy"]
+wynik = 2028-06-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "przedawnione"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["na_dzien", "krok.koniec"]
+wynik = false
+podstawy = [1]
+
+[[fakt]]
+id = "piec"
+klucz = "zus.przedawnienie_lat"
+wartosc = "5"
+czesc = "liczba"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 24 ust. 4"
+cytat = "Należności z tytułu składek ulegają przedawnieniu po upływie 5 lat, licząc od dnia, w którym stały się wymagalne"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 24 ust. 5c"
+cytat = "Po przerwaniu bieg terminu przedawnienia rozpoczyna się na nowo od dnia następującego po dniu uprawomocnienia się postanowienia o ukończeniu postępowania upadłościowego lub jego umorzeniu."
+
+[ustalenia]
+koniec = 2028-06-01
+przedawnione = false
+
+[autor]
+sesja = "336-E45-Zus"
+dzien = 2027-01-02

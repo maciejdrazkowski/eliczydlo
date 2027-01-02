@@ -12,6 +12,7 @@ oswiadczenie = true
 dokumenty_u_naczelnika = false
 przedstawiciel = true
 aeo_lub_uproszczenie = false
+przedstawiciel_uzupelnienie_lub_zamkniecie = false
 [[fakt]]
 id = "korekta_miesiace"
 klucz = "vat.import_korekta"
@@ -22,8 +23,15 @@ podstawy = [2]
 id = "korekta_dzien"
 klucz = "vat.import_korekta"
 czesc = "dzien"
-wartosc = "ostatni"
+wartosc = "30"
 podstawy = [2]
+[[fakt]]
+id = "zaswiadczenie_miesiace"
+klucz = "vat.import_zaswiadczenia"
+czesc = "liczba"
+wartosc = "6"
+podstawy = [3]
+
 [[podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 33a ust. 1"
@@ -32,6 +40,11 @@ cytat = "Podatnik zarejestrowany jako podatnik VAT czynny może rozliczyć kwot�
 eli = "DU/2004/535"
 jednostka = "art. 33a ust. 6a pkt 1"
 cytat = "w terminie 4 miesięcy, licząc od miesiąca następującego po miesiącu, w którym powstał obowiązek podatkowy z tytułu importu tych towarów"
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 33a ust. 2 pkt 1"
+cytat = "wydanych niewcześniej niż 6 miesięcy przed dokonaniem importu"
+
 [[rachunek]]
 krok = "dokumenty"
 dzialanie = "ustal"
@@ -45,7 +58,7 @@ z = ["dane.przedstawiciel", "dane.aeo_lub_uproszczenie"]
 wynik = true
 podstawy = [1]
 [[rachunek]]
-krok = "w_deklaracja"
+krok = "w_deklaracji"
 dzialanie = "ustal"
 z = ["krok.dokumenty", "krok.przedstawiciel_lub_aeo"]
 wynik = true
@@ -57,18 +70,23 @@ z = ["na_dzien", "fakt.korekta_miesiace"]
 wynik = 2026-06-01
 podstawy = [2]
 [[rachunek]]
-krok = "termin_korekty"
+krok = "vat.import_korekta"
 dzialanie = "koniec_miesiaca"
 z = ["krok.po_czterech_miesiacach"]
 wynik = 2026-06-30
 podstawy = [2]
 [[pominiete]]
+pole = "przedstawiciel_uzupelnienie_lub_zamkniecie"
+powod = "Zgłoszenie uzupełniające i rozliczenie zamknięcia liczą się dopiero od 1.01.2027, a ten przykład jest z 2026 r."
+podstawy = [1]
+
+[[pominiete]]
 pole = "dlug_celny"
 powod = "Dzień przykładu, czyli na_dzien, jest tym samym dniem długu celnego."
 podstawy = [1]
 [ustalenia]
-w_deklaracja = true
-termin_korekty = 2026-06-30
+w_deklaracji = true
+"vat.import_korekta" = 2026-06-30
 [autor]
 sesja = "320-E31-VatC"
 dzien = 2027-01-02

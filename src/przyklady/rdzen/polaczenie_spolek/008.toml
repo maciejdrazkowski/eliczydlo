@@ -14,8 +14,24 @@ zgromadzenie = 2027-06-10
 sprzeciw_wspolnika = false
 plan_na_stronie = false
 
+[[pominiete]]
+pole = "zgromadzenie"
+powod = "odmowa zapada przed liczeniem terminów, dzień zgromadzenia nie wchodzi do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "sprzeciw_wspolnika"
+powod = "sprzeciw wchodzi tylko do małych spółek osób fizycznych"
+podstawy = []
+
+[[pominiete]]
+pole = "plan_na_stronie"
+powod = "sposób jawności planu nie wchodzi do odmowy"
+podstawy = []
+
 [odmowa]
 kod = "rdzen.polaczenie_uproszczone"
+pole = "tryb"
 z = ["dane.tryb"]
 podstawy = []
 

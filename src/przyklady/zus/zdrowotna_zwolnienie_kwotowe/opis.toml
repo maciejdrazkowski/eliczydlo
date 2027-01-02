@@ -1,0 +1,19 @@
+pytanie = "Czy za dany miesiąc nie płaci się składki zdrowotnej z powodu zasiłku macierzyńskiego, który nie przekracza kwoty świadczenia rodzicielskiego?"
+dzien = "koniec_okresu"
+
+[pola]
+miesiac = "miesiąc, za który ocenia się zwolnienie; wyznacza dzień odczytu, nie wchodzi do rachunku"
+swiadczenie = "emerytura albo renta za miesiąc; ten wybór jej nie ocenia"
+stopien = "stopień niepełnosprawności obowiązujący przez cały miesiąc; ten wybór go nie ocenia"
+zasilek = "zasiłek macierzyński miesięcznie; brak, gdy osoba go nie pobiera"
+podstawa_etatu = "podstawa składek społecznych z etatu; ten wybór jej nie ocenia"
+przychod = "przychód z działalności w miesiącu; ten wybór go nie ocenia"
+
+[kwoty]
+
+[ustalenia]
+zwolnienie = "czy miesiąc jest zwolniony ze składki zdrowotnej z tytułu zasiłku"
+zwolnienie_przepis = "przepis, na podstawie którego zwolnienie przysługuje, albo „nie dotyczy”"
+
+[odmowy]
+"przepisy.brak_wartosci" = "brak kwoty świadczenia rodzicielskiego na dzień odczytu"

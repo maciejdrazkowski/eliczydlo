@@ -1,0 +1,172 @@
+opis = "Wynagrodzenie o jeden złoty wyższe od składek i podatku: kwota do wypłaty jeden złoty, bez niedoboru."
+na_dzien = 2027-01-11
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+wynagrodzenie = "100"
+zasilki = "0"
+skladki_ubezpieczonego = "80"
+zdrowotna = "0"
+podatek = "19"
+ppk_uczestnika = "0"
+skladki_platnika = "0"
+fp_fs = "0"
+fgsp = "0"
+ppk_pracodawcy = "0"
+
+[[rachunek]]
+krok = "wynagrodzenie"
+dzialanie = "przyjmij"
+z = ["dane.wynagrodzenie"]
+wynik = "100.00"
+podstawy = []
+
+[[rachunek]]
+krok = "zasilki"
+dzialanie = "przyjmij"
+z = ["dane.zasilki"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "wynagrodzenie_z_zasilkami"
+dzialanie = "suma"
+z = ["krok.wynagrodzenie", "krok.zasilki"]
+wynik = "100.00"
+podstawy = []
+
+[[rachunek]]
+krok = "skladki_ubezpieczonego"
+dzialanie = "przyjmij"
+z = ["dane.skladki_ubezpieczonego"]
+wynik = "80.00"
+podstawy = []
+
+[[rachunek]]
+krok = "zdrowotna"
+dzialanie = "przyjmij"
+z = ["dane.zdrowotna"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "przyjmij"
+z = ["dane.podatek"]
+wynik = "19.00"
+podstawy = []
+
+[[rachunek]]
+krok = "ppk_uczestnika"
+dzialanie = "przyjmij"
+z = ["dane.ppk_uczestnika"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "po_skladkach"
+dzialanie = "roznica"
+z = ["krok.wynagrodzenie_z_zasilkami", "krok.skladki_ubezpieczonego"]
+wynik = "20.00"
+podstawy = []
+
+[[rachunek]]
+krok = "po_zdrowotnej"
+dzialanie = "roznica"
+z = ["krok.po_skladkach", "krok.zdrowotna"]
+wynik = "20.00"
+podstawy = []
+
+[[rachunek]]
+krok = "po_podatku"
+dzialanie = "roznica"
+z = ["krok.po_zdrowotnej", "krok.podatek"]
+wynik = "1.00"
+podstawy = []
+
+[[rachunek]]
+krok = "do_wyplaty_surowe"
+dzialanie = "roznica"
+z = ["krok.po_podatku", "krok.ppk_uczestnika"]
+wynik = "1.00"
+podstawy = []
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "roznica"
+z = ["krok.do_wyplaty_surowe", "krok.do_wyplaty_surowe"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "niedobor"
+dzialanie = "porownaj:MNIEJSZE"
+z = ["krok.do_wyplaty_surowe", "krok.zero"]
+wynik = false
+podstawy = []
+
+[[rachunek]]
+krok = "netto"
+dzialanie = "suma"
+z = ["krok.do_wyplaty_surowe"]
+wynik = "1.00"
+podstawy = []
+
+[[rachunek]]
+krok = "naleznosc_od_osoby"
+dzialanie = "przyjmij"
+z = ["krok.zero"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "skladki_platnika"
+dzialanie = "przyjmij"
+z = ["dane.skladki_platnika"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "fp_fs"
+dzialanie = "przyjmij"
+z = ["dane.fp_fs"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "fgsp"
+dzialanie = "przyjmij"
+z = ["dane.fgsp"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "ppk_pracodawcy"
+dzialanie = "przyjmij"
+z = ["dane.ppk_pracodawcy"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "koszt_pracodawcy"
+dzialanie = "suma"
+z = ["krok.wynagrodzenie", "krok.skladki_platnika", "krok.fp_fs", "krok.fgsp", "krok.ppk_pracodawcy"]
+wynik = "100.00"
+podstawy = []
+
+[wynik]
+netto = "1.00"
+naleznosc_od_osoby = "0.00"
+koszt_pracodawcy = "100.00"
+
+[ustalenia]
+niedobor = false
+
+[autor]
+sesja = "348-E48-PlaceB"
+dzien = 2027-01-02

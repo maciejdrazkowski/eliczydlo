@@ -1,0 +1,51 @@
+opis = "Dowód korygujący tylko ujemny: najmniejsza -5,00, największa -0,01."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[autor]
+sesja = "323-E34-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+najmniejsza = "-5.00"
+najwieksza = "-0.01"
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.najmniejsza"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "tylko_dodatnie"
+dzialanie = "porownaj:WIEKSZE"
+z = ["dane.najmniejsza", "krok.zero"]
+wynik = false
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "tylko_ujemne"
+dzialanie = "porownaj:MNIEJSZE"
+z = ["dane.najwieksza", "krok.zero"]
+wynik = true
+podstawy = [1, 2]
+
+[ustalenia]
+tylko_dodatnie = false
+tylko_ujemne = true
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 25 ust. 1 pkt 2"
+cytat = "przez wprowadzenie do ksiąg rachunkowych dowodu zawierającego korekty błędnych zapisów, dokonywane tylko zapisami dodatnimi albo tylko ujemnymi"
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 25 ust. 2"
+cytat = "dozwolone są tylko korekty dokonane w sposób określony w ust. 1 pkt 2"

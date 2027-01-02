@@ -1,0 +1,149 @@
+opis = "Liniowy, I 2026: zeznanie za 2024 na 30 000 zł nie przekracza progu, więc bierze się zeznanie złożone dwa lata wcześniej: zaliczka 1 900 zł."
+na_dzien = 2026-01-31
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+miesiac = 2026-01-31
+pierwszy_rok_dzialalnosci = "2020"
+zdrowotna_w_miesiacu = "0"
+zdrowotna_wykorzystana = "0"
+bez_zaliczki = false
+
+[[dane.zlozone_rok_wczesniej]]
+rok_dochodu = "2024"
+zlozono = 2025-04-20
+dochod = "30000.00"
+
+[[dane.zlozone_dwa_lata_wczesniej]]
+rok_dochodu = "2023"
+zlozono = 2024-04-20
+dochod = "120000.00"
+
+[[fakt]]
+id = "czesc_roku"
+klucz = "pit.uproszczona_czesc_roku"
+czesc = "liczba"
+wartosc = "12"
+podstawy = [1]
+
+[[fakt]]
+id = "zmniejszenie"
+klucz = "pit.skala/1/zmniejszenie"
+wartosc = "3600"
+podstawy = [4]
+
+[[fakt]]
+id = "stawka"
+klucz = "pit.skala/1/stawka"
+wartosc = "0.12"
+podstawy = [4]
+
+[[fakt]]
+id = "stawka_uproszczona"
+klucz = "pit.uproszczona_stawka"
+wartosc = "0.19"
+podstawy = [5]
+
+[[pominiete]]
+pole = "zdrowotna_w_miesiacu"
+powod = "składka zdrowotna wynosi 0, obniżka przy 120 000 zł nie zmienia zaliczki"
+podstawy = [6]
+
+[[pominiete]]
+pole = "zdrowotna_wykorzystana"
+powod = "składka zdrowotna wynosi 0, nie ma wykorzystanego limitu"
+podstawy = [6]
+
+[[pominiete]]
+pole = "bez_zaliczki"
+powod = "zawieszenie nie dotyczy tego przykładu"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 6b"
+cytat = "mogą wpłacać zaliczki miesięczne w danym roku podatkowym w uproszczonej formie w wysokości 1/12 kwoty obliczonej"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 6b"
+cytat = "nie są możliwe wpłaty zaliczek w uproszczonej formie"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 6e"
+cytat = "nie mają zastosowania do podatników, którzy po raz pierwszy podjęli działalność w roku podatkowym albo w roku poprzedzającym rok podatkowy"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27 ust. 1"
+cytat = "12 % minus kwota zmniejszająca podatek 3600 zł"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące mniej niż 50 groszy pomija się, a końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 6h"
+cytat = "przy zastosowaniu stawki podatku w wysokości 19 %"
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.miesiac"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "nie_za_wczesnie"
+dzialanie = "ustal"
+z = ["dane.pierwszy_rok_dzialalnosci", "dane.miesiac"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "prog"
+dzialanie = "iloraz"
+z = ["fakt.zmniejszenie", "fakt.stawka"]
+wynik = "30000"
+podstawy = [4]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "ustal"
+z = ["dane.zlozone_rok_wczesniej.0.dochod", "dane.zlozone_dwa_lata_wczesniej.0.dochod", "krok.prog", "krok.nie_za_wczesnie"]
+wynik = "120000"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "podatek_liniowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "fakt.stawka_uproszczona"]
+wynik = "22800"
+podstawy = [6]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_liniowy"]
+wynik = "22800"
+podstawy = [5]
+
+[[rachunek]]
+krok = "zaliczka"
+dzialanie = "iloraz"
+z = ["krok.podatek", "fakt.czesc_roku"]
+wynik = "1900"
+podstawy = [1]
+
+[wynik]
+podstawa = "120000"
+zaliczka = "1900"

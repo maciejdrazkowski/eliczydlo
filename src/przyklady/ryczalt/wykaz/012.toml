@@ -25,16 +25,6 @@ rodzaj_dokumentu = "faktura"
 data_uzyskania = 2026-03-05
 
 [[podstawa]]
-eli = "DU/2025/1294"
-jednostka = "§ 10 ust. 1 pkt 1"
-cytat = "dotyczących danego środka trwałego lub danej wartości niematerialnej i prawnej wprowadzonych do wykazu przed dniem 1 stycznia 2026 r."
-
-[[podstawa]]
-eli = "DU/2025/1294"
-jednostka = "§ 8 ust. 2"
-cytat = "Za środki trwałe oraz wartości niematerialne i prawne uznaje się składniki majątkowe, o których mowa w art. 22a–22o ustawy o podatku dochodowym."
-
-[[podstawa]]
 eli = "DU/1991/350"
 jednostka = "art. 22d ust. 1"
 cytat = "Podatnicy mogą nie dokonywać odpisów amortyzacyjnych od składników majątku, o których mowa w art. 22a i 22b, których wartość początkowa, określona zgodnie z art. 22g, nie przekracza 10 000 zł"
@@ -44,25 +34,12 @@ eli = "DU/1991/350"
 jednostka = "art. 22d ust. 2"
 cytat = "Składniki majątku, o których mowa w art. 22a–22c, z wyłączeniem składników wymienionych w ust. 1, wprowadza się do ewidencji środków trwałych oraz wartości niematerialnych i prawnych zgodnie z art. 22n"
 
-[[okres]]
-id = "pelne"
-klucz = "ryczalt.wykaz_pelne_dane"
-wartosc = true
-podstawy = [1]
-
-[[rachunek]]
-krok = "pelne"
-dzialanie = "przyjmij"
-z = ["okres.pelne"]
-wynik = true
-podstawy = [1]
-
 [[rachunek]]
 krok = "podlega"
 dzialanie = "ustal"
 z = ["dane.grupa"]
 wynik = false
-podstawy = [2, 3, 4]
+podstawy = [1, 2]
 
 [[pominiete]]
 pole = "rodzaj"

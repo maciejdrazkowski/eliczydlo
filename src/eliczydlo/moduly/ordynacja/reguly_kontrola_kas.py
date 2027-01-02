@@ -120,7 +120,7 @@ def _po_wyniku(r: Rachunek, d: DaneKorektyKas, zakonczono: date) -> _Ocena:
             "ordynacja.brak_wyniku_kas",
             "Nie wiadomo, czy kontrola wykazała nieprawidłowości.",
             "Przepisz odpowiedź z wyniku kontroli.",
-            pole="nieprawidlowosci",
+            pole="kontrola.nieprawidlowosci",
             przepisy=(KAS_82_3,),
         )
     if not k.nieprawidlowosci:

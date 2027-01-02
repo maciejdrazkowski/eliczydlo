@@ -1,0 +1,17 @@
+pytanie = "Jaki ryczałt od przychodu określonego przez organ poza ewidencją i z jaką granicą 75 %? Sprzedaż rolna ma stawkę z punktu 8 i bez granicy."
+dzien = "dzien_zdarzenia"
+
+[pola]
+dzien = "dzień uzyskania przychodu, według którego liczy się przepisy"
+przychod = "kwota określona przez organ w złotych"
+stawka = "stawka, która byłaby zastosowana przy ewidencjonowaniu; przy sprzedaży rolnej nieczytana"
+sprzedaz_rolna = "sprzedaż produktów rolnych z art. 6 ust. 1d: prawda albo fałsz"
+
+[kwoty]
+podstawa = "przychód zaokrąglony do pełnych złotych"
+ryczalt = "ryczałt od przychodu spoza ewidencji"
+
+[ustalenia]
+sprzedaz_rolna = "sprzedaż rolna: prawda albo fałsz"
+
+[odmowy]

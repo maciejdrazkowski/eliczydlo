@@ -29,7 +29,7 @@ klucz = "pit.platnosc_prog_rachunku"
 wartosc = "15000"
 podstawy = [1]
 
-[[fakt]]
+[[okres]]
 id = "brz"
 klucz = "pit.platnosci_brzmienie_2027"
 wartosc = false
@@ -53,7 +53,7 @@ podstawy = [1]
 [[rachunek]]
 krok = "brzmienie"
 dzialanie = "przyjmij"
-z = ["fakt.brz"]
+z = ["okres.brz"]
 wynik = false
 podstawy = [2]
 

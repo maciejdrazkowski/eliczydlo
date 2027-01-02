@@ -1,0 +1,35 @@
+opis = "Osoba o ograniczonym obowiązku podatkowym składa zeznanie do urzędu dla osób zagranicznych, czyli do urzędu D."
+na_dzien = 2027-04-30
+brak = ["urzad_w_dniu", "urzad_ostatni"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rezydencja = "OGRANICZONY"
+urzad_zagraniczny = "D"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 45 ust. 1c"
+cytat = "właściwy w sprawach opodatkowania osób zagranicznych wykonuje swoje zadania"
+
+[[rachunek]]
+krok = "zamieszkanie"
+dzialanie = "ustal"
+z = ["dane.rezydencja"]
+wynik = "OGRANICZONY"
+podstawy = [1]
+
+[[rachunek]]
+krok = "urzad"
+dzialanie = "przyjmij"
+z = ["dane.urzad_zagraniczny"]
+wynik = "D"
+podstawy = [1]
+
+[ustalenia]
+urzad = "D"

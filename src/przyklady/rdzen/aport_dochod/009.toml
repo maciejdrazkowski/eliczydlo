@@ -1,6 +1,6 @@
 opis = "Odpisy amortyzacyjne są większe niż wartość początkowa środka trwałego: odmowa."
 na_dzien = 2027-03-01
-brak = ["wartosc_z_umowy", "wartosc_rynkowa", "przejete_wartosci_z_ksiag", "spolka_opodatkowana_w_ue", "uzasadnienie_ekonomiczne"]
+brak = ["wartosc_z_umowy", "uzasadnienie_ekonomiczne"]
 
 [cechy]
 forma = "SPOLKA_ZOO"
@@ -12,6 +12,24 @@ vat = "CZYNNY"
 przedmiot = "SRODEK_TRWALY"
 podstawa_kosztu = "10000.00"
 odpisy = "10001.00"
+wartosc_rynkowa = "20000.00"
+przejete_wartosci_z_ksiag = false
+spolka_opodatkowana_w_ue = false
+
+[[pominiete]]
+pole = "wartosc_rynkowa"
+powod = "kwota rynkowa nie wchodzi do odmowy, ta zależy od odpisów"
+podstawy = [1]
+
+[[pominiete]]
+pole = "przejete_wartosci_z_ksiag"
+powod = "zwolnienie nie jest sprawdzane przed odmową o odpisach"
+podstawy = [1]
+
+[[pominiete]]
+pole = "spolka_opodatkowana_w_ue"
+powod = "zwolnienie nie jest sprawdzane przed odmową o odpisach"
+podstawy = [1]
 
 [[podstawa]]
 eli = "DU/1991/350"
@@ -34,6 +52,7 @@ podstawy = [1]
 
 [odmowa]
 kod = "rdzen.aport_odpisy_za_duze"
+pole = "odpisy"
 z = ["dane.odpisy", "dane.podstawa_kosztu"]
 podstawy = [1]
 

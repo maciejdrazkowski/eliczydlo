@@ -1,0 +1,24 @@
+pytanie = "Ile wynosi kwota do wypłaty, należność od osoby i koszt pracodawcy za jedną wypłatę z listy płac?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+wynagrodzenie = "brutto z wynagrodzeniem chorobowym 331 i ekwiwalentem; samochód i inna natura nie wchodzą"
+zasilki = "zasiłki wypłacone z listy; finansuje je ZUS, więc nie wchodzą do kosztu pracodawcy"
+skladki_ubezpieczonego = "składki ubezpieczonego potrącone z wynagrodzenia"
+zdrowotna = "składka zdrowotna potrącona z wynagrodzenia"
+podatek = "zaliczka na podatek potrącona z wynagrodzenia"
+ppk_uczestnika = "wpłata PPK uczestnika potrącona z wynagrodzenia"
+skladki_platnika = "składki płatnika"
+fp_fs = "Fundusz Pracy i FS"
+fgsp = "Fundusz Gwarantowanych Świadczeń Pracowniczych"
+ppk_pracodawcy = "wpłata PPK pracodawcy"
+
+[kwoty]
+netto = "kwota do wypłaty; zero, gdy jest niedobór"
+naleznosc_od_osoby = "kwota, którą osoba ma dopłacić przy niedoborze; zero bez niedoboru"
+koszt_pracodawcy = "koszt pracodawcy bez zasiłków"
+
+[ustalenia]
+niedobor = "czy kwota do wypłaty przed korektą jest ujemna, czyli płatnik wykłada własne środki"
+
+[odmowy]

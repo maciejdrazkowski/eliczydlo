@@ -1,0 +1,21 @@
+pytanie = "Czy za dany miesiąc nie płaci się składki zdrowotnej z powodu emerytury, renty, stopnia niepełnosprawności albo przychodu z etatu przy ryczałcie? Zasiłek macierzyński ocenia osobny wybór."
+dzien = "koniec_okresu"
+
+[pola]
+miesiac = "miesiąc, za który ocenia się zwolnienie; wyznacza dzień odczytu, nie wchodzi do rachunku"
+swiadczenie = "emerytura albo renta za miesiąc; brak, gdy osoba jej nie pobiera"
+stopien = "stopień niepełnosprawności obowiązujący przez cały miesiąc: BRAK, LEKKI, UMIARKOWANY albo ZNACZNY"
+zasilek = "zasiłek macierzyński miesięcznie; ocenia go osobny wybór zwolnienia zasiłkowego"
+podstawa_etatu = "podstawa składek społecznych z etatu; brak, gdy osoba nie jest pracownikiem"
+przychod = "przychód z działalności w miesiącu; brak, gdy nie jest znany"
+
+[kwoty]
+
+[ustalenia]
+zwolnienie = "czy miesiąc jest zwolniony ze składki zdrowotnej"
+zwolnienie_przepis = "przepis, na podstawie którego zwolnienie przysługuje, albo „nie dotyczy”"
+
+[odmowy]
+"przepisy.brak_wartosci" = "brak najniższej emerytury albo minimalnego wynagrodzenia na dzień odczytu"
+"zus.zdrowotna_nie_firma" = "spółka z o.o. nie jest ubezpieczona, składkę płacą jej wspólnicy"
+"zus.zdrowotna_przychod_nieznany" = "warunek wymaga przychodu z działalności w miesiącu, a pole jest puste"

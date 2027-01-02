@@ -1,0 +1,51 @@
+opis = "Przychód z wierzytelności ujemny, -1 zł: program odmawia, bo kwota nie może być ujemna."
+na_dzien = 2025-01-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+nabycie = "POJEDYNCZA"
+liczba = "1"
+cena = "1000.00"
+przychod_okresu = "-1"
+oplaty_i_odsetki = "0.00"
+potracone_wczesniej = "0.00"
+
+[[pominiete]]
+pole = "nabycie"
+powod = "Dana nie wchodzi do rachunku w tym stanie faktycznym."
+podstawy = []
+
+[[pominiete]]
+pole = "liczba"
+powod = "Przy pojedynczej wierzytelności liczba nie wpływa na wynik."
+podstawy = []
+
+[[pominiete]]
+pole = "cena"
+powod = "Dana nie wchodzi do rachunku w tym stanie faktycznym."
+podstawy = []
+
+[[pominiete]]
+pole = "oplaty_i_odsetki"
+powod = "Opłaty i odsetki wchodzą do wyniku, gdy są w rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "potracone_wczesniej"
+powod = "Dana nie wchodzi do rachunku w tym stanie faktycznym."
+podstawy = []
+
+[odmowa]
+kod = "pit.kwota_ujemna"
+pole = "przychod_okresu"
+z = ["dane.przychod_okresu"]
+podstawy = []
+
+[autor]
+sesja = "331-E40-PitWaluty"
+dzien = 2027-01-02

@@ -1,6 +1,16 @@
 opis = "Spółka z o.o. na CIT."
 na_dzien = 2026-12-31
 
+[[pominiete]]
+pole = "zawod"
+powod = "Odmowa przychodzi przed wyborem zawodu, więc zawód nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "zatrudnia_do_istoty_zawodu"
+powod = "Odmowa przychodzi przed wyborem zawodu, więc odpowiedź o zatrudnianiu nie wchodzi do rachunku."
+podstawy = []
+
 [cechy]
 forma = "SPOLKA_ZOO"
 ksiega = "KSIEGI_RACHUNKOWE"

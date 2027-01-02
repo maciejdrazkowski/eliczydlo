@@ -1,0 +1,18 @@
+pytanie = "Ile kwot odliczonych wcześniej od dochodu i od podatku dolicza się w zeznaniu za rok, w którym otrzymano zwrot? Stan liczy się na dzień otrzymania zwrotu."
+dzien = "dzien_zdarzenia"
+
+[pola]
+od_dochodu = "zwrot kwot odliczonych od dochodu, bez minusa, art. 45 ust. 3a"
+od_podatku = "zwrot kwot odliczonych od podatku, bez minusa, art. 45 ust. 3a"
+
+[kwoty]
+do_dochodu = "Zwrot kwot odliczonych od dochodu, doliczany"
+do_podatku = "Zwrot kwot odliczonych od podatku, doliczany"
+
+[ustalenia]
+
+[odmowy]
+"pit.licz_dla_wspolnika" = "spółka cywilna: podatek płacą wspólnicy, więc ta reguła nie liczy zwrotu"
+"pit.podatnik_nie_osoba" = "podatnik to spółka z o.o., która płaci CIT, a nie PIT"
+"pit.przy_ryczalcie" = "JDG na ryczałcie, ten podatek się tu nie liczy"
+"przepisy.brak_reguly" = "dzień otrzymania zwrotu jest przed 9.01.2025, a program nie zna przepisu na ten dzień"

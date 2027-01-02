@@ -21,10 +21,15 @@ koniec = "WYNIK"
 od = 2026-09-01
 do = 2026-09-30
 
+[[pominiete]]
+pole = "dzien"
+powod = "odmowa zapada przed porównaniem dnia korekty z terminem, więc dzień nie wchodzi do rachunku"
+podstawy = []
+
 [odmowa]
 kod = "ordynacja.brak_wyniku_kas"
 pole = "kontrola.nieprawidlowosci"
-z = ["dane.kontrola.koniec", "dane.kontrola.nieprawidlowosci"]
+z = ["dane.kontrola.koniec"]
 podstawy = []
 
 [autor]

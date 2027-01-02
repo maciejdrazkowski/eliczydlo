@@ -23,6 +23,11 @@ eli = "DU/1997/926"
 jednostka = "art. 12 § 5"
 cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
 
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 9 ust. 3"
+cytat = "W przypadku rozpoczęcia działalności gospodarczej w trakcie roku podatkowego i niezłożenia w określonym terminie oświadczenia, o którym mowa w ust. 1, podatnik jest obowiązany do założenia właściwych ksiąg i opłacania podatku na zasadach określonych w ustawie o podatku dochodowym"
+
 [[fakt]]
 id = "miesiecy_po"
 klucz = "ryczalt.oswiadczenie"
@@ -41,7 +46,7 @@ podstawy = [1, 2]
 krok = "termin_dzien"
 dzialanie = "dzien_miesiaca"
 z = ["dane.pierwszy_przychod", "fakt.miesiecy_po", "fakt.dzien"]
-wynik = 2027-02-22
+wynik = 2027-02-20
 podstawy = [1, 2]
 
 [[rachunek]]
@@ -57,6 +62,13 @@ dzialanie = "porownaj_dni:NIE_WIEKSZE"
 z = ["dane.zlozono", "krok.termin"]
 wynik = false
 podstawy = [1, 2]
+
+[[rachunek]]
+krok = "skutek"
+dzialanie = "ustal"
+z = ["krok.w_terminie"]
+wynik = "zasady_ogolne"
+podstawy = [3]
 
 [[pominiete]]
 pole = "rodzaj"

@@ -31,6 +31,7 @@ POS_284_1 = Podstawa("DU/2001/627", "art. 284 ust. 1")
 POS_284_2 = Podstawa("DU/2001/627", "art. 284 ust. 2")
 POS_286_1 = Podstawa("DU/2001/627", "art. 286 ust. 1")
 POS_289_1 = Podstawa("DU/2001/627", "art. 289 ust. 1")
+POS_289_1_ZD2 = Podstawa("DU/2001/627", "art. 289 ust. 1 zdanie drugie")
 POS_289_2 = Podstawa("DU/2001/627", "art. 289 ust. 2")
 
 # Ustawa o przeciwdziałaniu praniu pieniędzy, DU/2018/723: płatności za towary w gotówce.
@@ -101,6 +102,7 @@ def oplata_srodowiskowa(r: Rachunek, d: DaneSrodowiska) -> Obliczenie:
                 komunikat="Sejmik może podnieść próg najwyżej o połowę.",
                 co_dalej="Sprawdź uchwałę sejmiku.",
                 pole="prog_uchwaly",
+                przepisy=(POS_289_2,),
             )
         prog = uchwala
     # Każdy rodzaj porównuje się z progiem osobno, bo kwota jednego rodzaju nie wchodzi w próg drugiego.
@@ -139,7 +141,7 @@ def oplata_srodowiskowa(r: Rachunek, d: DaneSrodowiska) -> Obliczenie:
             kwota,
             Relacja.NIE_WIEKSZE,
             prog_wykazu,
-            przepisy=(POS_286_1,),
+            przepisy=(POS_289_1_ZD2, POS_286_1),
         )
         bez_wykazu = bez_wykazu and nie_wiecej
     r.ustal(
@@ -147,7 +149,7 @@ def oplata_srodowiskowa(r: Rachunek, d: DaneSrodowiska) -> Obliczenie:
         "Bez wykazu",
         bez_wykazu,
         "Wykazu nie przedkłada się, gdy każdy rodzaj nie przekracza progu wykazu.",
-        (POS_289_1,),
+        (POS_289_1_ZD2,),
     )
     do_zaplaty = r.suma("do_zaplaty", "Do zapłaty za środowisko", *nalezne, przepisy=(POS_284_1, POS_284_2))
     if do_zaplaty.wartosc > 0 or not bez_wykazu:

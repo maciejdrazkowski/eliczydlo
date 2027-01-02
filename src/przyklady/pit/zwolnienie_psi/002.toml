@@ -1,0 +1,68 @@
+opis = "Decyzja o wsparciu wszczęta i wydana w 2020 roku kończy się 28 lutego 2030 roku, czyli po 9 latach i 11 miesiącach, krócej niż 10 lat; program odmawia."
+na_dzien = 2026-12-31
+brak = ["dzien_startu_pomocy", "dzien_utraty"]
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+[dane]
+dzien_wszczecia = 2020-03-01
+dzien_wydania = 2020-03-01
+dzien_konca = 2030-02-28
+rodzaj_pomocy = "INWESTYCJA"
+pomoc_na_poczatek_roku = "50000.00"
+[[dane.miesiace]]
+poczatek = 2026-12-01
+koniec = 2026-12-31
+w_okresie = true
+udzial_licznik = "1"
+udzial_mianownik = "1"
+[dane.miesiace.kwoty]
+przychod = "300000.00"
+koszty = "200000.00"
+podatek_zwolniony = "19000.00"
+na_terenie_z_decyzji = true
+obejscie_prawa = false
+[[okres]]
+id = "nowe_zasady"
+klucz = "pit.psi_nowe_zasady"
+wartosc = false
+dzien = 2020-03-01
+podstawy = [2]
+[[fakt]]
+id = "czas_min"
+klucz = "rdzen.psi_czas_min"
+wartosc = "10"
+dzien = 2020-03-01
+podstawy = [3]
+[[fakt]]
+id = "czas_max"
+klucz = "rdzen.psi_czas_max"
+wartosc = "15"
+dzien = 2020-03-01
+podstawy = [3]
+[[pominiete]]
+pole = "rodzaj_pomocy"
+powod = "rodzaj pomocy nie zmienia przedziału czasu decyzji"
+podstawy = [1]
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 1 pkt 63b"
+cytat = "dochody podatników, z zastrzeżeniem ust. 5a–5cd, z działalności gospodarczej osiągnięte z realizacji nowej inwestycji określonej w decyzji o wsparciu"
+[[podstawa]]
+eli = "DU/2026/1542"
+jednostka = "art. 26 ust. 1"
+cytat = "Przepisy art. 21 ust. 1 pkt 63b, ust. 5a, 5aa, 5caa i 5cb ustawy zmienianej w art. 4, w brzmieniu nadanym niniejszą ustawą, stosuje się do dochodów uzyskanych z działalności gospodarczej określonej w decyzji o wsparciu wydanej po dniu 31 grudnia 2026 r."
+[[podstawa]]
+eli = "DU/2018/1162"
+jednostka = "art. 13 ust. 3"
+cytat = "Decyzję o wsparciu wydaje się na czas oznaczony, nie krótszy niż 10 lat i nie dłuższy niż 15."
+[odmowa]
+kod = "pit.psi_zly_czas"
+pole = "dzien_konca"
+z = ["dane.dzien_wszczecia", "dane.dzien_wydania", "dane.dzien_konca", "fakt.czas_min", "fakt.czas_max", "okres.nowe_zasady", "dane.miesiace.0.kwoty.przychod", "dane.pomoc_na_poczatek_roku", "dane.rodzaj_pomocy"]
+podstawy = [3]
+[autor]
+sesja = "332-E41-PitZwolnienia"
+dzien = 2027-01-02

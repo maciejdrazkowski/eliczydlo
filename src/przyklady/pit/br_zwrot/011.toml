@@ -1,0 +1,43 @@
+opis = "Spółka z o.o.: zwrot ulgi B+R jest dla osób fizycznych, a spółka korzysta z przepisów o CIT, więc program odmawia."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+nieodliczone = "1000.00"
+rok_rozpoczecia = "2026"
+msp = true
+wczesniejsza_dzialalnosc = false
+
+[[pominiete]]
+pole = "nieodliczone"
+powod = "Przy spółce z o.o. program odmawia przed rachunkiem, więc dana nie wchodzi do obliczeń."
+podstawy = []
+
+[[pominiete]]
+pole = "rok_rozpoczecia"
+powod = "Przy spółce z o.o. program odmawia przed rachunkiem, więc dana nie wchodzi do obliczeń."
+podstawy = []
+
+[[pominiete]]
+pole = "msp"
+powod = "Przy spółce z o.o. program odmawia przed rachunkiem, więc dana nie wchodzi do obliczeń."
+podstawy = []
+
+[[pominiete]]
+pole = "wczesniejsza_dzialalnosc"
+powod = "Przy spółce z o.o. program odmawia przed rachunkiem, więc dana nie wchodzi do obliczeń."
+podstawy = []
+
+[odmowa]
+kod = "pit.br_zwrot_spolka"
+z = []
+podstawy = []
+
+[autor]
+sesja = "330-E39-PitBR"
+dzien = 2027-01-02

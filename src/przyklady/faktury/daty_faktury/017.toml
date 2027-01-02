@@ -1,0 +1,67 @@
+opis = "Faktura w KSeF dla nabywcy z uzgodnionym sposobem bez daty odbioru nie jest otrzymana."
+na_dzien = 2026-03-10
+brak = ["otrzymano_poza_ksef"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+sposob = "KSEF"
+przeslano = 2026-03-10
+numer_nadano = 2026-03-10
+nabywca_ust4 = true
+awaria_po_wystawieniu = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106na ust. 1"
+cytat = "Fakturę ustrukturyzowaną uznaje się za wystawioną w dniu jej przesłania do Krajowego Systemu e-Faktur."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106na ust. 4"
+cytat = "W przypadku udostępnienia faktury ustrukturyzowanej nabywcy, o którym mowa w art. 106gb ust. 4, w sposób inny niż przy użyciu Krajowego Systemu e-Faktur, za datę otrzymania tej faktury uznaje się datę jej faktycznego otrzymania przez tego nabywcę."
+
+
+[[rachunek]]
+krok = "przeslano_po_dacie"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["dane.przeslano", "na_dzien"]
+wynik = false
+podstawy = []
+
+[[rachunek]]
+krok = "data_wystawienia"
+dzialanie = "ustal"
+z = ["dane.sposob", "dane.przeslano"]
+wynik = 2026-03-10
+podstawy = [1]
+
+[[rachunek]]
+krok = "otrzymana"
+dzialanie = "ustal"
+z = ["dane.sposob", "dane.nabywca_ust4"]
+wynik = false
+podstawy = [2]
+
+[[pominiete]]
+pole = "numer_nadano"
+powod = "przy nabywcy z art. 106gb ust. 4 liczy się faktyczne otrzymanie, numer nie wchodzi do daty"
+podstawy = []
+
+[ustalenia]
+przeslano_po_dacie = false
+data_wystawienia = 2026-03-10
+otrzymana = false
+
+[[pominiete]]
+pole = "awaria_po_wystawieniu"
+powod = "w tym stanie faktycznym pole nie wchodzi do wyniku"
+podstawy = []
+
+[autor]
+sesja = "335-E44-Faktury"
+dzien = 2027-01-02

@@ -1,0 +1,19 @@
+opis = "Firma na KPiR nie prowadzi ksiąg rachunkowych, więc uproszczenia formy się jej nie dotyczą: odmowa."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[autor]
+sesja = "323-E34-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+
+[odmowa]
+kod = "ksiegi.nie_prowadzi_ksiag"
+z = []
+podstawy = []

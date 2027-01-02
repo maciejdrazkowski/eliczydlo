@@ -1,0 +1,15 @@
+pytanie = "Czy płatność w gotówce za towary osiąga równowartość 10 000 euro, czyli czy przy niej firma jest instytucją obowiązaną z art. 2 ust. 1 pkt 23 ustawy o przeciwdziałaniu praniu pieniędzy?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+kierunek = "płatność przyjęta albo dokonana; próg dotyczy obu kierunków tak samo"
+kwota = "kwota płatności w złotych razem z powiązanymi operacjami"
+kurs = "średni kurs NBP za euro obowiązujący w dniu transakcji"
+za_towar = "czy płatność dotyczy towarów, a nie usług"
+
+[kwoty]
+
+[ustalenia]
+instytucja_obowiazana = "czy przy tej płatności firma jest instytucją obowiązaną z pkt 23"
+
+[odmowy]

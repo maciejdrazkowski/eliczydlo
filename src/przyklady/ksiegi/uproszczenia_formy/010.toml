@@ -1,0 +1,19 @@
+opis = "Uproszczenia formy z 25 marca 2026, dzień przed początkiem reguły: przepisu nie ma, odmowa przepisy.brak_reguly."
+na_dzien = 2026-03-25
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[autor]
+sesja = "323-E34-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["na_dzien"]
+podstawy = []

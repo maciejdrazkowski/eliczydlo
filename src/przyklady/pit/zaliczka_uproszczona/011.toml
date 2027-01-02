@@ -1,0 +1,43 @@
+opis = "Liniowy, I 2026: brak składki zdrowotnej w miesiącu, więc program nie liczy obniżki i zaliczki uproszczonej."
+na_dzien = 2026-01-31
+brak = ["zdrowotna_w_miesiacu", "zlozone_dwa_lata_wczesniej", "zlozone_rok_wczesniej"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+miesiac = 2026-01-31
+pierwszy_rok_dzialalnosci = "2020"
+zdrowotna_wykorzystana = "0"
+bez_zaliczki = false
+
+[[pominiete]]
+pole = "pierwszy_rok_dzialalnosci"
+powod = "rok rozpoczęcia nie wchodzi, bo odmowa dotyczy składki zdrowotnej"
+podstawy = []
+
+[[pominiete]]
+pole = "bez_zaliczki"
+powod = "zawieszenie nie dotyczy tego przykładu"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 6j"
+cytat = "Zaliczkę obliczoną zgodnie z ust. 6h podatnik może obniżyć o kwotę stanowiącą 19 % składki na ubezpieczenie zdrowotne"
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.miesiac"]
+wynik = "0"
+podstawy = [1]
+
+[odmowa]
+kod = "pit.brak_zdrowotnej"
+pole = "zdrowotna_w_miesiacu"
+z = ["dane.zdrowotna_wykorzystana"]
+podstawy = [1]

@@ -1,0 +1,32 @@
+opis = "Spółka z o.o. nie może amortyzować według zasad podatkowych ani pominąć rozliczeń międzyokresowych: oba ustalenia fałszywe."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[autor]
+sesja = "323-E34-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+
+[[rachunek]]
+krok = "forma_dopuszcza_amortyzacje_podatkowa"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["na_dzien", "na_dzien"]
+wynik = false
+podstawy = []
+
+[[rachunek]]
+krok = "forma_dopuszcza_pominiecie_rmk"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["na_dzien", "na_dzien"]
+wynik = false
+podstawy = []
+
+[ustalenia]
+forma_dopuszcza_amortyzacje_podatkowa = false
+forma_dopuszcza_pominiecie_rmk = false

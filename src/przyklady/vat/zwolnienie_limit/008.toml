@@ -46,6 +46,13 @@ z = ["krok.wartosc_poprzedniego_roku", "fakt.limit"]
 wynik = true
 podstawy = [1]
 
+[[rachunek]]
+krok = "zwolnienie"
+dzialanie = "ustal"
+z = ["krok.poprzedni_rok_ponad_limit"]
+wynik = false
+podstawy = [1]
+
 [wynik]
 wartosc_poprzedniego_roku = "240000.01"
 

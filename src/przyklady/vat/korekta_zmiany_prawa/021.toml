@@ -1,6 +1,6 @@
 opis = "Korekta jednorazowa przy nabyciu prawa: reguła jej nie przyjmuje, bo dotyczy tylko utraty prawa."
 na_dzien = 2027-06-14
-brak = ["rodzaj", "podatek", "odliczono_przy_zakupie", "wartosc_poczatkowa", "rok_oddania", "rok_pierwszej_korekty", "proporcja_roku_zmiany", "koniec_okresu_oddania", "niewykorzystany"]
+brak = ["odliczono_przy_zakupie", "wartosc_poczatkowa", "rok_oddania", "proporcja_roku_zmiany", "koniec_okresu_oddania", "niewykorzystany"]
 
 [cechy]
 forma = "JDG"
@@ -9,6 +9,9 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
+rodzaj = "SRODEK_RUCHOMY"
+podatek = "1000.00"
+rok_pierwszej_korekty = "2027"
 kierunek = "NABYCIE_PRAWA"
 jednorazowo = true
 
@@ -26,3 +29,18 @@ podstawy = [1]
 [autor]
 sesja = "207-V3-PrzykladyVat"
 dzien = 2027-01-02
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "pole wymagane przez typ danych, ta gałąź reguły go nie czyta, więc nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "podatek"
+powod = "pole wymagane przez typ danych, ta gałąź reguły go nie czyta, więc nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "rok_pierwszej_korekty"
+powod = "rok zmiany to rok dnia zdarzenia, ta gałąź reguły go nie czyta, więc nie wchodzi do rachunku"
+podstawy = []

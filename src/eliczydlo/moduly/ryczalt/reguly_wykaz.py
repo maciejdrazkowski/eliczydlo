@@ -6,17 +6,33 @@ a ta reguła wybiera, które dane są potrzebne na dzień wpisu.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 
 from eliczydlo.moduly.ryczalt.dane_skladniki import GrupaSkladnika, RodzajSkladnika
 from eliczydlo.moduly.ryczalt.dane_wykaz import DaneWykazu, SposobUzyskania
 from eliczydlo.moduly.ryczalt.podstawy import (
     INNA_KSIEGA,
+    PIT_22C_1,
     PIT_22D_1,
     PIT_22D_2,
+    R_8_1_2B,
+    R_8_1_2C,
+    R_8_1_2D,
+    R_8_1_3,
+    R_8_1_4,
+    R_8_1_5,
+    R_8_1_6,
     R_8_2,
     R_8_5_1,
     R_8_5_2,
+    S21_12_1_2,
+    S21_12_1_4,
+    S21_12_1_5,
+    S21_12_1_6,
+    S21_12_1_7,
+    S21_12_1_8,
+    U_6_1,
     odmowa_brak_odpowiedzi,
 )
 from eliczydlo.silnik.firma import Ksiega
@@ -30,13 +46,35 @@ from eliczydlo.silnik.wybor import Brak, Gdy, Stan, Wiersz, Wybor
 # Wykaz obowiązuje od 2022 r. na podstawie rozporządzenia DU/2021/2414, a od 2026 r. na podstawie DU/2025/1294.
 OD = date(2022, 1, 1)
 
+# Przepis dla pola odmowy: od 2026 r. wg DU/2025/1294 § 8 ust. 1, przed nim wg DU/2021/2414 § 12 ust. 1.
+# Numeru dokumentu przed 2026 r. nie wymaga się, więc nie ma go w słowniku wcześniejszym.
+_PODSTAWY_PELNE: dict[str, tuple[Podstawa, ...]] = {
+    "okreslenie": (R_8_1_3,),
+    "kst": (R_8_1_4,),
+    "wartosc_poczatkowa": (R_8_1_5,),
+    "stawka_amortyzacji": (R_8_1_6,),
+    "numer_dokumentu": (R_8_1_2B,),
+    "rodzaj_dokumentu": (R_8_1_2C,),
+    "data_uzyskania": (R_8_1_2D,),
+}
+_PODSTAWY_WCZESNIEJ: dict[str, tuple[Podstawa, ...]] = {
+    "okreslenie": (S21_12_1_5,),
+    "kst": (S21_12_1_6,),
+    "wartosc_poczatkowa": (S21_12_1_7,),
+    "stawka_amortyzacji": (S21_12_1_8,),
+    "rodzaj_dokumentu": (S21_12_1_4,),
+    "data_uzyskania": (S21_12_1_2,),
+}
 
-def _wykaz_brak_danych(pole: str) -> Odmowa:
+
+def _wykaz_brak_danych(pole: str, pelne: bool) -> Odmowa:
+    podstawy = (_PODSTAWY_PELNE if pelne else _PODSTAWY_WCZESNIEJ)[pole]
     return Odmowa(
         "ryczalt.wykaz_brak_danych",
         "Wpis do wykazu nie ma wymaganej danej.",
         "Uzupełnij wskazane pole.",
         pole=pole,
+        przepisy=podstawy,
     )
 
 
@@ -80,7 +118,7 @@ def wykaz_skladnika(r: Rachunek, d: DaneWykazu) -> Obliczenie:
         return _poza_wykazem(r, "Składnik po leasingu nie wchodzi do wykazu.", (R_8_2,))
     if d.grupa is GrupaSkladnika.SPOLDZIELCZE_UZYTKOWE:
         if d.wartosc_z_art_22g_ust_10 is None:
-            raise odmowa_brak_odpowiedzi("wartosc_z_art_22g_ust_10")
+            raise replace(odmowa_brak_odpowiedzi("wartosc_z_art_22g_ust_10"), przepisy=(R_8_5_2,))
         if d.wartosc_z_art_22g_ust_10:
             return _poza_wykazem(
                 r,
@@ -91,8 +129,16 @@ def wykaz_skladnika(r: Rachunek, d: DaneWykazu) -> Obliczenie:
     pelne = r.obowiazuje("ryczalt.wykaz_pelne_dane", d.wprowadzono)
     brakujace = _pierwsze_brakujace(d, pelne)
     if brakujace is not None:
-        raise _wykaz_brak_danych(brakujace)
-    r.ustal("podlega", "Składnik wchodzi do wykazu", True, "Składnik wchodzi do wykazu i ma wymagane dane.", (R_8_2,))
+        raise _wykaz_brak_danych(brakujace, pelne)
+    przepisy = [R_8_2]
+    if d.grupa is GrupaSkladnika.SPOLDZIELCZE_UZYTKOWE:
+        przepisy.append(R_8_5_2)
+    if d.grupa is GrupaSkladnika.SRODEK_TRWALY and d.rodzaj is RodzajSkladnika.PRAWO_LUB_NIERUCHOMOSC and not d.amortyzowany:
+        # Grunt nie podlega amortyzacji, więc nie ma stawki amortyzacyjnej w wykazie.
+        przepisy.append(PIT_22C_1)
+    r.ustal(
+        "podlega", "Składnik wchodzi do wykazu", True, "Składnik wchodzi do wykazu i ma wymagane dane.", tuple(przepisy)
+    )
     return r.wynik()
 
 
@@ -109,6 +155,7 @@ WYKAZ = Wybor(
             komunikat=INNA_KSIEGA.komunikat,
             co_dalej=INNA_KSIEGA.co_dalej,
             okno=Okno(OD, None),
+            przepisy=(U_6_1,),
         ),
     ),
 )

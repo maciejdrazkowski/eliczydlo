@@ -87,3 +87,17 @@ dochod = "0.00"
 [autor]
 sesja = "300-E20-CitEst1"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B02"
+dzien = 2027-01-02
+skrot = "ad61232b4df8a7dcb3529cde6d6d17dba92c16abc1e0e14eb8363758c9b9c05d"
+podstawy = ["DU/1992/86 art. 28m ust. 3 (wstęp)", "DU/2026/1585 art. 2 pkt 16 lit. a", "DU/1992/86 art. 28m ust. 1 pkt 2"]
+rachunek = "brak przesłanki ukrytego zysku: brak związku ze świadczeniem z prawem do udziału w zysku = 0.00"
+
+[sprawdzenie.wynik]
+"dochod" = "0.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2026/1585 art. 4 ust. 2; DU/2026/1585 art. 6. Tylko drugi rachunek podaje: DU/1992/86 art. 28m ust. 1 pkt 2; DU/1992/86 art. 28m ust. 3 (wstęp)."

@@ -23,7 +23,7 @@ podstawy = [1]
 [[fakt]]
 id = "styczen_dzien"
 klucz = "zus.termin_zgloszenia_mzp_styczen"
-wartosc = "ostatni"
+wartosc = "31"
 czesc = "dzien"
 podstawy = [1]
 
@@ -40,7 +40,7 @@ jednostka = "art. 36 ust. 14a pkt 1"
 cytat = "do końca stycznia danego roku kalendarzowego, jeżeli zmiana w stosunku do danych wykazanych w zgłoszeniu następuje w styczniu tego roku, przy czym jeżeli termin ten jest krótszy niż 7 dni, ubezpieczony dokonuje zgłoszenia do ubezpieczeń społecznych w terminie 7 dni od zaistnienia zmiany"
 
 [[podstawa]]
-eli = "DU/2025/1691"
+eli = "DU/1960/168"
 jednostka = "art. 57 § 4"
 cytat = "Jeżeli koniec terminu do wykonania czynności przypada na dzień uznany ustawowo za wolny od pracy lub na sobotę, termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą."
 

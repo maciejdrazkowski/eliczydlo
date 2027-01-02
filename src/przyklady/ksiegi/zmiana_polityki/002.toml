@@ -1,0 +1,43 @@
+opis = "Zmiana polityki od 1 stycznia 2027, uchwała z 20 maja 2027: dozwolone, skutek od pierwszego dnia roku."
+na_dzien = 2027-01-01
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[autor]
+sesja = "323-E34-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+od = 2027-01-01
+uchwala_data = 2027-05-20
+
+[dane.rok]
+od = 2027-01-01
+do = 2027-12-31
+
+[[rachunek]]
+krok = "od_poczatku_roku"
+dzialanie = "porownaj_dni:ROWNE"
+z = ["dane.od", "dane.rok.od"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "decyzja_po_poczatku"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["dane.uchwala_data", "dane.od"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+od_poczatku_roku = true
+decyzja_po_poczatku = true
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 8 ust. 2"
+cytat = "ze skutkiem od pierwszego dnia roku obrotowego, bez względu na datę podjęcia decyzji"

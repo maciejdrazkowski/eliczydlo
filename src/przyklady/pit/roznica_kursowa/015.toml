@@ -1,0 +1,70 @@
+opis = "Przychód 1000 euro, zapłata po kursie faktycznym bez kursu średniego z dnia zapłaty: program odmawia."
+na_dzien = 2026-06-15
+brak = ["sredni_nbp_zaplaty"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "PRZYCHOD"
+waluta = "EUR"
+kwota_wal = "1000"
+
+[dane.kurs_poczatkowy]
+kurs = "4.2000"
+data_kursu = 2026-06-12
+zrodlo = "SREDNI_NBP"
+tabela = "FIKCYJNA-1"
+
+[dane.kurs_zaplaty]
+kurs = "4.2500"
+data_kursu = 2026-06-15
+zrodlo = "FAKTYCZNY"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24c ust. 1"
+cytat = "Różnice kursowe zwiększają odpowiednio przychody jako dodatnie różnice kursowe albo koszty uzyskania przychodów jako ujemne różnice kursowe w kwocie wynikającej z różnicy między wartościami określonymi w ust. 2 i 3."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24c ust. 10"
+cytat = "Zasady ustalania różnic kursowych określone w ust. 1–9 stosują podatnicy prowadzący działalność gospodarczą lub działy specjalne produkcji rolnej."
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Rodzaj wybiera, która wartość jest wyższa; do rachunku nie wchodzi."
+podstawy = []
+
+[[pominiete]]
+pole = "waluta"
+powod = "Kod waluty tylko potwierdza, że kwota jest w walucie."
+podstawy = []
+
+[[pominiete]]
+pole = "kwota_wal"
+powod = "Dana nie wchodzi do rachunku w tym stanie faktycznym."
+podstawy = []
+
+[[pominiete]]
+pole = "kurs_poczatkowy"
+powod = "Dana nie wchodzi do rachunku w tym stanie faktycznym."
+podstawy = []
+
+[[pominiete]]
+pole = "kurs_zaplaty"
+powod = "Dana nie wchodzi do rachunku w tym stanie faktycznym."
+podstawy = []
+
+[odmowa]
+kod = "pit.roznica_brak_sredniego"
+pole = "sredni_nbp_zaplaty"
+z = ["dane.sredni_nbp_zaplaty"]
+podstawy = [1, 2]
+
+[autor]
+sesja = "331-E40-PitWaluty"
+dzien = 2027-01-02

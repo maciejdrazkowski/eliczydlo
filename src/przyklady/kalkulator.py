@@ -239,9 +239,15 @@ def _wylicz(nazwa: str, parametr: str, args: list[Wartosc], dni_wolne: tuple[dat
             for czynnik in args[1:]:
                 wynik *= _kwota(czynnik)
             return wynik
-        case "roznica" | "iloraz" | "mniejsza" | "wieksza":
+        case "roznica" | "iloraz":
             _argumenty(nazwa, args, 2)
             return _dzialanie_kwot(nazwa, _kwota(args[0]), _kwota(args[1]))
+        case "mniejsza" | "wieksza":
+            # Mniejsza albo większa z co najmniej dwóch źródeł, jak `Rachunek.mniejsza` i `Rachunek.wieksza` w silniku.
+            if len(args) < 2:
+                raise _Blad(f"{nazwa}: oczekiwano co najmniej 2 źródeł, jest {len(args)}")
+            kwoty = [_kwota(arg) for arg in args]
+            return min(kwoty) if nazwa == "mniejsza" else max(kwoty)
         case "zaokraglij":
             _argumenty(nazwa, args, 1)
             return _zaokraglij(parametr, _kwota(args[0]))
@@ -320,10 +326,8 @@ def _dzialanie_kwot(nazwa: str, a: Decimal, b: Decimal) -> Decimal:
                 kontekst.prec = 28
                 kontekst.rounding = ROUND_HALF_EVEN
                 return a / b
-        case "mniejsza":
-            return min(a, b)
         case _:
-            return max(a, b)
+            raise _Blad(f"nieznane działanie na dwóch kwotach: {nazwa}")
 
 
 def _zaokraglij(parametr: str, kwota: Decimal) -> Decimal:

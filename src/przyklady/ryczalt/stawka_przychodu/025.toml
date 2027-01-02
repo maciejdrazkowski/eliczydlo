@@ -37,8 +37,8 @@ limit_malzonkow = false
 
 [[podstawa]]
 eli = "DU/1998/930"
-jednostka = "art. 12 ust. 1 pkt 1"
-cytat = "1) 17 % przychodów osiąganych w zakresie wolnych zawodów;"
+jednostka = "art. 12 ust. 1 pkt 1 lit. a"
+cytat = "a) osiąganych w zakresie wolnych zawodów,"
 
 [[fakt]]
 id = "stawka"

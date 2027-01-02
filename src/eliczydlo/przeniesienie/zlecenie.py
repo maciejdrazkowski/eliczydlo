@@ -111,6 +111,42 @@ def wczytaj(plik: Path) -> ZlecenieKsiag:
     return ZlecenieKsiag(**wartosci)
 
 
+def config_ze_zlecenia(argv: list[str]) -> Path | None:
+    """Config firmy z pliku zlecenia wskazanego przez `--plik` w `argv`.
+
+    Wybór programu czyta to przed uruchomieniem, więc nie może rzucić wyjątku. Brak pliku, zły JSON albo brak
+    tekstowego pola `config` daje None, a odmowę zwraca `main`.
+    """
+    plik = _wartosc_pliku(argv)
+    if plik is None:
+        return None
+    try:
+        dane: object = json.loads(Path(plik).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(dane, dict):
+        return None
+    config = dane.get("config")
+    return Path(config) if isinstance(config, str) and config != "" else None
+
+
+def _wartosc_pliku(argv: list[str]) -> str | None:
+    # Ostatnia wartość `--plik`, tak jak argparse w `main`
+    wartosc: str | None = None
+    i = 0
+    while i < len(argv):
+        token = argv[i]
+        if token == "--plik":
+            if i + 1 < len(argv):
+                wartosc = argv[i + 1]
+            i += 2
+            continue
+        if token.startswith("--plik="):
+            wartosc = token.removeprefix("--plik=")
+        i += 1
+    return wartosc
+
+
 def _popsute(komunikat: str) -> Odmowa:
     return Odmowa(
         kod=KOD_ZLE_ZLECENIE,

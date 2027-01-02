@@ -526,6 +526,8 @@ def _ekran_raportu(firma_id: str, raport: Raport) -> EkranNoweKsiegi:
             stan=STAN_ZGODNY,
             zdanie="Raport zgodny: sumy przed i po są takie same.",
             adres_zatwierdz=_adres(firma_id, "/zatwierdz"),
+            # Ponowne wysłanie zgody z tym samym id daje zapisany wynik, a nie drugie zatwierdzenie
+            id_polecenia=_nowy_id(),
             skrot=raport.skrot,
             sumy=sumy,
             zmiany=zmiany,

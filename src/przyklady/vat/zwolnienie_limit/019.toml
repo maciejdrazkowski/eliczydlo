@@ -10,6 +10,11 @@ vat = "CZYNNY"
 [dane]
 czynnosci = []
 
+[[pominiete]]
+pole = "czynnosci"
+powod = "firma czynna, limit zwolnienia jej nie dotyczy, więc lista czynności nie wchodzi do rachunku"
+podstawy = []
+
 [odmowa]
 kod = "vat.limit_czynny"
 z = []

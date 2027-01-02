@@ -1,0 +1,55 @@
+opis = "Podatnikiem jest spółka z o.o.: podatku od osób fizycznych nie liczy się, odmowa."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+dzieci = [{ data_urodzenia = 2015-05-01, miesiace = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"], dni = [], udzial = "1", orzeczenie = false }]
+dochod = "100000.00"
+stan = "MALZENSTWO_CALY_ROK"
+dochod_malzonka = "11999.00"
+podatek = "10000.00"
+skladki = "5000.00"
+
+[[pominiete]]
+pole = "dzieci"
+powod = "Odmowa albo brak reguły wcześniej, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "dochod"
+powod = "Odmowa albo brak reguły wcześniej, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "stan"
+powod = "Odmowa albo brak reguły wcześniej, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "dochod_malzonka"
+powod = "Odmowa albo brak reguły wcześniej, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "podatek"
+powod = "Odmowa albo brak reguły wcześniej, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "skladki"
+powod = "Odmowa albo brak reguły wcześniej, więc pole nie wchodzi do rachunku."
+podstawy = []
+
+[odmowa]
+kod = "pit.podatnik_nie_osoba"
+z = []
+podstawy = []
+
+[autor]
+sesja = "326-E37-PitUlgi"
+dzien = 2027-01-02

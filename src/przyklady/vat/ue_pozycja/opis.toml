@@ -1,0 +1,24 @@
+pytanie = "Czy dostawa, nabycie albo usługa trafia do informacji VAT-UE za kontrahenta i z jaką wartością w złotych?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+grupa = "rodzaj pozycji: WDT, WNT albo usługa; call-off nie trafia do tej reguły"
+zarejestrowany_ue = "podatnik jest zarejestrowany jako podatnik VAT UE"
+numer_wazny = "ważność numeru VAT UE kontrahenta; brak, gdy numer nie został sprawdzony"
+do_vat_ue = "WDT: dostawa ma stawkę 0 % i jest w VAT-UE"
+zwolniona_lub_zero = "usługa: nabywca ma zwolnienie albo stawkę 0 % w swoim kraju"
+rozlicza_nabywca = "usługa: nabywca rozlicza VAT"
+trojstronna = "WDT i WNT: transakcja trójstronna"
+kwoty = "wpisy okresu dla kontrahenta, ze znakiem, w złotych"
+
+[kwoty]
+wartosc = "wartość w VAT-UE: suma wpisów zaokrąglona do pełnych złotych, od 50 groszy w górę"
+
+[ustalenia]
+wykazac = "pozycja wykazuje się w VAT-UE"
+trojstronna = "znacznik transakcji: 1 zwykła pozycja, 2 pozycja trójstronna"
+
+[odmowy]
+"vat.numer_ue_niesprawdzony" = "brak wyniku sprawdzenia numeru VAT UE kontrahenta"
+"vat.ue_brak_rejestracji" = "podatnik nie jest zarejestrowany jako podatnik VAT UE"
+"vat.ue_zly_numer" = "numer VAT UE kontrahenta jest nieważny"

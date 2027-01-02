@@ -20,14 +20,19 @@ podstawy = [1]
 [[podstawa]]
 eli = "DU/2000/1037"
 jednostka = "art. 584(13)"
-cytat = "za zobowiązania przedsiębiorcy przekształcanego związane z prowadzoną działalnością"
-tekst = "DU-2000-1037.tj-2024-18.txt:21262"
+cytat = "Osoba fizyczna, o której mowa w art. 551 § 5, odpowiada solidarnie ze spółką przekształconą za zobowiązania przedsiębiorcy przekształcanego związane z prowadzoną działalnością gospodarczą powstałe przed dniem przekształcenia, przez okres trzech lat, licząc od dnia przekształcenia."
+tekst = "DU-2000-1037.tj-2024-18.txt:21255"
 
 [[rachunek]]
 krok = "odpowiada_do"
-dzialanie = "przesunięcie dnia przekształcenia o lata"
+dzialanie = "przesun:LATA"
 z = ["dane.dzien_przeksztalcenia", "fakt.lata"]
 wynik = 2030-03-01
+podstawy = [1]
+
+[[pominiete]]
+pole = "docelowa"
+powod = "JDG przekształcana w spółkę kapitałową ma zawsze art. 584(13), pole nie zmienia terminu"
 podstawy = [1]
 
 [ustalenia]

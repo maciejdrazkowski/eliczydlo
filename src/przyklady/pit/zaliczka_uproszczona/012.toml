@@ -1,0 +1,43 @@
+opis = "Liniowy, cały miesiąc zawieszony: zaliczka uproszczona wynosi zero."
+na_dzien = 2026-01-31
+brak = ["pierwszy_rok_dzialalnosci", "zlozone_rok_wczesniej", "zlozone_dwa_lata_wczesniej", "zdrowotna_w_miesiacu", "zdrowotna_wykorzystana"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+miesiac = 2026-01-31
+bez_zaliczki = true
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 10"
+cytat = "za okres objęty zawieszeniem"
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.miesiac"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "ustal"
+z = ["dane.bez_zaliczki"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zaliczka"
+dzialanie = "ustal"
+z = ["dane.bez_zaliczki", "krok.podstawa"]
+wynik = "0"
+podstawy = [1]
+
+[wynik]
+podstawa = "0"
+zaliczka = "0"

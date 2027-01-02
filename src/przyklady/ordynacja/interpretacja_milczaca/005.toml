@@ -39,6 +39,13 @@ eli = "DU/1997/926"
 jednostka = "art. 14o § 1"
 cytat = "uznaje się, że w dniu następującym po dniu, w którym upłynął termin wydania interpretacji, została wydana interpretacja stwierdzająca prawidłowość stanowiska wnioskodawcy w pełnym zakresie"
 
+[[fakt]]
+id = "dzien_nastepny"
+klucz = "ordynacja.dzien_nastepny_roboczy"
+czesc = "liczba"
+wartosc = "1"
+podstawy = [3]
+
 [[rachunek]]
 krok = "ordynacja.interpretacja_miesiace"
 dzialanie = "przyjmij"

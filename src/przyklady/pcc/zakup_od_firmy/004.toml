@@ -138,6 +138,12 @@ z = ["krok.podatek_rzeczy", "krok.podatek_praw"]
 wynik = "79.99"
 podstawy = [6, 7]
 [[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_suma"]
+wynik = "80"
+podstawy = [12]
+[[rachunek]]
 krok = "platnik"
 dzialanie = "ustal"
 z = ["krok.podatek"]
@@ -155,12 +161,6 @@ dzialanie = "nastepny_roboczy"
 z = ["krok.pcc.termin_zaplaty.ustawowy"]
 wynik = 2026-11-16
 podstawy = [11]
-[[rachunek]]
-krok = "podatek"
-dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
-z = ["krok.podatek_suma"]
-wynik = "80"
-podstawy = [12]
 [wynik]
 podstawa_rzeczy = "2999"
 podstawa_praw = "2001"

@@ -1,0 +1,40 @@
+opis = "Podatek na fakturze ujemny: program odmawia, bo nie ma kwoty do dodatkowego zobowiązania."
+na_dzien = 2027-01-05
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+naruszenie = true
+podatek = "-1.00"
+odpowiada_karnie = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 109a"
+cytat = "organ podatkowy ustala temu podatnikowi dodatkowe zobowiązanie podatkowe w wysokości odpowiadającej 100 % kwoty podatku wykazanego na tej fakturze."
+
+
+[odmowa]
+kod = "faktury.kwota_ujemna"
+pole = "podatek"
+z = ["dane.podatek"]
+podstawy = [1]
+
+[[pominiete]]
+pole = "naruszenie"
+powod = "do odmowy nie wchodzi, odmowa zapada na podatku"
+podstawy = []
+
+[[pominiete]]
+pole = "odpowiada_karnie"
+powod = "do odmowy nie wchodzi, odmowa zapada na podatku"
+podstawy = []
+
+[autor]
+sesja = "335-E44-Faktury"
+dzien = 2027-01-02

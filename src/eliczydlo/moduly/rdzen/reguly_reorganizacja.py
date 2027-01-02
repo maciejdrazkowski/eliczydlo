@@ -74,14 +74,14 @@ def _brak_odpowiedzi_prowadzenie() -> Odmowa:
     )
 
 
-def _brak_pierwszego_zawiadomienia() -> Odmowa:
+def _brak_pierwszego_zawiadomienia(przepisy: tuple[Podstawa, ...]) -> Odmowa:
     # Odstęp między zawiadomieniami liczy się od pierwszego, więc drugie bez pierwszego nie ma podstawy.
     return Odmowa(
         kod="rdzen.brak_pierwszego_zawiadomienia",
         komunikat="Podano drugie zawiadomienie bez pierwszego.",
         co_dalej="Wpisz datę pierwszego zawiadomienia.",
         pole="pierwsze",
-        przepisy=(KSH_560_1,),
+        przepisy=przepisy,
     )
 
 
@@ -119,7 +119,7 @@ def _zawiadomienia(
     t1 = r.termin(klucz_terminu, dzien, jako=jako)
     if pierwsze is None:
         if drugie is not None:
-            raise _brak_pierwszego_zawiadomienia()
+            raise _brak_pierwszego_zawiadomienia(przepisy)
         return
     r.porownaj_dni("pierwsze_w_terminie", "Pierwsze zawiadomienie w terminie", pierwsze, Relacja.NIE_WIEKSZE, t1.dzien, przepisy)
     t2 = r.termin("rdzen.zawiadomienie_drugie", pierwsze)
@@ -134,6 +134,13 @@ def przeksztalcenie_spolki(r: Rachunek, d: DanePrzeksztalceniaSpolki) -> Oblicze
         raise _przeksztalcenie_zakazane("w_upadlosci")
     if d.dzieli_majatek_w_likwidacji:
         raise _przeksztalcenie_zakazane("dzieli_majatek_w_likwidacji")
+    r.ustal(
+        "przeksztalcenie_dozwolone",
+        "Przekształcenie dozwolone",
+        True,
+        "Spółka nie jest w upadłości i nie dzieli majątku w likwidacji.",
+        (KSH_551_4,),
+    )
     if r.cechy.forma is Forma.SPOLKA_CYWILNA:
         if d.wszyscy_prowadza_sprawy is None:
             raise _brak_odpowiedzi_prowadzenie()
@@ -286,6 +293,7 @@ PRZEKSZTALCENIE_SPOLKI = Wybor(
             komunikat="Jednoosobowa działalność ma osobny tryb przekształcenia.",
             co_dalej="Otwórz przekształcenie działalności w spółkę.",
             okno=Okno(OD, None),
+            przepisy=(KSH_551_5,),
         ),
     ),
 )

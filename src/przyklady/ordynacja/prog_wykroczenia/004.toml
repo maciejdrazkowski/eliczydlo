@@ -1,0 +1,27 @@
+opis = "8-15: kwota −1 zł, odmowa."
+na_dzien = 2027-01-15
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+kwota = "-1"
+dzien_czynu = 2027-01-15
+
+[[pominiete]]
+pole = "dzien_czynu"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[odmowa]
+kod = "ordynacja.kwota_kks_ujemna"
+pole = "kwota"
+z = ["dane.kwota"]
+podstawy = []
+
+[autor]
+sesja = "324-E35-OrdC"
+dzien = 2027-01-02

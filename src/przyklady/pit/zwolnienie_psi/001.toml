@@ -1,0 +1,199 @@
+opis = "Decyzja o wsparciu wszczęta i wydana 1 marca 2020 roku kończy się 1 marca 2030 roku, czyli po dokładnie 10 latach; w grudniu 2026 dochód zwolniony 100 000 zł, a księgi trzeba trzymać do 31 grudnia 2036 roku."
+na_dzien = 2026-12-31
+brak = ["dzien_startu_pomocy", "dzien_utraty"]
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+[dane]
+dzien_wszczecia = 2020-03-01
+dzien_wydania = 2020-03-01
+dzien_konca = 2030-03-01
+rodzaj_pomocy = "INWESTYCJA"
+pomoc_na_poczatek_roku = "50000.00"
+[[dane.miesiace]]
+poczatek = 2026-12-01
+koniec = 2026-12-31
+w_okresie = true
+udzial_licznik = "1"
+udzial_mianownik = "1"
+[dane.miesiace.kwoty]
+przychod = "300000.00"
+koszty = "200000.00"
+podatek_zwolniony = "19000.00"
+na_terenie_z_decyzji = true
+obejscie_prawa = false
+[[okres]]
+id = "nowe_zasady"
+klucz = "pit.psi_nowe_zasady"
+wartosc = false
+dzien = 2020-03-01
+podstawy = [2]
+[[fakt]]
+id = "czas_min"
+klucz = "rdzen.psi_czas_min"
+wartosc = "10"
+dzien = 2020-03-01
+podstawy = [3]
+[[fakt]]
+id = "czas_max"
+klucz = "rdzen.psi_czas_max"
+wartosc = "15"
+dzien = 2020-03-01
+podstawy = [3]
+[[fakt]]
+id = "ksiegi_lata"
+klucz = "rdzen.psi_przechowanie_ksiag"
+czesc = "lat_po"
+wartosc = "10"
+podstawy = [3]
+[[fakt]]
+id = "ksiegi_miesiac"
+klucz = "rdzen.psi_przechowanie_ksiag"
+czesc = "miesiac"
+wartosc = "12"
+podstawy = [3]
+[[fakt]]
+id = "ksiegi_dzien"
+klucz = "rdzen.psi_przechowanie_ksiag"
+czesc = "dzien"
+wartosc = "31"
+podstawy = [3]
+[[pominiete]]
+pole = "rodzaj_pomocy"
+powod = "rodzaj pomocy nie zmienia przedziału czasu decyzji"
+podstawy = [1]
+[[pominiete]]
+pole = "dzien_wszczecia"
+powod = "dzień wszczęcia wyznacza dzień odczytu progów czasu, a same progi są w faktach"
+podstawy = [3]
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 1 pkt 63b"
+cytat = "dochody podatników, z zastrzeżeniem ust. 5a–5cd, z działalności gospodarczej osiągnięte z realizacji nowej inwestycji określonej w decyzji o wsparciu"
+[[podstawa]]
+eli = "DU/2026/1542"
+jednostka = "art. 26 ust. 1"
+cytat = "Przepisy art. 21 ust. 1 pkt 63b, ust. 5a, 5aa, 5caa i 5cb ustawy zmienianej w art. 4, w brzmieniu nadanym niniejszą ustawą, stosuje się do dochodów uzyskanych z działalności gospodarczej określonej w decyzji o wsparciu wydanej po dniu 31 grudnia 2026 r."
+[[podstawa]]
+eli = "DU/2018/1162"
+jednostka = "art. 13 ust. 3"
+cytat = "Decyzję o wsparciu wydaje się na czas oznaczony, nie krótszy niż 10 lat i nie dłuższy niż 15."
+[[rachunek]]
+krok = "koniec"
+dzialanie = "koniec_miesiaca"
+z = ["dane.miesiace.0.poczatek"]
+wynik = 2026-12-31
+podstawy = []
+[[rachunek]]
+krok = "od_wydania"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["krok.koniec", "dane.dzien_wydania"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "przed_koncem"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.miesiace.0.poczatek", "dane.dzien_konca"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "czas_od"
+dzialanie = "przesun:LATA"
+z = ["dane.dzien_wydania", "fakt.czas_min"]
+wynik = 2030-03-01
+podstawy = [3]
+[[rachunek]]
+krok = "czas_do"
+dzialanie = "przesun:LATA"
+z = ["dane.dzien_wydania", "fakt.czas_max"]
+wynik = 2035-03-01
+podstawy = [3]
+[[rachunek]]
+krok = "czas_ok_od"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["dane.dzien_konca", "krok.czas_od"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "czas_ok_do"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.dzien_konca", "krok.czas_do"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "czas_ok"
+dzialanie = "ustal"
+z = ["krok.czas_ok_od", "krok.czas_ok_do"]
+wynik = true
+podstawy = [3]
+[[rachunek]]
+krok = "wlicza"
+dzialanie = "ustal"
+z = ["krok.od_wydania", "krok.przed_koncem", "okres.nowe_zasady", "dane.miesiace.0.kwoty.na_terenie_z_decyzji", "dane.miesiace.0.kwoty.obejscie_prawa"]
+wynik = true
+podstawy = [1, 2]
+[[rachunek]]
+krok = "przychod_m"
+dzialanie = "przyjmij"
+z = ["dane.miesiace.0.kwoty.przychod"]
+wynik = "300000.00"
+podstawy = [1]
+[[rachunek]]
+krok = "koszty_m"
+dzialanie = "przyjmij"
+z = ["dane.miesiace.0.kwoty.koszty"]
+wynik = "200000.00"
+podstawy = [1]
+[[rachunek]]
+krok = "podatek_m"
+dzialanie = "przyjmij"
+z = ["dane.miesiace.0.kwoty.podatek_zwolniony"]
+wynik = "19000.00"
+podstawy = [1]
+[[rachunek]]
+krok = "podatek_zwolniony"
+dzialanie = "suma"
+z = ["krok.podatek_m"]
+wynik = "19000.00"
+podstawy = []
+[[rachunek]]
+krok = "w_limicie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.podatek_zwolniony", "dane.pomoc_na_poczatek_roku"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "przychod"
+dzialanie = "suma"
+z = ["krok.przychod_m"]
+wynik = "300000.00"
+podstawy = []
+[[rachunek]]
+krok = "koszty"
+dzialanie = "suma"
+z = ["krok.koszty_m"]
+wynik = "200000.00"
+podstawy = []
+[[rachunek]]
+krok = "dochod_zwolniony"
+dzialanie = "roznica"
+z = ["krok.przychod", "krok.koszty"]
+wynik = "100000.00"
+podstawy = [1]
+[[rachunek]]
+krok = "ksiegi_do"
+dzialanie = "data_roku"
+z = ["na_dzien", "fakt.ksiegi_lata", "fakt.ksiegi_miesiac", "fakt.ksiegi_dzien"]
+wynik = 2036-12-31
+podstawy = [3]
+[wynik]
+przychod = "300000.00"
+koszty = "200000.00"
+dochod_zwolniony = "100000.00"
+[ustalenia]
+ksiegi_do = 2036-12-31
+[autor]
+sesja = "332-E41-PitZwolnienia"
+dzien = 2027-01-02

@@ -2,6 +2,11 @@ opis = "Brak odpowiedzi, czy ewidencja pozwala ustalić rodzaje przychodów."
 na_dzien = 2026-06-15
 brak = ["ewidencja_dla_kazdego_rodzaju"]
 
+[[pominiete]]
+pole = "punkty"
+powod = "Odmowa przychodzi przed wyborem stawki, więc punkty nie wchodzą do rachunku."
+podstawy = []
+
 [cechy]
 forma = "JDG"
 ksiega = "EWIDENCJA_RYCZALTU"

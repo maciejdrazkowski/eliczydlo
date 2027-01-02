@@ -17,7 +17,6 @@ przewaga_od = 2025-01-01
 id = "majatek"
 klucz = "rdzen.niewyplacalnosc_majatek"
 wartosc = "24"
-czesc = "liczba"
 podstawy = [3]
 
 [[podstawa]]

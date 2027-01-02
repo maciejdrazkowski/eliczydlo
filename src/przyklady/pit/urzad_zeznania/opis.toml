@@ -1,0 +1,17 @@
+pytanie = "Do którego urzędu skarbowego składa się zeznanie roczne PIT? Liczy się miejsce zamieszkania w dniu złożenia, a przy wyjeździe z Polski ostatnie miejsce w Polsce albo urząd dla osób zagranicznych."
+dzien = "dzien_zdarzenia"
+
+[pola]
+rezydencja = "POLSKA, WYJECHAL albo OGRANICZONY (art. 3 ust. 2a)"
+urzad_w_dniu = "urząd właściwy w dniu złożenia zeznania, brak gdy nie podano"
+urzad_ostatni = "urząd w ostatnim miejscu zamieszkania w Polsce, brak gdy nie dotyczy"
+urzad_zagraniczny = "kod urzędu dla osób zagranicznych, brak gdy nie dotyczy"
+
+[kwoty]
+
+[ustalenia]
+urzad = "Urząd skarbowy zeznania"
+
+[odmowy]
+"pit.zeznanie_brak_urzedu" = "rezydencja w Polsce albo wyjazd, a urząd z właściwego miejsca nie jest podany"
+"pit.zeznanie_brak_urzedu_zagranicznego" = "osoba o ograniczonym obowiązku podatkowym, a kod urzędu dla osób zagranicznych nie jest podany"

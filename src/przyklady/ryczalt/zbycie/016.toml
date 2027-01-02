@@ -33,7 +33,7 @@ podstawy = [1]
 krok = "punkt"
 dzialanie = "ustal"
 z = ["dane.rodzaj", "dane.grupa"]
-wynik = "PUNKT_7"
+wynik = "P7"
 podstawy = [2]
 
 [[rachunek]]
@@ -62,7 +62,7 @@ przychod_zbycia = "500.00"
 stawka = "0.03"
 
 [ustalenia]
-punkt = "PUNKT_7"
+punkt = "P7"
 sposob = "ryczalt"
 
 [autor]

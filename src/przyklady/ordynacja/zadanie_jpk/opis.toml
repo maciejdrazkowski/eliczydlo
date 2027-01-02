@@ -1,0 +1,14 @@
+pytanie = "Czy organ może zażądać przekazania pliku JPK z księgi, faktury albo dokumentu magazynowego prowadzonego programem komputerowym?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+dzien = "dzień żądania organu; to też dzień na dzień przykładu"
+dokument = "rodzaj dokumentu żądanego przez organ: KSIEGA, FAKTURA_KSEF, FAKTURA_POZA_KSEF albo DOKUMENT_MAGAZYNOWY"
+prowadzone_programem = "czy księgi albo dokumenty są prowadzone przy użyciu programu komputerowego"
+
+[kwoty]
+
+[ustalenia]
+moze_zadac = "czy organ może zażądać przekazania pliku JPK z tego dokumentu"
+
+[odmowy]

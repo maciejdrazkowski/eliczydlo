@@ -1,0 +1,21 @@
+pytanie = "Od którego do którego dnia nie nalicza się odsetek od zaległości z pisma po korekcie organu albo własnej korekcie podatnika?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+termin_platnosci = "ostatni dzień terminu płatności podatku z pisma, przed korektą"
+doreczono_korekte = "dzień doręczenia informacji o korekcie organu; brak, gdy organ nie skorygował pisma"
+wlasna_korekta = "dzień własnej korekty podatnika; brak, gdy podatnik nie korygował"
+
+[kwoty]
+
+[ustalenia]
+bez_odsetek_od = "pierwszy dzień bez odsetek: dzień po terminie płatności"
+bez_odsetek_do = "ostatni dzień bez odsetek: własna korekta przed doręczeniem korekty organu, a w innym razie termin sprzeciwu"
+
+[odmowy]
+"ordynacja.brak_doreczenia_korekty" = "nie podano ani doręczenia korekty organu, ani własnej korekty podatnika"
+
+[[watpliwosc]]
+pole = "wlasna_korekta"
+jednostka = "art. 35cb ust. 3 ustawy o KAS"
+opis = "przepis mówi o korekcie złożonej przed korektą organu; gdy organ nie skorygował pisma, przyjęto, że warunek jest spełniony"

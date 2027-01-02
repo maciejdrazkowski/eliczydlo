@@ -1,0 +1,114 @@
+opis = "Koszt 333,33 euro poniesiony 15 czerwca 2026, przeliczony kursem z 12 czerwca 2026: 1 417,02 zł."
+na_dzien = 2026-06-15
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "KOSZT"
+kwota_wal = "333.33"
+waluta = "EUR"
+kurs = "4.2511"
+data_kursu = 2026-06-12
+
+[[fakt]]
+id = "liczba"
+klucz = "pit.kurs_dzien_przed"
+czesc = "liczba"
+wartosc = "1"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 11a ust. 2"
+cytat = "Koszty poniesione w walutach obcych przelicza się na złote według kursu średniego ogłaszanego przez Narodowy Bank Polski z ostatniego dnia roboczego poprzedzającego dzień poniesienia kosztu."
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Rodzaj wybiera przepis, do rachunku nie wchodzi."
+podstawy = []
+
+[[pominiete]]
+pole = "waluta"
+powod = "Kod waluty tylko potwierdza, że kwota jest w walucie."
+podstawy = []
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = []
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "minus_liczba"
+dzialanie = "roznica"
+z = ["krok.zero", "fakt.liczba"]
+wynik = "-1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "przesun:DNI_ROBOCZE"
+z = ["na_dzien", "krok.minus_liczba"]
+wynik = 2026-06-12
+podstawy = [1]
+
+[[rachunek]]
+krok = "kurs_z_wlasciwego_dnia"
+dzialanie = "porownaj_dni:ROWNE"
+z = ["dane.data_kursu", "krok.termin"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "data_kursu"
+dzialanie = "ustal"
+z = ["dane.data_kursu"]
+wynik = 2026-06-12
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota_waluta"
+dzialanie = "przyjmij"
+z = ["dane.kwota_wal"]
+wynik = "333.33"
+podstawy = []
+
+[[rachunek]]
+krok = "kurs"
+dzialanie = "przyjmij"
+z = ["dane.kurs"]
+wynik = "4.2511"
+podstawy = []
+
+[[rachunek]]
+krok = "wartosc_surowa"
+dzialanie = "iloczyn"
+z = ["krok.kwota_waluta", "krok.kurs"]
+wynik = "1417.019163"
+podstawy = []
+
+[[rachunek]]
+krok = "wartosc_zl"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.wartosc_surowa"]
+wynik = "1417.02"
+podstawy = []
+
+[wynik]
+kwota_waluta = "333.33"
+kurs = "4.2511"
+wartosc_surowa = "1417.019163"
+wartosc_zl = "1417.02"
+
+[ustalenia]
+data_kursu = 2026-06-12
+kurs_z_wlasciwego_dnia = true
+
+[autor]
+sesja = "331-E40-PitWaluty"
+dzien = 2027-01-02

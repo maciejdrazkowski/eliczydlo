@@ -1,6 +1,6 @@
 opis = "Firma zwolniona z VAT nie wykazuje WDT; reguła momentu WDT dotyczy tylko czynnego podatnika, więc nie ma wyniku."
 na_dzien = 2027-01-05
-brak = ["dostawa", "faktura"]
+brak = ["faktura"]
 
 [cechy]
 forma = "JDG"
@@ -9,6 +9,12 @@ opodatkowanie = "SKALA"
 vat = "ZWOLNIONY"
 
 [dane]
+dostawa = 2027-01-04
+
+[[pominiete]]
+pole = "dostawa"
+powod = "firma zwolniona, reguła momentu WDT nie liczy się dla niej, więc dzień dostawy nie wchodzi do wyniku"
+podstawy = []
 
 [[podstawa]]
 eli = "DU/2004/535"

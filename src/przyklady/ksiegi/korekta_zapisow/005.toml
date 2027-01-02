@@ -1,0 +1,53 @@
+opis = "Dowód korygujący z kwotami ujemną i dodatnią o jeden grosz: odmowa korekta_mieszane_znaki."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[autor]
+sesja = "323-E34-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+najmniejsza = "-0.01"
+najwieksza = "0.01"
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.najmniejsza"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "tylko_dodatnie"
+dzialanie = "porownaj:WIEKSZE"
+z = ["dane.najmniejsza", "krok.zero"]
+wynik = false
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "tylko_ujemne"
+dzialanie = "porownaj:MNIEJSZE"
+z = ["dane.najwieksza", "krok.zero"]
+wynik = false
+podstawy = [1, 2]
+
+[odmowa]
+kod = "ksiegi.korekta_mieszane_znaki"
+pole = "pozycje"
+z = ["krok.tylko_dodatnie", "krok.tylko_ujemne"]
+podstawy = [1, 2]
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 25 ust. 1 pkt 2"
+cytat = "przez wprowadzenie do ksiąg rachunkowych dowodu zawierającego korekty błędnych zapisów, dokonywane tylko zapisami dodatnimi albo tylko ujemnymi"
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 25 ust. 2"
+cytat = "dozwolone są tylko korekty dokonane w sposób określony w ust. 1 pkt 2"

@@ -58,3 +58,18 @@ rok_do = 2027-12-31
 [autor]
 sesja = "302-E22-CitEst3"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B01"
+dzien = 2027-01-02
+skrot = "91bb07d4995a528969e8d51bb287ee42d00c1419015d5e1803ad0120af1471a8"
+podstawy = ["DU/1992/86 art. 28e ust. 1", "DU/1992/86 art. 28j ust. 1 pkt 7"]
+rachunek = "Wybor od poczatku roku obrotowego: 2027-01-01 - 2027-12-31."
+
+[sprawdzenie.ustalenia]
+"rok_od" = 2027-01-01
+"rok_do" = 2027-12-31
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1992/86 art. 28j ust. 1 pkt 7."

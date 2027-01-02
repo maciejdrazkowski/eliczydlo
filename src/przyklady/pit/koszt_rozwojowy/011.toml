@@ -1,0 +1,54 @@
+opis = "B-10 prace trwają, koniec w brak"
+na_dzien = 2026-11-30
+brak = ["liczba_miesiecy", "data_zakonczenia"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+sposob = "PO_ZAKONCZENIU"
+kwota = "12000.00"
+data_poniesienia = 2026-03-10
+
+[[pominiete]]
+pole = "sposob"
+powod = "wybiera gałąź, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "data_poniesienia"
+powod = "nie wchodzi do tego rachunku"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22 ust. 7b pkt 2"
+cytat = "jednorazowo w roku podatkowym, w którym zostały zakończone"
+tekst = "DU-1991-350.tj-2026-592.txt:1396"
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "12000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "koszt"
+dzialanie = "zero"
+z = ["krok.kwota"]
+wynik = "0.00"
+podstawy = [1]
+
+[wynik]
+kwota = "12000.00"
+koszt = "0.00"
+
+[ustalenia]
+
+[autor]
+sesja = "333-E42-PitKwoty"
+dzien = 2027-01-02

@@ -1,0 +1,56 @@
+opis = "3-18: konsument, strona nie jest przedsiębiorcą, transakcja nie jest handlowa."
+na_dzien = 2026-09-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dluznik = "NIEPUBLICZNY"
+odcinki = [{ okres = { od = 2026-09-01, do = 2026-09-30 }, kwota = "10000" }]
+spelniono_swiadczenie = true
+obie_strony_objete = false
+upadlosc_lub_restrukturyzacja = false
+wyzsza_stopa_umowna = false
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 2"
+cytat = "Przepisy ustawy stosuje się do transakcji handlowych, których wyłącznymi stronami są"
+
+[[pominiete]]
+pole = "dluznik"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "odcinki"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "spelniono_swiadczenie"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "upadlosc_lub_restrukturyzacja"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "wyzsza_stopa_umowna"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[odmowa]
+kod = "ordynacja.nie_transakcja_handlowa"
+pole = "obie_strony_objete"
+z = ["dane.obie_strony_objete"]
+podstawy = [1]
+
+[autor]
+sesja = "324-E35-OrdC"
+dzien = 2027-01-02

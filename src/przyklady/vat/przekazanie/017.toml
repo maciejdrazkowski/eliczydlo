@@ -1,0 +1,100 @@
+opis = "Usługa inna bez celu firmowego, koszt 100 zł: podatek 23,00 zł."
+na_dzien = 2026-04-10
+brak = ["prawo_do_odliczenia", "suma_roku_osoby", "cena_jednostkowa", "probka_spelnia_warunki"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "USLUGA_INNA"
+cel_firmowy = false
+podstawa = "100.00"
+stawka = "PODSTAWOWA"
+w_ewidencji_osob = false
+pojazd_50 = false
+
+[[fakt]]
+id = "stawka"
+klucz = "vat.stawka_podstawowa"
+wartosc = "0.23"
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 8 ust. 2"
+cytat = "nieodpłatne świadczenie usług na cele osobiste podatnika lub jego pracowników"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 29a ust. 5"
+cytat = "W przypadku świadczenia usług, o którym mowa w art. 8 ust. 2, podstawą opodatkowania jest koszt świadczenia tych usług poniesiony przez podatnika"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 146ef ust. 1 pkt 1"
+cytat = "stawka podatku, o której mowa w art. 41 ust. 1 i 13, art. 109 ust. 2, art. 110, art. 120 ust. 3a i art. 138i ust. 4, wynosi 23 %"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 29a ust. 2"
+cytat = "W przypadku dostawy towarów, o której mowa w art. 7 ust. 2, podstawą opodatkowania jest cena nabycia towarów lub towarów podobnych"
+
+[[rachunek]]
+krok = "opodatkowane"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.cel_firmowy"]
+wynik = true
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "stawka"
+dzialanie = "ustal"
+z = ["dane.stawka"]
+wynik = "0.23"
+podstawy = [3]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "przyjmij"
+z = ["dane.podstawa"]
+wynik = "100.00"
+podstawy = []
+
+[[rachunek]]
+krok = "podatek_surowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "krok.stawka"]
+wynik = "23.0000"
+podstawy = [4]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.podatek_surowy"]
+wynik = "23.00"
+podstawy = [4]
+
+[[pominiete]]
+pole = "w_ewidencji_osob"
+powod = "Przy tym stanie faktycznym dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "pojazd_50"
+powod = "Przy tym stanie faktycznym dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[wynik]
+podstawa = "100.00"
+stawka = "0.23"
+podatek = "23.00"
+
+[ustalenia]
+opodatkowane = true
+
+[autor]
+sesja = "352-E51-VatUe"
+dzien = 2027-01-02

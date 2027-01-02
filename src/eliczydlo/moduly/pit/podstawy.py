@@ -5,6 +5,7 @@ from __future__ import annotations
 from eliczydlo.silnik.podstawa import Podstawa
 
 PIT_9_1A = Podstawa("DU/1991/350", "art. 9 ust. 1a")
+PIT_8_1A = Podstawa("DU/1991/350", "art. 8 ust. 1a")
 PIT_9_2 = Podstawa("DU/1991/350", "art. 9 ust. 2")
 PIT_27_1 = Podstawa("DU/1991/350", "art. 27 ust. 1")
 PIT_27_8 = Podstawa("DU/1991/350", "art. 27 ust. 8")
@@ -173,6 +174,8 @@ PIT_22P_4_1 = Podstawa("DU/1991/350", "art. 22p ust. 4 pkt 1")
 PIT_22P_4_2 = Podstawa("DU/1991/350", "art. 22p ust. 4 pkt 2")
 PIT_22P_4_3 = Podstawa("DU/1991/350", "art. 22p ust. 4 pkt 3")
 PIT_22P_4_4 = Podstawa("DU/1991/350", "art. 22p ust. 4 pkt 4")
+# Ustawa zmieniająca: płatność z faktury sprzed 1.01.2027 r. zostaje przy dawnym brzmieniu art. 22p.
+PIT_22P_DAWNE_BRZMIENIE = Podstawa("DU/2026/1371", "art. 3 ust. 2")
 # Próg 15 000 zł i przedsiębiorca jako druga strona z Prawa przedsiębiorców.
 PP_19_1 = Podstawa("DU/2018/646", "art. 19 pkt 1")
 PP_19_2 = Podstawa("DU/2018/646", "art. 19 pkt 2")

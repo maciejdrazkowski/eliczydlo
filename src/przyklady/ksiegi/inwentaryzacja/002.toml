@@ -1,0 +1,82 @@
+opis = "Rachunek bankowy na koniec roku obrotowego: potwierdzenie salda na 31.12, bez okna, inwentaryzacja wymagana."
+na_dzien = 2026-12-31
+brak = ["data_poprzedniej"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "RACHUNEK_BANKOWY"
+powod = "KONIEC_ROKU"
+data_zdarzenia = 2026-12-31
+nastepny_dzien_bilansowy = 2027-12-31
+metoda_podstawowa_niemozliwa = false
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 26 ust. 1"
+cytat = "Jednostki przeprowadzają na ostatni dzień każdego roku obrotowego inwentaryzację"
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 26 ust. 3 pkt 1"
+cytat = "rozpoczęto niewcześniej niż 3 miesiące przed końcem roku obrotowego, a zakończono do 15 dnia następnego roku"
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 26 ust. 1 pkt 2"
+cytat = "drogą otrzymania od banków i uzyskania od kontrahentów potwierdzeń prawidłowości wykazanego w księgach rachunkowych jednostki stanu tych aktywów"
+
+[[pominiete]]
+pole = "nastepny_dzien_bilansowy"
+powod = "częstotliwość z przepisów nie dotyczy rachunku bankowego"
+podstawy = []
+
+[[rachunek]]
+krok = "dzien_inwentaryzacji"
+dzialanie = "przyjmij"
+z = ["dane.data_zdarzenia"]
+wynik = 2026-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "metoda"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.metoda_podstawowa_niemozliwa"]
+wynik = "POTWIERDZENIE_SALDA"
+podstawy = [3]
+
+[[rachunek]]
+krok = "wymagana"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.powod"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "rozpocznij_od"
+dzialanie = "przyjmij"
+z = ["krok.dzien_inwentaryzacji"]
+wynik = 2026-12-31
+podstawy = [2]
+
+[[rachunek]]
+krok = "zakoncz_do"
+dzialanie = "przyjmij"
+z = ["krok.dzien_inwentaryzacji"]
+wynik = 2026-12-31
+podstawy = [2]
+
+[ustalenia]
+dzien_inwentaryzacji = 2026-12-31
+metoda = "POTWIERDZENIE_SALDA"
+wymagana = true
+rozpocznij_od = 2026-12-31
+zakoncz_do = 2026-12-31
+
+[autor]
+sesja = "337-E46-KsiegiB"
+dzien = 2027-01-02

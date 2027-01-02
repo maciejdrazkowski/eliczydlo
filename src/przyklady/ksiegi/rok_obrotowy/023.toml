@@ -1,0 +1,35 @@
+opis = "Rok zwykły od 1 listopada 2022, dzień przed początkiem reguły ksiąg: przepisu nie ma, odmowa przepisy.brak_reguly."
+na_dzien = 2022-11-01
+brak = ["przyjety_od", "podstawa_zamkniecia", "koniec_przed_skroceniem"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[autor]
+sesja = "323-E34-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+rodzaj = "ZWYKLY"
+
+[dane.okres]
+od = 2022-11-01
+do = 2023-10-31
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Dzień jest przed początkiem reguły, więc pole nie wchodzi do odmowy."
+podstawy = []
+
+[[pominiete]]
+pole = "okres"
+powod = "Dzień jest przed początkiem reguły, więc pole nie wchodzi do odmowy."
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["na_dzien"]
+podstawy = []

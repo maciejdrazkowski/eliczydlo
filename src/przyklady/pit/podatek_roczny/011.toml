@@ -12,6 +12,21 @@ dochod = "30000.00"
 inne_dochody = "0.00"
 odliczenia = "0.00"
 
+[[pominiete]]
+pole = "dochod"
+powod = "odmowa następuje przed liczeniem, więc dochód nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "inne_dochody"
+powod = "odmowa następuje przed liczeniem, więc inne dochody nie wchodzą do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "odliczenia"
+powod = "odmowa następuje przed liczeniem, więc odliczenia nie wchodzą do rachunku"
+podstawy = []
+
 [odmowa]
 kod = "pit.podatnik_nie_osoba"
 z = []

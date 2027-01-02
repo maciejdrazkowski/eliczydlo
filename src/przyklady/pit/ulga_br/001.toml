@@ -1,0 +1,87 @@
+opis = "Dochód 100 000 zł, dochód dostępny 80 000 zł i ulga 13 000 zł: limit to dochód dostępny, odliczenie 13 000 zł, nieodliczone 0 zł."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dochod_dzialalnosci = "100000.00"
+dochod_dostepny = "80000.00"
+przyslugujace = "13000.00"
+reszty = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26e ust. 1"
+cytat = "Kwota odliczenia nie może w roku podatkowym przekroczyć kwoty dochodu uzyskanego przez podatnika ze źródła określonego w art. 10 ust. 1 pkt 3"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26e ust. 8"
+cytat = "dokonuje się w zeznaniach za kolejno następujące po sobie sześć lat podatkowych następujących bezpośrednio po roku, w którym podatnik skorzystał lub miał prawo skorzystać z odliczenia"
+
+[[rachunek]]
+krok = "mniejszy"
+dzialanie = "mniejsza"
+z = ["dane.dochod_dzialalnosci", "dane.dochod_dostepny"]
+wynik = "80000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zero_limitu"
+dzialanie = "zero"
+z = ["krok.mniejszy"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "limit_surowy"
+dzialanie = "wieksza"
+z = ["krok.mniejszy", "krok.zero_limitu"]
+wynik = "80000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "limit"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.limit_surowy"]
+wynik = "80000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "uzyto_biezace"
+dzialanie = "mniejsza"
+z = ["dane.przyslugujace", "krok.limit"]
+wynik = "13000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "nieodliczone"
+dzialanie = "roznica"
+z = ["dane.przyslugujace", "krok.uzyto_biezace"]
+wynik = "0.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "odliczenie"
+dzialanie = "suma"
+z = ["krok.uzyto_biezace"]
+wynik = "13000.00"
+podstawy = [2]
+
+[[pominiete]]
+pole = "reszty"
+powod = "Pusta lista: bez reszt z lat poprzednich rachunek nie ma czego odliczać."
+podstawy = [2]
+
+[wynik]
+odliczenie = "13000.00"
+uzyto_biezace = "13000.00"
+nieodliczone = "0.00"
+
+[autor]
+sesja = "330-E39-PitBR"
+dzien = 2027-01-02

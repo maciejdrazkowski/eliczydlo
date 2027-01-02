@@ -3,7 +3,7 @@ na_dzien = 2026-12-31
 
 [cechy]
 forma = "JDG"
-ksiega = "KPIR"
+ksiega = "EWIDENCJA_RYCZALTU"
 opodatkowanie = "RYCZALT"
 vat = "CZYNNY"
 
@@ -11,6 +11,21 @@ vat = "CZYNNY"
 dochod = "30000.00"
 inne_dochody = "0.00"
 odliczenia = "0.00"
+
+[[pominiete]]
+pole = "dochod"
+powod = "odmowa następuje przed liczeniem, więc dochód nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "inne_dochody"
+powod = "odmowa następuje przed liczeniem, więc inne dochody nie wchodzą do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "odliczenia"
+powod = "odmowa następuje przed liczeniem, więc odliczenia nie wchodzą do rachunku"
+podstawy = []
 
 [odmowa]
 kod = "pit.przy_ryczalcie"

@@ -1,0 +1,116 @@
+opis = "Styczeń 2027 r., zaliczka płatnika PIT-4R, firma czynna w VAT: symbol PIT-4R, okres 27M01, identyfikator NIP, numer jak w dane_wplaty."
+na_dzien = 2027-02-20
+brak = ["pesel"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+symbol = "PIT-4R"
+zaplata = 2027-02-20
+osoba_fizyczna = true
+podatnik_vat = true
+nierejestrowana_z_kasa = false
+nip = "2134567890"
+
+[dane.okres]
+od = 2027-01-01
+do = 2027-01-31
+
+[[fakt]]
+id = "symbol"
+klucz = "place.tytul_wplaty/pit_4r/symbol"
+wartosc = "PIT-4R"
+podstawy = [1]
+
+[[fakt]]
+id = "bank"
+klucz = "ordynacja.mikrorachunek_czesci/bank/symbol"
+wartosc = "10100071"
+podstawy = [3]
+
+[[fakt]]
+id = "uzupelnienie"
+klucz = "ordynacja.mikrorachunek_czesci/uzupelnienie/symbol"
+wartosc = "222"
+podstawy = [3]
+
+[[fakt]]
+id = "typ"
+klucz = "ordynacja.mikrorachunek_czesci/nip/symbol"
+wartosc = "2"
+podstawy = [5]
+
+[[podstawa]]
+eli = "DU/2026/1510"
+jednostka = "załącznik, część II lp. 2"
+cytat = "wynikający z obowiązku zapłaty zaliczek na podatek dochodowy dokonywanej"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 61b § 1"
+cytat = "Wpłata podatków, opłat oraz niepodatkowych należności budżetowych dokonywana na rachunek urzędu skarbowego jest realizowana przy użyciu rachunku bankowego urzędu skarbowego albo identyfikującego podatnika, płatnika lub urząd skarbowy indywidualnego rachunku podatkowego (mikrorachunek podatkowy)."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 61b § 2"
+cytat = "Struktura mikrorachunku podatkowego jest zgodna z formatem Numeru Rachunku Bankowego i zawiera:"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 61b § 2 pkt 3"
+cytat = "numer porządkowy rachunku bankowego, w skład którego wchodzi identyfikator podatkowy podatnika lub płatnika albo kod urzędu skarbowego"
+
+[[podstawa]]
+eli = "DU/2026/537"
+jednostka = "objaśnienie pola 09"
+cytat = "numer PESEL, to należy wpisać P"
+
+[[rachunek]]
+krok = "symbol"
+dzialanie = "ustal"
+z = ["dane.symbol", "dane.zaplata", "fakt.symbol"]
+wynik = "PIT-4R"
+podstawy = [1]
+
+[[rachunek]]
+krok = "okres"
+dzialanie = "ustal"
+z = ["dane.okres.od", "dane.okres.do"]
+wynik = "27M01"
+podstawy = [2]
+
+[[rachunek]]
+krok = "typ_identyfikatora"
+dzialanie = "ustal"
+z = ["dane.osoba_fizyczna", "dane.podatnik_vat", "dane.nierejestrowana_z_kasa", "dane.nip"]
+wynik = "N"
+podstawy = [5]
+
+[[rachunek]]
+krok = "identyfikator"
+dzialanie = "ustal"
+z = ["dane.nip"]
+wynik = "2134567890"
+podstawy = [5]
+
+[[rachunek]]
+krok = "numer"
+dzialanie = "ustal"
+z = ["fakt.bank", "fakt.uzupelnienie", "fakt.typ", "krok.identyfikator"]
+wynik = "77101000712222213456789000"
+podstawy = [3, 4]
+
+[ustalenia]
+symbol = "PIT-4R"
+okres = "27M01"
+typ_identyfikatora = "N"
+identyfikator = "2134567890"
+numer = "77101000712222213456789000"
+
+[autor]
+sesja = "349-E49-Wplaty"
+dzien = 2027-01-02

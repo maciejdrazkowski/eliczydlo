@@ -41,7 +41,7 @@ podstawy = [1, 2]
 krok = "termin_dzien"
 dzialanie = "dzien_miesiaca"
 z = ["dane.pierwszy_przychod", "fakt.miesiecy_po", "fakt.dzien"]
-wynik = 2027-02-22
+wynik = 2027-02-20
 podstawy = [1, 2]
 
 [[rachunek]]
@@ -56,6 +56,13 @@ krok = "w_terminie"
 dzialanie = "porownaj_dni:NIE_WIEKSZE"
 z = ["dane.zlozono", "krok.termin"]
 wynik = false
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "skutek"
+dzialanie = "ustal"
+z = ["krok.w_terminie"]
+wynik = "bez_zmiany"
 podstawy = [1, 2]
 
 [[pominiete]]

@@ -13,12 +13,6 @@ przyczyna = "LIMIT"
 sprzedaz_roku_utraty = "240000.00"
 
 [[fakt]]
-id = "lata"
-klucz = "vat.powrot_do_zwolnienia_lata"
-wartosc = "1"
-podstawy = [1]
-
-[[fakt]]
 id = "limit"
 klucz = "vat.limit_zwolnienia"
 wartosc = "240000"

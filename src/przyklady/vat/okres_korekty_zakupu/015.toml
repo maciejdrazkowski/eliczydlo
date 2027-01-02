@@ -1,0 +1,97 @@
+opis = "Dawne brzmienie, brak dnia uzgodnienia warunków: odmowa."
+na_dzien = 2026-01-31
+brak = ["dzien_przyczyny", "warunki_uzgodniono"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZMNIEJSZENIE"
+wystawiono = 2026-01-31
+otrzymano = 2026-02-04
+prawo_do_odliczenia = true
+odliczono_oryginal = true
+warunki_spelniono = 2026-01-16
+
+[[okres]]
+id = "stare_brzmienie"
+klucz = "vat.korekta_stare_brzmienie"
+wartosc = true
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86 ust. 19a"
+cytat = "nabywca towaru lub usługi jest obowiązany do zmniejszenia kwoty podatku naliczonego w rozliczeniu za okres, w którym otrzymał fakturę korygującą"
+
+[[podstawa]]
+eli = "DU/2023/1598"
+jednostka = "art. 11"
+cytat = "Do faktur korygujących wystawionych przed dniem wejścia w życie niniejszej ustawy stosuje się przepisy art. 29a i art. 86 ustawy zmienianej w art. 1, w brzmieniu dotychczasowym."
+
+[[podstawa]]
+eli = "DU/2021/2076"
+jednostka = "art. 1 pkt 4 lit. a"
+cytat = "nabywca towaru lub usługi jest obowiązany do zmniejszenia kwoty podatku naliczonego w rozliczeniu za okres, w którym te warunki zostały spełnione"
+
+[[rachunek]]
+krok = "prawo"
+dzialanie = "przyjmij"
+z = ["dane.prawo_do_odliczenia"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "rodzaj"
+dzialanie = "przyjmij"
+z = ["dane.rodzaj"]
+wynik = "ZMNIEJSZENIE"
+podstawy = []
+
+[[rachunek]]
+krok = "wystawiono"
+dzialanie = "przyjmij"
+z = ["dane.wystawiono"]
+wynik = 2026-01-31
+podstawy = []
+
+[[rachunek]]
+krok = "otrzymano"
+dzialanie = "przyjmij"
+z = ["dane.otrzymano"]
+wynik = 2026-02-04
+podstawy = []
+
+[[rachunek]]
+krok = "stare"
+dzialanie = "przyjmij"
+z = ["okres.stare_brzmienie"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "odliczono"
+dzialanie = "przyjmij"
+z = ["dane.odliczono_oryginal"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "spelniono"
+dzialanie = "przyjmij"
+z = ["dane.warunki_spelniono"]
+wynik = 2026-01-16
+podstawy = []
+
+[odmowa]
+kod = "vat.brak_warunkow_korekty"
+pole = "warunki_uzgodniono"
+z = ["dane.warunki_uzgodniono"]
+podstawy = [3]
+
+[autor]
+sesja = "317-E29-VatA"
+dzien = 2027-01-02

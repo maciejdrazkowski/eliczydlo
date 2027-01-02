@@ -80,6 +80,7 @@ podstawy = [2]
 
 [odmowa]
 kod = "rdzen.regon_inny_podmiot"
+pole = "numer"
 z = ["dane.numer", "dane.regon_podmiotu"]
 podstawy = [2]
 

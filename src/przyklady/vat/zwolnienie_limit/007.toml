@@ -60,6 +60,13 @@ z = ["krok.wartosc_sprzedazy", "fakt.limit"]
 wynik = false
 podstawy = [1]
 
+[[rachunek]]
+krok = "zwolnienie"
+dzialanie = "ustal"
+z = ["krok.poprzedni_rok_ponad_limit", "krok.sprzedaz_ponad_limit"]
+wynik = true
+podstawy = [1]
+
 [wynik]
 wartosc_poprzedniego_roku = "240000.00"
 wartosc_sprzedazy = "500.00"

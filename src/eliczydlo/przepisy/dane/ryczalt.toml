@@ -785,7 +785,7 @@ wiersze = [
 ]
 
 # Zwolnienia z art. 21 ust. 1 PIT stosowane do ryczałtu na podstawie art. 10 ustawy o ryczałcie.
-# Kod 160 dochodzi od 1.11.2024 według DU/2024/863 art. 9. Tekst tego aktu nie jest w akty.toml, więc data ma źródło w `zrodlo`, a nie ELI.
+# Kod 160 dochodzi od 1.11.2024: DU/2024/863 art. 4 zmienia art. 10 ustawy o ryczałcie, a art. 9 tego aktu ustala dzień wejścia w życie.
 [[tabela]]
 klucz = "ryczalt.zwolnienia_art10"
 nazwa = "Zwolnienia stosowane przy ryczałcie (art. 10)"
@@ -829,9 +829,8 @@ wiersze = [
 [[tabela.wersja]]
 od = 2024-11-01
 od_rodzaj = "przepis"
-od_podstawa = { eli = "DU/1998/930", jednostka = "art. 10" }
-zrodlo = { nazwa = "DU/2024/863 art. 9: od 1.11.2024 dochodzi punkt 160", adres = "plan 64, N02-1-3; tekstu DU/2024/863 nie ma w akty.toml", odczytano = 2027-01-02 }
-podstawy = [{ eli = "DU/1998/930", jednostka = "art. 10" }]
+od_podstawa = { eli = "DU/2024/863", jednostka = "art. 9" }
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 10" }, { eli = "DU/2024/863", jednostka = "art. 4" }]
 wiersze = [
   { kod = "28a", nazwa = "Punkt 28a art. 21 ust. 1 PIT" },
   { kod = "29", nazwa = "Punkt 29 art. 21 ust. 1 PIT" },

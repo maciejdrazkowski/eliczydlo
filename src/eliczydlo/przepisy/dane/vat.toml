@@ -625,7 +625,7 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/1263"
 wzor = { typ = "po_dniach", liczba = 30 }
 przesuniecie = "NASTEPNY_ROBOCZY"
-podstawy = [{ eli = "DU/2004/535", jednostka = "art. 106i ust. 3 pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 106i ust. 3 pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
 [[fakt]]
 klucz = "vat.prog_mpp_brutto"

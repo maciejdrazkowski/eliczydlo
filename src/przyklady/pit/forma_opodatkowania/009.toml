@@ -1,0 +1,157 @@
+opis = "Dział specjalny z ksiąg, pierwszy przychód 10 grudnia, oświadczenie o podatku liniowym 31 grudnia: forma liniowa."
+na_dzien = 2026-12-31
+brak = ["forma_poprzedniego_roku", "usluga_dla_pracodawcy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rok = "2026"
+zrodlo = "DZIALY_SPECJALNE"
+pierwszy_przychod = 2026-12-10
+
+[[dane.oswiadczenia]]
+rodzaj = "LINIOWY"
+zlozono = 2026-12-31
+
+[[fakt]]
+id = "lin_lat"
+klucz = "pit.wybor_formy_grudzien"
+czesc = "lat_po"
+wartosc = "0"
+podstawy = [1]
+
+[[fakt]]
+id = "lin_mies"
+klucz = "pit.wybor_formy_grudzien"
+czesc = "miesiac"
+wartosc = "12"
+podstawy = [1]
+
+[[fakt]]
+id = "lin_dzien"
+klucz = "pit.wybor_formy_grudzien"
+czesc = "dzien"
+wartosc = "31"
+podstawy = [1]
+
+[[fakt]]
+id = "ryc_lat"
+klucz = "ryczalt.oswiadczenie_grudzien"
+czesc = "lat_po"
+wartosc = "0"
+podstawy = [1]
+
+[[fakt]]
+id = "ryc_mies"
+klucz = "ryczalt.oswiadczenie_grudzien"
+czesc = "miesiac"
+wartosc = "12"
+podstawy = [1]
+
+[[fakt]]
+id = "ryc_dzien"
+klucz = "ryczalt.oswiadczenie_grudzien"
+czesc = "dzien"
+wartosc = "31"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 9a ust. 2"
+cytat = "Podatnicy mogą wybrać sposób opodatkowania dochodów z pozarolniczej działalności gospodarczej na zasadach określonych w art. 30c. W tym przypadku są obowiązani do złożenia właściwemu naczelnikowi urzędu skarbowego sporządzonego na piśmie oświadczenia o wyborze tego sposobu opodatkowania do 20. dnia miesiąca następującego po miesiącu, w którym został osiągnięty pierwszy przychód z tego tytułu w roku podatkowym, albo do końca roku podatkowego, jeżeli pierwszy taki przychód został osiągnięty w grudniu tego roku podatkowego."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 9a ust. 1"
+cytat = "Dochody osiągnięte przez podatników ze źródła, o którym mowa w art. 10 ust. 1 pkt 3, są opodatkowane na zasadach określonych w art. 27, z zastrzeżeniem ust. 2 i 3, chyba że podatnicy złożą właściwemu naczelnikowi urzędu skarbowego sporządzone na piśmie oświadczenie o zastosowaniu opodatkowania w formie ryczałtu od przychodów ewidencjonowanych określonego w ustawie o zryczałtowanym podatku dochodowym."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 9a ust. 3"
+cytat = "podatnik ten traci w roku podatkowym prawo do opodatkowania w sposób określony w art. 30c i jest obowiązany do wpłacenia zaliczek od dochodu osiągniętego od początku roku, obliczonych przy zastosowaniu skali podatkowej, o której mowa w art. 27 ust. 1"
+
+[[pominiete]]
+pole = "rok"
+powod = "Rok wyboru jest w dacie zdarzeń; do rachunku nie wchodzi osobno."
+podstawy = []
+
+[[pominiete]]
+pole = "zrodlo"
+powod = "Źródło wybiera przepis i do rachunku nie wchodzi osobno."
+podstawy = []
+
+[[rachunek]]
+krok = "termin_bazowy"
+dzialanie = "data_roku"
+z = ["dane.pierwszy_przychod", "fakt.lin_lat", "fakt.lin_mies", "fakt.lin_dzien"]
+wynik = 2026-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "przyjmij"
+z = ["krok.termin_bazowy"]
+wynik = 2026-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin_osw_0_bazowy"
+dzialanie = "data_roku"
+z = ["dane.pierwszy_przychod", "fakt.ryc_lat", "fakt.ryc_mies", "fakt.ryc_dzien"]
+wynik = 2026-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin_osw_0"
+dzialanie = "przyjmij"
+z = ["krok.termin_osw_0_bazowy"]
+wynik = 2026-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "w_terminie.0"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.oswiadczenia.0.zlozono", "krok.termin_osw_0"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "spoznione"
+dzialanie = "ustal"
+z = ["krok.w_terminie.0"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "forma_przed_utrata"
+dzialanie = "ustal"
+z = ["dane.oswiadczenia.0.rodzaj", "krok.w_terminie.0"]
+wynik = "SKALA"
+podstawy = [2, 1]
+
+[[rachunek]]
+krok = "utrata_liniowego"
+dzialanie = "ustal"
+z = ["krok.forma_przed_utrata"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "forma"
+dzialanie = "ustal"
+z = ["krok.forma_przed_utrata", "krok.utrata_liniowego"]
+wynik = "SKALA"
+podstawy = [2, 1]
+
+[ustalenia]
+spoznione = false
+utrata_liniowego = false
+forma = "SKALA"
+
+[autor]
+sesja = "331-E40-PitWaluty"
+dzien = 2027-01-02

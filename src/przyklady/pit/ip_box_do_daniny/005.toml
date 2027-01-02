@@ -1,0 +1,25 @@
+opis = "Spółka z o.o.: daninę solidarnościową płaci z niej spółka w module CIT, a nie osoba fizyczna, więc program odmawia."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "39000.00"
+
+[[pominiete]]
+pole = "podstawa"
+powod = "Przy spółce z o.o. program odmawia przed rachunkiem, więc podstawa nie wchodzi do obliczeń."
+podstawy = []
+
+[odmowa]
+kod = "pit.ip_box_do_daniny_spolka"
+z = []
+podstawy = []
+
+[autor]
+sesja = "330-E39-PitBR"
+dzien = 2027-01-02

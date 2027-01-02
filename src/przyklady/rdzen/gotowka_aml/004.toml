@@ -1,0 +1,57 @@
+opis = "Płatność gotówkowa 100 000 zł za usługę, nie za towar: pkt 23 tej płatności nie obejmuje, firma nie jest instytucją obowiązaną."
+na_dzien = 2026-06-15
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+kierunek = "PRZYJETA"
+kwota = "100000.00"
+kurs = "4.25"
+za_towar = false
+
+[[podstawa]]
+eli = "DU/2018/723"
+jednostka = "art. 2 ust. 1 pkt 23"
+cytat = "w zakresie, w jakim przyjmują lub dokonują płatności za towary w gotówce o wartości równej lub przekraczającej równowartość 10 000 euro"
+
+[[pominiete]]
+pole = "kierunek"
+powod = "Pkt 23 obejmuje płatności przyjęte i dokonane tak samo, więc kierunek nie zmienia wyniku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "kwota"
+powod = "Bez towaru pkt 23 nie stosuje się, więc kwota nie wchodzi do przeliczenia na euro."
+podstawy = [1]
+
+[[pominiete]]
+pole = "kurs"
+powod = "Bez towaru pkt 23 nie stosuje się, więc kurs nie wchodzi do przeliczenia na euro."
+podstawy = [1]
+
+[[rachunek]]
+krok = "za_towar"
+dzialanie = "przyjmij"
+z = ["dane.za_towar"]
+wynik = false
+podstawy = []
+
+[[rachunek]]
+krok = "instytucja_obowiazana"
+dzialanie = "ustal"
+z = ["dane.za_towar"]
+wynik = false
+podstawy = [1]
+
+[wynik]
+
+[ustalenia]
+instytucja_obowiazana = false
+
+[autor]
+sesja = "348-E48-PlaceB"
+dzien = 2027-01-02

@@ -1,12 +1,31 @@
 opis = "Spółka cywilna: zwrotu ulgi B+R nie oddaje sama spółka, program odmawia, bo rozlicza go wspólnik według udziału."
 na_dzien = 2026-12-31
-brak = ["kwota", "rok_zeznania", "dzien_zdarzenia"]
 
 [cechy]
 forma = "SPOLKA_CYWILNA"
 ksiega = "KPIR"
 opodatkowanie = "U_WSPOLNIKOW"
 vat = "CZYNNY"
+
+[dane]
+kwota = "570.19"
+rok_zeznania = "2026"
+dzien_zdarzenia = 2029-12-30
+
+[[pominiete]]
+pole = "kwota"
+powod = "odmowa następuje przed liczeniem, więc kwota zwrotu nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "rok_zeznania"
+powod = "odmowa następuje przed liczeniem, więc rok zeznania nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "dzien_zdarzenia"
+powod = "odmowa następuje przed liczeniem, więc dzień zdarzenia nie wchodzi do rachunku"
+podstawy = []
 
 [odmowa]
 kod = "pit.br_zwrot_oddanie_u_wspolnika"

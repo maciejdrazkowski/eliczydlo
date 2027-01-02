@@ -20,6 +20,16 @@ z = ["dane.zarejestrowano", "dane.termin"]
 wynik = false
 podstawy = []
 
+[[pominiete]]
+pole = "zgoda"
+powod = "zgoda inna niż BRAK nie odrzuca złożenia"
+podstawy = []
+
+[[pominiete]]
+pole = "obowiazek_konta"
+powod = "bez obowiązku konta odmowa zapada tylko przy zgodzie BRAK, tu jej nie ma"
+podstawy = []
+
 [ustalenia]
 w_terminie = false
 

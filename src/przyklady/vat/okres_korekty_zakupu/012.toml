@@ -1,0 +1,68 @@
+opis = "ZMNIEJSZENIE, brak odpowiedzi, czy zakup dawał prawo do odliczenia: odmowa."
+na_dzien = 2027-05-10
+brak = ["prawo_do_odliczenia", "odliczono_oryginal", "dzien_przyczyny", "warunki_uzgodniono", "warunki_spelniono"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZMNIEJSZENIE"
+wystawiono = 2027-05-10
+otrzymano = 2027-05-12
+
+[[okres]]
+id = "stare_brzmienie"
+klucz = "vat.korekta_stare_brzmienie"
+wartosc = false
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86 ust. 19a"
+cytat = "nabywca towaru lub usługi jest obowiązany do zmniejszenia kwoty podatku naliczonego w rozliczeniu za okres, w którym otrzymał fakturę korygującą"
+
+[[podstawa]]
+eli = "DU/2023/1598"
+jednostka = "art. 11"
+cytat = "Do faktur korygujących wystawionych przed dniem wejścia w życie niniejszej ustawy stosuje się przepisy art. 29a i art. 86 ustawy zmienianej w art. 1, w brzmieniu dotychczasowym."
+
+[[rachunek]]
+krok = "rodzaj"
+dzialanie = "przyjmij"
+z = ["dane.rodzaj"]
+wynik = "ZMNIEJSZENIE"
+podstawy = []
+
+[[rachunek]]
+krok = "wystawiono"
+dzialanie = "przyjmij"
+z = ["dane.wystawiono"]
+wynik = 2027-05-10
+podstawy = []
+
+[[rachunek]]
+krok = "otrzymano"
+dzialanie = "przyjmij"
+z = ["dane.otrzymano"]
+wynik = 2027-05-12
+podstawy = []
+
+[[rachunek]]
+krok = "stare"
+dzialanie = "przyjmij"
+z = ["okres.stare_brzmienie"]
+wynik = false
+podstawy = []
+
+[odmowa]
+kod = "vat.brak_prawa_z_oryginalu"
+pole = "prawo_do_odliczenia"
+z = ["dane.prawo_do_odliczenia"]
+podstawy = [1]
+
+[autor]
+sesja = "317-E29-VatA"
+dzien = 2027-01-02

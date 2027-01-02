@@ -1,0 +1,50 @@
+opis = "Jednoosobowa działalność prowadząca KPiR nie ma inwentaryzacji z ksiąg rachunkowych, więc odmowa."
+na_dzien = 2026-12-31
+brak = ["data_poprzedniej"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZAPASY"
+powod = "KONIEC_ROKU"
+data_zdarzenia = 2026-12-31
+nastepny_dzien_bilansowy = 2027-12-31
+metoda_podstawowa_niemozliwa = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "firma prowadzi KPiR, więc inwentaryzacja z ksiąg rachunkowych jej nie dotyczy"
+podstawy = []
+
+[[pominiete]]
+pole = "powod"
+powod = "firma prowadzi KPiR, więc inwentaryzacja z ksiąg rachunkowych jej nie dotyczy"
+podstawy = []
+
+[[pominiete]]
+pole = "data_zdarzenia"
+powod = "firma prowadzi KPiR, więc inwentaryzacja z ksiąg rachunkowych jej nie dotyczy"
+podstawy = []
+
+[[pominiete]]
+pole = "nastepny_dzien_bilansowy"
+powod = "firma prowadzi KPiR, więc inwentaryzacja z ksiąg rachunkowych jej nie dotyczy"
+podstawy = []
+
+[[pominiete]]
+pole = "metoda_podstawowa_niemozliwa"
+powod = "firma prowadzi KPiR, więc inwentaryzacja z ksiąg rachunkowych jej nie dotyczy"
+podstawy = []
+
+[odmowa]
+kod = "ksiegi.nie_prowadzi_ksiag"
+z = []
+podstawy = []
+
+[autor]
+sesja = "337-E46-KsiegiB"
+dzien = 2027-01-02

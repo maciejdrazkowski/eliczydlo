@@ -1,0 +1,146 @@
+opis = "O-13b: Faktura RR z numerem KSeF: NUMER_KSEF i VAT_RR."
+na_dzien = 2026-02-28
+brak = ["offline", "offline_inny", "poza_ksef", "faktura_z_kasy", "grupa_towarow"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+kierunek = "ZAKUP"
+rodzaj = "FAKTURA_RR"
+nr_ksef = "KSEF-2026-0013"
+metoda_kasowa_sprzedawcy = false
+
+[[okres]]
+id = "przed_ksef"
+klucz = "vat.oznaczenia_przed_ksef"
+wartosc = false
+podstawy = [5]
+
+[[okres]]
+id = "fp_z_kasy"
+klucz = "vat.fp_z_kasy"
+wartosc = true
+podstawy = [4]
+
+[[podstawa]]
+eli = "DU/2025/1800"
+jednostka = "§ 10 ust. 5 pkt 1 lit. a"
+cytat = "„OFF” – faktura, o której mowa w art. 106nf ust. 1 ustawy, która na dzień złożenia ewidencji nie posiada numeru identyfikującego tę fakturę w Krajowym Systemie e-Faktur"
+
+[[podstawa]]
+eli = "DU/2025/1800"
+jednostka = "§ 10 ust. 5 pkt 1 lit. b"
+cytat = "„BFK” – faktura elektroniczna oraz faktura w postaci papierowej"
+
+[[podstawa]]
+eli = "DU/2025/1800"
+jednostka = "§ 10 ust. 5 pkt 1 lit. c"
+cytat = "„FP” – faktura, o której mowa w art. 106h ust. 1 ustawy"
+
+[[podstawa]]
+eli = "DU/2025/1800"
+jednostka = "§ 11c"
+cytat = "W okresie od dnia 1 lutego 2026 r. do dnia 31 grudnia 2026 r. zawarte w ewidencji oznaczenie „FP” obejmuje fakturę, o której mowa w art. 106h ust. 1 ustawy, oraz fakturę elektroniczną i fakturę w postaci papierowej wystawione przy użyciu kas rejestrujących."
+
+[[podstawa]]
+eli = "DU/2025/1800"
+jednostka = "zał. 1 cz. II"
+cytat = "jest wykazywany w ewidencji, o ile został on nadany i nastąpiło to do dnia przesłania ewidencji"
+
+[[podstawa]]
+eli = "DU/2025/1800"
+jednostka = "§ 10 ust. 5 pkt 2 lit. a"
+cytat = "„DI” – dowód inny niż faktura"
+
+[[podstawa]]
+eli = "DU/2025/1800"
+jednostka = "§ 11 ust. 8 pkt 2 lit. a"
+cytat = "„DI” – dowód inny niż faktura"
+
+[[podstawa]]
+eli = "DU/2025/1800"
+jednostka = "§ 10 ust. 5 pkt 2 lit. b"
+cytat = "„RO” – zbiorczy dowód sprzedaży z kas rejestrujących"
+
+[[podstawa]]
+eli = "DU/2025/1800"
+jednostka = "§ 10 ust. 5 pkt 2 lit. c"
+cytat = "„WEW” – dowód wewnętrzny"
+
+[[podstawa]]
+eli = "DU/2025/1800"
+jednostka = "§ 11 ust. 8 pkt 2 lit. b"
+cytat = "„VAT RR” – faktura VAT RR potwierdzająca nabycie produktów rolnych"
+
+[[podstawa]]
+eli = "DU/2025/1800"
+jednostka = "§ 11 ust. 8 pkt 1 lit. c"
+cytat = "„MK” – faktura wystawiona przez podatnika będącego dostawcą lub usługodawcą, który wybrał metodę kasową rozliczeń określoną w art. 21 ustawy"
+
+[[podstawa]]
+eli = "DU/2021/1179"
+jednostka = "zał. 1"
+cytat = "towarów, o których mowa w art. 103 ust. 5aa ustawy – oznaczenie „GTU_02”"
+
+[[rachunek]]
+krok = "okno"
+dzialanie = "przyjmij"
+z = ["okres.przed_ksef"]
+wynik = false
+podstawy = []
+
+[[rachunek]]
+krok = "fp"
+dzialanie = "przyjmij"
+z = ["okres.fp_z_kasy"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "znacznik"
+dzialanie = "ustal"
+z = ["dane.nr_ksef", "dane.kierunek", "dane.rodzaj"]
+wynik = "NUMER_KSEF"
+podstawy = [1, 5, 6, 7, 2]
+
+[[rachunek]]
+krok = "typ"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.kierunek", "okres.fp_z_kasy"]
+wynik = "VAT_RR"
+podstawy = [3, 4, 8, 9, 10]
+
+[[rachunek]]
+krok = "imp"
+dzialanie = "ustal"
+z = ["dane.kierunek", "dane.rodzaj"]
+wynik = false
+podstawy = [7]
+
+[[rachunek]]
+krok = "mk"
+dzialanie = "ustal"
+z = ["dane.kierunek", "dane.metoda_kasowa_sprzedawcy"]
+wynik = false
+podstawy = [11]
+
+[[rachunek]]
+krok = "wykazac_gtu"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.kierunek"]
+wynik = false
+podstawy = [12]
+
+[ustalenia]
+znacznik = "NUMER_KSEF"
+typ = "VAT_RR"
+imp = false
+mk = false
+
+[autor]
+sesja = "317-E29-VatA"
+dzien = 2027-01-02

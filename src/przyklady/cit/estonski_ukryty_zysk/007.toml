@@ -96,3 +96,17 @@ dochod = "1000.00"
 [autor]
 sesja = "300-E20-CitEst1"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B02"
+dzien = 2027-01-02
+skrot = "d796b8451050aac36936c2195694b1f4256d87a7c9b7e1c78008f47cbc41ba1c"
+podstawy = ["DU/1992/86 art. 28m ust. 3 (wstęp)", "DU/2026/1585 art. 2 pkt 16 lit. a", "DU/1992/86 art. 28m ust. 3 pkt 4"]
+rachunek = "21000.00 - 20000.00 = 1000.00"
+
+[sprawdzenie.wynik]
+"dochod" = "1000.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2026/1585 art. 4 ust. 2; DU/2026/1585 art. 6. Tylko drugi rachunek podaje: DU/1992/86 art. 28m ust. 3 (wstęp)."

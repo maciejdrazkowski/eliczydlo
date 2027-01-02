@@ -1,4 +1,4 @@
-opis = "Zarejestrowany zwolniony rezygnuje ze zwolnienia od pierwszej czynności 20.10.2027: aktualizacja VAT-R przed tą czynnością."
+opis = "Zarejestrowany zwolniony rezygnuje ze zwolnienia od pierwszej czynności 20.10.2027: aktualizacja VAT-R przed tą czynnością, czyli 19.10.2027."
 na_dzien = 2027-10-20
 
 [cechy]
@@ -25,15 +25,8 @@ cytat = "przed dniem wykonania pierwszej czynności określonej w art. 5, w przy
 
 [[rachunek]]
 krok = "vat.rezygnacja_od_pierwszej_czynnosci"
-dzialanie = "przesun:DNI"
+dzialanie = "ustal"
 z = ["na_dzien", "fakt.przed"]
-wynik = 2027-10-19
-podstawy = [1]
-
-[[rachunek]]
-krok = "vat.rezygnacja_od_pierwszej_czynnosci.ustawowy"
-dzialanie = "przyjmij"
-z = ["krok.vat.rezygnacja_od_pierwszej_czynnosci"]
 wynik = 2027-10-19
 podstawy = [1]
 
@@ -55,7 +48,6 @@ podstawy = [1]
 obowiazek = true
 rodzaj_zgloszenia = "aktualizacja VAT-R"
 "vat.rezygnacja_od_pierwszej_czynnosci" = 2027-10-19
-"vat.rezygnacja_od_pierwszej_czynnosci.ustawowy" = 2027-10-19
 
 [autor]
 sesja = "318-E30-VatB"

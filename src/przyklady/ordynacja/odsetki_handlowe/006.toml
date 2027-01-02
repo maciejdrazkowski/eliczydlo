@@ -1,0 +1,162 @@
+opis = "3-07: publiczny podmiot leczniczy, 36 500 zł, zmiana stawki 30.06 na 1.07.2025."
+na_dzien = 2025-06-30
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dluznik = "PUBLICZNY_LECZNICZY"
+odcinki = [{ okres = { od = 2025-06-30, do = 2025-06-30 }, kwota = "36500" }, { okres = { od = 2025-07-01, do = 2025-07-01 }, kwota = "36500" }]
+spelniono_swiadczenie = true
+obie_strony_objete = true
+upadlosc_lub_restrukturyzacja = false
+wyzsza_stopa_umowna = false
+
+[[fakt]]
+id = "stopa_0"
+klucz = "ordynacja.odsetki_handlowe_leczniczy"
+wartosc = "0.1375"
+dzien = 2025-06-30
+podstawy = [5, 6]
+
+[[fakt]]
+id = "rok_2025"
+klucz = "rdzen.dni_roku_odsetek"
+wartosc = "365"
+dzien = 2025-06-30
+podstawy = [8]
+
+[[fakt]]
+id = "stopa_1"
+klucz = "ordynacja.odsetki_handlowe_leczniczy"
+wartosc = "0.1325"
+dzien = 2025-07-01
+podstawy = [5, 9]
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 2"
+cytat = "Przepisy ustawy stosuje się do transakcji handlowych, których wyłącznymi stronami są"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 7 ust. 1 pkt 1"
+cytat = "wierzyciel spełnił swoje świadczenie"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 3 pkt 1"
+cytat = "długów objętych postępowaniami prowadzonymi na podstawie ustawy z dnia 28 lutego 2003 r. - Prawo upadłościowe"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 8 ust. 1"
+cytat = "W transakcjach handlowych, w których dłużnikiem jest podmiot publiczny, wierzycielowi, bez wezwania, przysługują odsetki ustawowe za opóźnienie w transakcjach handlowych"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 4 pkt 3 lit. a"
+cytat = "odsetki w wysokości równej sumie stopy referencyjnej Narodowego Banku Polskiego i ośmiu punktów procentowych"
+
+[[podstawa]]
+eli = "MP/2024/1106"
+jednostka = "pkt 1"
+cytat = "13,75 % w stosunku rocznym"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 7 ust. 1"
+cytat = "za okres od dnia wymagalności świadczenia pieniężnego do dnia zapłaty"
+
+[[podstawa]]
+eli = "MP/2024/1106"
+jednostka = "pkt 1-2"
+cytat = "w stosunku rocznym"
+
+[[podstawa]]
+eli = "MP/2025/602"
+jednostka = "pkt 1"
+cytat = "13,25 % w stosunku rocznym"
+
+[[rachunek]]
+krok = "warunki"
+dzialanie = "ustal"
+z = ["dane.spelniono_swiadczenie", "dane.obie_strony_objete", "dane.upadlosc_lub_restrukturyzacja"]
+wynik = true
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "dni_0"
+dzialanie = "dni"
+z = ["dane.odcinki.0.okres.od", "dane.odcinki.0.okres.do"]
+wynik = "1"
+podstawy = []
+
+[[rachunek]]
+krok = "licznik_0"
+dzialanie = "iloczyn"
+z = ["dane.odcinki.0.kwota", "fakt.stopa_0", "krok.dni_0"]
+wynik = "5018.7500"
+podstawy = [7]
+
+[[rachunek]]
+krok = "dni_1"
+dzialanie = "dni"
+z = ["dane.odcinki.1.okres.od", "dane.odcinki.1.okres.do"]
+wynik = "1"
+podstawy = []
+
+[[rachunek]]
+krok = "licznik_1"
+dzialanie = "iloczyn"
+z = ["dane.odcinki.1.kwota", "fakt.stopa_1", "krok.dni_1"]
+wynik = "4836.2500"
+podstawy = [7]
+
+[[rachunek]]
+krok = "licznik_rok_2025"
+dzialanie = "suma"
+z = ["krok.licznik_0", "krok.licznik_1"]
+wynik = "9855.0000"
+podstawy = []
+
+[[rachunek]]
+krok = "czesc_2025"
+dzialanie = "iloraz"
+z = ["krok.licznik_rok_2025", "fakt.rok_2025"]
+wynik = "27.0000"
+podstawy = []
+
+[[rachunek]]
+krok = "odsetki_surowe"
+dzialanie = "suma"
+z = ["krok.czesc_2025"]
+wynik = "27.0000"
+podstawy = []
+
+[[rachunek]]
+krok = "odsetki"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.odsetki_surowe"]
+wynik = "27.00"
+podstawy = []
+
+[[pominiete]]
+pole = "wyzsza_stopa_umowna"
+powod = "dłużnik publiczny: umowne wyższe odsetki nie zmieniają odsetek ustawowych, art. 8 ust. 1"
+podstawy = [4]
+
+[[pominiete]]
+pole = "dluznik"
+powod = "wybiera stawkę z obwieszczenia, do rachunku nie wchodzi jako kwota"
+podstawy = []
+
+[wynik]
+odsetki = "27.00"
+
+[autor]
+sesja = "324-E35-OrdC"
+dzien = 2027-01-02

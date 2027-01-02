@@ -32,6 +32,7 @@ from eliczydlo.moduly.vat.podstawy import (
     VAT_86_19A,
     VAT_88_1,
     VAT_91_2,
+    VAT_91_3,
     VAT_91_7,
     VAT_91_7A,
     VAT_91_7C,
@@ -237,14 +238,14 @@ def _ponad_prog(r: Rachunek, d: DaneKorekty, podatek: Kwota, nabycie: bool) -> O
     kwota_pelna = r.iloczyn(
         "kwota_pelna", "Korekta za cały pozostały okres", kwota_roczna, lata_pozostale, przepisy=(VAT_91_2,)
     )
-    _ustal_korekte(r, nabycie, (VAT_91_2,))
+    _ustal_korekte(r, nabycie, (VAT_91_7,))
     if d.jednorazowo:
         # Jednorazowa korekta idzie od razu za cały okres, więc nie czeka na proporcję roku zmiany.
         _ustal_pierwszy_dzien(r, r.dzien, (VAT_91_7E,))
         razem = r.suma("kwota_razem", "Korekta razem", kwota_pelna, przepisy=(VAT_91_7E,))
         return r.wynik(razem, kwota_roczna, lata_pozostale)
     # Korekty roku zmiany nie ujmuje się w roku zmiany, tylko od 1 stycznia następnego roku.
-    _ustal_pierwszy_dzien(r, date(int(d.rok_pierwszej_korekty) + 1, 1, 1), (VAT_91_2,))
+    _ustal_pierwszy_dzien(r, date(int(d.rok_pierwszej_korekty) + 1, 1, 1), (VAT_91_3,))
     if _pelny_rok(r, nabycie):
         razem = r.suma("kwota_razem", "Korekta razem", kwota_pelna, przepisy=(VAT_91_2,))
         return r.wynik(razem, kwota_roczna, lata_pozostale)

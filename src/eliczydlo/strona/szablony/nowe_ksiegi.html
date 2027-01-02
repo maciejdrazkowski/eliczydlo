@@ -75,7 +75,7 @@
 {% endif %}
 {% if e.stan == "zgodny" %}
 {% if e.adres_zatwierdz %}
-{% call formularz_prosty(e.adres_zatwierdz, "Zatwierdź i przełącz", ukryte=(("skrot_raportu", e.skrot),), glowna=true) %}{% endcall %}
+{% call formularz_prosty(e.adres_zatwierdz, "Zatwierdź i przełącz", ukryte=(("skrot_raportu", e.skrot), ("id_polecenia", e.id_polecenia)), glowna=true) %}{% endcall %}
 {% endif %}
 {{ odsylacz("Podgląd nowych ksiąg (tylko do odczytu)", e.adres_podglad) }}
 {% if e.polecenia %}

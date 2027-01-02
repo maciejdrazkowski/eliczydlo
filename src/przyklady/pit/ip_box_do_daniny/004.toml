@@ -1,0 +1,30 @@
+opis = "Spółka cywilna: daninę z IP Box płaci wspólnik według udziału, program odmawia i wskazuje wspólnika."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "39000.00"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 8 ust. 2 pkt 2"
+cytat = "ulg podatkowych związanych z prowadzoną działalnością w formie spółki niebędącej osobą prawną"
+
+[[pominiete]]
+pole = "podstawa"
+powod = "Przy spółce cywilnej program odmawia przed rachunkiem, więc podstawa nie wchodzi do obliczeń."
+podstawy = [1]
+
+[odmowa]
+kod = "pit.ip_box_do_daniny_u_wspolnika"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "330-E39-PitBR"
+dzien = 2027-01-02

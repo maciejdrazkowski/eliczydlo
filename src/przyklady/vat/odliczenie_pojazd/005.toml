@@ -1,6 +1,6 @@
-opis = "Pojazd z ewidencją od stycznia 2026, pierwszy wydatek 10.08.2026, VAT-26 złożony 25.08.2026: pełne odliczenie, termin VAT-26 wypada 25.09.2026."
-na_dzien = 2026-08-10
-brak = ["ewidencja_do", "przeslanie_jpk"]
+opis = "Pojazd z ewidencją, pierwszy wydatek 10.09.2026, VAT-26 złożony 23.10.2026 przed terminem 26.10.2026: pełne odliczenie."
+na_dzien = 2026-09-10
+brak = ["ewidencja_od", "ewidencja_do", "przeslanie_jpk"]
 
 [cechy]
 forma = "JDG"
@@ -10,10 +10,9 @@ vat = "CZYNNY"
 
 [dane]
 podstawa = "EWIDENCJA"
-dzien = 2026-08-10
-ewidencja_od = 2026-01-01
-pierwszy_wydatek = 2026-08-10
-zlozenie_vat26 = 2026-08-25
+dzien = 2026-09-10
+pierwszy_wydatek = 2026-09-10
+zlozenie_vat26 = 2026-10-23
 
 [[fakt]]
 id = "miesiecy"
@@ -39,24 +38,36 @@ eli = "DU/2004/535"
 jednostka = "art. 86a ust. 12"
 cytat = "w terminie do 25. dnia miesiąca następującego po miesiącu, w którym poniosą pierwszy wydatek związany z tymi pojazdami"
 
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy, chyba że ustawy podatkowe stanowią inaczej."
+
 [[rachunek]]
 krok = "vat.pojazd_vat26.ustawowy"
 dzialanie = "dzien_miesiaca"
 z = ["dane.pierwszy_wydatek", "fakt.miesiecy", "fakt.dzien"]
-wynik = 2026-09-25
+wynik = 2026-10-25
 podstawy = [2]
 
 [[rachunek]]
 krok = "vat.pojazd_vat26"
 dzialanie = "nastepny_roboczy"
 z = ["krok.vat.pojazd_vat26.ustawowy"]
-wynik = 2026-09-25
+wynik = 2026-10-26
+podstawy = [3]
+
+[[rachunek]]
+krok = "termin_vat26"
+dzialanie = "ustal"
+z = ["krok.vat.pojazd_vat26"]
+wynik = 2026-10-26
 podstawy = [2]
 
 [[rachunek]]
 krok = "udzial"
-dzialanie = "jeden"
-z = []
+dzialanie = "ustal"
+z = ["dane.podstawa", "dane.dzien", "dane.zlozenie_vat26", "krok.termin_vat26"]
 wynik = "1"
 podstawy = [1]
 
@@ -64,8 +75,7 @@ podstawy = [1]
 udzial = "1"
 
 [ustalenia]
-"vat.pojazd_vat26" = 2026-09-25
-"vat.pojazd_vat26.ustawowy" = 2026-09-25
+termin_vat26 = 2026-10-26
 
 [autor]
 sesja = "318-E30-VatB"

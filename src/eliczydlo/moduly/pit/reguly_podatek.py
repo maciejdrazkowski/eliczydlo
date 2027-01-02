@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from eliczydlo.moduly.ordynacja.podstawy import OP_63_1
 from eliczydlo.moduly.pit.dane import DanePodatku
-from eliczydlo.moduly.pit.podstawy import PIT_9_1A, PIT_27_1, PIT_30C_1
+from eliczydlo.moduly.pit.podstawy import PIT_8_1A, PIT_9_1A, PIT_9_2, PIT_27_1, PIT_30C_1
 from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.rachunek import Rachunek
@@ -38,9 +38,9 @@ def _podstawa(r: Rachunek, d: DanePodatku) -> Kwota:
     odliczenia = r.dana("odliczenia", "Odliczenia po limitach", d.odliczenia, Jednostka.ZL)
     suma = r.suma("suma_dochodow", "Suma dochodów", dochod, inne, przepisy=(PIT_9_1A,))
     po_odliczeniach = r.roznica("po_odliczeniach", "Dochód po odliczeniach", suma, odliczenia)
-    zero = r.zero("zero_dochodu", "Zero", "dochód nie może być ujemny", ())
+    zero = r.zero("zero_dochodu", "Zero", "dochód nie może być ujemny", (PIT_9_2,))
     dochod_do_opodatkowania = r.wieksza(
-        "dochod_do_opodatkowania", "Dochód do opodatkowania", po_odliczeniach, zero
+        "dochod_do_opodatkowania", "Dochód do opodatkowania", po_odliczeniach, zero, przepisy=(PIT_9_2,)
     )
     # Podstawę zaokrągla się do złotych, a próg skali porównuje się już z tą zaokrągloną kwotą.
     return r.zaokraglij(
@@ -100,5 +100,5 @@ def _liniowy_nie_laczy() -> Odmowa:
         "Dochodu opodatkowanego liniowo nie łączy się z dochodami na skali.",
         "Rozlicz pozostałe dochody w osobnym zeznaniu PIT-36 albo PIT-37.",
         pole="inne_dochody",
-        przepisy=(PIT_30C_1,),
+        przepisy=(PIT_8_1A,),
     )

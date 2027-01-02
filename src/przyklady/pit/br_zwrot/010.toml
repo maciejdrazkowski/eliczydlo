@@ -1,0 +1,48 @@
+opis = "Spółka cywilna: zwrotu ulgi B+R nie oddaje i nie dostaje sama spółka, program odmawia i wskazuje wspólnika."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+nieodliczone = "1000.00"
+rok_rozpoczecia = "2026"
+msp = true
+wczesniejsza_dzialalnosc = false
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 8 ust. 2 pkt 2"
+cytat = "ulg podatkowych związanych z prowadzoną działalnością w formie spółki niebędącej osobą prawną"
+
+[[pominiete]]
+pole = "nieodliczone"
+powod = "Przy spółce cywilnej program odmawia przed rachunkiem, więc dana nie wchodzi do obliczeń."
+podstawy = [1]
+
+[[pominiete]]
+pole = "rok_rozpoczecia"
+powod = "Przy spółce cywilnej program odmawia przed rachunkiem, więc dana nie wchodzi do obliczeń."
+podstawy = [1]
+
+[[pominiete]]
+pole = "msp"
+powod = "Przy spółce cywilnej program odmawia przed rachunkiem, więc dana nie wchodzi do obliczeń."
+podstawy = [1]
+
+[[pominiete]]
+pole = "wczesniejsza_dzialalnosc"
+powod = "Przy spółce cywilnej program odmawia przed rachunkiem, więc dana nie wchodzi do obliczeń."
+podstawy = [1]
+
+[odmowa]
+kod = "pit.br_zwrot_u_wspolnika"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "330-E39-PitBR"
+dzien = 2027-01-02

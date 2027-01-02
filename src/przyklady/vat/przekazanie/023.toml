@@ -1,0 +1,63 @@
+opis = "Przekazanie z wartością 0 zł: odmowa, bo kwota musi być większa od zera."
+na_dzien = 2026-04-10
+brak = ["suma_roku_osoby", "cena_jednostkowa", "probka_spelnia_warunki"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "TOWAR_CELE_OSOBISTE"
+cel_firmowy = false
+prawo_do_odliczenia = true
+podstawa = "0.00"
+stawka = "PODSTAWOWA"
+w_ewidencji_osob = false
+pojazd_50 = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 29a ust. 2"
+cytat = "W przypadku dostawy towarów, o której mowa w art. 7 ust. 2, podstawą opodatkowania jest cena nabycia towarów lub towarów podobnych"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Przy tej odmowie dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "cel_firmowy"
+powod = "Przy tej odmowie dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "prawo_do_odliczenia"
+powod = "Przy tej odmowie dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "stawka"
+powod = "Przy tej odmowie dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "w_ewidencji_osob"
+powod = "Przy tej odmowie dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "pojazd_50"
+powod = "Przy tej odmowie dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[odmowa]
+kod = "vat.przekazanie_kwota"
+pole = "podstawa"
+z = ["dane.podstawa"]
+podstawy = [1]
+
+[autor]
+sesja = "352-E51-VatUe"
+dzien = 2027-01-02

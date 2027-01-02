@@ -1,0 +1,63 @@
+opis = "Spółka cywilna z naruszeniem i podatkiem 230,55 zł: grosze zostają, bo nie ma końcówki do zaokrąglenia."
+na_dzien = 2027-01-05
+brak = []
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+naruszenie = true
+podatek = "230.55"
+odpowiada_karnie = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 109a"
+cytat = "organ podatkowy ustala temu podatnikowi dodatkowe zobowiązanie podatkowe w wysokości odpowiadającej 100 % kwoty podatku wykazanego na tej fakturze."
+
+
+[[rachunek]]
+krok = "obowiazek"
+dzialanie = "ustal"
+z = ["dane.naruszenie", "dane.odpowiada_karnie"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "przyjmij"
+z = ["dane.podatek"]
+wynik = "230.55"
+podstawy = []
+
+[[rachunek]]
+krok = "dodatkowe_surowe"
+dzialanie = "iloczyn"
+z = ["krok.podatek", "fakt.dodatkowe"]
+wynik = "230.55"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dodatkowe_zobowiazanie"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.dodatkowe_surowe"]
+wynik = "230.55"
+podstawy = [1]
+
+[[fakt]]
+id = "dodatkowe"
+klucz = "faktury.dodatkowe_zobowiazanie_nabywcy"
+wartosc = "1"
+podstawy = [1]
+
+[wynik]
+podatek = "230.55"
+dodatkowe_surowe = "230.55"
+dodatkowe_zobowiazanie = "230.55"
+
+[autor]
+sesja = "335-E44-Faktury"
+dzien = 2027-01-02

@@ -1,0 +1,45 @@
+opis = "B-12 równe części, liczba w brak"
+na_dzien = 2026-03-31
+brak = ["liczba_miesiecy", "data_zakonczenia"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+sposob = "ROWNE_CZESCI"
+kwota = "12000.00"
+data_poniesienia = 2026-03-10
+
+[[pominiete]]
+pole = "sposob"
+powod = "wybiera gałąź, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "kwota"
+powod = "odmowa zapada przed rachunkiem, więc pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "data_poniesienia"
+powod = "odmowa zapada przed rachunkiem, więc pole nie wchodzi do rachunku"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22 ust. 7b pkt 1"
+cytat = "w miesiącu, w którym zostały poniesione albo począwszy od tego miesiąca w równych częściach w okresie niedłuższym niż 12 miesięcy"
+tekst = "DU-1991-350.tj-2026-592.txt:1395"
+
+[odmowa]
+kod = "pit.koszt_brak_danych"
+pole = "liczba_miesiecy"
+z = ["dane.liczba_miesiecy"]
+podstawy = [1]
+
+[autor]
+sesja = "333-E42-PitKwoty"
+dzien = 2027-01-02

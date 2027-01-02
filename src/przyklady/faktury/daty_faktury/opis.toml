@@ -1,0 +1,22 @@
+pytanie = "Jaka jest data wystawienia i data otrzymania faktury przy danym sposobie wystawienia? Stan liczy się na dzień z faktury."
+dzien = "dzien_zdarzenia"
+
+[pola]
+sposob = "sposób wystawienia faktury: w KSeF, offline24, niedostępność, awaria, awaria całkowita albo poza KSeF"
+przeslano = "dzień przesłania faktury do KSeF, brak gdy nie przesłano"
+numer_nadano = "dzień nadania numeru KSeF, brak gdy numeru nie ma"
+otrzymano_poza_ksef = "dzień faktycznego otrzymania poza KSeF, brak gdy nieznany albo nie dotyczy"
+nabywca_ust4 = "nabywca z art. 106gb ust. 4, któremu udostępniono fakturę w uzgodnionym sposobie"
+awaria_po_wystawieniu = "komunikat o awarii zamieszczono po wystawieniu faktury offline24 i przed jej przesłaniem"
+
+[kwoty]
+
+[ustalenia]
+data_wystawienia = "data wystawienia faktury"
+otrzymana = "nabywca otrzymał fakturę"
+data_otrzymania = "dzień otrzymania faktury, gdy nabywca ją otrzymał"
+przeslano_po_dacie = "faktura przesłana do KSeF później niż data na fakturze"
+otrzymano_po_numerze = "odbiór poza KSeF później niż nadanie numeru, przy awarii po wystawieniu"
+
+[odmowy]
+"faktury.nie_przeslano" = "faktura w KSeF nie ma dnia przesłania do KSeF"

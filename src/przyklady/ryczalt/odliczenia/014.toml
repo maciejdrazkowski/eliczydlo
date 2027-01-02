@@ -13,57 +13,57 @@ podstawy = [2]
 [[pominiete]]
 pole = "strata_dzialalnosci"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [1]
+podstawy = []
 
 [[pominiete]]
 pole = "strata_najmu"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [1]
+podstawy = []
 
 [[pominiete]]
 pole = "spoleczne"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [1]
+podstawy = []
 
 [[pominiete]]
 pole = "skladki_zagraniczne"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [1]
+podstawy = []
 
 [[pominiete]]
 pole = "zwrot_swiadczen"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [1]
+podstawy = []
 
 [[pominiete]]
 pole = "osobiste_pit"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [1]
+podstawy = []
 
 [[pominiete]]
 pole = "zdrowotna_zaplacona"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [1]
+podstawy = []
 
 [[pominiete]]
 pole = "zdrowotna_odliczona"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [1]
+podstawy = []
 
 [[pominiete]]
 pole = "terminal"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [1]
+podstawy = []
 
 [[pominiete]]
 pole = "zabytki"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [1]
+podstawy = []
 
 [[pominiete]]
 pole = "termomodernizacja"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [1]
+podstawy = []
 
 [cechy]
 forma = "JDG"
@@ -91,7 +91,7 @@ termomodernizacja = "0"
 kod = "ryczalt.przychod_ujemny"
 pole = "czesci.0.przychod"
 z = ["dane.czesci.0.przychod"]
-podstawy = [1]
+podstawy = []
 
 [autor]
 sesja = "305-E25-RyczaltB"

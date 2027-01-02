@@ -1,0 +1,63 @@
+opis = "Numeru VAT UE nie sprawdzono: to nie jest nieważny numer, tylko brak wyniku."
+na_dzien = 2026-03-25
+brak = ["numer_wazny"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+grupa = "WDT"
+zarejestrowany_ue = true
+do_vat_ue = true
+zwolniona_lub_zero = false
+rozlicza_nabywca = false
+trojstronna = false
+kwoty = ["100.00"]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 100 ust. 8 pkt 2"
+cytat = "właściwy i ważny numer identyfikacyjny dla transakcji wewnątrzwspólnotowych"
+
+[[pominiete]]
+pole = "grupa"
+powod = "Przy tej odmowie dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "do_vat_ue"
+powod = "Przy tej odmowie dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "zwolniona_lub_zero"
+powod = "Przy tej odmowie dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "rozlicza_nabywca"
+powod = "Przy tej odmowie dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "trojstronna"
+powod = "Przy tej odmowie dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "kwoty"
+powod = "Przy tej odmowie dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[odmowa]
+kod = "vat.numer_ue_niesprawdzony"
+pole = "numer_wazny"
+z = ["dane.zarejestrowany_ue", "dane.numer_wazny"]
+podstawy = [1]
+
+[autor]
+sesja = "352-E51-VatUe"
+dzien = 2027-01-02

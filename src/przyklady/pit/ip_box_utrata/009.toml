@@ -1,0 +1,75 @@
+opis = "Kwalifikowany dochód 20 000,49 zł z podstawy 20 000 zł i podatek 1 000 zł: część ponad jeden nie zmienia podatku, który odlicza się najwyżej w całości, czyli 1 000 zł."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+lata = [
+  { rok = "2025", kwalifikowany = "20000.49", podstawa_surowa = "20000.00", podatek = "1000.00" },
+]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30ca ust. 13"
+cytat = "W tym przypadku od podatku obliczonego od łącznej sumy dochodów odlicza się podatek zapłacony na podstawie ust. 1"
+
+[[rachunek]]
+krok = "kwalifikowane"
+dzialanie = "suma"
+z = ["dane.lata.0.kwalifikowany"]
+wynik = "20000.49"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dochod_do_doliczenia"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.kwalifikowane"]
+wynik = "20000.49"
+podstawy = [1]
+
+[[rachunek]]
+krok = "czesc_2025"
+dzialanie = "iloraz"
+z = ["dane.lata.0.kwalifikowany", "dane.lata.0.podstawa_surowa"]
+wynik = "1.0000245"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatek_czesci_2025"
+dzialanie = "iloczyn"
+z = ["dane.lata.0.podatek", "krok.czesc_2025"]
+wynik = "1000.0245"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatek_2025"
+dzialanie = "mniejsza"
+z = ["krok.podatek_czesci_2025", "dane.lata.0.podatek"]
+wynik = "1000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatki_lat"
+dzialanie = "suma"
+z = ["krok.podatek_2025"]
+wynik = "1000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatek_do_odliczenia"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.podatki_lat"]
+wynik = "1000.00"
+podstawy = [1]
+
+[wynik]
+dochod_do_doliczenia = "20000.49"
+podatek_do_odliczenia = "1000.00"
+
+[autor]
+sesja = "330-E39-PitBR"
+dzien = 2027-01-02

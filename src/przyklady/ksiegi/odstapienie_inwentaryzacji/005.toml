@@ -1,0 +1,43 @@
+opis = "Spółka z o.o. zawiesza działalność cały rok, ale dokonuje odpisów, więc nie może odstąpić od inwentaryzacji."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+powod = "ZAWIESZENIE"
+umowa_pisemna = false
+zawieszona_caly_rok = true
+odpisy_lub_inne_zdarzenia = true
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 26 ust. 5 pkt 3"
+cytat = "w przypadku zawieszenia działalności, jeżeli zgodnie z art. 12 ust. 3b jednostka nie zamyka ksiąg rachunkowych"
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 12 ust. 3b"
+cytat = "w którym działalność jednostki przez cały czas pozostawała zawieszona"
+
+[[pominiete]]
+pole = "umowa_pisemna"
+powod = "przy zawieszeniu umowa nie jest potrzebna"
+podstawy = []
+
+[[rachunek]]
+krok = "wolno_odstapic"
+dzialanie = "ustal"
+z = ["dane.powod", "dane.zawieszona_caly_rok", "dane.odpisy_lub_inne_zdarzenia"]
+wynik = false
+podstawy = [1, 2]
+
+[ustalenia]
+wolno_odstapic = false
+
+[autor]
+sesja = "337-E46-KsiegiB"
+dzien = 2027-01-02

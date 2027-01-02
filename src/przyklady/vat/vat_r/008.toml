@@ -1,4 +1,4 @@
-opis = "Podatnik jest już czynny 14.06.2027: VAT-R z tytułu zwolnienia się nie składa, bo zwolnienia nie ma."
+opis = "Zarejestrowany jako podatnik czynny 14.06.2027: VAT-R z tytułu zwolnienia się nie składa, bo firma nie jest zwolniona."
 na_dzien = 2027-06-14
 
 [cechy]
@@ -18,7 +18,7 @@ cytat = "u których sprzedaż jest zwolniona od podatku na podstawie art. 113 us
 
 [odmowa]
 kod = "vat.juz_czynny"
-z = ["dane.zdarzenie"]
+z = ["dane.zdarzenie", "dane.zarejestrowany"]
 podstawy = [1]
 
 [autor]

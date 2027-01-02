@@ -7,13 +7,14 @@ zaswiadczenia = "najstarsze zaświadczenie o braku zaległości, data; BRAK, gdy
 oswiadczenie = "podatnik złożył oświadczenie o tej samej treści co zaświadczenie, art. 33a ust. 2a"
 dokumenty_u_naczelnika = "naczelnik ma aktualne dokumenty podatnika, art. 33a ust. 3"
 przedstawiciel = "zgłoszenie celne dokonywane przez przedstawiciela bezpośredniego lub pośredniego, art. 33a ust. 2 pkt 3"
+przedstawiciel_uzupelnienie_lub_zamkniecie = "zgłoszenie uzupełniające albo rozliczenie zamknięcia przez przedstawiciela, od 1.01.2027, art. 33a ust. 2 pkt 3 w brzmieniu DU/2026/1270"
 aeo_lub_uproszczenie = "podatnik ma status AEO albo pozwolenie na uproszczenie, art. 33a ust. 2d"
 
 [kwoty]
 
 [ustalenia]
-w_deklaracja = "import można wykazać w deklaracji za okres powstania długu celnego"
-termin_korekty = "ostatni dzień czwartego miesiąca od miesiąca następującego po powstaniu długu celnego"
+w_deklaracji = "import można wykazać w deklaracji za okres powstania długu celnego"
+"vat.import_korekta" = "ostatni dzień czwartego miesiąca od miesiąca następującego po powstaniu długu celnego"
 
 [odmowy]
 "vat.import_bez_warunkow" = "import zapisywany z danymi warunków, a warunki art. 33a ust. 2 i 3 nie są spełnione; pole zaswiadczenia"

@@ -1,0 +1,124 @@
+opis = "Cudzoziemiec z ograniczonym obowiązkiem, wyjazd 20.03.2027 bez wyboru z art. 45 ust. 7a: zeznanie za 2026 do dnia przed wyjazdem."
+na_dzien = 2027-04-30
+brak = ["zlozono"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rok = "2026"
+rezydencja = "OGRANICZONY"
+
+[dane.wyjazd]
+dzien = 2027-03-20
+zwykly_termin_7a = false
+
+[[pominiete]]
+pole = "rok"
+powod = "rok wyznacza termin przez na_dzien, w rachunku nie wchodzi"
+podstawy = []
+
+[[fakt]]
+id = "wzor_lat"
+klucz = "pit.zeznanie_skala_termin"
+czesc = "lat_po"
+wartosc = "0"
+podstawy = [1]
+
+[[fakt]]
+id = "wzor_miesiac"
+klucz = "pit.zeznanie_skala_termin"
+czesc = "miesiac"
+wartosc = "4"
+podstawy = [1]
+
+[[fakt]]
+id = "wzor_dzien"
+klucz = "pit.zeznanie_skala_termin"
+czesc = "dzien"
+wartosc = "30"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 45 ust. 1"
+cytat = "w terminie od dnia 15 lutego do dnia 30 kwietnia roku następującego po roku podatkowym"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 45 ust. 7"
+cytat = "są obowiązani złożyć zeznania, o których mowa w ust. 1 i 1a, za rok podatkowy przed opuszczeniem terytorium Rzeczypospolitej Polskiej"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 45 ust. 7a"
+cytat = "składają zeznanie podatkowe w terminie określonym w ust. 1."
+
+[[rachunek]]
+krok = "koniec_roku"
+dzialanie = "koniec_roku"
+z = ["na_dzien"]
+wynik = 2027-12-31
+podstawy = []
+
+[[rachunek]]
+krok = "wzor"
+dzialanie = "data_roku"
+z = ["krok.koniec_roku", "fakt.wzor_lat", "fakt.wzor_miesiac", "fakt.wzor_dzien"]
+wynik = 2027-04-30
+podstawy = [1]
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["na_dzien"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [2]
+
+[[rachunek]]
+krok = "minus_jeden"
+dzialanie = "roznica"
+z = ["krok.zero", "krok.jeden"]
+wynik = "-1"
+podstawy = []
+
+[[rachunek]]
+krok = "dzien_przed_wyjazdem"
+dzialanie = "przesun:DNI"
+z = ["dane.wyjazd.dzien", "krok.minus_jeden"]
+wynik = 2027-03-19
+podstawy = [2]
+
+[[rachunek]]
+krok = "przed_terminem"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.wyjazd.dzien", "krok.wzor"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "wyjazd_wczesniej"
+dzialanie = "ustal"
+z = ["dane.rezydencja", "dane.wyjazd.zwykly_termin_7a", "krok.przed_terminem"]
+wynik = true
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "ostatni_dzien"
+dzialanie = "ustal"
+z = ["krok.wyjazd_wczesniej", "krok.dzien_przed_wyjazdem", "krok.wzor"]
+wynik = 2027-03-19
+podstawy = [2, 3]
+
+[ustalenia]
+ostatni_dzien = 2027-03-19

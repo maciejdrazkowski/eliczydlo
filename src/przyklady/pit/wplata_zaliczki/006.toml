@@ -1,0 +1,141 @@
+opis = "Podatek od początku roku 800 zł przy wcześniejszych wymaganych 2 000 zł i braku wpłat: zaległość 2 000 zł do zapłaty."
+na_dzien = 2026-05-31
+brak = ["zaliczka"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+tryb = "MIESIECZNE"
+podatek_od_poczatku_roku = "800"
+wymagane_wczesniej = "2000"
+wplacone_do_terminu = "0"
+wplacone_razem = "0"
+bez_zaliczki = false
+
+[[fakt]]
+id = "prog"
+klucz = "pit.prog_niewplacania"
+wartosc = "1000"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 15"
+cytat = "mogą nie wpłacać zaliczki obliczonej według zasad określonych w ust. 3 i ust. 3f–3h"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 15"
+cytat = "nie przekracza 1000 zł"
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["na_dzien"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "roznica_podatku"
+dzialanie = "roznica"
+z = ["dane.podatek_od_poczatku_roku", "dane.wplacone_do_terminu"]
+wynik = "800"
+podstawy = []
+
+[[rachunek]]
+krok = "roznica_do_progu"
+dzialanie = "wieksza"
+z = ["krok.roznica_podatku", "krok.zero"]
+wynik = "800"
+podstawy = []
+
+[[rachunek]]
+krok = "mozna_nie_wplacac"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.roznica_do_progu", "fakt.prog"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "max_podatek_wymagane"
+dzialanie = "wieksza"
+z = ["dane.podatek_od_poczatku_roku", "dane.wymagane_wczesniej"]
+wynik = "2000"
+podstawy = []
+
+[[rachunek]]
+krok = "wymagane"
+dzialanie = "ustal"
+z = ["krok.mozna_nie_wplacac", "krok.max_podatek_wymagane", "dane.wymagane_wczesniej", "dane.bez_zaliczki", "dane.tryb"]
+wynik = "2000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "nalezna_za_okres"
+dzialanie = "roznica"
+z = ["krok.wymagane", "dane.wymagane_wczesniej"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "zalegla_raw"
+dzialanie = "roznica"
+z = ["dane.wymagane_wczesniej", "dane.wplacone_razem"]
+wynik = "2000"
+podstawy = []
+
+[[rachunek]]
+krok = "zalegla_wczesniejsza"
+dzialanie = "wieksza"
+z = ["krok.zalegla_raw", "krok.zero"]
+wynik = "2000"
+podstawy = []
+
+[[rachunek]]
+krok = "do_zaplaty_raw"
+dzialanie = "roznica"
+z = ["krok.wymagane", "dane.wplacone_razem"]
+wynik = "2000"
+podstawy = []
+
+[[rachunek]]
+krok = "do_zaplaty"
+dzialanie = "wieksza"
+z = ["krok.do_zaplaty_raw", "krok.zero"]
+wynik = "2000"
+podstawy = []
+
+[[rachunek]]
+krok = "dobrowolna_raw"
+dzialanie = "roznica"
+z = ["dane.podatek_od_poczatku_roku", "dane.wplacone_razem"]
+wynik = "800"
+podstawy = []
+
+[[rachunek]]
+krok = "dobrowolna_po_zaplacie"
+dzialanie = "roznica"
+z = ["krok.dobrowolna_raw", "krok.do_zaplaty"]
+wynik = "-1200"
+podstawy = []
+
+[[rachunek]]
+krok = "dobrowolna"
+dzialanie = "wieksza"
+z = ["krok.dobrowolna_po_zaplacie", "krok.zero"]
+wynik = "0"
+podstawy = []
+
+[wynik]
+wymagane = "2000"
+nalezna_za_okres = "0"
+zalegla_wczesniejsza = "2000"
+do_zaplaty = "2000"
+dobrowolna = "0"
+
+[ustalenia]
+mozna_nie_wplacac = true

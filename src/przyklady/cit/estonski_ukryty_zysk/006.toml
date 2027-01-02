@@ -96,3 +96,17 @@ dochod = "0.00"
 [autor]
 sesja = "300-E20-CitEst1"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B02"
+dzien = 2027-01-02
+skrot = "1a706468a8d995e11df52dc5f588d93d21eb41b55648182a824525dcdee1fbc2"
+podstawy = ["DU/1992/86 art. 28m ust. 3 (wstęp)", "DU/2026/1585 art. 2 pkt 16 lit. a", "DU/1992/86 art. 28m ust. 3 pkt 3", "DU/1992/86 art. 28m ust. 6 pkt 2"]
+rachunek = "max(0; 9000.00 - 10000.00) = 0.00"
+
+[sprawdzenie.wynik]
+"dochod" = "0.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2026/1585 art. 4 ust. 2; DU/2026/1585 art. 6. Tylko drugi rachunek podaje: DU/1992/86 art. 28m ust. 3 (wstęp); DU/1992/86 art. 28m ust. 6 pkt 2."

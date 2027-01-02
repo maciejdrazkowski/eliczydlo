@@ -1,0 +1,23 @@
+opis = "Osoba o ograniczonym obowiązku podatkowym bez podanego urzędu dla osób zagranicznych: program nie wskazuje urzędu."
+na_dzien = 2027-04-30
+brak = ["urzad_w_dniu", "urzad_ostatni", "urzad_zagraniczny"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rezydencja = "OGRANICZONY"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 45 ust. 1c"
+cytat = "właściwy w sprawach opodatkowania osób zagranicznych wykonuje swoje zadania"
+
+[odmowa]
+kod = "pit.zeznanie_brak_urzedu_zagranicznego"
+pole = "urzad_zagraniczny"
+z = ["dane.rezydencja"]
+podstawy = [1]

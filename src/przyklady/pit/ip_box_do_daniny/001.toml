@@ -1,0 +1,30 @@
+opis = "Rok 2026: dochód z IP Box 39 000 zł nie wchodzi do podstawy daniny solidarnościowej, bo art. 30h ust. 2 do końca 2026 roku nie wymienia art. 30ca."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "39000.00"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30h ust. 2"
+cytat = "na zasadach określonych w art. 27 ust. 1, 9 i 9a, art. 30b, art. 30c oraz art. 30f"
+
+[[rachunek]]
+krok = "ip_box_danina"
+dzialanie = "zero"
+z = ["dane.podstawa"]
+wynik = "0.00"
+podstawy = [1]
+
+[wynik]
+ip_box_danina = "0.00"
+
+[autor]
+sesja = "330-E39-PitBR"
+dzien = 2027-01-02

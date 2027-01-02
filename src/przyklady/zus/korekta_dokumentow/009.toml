@@ -1,0 +1,110 @@
+opis = "Własna korekta z 27.02.2027 (sobota): termin 7 dni wypada w sobotę 6.03.2027 i nie przesuwa się na dzień roboczy. Różnica 2,21 zł, raport korygujący."
+na_dzien = 2027-02-27
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+przyczyna = "WLASNA"
+dzien = 2027-02-27
+roznica_podstawy = "2.21"
+podstawa_deklarowana = false
+obnizenie_deklarowanej = false
+tylko_deklaracja = false
+
+[[pominiete]]
+pole = "obnizenie_deklarowanej"
+powod = "Obniżenie podstawy to odmowa, a ten przykład jej nie dotyczy."
+podstawy = []
+
+[[rachunek]]
+krok = "prog"
+dzialanie = "przyjmij"
+z = ["fakt.prog"]
+wynik = "2.20"
+podstawy = [1]
+
+[[rachunek]]
+krok = "prog_nieprzekroczony"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.roznica_podstawy", "krok.prog"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "korekta_wymagana"
+dzialanie = "ustal"
+z = ["dane.podstawa_deklarowana", "krok.prog_nieprzekroczony"]
+wynik = true
+podstawy = [1, 4]
+
+[[rachunek]]
+krok = "raport_korygujacy"
+dzialanie = "ustal"
+z = ["dane.tylko_deklaracja"]
+wynik = true
+podstawy = [4, 5]
+
+[[rachunek]]
+krok = "po_kontroli"
+dzialanie = "ustal"
+z = ["dane.przyczyna"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "zus.termin_korekty"
+dzialanie = "przesun:DNI"
+z = ["dane.dzien", "fakt.termin"]
+wynik = 2027-03-06
+podstawy = [2]
+
+[[fakt]]
+id = "prog"
+klucz = "zus.korekta_prog_podstawy"
+wartosc = "2.20"
+podstawy = [1]
+
+[[fakt]]
+id = "termin"
+klucz = "zus.termin_korekty"
+wartosc = "7"
+czesc = "liczba"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 41 ust. 6a"
+cytat = "Nie koryguje się danych podanych w imiennym raporcie miesięcznym w przypadku stwierdzenia przez płatnika składek we własnym zakresie lub przez Zakład różnicy w podstawie wymiaru składek w wysokości nieprzekraczającej 2,20 zł"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 41 ust. 7a"
+cytat = "Płatnik składek jest obowiązany złożyć imienny raport miesięczny korygujący, o którym mowa w ust. 6, w terminie 7 dni od dnia stwierdzenia nieprawidłowości we własnym zakresie lub otrzymania zawiadomienia o stwierdzeniu nieprawidłowości przez Zakład"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 41 ust. 7b pkt 2"
+cytat = "imienny raport miesięczny korygujący powinien być złożony niepóźniej niż w terminie 30 dni od dnia otrzymania protokołu kontroli"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 47 ust. 3"
+cytat = "Płatnik składek jest obowiązany złożyć, z zastrzeżeniem ust. 3a, deklarację rozliczeniową korygującą w formie nowego dokumentu zawierającego wszystkie prawidłowe dane określone w art. 46 ust. 4 w każdym przypadku, o którym mowa w art. 41 ust. 6, łącznie z raportem miesięcznym korygującym"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 47 ust. 3a"
+cytat = "Imiennych raportów miesięcznych nie składa się w przypadku, gdy korekta dotyczy wyłącznie danych wykazanych w deklaracji rozliczeniowej."
+
+[ustalenia]
+korekta_wymagana = true
+raport_korygujacy = true
+"zus.termin_korekty" = 2027-03-06
+
+[autor]
+sesja = "336-E45-Zus"
+dzien = 2027-01-02

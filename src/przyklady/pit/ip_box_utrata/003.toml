@@ -1,0 +1,33 @@
+opis = "Ryczałt: trzeba rozliczyć podatek 5 % z wcześniejszych lat, a program tego przy ryczałcie nie liczy, więc odmawia."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "CZYNNY"
+
+[dane]
+lata = [
+  { rok = "2025", kwalifikowany = "20000.00", podstawa_surowa = "50000.00", podatek = "2500.00" },
+  { rok = "2026", kwalifikowany = "10000.00", podstawa_surowa = "10000.00", podatek = "500.00" },
+]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30ca ust. 13"
+cytat = "W tym przypadku od podatku obliczonego od łącznej sumy dochodów odlicza się podatek zapłacony na podstawie ust. 1"
+
+[[pominiete]]
+pole = "lata"
+powod = "Przy ryczałcie program odmawia przed rachunkiem, więc lata nie wchodzą do obliczeń."
+podstawy = [1]
+
+[odmowa]
+kod = "pit.ip_box_utrata_ryczalt"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "330-E39-PitBR"
+dzien = 2027-01-02

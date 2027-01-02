@@ -1,5 +1,6 @@
 opis = "Zarejestrowany zwolniony zmienia 1.01.2027 tylko dane z NIP: trzecie zdanie jest już skreślone, obowiązku nie ma."
 na_dzien = 2027-01-01
+brak = ["zmiana_urzedu"]
 
 [cechy]
 forma = "JDG"
@@ -10,7 +11,6 @@ vat = "ZWOLNIONY"
 [dane]
 zarejestrowany = true
 tylko_dane_z_nip = true
-zmiana_urzedu = false
 
 [[podstawa]]
 eli = "DU/2004/535"

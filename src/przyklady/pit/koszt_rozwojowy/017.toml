@@ -1,0 +1,38 @@
+opis = "przed 9.01.2025"
+na_dzien = 2025-01-08
+brak = ["liczba_miesiecy", "data_zakonczenia"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+sposob = "W_MIESIACU"
+kwota = "12000.00"
+data_poniesienia = 2025-01-08
+
+[[pominiete]]
+pole = "sposob"
+powod = "wybiera gałąź, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "kwota"
+powod = "odmowa zapada przed rachunkiem, więc pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "data_poniesienia"
+powod = "odmowa zapada przed rachunkiem, więc pole nie wchodzi do rachunku"
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = []
+podstawy = []
+
+[autor]
+sesja = "333-E42-PitKwoty"
+dzien = 2027-01-02

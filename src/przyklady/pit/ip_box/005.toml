@@ -1,0 +1,215 @@
+opis = "Jedno prawo IP Box: dochód 60 000 zł, strata z 2020 roku już nieważna, strata z 2021 roku 2 000 zł i B+R bieżące 5 000 zł: podstawa 53 000 zł, podatek 2 650 zł."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+prawa = [
+  { id = "1", mozna_ustalic = true, utracone = false, czesci = [ { przychod = "100000.00", koszt = "40000.00", udzial_licznik = "1", udzial_mianownik = "1" } ], nexus_a = "1.00", nexus_b = "0.00", nexus_c = "0.00", nexus_d = "0.00", br_biezace = "5000.00", straty = [ { id = "1", rok = "2020", kwota = "1000.00" }, { id = "2", rok = "2021", kwota = "2000.00" } ], br_reszty = [  ] },
+]
+
+[[fakt]]
+id = "stawka"
+klucz = "pit.ip_box_stawka"
+wartosc = "0.05"
+podstawy = [1]
+
+[[fakt]]
+id = "mnoznik"
+klucz = "pit.ip_box_mnoznik"
+wartosc = "1.3"
+podstawy = [2]
+
+[[fakt]]
+id = "maksimum"
+klucz = "pit.ip_box_wskaznik_max"
+wartosc = "1"
+podstawy = [3]
+
+[[fakt]]
+id = "lata_straty"
+klucz = "pit.ip_box_lata_straty"
+wartosc = "5"
+podstawy = [5]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30ca ust. 1"
+cytat = "wynosi 5 % podstawy opodatkowania"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30ca ust. 4"
+cytat = "w którym poszczególne litery oznaczają koszty faktycznie poniesione przez podatnika na"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30ca ust. 6"
+cytat = "jest większa od 1, przyjmuje się, że wartość ta wynosi 1"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "zaokrągla się do pełnych złotych w ten sposób, że końcówki kwot wynoszące mniej niż 50 groszy pomija się, a końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30ca ust. 10"
+cytat = "O wysokość straty z kwalifikowanych praw własności intelektualnej poniesionej w roku podatkowym obniża się dochód osiągnięty w najbliższych kolejno następujących po sobie 5 latach podatkowych"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26e ust. 8"
+cytat = "dokonuje się w zeznaniach za kolejno następujące po sobie sześć lat podatkowych następujących bezpośrednio po roku, w którym podatnik skorzystał lub miał prawo skorzystać z odliczenia"
+
+[[rachunek]]
+krok = "netto"
+dzialanie = "roznica"
+z = ["dane.prawa.0.czesci.0.przychod", "dane.prawa.0.czesci.0.koszt"]
+wynik = "60000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "strata_2020_wazna"
+dzialanie = "ustal"
+z = ["dane.prawa.0.straty.0.rok", "na_dzien", "fakt.lata_straty"]
+wynik = false
+podstawy = [5]
+
+[[rachunek]]
+krok = "strata_2020_uzyto"
+dzialanie = "zero"
+z = ["krok.strata_2020_wazna"]
+wynik = "0.00"
+podstawy = [5]
+
+[[rachunek]]
+krok = "wolne_1"
+dzialanie = "roznica"
+z = ["krok.netto", "krok.strata_2020_uzyto"]
+wynik = "60000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "strata_2021_uzyto"
+dzialanie = "mniejsza"
+z = ["dane.prawa.0.straty.1.kwota", "krok.wolne_1"]
+wynik = "2000.00"
+podstawy = [5]
+
+[[rachunek]]
+krok = "wolne_2"
+dzialanie = "roznica"
+z = ["krok.wolne_1", "krok.strata_2021_uzyto"]
+wynik = "58000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "br_uzyto"
+dzialanie = "mniejsza"
+z = ["dane.prawa.0.br_biezace", "krok.wolne_2"]
+wynik = "5000.00"
+podstawy = [6]
+
+[[rachunek]]
+krok = "do_wskaznika"
+dzialanie = "roznica"
+z = ["krok.wolne_2", "krok.br_uzyto"]
+wynik = "53000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "nexus_ab"
+dzialanie = "suma"
+z = ["dane.prawa.0.nexus_a", "dane.prawa.0.nexus_b"]
+wynik = "1.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "licznik"
+dzialanie = "iloczyn"
+z = ["krok.nexus_ab", "fakt.mnoznik"]
+wynik = "1.30"
+podstawy = [2]
+
+[[rachunek]]
+krok = "mianownik"
+dzialanie = "suma"
+z = ["dane.prawa.0.nexus_a", "dane.prawa.0.nexus_b", "dane.prawa.0.nexus_c", "dane.prawa.0.nexus_d"]
+wynik = "1.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "wskaznik_surowy"
+dzialanie = "iloraz"
+z = ["krok.licznik", "krok.mianownik"]
+wynik = "1.30"
+podstawy = [2]
+
+[[rachunek]]
+krok = "wskaznik"
+dzialanie = "mniejsza"
+z = ["krok.wskaznik_surowy", "fakt.maksimum"]
+wynik = "1.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "kwalifikowany"
+dzialanie = "iloczyn"
+z = ["krok.do_wskaznika", "krok.wskaznik"]
+wynik = "53000.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.kwalifikowany"]
+wynik = "53000"
+podstawy = [4]
+
+[[rachunek]]
+krok = "podatek_surowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "fakt.stawka"]
+wynik = "2650.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_surowy"]
+wynik = "2650"
+podstawy = [4]
+
+[[rachunek]]
+krok = "poza_5"
+dzialanie = "roznica"
+z = ["krok.do_wskaznika", "krok.kwalifikowany"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "dochod_wylaczony"
+dzialanie = "roznica"
+z = ["krok.netto", "krok.poza_5"]
+wynik = "60000.00"
+podstawy = []
+
+[wynik]
+podstawa = "53000"
+podatek = "2650"
+dochod_wylaczony = "60000.00"
+dochod_poza_5 = "0.00"
+przychod_razem = "100000.00"
+koszt_razem = "40000.00"
+dochod_razem = "60000.00"
+br_razem = "5000.00"
+strata_razem = "0.00"
+
+[autor]
+sesja = "330-E39-PitBR"
+dzien = 2027-01-02

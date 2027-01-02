@@ -86,7 +86,7 @@ wynik = "1"
 podstawy = [3]
 
 [[rachunek]]
-krok = "stawka.1"
+krok = "stawka_k1"
 dzialanie = "przyjmij"
 z = ["fakt.stawka1"]
 wynik = "92.67"
@@ -100,37 +100,37 @@ wynik = "30"
 podstawy = [2]
 
 [[rachunek]]
-krok = "stawka_za_dni.0.1"
+krok = "stawka_za_dni_d0_k1"
 dzialanie = "iloczyn"
-z = ["krok.stawka.1", "dane.dzieci.0.dni.0.dni"]
+z = ["krok.stawka_k1", "dane.dzieci.0.dni.0.dni"]
 wynik = "556.02"
 podstawy = [2]
 
 [[rachunek]]
-krok = "za_dni.0.1"
+krok = "za_dni_d0_k1"
 dzialanie = "iloraz"
-z = ["krok.stawka_za_dni.0.1", "krok.dni_miesiaca_krok"]
+z = ["krok.stawka_za_dni_d0_k1", "krok.dni_miesiaca_krok"]
 wynik = "18.534"
 podstawy = [2]
 
 [[rachunek]]
-krok = "suma_dziecka.0"
+krok = "suma_dziecka_d0"
 dzialanie = "suma"
-z = ["krok.za_dni.0.1"]
+z = ["krok.za_dni_d0_k1"]
 wynik = "18.534"
 podstawy = [3]
 
 [[rachunek]]
-krok = "dziecko.0"
+krok = "dziecko_d0"
 dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
-z = ["krok.suma_dziecka.0"]
+z = ["krok.suma_dziecka_d0"]
 wynik = "18.53"
 podstawy = []
 
 [[rachunek]]
 krok = "przysluguje"
 dzialanie = "suma"
-z = ["krok.dziecko.0"]
+z = ["krok.dziecko_d0"]
 wynik = "18.53"
 podstawy = [3]
 

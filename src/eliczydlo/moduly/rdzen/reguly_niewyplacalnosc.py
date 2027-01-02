@@ -67,10 +67,11 @@ class _Warunek:
     przepisy: tuple[Podstawa, ...]
 
 
-def _brak_danych() -> Odmowa:
+def _brak_danych(przepisy: tuple[Podstawa, ...]) -> Odmowa:
     return Odmowa(
         kod="rdzen.brak_danych_niewyplacalnosci",
         komunikat="Nie ma danych do sprawdzenia.",
+        przepisy=przepisy,
         co_dalej="Wpisz najstarszy niezapłacony termin albo majątek i długi.",
         pole="najstarszy_termin",
     )
@@ -125,6 +126,7 @@ def _majatek(r: Rachunek, d: DaneNiewyplacalnosci, dlugi: Decimal, majatek: Deci
             komunikat="Nie wiadomo, od kiedy długi przewyższają majątek.",
             co_dalej="Wpisz ten dzień.",
             pole="przewaga_od",
+            przepisy=(PU_11_2,),
         )
     koniec = r.przesun(
         "przewaga_koniec",
@@ -171,11 +173,11 @@ def _niewyplacalnosc(r: Rachunek, bazy: tuple[date | None, ...], przepisy: tuple
 def niewyplacalnosc_osoby(r: Rachunek, d: DaneNiewyplacalnosci) -> Obliczenie:
     # JDG i spółka cywilna nie mają majątku z art. 11 ust. 2, więc ocenia się tylko płynność.
     if d.utrata_zdolnosci is None and d.najstarszy_termin is None:
-        raise _brak_danych()
+        raise _brak_danych((PU_11_1, PU_11_1A))
     plynnosc = _plynnosc(r, d)
     if r.cechy.forma is Forma.SPOLKA_CYWILNA:
         r.ustal(
-            "dluznik",
+            "dluznik_kazdy_wspolnik",
             "Dłużnik",
             "każdy wspólnik",
             "W spółce cywilnej dłużnikiem jest każdy wspólnik.",
@@ -188,14 +190,14 @@ def niewyplacalnosc_osoby(r: Rachunek, d: DaneNiewyplacalnosci) -> Obliczenie:
 def niewyplacalnosc_spolki(r: Rachunek, d: DaneNiewyplacalnosci) -> Obliczenie:
     # Długi i majątek muszą być podane razem, bo sama jedna kwota nie pozwala ocenić przesłanki z art. 11 ust. 2.
     if (d.dlugi is None) != (d.majatek is None):
-        raise _brak_danych()
+        raise _brak_danych((PU_11_2,))
     if d.dlugi is None and d.utrata_zdolnosci is None and d.najstarszy_termin is None:
-        raise _brak_danych()
+        raise _brak_danych((PU_11_1, PU_11_1A, PU_11_2))
     plynnosc = _plynnosc(r, d) if d.utrata_zdolnosci is not None or d.najstarszy_termin is not None else None
     majatek = _majatek(r, d, d.dlugi, d.majatek) if d.dlugi is not None and d.majatek is not None else None
     if _niewyplacalnosc(r, (plynnosc, majatek), (PU_11_1, PU_11_1A, PU_11_2)):
         r.ustal(
-            "obowiazani",
+            "obowiazani_czlonkowie_zarzadu",
             "Obowiązani do wniosku o upadłość",
             "każdy członek zarządu, samodzielnie lub łącznie",
             "Członek odpowiada za szkodę, chyba że nie ponosi winy. Szkodę domniemywa się w wysokości niezaspokojonej wierzytelności.",
@@ -296,6 +298,21 @@ def _zwolniony(r: Rachunek, d: DaneOdpowiedzialnosci) -> bool:
 def odpowiedzialnosc_zarzadu(r: Rachunek, d: DaneOdpowiedzialnosci) -> Obliczenie:
     przepisy = _przepisy(d.rodzaj)
     kwota = r.dana("kwota", "Zaległość spółki", d.kwota, Jednostka.ZL)
+    # Oba warunki wejścia zapisuje się zawsze, żeby ślad pokazywał, dlaczego odpowiedzialność powstaje albo nie.
+    r.ustal(
+        "bezskutecznosc",
+        "Egzekucja z majątku spółki bezskuteczna",
+        d.egzekucja_bezskuteczna,
+        "Egzekucja z majątku spółki okazała się bezskuteczna.",
+        przepisy,
+    )
+    r.ustal(
+        "w_kadencji",
+        "Bezskuteczna egzekucja stwierdzona w kadencji członka zarządu",
+        d.w_kadencji,
+        "Bezskuteczna egzekucja została stwierdzona w czasie kadencji członka zarządu.",
+        przepisy,
+    )
     if not d.egzekucja_bezskuteczna:
         do_zaplaty = r.zero(
             "do_zaplaty",

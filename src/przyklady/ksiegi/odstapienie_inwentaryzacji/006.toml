@@ -1,0 +1,43 @@
+opis = "Jednoosobowa działalność prowadząca KPiR nie ma inwentaryzacji z ksiąg rachunkowych, więc odmowa."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+powod = "POLACZENIE_LUB_PODZIAL"
+umowa_pisemna = true
+zawieszona_caly_rok = false
+odpisy_lub_inne_zdarzenia = false
+
+[[pominiete]]
+pole = "powod"
+powod = "firma prowadzi KPiR, więc odstąpienie od inwentaryzacji z ksiąg nie dotyczy jej"
+podstawy = []
+
+[[pominiete]]
+pole = "umowa_pisemna"
+powod = "firma prowadzi KPiR, więc odstąpienie od inwentaryzacji nie dotyczy jej"
+podstawy = []
+
+[[pominiete]]
+pole = "zawieszona_caly_rok"
+powod = "firma prowadzi KPiR, więc odstąpienie od inwentaryzacji nie dotyczy jej"
+podstawy = []
+
+[[pominiete]]
+pole = "odpisy_lub_inne_zdarzenia"
+powod = "firma prowadzi KPiR, więc odstąpienie od inwentaryzacji nie dotyczy jej"
+podstawy = []
+
+[odmowa]
+kod = "ksiegi.nie_prowadzi_ksiag"
+z = []
+podstawy = []
+
+[autor]
+sesja = "337-E46-KsiegiB"
+dzien = 2027-01-02

@@ -1,0 +1,173 @@
+opis = "Wierzytelność z terminem 3.10.2026: 90. dzień wypada 1.01.2027, poza rokiem 2026, więc w 2026 nie ma zmniejszenia i przychód 17 % zostaje 5 000 zł."
+na_dzien = 2026-12-31
+brak = ["koniec_rozliczen"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+okres = { od = 2026-01-01, do = 2026-12-31 }
+dzien_zlozenia = 2027-04-30
+czesci = [{ kod = "D_170", zrodlo = "DZIALALNOSC", stawka = "0.17", przychod = "5000" }]
+wagi = ["5000"]
+pozycje = [{ klucz = "s1", numer = "FV/2026/03", rodzaj = "WIERZYTELNOSC", kwota = "1000", brutto = "1000", termin_zaplaty = 2026-10-03, data_dokumentu = 2026-09-01, zaplaty = [], udzial_licznik = "1", udzial_mianownik = "1", korzysta = true, dluznik_w_postepowaniu = false, dzialalnosc_w_polsce = true, powiazani = false, w_kosztach_pit = false, przychod_kasowy = false }]
+
+[[pominiete]]
+pole = "wagi"
+powod = "Przy jednej części przychodu podział zwiększenia i zmniejszenia przypada w całości na nią, więc wagi nie wchodzą do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "dzien_zlozenia"
+powod = "Prawo do zmniejszenia powstaje po końcu okresu, więc dzień złożenia nie wchodzi do rachunku."
+podstawy = [1]
+
+[[fakt]]
+id = "dni"
+klucz = "ryczalt.zatory_dni"
+wartosc = "90"
+podstawy = [1]
+
+[[fakt]]
+id = "wiek"
+klucz = "ryczalt.zatory_wiek_dokumentu"
+wartosc = "2"
+podstawy = [3]
+
+[[fakt]]
+id = "przeniesienie"
+klucz = "ryczalt.zatory_przeniesienie"
+wartosc = "3"
+podstawy = [4]
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 11 ust. 4"
+cytat = "w którym upłynęło 90 dni od dnia upływu terminu zapłaty określonego na fakturze lub rachunku lub w umowie"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 11 ust. 11"
+cytat = "Okres 90 dni, o którym mowa w ust. 4, liczy się począwszy od pierwszego dnia następującego po określonym na fakturze lub rachunku lub w umowie upływie terminu do uregulowania zobowiązania"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 11 ust. 10"
+cytat = "od daty wystawienia faktury lub rachunku lub zawarcia umowy dokumentującej wierzytelność nie upłynęły 2 lata, licząc od końca roku kalendarzowego, w którym wystawiono fakturę lub rachunek"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 11 ust. 5"
+cytat = "nie dłużej jednak niż przez okres trzech lat, licząc od końca roku podatkowego, za który powstało prawo do zmniejszenia"
+
+[[rachunek]]
+krok = "dzien_prawa.s1"
+dzialanie = "przesun:DNI"
+z = ["dane.pozycje.0.termin_zaplaty", "fakt.dni"]
+wynik = 2027-01-01
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "w_okresie.s1"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["krok.dzien_prawa.s1", "dane.okres.do"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "ujeto.s1"
+dzialanie = "zero"
+z = ["krok.w_okresie.s1"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "nowe_zmniejszenie.s1"
+dzialanie = "suma"
+z = ["krok.ujeto.s1"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "zwiekszenie.s1"
+dzialanie = "zero"
+z = ["krok.w_okresie.s1"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zwiekszenia"
+dzialanie = "suma"
+z = ["krok.zwiekszenie.s1"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "dostepne.D_170"
+dzialanie = "suma"
+z = ["dane.czesci.0.przychod", "krok.zwiekszenia"]
+wynik = "5000"
+podstawy = []
+
+[[rachunek]]
+krok = "zmniejszenia_uzyte"
+dzialanie = "mniejsza"
+z = ["krok.nowe_zmniejszenie.s1", "krok.dostepne.D_170"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "uzyte.s1"
+dzialanie = "mniejsza"
+z = ["krok.nowe_zmniejszenie.s1", "krok.zmniejszenia_uzyte"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "reszta.s1"
+dzialanie = "roznica"
+z = ["krok.nowe_zmniejszenie.s1", "krok.uzyte.s1"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "nierozliczone"
+dzialanie = "suma"
+z = ["krok.reszta.s1"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "reszty_uzyte"
+dzialanie = "zero"
+z = ["krok.zmniejszenia_uzyte"]
+wynik = "0"
+podstawy = [4]
+
+[[rachunek]]
+krok = "po_zmniejszeniu.D_170"
+dzialanie = "roznica"
+z = ["krok.dostepne.D_170", "krok.zmniejszenia_uzyte"]
+wynik = "5000"
+podstawy = []
+
+[[rachunek]]
+krok = "po_zatorach.D_170"
+dzialanie = "roznica"
+z = ["krok.po_zmniejszeniu.D_170", "krok.reszty_uzyte"]
+wynik = "5000"
+podstawy = []
+
+[wynik]
+"po_zatorach.D_170" = "5000"
+zwiekszenia = "0"
+zmniejszenia_uzyte = "0"
+reszty_uzyte = "0"
+nierozliczone = "0"
+
+[autor]
+sesja = "329-E38-Zatory"
+dzien = 2027-01-02

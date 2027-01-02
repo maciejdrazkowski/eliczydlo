@@ -1,4 +1,4 @@
-opis = "Zarejestrowany zwolniony traci zwolnienie 14.06.2027: aktualizacja VAT-R do dnia przed utratą."
+opis = "Zarejestrowany zwolniony traci zwolnienie 14.06.2027: aktualizacja VAT-R do dnia przed utratą, czyli 13.06.2027."
 na_dzien = 2027-06-14
 
 [cechy]
@@ -30,15 +30,8 @@ cytat = "a w przypadku podatników zarejestrowanych jako podatnicy VAT zwolnieni
 
 [[rachunek]]
 krok = "vat.vat_r_utrata_zwolnienia"
-dzialanie = "przesun:DNI"
+dzialanie = "ustal"
 z = ["na_dzien", "fakt.utrata"]
-wynik = 2027-06-13
-podstawy = [1]
-
-[[rachunek]]
-krok = "vat.vat_r_utrata_zwolnienia.ustawowy"
-dzialanie = "przyjmij"
-z = ["krok.vat.vat_r_utrata_zwolnienia"]
 wynik = 2027-06-13
 podstawy = [1]
 
@@ -60,7 +53,6 @@ podstawy = [1]
 obowiazek = true
 rodzaj_zgloszenia = "aktualizacja VAT-R"
 "vat.vat_r_utrata_zwolnienia" = 2027-06-13
-"vat.vat_r_utrata_zwolnienia.ustawowy" = 2027-06-13
 
 [autor]
 sesja = "318-E30-VatB"

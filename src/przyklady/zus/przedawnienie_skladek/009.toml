@@ -1,0 +1,52 @@
+opis = "Dwa zawieszenia biegu przedawnienia nakładają się na siebie (1.03–10.03.2024 i 5.03–15.03.2024): nie da się ustalić terminu, bo okresy trzeba najpierw połączyć."
+na_dzien = 2027-01-02
+brak = ["bieg_na_nowo"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "SKLADKI"
+dzien_odniesienia = 2021-01-20
+zabezpieczona = false
+
+[[dane.zawieszenia]]
+od = 2024-03-01
+do = 2024-03-10
+
+[[dane.zawieszenia]]
+od = 2024-03-05
+do = 2024-03-15
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Odmowa zapada przed liczeniem początku biegu, więc rodzaj należności nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "dzien_odniesienia"
+powod = "Odmowa zapada przed liczeniem początku biegu, więc termin płatności nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "zabezpieczona"
+powod = "Odmowa zapada przed liczeniem początku biegu, więc zabezpieczenie nie wchodzi do rachunku."
+podstawy = []
+
+[[odmowa]]
+kod = "zus.zawieszenia_nakladaja_sie"
+pole = "zawieszenia"
+z = ["dane.zawieszenia.0.od", "dane.zawieszenia.1.od"]
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 24 ust. 5b"
+cytat = "Bieg terminu przedawnienia zostaje zawieszony od pierwszego dnia miesiąca"
+
+[autor]
+sesja = "336-E45-Zus"
+dzien = 2027-01-02

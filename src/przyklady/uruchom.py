@@ -184,7 +184,11 @@ def _wartosc_pola(pole: str, wartosc: object, typ: object) -> object:
     if isinstance(typ, type) and issubclass(typ, Enum):
         if isinstance(wartosc, str) and wartosc in typ.__members__:
             return typ[wartosc]
-        raise ValueError(f"Pole {pole} ma wartość {wartosc!r}, a {typ.__name__} nie ma takiego członka.")
+        przyklad = next(iter(typ.__members__))
+        raise ValueError(
+            f"Pole {pole} ma wartość {wartosc!r}, a {typ.__name__} nie ma takiego członka. "
+            f"Wpisz nazwę członka, np. {przyklad}, a nie jego wartość."
+        )
     if isinstance(typ, type) and is_dataclass(typ):
         if not isinstance(wartosc, Mapping):
             raise ValueError(f"Pole {pole} ma być tabelą, a jest {wartosc!r}.")

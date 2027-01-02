@@ -31,12 +31,12 @@ klucz = "pit.platnosc_prog_rachunku"
 wartosc = "15000"
 podstawy = [1]
 
-[[fakt]]
+[[okres]]
 id = "brz"
 klucz = "pit.platnosci_brzmienie_2027"
 wartosc = true
 dzien = 2027-01-01
-podstawy = [2]
+podstawy = [3]
 
 [[rachunek]]
 krok = "przez_rachunek_wymagane"
@@ -53,25 +53,18 @@ wynik = true
 podstawy = [1]
 
 [[rachunek]]
-krok = "faktura_wczesniejsza"
-dzialanie = "porownaj_dni:NIE_WIEKSZE"
-z = ["dane.data_faktury", "na_dzien"]
-wynik = true
-podstawy = [3]
-
-[[rachunek]]
 krok = "brzmienie"
 dzialanie = "przyjmij"
-z = ["fakt.brz"]
+z = ["okres.brz"]
 wynik = true
-podstawy = [2]
+podstawy = [3]
 
 [[rachunek]]
 krok = "naruszenie"
 dzialanie = "ustal"
 z = ["krok.brzmienie"]
 wynik = "BRAK"
-podstawy = [2]
+podstawy = [3]
 
 [[rachunek]]
 krok = "kwota_wylaczona"
@@ -181,6 +174,11 @@ cytat = "została dokonana bez pośrednictwa rachunku płatniczego"
 eli = "DU/1991/350"
 jednostka = "art. 22p ust. 2"
 cytat = "w miesiącu, w którym odpowiednio została dokonana płatność bez pośrednictwa rachunku płatniczego"
+
+[[pominiete]]
+pole = "data_faktury"
+powod = "data faktury wyznacza brzmienie przez dzień okresu, sama nie wchodzi do rachunku"
+podstawy = [3]
 
 [autor]
 sesja = "263-E11-Pit-ZleDlugi"

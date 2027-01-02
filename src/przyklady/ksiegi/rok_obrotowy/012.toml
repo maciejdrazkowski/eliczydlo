@@ -1,0 +1,36 @@
+opis = "Koniec ksiąg 14 maja 2027 bez podanej przyczyny zamknięcia: odmowa okres_pola na podstawie_zamkniecia."
+na_dzien = 2027-01-01
+brak = ["przyjety_od", "podstawa_zamkniecia", "koniec_przed_skroceniem"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[autor]
+sesja = "323-E34-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+rodzaj = "KONIEC_KSIAG"
+
+[dane.okres]
+od = 2027-01-01
+do = 2027-05-14
+
+[[pominiete]]
+pole = "okres"
+powod = "Daty okresu nie wchodzą do tego wyniku."
+podstawy = []
+
+[odmowa]
+kod = "ksiegi.okres_pola"
+pole = "podstawa_zamkniecia"
+z = ["dane.rodzaj"]
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 3 ust. 1 pkt 9"
+cytat = "rok kalendarzowy lub inny okres trwający 12 kolejnych pełnych miesięcy kalendarzowych"

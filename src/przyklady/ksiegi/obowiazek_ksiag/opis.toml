@@ -19,6 +19,5 @@ informacja_w_zeznaniu = "o prowadzeniu ksiąg podaje się informację w zeznaniu
 
 [odmowy]
 "ksiegi.brak_przychodow" = "brakuje przychodów za poprzedni rok albo kursu euro"
-"ksiegi.nie_prowadzi_ksiag" = "firma prowadzi KPiR albo ewidencję ryczałtu, więc obowiązek ksiąg rachunkowych jej nie dotyczy"
 "ksiegi.pola_spolki" = "spółka kapitałowa ma podany przychód, a księgi prowadzi bez względu na przychody"
 "ksiegi.zly_dzien_kursu" = "dzień kursu euro nie jest pierwszym dniem roboczym października roku poprzedzającego"

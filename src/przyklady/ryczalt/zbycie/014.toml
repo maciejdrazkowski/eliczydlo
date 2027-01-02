@@ -15,8 +15,8 @@ przychod = "20000.00"
 
 [[podstawa]]
 eli = "DU/1998/930"
-jednostka = "art. 12 ust. 10 pkt 4"
-cytat = "4) składnikami majątku stanowiącymi spółdzielcze prawo do lokalu użytkowego lub udział w takim prawie, które nie podlegają ujęciu w wykazie środków trwałych oraz wartości niematerialnych i prawnych"
+jednostka = "art. 12 ust. 10"
+cytat = "ryczałt od przychodów ewidencjonowanych wynosi 10 % uzyskanego przychodu, nawet jeżeli przed zbyciem zostały wycofane z pozarolniczej działalności gospodarczej, a pomiędzy pierwszym dniem miesiąca następującego po miesiącu, w którym składnik majątku został wycofany z działalności, i dniem jego zbycia nie upłynęło sześć lat"
 
 [[pominiete]]
 pole = "przychod"

@@ -1,0 +1,85 @@
+opis = "Ten sam towar bez prawa do odliczenia przy zakupie: nie podlega opodatkowaniu."
+na_dzien = 2026-04-10
+brak = ["suma_roku_osoby", "cena_jednostkowa", "probka_spelnia_warunki"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "TOWAR_CELE_OSOBISTE"
+cel_firmowy = false
+prawo_do_odliczenia = false
+podstawa = "200.00"
+stawka = "PODSTAWOWA"
+w_ewidencji_osob = false
+pojazd_50 = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 7 ust. 2"
+cytat = "jeżeli podatnikowi przysługiwało, w całości lub w części, prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 29a ust. 2"
+cytat = "W przypadku dostawy towarów, o której mowa w art. 7 ust. 2, podstawą opodatkowania jest cena nabycia towarów lub towarów podobnych"
+
+[[rachunek]]
+krok = "opodatkowane"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.prawo_do_odliczenia"]
+wynik = false
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zero"
+z = ["krok.opodatkowane"]
+wynik = "0.00"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zero"
+z = ["krok.opodatkowane"]
+wynik = "0.00"
+podstawy = [1, 2]
+
+[[pominiete]]
+pole = "cel_firmowy"
+powod = "Przy tym stanie faktycznym dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "podstawa"
+powod = "Przy tym stanie faktycznym dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "stawka"
+powod = "Przy tym stanie faktycznym dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "w_ewidencji_osob"
+powod = "Przy tym stanie faktycznym dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "pojazd_50"
+powod = "Przy tym stanie faktycznym dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[wynik]
+podstawa = "0.00"
+podatek = "0.00"
+
+[ustalenia]
+opodatkowane = false
+
+[autor]
+sesja = "352-E51-VatUe"
+dzien = 2027-01-02

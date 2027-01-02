@@ -1,0 +1,77 @@
+opis = "WDT trójstronna 900,00 trafia do informacji ze znacznikiem 2."
+na_dzien = 2026-03-25
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+grupa = "WDT"
+zarejestrowany_ue = true
+numer_wazny = true
+do_vat_ue = true
+zwolniona_lub_zero = false
+rozlicza_nabywca = false
+trojstronna = true
+kwoty = ["900.00"]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 100 ust. 1 pkt 1"
+cytat = "wewnątrzwspólnotowych dostawach towarów w rozumieniu art. 13 ust. 1 i 3, do których ma zastosowanie art. 42 ust. 1"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 100 ust. 9"
+cytat = "informacja podsumowująca powinna dodatkowo zawierać adnotację"
+
+[[rachunek]]
+krok = "wykazac"
+dzialanie = "ustal"
+z = ["dane.zarejestrowany_ue", "dane.numer_wazny", "dane.grupa", "dane.do_vat_ue"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "trojstronna"
+dzialanie = "ustal"
+z = ["dane.trojstronna"]
+wynik = "2"
+podstawy = [2]
+
+[[rachunek]]
+krok = "suma"
+dzialanie = "suma"
+z = ["dane.kwoty.0"]
+wynik = "900.00"
+podstawy = []
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.suma"]
+wynik = "900"
+podstawy = []
+
+[[pominiete]]
+pole = "zwolniona_lub_zero"
+powod = "Przy tym stanie faktycznym dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "rozlicza_nabywca"
+powod = "Przy tym stanie faktycznym dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[wynik]
+wartosc = "900"
+
+[ustalenia]
+wykazac = true
+trojstronna = "2"
+
+[autor]
+sesja = "352-E51-VatUe"
+dzien = 2027-01-02

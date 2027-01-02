@@ -1,31 +1,37 @@
-opis = "Podatnik zwolniony z VAT w sierpniu 2026 pyta o odliczenie z pojazdu: odmowa, bo zwolniony nie obniża podatku należnego."
-na_dzien = 2026-08-10
+opis = "Pojazd bez podstawy pełnego odliczenia w dniu wejścia w życie wersji przepisu 26.08.2026: odlicza się połowę VAT."
+na_dzien = 2026-08-26
 brak = ["ewidencja_od", "ewidencja_do", "pierwszy_wydatek", "przeslanie_jpk", "zlozenie_vat26"]
 
 [cechy]
 forma = "JDG"
 ksiega = "KPIR"
 opodatkowanie = "SKALA"
-vat = "ZWOLNIONY"
+vat = "CZYNNY"
 
 [dane]
 podstawa = "BRAK"
-dzien = 2026-08-10
+dzien = 2026-08-26
+
+[[fakt]]
+id = "udzial"
+klucz = "vat.pojazd_odliczenie_udzial"
+wartosc = "0.50"
+podstawy = [1]
 
 [[podstawa]]
 eli = "DU/2004/535"
-jednostka = "art. 86 ust. 1"
-cytat = "W zakresie, w jakim towary i usługi są wykorzystywane do wykonywania czynności opodatkowanych, podatnikowi, o którym mowa w art. 15, przysługuje prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego"
+jednostka = "art. 86a ust. 1"
+cytat = "W przypadku wydatków związanych z pojazdami samochodowymi kwotę podatku naliczonego, o której mowa w art. 86 ust. 2, stanowi 50 % kwoty podatku:"
 
-[[podstawa]]
-eli = "DU/2004/535"
-jednostka = "art. 113 ust. 1"
-cytat = "Zwalnia się od podatku sprzedaż dokonywaną przez podatnika posiadającego siedzibę działalności gospodarczej na terytorium kraju, u którego wartość sprzedaży, z wyłączeniem podatku, nie przekroczyła w poprzednim ani bieżącym roku podatkowym kwoty 240 000 zł."
+[[rachunek]]
+krok = "udzial"
+dzialanie = "ustal"
+z = ["dane.podstawa", "dane.dzien", "fakt.udzial"]
+wynik = "0.50"
+podstawy = [1]
 
-[odmowa]
-kod = "vat.tylko_czynny"
-z = ["dane.dzien"]
-podstawy = [1, 2]
+[wynik]
+udzial = "0.50"
 
 [autor]
 sesja = "318-E30-VatB"

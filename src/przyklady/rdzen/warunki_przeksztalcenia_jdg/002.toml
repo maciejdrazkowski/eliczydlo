@@ -22,14 +22,14 @@ tekst = "DU-2000-1037.tj-2024-18.txt:21125"
 
 [[rachunek]]
 krok = "brakuje"
-dzialanie = "nazwy niespełnionych warunków po przecinku"
+dzialanie = "ustal"
 z = ["dane.plan", "dane.opinia_bieglego", "dane.oswiadczenie", "dane.organy", "dane.akt_zalozycielski"]
 wynik = "opinia biegłego, powołanie organów"
 podstawy = [1]
 
 [[rachunek]]
 krok = "komplet"
-dzialanie = "brak braków"
+dzialanie = "ustal"
 z = ["krok.brakuje"]
 wynik = false
 podstawy = [1]

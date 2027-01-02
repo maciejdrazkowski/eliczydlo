@@ -1,0 +1,60 @@
+opis = "Zasada EBC bez podanego kursu i bez dnia kursu: program nie przelicza i pyta o kurs EBC."
+na_dzien = 2026-09-14
+brak = ["kurs", "dzien_kursu"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+kwota = "100.00"
+waluta = "EUR"
+zrodlo = "EBC"
+dzien_odniesienia = 2026-09-14
+ostatni_dzien_ebc = 2026-09-11
+przeznaczenie = "PODSTAWA"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31a ust. 1"
+cytat = "Podatnik może wybrać sposób przeliczania tych kwot na złote według ostatniego kursu wymiany opublikowanego przez Europejski Bank Centralny na ostatni dzień poprzedzający dzień powstania obowiązku podatkowego"
+
+[[rachunek]]
+krok = "ostatni_dzien_przed_odniesieniem"
+dzialanie = "ustal"
+z = ["dane.dzien_odniesienia", "dane.ostatni_dzien_ebc"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "waluta_eur"
+dzialanie = "ustal"
+z = ["dane.kwota", "dane.waluta"]
+wynik = "EUR"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zrodlo_ebc"
+dzialanie = "ustal"
+z = ["dane.zrodlo"]
+wynik = "EBC"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przeznaczenie_podstawa"
+dzialanie = "ustal"
+z = ["dane.przeznaczenie"]
+wynik = "PODSTAWA"
+podstawy = [1]
+
+[odmowa]
+kod = "vat.brak_kursu_ebc_przeliczenia"
+pole = "kurs"
+z = ["dane.kurs", "dane.dzien_kursu"]
+podstawy = [1]
+
+[autor]
+sesja = "317-E29-VatA"
+dzien = 2027-01-02

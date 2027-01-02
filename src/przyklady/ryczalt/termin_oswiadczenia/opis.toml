@@ -1,0 +1,16 @@
+pytanie = "Czy oświadczenie o ryczałcie, rezygnacji albo oświadczenie małżonków złożono w terminie i jaki jest skutek? Termin liczy się od pierwszego przychodu w roku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "RYCZALT, REZYGNACJA, MALZONKOWIE albo MALZONKOWIE_REZYGNACJA"
+pierwszy_przychod = "pierwszy w roku przychód; dla małżonków pierwszy przychód z najmu"
+rozpoczyna = "działalność rozpoczęta w roku: prawda albo fałsz"
+zlozono = "data złożenia oświadczenia; brak, gdy nie wpisano"
+
+[kwoty]
+
+[ustalenia]
+termin = "termin złożenia oświadczenia, gdy nie podano daty złożenia"
+skutek = "przyjete, zasady_ogolne albo bez_zmiany"
+
+[odmowy]

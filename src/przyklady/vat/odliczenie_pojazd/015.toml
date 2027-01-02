@@ -1,27 +1,25 @@
-opis = "Pojazd z ewidencją, ale bez dnia pierwszego wydatku: odmowa, bo termin VAT-26 nie da się ustalić."
-na_dzien = 2026-08-10
-brak = ["ewidencja_do", "pierwszy_wydatek", "przeslanie_jpk", "zlozenie_vat26"]
+opis = "Podatnik zwolniony z VAT we wrześniu 2026 pyta o odliczenie z pojazdu: odmowa, bo zwolniony nie odlicza podatku naliczonego."
+na_dzien = 2026-09-10
+brak = ["ewidencja_od", "ewidencja_do", "pierwszy_wydatek", "przeslanie_jpk", "zlozenie_vat26"]
 
 [cechy]
 forma = "JDG"
 ksiega = "KPIR"
 opodatkowanie = "SKALA"
-vat = "CZYNNY"
+vat = "ZWOLNIONY"
 
 [dane]
-podstawa = "EWIDENCJA"
-dzien = 2026-08-10
-ewidencja_od = 2026-01-01
+podstawa = "BRAK"
+dzien = 2026-09-10
 
 [[podstawa]]
 eli = "DU/2004/535"
-jednostka = "art. 86a ust. 12"
-cytat = "w terminie do 25. dnia miesiąca następującego po miesiącu, w którym poniosą pierwszy wydatek związany z tymi pojazdami"
+jednostka = "art. 88 ust. 4"
+cytat = "Obniżenia kwoty lub zwrotu różnicy podatku należnego nie stosuje się również do podatników, którzy nie są zarejestrowani jako podatnicy VAT czynni, zgodnie z art. 96, z wyłączeniem przypadków, o których mowa w art. 86 ust. 2 pkt 7."
 
 [odmowa]
-kod = "vat.pierwszy_wydatek_nieznany"
-pole = "pierwszy_wydatek"
-z = ["dane.ewidencja_od"]
+kod = "vat.tylko_czynny"
+z = ["dane.podstawa", "dane.dzien"]
 podstawy = [1]
 
 [autor]

@@ -1,0 +1,85 @@
+opis = "Korekta po decyzji: decyzja stała się prawomocna 3.03.2027, różnica nie jest podana. Korekta z raportem w ciągu 7 dni od uprawomocnienia, do 10.03.2027."
+na_dzien = 2027-03-03
+brak = ["roznica_podstawy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+przyczyna = "DECYZJA"
+dzien = 2027-03-03
+podstawa_deklarowana = false
+obnizenie_deklarowanej = false
+tylko_deklaracja = false
+
+[[pominiete]]
+pole = "podstawa_deklarowana"
+powod = "Przy decyzji korekta wynika z uprawomocnienia, a nie z podstawy zadeklarowanej (art. 41 ust. 6b)."
+podstawy = []
+
+[[pominiete]]
+pole = "obnizenie_deklarowanej"
+powod = "Obniżenie podstawy to odmowa, a ten przykład jej nie dotyczy."
+podstawy = []
+
+[[rachunek]]
+krok = "po_kontroli"
+dzialanie = "ustal"
+z = ["dane.przyczyna"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "korekta_wymagana"
+dzialanie = "ustal"
+z = ["dane.przyczyna"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "raport_korygujacy"
+dzialanie = "ustal"
+z = ["dane.tylko_deklaracja"]
+wynik = true
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "zus.termin_korekty"
+dzialanie = "przesun:DNI"
+z = ["dane.dzien", "fakt.termin"]
+wynik = 2027-03-10
+podstawy = [1]
+
+[[fakt]]
+id = "termin"
+klucz = "zus.termin_korekty"
+wartosc = "7"
+czesc = "liczba"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 41 ust. 7b pkt 1"
+cytat = "imienny raport miesięczny korygujący powinien być złożony niepóźniej niż w terminie 7 dni od uprawomocnienia się decyzji"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 47 ust. 3"
+cytat = "Płatnik składek jest obowiązany złożyć, z zastrzeżeniem ust. 3a, deklarację rozliczeniową korygującą w formie nowego dokumentu zawierającego wszystkie prawidłowe dane określone w art. 46 ust. 4 w każdym przypadku, o którym mowa w art. 41 ust. 6, łącznie z raportem miesięcznym korygującym"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 47 ust. 3a"
+cytat = "Imiennych raportów miesięcznych nie składa się w przypadku, gdy korekta dotyczy wyłącznie danych wykazanych w deklaracji rozliczeniowej."
+
+[ustalenia]
+korekta_wymagana = true
+raport_korygujacy = true
+"zus.termin_korekty" = 2027-03-10
+
+[autor]
+sesja = "336-E45-Zus"
+dzien = 2027-01-02

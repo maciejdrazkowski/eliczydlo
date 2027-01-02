@@ -17,10 +17,15 @@ eli = "DU/2004/535"
 jednostka = "art. 113 ust. 12"
 cytat = "uwzględnia się wartość rynkową tych transakcji"
 
+[[pominiete]]
+pole = "wartosc"
+powod = "odmowa przed liczeniem, bez wartości rynkowej wartość sprzedaży nie wchodzi do wyniku"
+podstawy = []
+
 [odmowa]
 kod = "vat.brak_wartosci_rynkowej"
 pole = "wartosc_rynkowa"
-z = []
+z = ["dane.powiazany_zaniza"]
 podstawy = [1]
 
 [autor]

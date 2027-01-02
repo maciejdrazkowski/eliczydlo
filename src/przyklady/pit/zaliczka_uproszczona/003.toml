@@ -1,0 +1,198 @@
+opis = "Liniowy, I 2026: zdrowotna 500 zł zapłacona w miesiącu obniża zaliczkę o 95 zł do 1 805 zł."
+na_dzien = 2026-01-31
+brak = ["zlozone_dwa_lata_wczesniej"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+miesiac = 2026-01-31
+pierwszy_rok_dzialalnosci = "2020"
+zdrowotna_w_miesiacu = "500"
+zdrowotna_wykorzystana = "0"
+bez_zaliczki = false
+
+[[dane.zlozone_rok_wczesniej]]
+rok_dochodu = "2024"
+zlozono = 2025-04-20
+dochod = "120000.00"
+
+[[fakt]]
+id = "czesc_roku"
+klucz = "pit.uproszczona_czesc_roku"
+czesc = "liczba"
+wartosc = "12"
+podstawy = [1]
+
+[[fakt]]
+id = "zmniejszenie"
+klucz = "pit.skala/1/zmniejszenie"
+wartosc = "3600"
+podstawy = [4]
+
+[[fakt]]
+id = "stawka"
+klucz = "pit.skala/1/stawka"
+wartosc = "0.12"
+podstawy = [4]
+
+[[fakt]]
+id = "stawka_uproszczona"
+klucz = "pit.uproszczona_stawka"
+wartosc = "0.19"
+podstawy = [5]
+
+[[fakt]]
+id = "obnizka"
+klucz = "pit.uproszczona_obnizka"
+wartosc = "0.19"
+podstawy = [6]
+
+[[fakt]]
+id = "limit_zdrowotnej"
+klucz = "pit.zdrowotna_limit"
+wartosc = "14100"
+podstawy = [7]
+
+[[pominiete]]
+pole = "bez_zaliczki"
+powod = "zawieszenie nie dotyczy tego przykładu"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 6b"
+cytat = "mogą wpłacać zaliczki miesięczne w danym roku podatkowym w uproszczonej formie w wysokości 1/12 kwoty obliczonej"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 6b"
+cytat = "nie są możliwe wpłaty zaliczek w uproszczonej formie"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 6e"
+cytat = "nie mają zastosowania do podatników, którzy po raz pierwszy podjęli działalność w roku podatkowym albo w roku poprzedzającym rok podatkowy"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27 ust. 1"
+cytat = "12 % minus kwota zmniejszająca podatek 3600 zł"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące mniej niż 50 groszy pomija się, a końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 6h"
+cytat = "przy zastosowaniu stawki podatku w wysokości 19 %"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 6j"
+cytat = "Zaliczkę obliczoną zgodnie z ust. 6h podatnik może obniżyć o kwotę stanowiącą 19 % składki na ubezpieczenie zdrowotne"
+
+[[podstawa]]
+eli = "MP/2025/1274"
+jednostka = "obwieszczenie na 2026 r."
+cytat = "w roku 2026 nie może przekroczyć 14 100 zł"
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.miesiac"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "nie_za_wczesnie"
+dzialanie = "ustal"
+z = ["dane.pierwszy_rok_dzialalnosci", "dane.miesiac"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "prog"
+dzialanie = "iloraz"
+z = ["fakt.zmniejszenie", "fakt.stawka"]
+wynik = "30000"
+podstawy = [4]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "ustal"
+z = ["dane.zlozone_rok_wczesniej.0.dochod", "krok.prog", "krok.nie_za_wczesnie"]
+wynik = "120000"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "podatek_liniowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "fakt.stawka_uproszczona"]
+wynik = "22800"
+podstawy = [5]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_liniowy"]
+wynik = "22800"
+podstawy = [5]
+
+[[rachunek]]
+krok = "jedna_dwunasta"
+dzialanie = "iloraz"
+z = ["krok.podatek", "fakt.czesc_roku"]
+wynik = "1900"
+podstawy = [1]
+
+[[rachunek]]
+krok = "limit_pozostaly"
+dzialanie = "roznica"
+z = ["fakt.limit_zdrowotnej", "dane.zdrowotna_wykorzystana"]
+wynik = "14100"
+podstawy = [7]
+
+[[rachunek]]
+krok = "zdrowotna_do_obnizki"
+dzialanie = "mniejsza"
+z = ["dane.zdrowotna_w_miesiacu", "krok.limit_pozostaly"]
+wynik = "500"
+podstawy = []
+
+[[rachunek]]
+krok = "obnizka_raw"
+dzialanie = "iloczyn"
+z = ["fakt.obnizka", "krok.zdrowotna_do_obnizki"]
+wynik = "95"
+podstawy = [6]
+
+[[rachunek]]
+krok = "obnizka"
+dzialanie = "wieksza"
+z = ["krok.obnizka_raw", "krok.zero"]
+wynik = "95"
+podstawy = []
+
+[[rachunek]]
+krok = "zaliczka_raw"
+dzialanie = "roznica"
+z = ["krok.jedna_dwunasta", "krok.obnizka"]
+wynik = "1805"
+podstawy = []
+
+[[rachunek]]
+krok = "zaliczka"
+dzialanie = "wieksza"
+z = ["krok.zaliczka_raw", "krok.zero"]
+wynik = "1805"
+podstawy = []
+
+[wynik]
+podstawa = "120000"
+zaliczka = "1805"

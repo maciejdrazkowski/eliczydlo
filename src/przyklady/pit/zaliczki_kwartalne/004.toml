@@ -1,0 +1,80 @@
+opis = "Mały podatnik, sprzedaż 2025 r. 8 518 000 zł, limit po zaokrągleniu kursu 4,2588 to 8 518 000 zł: zaliczki kwartalne są dozwolone."
+na_dzien = 2026-12-31
+brak = ["wczesniejsza_dzialalnosc"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rok = "2026"
+rozpoczecie = 2015-03-01
+sprzedaz_brutto_poprzedni_rok = "8518000"
+kurs_euro = "4.2588"
+
+[[pominiete]]
+pole = "rok"
+powod = "rok podatkowy wyznacza na_dzien, w rachunku nie wchodzi"
+podstawy = []
+
+[[fakt]]
+id = "limit_eur"
+klucz = "pit.maly_podatnik_limit"
+wartosc = "2000000"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 5a pkt 20"
+cytat = "nie przekroczyła w poprzednim roku podatkowym wyrażonej w złotych kwoty odpowiadającej równowartości 2 000 000 euro"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 3g"
+cytat = "będący małymi podatnikami oraz podatnicy rozpoczynający prowadzenie działalności gospodarczej, o których mowa w art. 22k ust. 11, mogą wpłacać zaliczki kwartalne"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 3i"
+cytat = "podatnicy informują w zeznaniu"
+
+[[rachunek]]
+krok = "limit_eur_zl"
+dzialanie = "iloczyn"
+z = ["fakt.limit_eur", "dane.kurs_euro"]
+wynik = "8517600"
+podstawy = [1]
+
+[[rachunek]]
+krok = "limit_zl"
+dzialanie = "zaokraglij:TYSIAC_ZL_OD_POLOWY"
+z = ["krok.limit_eur_zl"]
+wynik = "8518000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "sprzedaz_w_limicie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.sprzedaz_brutto_poprzedni_rok", "krok.limit_zl"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwartalne_dozwolone"
+dzialanie = "ustal"
+z = ["dane.rozpoczecie", "krok.sprzedaz_w_limicie"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "wykazac_w_zeznaniu"
+dzialanie = "ustal"
+z = ["krok.kwartalne_dozwolone"]
+wynik = true
+podstawy = [3]
+
+[ustalenia]
+kwartalne_dozwolone = true
+wykazac_w_zeznaniu = true

@@ -1,0 +1,57 @@
+opis = "Faktura poza KSeF wystawiona 4.01.2027 bez daty odbioru nie ma potwierdzonego otrzymania."
+na_dzien = 2027-01-04
+brak = ["przeslano", "numer_nadano", "otrzymano_poza_ksef"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+sposob = "POZA_KSEF"
+nabywca_ust4 = false
+awaria_po_wystawieniu = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106e ust. 1 pkt 1"
+cytat = "datę wystawienia;"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106na ust. 3"
+cytat = "Faktura ustrukturyzowana jest uznana za otrzymaną przy użyciu Krajowego Systemu e-Faktur w dniu przydzielenia w tym systemie numeru identyfikującego tę fakturę."
+
+
+[[rachunek]]
+krok = "data_wystawienia"
+dzialanie = "ustal"
+z = ["dane.sposob", "na_dzien"]
+wynik = 2027-01-04
+podstawy = [1]
+
+[[rachunek]]
+krok = "otrzymana"
+dzialanie = "ustal"
+z = ["dane.sposob"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+data_wystawienia = 2027-01-04
+otrzymana = false
+
+[[pominiete]]
+pole = "nabywca_ust4"
+powod = "w tym stanie faktycznym pole nie wchodzi do wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "awaria_po_wystawieniu"
+powod = "w tym stanie faktycznym pole nie wchodzi do wyniku"
+podstawy = []
+
+[autor]
+sesja = "335-E44-Faktury"
+dzien = 2027-01-02

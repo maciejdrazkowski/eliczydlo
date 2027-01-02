@@ -17,6 +17,16 @@ jednostka = "art. 175 § 1"
 cytat = "Jeżeli wartość wkładów niepieniężnych została znacznie zawyżona"
 tekst = "DU-2000-1037.tj-2024-18.txt:4105"
 
+[[pominiete]]
+pole = "wartosc_wkladu"
+powod = "wkład dotyczy spółki z o.o., a przy JDG kwota nie wchodzi do odmowy"
+podstawy = [1]
+
+[[pominiete]]
+pole = "wartosc_zbywcza"
+powod = "wartość zbywcza dotyczy spółki z o.o., a przy JDG kwota nie wchodzi do odmowy"
+podstawy = [1]
+
 [odmowa]
 kod = "rdzen.aport_tylko_spolka"
 z = []

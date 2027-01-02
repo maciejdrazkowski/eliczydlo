@@ -1,6 +1,6 @@
 opis = "Firma zwolniona z VAT: reguła korekty zmiany prawa dotyczy tylko czynnego podatnika."
 na_dzien = 2027-06-14
-brak = ["rodzaj", "kierunek", "podatek", "odliczono_przy_zakupie", "wartosc_poczatkowa", "rok_oddania", "rok_pierwszej_korekty", "proporcja_roku_zmiany", "koniec_okresu_oddania", "niewykorzystany", "jednorazowo"]
+brak = ["odliczono_przy_zakupie", "wartosc_poczatkowa", "rok_oddania", "proporcja_roku_zmiany", "koniec_okresu_oddania", "niewykorzystany"]
 
 [cechy]
 forma = "JDG"
@@ -21,3 +21,36 @@ podstawy = [1]
 [autor]
 sesja = "207-V3-PrzykladyVat"
 dzien = 2027-01-02
+
+
+[dane]
+rodzaj = "SRODEK_RUCHOMY"
+kierunek = "NABYCIE_PRAWA"
+podatek = "1000.00"
+rok_pierwszej_korekty = "2027"
+jednorazowo = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "pole wymagane przez typ danych, ta gałąź reguły go nie czyta, więc nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "kierunek"
+powod = "pole wymagane przez typ danych, ta gałąź reguły go nie czyta, więc nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "podatek"
+powod = "pole wymagane przez typ danych, ta gałąź reguły go nie czyta, więc nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "rok_pierwszej_korekty"
+powod = "rok zmiany to rok dnia zdarzenia, ta gałąź reguły go nie czyta, więc nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "jednorazowo"
+powod = "pole wymagane przez typ danych, ta gałąź reguły go nie czyta, więc nie wchodzi do rachunku"
+podstawy = []

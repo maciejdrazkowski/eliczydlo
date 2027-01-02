@@ -1,0 +1,97 @@
+# plan N11-2-9, wiersz 9-05, zapłata 23.05 (niedziela, w oknie)
+opis = "Wpłata przed upływem 7 dni od doręczenia informacji o braku wpłaty nie rodzi odsetek."
+na_dzien = 2027-04-30
+
+[cechy]
+forma = "JDG"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+termin_platnosci = 2027-04-30
+doreczono_informacje = 2027-05-17
+zaplacono = 2027-05-23
+
+[[fakt]]
+id = "informacja"
+klucz = "ordynacja.informacja_o_wplacie"
+wartosc = "1"
+czesc = "liczba"
+podstawy = [1]
+
+[[fakt]]
+id = "dni"
+klucz = "ordynacja.wplata_po_informacji"
+wartosc = "7"
+czesc = "liczba"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 35cc ust. 1"
+cytat = "W przypadku braku wpłaty podatku wynikającego z pisma zaakceptowanego automatycznie na koncie w e-Urzędzie Skarbowym właściwy organ podatkowy w terminie miesiąca po dniu upływu terminu płatności informuje podatnika o obowiązku wpłaty podatku w terminie 7 dni od dnia doręczenia tej informacji."
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 35cc ust. 3"
+cytat = "W przypadku dokonania wpłaty podatku w okresie od dnia upływu terminu złożenia pisma do dnia upływu 7-dniowego terminu na dokonanie wpłaty, o którym mowa w ust. 1, nie nalicza się odsetek za zwłokę za okres od dnia następującego po dniu upływu terminu płatności podatku."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 1"
+cytat = "Jeżeli początkiem terminu określonego w dniach jest pewne zdarzenie, przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 3"
+cytat = "Terminy określone w miesiącach kończą się z upływem tego dnia w ostatnim miesiącu, który odpowiada początkowemu dniowi terminu, a gdyby takiego dnia w ostatnim miesiącu nie było – w ostatnim dniu tego miesiąca."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy, chyba że ustawy podatkowe stanowią inaczej."
+
+[[rachunek]]
+krok = "informacja_bazowa"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.termin_platnosci", "fakt.informacja"]
+wynik = 2027-05-30
+podstawy = [1, 4]
+
+[[rachunek]]
+krok = "informacja_do"
+dzialanie = "nastepny_roboczy"
+z = ["krok.informacja_bazowa"]
+wynik = 2027-05-31
+podstawy = [5]
+
+[[rachunek]]
+krok = "zaplac_bazowy"
+dzialanie = "przesun:DNI"
+z = ["dane.doreczono_informacje", "fakt.dni"]
+wynik = 2027-05-24
+podstawy = [1, 3]
+
+[[rachunek]]
+krok = "zaplac_do"
+dzialanie = "nastepny_roboczy"
+z = ["krok.zaplac_bazowy"]
+wynik = 2027-05-24
+podstawy = [5]
+
+[[rachunek]]
+krok = "bez_odsetek"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.zaplacono", "krok.zaplac_do"]
+wynik = true
+podstawy = [2]
+
+[ustalenia]
+informacja_do = 2027-05-31
+zaplac_do = 2027-05-24
+bez_odsetek = true
+
+[autor]
+sesja = "325-E36-OrdD"
+dzien = 2027-01-02

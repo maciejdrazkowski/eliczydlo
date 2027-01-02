@@ -1,0 +1,48 @@
+opis = "Ryczałt: ulga B+R nie działa przy ryczałcie, więc program odmawia bez liczenia odliczenia."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "CZYNNY"
+
+[dane]
+dochod_dzialalnosci = "100000.00"
+dochod_dostepny = "100000.00"
+przyslugujace = "13000.00"
+reszty = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26e ust. 1"
+cytat = "Podatnik uzyskujący przychody ze źródła określonego w art. 10 ust. 1 pkt 3 odlicza od podstawy obliczenia podatku, ustalonej zgodnie z art. 26 ust. 1 lub art. 30c ust. 2"
+
+[[pominiete]]
+pole = "dochod_dzialalnosci"
+powod = "Przy ryczałcie program odmawia przed rachunkiem, więc dana nie wchodzi do obliczeń."
+podstawy = [1]
+
+[[pominiete]]
+pole = "dochod_dostepny"
+powod = "Przy ryczałcie program odmawia przed rachunkiem, więc dana nie wchodzi do obliczeń."
+podstawy = [1]
+
+[[pominiete]]
+pole = "przyslugujace"
+powod = "Przy ryczałcie program odmawia przed rachunkiem, więc dana nie wchodzi do obliczeń."
+podstawy = [1]
+
+[[pominiete]]
+pole = "reszty"
+powod = "Przy ryczałcie program odmawia przed rachunkiem, więc dana nie wchodzi do obliczeń."
+podstawy = [1]
+
+[odmowa]
+kod = "pit.ulga_br_ryczalt"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "330-E39-PitBR"
+dzien = 2027-01-02

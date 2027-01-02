@@ -1,0 +1,26 @@
+pytanie = "Ile wynosi kwota w złotych z kwoty w walucie obcej: według kursu NBP z ostatniego dnia roboczego przed dniem odniesienia, czy według ostatniego kursu EBC przed tym dniem?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+kwota = "kwota w walucie obcej, napis z liczbą"
+waluta = "kod waluty obcej, np. EUR albo USD"
+zrodlo = "NBP albo EBC: źródło kursu"
+kurs = "kurs w złotych za jednostkę waluty; brak, gdy nie podano"
+dzien_kursu = "dzień, z którego pochodzi kurs; brak, gdy nie podano"
+dzien_odniesienia = "dzień obowiązku albo dzień wystawienia faktury, przed którym szuka się kursu"
+ostatni_dzien_ebc = "ostatni dzień przed dniem odniesienia, w którym EBC opublikował kurs; brak, gdy kurs NBP"
+przeznaczenie = "PODSTAWA (podstawa opodatkowania) albo PODATEK_FAKTURY (kwota podatku z faktury)"
+
+[kwoty]
+kwota_zl = "kwota w złotych po zaokrągleniu do grosza"
+
+[ustalenia]
+
+[odmowy]
+"vat.brak_kursu_ebc_przeliczenia" = "zasada EBC, a nie podano kursu EBC albo jego dnia"
+"vat.kurs_zly_dzien" = "dzień kursu nie jest dniem wskazanym przez przepis: dniem roboczym przed dniem odniesienia (NBP) albo ostatnim opublikowanym kursem EBC"
+
+[[watpliwosc]]
+pole = "przeznaczenie"
+jednostka = "art. 31a ust. 1"
+opis = "Zaokrąglenie kwoty podstawy opodatkowania do grosza jest założeniem; przepis tego wprost nie mówi, a przyjęto je według zasady z art. 106e ust. 11 dla podatku."

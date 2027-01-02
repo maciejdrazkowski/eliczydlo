@@ -22,6 +22,7 @@ from eliczydlo.moduly.ryczalt.podstawy import (
     U_12_10,
     U_12_10_2,
     U_12_10A,
+    U_6_1,
 )
 from eliczydlo.silnik.firma import Ksiega
 from eliczydlo.silnik.kwoty import Jednostka
@@ -44,34 +45,38 @@ def _kwota_niedodatnia() -> Odmowa:
         "Kwota musi być większa od zera.",
         "Popraw kwotę. Zwrot lub rabat zapisz jako zmniejszenie przychodu.",
         pole="przychod",
+        przepisy=(U_12_1_7_F,),
     )
 
 
-def _zbycie_niespojne() -> Odmowa:
+def _zbycie_niespojne(przepisy: tuple[Podstawa, ...]) -> Odmowa:
     return Odmowa(
         "ryczalt.zbycie_niespojne",
         "Rodzaj składnika nie pasuje do grupy: spółdzielcze prawo do lokalu to prawo majątkowe, "
         "a po leasingu sprzedaje się rzecz ruchomą.",
         "Zmień rodzaj albo grupę składnika.",
         pole="grupa",
+        przepisy=przepisy,
     )
 
 
-def _brak_daty_nabycia() -> Odmowa:
+def _brak_daty_nabycia(przepisy: tuple[Podstawa, ...]) -> Odmowa:
     return Odmowa(
         "ryczalt.brak_daty_nabycia",
         "Brakuje daty nabycia lub wybudowania.",
         "Podaj datę.",
         pole="nabyto",
+        przepisy=przepisy,
     )
 
 
-def _brak_wartosci_poczatkowej() -> Odmowa:
+def _brak_wartosci_poczatkowej(przepisy: tuple[Podstawa, ...]) -> Odmowa:
     return Odmowa(
         "ryczalt.brak_wartosci_poczatkowej",
         "Brakuje wartości początkowej składnika.",
         "Podaj wartość z dnia przyjęcia.",
         pole="wartosc_poczatkowa",
+        przepisy=przepisy,
     )
 
 
@@ -83,15 +88,15 @@ def _grupa_nie_pasuje(d: DaneZbycia) -> bool:
     return False
 
 
-def _nabyto(d: DaneZbycia) -> date:
+def _nabyto(d: DaneZbycia, przepisy: tuple[Podstawa, ...]) -> date:
     if d.nabyto is None:
-        raise _brak_daty_nabycia()
+        raise _brak_daty_nabycia(przepisy)
     return d.nabyto
 
 
-def _wartosc_poczatkowa(r: Rachunek, d: DaneZbycia) -> Kwota:
+def _wartosc_poczatkowa(r: Rachunek, d: DaneZbycia, przepisy: tuple[Podstawa, ...]) -> Kwota:
     if d.wartosc_poczatkowa is None:
-        raise _brak_wartosci_poczatkowej()
+        raise _brak_wartosci_poczatkowej(przepisy)
     return r.dana("wartosc_poczatkowa", "Wartość początkowa", d.wartosc_poczatkowa, Jednostka.ZL)
 
 
@@ -101,7 +106,7 @@ def _poza_ryczaltem(r: Rachunek, sposob: str, opis: str, przepisy: tuple[Podstaw
 
 
 def _mieszkalny(r: Rachunek, d: DaneZbycia) -> Obliczenie:
-    nabyto = _nabyto(d)
+    nabyto = _nabyto(d, (U_12_10A,))
     rok = r.koniec_roku("rok_nabycia", "Koniec roku nabycia", nabyto, (U_12_10A,))
     lata = r.przepis("ryczalt.zbycie_mieszkalnej_lata")
     koniec = r.przesun("koniec_pieciu_lat", "Koniec pięciu lat", rok, lata, (U_12_10A,))
@@ -118,10 +123,13 @@ def _mieszkalny(r: Rachunek, d: DaneZbycia) -> Obliczenie:
 
 
 def _podstawy_wycofania(d: DaneZbycia) -> tuple[Podstawa, ...]:
-    # Po leasingu podstawą jest art. 10 ust. 2 pkt 4 PIT, a pozostałe ruchomości liczą się z art. 12 ust. 1 pkt 7 lit. f.
+    # Po leasingu podstawą jest art. 10 ust. 2 pkt 4 PIT. Ruchomości liczą się z art. 12 ust. 1 pkt 7 lit. f,
+    # a prawa i nieruchomości z art. 12 ust. 10.
     if d.grupa is GrupaSkladnika.PO_LEASINGU:
         return (PIT_10_2_4, OP_12_4)
-    return (U_12_1_7_F, OP_12_4)
+    if d.rodzaj is RodzajSkladnika.RUCHOMY:
+        return (U_12_1_7_F, OP_12_4)
+    return (U_12_10, OP_12_4)
 
 
 def _szesc_lat_trwa(r: Rachunek, d: DaneZbycia, wycofano: date) -> bool:
@@ -138,7 +146,7 @@ def _ryczalt(r: Rachunek, d: DaneZbycia, przychod: Kwota) -> Obliczenie:
         podstawa = (U_12_1_7_E,) if d.grupa is GrupaSkladnika.PO_LEASINGU else (U_12_1_7_F,)
         przychod_zbycia = r.suma("przychod_zbycia", "Przychód objęty ryczałtem", przychod, przepisy=podstawa)
         r.ustal("sposob", "Sposób opodatkowania", "ryczalt", "Zbycie ruchomego składnika podlega ryczałtowi.", podstawa)
-        r.ustal("punkt", "Punkt ewidencji", Punkt.P7.value, "Ruchomy składnik majątku, punkt 7.", podstawa)
+        r.ustal("punkt", "Punkt ewidencji", Punkt.P7.name, "Ruchomy składnik majątku, punkt 7.", podstawa)
         stawka = r.przepis("ryczalt.stawka_7", jako="stawka")
     else:
         podstawa = (U_12_10,)
@@ -146,7 +154,7 @@ def _ryczalt(r: Rachunek, d: DaneZbycia, przychod: Kwota) -> Obliczenie:
         r.ustal(
             "sposob", "Sposób opodatkowania", "ryczalt", "Zbycie prawa albo nieruchomości podlega ryczałtowi.", podstawa
         )
-        r.ustal("punkt", "Punkt ewidencji", Punkt.ZBYCIE_PRAW.value, "Zbycie praw majątkowych i nieruchomości.", podstawa)
+        r.ustal("punkt", "Punkt ewidencji", Punkt.ZBYCIE_PRAW.name, "Zbycie praw majątkowych i nieruchomości.", podstawa)
         stawka = r.przepis("ryczalt.stawka_zbycia_praw", jako="stawka")
     return r.wynik(przychod_zbycia, stawka)
 
@@ -155,12 +163,12 @@ def zbycie_skladnika(r: Rachunek, d: DaneZbycia) -> Obliczenie:
     if d.przychod <= 0:
         raise _kwota_niedodatnia()
     if _grupa_nie_pasuje(d):
-        raise _zbycie_niespojne()
+        raise _zbycie_niespojne((PIT_14_2_19,) if d.grupa is GrupaSkladnika.PO_LEASINGU else (U_12_10,))
     przychod = r.dana("przychod", "Przychód ze sprzedaży", d.przychod, Jednostka.ZL)
     if d.rodzaj is RodzajSkladnika.MIESZKALNY:
         return _mieszkalny(r, d)
     if d.grupa is GrupaSkladnika.NISKOCENNY:
-        wartosc = _wartosc_poczatkowa(r, d)
+        wartosc = _wartosc_poczatkowa(r, d, (U_12_1_7_F,) if d.rodzaj is RodzajSkladnika.RUCHOMY else (U_12_10_2,))
         prog = r.przepis("ryczalt.zbycie_niskocenny_prog")
         if r.porownaj(
             "niskocenny_wylaczony", "Wartość nie przekracza progu", wartosc, Relacja.NIE_WIEKSZE, prog,
@@ -173,7 +181,7 @@ def zbycie_skladnika(r: Rachunek, d: DaneZbycia) -> Obliczenie:
                 (U_12_1_7_F, U_12_10_2),
             )
     if d.grupa is GrupaSkladnika.PO_LEASINGU:
-        nabyto = _nabyto(d)
+        nabyto = _nabyto(d, (DU_2021_2105_51, PIT_14_2_19))
         if r.porownaj_dni(
             "nabyte_przed_2022", "Nabyte przed 2022 r.", nabyto, Relacja.NIE_WIEKSZE, _KONIEC_2021,
             (DU_2021_2105_51, PIT_14_2_19),
@@ -207,6 +215,7 @@ ZBYCIE = Wybor(
             komunikat=INNA_KSIEGA.komunikat,
             co_dalej=INNA_KSIEGA.co_dalej,
             okno=Okno(OD, None),
+            przepisy=(U_6_1,),
         ),
     ),
 )

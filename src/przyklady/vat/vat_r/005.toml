@@ -11,6 +11,11 @@ vat = "ZWOLNIONY"
 zdarzenie = "DOBROWOLNIE_ZWOLNIONY"
 zarejestrowany = false
 
+[[pominiete]]
+pole = "zarejestrowany"
+powod = "Przy dobrowolnym zwolnieniu obowiązku nie ma, więc rejestracja nie zmienia wyniku."
+podstawy = [1]
+
 [[podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 96 ust. 3"

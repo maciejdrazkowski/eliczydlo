@@ -57,8 +57,10 @@ def sposob_wystawienia(r: Rachunek, d: DaneSposobuWystawienia) -> Obliczenie:
 
     wyjatek = _wyjatek_przejsciowy(r, d)
     if wyjatek is None:
+        # Dokument kasowy po końcu 2026 r. nie ma wyjątku z art. 145n, a ten koniec ustala sam przepis, więc go cytujemy.
+        podstawy_braku = (VAT_106GA_1,) if d.dokument_kasowy is DokumentKasowy.NIE else (VAT_106GA_1, VAT_145N_1)
         r.ustal(
-            "obowiazek", OBOWIAZEK_NAZWA, True, "Żaden wyjątek przejściowy nie zdejmuje obowiązku.", (VAT_106GA_1,)
+            "obowiazek", OBOWIAZEK_NAZWA, True, "Żaden wyjątek przejściowy nie zdejmuje obowiązku.", podstawy_braku
         )
         r.ustal("mozna_poza_ksef", MOZNA_POZA_KSEF_NAZWA, False, "Wyjątek przejściowy nie zachodzi.", (VAT_106GA_1,))
     else:
@@ -77,8 +79,28 @@ def _wylaczenie(r: Rachunek, d: DaneSposobuWystawienia, ksef_dostepny: bool) -> 
     r.ustal("obowiazek", OBOWIAZEK_NAZWA, False, "Wyłączenie zdejmuje obowiązek.", podstawy)
     r.ustal("mozna_poza_ksef", MOZNA_POZA_KSEF_NAZWA, True, "Wyłączenie pozwala wystawić poza KSeF.", podstawy)
     r.ustal("mozna_offline", MOZNA_OFFLINE_NAZWA, False, "Wyłączenie nie daje trybu offline.", podstawy)
-    r.ustal("mozna_w_ksef", MOZNA_W_KSEF_NAZWA, w_ksef, "Wyłączenie dopuszcza KSeF tylko przy działającym systemie.", podstawy)
+    r.ustal(
+        "mozna_w_ksef", MOZNA_W_KSEF_NAZWA, w_ksef, "Wyłączenie dopuszcza KSeF tylko przy działającym systemie.",
+        _podstawy_w_ksef(d),
+    )
     return r.wynik()
+
+
+def _podstawy_w_ksef(d: DaneSposobuWystawienia) -> tuple[Podstawa, ...]:
+    # Przy wyłączeniu o KSeF decyduje przepis, który ogranicza wystawienie w KSeF, i stan systemu, który go dotyczy.
+    podstawy = list(_podstawy_wylaczenia(d))
+    if d.wylaczenie in (Wylaczenie.SAMOFAKTUROWANIE_NABYWCA_BEZ_NIP, Wylaczenie.SAMOFAKTUROWANIE_SPRZEDAWCA_BEZ_NIP):
+        # Paragraf 3 ogranicza samofakturowanie bez NIP, więc jego brak dotyczy też przypadku bez WDT albo bez nabywcy.
+        if WYL_3 not in podstawy:
+            podstawy.append(WYL_3)
+    elif VAT_106GA_4 not in podstawy:
+        # Artykuł 106ga ust. 4 wymienia tylko pkt 1, 2 i 4 ust. 2, więc dla pozostałych wyłączeń KSeF nie jest dopuszczony.
+        podstawy.append(VAT_106GA_4)
+    if d.stan_ksef is StanKsef.AWARIA:
+        podstawy.append(VAT_106NF_1)
+    elif d.stan_ksef is StanKsef.NIEDOSTEPNOSC:
+        podstawy.append(VAT_106NH_1)
+    return tuple(podstawy)
 
 
 def _awaria_calkowita(r: Rachunek, d: DaneSposobuWystawienia) -> Obliczenie:

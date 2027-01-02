@@ -34,21 +34,21 @@ id = "lat"
 klucz = "rdzen.termin_sprawozdania_bdo"
 wartosc = "1"
 czesc = "lat_po"
-podstawy = [13]
+podstawy = [15]
 
 [[fakt]]
 id = "miesiac"
 klucz = "rdzen.termin_sprawozdania_bdo"
 wartosc = "3"
 czesc = "miesiac"
-podstawy = [13]
+podstawy = [15]
 
 [[fakt]]
 id = "dzien"
 klucz = "rdzen.termin_sprawozdania_bdo"
 wartosc = "15"
 czesc = "dzien"
-podstawy = [13]
+podstawy = [15]
 
 [[podstawa]]
 eli = "DU/2013/21"
@@ -62,18 +62,18 @@ cytat = "Rodzaje i ilości odpadów, dla których nie ma obowiązku prowadzenia 
 
 [[podstawa]]
 eli = "DU/2024/1644"
-jednostka = "załącznik, kod 17 01 01"
-cytat = "Odpady betonu oraz gruz betonowy z rozbiórek i remontów 17 01 01 do 10"
-
-[[podstawa]]
-eli = "DU/2024/1644"
-jednostka = "załącznik, kod 02 01 03"
-cytat = "Odpadowa masa roślinna 02 01 03 bez"
+jednostka = "§ 3"
+cytat = "Rozporządzenie wchodzi w życie z dniem 1 stycznia 2025 r."
 
 [[podstawa]]
 eli = "DU/2013/21"
 jednostka = "art. 66 ust. 4 pkt 1 lit. a"
 cytat = "Obowiązek prowadzenia ewidencji odpadów nie dotyczy: 1) wytwórców: a) odpadów komunalnych,"
+
+[[podstawa]]
+eli = "DU/2013/21"
+jednostka = "art. 66 ust. 4 pkt 4"
+cytat = "4) rodzajów odpadów lub ilości odpadów określonych w przepisach wydanych na podstawie ust. 5."
 
 [[podstawa]]
 eli = "DU/2013/21"
@@ -102,8 +102,18 @@ cytat = "wytwórców odpadów obowiązanych do prowadzenia ewidencji odpadów, z
 
 [[podstawa]]
 eli = "DU/2013/21"
-jednostka = "art. 51 ust. 1 pkt 1 i 2"
-cytat = "Marszałek województwa dokonuje wpisu do rejestru z urzędu: 1) posiadacza odpadów, który uzyskał pozwolenie zintegrowane, 2) posiadacza odpadów, który uzyskał pozwolenie na wytwarzanie odpadów,"
+jednostka = "art. 50 ust. 2"
+cytat = "Przed rozpoczęciem działalności w zakresie, o którym mowa w ust. 1, podmiot jest obowiązany uzyskać wpis do rejestru."
+
+[[podstawa]]
+eli = "DU/2013/21"
+jednostka = "art. 51 ust. 1 pkt 1"
+cytat = "1) posiadacza odpadów, który uzyskał pozwolenie zintegrowane,"
+
+[[podstawa]]
+eli = "DU/2013/21"
+jednostka = "art. 51 ust. 1 pkt 2"
+cytat = "2) posiadacza odpadów, który uzyskał pozwolenie na wytwarzanie odpadów,"
 
 [[podstawa]]
 eli = "DU/2013/21"
@@ -116,21 +126,21 @@ jednostka = "art. 76 ust. 1"
 cytat = "składają je w terminie do dnia 15 marca za poprzedni rok kalendarzowy"
 
 [[podstawa]]
-eli = "DU/1960/168"
-jednostka = "art. 57 § 4"
-cytat = "termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą."
-
-[[podstawa]]
 eli = "DU/2013/21"
 jednostka = "art. 76 ust. 5"
 cytat = "Do terminu złożenia sprawozdań, o którym mowa w art. 76 ust. 1, stosuje się art. 57 § 4 i 5 ustawy z dnia 14 czerwca 1960 r. – Kodeks postępowania administracyjnego."
 
+[[podstawa]]
+eli = "DU/1960/168"
+jednostka = "art. 57 § 4"
+cytat = "termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą."
+
 [[rachunek]]
 krok = "ewidencja_wytworcy"
 dzialanie = "ustal"
-z = ["dane.odpady.0.masa_kg"]
+z = ["dane.odpady.0.komunalny"]
 wynik = true
-podstawy = [1, 2]
+podstawy = [1, 4, 5]
 
 [[rachunek]]
 krok = "niebezp_suma"
@@ -147,9 +157,16 @@ wynik = true
 podstawy = [6]
 
 [[rachunek]]
+krok = "inne_suma"
+dzialanie = "przyjmij"
+z = ["dane.odpady.0.masa_kg"]
+wynik = "6000"
+podstawy = [7]
+
+[[rachunek]]
 krok = "inne_ok"
 dzialanie = "porownaj:NIE_WIEKSZE"
-z = ["dane.odpady.0.masa_kg", "fakt.inne"]
+z = ["krok.inne_suma", "fakt.inne"]
 wynik = false
 podstawy = [7]
 
@@ -165,7 +182,7 @@ krok = "ewidencja_transportu"
 dzialanie = "ustal"
 z = ["dane.transport_cudzych"]
 wynik = false
-podstawy = [9]
+podstawy = [1]
 
 [[rachunek]]
 krok = "wpis_transport"
@@ -193,6 +210,13 @@ krok = "wpis_z_urzedu"
 dzialanie = "ustal"
 z = ["dane.pozwolenie"]
 wynik = true
+podstawy = [12, 13]
+
+[[rachunek]]
+krok = "wpis_wymagany"
+dzialanie = "ustal"
+z = ["krok.wpis_na_wniosek", "krok.wpis_z_urzedu"]
+wynik = true
 podstawy = [11]
 
 [[rachunek]]
@@ -200,14 +224,14 @@ krok = "rdzen.termin_sprawozdania_bdo.ustawowy"
 dzialanie = "data_roku"
 z = ["na_dzien", "fakt.lat", "fakt.miesiac", "fakt.dzien"]
 wynik = 2027-03-15
-podstawy = [13]
+podstawy = [15]
 
 [[rachunek]]
 krok = "rdzen.termin_sprawozdania_bdo"
 dzialanie = "nastepny_roboczy"
 z = ["krok.rdzen.termin_sprawozdania_bdo.ustawowy"]
 wynik = 2027-03-15
-podstawy = [14, 15]
+podstawy = [16, 17]
 
 [ustalenia]
 ewidencja_wytworcy = true
@@ -218,7 +242,8 @@ wpis_transport = false
 wpis_ewidencja = false
 wpis_na_wniosek = false
 wpis_z_urzedu = true
+wpis_wymagany = true
 
 [autor]
-sesja = "307-E27-RdzenA"
+sesja = "344-P6-RdzenA"
 dzien = 2027-01-02

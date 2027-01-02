@@ -1,0 +1,68 @@
+opis = "przed 9.01.2025"
+na_dzien = 2025-01-08
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+naleznosc = "1230.00"
+zwroty = "0.00"
+bonifikaty = "0.00"
+skonta = "0.00"
+vat_nalezny = "230.00"
+podatek_innego_panstwa = "0.00"
+
+[[rachunek]]
+krok = "naleznosc"
+dzialanie = "przyjmij"
+z = ["dane.naleznosc"]
+wynik = "1230.00"
+podstawy = []
+
+[[rachunek]]
+krok = "zwroty"
+dzialanie = "przyjmij"
+z = ["dane.zwroty"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "bonifikaty"
+dzialanie = "przyjmij"
+z = ["dane.bonifikaty"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "skonta"
+dzialanie = "przyjmij"
+z = ["dane.skonta"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "vat_nalezny"
+dzialanie = "przyjmij"
+z = ["dane.vat_nalezny"]
+wynik = "230.00"
+podstawy = []
+
+[[rachunek]]
+krok = "podatek_innego_panstwa"
+dzialanie = "przyjmij"
+z = ["dane.podatek_innego_panstwa"]
+wynik = "0.00"
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = []
+podstawy = []
+
+[autor]
+sesja = "333-E42-PitKwoty"
+dzien = 2027-01-02

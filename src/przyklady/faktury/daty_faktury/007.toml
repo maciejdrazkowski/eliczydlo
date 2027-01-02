@@ -1,0 +1,56 @@
+opis = "Faktura wystawiona w niedostępności KSeF 4.01.2027 jest otrzymana w dniu nadania numeru 7.01.2027."
+na_dzien = 2027-01-04
+brak = ["przeslano", "otrzymano_poza_ksef"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+sposob = "NIEDOSTEPNOSC"
+numer_nadano = 2027-01-07
+nabywca_ust4 = false
+awaria_po_wystawieniu = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106nh ust. 4"
+cytat = "Do faktur, o których mowa w ust. 1, przepisy art. 106nda ust. 4–15 stosuje się odpowiednio."
+
+
+[[rachunek]]
+krok = "data_wystawienia"
+dzialanie = "ustal"
+z = ["dane.sposob", "na_dzien"]
+wynik = 2027-01-04
+podstawy = [1]
+
+[[rachunek]]
+krok = "otrzymana"
+dzialanie = "ustal"
+z = ["dane.sposob", "dane.numer_nadano", "dane.nabywca_ust4"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "data_otrzymania"
+dzialanie = "ustal"
+z = ["dane.numer_nadano"]
+wynik = 2027-01-07
+podstawy = [1]
+
+[ustalenia]
+data_wystawienia = 2027-01-04
+otrzymana = true
+data_otrzymania = 2027-01-07
+
+[[pominiete]]
+pole = "awaria_po_wystawieniu"
+powod = "w tym stanie faktycznym pole nie wchodzi do wyniku"
+podstawy = []
+
+[autor]
+sesja = "335-E44-Faktury"
+dzien = 2027-01-02

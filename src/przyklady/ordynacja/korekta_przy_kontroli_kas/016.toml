@@ -19,6 +19,16 @@ doreczono_upowaznienie = 2026-10-20
 od = 2026-09-01
 do = 2026-09-30
 
+[[pominiete]]
+pole = "dzien"
+powod = "brak reguły wynika z dnia sprawdzenia (na_dzien), a dzień korekty nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "kontrola"
+powod = "przed dniem obowiązywania przepisu kontrola nie wchodzi do rachunku"
+podstawy = []
+
 [odmowa]
 kod = "przepisy.brak_reguly"
 z = ["na_dzien"]

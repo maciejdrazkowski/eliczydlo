@@ -1,5 +1,11 @@
 opis = "Bez ewidencji każdego rodzaju przychodu jedna stawka 8,5 % bez podziału na punkty."
+
 na_dzien = 2026-06-15
+
+[[pominiete]]
+pole = "punkty"
+powod = "Punkty wybierają wiersze tabeli stawek, a w rachunku są stawki z faktów."
+podstawy = [1]
 
 [cechy]
 forma = "JDG"
@@ -11,16 +17,23 @@ vat = "ZWOLNIONY"
 punkty = ["P2", "P4"]
 ewidencja_dla_kazdego_rodzaju = false
 
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 3"
+cytat = "wynosi 8,5 % przychodów, z tym że"
+
 [[fakt]]
 id = "bez"
 klucz = "ryczalt.stawka_zastepcza/bez_ewidencji/stawka"
 wartosc = "0.085"
 podstawy = [1]
 
-[[podstawa]]
-eli = "DU/1998/930"
-jednostka = "art. 12 ust. 3"
-cytat = "wynosi 8,5 % przychodów, z tym że"
+[[rachunek]]
+krok = "bez_ewidencji"
+dzialanie = "ustal"
+z = ["dane.ewidencja_dla_kazdego_rodzaju"]
+wynik = true
+podstawy = [1]
 
 [[rachunek]]
 krok = "stawka"

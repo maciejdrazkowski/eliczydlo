@@ -1,0 +1,15 @@
+pytanie = "Czy wynagrodzenie za zlecenie nie jest niższe od minimalnej stawki za godziny wykonania zlecenia i o ile brakuje do tej stawki?"
+dzien = "koniec_okresu"
+
+[pola]
+wynagrodzenie = "wynagrodzenie za zlecenie w miesiącu należności"
+godziny = "liczba godzin wykonania zlecenia w miesiącu należności"
+wylaczone = "wyłączenie z art. 8d ustawy o minimalnym wynagrodzeniu, odpowiedź na pozycji"
+
+[kwoty]
+brakuje = "brakująca część minimalnego wynagrodzenia za godziny; zero, gdy wynagrodzenie nie jest niższe albo jest wyłączenie"
+
+[ustalenia]
+stawka_zachowana = "czy wynagrodzenie nie jest niższe niż minimalna stawka za godziny"
+
+[odmowy]

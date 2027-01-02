@@ -1,0 +1,68 @@
+opis = "Komunikat w środkach przekazu 7.01.2027 w dniu końca terminu niedostępności zwalnia z dosyłki."
+na_dzien = 2027-01-02
+brak = []
+dni_wolne = [2027-01-06]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+tryb = "NIEDOSTEPNOSC"
+koniec_przyczyny = 2027-01-05
+kolejne = [ { zamieszczono = 2027-01-07, srodki_przekazu = true } ]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106nh ust. 2"
+cytat = "niepóźniej niż w następnym dniu roboczym po dniu zakończenia okresu trwania niedostępności Krajowego Systemu e-Faktur, o której mowa w art. 106ne ust. 4."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 1"
+cytat = "Jeżeli początkiem terminu określonego w dniach jest pewne zdarzenie, przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło. Upływ ostatniego z wyznaczonej liczby dni uważa się za koniec terminu."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106nh ust. 3 pkt 2"
+cytat = "przepisu ust. 2 nie stosuje się."
+
+
+[[fakt]]
+id = "niedostepnosc"
+klucz = "faktury.doslanie_niedostepnosc"
+czesc = "liczba"
+dzien = 2027-01-05
+wartosc = "1"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "granica"
+dzialanie = "przesun:DNI_ROBOCZE"
+z = ["dane.koniec_przyczyny", "fakt.niedostepnosc"]
+wynik = 2027-01-07
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "w_terminie.0"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.kolejne.0.zamieszczono", "krok.granica"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "dosylka_wymagana"
+dzialanie = "ustal"
+z = ["dane.tryb", "dane.kolejne.0.srodki_przekazu"]
+wynik = false
+podstawy = [3]
+
+[ustalenia]
+"w_terminie.0" = true
+dosylka_wymagana = false
+
+[autor]
+sesja = "335-E44-Faktury"
+dzien = 2027-01-02

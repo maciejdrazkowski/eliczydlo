@@ -1,6 +1,5 @@
 opis = "Wypłata z wystąpienia ujemna (-1): odmowa z polem wyplaty."
 na_dzien = 2026-07-10
-brak = ["srodki", "nadwyzka", "wydatki_niekosztowe", "wydatki_na_udzial"]
 
 [cechy]
 forma = "SPOLKA_CYWILNA"
@@ -9,7 +8,31 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
+srodki = "100000.00"
+nadwyzka = "60000.00"
 wyplaty = "-1"
+wydatki_niekosztowe = "5000.00"
+wydatki_na_udzial = "50000.00"
+
+[[pominiete]]
+pole = "srodki"
+powod = "odmowa zapada przy wypłacie, kwota środków nie wchodzi do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "nadwyzka"
+powod = "odmowa zapada przy wypłacie, nadwyżka nie wchodzi do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "wydatki_niekosztowe"
+powod = "odmowa zapada przy wypłacie, kwota nie wchodzi do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "wydatki_na_udzial"
+powod = "odmowa zapada przy wypłacie, kwota nie wchodzi do odmowy"
+podstawy = []
 
 [[rachunek]]
 krok = "zero"

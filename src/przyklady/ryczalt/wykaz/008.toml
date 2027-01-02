@@ -26,33 +26,15 @@ data_uzyskania = 2026-02-01
 
 [[podstawa]]
 eli = "DU/2025/1294"
-jednostka = "§ 10 ust. 1 pkt 1"
-cytat = "dotyczących danego środka trwałego lub danej wartości niematerialnej i prawnej wprowadzonych do wykazu przed dniem 1 stycznia 2026 r."
-
-[[podstawa]]
-eli = "DU/2025/1294"
 jednostka = "§ 8 ust. 5 pkt 2"
 cytat = "spółdzielcze prawo do lokalu użytkowego, którego wartość początkową ustala się zgodnie z art. 22g ust. 10 ustawy o podatku dochodowym."
-
-[[okres]]
-id = "pelne"
-klucz = "ryczalt.wykaz_pelne_dane"
-wartosc = true
-podstawy = [1]
-
-[[rachunek]]
-krok = "pelne"
-dzialanie = "przyjmij"
-z = ["okres.pelne"]
-wynik = true
-podstawy = [1]
 
 [[rachunek]]
 krok = "podlega"
 dzialanie = "ustal"
 z = ["dane.wartosc_z_art_22g_ust_10"]
 wynik = false
-podstawy = [2]
+podstawy = [1]
 
 [[pominiete]]
 pole = "rodzaj"

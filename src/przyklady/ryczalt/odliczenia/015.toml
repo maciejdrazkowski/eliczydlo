@@ -13,57 +13,57 @@ podstawy = [2]
 [[pominiete]]
 pole = "czesci"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [3]
+podstawy = []
 
 [[pominiete]]
 pole = "strata_dzialalnosci"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [3]
+podstawy = []
 
 [[pominiete]]
 pole = "strata_najmu"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [3]
+podstawy = []
 
 [[pominiete]]
 pole = "skladki_zagraniczne"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [3]
+podstawy = []
 
 [[pominiete]]
 pole = "zwrot_swiadczen"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [3]
+podstawy = []
 
 [[pominiete]]
 pole = "osobiste_pit"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [3]
+podstawy = []
 
 [[pominiete]]
 pole = "zdrowotna_zaplacona"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [3]
+podstawy = []
 
 [[pominiete]]
 pole = "zdrowotna_odliczona"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [3]
+podstawy = []
 
 [[pominiete]]
 pole = "terminal"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [3]
+podstawy = []
 
 [[pominiete]]
 pole = "zabytki"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [3]
+podstawy = []
 
 [[pominiete]]
 pole = "termomodernizacja"
 powod = "Odmowa zapada przed rachunkiem tej danej."
-podstawy = [3]
+podstawy = []
 
 [cechy]
 forma = "JDG"
@@ -91,7 +91,7 @@ termomodernizacja = "0"
 kod = "ryczalt.odliczenie_ujemne"
 pole = "spoleczne"
 z = ["dane.spoleczne"]
-podstawy = [3]
+podstawy = []
 
 [autor]
 sesja = "305-E25-RyczaltB"
@@ -106,9 +106,4 @@ cytat = "odliczeń tych dokonuje w takim stosunku, w jakim w roku podatkowym poz
 eli = "DU/1998/930"
 jednostka = "art. 21 ust. 3"
 cytat = "mogą uwzględniać odliczenia i obniżki, o których mowa w art. 11, z zastrzeżeniem art. 26 ust. 6g, art. 26h ust. 6, art. 26hb ust. 7 i art. 26hd ust. 12"
-
-[[podstawa]]
-eli = "DU/1998/930"
-jednostka = "art. 11 ust. 1"
-cytat = "może odliczyć od przychodów stratę, o której mowa w art. 9 ust. 3–3b ustawy o podatku dochodowym, oraz wydatki określone w art. 26 ust. 1 pkt 2, 2a, 2b, 2c, 5–6a i 9, art. 26h ust. 1 oraz art. 26hb ust. 1 ustawy o podatku dochodowym"
 

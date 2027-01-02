@@ -17,6 +17,7 @@ import pytest
 from eliczydlo import wejscie_cli
 from eliczydlo.operacje.cli import zbuduj_parser
 from eliczydlo.operacje.rejestr import REJESTR
+from eliczydlo.przeniesienie import zlecenie as zlecenie_ksiag
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.stan_firmy import StanZnacznika, Znacznik, sciezka_nowej, sciezka_znacznika, zapisz_znacznik
 from eliczydlo.wejscie_cli import main, znajdz_config
@@ -330,7 +331,6 @@ def test_zmienna_srodowiskowa_bez_pliku_wybiera_stary(
         ["zadania"],
         ["operacje", "lista"],
         ["przeniesienie", "podglad"],
-        ["zlecenie-ksiag", "--plik", "zlecenie.json"],
         ["rdzen", "kopia-sprawdz-plik"],
         ["rdzen", "firma-zaloz"],
         ["rdzen", "baza-aktualizuj"],
@@ -618,3 +618,90 @@ def test_wyjscie_utf8_przestawia_tekstowy_strumien_a_brak_strumienia_nie_przeryw
     wejscie_cli.wyjscie_utf8()
 
     assert tekstowy.encoding == "utf-8"
+
+
+@pytest.fixture
+def zlecenia(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    # Zlecenie ksiąg idzie do własnego programu, a nie do fixture `nowy`, więc jego wywołania zbieramy osobno
+    wywolania: list[list[str]] = []
+
+    def main_zlecenia(argv: list[str]) -> int:
+        wywolania.append(argv)
+        return 0
+
+    monkeypatch.setattr(zlecenie_ksiag, "main", main_zlecenia)
+    return wywolania
+
+
+def _zlecenie_w_pliku(katalog: Path, config: Path) -> Path:
+    plik = katalog / "zlecenie-ksiag.json"
+    dane = {
+        "czynnosc": "wykonaj",
+        "config": str(config),
+        "skrot_raportu": "raport-fikcyjny",
+        "potwierdzam": "podglad-fikcyjny",
+        "id_polecenia": "a" * 32,
+    }
+    plik.write_text(json.dumps(dane), encoding="utf-8")
+    return plik
+
+
+@pytest.mark.parametrize("stan", ["BRAK", "STARA", "NOWA", "ZAGUBIONA"])
+def test_zlecenie_ksiag_idzie_do_swojego_programu_bez_wzgledu_na_stan(
+    tmp_path: Path,
+    zlecenia: list[list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    stan: str,
+) -> None:
+    uzupelnione: list[Path] = []
+    monkeypatch.setattr(wejscie_cli, "_uzupelnij_znacznik", uzupelnione.append)
+    plik = _zlecenie_w_pliku(tmp_path, _firma(tmp_path, stan))
+
+    wynik = main(["zlecenie-ksiag", "--plik", str(plik)])
+
+    assert wynik == 0
+    # Znacznik uzupełnia się tylko dla firmy NOWA, tak jak przy każdym poleceniu z configiem
+    assert uzupelnione == ([tmp_path / "eliczydlo.db"] if stan == "NOWA" else [])
+    assert zlecenia == [["--plik", str(plik)]]
+
+
+def test_zlecenie_ksiag_uzupelnia_znacznik_firmy_z_pliku_a_nie_z_szukania(
+    tmp_path: Path,
+    zlecenia: list[list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Regresja: szukanie w górę od pakietu trafiłoby w cudzy config. Zlecenie niesie własny config i to on się liczy.
+    firma = tmp_path / "firma"
+    cudzy = tmp_path / "cudzy"
+    firma.mkdir()
+    cudzy.mkdir()
+    config = _firma(firma, "NOWA")
+    _firma(cudzy, "NOWA")
+    monkeypatch.setattr(wejscie_cli, "_szukaj_w_gore", lambda _start: cudzy / "config.toml")
+    uzupelnione: list[Path] = []
+    monkeypatch.setattr(wejscie_cli, "_uzupelnij_znacznik", uzupelnione.append)
+    plik = _zlecenie_w_pliku(firma, config)
+
+    wynik = main(["zlecenie-ksiag", "--plik", str(plik)])
+
+    assert wynik == 0
+    assert uzupelnione == [firma / "eliczydlo.db"]
+    assert zlecenia == [["--plik", str(plik)]]
+
+
+def test_zlecenie_ksiag_bez_czytelnego_configu_nie_rusza_znacznika(
+    tmp_path: Path,
+    zlecenia: list[list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Zepsute zlecenie nie zatrzymuje wyboru i nie uzupełnia znacznika żadnej firmy. Odmowę daje sam program.
+    plik = tmp_path / "zlecenie-ksiag.json"
+    plik.write_text("{nie json", encoding="utf-8")
+    uzupelnione: list[Path] = []
+    monkeypatch.setattr(wejscie_cli, "_uzupelnij_znacznik", uzupelnione.append)
+
+    wynik = main(["zlecenie-ksiag", "--plik", str(plik)])
+
+    assert wynik == 0
+    assert uzupelnione == []
+    assert zlecenia == [["--plik", str(plik)]]

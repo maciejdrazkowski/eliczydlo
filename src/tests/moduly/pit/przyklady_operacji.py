@@ -28,6 +28,19 @@ def _internet_2026(k: Kontekst) -> None:
     usluga_odliczenia.dodaj_internet(k, 2026, Decimal("500"), 2026, None)
 
 
+def _bez_configu(klucz: str, teksty: tuple[tuple[str, str], ...]) -> PrzykladOperacji:
+    """Config firmy nie istnieje. Program sprawdza go przed polami, więc odmowa idzie na każdym wejściu tym samym kodem."""
+    return PrzykladOperacji(
+        klucz=klucz,
+        opis="Config firmy nie istnieje, więc operacja odmawia przed wykonaniem.",
+        przygotuj=_bez_stanu,
+        teksty=teksty,
+        wynik=None,
+        kod_odmowy="operacje.brak_configu",
+        bez_firmy=True,
+    )
+
+
 PRZYKLADY: tuple[PrzykladOperacji, ...] = (
     PrzykladOperacji(
         klucz="pit.rozliczenie_kosztow_zapisz",
@@ -195,4 +208,126 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
         wynik=None,
         kod_odmowy="pit.odliczenie_rok_zly",
     ),
+    _bez_configu(
+        "pit.wydatek_koszt",
+        (("dzien", "2026-01-01"), ("rodzaj", "REPREZENTACJA"), ("kwota", "100.00")),
+    ),
+    _bez_configu(
+        "pit.wierzytelnosc_nabyta",
+        (
+            ("okres_od", "2026-01-01"),
+            ("okres_do", "2026-01-01"),
+            ("nabycie", "PAKIET"),
+            ("liczba", "1"),
+            ("cena", "100.00"),
+            ("przychod_okresu", "100.00"),
+            ("oplaty_i_odsetki", "100.00"),
+            ("potracone_wczesniej", "100.00"),
+        ),
+    ),
+    _bez_configu("pit.informacje", (("rok", "1"), ("wspolnik_id", "Test"))),
+    _bez_configu(
+        "pit.informacja_dodaj",
+        (
+            ("rok", "1"),
+            ("rodzaj", "PIT_11"),
+            ("platnik_nazwa", "Test"),
+            ("platnik_nip", "Test"),
+            ("zrodlo", "STOSUNEK_PRACY"),
+            ("przychod", "100.00"),
+            ("koszty", "100.00"),
+            ("zaliczka", "100.00"),
+            ("skladki_spoleczne", "100.00"),
+            ("wspolnik_id", "Test"),
+        ),
+    ),
+    _bez_configu("pit.informacja_wycofaj", (("id", "1"),)),
+    _bez_configu("pit.informacje_zestawienie", (("rok", "1"), ("wspolnik_id", "Test"))),
+    _bez_configu(
+        "pit.inwestycja_dodaj",
+        (
+            ("podstawa", "SSE"),
+            ("numer", "Test"),
+            ("dzien_wszczecia", "2026-01-01"),
+            ("dzien_wydania", "2026-01-01"),
+            ("dzien_konca", "2026-01-01"),
+            ("rodzaj_pomocy", "INWESTYCJA"),
+            ("max_pomoc", "100.00"),
+        ),
+    ),
+    _bez_configu(
+        "pit.inwestycja_zmien",
+        (
+            ("inwestycja_id", "1"),
+            ("numer", "Test"),
+            ("dzien_wszczecia", "2026-01-01"),
+            ("dzien_wydania", "2026-01-01"),
+            ("dzien_konca", "2026-01-01"),
+            ("max_pomoc", "100.00"),
+        ),
+    ),
+    _bez_configu("pit.inwestycja_wycofaj", (("inwestycja_id", "1"),)),
+    _bez_configu(
+        "pit.inwestycja_kwota_zapisz",
+        (
+            ("inwestycja_id", "1"),
+            ("miesiac", "Test"),
+            ("przychod", "100.00"),
+            ("koszty", "100.00"),
+            ("podatek_zwolniony", "100.00"),
+            ("na_terenie_z_decyzji", "tak"),
+            ("obejscie_prawa", "tak"),
+        ),
+    ),
+    _bez_configu("pit.inwestycja_kwota_cofnij", (("kwota_id", "1"), ("powod", "Test"))),
+    _bez_configu("pit.inwestycja_pomoc_zapisz", (("inwestycja_id", "1"), ("rok", "1"), ("pozostalo", "100.00"))),
+    _bez_configu("pit.inwestycja_pomoc_cofnij", (("pomoc_id", "1"), ("powod", "Test"))),
+    _bez_configu("pit.inwestycja_lista", (("rok", "1"),)),
+    _bez_configu("pit.inwestycja_zwolnienie", (("rok", "1"),)),
+    _bez_configu("pit.metoda_kasowa", (("rok", "1"),)),
+    _bez_configu("pit.metoda_kasowa_zapisz", (("rok", "1"), ("stosuje", "tak"))),
+    _bez_configu(
+        "pit.ulga_abolicyjna",
+        (
+            ("rok", "1"),
+            ("wspolnik_id", "Test"),
+            ("podatek_proporcjonalny", "100.00"),
+            ("podatek_z_wylaczeniem", "100.00"),
+            ("zrodlo_objete", "tak"),
+            ("praca_poza_ladem", "tak"),
+        ),
+    ),
+    _bez_configu(
+        "pit.opp",
+        (("rok", "1"), ("wspolnik_id", "Test"), ("krs", "Test"), ("podatek_nalezny", "100.00")),
+    ),
+    _bez_configu(
+        "pit.zeznanie_termin",
+        (("rok", "1"), ("wspolnik_id", "Test"), ("rezydencja", "POLSKA")),
+    ),
+    _bez_configu(
+        "pit.zeznanie_wyjazd_zapisz",
+        (("rok", "1"), ("wspolnik_id", "Test"), ("dzien", "2026-01-01"), ("zwykly_termin_7a", "tak")),
+    ),
+    _bez_configu(
+        "pit.uproszczona_podstawa_zapisz",
+        (("rok_dochodu", "1"), ("zlozono", "2026-01-01"), ("korekta", "tak"), ("wspolnik_id", "Test")),
+    ),
+    _bez_configu(
+        "pit.forma_oswiadczenie",
+        (("rok", "1"), ("rodzaj", "LINIOWY"), ("zlozono", "2026-01-01")),
+    ),
+    _bez_configu("pit.forma", (("rok", "1"),)),
+    _bez_configu(
+        "pit.zeznanie_kwota_zapisz",
+        (
+            ("rok", "1"),
+            ("wspolnik_id", "Test"),
+            ("rodzaj", "ZAGRANICA_DOCHOD"),
+            ("kwota", "100.00"),
+        ),
+    ),
+    _bez_configu("pit.zeznanie_kwota_cofnij", (("kwota_id", "1"), ("powod", "Test"))),
+    _bez_configu("pit.zeznanie_kwoty", (("rok", "1"), ("wspolnik_id", "Test"))),
+    _bez_configu("pit.zaliczki_dane_zapisz", (("rok", "1"), ("wspolnik_id", "Test"))),
 )

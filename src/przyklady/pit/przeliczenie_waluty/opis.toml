@@ -1,11 +1,11 @@
-pytanie = "Ile to jest w złotych według kursu średniego NBP z ostatniego dnia roboczego przed dniem przychodu, kosztu albo wydatku?"
+pytanie = "Ile wynosi przychód, koszt albo wydatek w złotych po przeliczeniu kursem średnim NBP z ostatniego dnia roboczego przed zdarzeniem i kiedy kursu nie wolno użyć?"
 dzien = "dzien_zdarzenia"
 
 [pola]
-rodzaj = "PRZYCHOD, KOSZT albo ODLICZENIE_LUB_WYDATEK: od tego zależy przepis"
+rodzaj = "PRZYCHOD, KOSZT albo ODLICZENIE_LUB_WYDATEK; wybiera przepis, do rachunku nie wchodzi"
 kwota_wal = "kwota w walucie objęta jedną zapłatą"
-waluta = "kod waluty z dokumentu"
-kurs = "kurs średni NBP za jednostkę waluty"
+waluta = "kod waluty z dokumentu; PLN odrzuca reguła"
+kurs = "cena jednej jednostki waluty w kursie średnim NBP"
 data_kursu = "dzień, z którego pochodzi kurs"
 
 [kwoty]
@@ -15,8 +15,8 @@ wartosc_surowa = "Wartość przed zaokrągleniem"
 wartosc_zl = "Wartość w złotych"
 
 [ustalenia]
-kurs_z_wlasciwego_dnia = "Kurs z ostatniego dnia roboczego przed zdarzeniem"
 data_kursu = "Dzień kursu"
+kurs_z_wlasciwego_dnia = "Kurs z ostatniego dnia roboczego przed zdarzeniem"
 
 [odmowy]
 "pit.kurs_zla_data" = "kurs nie pochodzi z ostatniego dnia roboczego przed zdarzeniem"

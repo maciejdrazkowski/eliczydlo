@@ -1,0 +1,129 @@
+opis = "Q-03 zwrot 246 i skonto 24,60"
+na_dzien = 2026-03-10
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+naleznosc = "1230.00"
+zwroty = "246.00"
+bonifikaty = "0.00"
+skonta = "24.60"
+vat_nalezny = "179.40"
+podatek_innego_panstwa = "0.00"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 1"
+cytat = "Za przychód z działalności, o której mowa w art. 10 ust. 1 pkt 3, uważa się kwoty należne, choćby nie zostały faktycznie otrzymane, po wyłączeniu wartości zwróconych towarów, udzielonych bonifikat i skont."
+tekst = "DU-1991-350.tj-2026-592.txt:453"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 1"
+cytat = "U podatników dokonujących sprzedaży towarów i usług opodatkowanych podatkiem od towarów i usług za przychód z tej sprzedaży uważa się przychód pomniejszony o należny podatek od towarów i usług."
+tekst = "DU-1991-350.tj-2026-592.txt:453"
+
+[[rachunek]]
+krok = "naleznosc"
+dzialanie = "przyjmij"
+z = ["dane.naleznosc"]
+wynik = "1230.00"
+podstawy = []
+
+[[rachunek]]
+krok = "zwroty"
+dzialanie = "przyjmij"
+z = ["dane.zwroty"]
+wynik = "246.00"
+podstawy = []
+
+[[rachunek]]
+krok = "bonifikaty"
+dzialanie = "przyjmij"
+z = ["dane.bonifikaty"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "skonta"
+dzialanie = "przyjmij"
+z = ["dane.skonta"]
+wynik = "24.60"
+podstawy = []
+
+[[rachunek]]
+krok = "vat_nalezny"
+dzialanie = "przyjmij"
+z = ["dane.vat_nalezny"]
+wynik = "179.40"
+podstawy = []
+
+[[rachunek]]
+krok = "podatek_innego_panstwa"
+dzialanie = "przyjmij"
+z = ["dane.podatek_innego_panstwa"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "roznica"
+z = ["krok.naleznosc", "krok.naleznosc"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "zmniejszenia"
+dzialanie = "suma"
+z = ["krok.zwroty", "krok.bonifikaty", "krok.skonta"]
+wynik = "270.60"
+podstawy = [1]
+
+[[rachunek]]
+krok = "naleznosc_po_zmniejszeniach"
+dzialanie = "roznica"
+z = ["krok.naleznosc", "krok.zmniejszenia"]
+wynik = "959.40"
+podstawy = [1]
+
+[[rachunek]]
+krok = "ujemna_po_zmniejszeniach"
+dzialanie = "porownaj:MNIEJSZE"
+z = ["krok.naleznosc_po_zmniejszeniach", "krok.zero"]
+wynik = false
+podstawy = []
+
+[[rachunek]]
+krok = "przychod"
+dzialanie = "roznica"
+z = ["krok.naleznosc_po_zmniejszeniach", "krok.vat_nalezny"]
+wynik = "780.00"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "podatek_ponad_zero"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.podatek_innego_panstwa", "krok.zero"]
+wynik = false
+podstawy = []
+
+[wynik]
+naleznosc = "1230.00"
+zwroty = "246.00"
+bonifikaty = "0.00"
+skonta = "24.60"
+naleznosc_po_zmniejszeniach = "959.40"
+vat_nalezny = "179.40"
+podatek_innego_panstwa = "0.00"
+przychod = "780.00"
+
+[ustalenia]
+
+[autor]
+sesja = "333-E42-PitKwoty"
+dzien = 2027-01-02

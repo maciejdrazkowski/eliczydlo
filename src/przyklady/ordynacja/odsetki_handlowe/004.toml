@@ -1,0 +1,190 @@
+opis = "3-05: niepubliczny dłużnik, 36 500 zł, zmiana roku 31.12.2026 na 1.01.2027."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dluznik = "NIEPUBLICZNY"
+odcinki = [{ okres = { od = 2026-12-31, do = 2026-12-31 }, kwota = "36500" }, { okres = { od = 2027-01-01, do = 2027-01-01 }, kwota = "36500" }]
+spelniono_swiadczenie = true
+obie_strony_objete = true
+upadlosc_lub_restrukturyzacja = false
+wyzsza_stopa_umowna = false
+
+[[fakt]]
+id = "stopa_0"
+klucz = "ordynacja.odsetki_handlowe"
+wartosc = "0.1375"
+dzien = 2026-12-31
+podstawy = [5, 6]
+
+[[fakt]]
+id = "rok_2026"
+klucz = "rdzen.dni_roku_odsetek"
+wartosc = "365"
+dzien = 2026-12-31
+podstawy = [8]
+
+[[fakt]]
+id = "stopa_1"
+klucz = "ordynacja.odsetki_handlowe"
+wartosc = "0.1375"
+dzien = 2027-01-01
+podstawy = [5, 9]
+
+[[fakt]]
+id = "rok_2027"
+klucz = "rdzen.dni_roku_odsetek"
+wartosc = "365"
+dzien = 2027-01-01
+podstawy = [10]
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 2"
+cytat = "Przepisy ustawy stosuje się do transakcji handlowych, których wyłącznymi stronami są"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 7 ust. 1 pkt 1"
+cytat = "wierzyciel spełnił swoje świadczenie"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 3 pkt 1"
+cytat = "długów objętych postępowaniami prowadzonymi na podstawie ustawy z dnia 28 lutego 2003 r. - Prawo upadłościowe"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 7 ust. 1"
+cytat = "chyba że strony uzgodniły wyższe odsetki"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 4 pkt 3 lit. b"
+cytat = "odsetki w wysokości równej sumie stopy referencyjnej Narodowego Banku Polskiego i dziesięciu punktów procentowych"
+
+[[podstawa]]
+eli = "MP/2026/642"
+jednostka = "pkt 2"
+cytat = "13,75 % w stosunku rocznym"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 7 ust. 1"
+cytat = "za okres od dnia wymagalności świadczenia pieniężnego do dnia zapłaty"
+
+[[podstawa]]
+eli = "MP/2026/642"
+jednostka = "pkt 1-2"
+cytat = "w stosunku rocznym"
+
+[[podstawa]]
+eli = "MP/2026/1231"
+jednostka = "pkt 2"
+cytat = "13,75 % w stosunku rocznym"
+
+[[podstawa]]
+eli = "MP/2026/1231"
+jednostka = "pkt 1-2"
+cytat = "w stosunku rocznym"
+
+[[rachunek]]
+krok = "warunki"
+dzialanie = "ustal"
+z = ["dane.spelniono_swiadczenie", "dane.obie_strony_objete", "dane.upadlosc_lub_restrukturyzacja"]
+wynik = true
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "umowna"
+dzialanie = "ustal"
+z = ["dane.wyzsza_stopa_umowna"]
+wynik = true
+podstawy = [4]
+
+[[rachunek]]
+krok = "dni_0"
+dzialanie = "dni"
+z = ["dane.odcinki.0.okres.od", "dane.odcinki.0.okres.do"]
+wynik = "1"
+podstawy = []
+
+[[rachunek]]
+krok = "licznik_0"
+dzialanie = "iloczyn"
+z = ["dane.odcinki.0.kwota", "fakt.stopa_0", "krok.dni_0"]
+wynik = "5018.7500"
+podstawy = [7]
+
+[[rachunek]]
+krok = "dni_1"
+dzialanie = "dni"
+z = ["dane.odcinki.1.okres.od", "dane.odcinki.1.okres.do"]
+wynik = "1"
+podstawy = []
+
+[[rachunek]]
+krok = "licznik_1"
+dzialanie = "iloczyn"
+z = ["dane.odcinki.1.kwota", "fakt.stopa_1", "krok.dni_1"]
+wynik = "5018.7500"
+podstawy = [7]
+
+[[rachunek]]
+krok = "licznik_rok_2026"
+dzialanie = "suma"
+z = ["krok.licznik_0"]
+wynik = "5018.7500"
+podstawy = []
+
+[[rachunek]]
+krok = "czesc_2026"
+dzialanie = "iloraz"
+z = ["krok.licznik_rok_2026", "fakt.rok_2026"]
+wynik = "13.7500"
+podstawy = []
+
+[[rachunek]]
+krok = "licznik_rok_2027"
+dzialanie = "suma"
+z = ["krok.licznik_1"]
+wynik = "5018.7500"
+podstawy = []
+
+[[rachunek]]
+krok = "czesc_2027"
+dzialanie = "iloraz"
+z = ["krok.licznik_rok_2027", "fakt.rok_2027"]
+wynik = "13.7500"
+podstawy = []
+
+[[rachunek]]
+krok = "odsetki_surowe"
+dzialanie = "suma"
+z = ["krok.czesc_2026", "krok.czesc_2027"]
+wynik = "27.5000"
+podstawy = []
+
+[[rachunek]]
+krok = "odsetki"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.odsetki_surowe"]
+wynik = "27.50"
+podstawy = []
+
+[[pominiete]]
+pole = "dluznik"
+powod = "wybiera stawkę z obwieszczenia, do rachunku nie wchodzi jako kwota"
+podstawy = []
+
+[wynik]
+odsetki = "27.50"
+
+[autor]
+sesja = "324-E35-OrdC"
+dzien = 2027-01-02

@@ -1,0 +1,43 @@
+opis = "Faktura wystawiona w awarii całkowitej nie jest dosyłana do KSeF."
+na_dzien = 2027-01-04
+brak = ["koniec_przyczyny"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+tryb = "AWARIA_CALKOWITA"
+kolejne = []
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106ng"
+cytat = "W przypadku, o którym mowa w art. 106ne ust. 3, podatnik w okresie trwania awarii wystawia faktury w postaci papierowej lub faktury elektroniczne."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106nf ust. 7"
+cytat = "W przypadku gdy w okresie trwania awarii Krajowego Systemu e-Faktur, o której mowa w art. 106ne ust. 1, albo w terminie, o którym mowa w ust. 4 i 5, został zamieszczony komunikat o wystąpieniu awarii, o którym mowa w art. 106ne ust. 3, przepisów ust. 4–6 nie stosuje się."
+
+
+[[rachunek]]
+krok = "dosylka_wymagana"
+dzialanie = "ustal"
+z = ["dane.tryb"]
+wynik = false
+podstawy = [1, 2]
+
+[[pominiete]]
+pole = "kolejne"
+powod = "brak komunikatów po wystawieniu, awaria całkowita nie ma terminu"
+podstawy = []
+
+[ustalenia]
+dosylka_wymagana = false
+
+[autor]
+sesja = "335-E44-Faktury"
+dzien = 2027-01-02

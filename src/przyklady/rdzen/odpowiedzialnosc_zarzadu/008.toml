@@ -11,6 +11,7 @@ vat = "CZYNNY"
 rodzaj = "CYWILNY"
 kwota = "50000.00"
 egzekucja_bezskuteczna = true
+w_kadencji = true
 byly_czlonek = false
 wniosek_albo_restrukturyzacja_w_czasie = false
 bez_winy = false
@@ -72,6 +73,11 @@ podstawy = []
 
 [[pominiete]]
 pole = "dlug_nie_istnieje"
+powod = "wybór dotyczy tylko spółki z o.o.; odmowa przed odczytem danych"
+podstawy = []
+
+[[pominiete]]
+pole = "w_kadencji"
 powod = "wybór dotyczy tylko spółki z o.o.; odmowa przed odczytem danych"
 podstawy = []
 

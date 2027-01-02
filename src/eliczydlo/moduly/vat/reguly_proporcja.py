@@ -172,11 +172,11 @@ def proporcja(r: Rachunek, d: DaneProporcji) -> Obliczenie:
     zaokraglona = r.zaokraglij(
         "proporcja_zaokraglona", "Proporcja zaokrąglona w górę", udzial, Zaokraglenie.PROCENT_W_GORE, (podstawa,),
     )
-    # Bez szacunku podstawą jest sam sposób liczenia z art. 90 ust. 4 albo 86 ust. 2g, a nie przepisy o szacunku.
+    # Decyzja o szacunku zależy od tych samych przepisów, czy wychodzi szacunek, czy nie, więc cytujemy je zawsze.
     r.ustal(
         "szacunek", "Użyto proporcji szacunkowej", szacunek,
         "Proporcja z danych podanych przez podatnika." if szacunek else "Proporcja z rzeczywistych obrotów.",
-        _podstawy_szacunku(d) if szacunek else (podstawa,),
+        _podstawy_szacunku(d),
     )
     if szacunek and d.pierwsze_zastosowanie is not None:
         _termin_zawiadomienia(r, d, d.pierwsze_zastosowanie)

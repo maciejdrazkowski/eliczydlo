@@ -40,7 +40,7 @@ cytat = "obowiązek, o którym mowa w ust. 1, spoczywa na każdym, kto na podsta
 kod = "rdzen.brak_danych_niewyplacalnosci"
 pole = "najstarszy_termin"
 z = ["dane.dlugi"]
-podstawy = [1]
+podstawy = [3]
 
 [autor]
 sesja = "307-E27-RdzenA"

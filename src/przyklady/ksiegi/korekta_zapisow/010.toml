@@ -1,0 +1,31 @@
+opis = "Firma na KPiR nie prowadzi ksiąg rachunkowych, więc korekty zapisów się jej nie dotyczą: odmowa."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[autor]
+sesja = "323-E34-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+najmniejsza = "0.01"
+najwieksza = "5.00"
+
+[[pominiete]]
+pole = "najmniejsza"
+powod = "Dla KPiR korekta zapisów nie wchodzi do wyniku, bo księgi rachunkowe nie dotyczą firmy."
+podstawy = []
+
+[[pominiete]]
+pole = "najwieksza"
+powod = "Dla KPiR korekta zapisów nie wchodzi do wyniku, bo księgi rachunkowe nie dotyczą firmy."
+podstawy = []
+
+[odmowa]
+kod = "ksiegi.nie_prowadzi_ksiag"
+z = []
+podstawy = []

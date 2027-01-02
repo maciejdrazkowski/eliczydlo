@@ -1,0 +1,49 @@
+opis = "Faktura poza KSeF z 31.01.2026: w przepisach programu nie ma reguły na ten dzień, więc program odmawia."
+na_dzien = 2026-01-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+naruszenie = "NIE_WYSTAWIONO_W_KSEF"
+sposob = "POZA_KSEF"
+podatek = "230.00"
+naleznosc = "1230.00"
+doreczono_decyzje = 2026-02-10
+
+[[pominiete]]
+pole = "naruszenie"
+powod = "na ten dzień nie ma reguły w przepisach programu, dane nie wchodzą do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "sposob"
+powod = "na ten dzień nie ma reguły w przepisach programu, dane nie wchodzą do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "podatek"
+powod = "na ten dzień nie ma reguły w przepisach programu, dane nie wchodzą do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "naleznosc"
+powod = "na ten dzień nie ma reguły w przepisach programu, dane nie wchodzą do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "doreczono_decyzje"
+powod = "na ten dzień nie ma reguły w przepisach programu, dane nie wchodzą do odmowy"
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["na_dzien"]
+podstawy = []
+
+[autor]
+sesja = "335-E44-Faktury"
+dzien = 2027-01-02

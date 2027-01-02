@@ -10,7 +10,6 @@ zmiana_urzedu = "czy zmiana powoduje zmianę urzędu skarbowego; używa tylko zm
 
 [ustalenia]
 obowiazek = "czy trzeba zgłosić zmianę VAT-R"
-rodzaj_zgloszenia = "aktualizacja VAT-R, gdy trzeba zgłosić zmianę"
 "vat.vat_r_zmiana_danych" = "termin 7 dni od dnia zmiany, po przesunięciu na dzień roboczy"
 "vat.vat_r_zmiana_danych.ustawowy" = "termin 7 dni od dnia zmiany, przed przesunięciem"
 

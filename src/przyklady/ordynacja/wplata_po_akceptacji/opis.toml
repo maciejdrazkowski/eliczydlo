@@ -1,0 +1,26 @@
+pytanie = "Do kiedy należy wpłacić podatek z pisma zaakceptowanego automatycznie po informacji organu i czy wpłata jest bez odsetek za zwłokę?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+termin_platnosci = "ostatni dzień terminu płatności podatku z pisma"
+doreczono_informacje = "dzień doręczenia informacji o obowiązku wpłaty; brak, gdy informacji nie doręczono"
+zaplacono = "dzień wpłaty podatku; brak, gdy nie wpłacono"
+
+[kwoty]
+
+[ustalenia]
+informacja_do = "ostatni dzień, w którym organ ma wysłać informację o braku wpłaty"
+zaplac_do = "ostatni dzień wpłaty po doręczeniu informacji, z przesunięciem na dzień roboczy"
+bez_odsetek = "czy wpłata mieści się w okresie, od którego nie nalicza się odsetek za zwłokę"
+
+[odmowy]
+
+[[watpliwosc]]
+pole = "informacja_do"
+jednostka = "art. 12 § 5 Ordynacji podatkowej"
+opis = "termin miesiąca wypada w niedzielę; przyjęto, że przesunięcie na dzień roboczy dotyczy także organu, więc wynik zależy od tego przepisu"
+
+[[watpliwosc]]
+pole = "zaplacono"
+jednostka = "art. 35cc ust. 3 ustawy o KAS"
+opis = "wpłata przed doręczeniem informacji: siedmiodniowy termin jeszcze nie biegnie; przyjęto, że wpłata w dniu terminu płatności albo po nim, przed informacją, jest bez odsetek"

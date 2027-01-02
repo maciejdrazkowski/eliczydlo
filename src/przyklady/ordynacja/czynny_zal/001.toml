@@ -1,0 +1,94 @@
+opis = "8-01: korekta deklaracji bez uszczuplenia, bez postępowania, skuteczna."
+na_dzien = 2026-03-10
+brak = ["forma"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dzien = 2026-03-10
+czyn = "DEKLARACJA_LUB_KSIEGA"
+zlozono_korekte = true
+korekta_prawnie_skuteczna = true
+wszczeto_postepowanie = false
+ujawniono_w_postepowaniu = false
+organ_wiedzial = false
+rozpoczeto_czynnosci = false
+czynnosci_bez_podstaw = false
+ujawnia_istotne_okolicznosci = true
+organ_finansowy = false
+uszczuplenie = "0"
+zaplacono_w_terminie_organu = false
+wylaczony_sprawca = false
+
+[[podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 16a § 1"
+cytat = "Nie podlega karze za przestępstwo skarbowe lub wykroczenie skarbowe sprawca czynu zabronionego dotyczącego złożenia deklaracji lub przesłania księgi, jeżeli po jego popełnieniu została złożona organowi podatkowemu prawnie skuteczna korekta deklaracji lub księgi"
+
+[[rachunek]]
+krok = "korekta_skuteczna"
+dzialanie = "ustal"
+z = ["dane.czyn", "dane.zlozono_korekte", "dane.korekta_prawnie_skuteczna", "dane.wszczeto_postepowanie", "dane.ujawniono_w_postepowaniu", "dane.uszczuplenie", "dane.zaplacono_w_terminie_organu"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "droga"
+dzialanie = "ustal"
+z = ["krok.korekta_skuteczna"]
+wynik = "korekta"
+podstawy = [1]
+
+[[rachunek]]
+krok = "skuteczne"
+dzialanie = "ustal"
+z = ["krok.korekta_skuteczna"]
+wynik = true
+podstawy = [1]
+
+[[pominiete]]
+pole = "dzien"
+powod = "skuteczna korekta: zawiadomienie się nie liczy, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "organ_wiedzial"
+powod = "skuteczna korekta: zawiadomienie się nie liczy, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "rozpoczeto_czynnosci"
+powod = "skuteczna korekta: zawiadomienie się nie liczy, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "czynnosci_bez_podstaw"
+powod = "skuteczna korekta: zawiadomienie się nie liczy, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "ujawnia_istotne_okolicznosci"
+powod = "skuteczna korekta: zawiadomienie się nie liczy, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "organ_finansowy"
+powod = "skuteczna korekta: zawiadomienie się nie liczy, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "wylaczony_sprawca"
+powod = "skuteczna korekta: zawiadomienie się nie liczy, pole nie wchodzi do rachunku"
+podstawy = []
+
+[ustalenia]
+droga = "korekta"
+skuteczne = true
+
+[autor]
+sesja = "324-E35-OrdC"
+dzien = 2027-01-02

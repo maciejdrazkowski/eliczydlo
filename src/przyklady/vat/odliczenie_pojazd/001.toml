@@ -1,5 +1,5 @@
 opis = "Pojazd bez podstawy pełnego odliczenia w sierpniu 2026: odlicza się połowę VAT."
-na_dzien = 2026-08-10
+na_dzien = 2026-09-10
 brak = ["ewidencja_od", "ewidencja_do", "pierwszy_wydatek", "przeslanie_jpk", "zlozenie_vat26"]
 
 [cechy]
@@ -10,7 +10,7 @@ vat = "CZYNNY"
 
 [dane]
 podstawa = "BRAK"
-dzien = 2026-08-10
+dzien = 2026-09-10
 
 [[fakt]]
 id = "udzial"
@@ -25,8 +25,8 @@ cytat = "W przypadku wydatków związanych z pojazdami samochodowymi kwotę poda
 
 [[rachunek]]
 krok = "udzial"
-dzialanie = "przyjmij"
-z = ["fakt.udzial"]
+dzialanie = "ustal"
+z = ["dane.podstawa", "dane.dzien", "fakt.udzial"]
 wynik = "0.50"
 podstawy = [1]
 

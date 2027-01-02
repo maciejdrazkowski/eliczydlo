@@ -1,0 +1,48 @@
+opis = "Rozpoczęcie w 2024 roku, rok 2026 to trzeci rok działalności: zwrot nie przysługuje, czyli 0 zł."
+na_dzien = 2026-12-31
+brak = ["msp"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+nieodliczone = "1000.00"
+rok_rozpoczecia = "2024"
+wczesniejsza_dzialalnosc = false
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26ea ust. 1"
+cytat = "Podatnikowi, który w roku rozpoczęcia prowadzenia działalności gospodarczej poniósł stratę albo osiągnął dochód niższy od kwoty przysługującego za ten rok odliczenia określonego w art. 26e ust. 1"
+
+[[rachunek]]
+krok = "przysluguje"
+dzialanie = "ustal"
+z = ["dane.rok_rozpoczecia", "dane.wczesniejsza_dzialalnosc", "na_dzien"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "zwrot"
+dzialanie = "zero"
+z = ["krok.przysluguje"]
+wynik = "0.00"
+podstawy = [1]
+
+[[pominiete]]
+pole = "nieodliczone"
+powod = "Bez prawa do zwrotu kwota nieodliczona nie wchodzi do rachunku."
+podstawy = [1]
+
+[wynik]
+zwrot = "0.00"
+
+[ustalenia]
+przysluguje = false
+
+[autor]
+sesja = "330-E39-PitBR"
+dzien = 2027-01-02

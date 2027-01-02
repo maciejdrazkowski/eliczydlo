@@ -1,0 +1,32 @@
+opis = "Spółka cywilna z księgami rachunkowymi: jak osoba fizyczna, oba ustalenia prawdziwe."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "ZWOLNIONY"
+
+[autor]
+sesja = "323-E34-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+
+[[rachunek]]
+krok = "forma_dopuszcza_amortyzacje_podatkowa"
+dzialanie = "porownaj_dni:ROWNE"
+z = ["na_dzien", "na_dzien"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "forma_dopuszcza_pominiecie_rmk"
+dzialanie = "porownaj_dni:ROWNE"
+z = ["na_dzien", "na_dzien"]
+wynik = true
+podstawy = []
+
+[ustalenia]
+forma_dopuszcza_amortyzacje_podatkowa = true
+forma_dopuszcza_pominiecie_rmk = true

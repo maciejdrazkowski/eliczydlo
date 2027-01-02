@@ -50,7 +50,7 @@ wynik = 2028-02-01
 podstawy = [2]
 
 [[rachunek]]
-krok = "najwczesniejsza"
+krok = "najwczesniejsza_zmiana"
 dzialanie = "przesun:MIESIACE"
 z = ["dane.obecna_od", "fakt.minimum"]
 wynik = 2028-02-01
@@ -59,7 +59,7 @@ podstawy = [3]
 [[rachunek]]
 krok = "wiaze"
 dzialanie = "porownaj_dni:MNIEJSZE"
-z = ["krok.obowiazuje_od", "krok.najwczesniejsza"]
+z = ["krok.obowiazuje_od", "krok.najwczesniejsza_zmiana"]
 wynik = false
 podstawy = [3]
 

@@ -14,6 +14,7 @@ from eliczydlo.moduly.pit.podstawy import (
     PIT_22P_4_2,
     PIT_22P_4_3,
     PIT_22P_4_4,
+    PIT_22P_DAWNE_BRZMIENIE,
     PP_19_1,
     PP_19_2,
 )
@@ -112,6 +113,12 @@ def _naruszenie(r: Rachunek, d: DanePlatnosci, wartosc: Kwota) -> Naruszenie:
     # Od 1 stycznia 2027 r. obowiązuje nowe brzmienie. O wyborze decyduje wcześniejsza z dat faktury i płatności.
     if r.obowiazuje("pit.platnosci_brzmienie_2027", _dzien_prawa(r, d)):
         return Naruszenie.BRAK
+    # Dzień decydujący przypada przed 1.01.2027 r., więc dawne brzmienie zostaje; ślad pokazuje to z ustawy zmieniającej.
+    r.ustal(
+        "dawne_brzmienie", "Dawne brzmienie art. 22p przed 1.01.2027 r.", True,
+        "Dzień decydujący przypada przed 1 stycznia 2027 r., więc stosuje się dawne brzmienie.",
+        (PIT_22P_DAWNE_BRZMIENIE,),
+    )
     if d.data_faktury is None:
         # Bez faktury przelew nie narusza art. 22p, bo pkt 2 i 3 ustawy wymagają faktury.
         return Naruszenie.BRAK
@@ -175,14 +182,9 @@ def _naruszenie(r: Rachunek, d: DanePlatnosci, wartosc: Kwota) -> Naruszenie:
 
 
 def _dzien_prawa(r: Rachunek, d: DanePlatnosci) -> date:
-    # Stare i nowe brzmienie rozdziela data wcześniejsza z faktury i płatności, bo ustawa zmieniająca liczy obie.
-    if d.data_faktury is None:
-        return r.dzien
-    wczesniej = r.porownaj_dni(
-        "faktura_wczesniejsza", "Faktura nie później niż płatność", d.data_faktury, Relacja.NIE_WIEKSZE, r.dzien,
-        (PIT_22P_1,),
-    )
-    return d.data_faktury if wczesniej else r.dzien
+    # Stare brzmienie dotyczy płatności wynikającej z faktury wystawionej przed 1.01.2027 (art. 3 ust. 2 ustawy zmieniającej),
+    # więc liczy się data faktury, a nie wcześniejsza z dat. Bez faktury dzień płatności.
+    return r.dzien if d.data_faktury is None else d.data_faktury
 
 
 def _dzien_korekty(r: Rachunek, d: DanePlatnosci) -> date:

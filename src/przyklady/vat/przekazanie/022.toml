@@ -1,0 +1,33 @@
+opis = "Próbka na cele firmowe bez odpowiedzi, czy spełnia warunki: odmowa."
+na_dzien = 2026-04-10
+brak = ["suma_roku_osoby", "cena_jednostkowa", "probka_spelnia_warunki"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "PROBKA"
+cel_firmowy = true
+prawo_do_odliczenia = true
+podstawa = "10.00"
+stawka = "PODSTAWOWA"
+w_ewidencji_osob = false
+pojazd_50 = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 7 ust. 7"
+cytat = "Przez próbkę, o której mowa w ust. 3, rozumie się identyfikowalne jako próbka egzemplarz towaru lub jego niewielką ilość"
+
+[odmowa]
+kod = "vat.probka_brak_odpowiedzi"
+pole = "probka_spelnia_warunki"
+z = ["dane.probka_spelnia_warunki"]
+podstawy = [1]
+
+[autor]
+sesja = "352-E51-VatUe"
+dzien = 2027-01-02

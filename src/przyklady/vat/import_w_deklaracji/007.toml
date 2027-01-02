@@ -12,6 +12,28 @@ oswiadczenie = false
 dokumenty_u_naczelnika = true
 przedstawiciel = false
 aeo_lub_uproszczenie = false
+przedstawiciel_uzupelnienie_lub_zamkniecie = false
+[[fakt]]
+id = "zaswiadczenie_miesiace"
+klucz = "vat.import_zaswiadczenia"
+czesc = "liczba"
+wartosc = "6"
+podstawy = [5]
+
+[[fakt]]
+id = "korekta_miesiace"
+klucz = "vat.import_korekta"
+czesc = "miesiecy_po"
+wartosc = "4"
+podstawy = [6]
+
+[[fakt]]
+id = "korekta_dzien"
+klucz = "vat.import_korekta"
+czesc = "dzien"
+wartosc = "30"
+podstawy = [6]
+
 [[podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 33a ust. 1"
@@ -24,6 +46,21 @@ cytat = "przez przedstawiciela bezpośredniego lub pośredniego w rozumieniu prz
 eli = "DU/2004/535"
 jednostka = "art. 33a ust. 3"
 cytat = "jeżeli naczelnik urzędu celno-skarbowego posiada złożone przez podatnika aktualne dokumenty"
+[[podstawa]]
+eli = "DU/2026/1270"
+jednostka = "art. 1 pkt 11 lit. a"
+cytat = "lub zgłoszeń uzupełniających lub przedstawiania rozliczeń zamknięcia"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 33a ust. 2 pkt 1"
+cytat = "wydanych niewcześniej niż 6 miesięcy przed dokonaniem importu"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 33a ust. 6a pkt 1"
+cytat = "w terminie 4 miesięcy, licząc od miesiąca następującego po miesiącu, w którym powstał obowiązek podatkowy z tytułu importu tych towarów"
+
 [[rachunek]]
 krok = "dokumenty"
 dzialanie = "ustal"
@@ -33,11 +70,11 @@ podstawy = [3]
 [[rachunek]]
 krok = "przedstawiciel_lub_aeo"
 dzialanie = "ustal"
-z = ["dane.przedstawiciel", "dane.aeo_lub_uproszczenie"]
+z = ["dane.przedstawiciel", "dane.przedstawiciel_uzupelnienie_lub_zamkniecie", "dane.aeo_lub_uproszczenie"]
 wynik = false
-podstawy = [2]
+podstawy = [2, 4]
 [[rachunek]]
-krok = "w_deklaracja"
+krok = "w_deklaracji"
 dzialanie = "ustal"
 z = ["krok.dokumenty", "krok.przedstawiciel_lub_aeo"]
 wynik = false
@@ -47,7 +84,8 @@ pole = "dlug_celny"
 powod = "Dzień przykładu, czyli na_dzien, jest tym samym dniem długu celnego."
 podstawy = [1]
 [ustalenia]
-w_deklaracja = false
+w_deklaracji = false
 [autor]
 sesja = "320-E31-VatC"
 dzien = 2027-01-02
+

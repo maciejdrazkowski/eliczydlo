@@ -1,0 +1,53 @@
+opis = "Wcześniejsza działalność w ciągu dwóch lat przed rozpoczęciem: przepis o zwrocie za rok rozpoczęcia nie działa, czyli 0 zł."
+na_dzien = 2026-12-31
+brak = ["msp"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+nieodliczone = "1000.00"
+rok_rozpoczecia = "2026"
+wczesniejsza_dzialalnosc = true
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26ea ust. 4"
+cytat = "Przepisu ust. 1 nie stosuje się do podatnika rozpoczynającego prowadzenie działalności gospodarczej"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26ea ust. 1"
+cytat = "Podatnikowi, który w roku rozpoczęcia prowadzenia działalności gospodarczej poniósł stratę albo osiągnął dochód niższy od kwoty przysługującego za ten rok odliczenia określonego w art. 26e ust. 1"
+
+[[rachunek]]
+krok = "przysluguje"
+dzialanie = "ustal"
+z = ["dane.rok_rozpoczecia", "dane.wczesniejsza_dzialalnosc", "na_dzien"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "zwrot"
+dzialanie = "zero"
+z = ["krok.przysluguje"]
+wynik = "0.00"
+podstawy = [2]
+
+[[pominiete]]
+pole = "nieodliczone"
+powod = "Bez prawa do zwrotu kwota nieodliczona nie wchodzi do rachunku."
+podstawy = [2]
+
+[wynik]
+zwrot = "0.00"
+
+[ustalenia]
+przysluguje = false
+
+[autor]
+sesja = "330-E39-PitBR"
+dzien = 2027-01-02

@@ -1,0 +1,105 @@
+opis = "8-15: uszczuplenie −1 zł, odmowa."
+na_dzien = 2026-03-10
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dzien = 2026-03-10
+czyn = "INNY"
+zlozono_korekte = false
+korekta_prawnie_skuteczna = false
+wszczeto_postepowanie = false
+ujawniono_w_postepowaniu = false
+organ_wiedzial = false
+rozpoczeto_czynnosci = false
+czynnosci_bez_podstaw = false
+ujawnia_istotne_okolicznosci = true
+forma = "PISMO"
+organ_finansowy = false
+uszczuplenie = "-1"
+zaplacono_w_terminie_organu = false
+wylaczony_sprawca = false
+
+[[pominiete]]
+pole = "dzien"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "czyn"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "zlozono_korekte"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "korekta_prawnie_skuteczna"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "wszczeto_postepowanie"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "ujawniono_w_postepowaniu"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "organ_wiedzial"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "rozpoczeto_czynnosci"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "czynnosci_bez_podstaw"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "ujawnia_istotne_okolicznosci"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "forma"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "organ_finansowy"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "zaplacono_w_terminie_organu"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "wylaczony_sprawca"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[odmowa]
+kod = "ordynacja.kwota_kks_ujemna"
+pole = "uszczuplenie"
+z = ["dane.uszczuplenie"]
+podstawy = []
+
+[autor]
+sesja = "324-E35-OrdC"
+dzien = 2027-01-02

@@ -1,6 +1,6 @@
 opis = "Nieruchomość za 15 000 zł, nabycie 30.06.2027: wyłączenie do 15 000 zł obejmuje też nieruchomość, korekta 3 450 zł."
 na_dzien = 2027-06-30
-brak = ["rok_oddania", "rok_pierwszej_korekty", "proporcja_roku_zmiany", "niewykorzystany"]
+brak = ["rok_oddania", "proporcja_roku_zmiany", "niewykorzystany"]
 
 [cechy]
 forma = "JDG"
@@ -9,6 +9,7 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
+rok_pierwszej_korekty = "2027"
 rodzaj = "NIERUCHOMOSC"
 kierunek = "NABYCIE_PRAWA"
 podatek = "3450.00"
@@ -125,3 +126,8 @@ pierwszy_dzien_ujecia = 2027-06-30
 [autor]
 sesja = "207-V3-PrzykladyVat"
 dzien = 2027-01-02
+
+[[pominiete]]
+pole = "rok_pierwszej_korekty"
+powod = "rok zmiany to rok dnia zdarzenia, ta gałąź reguły go nie czyta, więc nie wchodzi do rachunku"
+podstawy = []

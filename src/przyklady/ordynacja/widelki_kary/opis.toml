@@ -1,0 +1,21 @@
+pytanie = "Jakie są widełki kary grzywny, mandatu i najniższej wpłaty według płacy minimalnej w dniu czynu?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+dzien_czynu = "dzień czynu: według niego płaca minimalna i stawki"
+
+[kwoty]
+grzywna_od = "najniższa grzywna, jedna dziesiąta płacy minimalnej, zaokrąglona w górę do grosza"
+mandat_do = "najwyższy mandat, pięciokrotność płacy minimalnej"
+prog = "próg wykroczenia, pięciokrotność płacy minimalnej"
+wykroczenie_od = "najniższa wpłata za wykroczenie, jedna dziesiąta płacy minimalnej, w górę do grosza"
+przestepstwo_od = "najniższa wpłata za przestępstwo, jedna trzecia płacy minimalnej, w górę do grosza"
+
+[ustalenia]
+
+[odmowy]
+
+[[watpliwosc]]
+pole = "grzywna_od"
+jednostka = "art. 143 § 1 pkt 2"
+opis = "ustawa nie podaje zaokrąglenia; zaokrąglenie w górę wynika ze słowa „co najmniej”"

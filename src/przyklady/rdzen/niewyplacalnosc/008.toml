@@ -15,7 +15,6 @@ najstarszy_termin = 2026-10-01
 id = "opoznienie"
 klucz = "rdzen.niewyplacalnosc_opoznienie"
 wartosc = "3"
-czesc = "liczba"
 podstawy = [2]
 
 [[fakt]]
@@ -96,7 +95,7 @@ podstawy = [1, 2]
 krok = "dluznik_kazdy_wspolnik"
 dzialanie = "ustal"
 z = ["krok.niewyplacalny"]
-wynik = true
+wynik = "każdy wspólnik"
 podstawy = [5]
 
 [ustalenia]
@@ -104,7 +103,7 @@ niewyplacalny = true
 opoznienie_koniec = 2027-01-01
 podstawa_od = 2027-01-02
 "rdzen.termin_wniosku_o_upadlosc" = 2027-02-01
-dluznik_kazdy_wspolnik = true
+dluznik_kazdy_wspolnik = "każdy wspólnik"
 
 [autor]
 sesja = "307-E27-RdzenA"

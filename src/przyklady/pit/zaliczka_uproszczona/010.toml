@@ -1,0 +1,37 @@
+opis = "Działalność od 2020 r., ale brak zeznania złożonego w roku poprzedzającym: zaliczek uproszczonych nie można policzyć."
+na_dzien = 2026-01-31
+brak = ["zlozone_rok_wczesniej", "zlozone_dwa_lata_wczesniej", "zdrowotna_w_miesiacu", "zdrowotna_wykorzystana"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+miesiac = 2026-01-31
+pierwszy_rok_dzialalnosci = "2020"
+bez_zaliczki = false
+
+[[pominiete]]
+pole = "bez_zaliczki"
+powod = "zawieszenie nie dotyczy tego przykładu"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 6b"
+cytat = "złożonym: 1) w roku podatkowym poprzedzającym dany rok podatkowy albo"
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.miesiac"]
+wynik = "0"
+podstawy = [1]
+
+[odmowa]
+kod = "pit.uproszczone_brak_zeznania"
+pole = "zlozone_rok_wczesniej"
+z = ["dane.pierwszy_rok_dzialalnosci"]
+podstawy = [1]

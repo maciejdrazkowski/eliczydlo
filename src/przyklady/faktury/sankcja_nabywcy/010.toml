@@ -1,0 +1,37 @@
+opis = "Faktura do paragonu bez numeru z 31.12.2019: w przepisach programu nie ma reguły art. 109a na ten dzień, więc program odmawia."
+na_dzien = 2019-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+naruszenie = true
+podatek = "230.00"
+odpowiada_karnie = false
+
+[[pominiete]]
+pole = "naruszenie"
+powod = "na ten dzień nie ma reguły w przepisach programu, dane nie wchodzą do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "podatek"
+powod = "na ten dzień nie ma reguły w przepisach programu, dane nie wchodzą do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "odpowiada_karnie"
+powod = "na ten dzień nie ma reguły w przepisach programu, dane nie wchodzą do odmowy"
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["na_dzien"]
+podstawy = []
+
+[autor]
+sesja = "335-E44-Faktury"
+dzien = 2027-01-02

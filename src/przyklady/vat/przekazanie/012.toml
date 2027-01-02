@@ -1,0 +1,97 @@
+opis = "Próbka 10 zł na cele firmowe, warunki niespełnione: podatek 2,30 zł."
+na_dzien = 2026-04-10
+brak = ["suma_roku_osoby", "cena_jednostkowa"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "PROBKA"
+cel_firmowy = true
+prawo_do_odliczenia = true
+podstawa = "10.00"
+stawka = "PODSTAWOWA"
+w_ewidencji_osob = false
+probka_spelnia_warunki = false
+pojazd_50 = false
+
+[[fakt]]
+id = "stawka"
+klucz = "vat.stawka_podstawowa"
+wartosc = "0.23"
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 7 ust. 7"
+cytat = "Przez próbkę, o której mowa w ust. 3, rozumie się identyfikowalne jako próbka egzemplarz towaru lub jego niewielką ilość"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 29a ust. 2"
+cytat = "W przypadku dostawy towarów, o której mowa w art. 7 ust. 2, podstawą opodatkowania jest cena nabycia towarów lub towarów podobnych"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 146ef ust. 1 pkt 1"
+cytat = "stawka podatku, o której mowa w art. 41 ust. 1 i 13, art. 109 ust. 2, art. 110, art. 120 ust. 3a i art. 138i ust. 4, wynosi 23 %"
+
+[[rachunek]]
+krok = "opodatkowane"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.cel_firmowy", "dane.probka_spelnia_warunki", "dane.prawo_do_odliczenia"]
+wynik = true
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "stawka"
+dzialanie = "ustal"
+z = ["dane.stawka"]
+wynik = "0.23"
+podstawy = [3]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "przyjmij"
+z = ["dane.podstawa"]
+wynik = "10.00"
+podstawy = []
+
+[[rachunek]]
+krok = "podatek_surowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "krok.stawka"]
+wynik = "2.3000"
+podstawy = [2]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.podatek_surowy"]
+wynik = "2.30"
+podstawy = [2]
+
+[[pominiete]]
+pole = "w_ewidencji_osob"
+powod = "Przy tym stanie faktycznym dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "pojazd_50"
+powod = "Przy tym stanie faktycznym dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[wynik]
+podstawa = "10.00"
+stawka = "0.23"
+podatek = "2.30"
+
+[ustalenia]
+opodatkowane = true
+
+[autor]
+sesja = "352-E51-VatUe"
+dzien = 2027-01-02

@@ -1,0 +1,14 @@
+pytanie = "O ile wynagrodzenie za miesiąc pracownika zatrudnionego w wymiarze etatu jest niższe od minimalnego wynagrodzenia w tym wymiarze?"
+dzien = "koniec_okresu"
+
+[pola]
+wynagrodzenie = "wynagrodzenie za pełny miesiąc należności, bez nieobecności i zasiłku"
+wymiar_licznik = "licznik wymiaru etatu z umowy, np. 1 przy 1/2"
+wymiar_mianownik = "mianownik wymiaru etatu z umowy, np. 2 przy 1/2"
+
+[kwoty]
+brakuje = "brakująca część minimalnego wynagrodzenia w wymiarze etatu; zero, gdy wynagrodzenie nie jest niższe"
+
+[ustalenia]
+
+[odmowy]

@@ -19,14 +19,14 @@ tekst = "DU-2000-1037.tj-2024-18.txt:4105"
 
 [[rachunek]]
 krok = "zawyzony"
-dzialanie = "porównanie: wkład wyższy od wartości zbywczej"
+dzialanie = "porownaj:WIEKSZE"
 z = ["dane.wartosc_wkladu", "dane.wartosc_zbywcza"]
 wynik = false
 podstawy = [1]
 
 [[rachunek]]
 krok = "brakuje"
-dzialanie = "zero, wkład nie jest zawyżony"
+dzialanie = "zero"
 z = ["dane.wartosc_wkladu", "dane.wartosc_zbywcza"]
 wynik = "0.00"
 podstawy = [1]

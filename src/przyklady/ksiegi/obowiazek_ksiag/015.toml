@@ -1,0 +1,61 @@
+opis = "Jednoosobowa działalność bez przychodów sprzedaży za poprzedni rok nie ma podstawy do progu, więc odmowa: brakuje przychodów."
+na_dzien = 2027-01-01
+brak = ["przychody_ze_sprzedazy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+rok_od = 2027-01-01
+przychody_podatkowe = "10499999.00"
+kurs_euro = "4.2000"
+kurs_dzien = 2026-10-01
+chce_dobrowolnie = false
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 2 ust. 1 pkt 2"
+cytat = "przychody netto ze sprzedaży towarów i produktów za poprzedni rok obrotowy wyniosły co najmniej równowartość w walucie polskiej 2 500 000 euro"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24a ust. 4"
+cytat = "Obowiązek prowadzenia ksiąg rachunkowych dotyczy osób fizycznych"
+
+[[pominiete]]
+pole = "rok_od"
+powod = "dzień rachunku to na_dzien, pole służy tylko do jego ustalenia"
+podstawy = []
+
+[[pominiete]]
+pole = "przychody_podatkowe"
+powod = "odmowa przy braku przychodu sprzedaży przychodzi przed porównaniem z progiem"
+podstawy = []
+
+[[pominiete]]
+pole = "kurs_euro"
+powod = "odmowa przy braku przychodu sprzedaży przychodzi przed przeliczeniem progu"
+podstawy = []
+
+[[pominiete]]
+pole = "kurs_dzien"
+powod = "odmowa przy braku przychodu sprzedaży przychodzi przed sprawdzeniem dnia kursu"
+podstawy = []
+
+[[pominiete]]
+pole = "chce_dobrowolnie"
+powod = "odmowa przy braku przychodu sprzedaży przychodzi przed oceną dobrowolności"
+podstawy = []
+
+[odmowa]
+kod = "ksiegi.brak_przychodow"
+pole = "przychody_ze_sprzedazy"
+z = ["dane.przychody_ze_sprzedazy"]
+podstawy = [1, 2]
+
+[autor]
+sesja = "337-E46-KsiegiB"
+dzien = 2027-01-02

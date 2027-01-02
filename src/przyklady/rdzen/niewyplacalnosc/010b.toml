@@ -15,7 +15,6 @@ najstarszy_termin = 2026-06-01
 id = "opoznienie"
 klucz = "rdzen.niewyplacalnosc_opoznienie"
 wartosc = "3"
-czesc = "liczba"
 podstawy = [2]
 
 [[podstawa]]

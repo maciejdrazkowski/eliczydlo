@@ -32,6 +32,7 @@ def numer_regon(r: Rachunek, d: DaneNumeruRegon) -> Obliczenie:
             "Numer REGON składa się z samych cyfr.",
             "Usuń inne znaki.",
             pole="numer",
+            przepisy=(REGON_12_3,) if d.rodzaj is RodzajRegon.PODMIOT else (REGON_12_8,),
         )
     dlugosc = r.dana("dlugosc", "Liczba cyfr", Decimal(len(d.numer)), Jednostka.SZTUKI)
     match d.rodzaj:

@@ -1,0 +1,75 @@
+opis = "Q-05 zwolniona z VAT, VAT 0,01"
+na_dzien = 2026-03-10
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+naleznosc = "500.00"
+zwroty = "0.00"
+bonifikaty = "0.00"
+skonta = "0.00"
+vat_nalezny = "0.01"
+podatek_innego_panstwa = "0.00"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 1"
+cytat = "U podatników dokonujących sprzedaży towarów i usług opodatkowanych podatkiem od towarów i usług za przychód z tej sprzedaży uważa się przychód pomniejszony o należny podatek od towarów i usług."
+tekst = "DU-1991-350.tj-2026-592.txt:453"
+
+[[rachunek]]
+krok = "naleznosc"
+dzialanie = "przyjmij"
+z = ["dane.naleznosc"]
+wynik = "500.00"
+podstawy = []
+
+[[rachunek]]
+krok = "zwroty"
+dzialanie = "przyjmij"
+z = ["dane.zwroty"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "bonifikaty"
+dzialanie = "przyjmij"
+z = ["dane.bonifikaty"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "skonta"
+dzialanie = "przyjmij"
+z = ["dane.skonta"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "vat_nalezny"
+dzialanie = "przyjmij"
+z = ["dane.vat_nalezny"]
+wynik = "0.01"
+podstawy = []
+
+[[rachunek]]
+krok = "podatek_innego_panstwa"
+dzialanie = "przyjmij"
+z = ["dane.podatek_innego_panstwa"]
+wynik = "0.00"
+podstawy = []
+
+[odmowa]
+kod = "pit.przychod_vat_zwolniony"
+pole = "vat_nalezny"
+z = ["dane.vat_nalezny"]
+podstawy = [1]
+
+[autor]
+sesja = "333-E42-PitKwoty"
+dzien = 2027-01-02

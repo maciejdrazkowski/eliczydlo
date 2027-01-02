@@ -1,0 +1,50 @@
+opis = "Kwota w złotych bez waluty: program odmawia, bo kwoty w złotych się nie przelicza."
+na_dzien = 2026-06-15
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "PRZYCHOD"
+kwota_wal = "100"
+waluta = "PLN"
+kurs = "1"
+data_kursu = 2026-06-12
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 11a ust. 1"
+cytat = "Przychody w walutach obcych przelicza się na złote według kursu średniego walut obcych ogłaszanego przez Narodowy Bank Polski z ostatniego dnia roboczego poprzedzającego dzień uzyskania przychodu."
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Odmowa zapada przed wyborem przepisu, więc rodzaj nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "kwota_wal"
+powod = "Odmowa kwoty zapada przed przeliczeniem."
+podstawy = []
+
+[[pominiete]]
+pole = "kurs"
+powod = "Odmowa kursu zapada przed przeliczeniem."
+podstawy = []
+
+[[pominiete]]
+pole = "data_kursu"
+powod = "Odmowa zapada przed sprawdzeniem dnia kursu."
+podstawy = []
+
+[odmowa]
+kod = "pit.przeliczenie_waluta_pln"
+pole = "waluta"
+z = ["dane.waluta"]
+podstawy = [1]
+
+[autor]
+sesja = "331-E40-PitWaluty"
+dzien = 2027-01-02

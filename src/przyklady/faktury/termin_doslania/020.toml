@@ -1,0 +1,65 @@
+opis = "Faktura offline24 wystawiona w niedzielę 1.02.2026 ma pierwszy dzień terminu w poniedziałek 2.02.2026."
+na_dzien = 2026-02-01
+brak = ["koniec_przyczyny"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+tryb = "OFFLINE24"
+kolejne = []
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106nda ust. 2"
+cytat = "jest obowiązany niezwłocznie, niepóźniej niż w następnym dniu roboczym po dniu jej wystawienia, przesłać tę fakturę do Krajowego Systemu e-Faktur"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 1"
+cytat = "Jeżeli początkiem terminu określonego w dniach jest pewne zdarzenie, przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło. Upływ ostatniego z wyznaczonej liczby dni uważa się za koniec terminu."
+
+
+[[fakt]]
+id = "offline24"
+klucz = "faktury.doslanie_offline24"
+czesc = "liczba"
+wartosc = "1"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "granica"
+dzialanie = "przesun:DNI_ROBOCZE"
+z = ["na_dzien", "fakt.offline24"]
+wynik = 2026-02-02
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "dosylka_wymagana"
+dzialanie = "ustal"
+z = ["dane.tryb"]
+wynik = true
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "termin_doslania"
+dzialanie = "przyjmij"
+z = ["krok.granica"]
+wynik = 2026-02-02
+podstawy = []
+
+[[pominiete]]
+pole = "kolejne"
+powod = "brak komunikatów po wystawieniu, granica liczy się od dnia wystawienia"
+podstawy = []
+
+[ustalenia]
+dosylka_wymagana = true
+termin_doslania = 2026-02-02
+
+[autor]
+sesja = "335-E44-Faktury"
+dzien = 2027-01-02

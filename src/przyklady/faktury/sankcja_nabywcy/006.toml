@@ -1,0 +1,40 @@
+opis = "Spółka z o.o. nie jest osobą fizyczną, więc nie może odpowiadać karnie za ten czyn: program odmawia."
+na_dzien = 2027-01-05
+brak = []
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+naruszenie = true
+podatek = "230.00"
+odpowiada_karnie = true
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 109a"
+cytat = "organ podatkowy ustala temu podatnikowi dodatkowe zobowiązanie podatkowe w wysokości odpowiadającej 100 % kwoty podatku wykazanego na tej fakturze."
+
+
+[odmowa]
+kod = "faktury.nie_osoba_fizyczna"
+pole = "odpowiada_karnie"
+z = ["dane.odpowiada_karnie"]
+podstawy = [1]
+
+[[pominiete]]
+pole = "naruszenie"
+powod = "do odmowy nie wchodzi, odmowa zapada na formie"
+podstawy = []
+
+[[pominiete]]
+pole = "podatek"
+powod = "do odmowy nie wchodzi, odmowa zapada na formie"
+podstawy = []
+
+[autor]
+sesja = "335-E44-Faktury"
+dzien = 2027-01-02

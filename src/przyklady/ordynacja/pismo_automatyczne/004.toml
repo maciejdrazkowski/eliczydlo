@@ -1,0 +1,56 @@
+# plan N11-2-9, wiersz 9-03, osobno odrzucone
+opis = "Pismo z pełnymi danymi, które podatnik odrzucił, nie jest składane przez automatyczną akceptację."
+na_dzien = 2027-04-30
+brak = ["zatwierdzono"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+termin_zlozenia = 2027-04-30
+pelne_dane = true
+odrzucono = true
+zlozono_inaczej = false
+
+[[okres]]
+id = "pisma"
+klucz = "ordynacja.pisma_automatyczne"
+wartosc = true
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 35ca ust. 4"
+cytat = "Pisma wypełnione danymi umożliwiającymi obliczenie podatku należnego lub realizację celu złożenia pisma podlegają automatycznej akceptacji z upływem terminu jego złożenia, o ile nie zostały uprzednio zatwierdzone przez podatnika."
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 35ca ust. 6"
+cytat = "W takim przypadku podatnik może odrzucić pismo udostępnione na koncie w e-Urzędzie Skarbowym."
+
+[[podstawa]]
+eli = "DU/2026/1098"
+jednostka = "art. 46"
+cytat = "Ustawa wchodzi w życie z dniem 1 stycznia 2027 r."
+
+[[pominiete]]
+pole = "termin_zlozenia"
+powod = "odrzucenie wyłącza automatyczną akceptację, więc dzień terminu nie wchodzi do wyniku"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zaakceptowane"
+dzialanie = "ustal"
+z = ["okres.pisma", "dane.pelne_dane", "dane.odrzucono", "dane.zlozono_inaczej"]
+wynik = false
+podstawy = [2, 3]
+
+[ustalenia]
+zaakceptowane = false
+
+[autor]
+sesja = "325-E36-OrdD"
+dzien = 2027-01-02

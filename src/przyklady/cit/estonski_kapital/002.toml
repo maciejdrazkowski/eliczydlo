@@ -236,3 +236,23 @@ dochod_z_zysku_netto = "0"
 [autor]
 sesja = "302-E22-CitEst3"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B01"
+dzien = 2027-01-02
+skrot = "8f14aa69a4f956c8f1396f6399ded5aa3f58357ec9152622c74ecfebcd87a292"
+podstawy = ["DU/1992/86 art. 28d ust. 1 pkt 2 lit. a-b", "DU/1992/86 art. 28m ust. 1 pkt 1 lit. a-b oraz pkt 5", "DU/1992/86 art. 28n ust. 1 pkt 4"]
+rachunek = "Sprzed ryczaltu: zyski niepodzielone = 0 = 0.00; straty niepokryte = (0.00 - 0.00 - 0.00) = 0.00. Lata ryczaltu: zyski niepodzielone = max(0, (2027: 80000.00 - 80000.00 - 0.00 - 0.00) - rozdysponowane 0.00) = 0.00; straty niepokryte = 0.00; dochod z zysku netto = 0.00."
+
+[sprawdzenie.wynik]
+"zyski_niepodzielone_sprzed" = "0"
+"zyski_na_kapitalach_sprzed" = "0"
+"straty_niepokryte_sprzed" = "0"
+"zyski_niepodzielone_ryczaltu" = "0"
+"zyski_na_kapitalach_ryczaltu" = "0"
+"straty_niepokryte_ryczaltu" = "0"
+"dochod_z_zysku_netto" = "0"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 28d ust. 1 pkt 2; DU/1992/86 art. 28d ust. 2; DU/1992/86 art. 28m ust. 1 pkt 5. Tylko drugi rachunek podaje: DU/1992/86 art. 28d ust. 1 pkt 2 lit. a-b; DU/1992/86 art. 28m ust. 1 pkt 1 lit. a-b oraz pkt 5; DU/1992/86 art. 28n ust. 1 pkt 4."

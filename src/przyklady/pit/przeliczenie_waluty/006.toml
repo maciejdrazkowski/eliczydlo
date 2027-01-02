@@ -1,0 +1,85 @@
+opis = "Koszt 100 euro poniesiony 15 czerwca 2026 z kursem z tego samego dnia: program odmawia."
+na_dzien = 2026-06-15
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "KOSZT"
+kwota_wal = "100"
+waluta = "EUR"
+kurs = "4.2500"
+data_kursu = 2026-06-15
+
+[[fakt]]
+id = "liczba"
+klucz = "pit.kurs_dzien_przed"
+czesc = "liczba"
+wartosc = "1"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 11a ust. 2"
+cytat = "Koszty poniesione w walutach obcych przelicza się na złote według kursu średniego ogłaszanego przez Narodowy Bank Polski z ostatniego dnia roboczego poprzedzającego dzień poniesienia kosztu."
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Rodzaj wybiera przepis, a odmowa daty zapada przed przeliczeniem."
+podstawy = []
+
+[[pominiete]]
+pole = "kwota_wal"
+powod = "Odmowa daty zapada przed przeliczeniem kwoty."
+podstawy = []
+
+[[pominiete]]
+pole = "waluta"
+powod = "Kod waluty tylko potwierdza, że kwota jest w walucie."
+podstawy = []
+
+[[pominiete]]
+pole = "kurs"
+powod = "Odmowa daty zapada przed przeliczeniem kursem."
+podstawy = []
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = []
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "minus_liczba"
+dzialanie = "roznica"
+z = ["krok.zero", "fakt.liczba"]
+wynik = "-1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "przesun:DNI_ROBOCZE"
+z = ["na_dzien", "krok.minus_liczba"]
+wynik = 2026-06-12
+podstawy = [1]
+
+[[rachunek]]
+krok = "kurs_z_wlasciwego_dnia"
+dzialanie = "porownaj_dni:ROWNE"
+z = ["dane.data_kursu", "krok.termin"]
+wynik = false
+podstawy = [1]
+
+[odmowa]
+kod = "pit.kurs_zla_data"
+pole = "data_kursu"
+z = ["dane.data_kursu", "krok.termin"]
+podstawy = [1]
+
+[autor]
+sesja = "331-E40-PitWaluty"
+dzien = 2027-01-02

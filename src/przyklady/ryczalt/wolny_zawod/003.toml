@@ -2,6 +2,11 @@ opis = "Tłumacz bez odpowiedzi o zatrudnianie: wynik stoi."
 na_dzien = 2026-12-31
 brak = ["zatrudnia_do_istoty_zawodu"]
 
+[[pominiete]]
+pole = "zawod"
+powod = "Odmowa przychodzi przed wyborem zawodu, więc zawód nie wchodzi do rachunku."
+podstawy = []
+
 [cechy]
 forma = "JDG"
 ksiega = "EWIDENCJA_RYCZALTU"

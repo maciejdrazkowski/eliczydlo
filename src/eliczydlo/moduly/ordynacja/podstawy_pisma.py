@@ -11,10 +11,11 @@ DOR_42_2 = Podstawa("DU/2020/2320", "art. 42 ust. 2")
 KAS_35D_1 = Podstawa("DU/2016/1947", "art. 35d ust. 1")
 KAS_35D_4 = Podstawa("DU/2016/1947", "art. 35d ust. 4")
 
-# Ustawa o KAS art. 35e ust. 4 (zgoda na doręczenia) i ust. 10 pkt 1 (czternaście dni na odbiór).
-KAS_35E_4 = Podstawa("DU/2016/1947", "art. 35e ust. 4")
+# Ustawa o KAS art. 35e ust. 4 pkt 2 (od dnia po zgodzie, gdy pismo nie jest automatyczne) i ust. 10 pkt 1 (czternaście dni na odbiór).
+KAS_35E_4_PKT_2 = Podstawa("DU/2016/1947", "art. 35e ust. 4 pkt 2")
 KAS_35E_10_PKT_1 = Podstawa("DU/2016/1947", "art. 35e ust. 10 pkt 1")
 
-# Ordynacja podatkowa (DU/1997/926) art. 150 § 4 (awizo) i art. 153 § 2 (doręczenie do rąk albo odmowa).
+# Ordynacja podatkowa (DU/1997/926) art. 148 § 1 (pismo osobie fizycznej pod adresem, wręczenie), art. 150 § 4 (awizo) i art. 153 § 2 (odmowa przyjęcia).
+OP_148_1 = Podstawa("DU/1997/926", "art. 148 § 1")
 OP_150_4 = Podstawa("DU/1997/926", "art. 150 § 4")
 OP_153_2 = Podstawa("DU/1997/926", "art. 153 § 2")

@@ -114,3 +114,18 @@ rok_do = 2026-12-31
 [autor]
 sesja = "302-E22-CitEst3"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B01"
+dzien = 2027-01-02
+skrot = "e5499e213052ee5f7245c08d952fa5b2966c550ac02ed48160f10c3fd45f7f27"
+podstawy = ["DU/1992/86 art. 28e ust. 1", "DU/1992/86 art. 28j ust. 1 pkt 7", "DU/1992/86 art. 28j ust. 5", "DU/1992/86 art. 28e ust. 2"]
+rachunek = "Rok ryczaltu 2026-12-01 - 2026-12-31; warunki wyboru spelnione."
+
+[sprawdzenie.ustalenia]
+"rok_od" = 2026-12-01
+"rok_do" = 2026-12-31
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2026/1585 art. 4 ust. 2; DU/2026/1585 art. 5 ust. 1. Tylko drugi rachunek podaje: DU/1992/86 art. 28e ust. 1; DU/1992/86 art. 28e ust. 2; DU/1992/86 art. 28j ust. 1 pkt 7."

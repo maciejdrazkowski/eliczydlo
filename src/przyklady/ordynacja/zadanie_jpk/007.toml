@@ -1,0 +1,38 @@
+# plan N11-2-9, para zmiany wersji od 21.04.2026, dzień zmiany (para z 006)
+opis = "Żądanie 21 kwietnia 2026 r. dotyczy faktury w KSeF, którą wyłącza art. 193a § 1a pkt 1."
+na_dzien = 2026-04-21
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+dzien = 2026-04-21
+dokument = "FAKTURA_KSEF"
+prowadzone_programem = true
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 193a § 1"
+cytat = "W przypadku prowadzenia ksiąg podatkowych przy użyciu programów komputerowych, organ podatkowy może żądać przekazania całości lub części tych ksiąg oraz dowodów księgowych"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 193a § 1a pkt 1"
+cytat = "faktur ustrukturyzowanych, o których mowa w art. 2 pkt 32a ustawy z dnia 11 marca 2004 r. o podatku od towarów i usług"
+
+[[rachunek]]
+krok = "moze_zadac"
+dzialanie = "ustal"
+z = ["dane.dzien", "dane.dokument", "dane.prowadzone_programem"]
+wynik = false
+podstawy = [1, 2]
+
+[ustalenia]
+moze_zadac = false
+
+[autor]
+sesja = "325-E36-OrdD"
+dzien = 2027-01-02

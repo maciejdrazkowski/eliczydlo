@@ -1,0 +1,40 @@
+opis = "Zmiana polityki od 25 marca 2026, dzień przed początkiem reguły: przepisu nie ma, odmowa przepisy.brak_reguly."
+na_dzien = 2026-03-25
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[autor]
+sesja = "323-E34-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+od = 2026-03-25
+uchwala_data = 2026-03-25
+
+[dane.rok]
+od = 2026-01-01
+do = 2026-12-31
+
+[[pominiete]]
+pole = "od"
+powod = "Dzień jest przed początkiem reguły, więc pole nie wchodzi do odmowy."
+podstawy = []
+
+[[pominiete]]
+pole = "uchwala_data"
+powod = "Dzień jest przed początkiem reguły, więc pole nie wchodzi do odmowy."
+podstawy = []
+
+[[pominiete]]
+pole = "rok"
+powod = "Dzień jest przed początkiem reguły, więc pole nie wchodzi do odmowy."
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["na_dzien"]
+podstawy = []

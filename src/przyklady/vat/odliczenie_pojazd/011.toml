@@ -1,6 +1,6 @@
-opis = "Wydatek 10.09.2026, JPK i VAT-26 z 20.10.2026, złożenie 21.10 po terminie: do końca września odlicza się połowę VAT."
-na_dzien = 2026-09-10
-brak = ["ewidencja_do"]
+opis = "Ten sam pojazd co w 010, wydatek 1.10.2026: VAT-26 złożony 21.10 po terminie 20.10, pojazd firmowy od 1.10, więc odlicza się cały VAT."
+na_dzien = 2026-10-01
+brak = ["ewidencja_od", "ewidencja_do"]
 
 [cechy]
 forma = "JDG"
@@ -10,17 +10,10 @@ vat = "CZYNNY"
 
 [dane]
 podstawa = "EWIDENCJA"
-dzien = 2026-09-10
-ewidencja_od = 2026-01-01
+dzien = 2026-10-01
 pierwszy_wydatek = 2026-09-10
 przeslanie_jpk = 2026-10-20
 zlozenie_vat26 = 2026-10-21
-
-[[fakt]]
-id = "udzial"
-klucz = "vat.pojazd_odliczenie_udzial"
-wartosc = "0.50"
-podstawy = [1]
 
 [[fakt]]
 id = "miesiecy"
@@ -38,41 +31,65 @@ podstawy = [2]
 
 [[podstawa]]
 eli = "DU/2004/535"
-jednostka = "art. 86a ust. 13"
-cytat = "W przypadku niezłożenia w terminie informacji, o której mowa w ust. 12, uznaje się, że pojazd samochodowy jest wykorzystywany wyłącznie do działalności gospodarczej podatnika dopiero od pierwszego dnia miesiąca, w którym podatnik złoży tę informację."
+jednostka = "art. 86a ust. 12"
+cytat = "w terminie do 25. dnia miesiąca następującego po miesiącu, w którym poniosą pierwszy wydatek związany z tymi pojazdami"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy, chyba że ustawy podatkowe stanowią inaczej."
 
 [[podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 86a ust. 12"
 cytat = "niepóźniej jednak niż w dniu przesłania ewidencji, o której mowa w art. 109 ust. 3."
 
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86a ust. 13"
+cytat = "W przypadku niezłożenia w terminie informacji, o której mowa w ust. 12, uznaje się, że pojazd samochodowy jest wykorzystywany wyłącznie do działalności gospodarczej podatnika dopiero od pierwszego dnia miesiąca, w którym podatnik złoży tę informację."
+
 [[rachunek]]
 krok = "vat.pojazd_vat26.ustawowy"
 dzialanie = "dzien_miesiaca"
 z = ["dane.pierwszy_wydatek", "fakt.miesiecy", "fakt.dzien"]
 wynik = 2026-10-25
-podstawy = [2]
+podstawy = [1]
 
 [[rachunek]]
 krok = "vat.pojazd_vat26"
 dzialanie = "nastepny_roboczy"
 z = ["krok.vat.pojazd_vat26.ustawowy"]
-wynik = 2026-10-20
+wynik = 2026-10-26
 podstawy = [2]
 
 [[rachunek]]
+krok = "termin_vat26"
+dzialanie = "ustal"
+z = ["krok.vat.pojazd_vat26", "dane.przeslanie_jpk"]
+wynik = 2026-10-20
+podstawy = [3]
+
+[[rachunek]]
+krok = "pelne_od"
+dzialanie = "ustal"
+z = ["dane.zlozenie_vat26"]
+wynik = 2026-10-01
+podstawy = [4]
+
+[[rachunek]]
 krok = "udzial"
-dzialanie = "przyjmij"
-z = ["fakt.udzial"]
-wynik = "0.50"
+dzialanie = "ustal"
+z = ["dane.podstawa", "dane.dzien", "krok.pelne_od"]
+wynik = "1"
 podstawy = [1]
 
 [wynik]
-udzial = "0.50"
+udzial = "1"
 
 [ustalenia]
-"vat.pojazd_vat26" = 2026-10-20
-"vat.pojazd_vat26.ustawowy" = 2026-10-20
+termin_vat26 = 2026-10-20
+pelne_od = 2026-10-01
 
 [autor]
 sesja = "318-E30-VatB"

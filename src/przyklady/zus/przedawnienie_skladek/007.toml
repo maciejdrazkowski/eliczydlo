@@ -1,0 +1,74 @@
+opis = "Decyzja o odpowiedzialności osoby trzeciej z 10.05.2021: przedawnienie liczy się od końca roku decyzji, koniec 31.12.2026; na 31.12.2026 należność jeszcze nie jest przedawniona."
+na_dzien = 2026-12-31
+brak = ["zawieszenia", "bieg_na_nowo"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "DECYZJA_OSOBY_TRZECIEJ"
+dzien_odniesienia = 2021-05-10
+zabezpieczona = false
+
+[[pominiete]]
+pole = "zabezpieczona"
+powod = "Bez hipoteki i zastawu należność przedawnia się zwykłym biegiem; ustalenie o braku przedawnienia się nie pojawia."
+podstawy = []
+
+[[rachunek]]
+krok = "skladki"
+dzialanie = "ustal"
+z = ["dane.rodzaj"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "poczatek"
+dzialanie = "koniec_roku"
+z = ["dane.dzien_odniesienia"]
+wynik = 2021-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "koniec_bazowy"
+dzialanie = "przesun:LATA"
+z = ["krok.poczatek", "fakt.piec"]
+wynik = 2026-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "koniec"
+dzialanie = "przyjmij"
+z = ["krok.koniec_bazowy"]
+wynik = 2026-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "przedawnione"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["na_dzien", "krok.koniec"]
+wynik = false
+podstawy = [1]
+
+[[fakt]]
+id = "piec"
+klucz = "zus.przedawnienie_lat"
+wartosc = "5"
+czesc = "liczba"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 24 ust. 5d"
+cytat = "Przedawnienie należności z tytułu składek wynikających z decyzji o odpowiedzialności osoby trzeciej lub następcy prawnego następuje po upływie 5 lat, licząc od końca roku kalendarzowego, w którym decyzja została wydana."
+
+[ustalenia]
+koniec = 2026-12-31
+przedawnione = false
+
+[autor]
+sesja = "336-E45-Zus"
+dzien = 2027-01-02

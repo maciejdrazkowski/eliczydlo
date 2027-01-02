@@ -1,0 +1,57 @@
+opis = "Usługa zwolniona w kraju nabywcy nie trafia do informacji."
+na_dzien = 2026-03-25
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+grupa = "USLUGA"
+zarejestrowany_ue = true
+numer_wazny = true
+do_vat_ue = false
+zwolniona_lub_zero = true
+rozlicza_nabywca = true
+trojstronna = false
+kwoty = ["300.00"]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 100 ust. 1 pkt 4"
+cytat = "usługach, do których stosuje się art. 28b"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 100 ust. 10"
+cytat = "zobowiązanym do zapłaty podatku od wartości dodanej na terytorium państwa członkowskiego"
+
+[[rachunek]]
+krok = "wykazac"
+dzialanie = "ustal"
+z = ["dane.zarejestrowany_ue", "dane.numer_wazny", "dane.grupa", "dane.zwolniona_lub_zero", "dane.rozlicza_nabywca"]
+wynik = false
+podstawy = [1, 2]
+
+[[pominiete]]
+pole = "do_vat_ue"
+powod = "Przy tym stanie faktycznym dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "trojstronna"
+powod = "Przy tym stanie faktycznym dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "kwoty"
+powod = "Przy tym stanie faktycznym dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[ustalenia]
+wykazac = false
+
+[autor]
+sesja = "352-E51-VatUe"
+dzien = 2027-01-02

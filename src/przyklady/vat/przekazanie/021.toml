@@ -1,0 +1,33 @@
+opis = "Prezent na cele firmowe bez osoby i bez ceny: odmowa, bo nie da się ocenić prezentu."
+na_dzien = 2026-04-10
+brak = ["suma_roku_osoby", "cena_jednostkowa", "probka_spelnia_warunki"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "PREZENT"
+cel_firmowy = true
+prawo_do_odliczenia = true
+podstawa = "20.00"
+stawka = "PODSTAWOWA"
+w_ewidencji_osob = false
+pojazd_50 = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 7 ust. 4 pkt 1"
+cytat = "o łącznej wartości nieprzekraczającej w roku podatkowym kwoty 100 zł (bez podatku)"
+
+[odmowa]
+kod = "vat.prezent_brak_ceny"
+pole = "cena_jednostkowa"
+z = ["dane.cena_jednostkowa"]
+podstawy = [1]
+
+[autor]
+sesja = "352-E51-VatUe"
+dzien = 2027-01-02

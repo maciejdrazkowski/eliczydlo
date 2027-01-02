@@ -11,6 +11,11 @@ vat = "CZYNNY"
 dzien_przeksztalcenia = 2027-03-01
 docelowa = "OSOBOWA"
 
+[[pominiete]]
+pole = "dzien_przeksztalcenia"
+powod = "odmowa zapada przed odczytem dnia, bo decyduje rodzaj spółki docelowej"
+podstawy = []
+
 [odmowa]
 kod = "rdzen.jdg_tylko_kapitalowa"
 pole = "docelowa"

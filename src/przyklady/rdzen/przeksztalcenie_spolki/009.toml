@@ -16,6 +16,7 @@ drugie = 2027-05-24
 
 [odmowa]
 kod = "rdzen.brak_pierwszego_zawiadomienia"
+pole = "pierwsze"
 z = ["dane.pierwsze"]
 podstawy = [1]
 

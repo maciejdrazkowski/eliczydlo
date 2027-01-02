@@ -11,7 +11,21 @@ vat = "CZYNNY"
 ogloszenie = 2027-03-01
 stan = "TRWA"
 
+[[pominiete]]
+pole = "ogloszenie"
+powod = "wybór dotyczy tylko spółki z o.o.; odmowa przed odczytem danych"
+podstawy = []
+
+[[pominiete]]
+pole = "stan"
+powod = "wybór dotyczy tylko spółki z o.o.; odmowa przed odczytem danych"
+podstawy = []
+
 [odmowa]
 kod = "rdzen.upadlosc_tylko_spolka"
-z = ["cechy.forma"]
+z = []
 podstawy = []
+
+[autor]
+sesja = "67-K1-N10-4-2"
+dzien = 2027-01-02

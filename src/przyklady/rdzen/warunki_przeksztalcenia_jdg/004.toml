@@ -14,6 +14,31 @@ oswiadczenie = true
 organy = true
 akt_zalozycielski = true
 
+[[pominiete]]
+pole = "plan"
+powod = "warunki dotyczą jednoosobowej działalności, spółka z o.o. ich nie sprawdza"
+podstawy = []
+
+[[pominiete]]
+pole = "opinia_bieglego"
+powod = "warunki dotyczą jednoosobowej działalności, spółka z o.o. ich nie sprawdza"
+podstawy = []
+
+[[pominiete]]
+pole = "oswiadczenie"
+powod = "warunki dotyczą jednoosobowej działalności, spółka z o.o. ich nie sprawdza"
+podstawy = []
+
+[[pominiete]]
+pole = "organy"
+powod = "warunki dotyczą jednoosobowej działalności, spółka z o.o. ich nie sprawdza"
+podstawy = []
+
+[[pominiete]]
+pole = "akt_zalozycielski"
+powod = "warunki dotyczą jednoosobowej działalności, spółka z o.o. ich nie sprawdza"
+podstawy = []
+
 [odmowa]
 kod = "rdzen.warunki_tylko_jdg"
 z = []

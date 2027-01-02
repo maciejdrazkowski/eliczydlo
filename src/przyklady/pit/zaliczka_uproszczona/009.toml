@@ -1,0 +1,36 @@
+opis = "Działalność rozpoczęta w 2025 r., czyli w roku poprzedzającym rok zaliczki: zaliczek uproszczonych nie można płacić."
+na_dzien = 2026-01-31
+brak = ["zlozone_rok_wczesniej", "zlozone_dwa_lata_wczesniej", "zdrowotna_w_miesiacu", "zdrowotna_wykorzystana"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+miesiac = 2026-01-31
+pierwszy_rok_dzialalnosci = "2025"
+bez_zaliczki = false
+
+[[pominiete]]
+pole = "bez_zaliczki"
+powod = "zawieszenie nie dotyczy tego przykładu"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 6e"
+cytat = "nie mają zastosowania do podatników, którzy po raz pierwszy podjęli działalność w roku podatkowym albo w roku poprzedzającym rok podatkowy"
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.miesiac"]
+wynik = "0"
+podstawy = [1]
+
+[odmowa]
+kod = "pit.uproszczone_za_wczesnie"
+z = ["dane.pierwszy_rok_dzialalnosci", "dane.miesiac"]
+podstawy = [1]

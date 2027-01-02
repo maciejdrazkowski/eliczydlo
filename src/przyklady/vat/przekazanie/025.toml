@@ -1,0 +1,101 @@
+opis = "Darowizna 200 zł ze stawką 8 %: podatek 16,00 zł."
+na_dzien = 2026-04-10
+brak = ["suma_roku_osoby", "cena_jednostkowa", "probka_spelnia_warunki"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "TOWAR_DAROWIZNA"
+cel_firmowy = false
+prawo_do_odliczenia = true
+podstawa = "200.00"
+stawka = "OBNIZONA"
+w_ewidencji_osob = false
+pojazd_50 = false
+
+[[fakt]]
+id = "stawka"
+klucz = "vat.stawka_obnizona_8"
+wartosc = "0.08"
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 7 ust. 2"
+cytat = "jeżeli podatnikowi przysługiwało, w całości lub w części, prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 29a ust. 2"
+cytat = "W przypadku dostawy towarów, o której mowa w art. 7 ust. 2, podstawą opodatkowania jest cena nabycia towarów lub towarów podobnych"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 146ef ust. 1 pkt 2"
+cytat = "stawka podatku, o której mowa w art. 41 ust. 2, art. 120 ust. 2 i 3 oraz tytule załącznika nr 3 do ustawy, wynosi 8 %"
+
+[[rachunek]]
+krok = "opodatkowane"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.prawo_do_odliczenia"]
+wynik = true
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "stawka"
+dzialanie = "ustal"
+z = ["dane.stawka"]
+wynik = "0.08"
+podstawy = [3]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "przyjmij"
+z = ["dane.podstawa"]
+wynik = "200.00"
+podstawy = []
+
+[[rachunek]]
+krok = "podatek_surowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "krok.stawka"]
+wynik = "16.0000"
+podstawy = [2]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.podatek_surowy"]
+wynik = "16.00"
+podstawy = [2]
+
+[[pominiete]]
+pole = "cel_firmowy"
+powod = "Przy tym stanie faktycznym dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "w_ewidencji_osob"
+powod = "Przy tym stanie faktycznym dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "pojazd_50"
+powod = "Przy tym stanie faktycznym dana nie wchodzi do rachunku."
+podstawy = [1]
+
+[wynik]
+podstawa = "200.00"
+stawka = "0.08"
+podatek = "16.00"
+
+[ustalenia]
+opodatkowane = true
+
+[autor]
+sesja = "352-E51-VatUe"
+dzien = 2027-01-02

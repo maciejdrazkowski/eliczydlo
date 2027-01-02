@@ -1,0 +1,38 @@
+opis = "Stan prawny z 31 grudnia 2024 roku: metoda kasowa nie ma jeszcze przepisu, program odmawia."
+na_dzien = 2024-12-31
+brak = ["data_rezygnacji", "rozpoczecie"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+wybor_z_lat = false
+przychod_poprzedni = "100000"
+data_oswiadczenia = 2024-02-20
+
+[[pominiete]]
+pole = "wybor_z_lat"
+powod = "Wybór z lat wchodzi do wyniku przez krok stosuje."
+podstawy = []
+
+[[pominiete]]
+pole = "przychod_poprzedni"
+powod = "Dana nie wchodzi do rachunku w tym stanie faktycznym."
+podstawy = []
+
+[[pominiete]]
+pole = "data_oswiadczenia"
+powod = "Dana nie wchodzi do rachunku w tym stanie faktycznym."
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = []
+podstawy = []
+
+[autor]
+sesja = "331-E40-PitWaluty"
+dzien = 2027-01-02

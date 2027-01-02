@@ -1,0 +1,39 @@
+opis = "Przedsiębiorca z powrotem do kraju nie odpowiedział, czy spełnia warunki art. 21 ust. 43, więc program nie liczy zwolnienia."
+na_dzien = 2026-12-31
+brak = ["rodzina", "senior"]
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+[dane]
+zwolnione_u_platnikow = "0.00"
+[[dane.przychody]]
+dzien = 2026-12-31
+kwota = "10000.00"
+udzial_licznik = "1"
+udzial_mianownik = "1"
+[dane.powrot]
+rok_przeniesienia = "2023"
+od_nastepnego_roku = false
+[[fakt]]
+id = "powrot_lata"
+klucz = "rdzen.ulga_powrot_lata"
+wartosc = "4"
+podstawy = [1]
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 1 pkt 152"
+cytat = "w czterech kolejno po sobie następujących latach podatkowych, licząc od początku roku, w którym podatnik przeniósł to miejsce zamieszkania, albo od początku roku następnego"
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 43"
+cytat = "Zwolnienie, o którym mowa w ust. 1 pkt 152, przysługuje pod warunkiem, że:"
+[odmowa]
+kod = "pit.zwolnienie_brak_odpowiedzi"
+pole = "powrot.warunki"
+z = ["dane.powrot.rok_przeniesienia", "dane.zwolnione_u_platnikow", "dane.przychody.0.kwota"]
+podstawy = [2]
+[autor]
+sesja = "332-E41-PitZwolnienia"
+dzien = 2027-01-02

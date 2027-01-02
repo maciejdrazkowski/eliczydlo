@@ -13,6 +13,21 @@ rodzaj = "PRZEJECIE"
 uchwala = 2027-06-10
 plan_na_stronie = false
 
+[[pominiete]]
+pole = "rodzaj"
+powod = "spółka cywilna nie dzieli się tym trybem, do rachunku nie wchodzi"
+podstawy = []
+
+[[pominiete]]
+pole = "uchwala"
+powod = "odmowa zapada przed liczeniem terminów, dzień uchwały nie wchodzi do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "plan_na_stronie"
+powod = "sposób jawności planu nie wchodzi do odmowy"
+podstawy = []
+
 [odmowa]
 kod = "rdzen.podzial_spolki_tylko_spolka"
 z = []

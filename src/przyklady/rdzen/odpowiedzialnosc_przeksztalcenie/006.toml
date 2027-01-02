@@ -11,6 +11,16 @@ vat = "CZYNNY"
 dzien_przeksztalcenia = 2027-03-01
 docelowa = "KAPITALOWA"
 
+[[pominiete]]
+pole = "dzien_przeksztalcenia"
+powod = "wybór nie dotyczy spółki z o.o.; odmowa przed odczytem danych"
+podstawy = []
+
+[[pominiete]]
+pole = "docelowa"
+powod = "wybór nie dotyczy spółki z o.o.; odmowa przed odczytem danych"
+podstawy = []
+
 [odmowa]
 kod = "rdzen.odpowiedzialnosc_nie_dotyczy"
 z = []

@@ -1,0 +1,91 @@
+opis = "Kwota podatku z faktury w euro przy kursie NBP, którego setne części dają końcówkę równo pół grosza, zaokrąglaną w górę."
+na_dzien = 2026-09-14
+brak = ["ostatni_dzien_ebc"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+kwota = "10.00"
+waluta = "EUR"
+zrodlo = "NBP"
+kurs = "4.2505"
+dzien_kursu = 2026-09-11
+dzien_odniesienia = 2026-09-14
+przeznaczenie = "PODATEK_FAKTURY"
+
+[[fakt]]
+id = "przed"
+klucz = "vat.kurs_nbp_dzien"
+czesc = "liczba"
+wartosc = "-1"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31a ust. 1"
+cytat = "kursu średniego danej waluty obcej ogłoszonego przez Narodowy Bank Polski na ostatni dzień roboczy poprzedzający dzień powstania obowiązku podatkowego"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106e ust. 11"
+cytat = "Kwoty wykazywane w fakturze zaokrągla się do pełnych groszy, przy czym końcówki poniżej 0,5 grosza pomija się, a końcówki od 0,5 grosza zaokrągla się do 1 grosza."
+
+[[rachunek]]
+krok = "dzien_kursu_termin"
+dzialanie = "przesun:DNI_ROBOCZE"
+z = ["dane.dzien_odniesienia", "fakt.przed"]
+wynik = 2026-09-11
+podstawy = [1]
+
+[[rachunek]]
+krok = "dzien_kursu_zgodny"
+dzialanie = "porownaj_dni:ROWNE"
+z = ["dane.dzien_kursu", "krok.dzien_kursu_termin"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota_surowa"
+dzialanie = "iloczyn"
+z = ["dane.kwota", "dane.kurs"]
+wynik = "42.505"
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota_zl"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.kwota_surowa"]
+wynik = "42.51"
+podstawy = [2]
+
+[[rachunek]]
+krok = "zrodlo_nbp"
+dzialanie = "ustal"
+z = ["dane.zrodlo"]
+wynik = "NBP"
+podstawy = [1]
+
+[[rachunek]]
+krok = "waluta_eur"
+dzialanie = "ustal"
+z = ["dane.waluta"]
+wynik = "EUR"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przeznaczenie_podatek"
+dzialanie = "ustal"
+z = ["dane.przeznaczenie"]
+wynik = "PODATEK_FAKTURY"
+podstawy = [2]
+
+[wynik]
+kwota_zl = "42.51"
+
+[autor]
+sesja = "317-E29-VatA"
+dzien = 2027-01-02

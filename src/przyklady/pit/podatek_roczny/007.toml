@@ -17,6 +17,16 @@ eli = "DU/1991/350"
 jednostka = "art. 8 ust. 1a"
 cytat = "nie łączy się z pozostałymi przychodami ze źródeł"
 
+[[pominiete]]
+pole = "dochod"
+powod = "odmowa następuje przed liczeniem, więc dochód nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "odliczenia"
+powod = "odmowa następuje przed liczeniem, więc odliczenia nie wchodzą do rachunku"
+podstawy = []
+
 [odmowa]
 kod = "pit.liniowy_nie_laczy"
 pole = "inne_dochody"

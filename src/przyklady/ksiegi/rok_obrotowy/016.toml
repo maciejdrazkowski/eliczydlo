@@ -1,0 +1,47 @@
+opis = "Rok połączony z przyjętym początkiem 1 kwietnia 2027: łączyć wolno tylko rok kalendarzowy, odmowa."
+na_dzien = 2027-10-15
+brak = ["podstawa_zamkniecia", "koniec_przed_skroceniem"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[autor]
+sesja = "323-E34-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+rodzaj = "PIERWSZY_POLACZONY"
+przyjety_od = 2027-04-01
+
+[dane.okres]
+od = 2027-10-15
+do = 2028-12-31
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Rodzaj wybiera gałąź reguły i nie wchodzi do dni."
+podstawy = []
+
+[[pominiete]]
+pole = "okres"
+powod = "Daty okresu nie wchodzą do tego wyniku."
+podstawy = []
+
+[odmowa]
+kod = "ksiegi.laczenie_tylko_kalendarzowy"
+pole = "przyjety_od"
+z = ["dane.przyjety_od"]
+podstawy = [1, 2]
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 8 ust. 2"
+cytat = "pierwszy rok podatkowy trwa od dnia rozpoczęcia działalności do końca roku kalendarzowego albo do ostatniego dnia wybranego roku podatkowego"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 8 ust. 2a"
+cytat = "pierwszy rok podatkowy może trwać od dnia rozpoczęcia działalności do końca roku kalendarzowego następującego po roku, w którym rozpoczęto działalność"

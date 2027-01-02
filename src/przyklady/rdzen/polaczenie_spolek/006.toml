@@ -14,6 +14,16 @@ zgromadzenie = 2027-06-10
 sprzeciw_wspolnika = false
 plan_na_stronie = false
 
+[[pominiete]]
+pole = "zgromadzenie"
+powod = "bez sprzeciwu plan nie jest ogłaszany, więc termin zgromadzenia nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "plan_na_stronie"
+powod = "bez sprzeciwu plan nie jest ogłaszany, więc sposób jawności nie wchodzi do rachunku"
+podstawy = []
+
 [[podstawa]]
 eli = "DU/2000/1037"
 jednostka = "art. 516 § 7"
@@ -22,7 +32,7 @@ tekst = "DU-2000-1037.tj-2024-18.txt:16716"
 
 [[rachunek]]
 krok = "ogloszenie_wymagane"
-dzialanie = "mała spółka bez sprzeciwu"
+dzialanie = "ustal"
 z = ["dane.tryb", "dane.sprzeciw_wspolnika"]
 wynik = false
 podstawy = [1]

@@ -33,6 +33,7 @@ podstawy = [1]
 
 [odmowa]
 kod = "rdzen.regon_znaki"
+pole = "numer"
 z = ["dane.numer"]
 podstawy = [1]
 

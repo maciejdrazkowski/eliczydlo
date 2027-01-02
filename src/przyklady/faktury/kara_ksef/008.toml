@@ -1,0 +1,46 @@
+opis = "Kwota podatku ujemna na fakturze poza KSeF: program odmawia, bo nie ma kwoty do kary."
+na_dzien = 2028-01-03
+brak = ["doreczono_decyzje"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+naruszenie = "NIE_WYSTAWIONO_W_KSEF"
+sposob = "POZA_KSEF"
+podatek = "-1.00"
+naleznosc = "1230.00"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106ni ust. 1"
+cytat = "naczelnik urzędu skarbowego nakłada, w drodze decyzji, na podatnika karę pieniężną w wysokości do 100 % kwoty podatku wykazanego na tej fakturze wystawionej poza Krajowym Systemem e-Faktur"
+
+
+[odmowa]
+kod = "faktury.kwota_ujemna"
+pole = "podatek"
+z = ["dane.podatek"]
+podstawy = [1]
+
+[[pominiete]]
+pole = "naruszenie"
+powod = "para sprawdzona przed kwotą, do odmowy nie wchodzi"
+podstawy = []
+
+[[pominiete]]
+pole = "sposob"
+powod = "para sprawdzona przed kwotą, do odmowy nie wchodzi"
+podstawy = []
+
+[[pominiete]]
+pole = "naleznosc"
+powod = "odmowa zapada na podatku, należność nie wchodzi"
+podstawy = []
+
+[autor]
+sesja = "335-E44-Faktury"
+dzien = 2027-01-02

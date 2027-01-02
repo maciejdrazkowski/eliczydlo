@@ -1,5 +1,5 @@
-opis = "Pojazd oddany w odpłatne używanie w ramach działalności w sierpniu 2026: odlicza się cały VAT, bez ewidencji."
-na_dzien = 2026-08-10
+opis = "Pojazd oddany w odpłatne używanie w ramach działalności we wrześniu 2026: odlicza się cały VAT, bez ewidencji."
+na_dzien = 2026-09-10
 brak = ["ewidencja_od", "ewidencja_do", "pierwszy_wydatek", "przeslanie_jpk", "zlozenie_vat26"]
 
 [cechy]
@@ -10,7 +10,7 @@ vat = "CZYNNY"
 
 [dane]
 podstawa = "ODPRZEDAZ_NAJEM"
-dzien = 2026-08-10
+dzien = 2026-09-10
 
 [[podstawa]]
 eli = "DU/2004/535"
@@ -23,14 +23,24 @@ jednostka = "art. 86a ust. 5 pkt 1 lit. c"
 cytat = "oddania w odpłatne używanie na podstawie umowy najmu, dzierżawy, leasingu lub innej umowy o podobnym charakterze"
 
 [[rachunek]]
+krok = "ewidencja_niewymagana"
+dzialanie = "ustal"
+z = ["dane.podstawa"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
 krok = "udzial"
-dzialanie = "jeden"
-z = []
+dzialanie = "ustal"
+z = ["dane.podstawa", "dane.dzien"]
 wynik = "1"
 podstawy = [2]
 
 [wynik]
 udzial = "1"
+
+[ustalenia]
+ewidencja_niewymagana = true
 
 [autor]
 sesja = "318-E30-VatB"

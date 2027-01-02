@@ -29,3 +29,8 @@ bez_podatku = "faktura nie wykazuje podatku"
 pole = "doreczono_decyzje"
 jednostka = "art. 12 § 5 ustawy Ordynacja podatkowa"
 opis = "Nie wiadomo, czy termin 14 dni z art. 106ni ust. 3 przesuwa się z soboty na poniedziałek. Program nie przesuwa terminu."
+
+[[nieosiagalne]]
+klucz = "bez_podatku"
+strona = "ponizej"
+powod = "podatek poniżej zera odrzuca wcześniej odmowa faktury.kwota_ujemna, więc ta strona porównania nie dochodzi do rachunku"

@@ -16,14 +16,17 @@ w_upadlosci = false
 
 [[fakt]]
 id = "miesiac"
-klucz = "rdzen.przeksztalcenie_zawiadomienie_miesiace"
+klucz = "rdzen.zawiadomienie_miesiac_przed"
+czesc = "liczba"
 wartosc = "1"
 podstawy = [1]
 
 [[fakt]]
 id = "tydzien"
-klucz = "rdzen.przeksztalcenie_odstep_tygodnie"
+klucz = "rdzen.zawiadomienie_drugie"
+czesc = "liczba"
 wartosc = "2"
+dzien = 2027-05-09
 podstawy = [1]
 
 [[podstawa]]
@@ -100,6 +103,7 @@ wynik = 2027-05-23
 podstawy = [1]
 
 [ustalenia]
+przeksztalcenie_dozwolone = true
 zawiadomienia_wymagane = true
 pierwsze_w_terminie = true
 

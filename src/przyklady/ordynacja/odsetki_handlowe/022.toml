@@ -1,0 +1,164 @@
+opis = "3-31: przełom półrocza 2024, niepubliczny dłużnik, 30.06 do 1.07.2024."
+na_dzien = 2024-06-30
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dluznik = "NIEPUBLICZNY"
+odcinki = [{ okres = { od = 2024-06-30, do = 2024-06-30 }, kwota = "36600" }, { okres = { od = 2024-07-01, do = 2024-07-01 }, kwota = "36600" }]
+spelniono_swiadczenie = true
+obie_strony_objete = true
+upadlosc_lub_restrukturyzacja = false
+wyzsza_stopa_umowna = false
+
+[[fakt]]
+id = "stopa_0"
+klucz = "ordynacja.odsetki_handlowe"
+wartosc = "0.1575"
+dzien = 2024-06-30
+podstawy = [5, 6]
+
+[[fakt]]
+id = "rok_2024"
+klucz = "rdzen.dni_roku_odsetek"
+wartosc = "366"
+dzien = 2024-06-30
+podstawy = [8]
+
+[[fakt]]
+id = "stopa_1"
+klucz = "ordynacja.odsetki_handlowe"
+wartosc = "0.1575"
+dzien = 2024-07-01
+podstawy = [5, 9]
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 2"
+cytat = "Przepisy ustawy stosuje się do transakcji handlowych, których wyłącznymi stronami są"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 7 ust. 1 pkt 1"
+cytat = "wierzyciel spełnił swoje świadczenie"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 3 pkt 1"
+cytat = "długów objętych postępowaniami prowadzonymi na podstawie ustawy z dnia 28 lutego 2003 r. - Prawo upadłościowe"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 7 ust. 1"
+cytat = "chyba że strony uzgodniły wyższe odsetki"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 4 pkt 3 lit. b"
+cytat = "odsetki w wysokości równej sumie stopy referencyjnej Narodowego Banku Polskiego i dziesięciu punktów procentowych"
+
+[[podstawa]]
+eli = "MP/2023/1465"
+jednostka = "pkt 2"
+cytat = "15,75% w stosunku rocznym"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 7 ust. 1"
+cytat = "za okres od dnia wymagalności świadczenia pieniężnego do dnia zapłaty"
+
+[[podstawa]]
+eli = "MP/2023/1465"
+jednostka = "pkt 1-2"
+cytat = "w stosunku rocznym"
+
+[[podstawa]]
+eli = "MP/2024/546"
+jednostka = "pkt 2"
+cytat = "15,75 % w stosunku rocznym"
+
+[[rachunek]]
+krok = "warunki"
+dzialanie = "ustal"
+z = ["dane.spelniono_swiadczenie", "dane.obie_strony_objete", "dane.upadlosc_lub_restrukturyzacja"]
+wynik = true
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "umowna"
+dzialanie = "ustal"
+z = ["dane.wyzsza_stopa_umowna"]
+wynik = true
+podstawy = [4]
+
+[[rachunek]]
+krok = "dni_0"
+dzialanie = "dni"
+z = ["dane.odcinki.0.okres.od", "dane.odcinki.0.okres.do"]
+wynik = "1"
+podstawy = []
+
+[[rachunek]]
+krok = "licznik_0"
+dzialanie = "iloczyn"
+z = ["dane.odcinki.0.kwota", "fakt.stopa_0", "krok.dni_0"]
+wynik = "5764.5000"
+podstawy = [7]
+
+[[rachunek]]
+krok = "dni_1"
+dzialanie = "dni"
+z = ["dane.odcinki.1.okres.od", "dane.odcinki.1.okres.do"]
+wynik = "1"
+podstawy = []
+
+[[rachunek]]
+krok = "licznik_1"
+dzialanie = "iloczyn"
+z = ["dane.odcinki.1.kwota", "fakt.stopa_1", "krok.dni_1"]
+wynik = "5764.5000"
+podstawy = [7]
+
+[[rachunek]]
+krok = "licznik_rok_2024"
+dzialanie = "suma"
+z = ["krok.licznik_0", "krok.licznik_1"]
+wynik = "11529.0000"
+podstawy = []
+
+[[rachunek]]
+krok = "czesc_2024"
+dzialanie = "iloraz"
+z = ["krok.licznik_rok_2024", "fakt.rok_2024"]
+wynik = "31.5000"
+podstawy = []
+
+[[rachunek]]
+krok = "odsetki_surowe"
+dzialanie = "suma"
+z = ["krok.czesc_2024"]
+wynik = "31.5000"
+podstawy = []
+
+[[rachunek]]
+krok = "odsetki"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.odsetki_surowe"]
+wynik = "31.50"
+podstawy = []
+
+[[pominiete]]
+pole = "dluznik"
+powod = "wybiera stawkę z obwieszczenia, do rachunku nie wchodzi jako kwota"
+podstawy = []
+
+[wynik]
+odsetki = "31.50"
+
+[autor]
+sesja = "324-E35-OrdC"
+dzien = 2027-01-02

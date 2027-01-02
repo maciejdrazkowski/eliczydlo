@@ -1,0 +1,24 @@
+pytanie = "Czy rok obrotowy ma granice zgodne z ustawą o rachunkowości i CIT: początek, koniec, długość, łączenie i skrócenie?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+okres = "Od i do roku obrotowego"
+rodzaj = "Rodzaj roku: zwykły, pierwszy, pierwszy połączony, po zmianie albo koniec ksiąg"
+przyjety_od = "Początek przyjętego roku, potrzebny tylko w pierwszym roku"
+podstawa_zamkniecia = "Przyczyna zakończenia ksiąg, potrzebna tylko przy końcu ksiąg"
+koniec_przed_skroceniem = "Koniec roku z tabeli przy skróceniu, tylko przy końcu ksiąg"
+
+[kwoty]
+
+[ustalenia]
+ostatni_dzien = "Ostatni dzień roku obrotowego"
+granice_zgodne = "Granice roku zgodne z przepisem"
+
+[odmowy]
+"ksiegi.laczenie_tylko_kalendarzowy" = "pierwszy rok łączony z przyjętym początkiem, który nie jest 1 stycznia"
+"ksiegi.nie_druga_polowa" = "rok łączony zaczyna się poza drugą połową przyjętego roku albo po jego końcu"
+"ksiegi.nie_prowadzi_ksiag" = "firma na KPiR albo w ewidencji ryczałtu nie prowadzi ksiąg rachunkowych"
+"ksiegi.okres_pola" = "brakuje przyczyny zamknięcia przy końcu ksiąg albo podano zbędne pole dla tego rodzaju roku"
+"ksiegi.rok_nie_kalendarzowy" = "jednoosobowa działalność albo spółka cywilna ma rok inny niż kalendarzowy"
+"ksiegi.zle_granice_roku" = "koniec roku nie zgadza się z długością przepisaną dla tego rodzaju roku"
+"przepisy.brak_reguly" = "dzień jest przed początkiem reguły ksiąg, więc przepisu nie ma"

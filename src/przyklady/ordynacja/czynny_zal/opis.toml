@@ -1,0 +1,41 @@
+pytanie = "Czy sprawca korzysta z czynnego żalu, skoro złożył korektę albo zawiadomienie, i którą drogą?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+dzien = "dzień zawiadomienia albo korekty; od niego zależy wersja przepisów"
+czyn = "DEKLARACJA_LUB_KSIEGA (korekta) albo INNY"
+zlozono_korekte = "czy złożono korektę"
+korekta_prawnie_skuteczna = "czy korekta jest prawnie skuteczna"
+wszczeto_postepowanie = "czy przed korektą wszczęto postępowanie przygotowawcze"
+ujawniono_w_postepowaniu = "czy czyn ujawniono w toczącym się postępowaniu przygotowawczym"
+organ_wiedzial = "czy organ miał już wyraźnie udokumentowaną wiadomość o czynie"
+rozpoczeto_czynnosci = "czy organ rozpoczął czynności służbowe"
+czynnosci_bez_podstaw = "czy te czynności nie dostarczyły podstaw do wszczęcia postępowania"
+ujawnia_istotne_okolicznosci = "czy zawiadomienie ujawnia istotne okoliczności czynu"
+forma = "PISMO, USTNIE_DO_PROTOKOLU albo KONTO_E_US; brak, gdy zawiadomienia nie złożono"
+organ_finansowy = "czy organ jest finansowym organem postępowania przygotowawczego"
+uszczuplenie = "kwota uszczuplenia należności publicznoprawnej w złotych"
+zaplacono_w_terminie_organu = "czy należność uszczuploną czynem uiszczono w terminie organu"
+wylaczony_sprawca = "czy sprawca kierował czynem albo nakłaniał do niego (art. 16 § 6)"
+
+[kwoty]
+
+[ustalenia]
+droga = "korekta albo zawiadomienie: drogą działa czynny żal"
+skuteczne = "czy czynny żal skutkuje"
+powod_brak_formy = "zawiadomienia nie złożono w żadnej formie"
+powod_brak_okolicznosci = "zawiadomienie nie ujawnia istotnych okoliczności"
+powod_wiedza_organu = "organ miał udokumentowaną wiadomość o czynie"
+powod_czynnosci_organu = "organ rozpoczął czynności, które dostarczyły podstaw do wszczęcia"
+powod_wylaczony_sprawca = "sprawca wyłączony z art. 16 § 6"
+powod_nieuiszczone_uszczuplenie = "uszczuplenie nie zostało uiszczone w terminie organu"
+
+[odmowy]
+"ordynacja.kwota_kks_ujemna" = "uszczuplenie jest ujemne"
+"ordynacja.zal_e_us_organ" = "zawiadomienie przez konto e-US, a organ nie jest finansowy"
+"przepisy.brak_reguly" = "dzień przed wejściem przepisu o czynnym żalu"
+
+[[watpliwosc]]
+pole = "dzien"
+jednostka = "art. 16a § 1"
+opis = "granica 4.04.2025 pochodzi z planu; tekst ma stan prawny 2025-04-04, a przepis przejściowy o początku art. 16a nie jest w tekście"

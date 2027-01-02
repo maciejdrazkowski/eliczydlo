@@ -1,0 +1,90 @@
+opis = "Działalność zawieszona w miesiącu: zaliczki nie wpłaca się za okres zawieszenia, wymagane zostaje 1 615 zł z wcześniejszych okresów i jest zapłacone."
+na_dzien = 2026-05-31
+brak = ["zaliczka"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+tryb = "MIESIECZNE"
+podatek_od_poczatku_roku = "5130"
+wymagane_wczesniej = "1615"
+wplacone_do_terminu = "1615"
+wplacone_razem = "1615"
+bez_zaliczki = true
+
+[[pominiete]]
+pole = "wplacone_do_terminu"
+powod = "przy zawieszeniu termin wpłat nie zmienia wyniku, liczy się należność razem"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 10"
+cytat = "za okres objęty zawieszeniem"
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["na_dzien"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wymagane"
+dzialanie = "ustal"
+z = ["dane.bez_zaliczki", "dane.wymagane_wczesniej"]
+wynik = "1615"
+podstawy = [1]
+
+[[rachunek]]
+krok = "nalezna_za_okres"
+dzialanie = "roznica"
+z = ["krok.wymagane", "dane.wymagane_wczesniej"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "zalegla_raw"
+dzialanie = "roznica"
+z = ["dane.wymagane_wczesniej", "dane.wplacone_razem"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "zalegla_wczesniejsza"
+dzialanie = "wieksza"
+z = ["krok.zalegla_raw", "krok.zero"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "do_zaplaty_raw"
+dzialanie = "roznica"
+z = ["krok.wymagane", "dane.wplacone_razem"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "do_zaplaty"
+dzialanie = "wieksza"
+z = ["krok.do_zaplaty_raw", "krok.zero"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "dobrowolna"
+dzialanie = "ustal"
+z = ["dane.tryb", "dane.bez_zaliczki", "dane.podatek_od_poczatku_roku"]
+wynik = "0"
+podstawy = [1]
+
+[wynik]
+wymagane = "1615"
+nalezna_za_okres = "0"
+zalegla_wczesniejsza = "0"
+do_zaplaty = "0"
+dobrowolna = "0"

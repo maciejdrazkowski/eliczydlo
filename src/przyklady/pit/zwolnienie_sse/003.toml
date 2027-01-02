@@ -1,0 +1,117 @@
+opis = "Przedsiębiorca ma zezwolenie SSE; w grudniu 2026 koszty 350 000 zł przewyższają przychód 300 000 zł, więc dochód zwolniony to zero."
+na_dzien = 2026-12-31
+brak = ["dzien_wszczecia", "dzien_startu_pomocy", "dzien_utraty"]
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+[dane]
+dzien_wydania = 2020-03-01
+dzien_konca = 2026-12-31
+rodzaj_pomocy = "INWESTYCJA"
+pomoc_na_poczatek_roku = "50000.00"
+[[dane.miesiace]]
+poczatek = 2026-12-01
+koniec = 2026-12-31
+w_okresie = true
+udzial_licznik = "1"
+udzial_mianownik = "1"
+[dane.miesiace.kwoty]
+przychod = "300000.00"
+koszty = "350000.00"
+podatek_zwolniony = "19000.00"
+na_terenie_z_decyzji = true
+obejscie_prawa = false
+[[pominiete]]
+pole = "rodzaj_pomocy"
+powod = "zezwolenie SSE dotyczy inwestycji w strefie, więc rodzaj pomocy nie zmienia wyniku"
+podstawy = [1]
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 1 pkt 63a"
+cytat = "dochody podatników, z zastrzeżeniem ust. 5a–5cd, uzyskane z działalności gospodarczej prowadzonej na terenie specjalnej strefy ekonomicznej na podstawie zezwolenia"
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 5a"
+cytat = "Zwolnienia podatkowe, o których mowa w ust. 1 pkt 63a i 63b, przysługują podatnikowi wyłącznie odpowiednio z tytułu dochodów uzyskanych z działalności gospodarczej prowadzonej na terenie określonym w zezwoleniu"
+[[rachunek]]
+krok = "koniec"
+dzialanie = "koniec_miesiaca"
+z = ["dane.miesiace.0.poczatek"]
+wynik = 2026-12-31
+podstawy = []
+[[rachunek]]
+krok = "od_wydania"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["krok.koniec", "dane.dzien_wydania"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "przed_koncem"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.miesiace.0.poczatek", "dane.dzien_konca"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "wlicza"
+dzialanie = "ustal"
+z = ["krok.od_wydania", "krok.przed_koncem", "dane.miesiace.0.kwoty.na_terenie_z_decyzji", "dane.miesiace.0.kwoty.obejscie_prawa"]
+wynik = true
+podstawy = [1, 2]
+[[rachunek]]
+krok = "przychod_m"
+dzialanie = "przyjmij"
+z = ["dane.miesiace.0.kwoty.przychod"]
+wynik = "300000.00"
+podstawy = [1]
+[[rachunek]]
+krok = "koszty_m"
+dzialanie = "przyjmij"
+z = ["dane.miesiace.0.kwoty.koszty"]
+wynik = "350000.00"
+podstawy = [1]
+[[rachunek]]
+krok = "podatek_m"
+dzialanie = "przyjmij"
+z = ["dane.miesiace.0.kwoty.podatek_zwolniony"]
+wynik = "19000.00"
+podstawy = [1]
+[[rachunek]]
+krok = "podatek_zwolniony"
+dzialanie = "suma"
+z = ["krok.podatek_m"]
+wynik = "19000.00"
+podstawy = []
+[[rachunek]]
+krok = "w_limicie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.podatek_zwolniony", "dane.pomoc_na_poczatek_roku"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "przychod"
+dzialanie = "suma"
+z = ["krok.przychod_m"]
+wynik = "300000.00"
+podstawy = []
+[[rachunek]]
+krok = "koszty"
+dzialanie = "suma"
+z = ["krok.koszty_m"]
+wynik = "350000.00"
+podstawy = []
+[[rachunek]]
+krok = "dochod_zwolniony"
+dzialanie = "zero"
+z = ["krok.przychod"]
+wynik = "0.00"
+podstawy = [1]
+[wynik]
+przychod = "300000.00"
+koszty = "350000.00"
+dochod_zwolniony = "0.00"
+[ustalenia]
+[autor]
+sesja = "332-E41-PitZwolnienia"
+dzien = 2027-01-02

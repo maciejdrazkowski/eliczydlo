@@ -1,6 +1,6 @@
-opis = "Wydatek 1.10.2026 przy VAT-26 złożonym 27.10.2026, po terminie: od pierwszego dnia miesiąca złożenia pojazd liczy się jako firmowy."
-na_dzien = 2026-10-01
-brak = ["ewidencja_do", "przeslanie_jpk"]
+opis = "Pojazd z ewidencją, JPK przesłany 20.10.2026 i VAT-26 tego samego dnia: termin wypada 20.10, nie 26.10, złożenie w terminie, pełne odliczenie."
+na_dzien = 2026-09-10
+brak = ["ewidencja_od", "ewidencja_do"]
 
 [cechy]
 forma = "JDG"
@@ -10,29 +10,39 @@ vat = "CZYNNY"
 
 [dane]
 podstawa = "EWIDENCJA"
-dzien = 2026-10-01
-ewidencja_od = 2026-01-01
+dzien = 2026-09-10
 pierwszy_wydatek = 2026-09-10
-zlozenie_vat26 = 2026-10-27
+przeslanie_jpk = 2026-10-20
+zlozenie_vat26 = 2026-10-20
 
 [[fakt]]
 id = "miesiecy"
 klucz = "vat.pojazd_vat26"
 wartosc = "1"
 czesc = "miesiecy_po"
-podstawy = [1]
+podstawy = [2]
 
 [[fakt]]
 id = "dzien"
 klucz = "vat.pojazd_vat26"
 wartosc = "25"
 czesc = "dzien"
-podstawy = [1]
+podstawy = [2]
 
 [[podstawa]]
 eli = "DU/2004/535"
-jednostka = "art. 86a ust. 13"
-cytat = "W przypadku niezłożenia w terminie informacji, o której mowa w ust. 12, uznaje się, że pojazd samochodowy jest wykorzystywany wyłącznie do działalności gospodarczej podatnika dopiero od pierwszego dnia miesiąca, w którym podatnik złoży tę informację."
+jednostka = "art. 86a ust. 12"
+cytat = "w terminie do 25. dnia miesiąca następującego po miesiącu, w którym poniosą pierwszy wydatek związany z tymi pojazdami"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy, chyba że ustawy podatkowe stanowią inaczej."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86a ust. 12"
+cytat = "niepóźniej jednak niż w dniu przesłania ewidencji, o której mowa w art. 109 ust. 3."
 
 [[rachunek]]
 krok = "vat.pojazd_vat26.ustawowy"
@@ -46,12 +56,19 @@ krok = "vat.pojazd_vat26"
 dzialanie = "nastepny_roboczy"
 z = ["krok.vat.pojazd_vat26.ustawowy"]
 wynik = 2026-10-26
-podstawy = [1]
+podstawy = [2]
+
+[[rachunek]]
+krok = "termin_vat26"
+dzialanie = "ustal"
+z = ["krok.vat.pojazd_vat26", "dane.przeslanie_jpk"]
+wynik = 2026-10-20
+podstawy = [3]
 
 [[rachunek]]
 krok = "udzial"
-dzialanie = "jeden"
-z = []
+dzialanie = "ustal"
+z = ["dane.podstawa", "dane.dzien", "dane.zlozenie_vat26", "krok.termin_vat26"]
 wynik = "1"
 podstawy = [1]
 
@@ -59,8 +76,7 @@ podstawy = [1]
 udzial = "1"
 
 [ustalenia]
-"vat.pojazd_vat26" = 2026-10-26
-"vat.pojazd_vat26.ustawowy" = 2026-10-25
+termin_vat26 = 2026-10-20
 
 [autor]
 sesja = "318-E30-VatB"

@@ -335,6 +335,20 @@ def test_odpowiedzialnosc_007_restrukturyzacja_w_czasie_zwalnia_cywilny_i_podatk
     assert _do_zaplaty(podatkowy) == Decimal("0")
 
 
+def test_odpowiedzialnosc_slad_pokazuje_bezskutecznosc_i_kadencje(zoo: Kontekst) -> None:
+    # Oba warunki wejścia są w śladzie zawsze, także gdy zaległość wychodzi zerem.
+    poza_kadencja = usluga_niewyplacalnosc.sprawdz_odpowiedzialnosc(
+        zoo, _odpowiedzialnosc(RodzajDlugu.CYWILNY, w_kadencji=False)
+    )
+    assert poza_kadencja.ustalenie("bezskutecznosc").wartosc is True
+    assert poza_kadencja.ustalenie("w_kadencji").wartosc is False
+    skuteczna = usluga_niewyplacalnosc.sprawdz_odpowiedzialnosc(
+        zoo, _odpowiedzialnosc(RodzajDlugu.PODATKOWY, egzekucja_bezskuteczna=False)
+    )
+    assert skuteczna.ustalenie("bezskutecznosc").wartosc is False
+    assert skuteczna.ustalenie("w_kadencji").wartosc is True
+
+
 def test_odpowiedzialnosc_jdg_odmawia_brakiem_zoo(jdg: Kontekst) -> None:
     with pytest.raises(Odmowa) as blad:
         usluga_niewyplacalnosc.sprawdz_odpowiedzialnosc(jdg, _odpowiedzialnosc(RodzajDlugu.CYWILNY))

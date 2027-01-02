@@ -61,6 +61,7 @@ podstawy = [3]
 id = "internet_bez_ulgi"
 klucz = "pit.internet_bez_ulgi"
 wartosc = false
+podstawy = []
 
 [[rachunek]]
 krok = "zwiazki"

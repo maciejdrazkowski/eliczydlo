@@ -11,6 +11,7 @@ vat = "CZYNNY"
 rodzaj = "PODATKOWY"
 kwota = "50000.00"
 egzekucja_bezskuteczna = true
+w_kadencji = true
 byly_czlonek = false
 wniosek_albo_restrukturyzacja_w_czasie = true
 bez_winy = false
@@ -21,49 +22,29 @@ postepowanie_po_odejsciu = false
 dlug_nie_istnieje = false
 
 [[podstawa]]
-eli = "DU/2000/1037"
-jednostka = "art. 299 § 1"
-cytat = "Jeżeli egzekucja przeciwko spółce okaże się bezskuteczna, członkowie zarządu odpowiadają solidarnie za jej zobowiązania."
-
-[[podstawa]]
-eli = "DU/2000/1037"
-jednostka = "art. 299 § 2"
-cytat = "Członek zarządu może się uwolnić od odpowiedzialności, o której mowa w § 1, jeżeli wykaże, że we właściwym czasie zgłoszono wniosek o ogłoszenie upadłości lub w tym samym czasie wydano postanowienie o otwarciu postępowania restrukturyzacyjnego albo o zatwierdzeniu układu w postępowaniu w przedmiocie zatwierdzenia układu, albo że niezgłoszenie wniosku o ogłoszenie upadłości nastąpiło nie z jego winy, albo że pomimo niezgłoszenia wniosku o ogłoszenie upadłości oraz niewydania postanowienia o otwarciu postępowania restrukturyzacyjnego albo niezatwierdzenia układu w postępowaniu w przedmiocie zatwierdzenia układu wierzyciel nie poniósł szkody."
-
-[[podstawa]]
-eli = "DU/2000/1037"
-jednostka = "art. 299 § 4"
-cytat = "Osoby, o których mowa w § 1, nie ponoszą odpowiedzialności za niezłożenie wniosku o ogłoszenie upadłości w czasie, gdy prowadzona jest egzekucja przez zarząd przymusowy albo przez sprzedaż przedsiębiorstwa, na podstawie przepisów Kodeksu postępowania cywilnego, jeżeli obowiązek złożenia wniosku o ogłoszenie upadłości powstał w czasie prowadzenia egzekucji."
-
-[[podstawa]]
-eli = "DU/2000/1037"
-jednostka = "art. 299 § 1, przypis 12"
-cytat = "Uznany za niezgodny z Konstytucją z dniem 19 kwietnia 2023 r. w zakresie, w jakim nie przewiduje możliwości, aby pozwany były członek zarządu spółki z ograniczoną odpowiedzialnością uwolnił się od odpowiedzialności poprzez wykazanie, że wierzytelność, stwierdzona orzeczeniem, na podstawie którego wszczęto przeciwko spółce bezskuteczną egzekucję, nie istnieje, w sytuacji, w której orzeczenie zapadło w postępowaniu wszczętym po dacie utraty przez pozwanego statusu członka zarządu spółki"
-
-[[podstawa]]
 eli = "DU/1997/926"
 jednostka = "art. 116 § 1"
 cytat = "odpowiadają solidarnie całym swoim majątkiem członkowie jej zarządu, jeżeli egzekucja z majątku spółki okazała się w całości lub w części bezskuteczna, a członek zarządu:"
 
 [[podstawa]]
 eli = "DU/1997/926"
-jednostka = "art. 116 § 1 pkt 1 lit. a"
-cytat = "nie wykazał, że: a) we właściwym czasie zgłoszono wniosek o ogłoszenie upadłości"
+jednostka = "art. 116 § 1"
+cytat = "nie wykazał, że: a) we właściwym czasie zgłoszono wniosek o ogłoszenie upadłości lub w tym czasie zostało otwarte postępowanie restrukturyzacyjne w rozumieniu ustawy z dnia 15 maja 2015 r. – Prawo restrukturyzacyjne (Dz. U. z 2026 r. poz. 533) albo zatwierdzono układ w postępowaniu o zatwierdzenie układu, o którym mowa w ustawie z dnia 15 maja 2015 r. – Prawo restrukturyzacyjne, albo b) niezgłoszenie wniosku o ogłoszenie upadłości nastąpiło bez jego winy;"
 
 [[podstawa]]
 eli = "DU/1997/926"
-jednostka = "art. 116 § 1 pkt 1 lit. b"
-cytat = "b) niezgłoszenie wniosku o ogłoszenie upadłości nastąpiło bez jego winy;"
-
-[[podstawa]]
-eli = "DU/1997/926"
-jednostka = "art. 116 § 1 pkt 2"
-cytat = "2) nie wskazuje mienia spółki, z którego egzekucja umożliwi zaspokojenie zaległości podatkowych spółki w znacznej części."
+jednostka = "art. 116 § 1"
+cytat = "nie wskazuje mienia spółki, z którego egzekucja umożliwi zaspokojenie zaległości podatkowych spółki w znacznej części."
 
 [[podstawa]]
 eli = "DU/1997/926"
 jednostka = "art. 116 § 1a"
 cytat = "Jeżeli obowiązek zgłoszenia wniosku o ogłoszenie upadłości powstał i istniał wyłącznie w czasie, gdy prowadzona była egzekucja przez zarząd przymusowy albo przez sprzedaż przedsiębiorstwa na podstawie przepisów Kodeksu postępowania cywilnego, uznaje się, że niezgłoszenie wniosku o ogłoszenie upadłości nastąpiło bez winy członka zarządu, o którym mowa w § 1."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 116 § 2"
+cytat = "Odpowiedzialność członków zarządu obejmuje zaległości podatkowe z tytułu zobowiązań, których termin płatności upływał w czasie pełnienia przez nich obowiązków członka zarządu, oraz zaległości wymienione w art. 52 oraz art. 52a powstałe w czasie pełnienia obowiązków członka zarządu."
 
 [[podstawa]]
 eli = "DU/1997/926"
@@ -75,52 +56,80 @@ krok = "bezskutecznosc"
 dzialanie = "ustal"
 z = ["dane.egzekucja_bezskuteczna"]
 wynik = true
-podstawy = [1, 5]
+podstawy = [1]
 
 [[rachunek]]
-krok = "zwolnienie"
+krok = "w_kadencji"
 dzialanie = "ustal"
-z = ["dane.wniosek_albo_restrukturyzacja_w_czasie", "dane.bez_winy", "dane.egzekucja_przez_zarzad", "dane.wskazano_mienie"]
+z = ["dane.w_kadencji"]
 wynik = true
-podstawy = [6, 7, 8, 9]
+podstawy = [5]
+
+[[rachunek]]
+krok = "wniosek_w_czasie"
+dzialanie = "ustal"
+z = ["dane.wniosek_albo_restrukturyzacja_w_czasie"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "brak_winy"
+dzialanie = "ustal"
+z = ["dane.bez_winy"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "egzekucja_przez_zarzad"
+dzialanie = "ustal"
+z = ["dane.egzekucja_przez_zarzad"]
+wynik = false
+podstawy = [4]
+
+[[rachunek]]
+krok = "wskazano_mienie"
+dzialanie = "ustal"
+z = ["dane.wskazano_mienie"]
+wynik = false
+podstawy = [3]
 
 [[rachunek]]
 krok = "do_zaplaty"
 dzialanie = "zero"
 z = ["dane.kwota"]
 wynik = "0"
-podstawy = [5]
+podstawy = [1, 5, 6]
 
 [[rachunek]]
 krok = "solidarnie"
 dzialanie = "ustal"
-z = ["krok.bezskutecznosc", "krok.zwolnienie"]
+z = ["krok.do_zaplaty"]
 wynik = false
 podstawy = [1]
 
 [[pominiete]]
 pole = "rodzaj"
-powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+powod = "wybiera zestaw przepisów Ordynacji, sam nie wchodzi do rachunku"
 podstawy = []
 
 [[pominiete]]
 pole = "byly_czlonek"
-powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
-podstawy = []
+powod = "art. 116 § 4 stosuje te same zasady do byłego członka, pole nie zmienia wyniku"
+podstawy = [6]
 
 [[pominiete]]
 pole = "bez_szkody"
-powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
-podstawy = []
+powod = "przy długu podatkowym brak szkody wierzyciela nie zwalnia, art. 116 § 1 tego nie przewiduje"
+podstawy = [1]
 
 [[pominiete]]
 pole = "postepowanie_po_odejsciu"
-powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+powod = "dotyczy tylko długu cywilnego z KSH art. 299"
 podstawy = []
 
 [[pominiete]]
 pole = "dlug_nie_istnieje"
-powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+powod = "dotyczy tylko długu cywilnego z KSH art. 299"
 podstawy = []
 
 [wynik]

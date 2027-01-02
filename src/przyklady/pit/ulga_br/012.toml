@@ -1,0 +1,87 @@
+opis = "Wspólnik 2/3 spółki cywilnej z dochodem 666,67 zł po udziale: limit do grosza 666,67 zł, odliczenie 666,67 zł, nieodliczone 333,33 zł."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dochod_dzialalnosci = "666.6666666666666666666666667"
+dochod_dostepny = "666.6666666666666666666666667"
+przyslugujace = "1000.00"
+reszty = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26e ust. 1"
+cytat = "Kwota odliczenia nie może w roku podatkowym przekroczyć kwoty dochodu uzyskanego przez podatnika ze źródła określonego w art. 10 ust. 1 pkt 3"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26e ust. 8"
+cytat = "za kolejno następujące po sobie sześć lat podatkowych"
+
+[[rachunek]]
+krok = "mniejszy"
+dzialanie = "mniejsza"
+z = ["dane.dochod_dzialalnosci", "dane.dochod_dostepny"]
+wynik = "666.6666666666666666666666667"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zero_limitu"
+dzialanie = "zero"
+z = ["krok.mniejszy"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "limit_surowy"
+dzialanie = "wieksza"
+z = ["krok.mniejszy", "krok.zero_limitu"]
+wynik = "666.6666666666666666666666667"
+podstawy = [1]
+
+[[rachunek]]
+krok = "limit"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.limit_surowy"]
+wynik = "666.67"
+podstawy = [1]
+
+[[rachunek]]
+krok = "uzyto_biezace"
+dzialanie = "mniejsza"
+z = ["dane.przyslugujace", "krok.limit"]
+wynik = "666.67"
+podstawy = [1]
+
+[[rachunek]]
+krok = "nieodliczone"
+dzialanie = "roznica"
+z = ["dane.przyslugujace", "krok.uzyto_biezace"]
+wynik = "333.33"
+podstawy = [2]
+
+[[rachunek]]
+krok = "odliczenie"
+dzialanie = "suma"
+z = ["krok.uzyto_biezace"]
+wynik = "666.67"
+podstawy = [2]
+
+[[pominiete]]
+pole = "reszty"
+powod = "Pusta lista: bez reszt z lat poprzednich rachunek nie ma czego odliczać."
+podstawy = [2]
+
+[wynik]
+odliczenie = "666.67"
+uzyto_biezace = "666.67"
+nieodliczone = "333.33"
+
+[autor]
+sesja = "330-E39-PitBR"
+dzien = 2027-01-02

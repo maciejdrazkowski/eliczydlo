@@ -7,6 +7,7 @@ from datetime import date
 from eliczydlo.moduly.rdzen.dane_wystapienie import DaneWystapienia
 from eliczydlo.moduly.rdzen.podstawy_wystapienie import PIT_14_1I, PIT_14_2_16, PIT_14_3_11, PIT_24_3C
 from eliczydlo.silnik.firma import Opodatkowanie
+from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.kwoty import Jednostka
 from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.rachunek import Rachunek
@@ -17,7 +18,26 @@ from eliczydlo.silnik.wybor import Brak, Gdy, Podmiot, Stan, Wiersz, Wybor
 OD_WYSTAPIENIA = date(2024, 2, 6)
 
 
+def _kwota_ujemna(pole: str) -> Odmowa:
+    return Odmowa(
+        kod="rdzen.kwota_ujemna",
+        komunikat="Ta kwota nie może być ujemna.",
+        co_dalej="Popraw kwotę.",
+        pole=pole,
+        przepisy=(),
+    )
+
+
 def wystapienie_wspolnika(r: Rachunek, d: DaneWystapienia) -> Obliczenie:
+    # Kwoty wypłat i wydatków nie mogą być ujemne. Nadwyżka może, bo przy stracie jest ujemna.
+    for pole, kwota in (
+        ("srodki", d.srodki),
+        ("wyplaty", d.wyplaty),
+        ("wydatki_niekosztowe", d.wydatki_niekosztowe),
+        ("wydatki_na_udzial", d.wydatki_na_udzial),
+    ):
+        if kwota < 0:
+            raise _kwota_ujemna(pole)
     srodki = r.dana("srodki", "Środki otrzymane za wystąpienie", d.srodki, Jednostka.ZL)
     nadwyzka = r.dana("nadwyzka", "Udział w nadwyżce przychodów nad kosztami", d.nadwyzka, Jednostka.ZL)
     wyplaty = r.dana("wyplaty", "Pobrane wypłaty zysku", d.wyplaty, Jednostka.ZL)

@@ -59,3 +59,17 @@ skladnik_majatku = "1000.005"
 [autor]
 sesja = "301-E21-CitEst2"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B02"
+dzien = 2027-01-02
+skrot = "5323edbbe152e0bcbfcd6071da999cd3e1f18981e8c57abdbbc9d7ff3869fe40"
+podstawy = ["DU/1992/86 art. 28m ust. 1 pkt 3", "DU/1992/86 art. 28m ust. 4a pkt 2"]
+rachunek = "2000.01 - 1000.005 = 1000.005"
+
+[sprawdzenie.wynik]
+"skladnik_majatku" = "1000.005"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 28m ust. 4 pkt 2 lit. b. Tylko drugi rachunek podaje: DU/1992/86 art. 28m ust. 1 pkt 3."

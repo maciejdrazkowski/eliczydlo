@@ -1,0 +1,26 @@
+pytanie = "Ile wynosi odliczenie korekty zakupu: w okresie otrzymania faktury korygującej, czy w okresie uzgodnienia albo spełnienia warunków według dawnego brzmienia?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "ZMNIEJSZENIE albo ZWIEKSZENIE podatku naliczonego"
+wystawiono = "dzień wystawienia faktury korygującej; na nim liczy się okres ewidencji"
+otrzymano = "dzień otrzymania faktury korygującej"
+prawo_do_odliczenia = "czy zakup dawał prawo do odliczenia"
+odliczono_oryginal = "czy podatnik odliczył podatek z faktury oryginalnej"
+dzien_przyczyny = "dzień zdarzenia, które zwiększa podatek; przy zwiększeniu"
+warunki_uzgodniono = "dzień uzgodnienia warunków obniżenia; dawne brzmienie"
+warunki_spelniono = "dzień spełnienia warunków obniżenia; dawne brzmienie"
+
+[kwoty]
+
+[ustalenia]
+korekta = "czy korekta wchodzi do rozliczenia"
+razem_z_odliczeniem = "czy korekta jest ujęta razem z odliczeniem, bez osobnego dnia"
+dzien_ujecia = "dzień ujęcia korekty w rozliczeniu"
+
+[odmowy]
+"vat.brak_prawa_z_oryginalu" = "brak odpowiedzi, czy zakup dawał prawo do odliczenia"
+"vat.brak_odpowiedzi_o_odliczeniu" = "brak odpowiedzi, czy oryginał został odliczony"
+"vat.brak_warunkow_korekty" = "brak dnia uzgodnienia albo spełnienia warunków w dawnym brzmieniu"
+"vat.brak_przyczyny_zwiekszenia" = "zwiększenie bez dnia przyczyny"
+"vat.tylko_czynny" = "firma zwolniona z VAT nie wykazuje korekty zakupu; reguła dotyczy tylko czynnego podatnika"

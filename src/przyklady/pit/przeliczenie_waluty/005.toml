@@ -1,0 +1,115 @@
+opis = "Wydatek 100 dolarów z 2 stycznia 2026; 1 stycznia jest wolny, więc kurs z 31 grudnia 2025: 360,16 zł."
+na_dzien = 2026-01-02
+dni_wolne = [2026-01-01]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ODLICZENIE_LUB_WYDATEK"
+kwota_wal = "100"
+waluta = "USD"
+kurs = "3.6016"
+data_kursu = 2025-12-31
+
+[[fakt]]
+id = "liczba"
+klucz = "pit.kurs_dzien_przed"
+czesc = "liczba"
+wartosc = "1"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 11a ust. 3"
+cytat = "Kwoty uprawniające do odliczenia od dochodu, podstawy obliczenia podatku lub obniżenia podatku, wydatki oraz podatek, wyrażone w walutach obcych przelicza się na złote według kursu średniego walut obcych ogłaszanego przez Narodowy Bank Polski z ostatniego dnia roboczego poprzedzającego dzień poniesienia wydatku lub zapłaty podatku."
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Rodzaj wybiera przepis, do rachunku nie wchodzi."
+podstawy = []
+
+[[pominiete]]
+pole = "waluta"
+powod = "Kod waluty tylko potwierdza, że kwota jest w walucie."
+podstawy = []
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = []
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "minus_liczba"
+dzialanie = "roznica"
+z = ["krok.zero", "fakt.liczba"]
+wynik = "-1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "przesun:DNI_ROBOCZE"
+z = ["na_dzien", "krok.minus_liczba"]
+wynik = 2025-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "kurs_z_wlasciwego_dnia"
+dzialanie = "porownaj_dni:ROWNE"
+z = ["dane.data_kursu", "krok.termin"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "data_kursu"
+dzialanie = "ustal"
+z = ["dane.data_kursu"]
+wynik = 2025-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota_waluta"
+dzialanie = "przyjmij"
+z = ["dane.kwota_wal"]
+wynik = "100"
+podstawy = []
+
+[[rachunek]]
+krok = "kurs"
+dzialanie = "przyjmij"
+z = ["dane.kurs"]
+wynik = "3.6016"
+podstawy = []
+
+[[rachunek]]
+krok = "wartosc_surowa"
+dzialanie = "iloczyn"
+z = ["krok.kwota_waluta", "krok.kurs"]
+wynik = "360.1600"
+podstawy = []
+
+[[rachunek]]
+krok = "wartosc_zl"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.wartosc_surowa"]
+wynik = "360.16"
+podstawy = []
+
+[wynik]
+kwota_waluta = "100"
+kurs = "3.6016"
+wartosc_surowa = "360.1600"
+wartosc_zl = "360.16"
+
+[ustalenia]
+data_kursu = 2025-12-31
+kurs_z_wlasciwego_dnia = true
+
+[autor]
+sesja = "331-E40-PitWaluty"
+dzien = 2027-01-02

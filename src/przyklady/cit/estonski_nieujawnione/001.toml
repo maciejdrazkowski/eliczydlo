@@ -35,3 +35,17 @@ dochod = "4500.00"
 [autor]
 sesja = "301-E21-CitEst2"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B01"
+dzien = 2027-01-02
+skrot = "6124bdf68745bbcad9454ecfc2ac68df75eb865886f44e13d8f7e230f7156841"
+podstawy = ["DU/1992/86 art. 28h ust. 2", "DU/1992/86 art. 28m ust. 1 pkt 6", "DU/1992/86 art. 28n ust. 1 pkt 5"]
+rachunek = "przychody 3000.00 + koszty 1000.00 + kwoty z rozdz. 3a 500.00 = 4500.00"
+
+[sprawdzenie.wynik]
+"dochod" = "4500.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1992/86 art. 28n ust. 1 pkt 5."

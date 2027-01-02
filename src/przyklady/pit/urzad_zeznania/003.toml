@@ -1,0 +1,35 @@
+opis = "Osoba, która wyjechała z Polski, składa zeznanie do urzędu ostatniego miejsca zamieszkania w Polsce, czyli do urzędu C."
+na_dzien = 2027-04-30
+brak = ["urzad_w_dniu", "urzad_zagraniczny"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rezydencja = "WYJECHAL"
+urzad_ostatni = "C"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 45 ust. 1b"
+cytat = "urząd skarbowy, przy pomocy którego naczelnik urzędu skarbowego właściwy według ostatniego miejsca zamieszkania na jej terytorium wykonuje swoje zadania"
+
+[[rachunek]]
+krok = "zamieszkanie"
+dzialanie = "ustal"
+z = ["dane.rezydencja"]
+wynik = "WYJECHAL"
+podstawy = [1]
+
+[[rachunek]]
+krok = "urzad"
+dzialanie = "przyjmij"
+z = ["dane.urzad_ostatni"]
+wynik = "C"
+podstawy = [1]
+
+[ustalenia]
+urzad = "C"

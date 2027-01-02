@@ -1,5 +1,16 @@
 opis = "Punkty 1, 2, 2a, 2b i 3 w 2026 r.: najwyższa to 17 %."
+
 na_dzien = 2026-12-31
+
+[[pominiete]]
+pole = "punkty"
+powod = "Punkty wybierają wiersze tabeli stawek, a w rachunku są stawki z faktów."
+podstawy = [1]
+
+[[pominiete]]
+pole = "ewidencja_dla_kazdego_rodzaju"
+powod = "Gdy ewidencja pozwala ustalić każdy rodzaj, liczą się stawki punktów, a pole tylko wybiera gałąź."
+podstawy = [1]
 
 [cechy]
 forma = "JDG"
@@ -10,6 +21,11 @@ vat = "ZWOLNIONY"
 [dane]
 punkty = ["P1", "P2", "P2A", "P2B", "P3"]
 ewidencja_dla_kazdego_rodzaju = true
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 3"
+cytat = "wynosi 8,5 % przychodów, z tym że"
 
 [[fakt]]
 id = "k_1"
@@ -41,16 +57,39 @@ klucz = "ryczalt.stawka_zastepcza/3/stawka"
 wartosc = "0.10"
 podstawy = [1]
 
-[[podstawa]]
-eli = "DU/1998/930"
-jednostka = "art. 12 ust. 3"
-cytat = "wynosi 8,5 % przychodów, z tym że"
+[[rachunek]]
+krok = "wieksza_1"
+dzialanie = "wieksza"
+z = ["fakt.k_1", "fakt.k_2"]
+wynik = "0.17"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wieksza_2"
+dzialanie = "wieksza"
+z = ["krok.wieksza_1", "fakt.k_2a"]
+wynik = "0.17"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wieksza_3"
+dzialanie = "wieksza"
+z = ["krok.wieksza_2", "fakt.k_2b"]
+wynik = "0.17"
+podstawy = [1]
 
 [[rachunek]]
 krok = "stawka"
 dzialanie = "wieksza"
-z = ["fakt.k_1", "fakt.k_2", "fakt.k_2a", "fakt.k_2b", "fakt.k_3"]
+z = ["krok.wieksza_3", "fakt.k_3"]
 wynik = "0.17"
+podstawy = [1]
+
+[[rachunek]]
+krok = "kilka_stawek"
+dzialanie = "ustal"
+z = ["fakt.k_1", "fakt.k_2", "fakt.k_2a", "fakt.k_2b", "fakt.k_3"]
+wynik = true
 podstawy = [1]
 
 [wynik]

@@ -1,0 +1,19 @@
+pytanie = "Do kiedy trzeba złożyć zeznanie roczne PIT za rok podatkowy i czy złożenie w danym dniu jest w terminie? Termin to 30 kwietnia roku następnego, przesunięty na dzień roboczy, a przy wyjeździe z Polski wcześniej."
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+rok = "rok podatkowy, za który składa się zeznanie"
+zlozono = "dzień złożenia zeznania, brak gdy jeszcze nie złożono"
+rezydencja = "POLSKA, WYJECHAL albo OGRANICZONY (art. 3 ust. 2a)"
+wyjazd = "dzień wyjazdu i wybór z art. 45 ust. 7a, brak gdy nie wyjeżdża"
+
+[kwoty]
+
+[ustalenia]
+uznane_za_zlozone = "Dzień uznany za dzień złożenia, gdy zeznanie złożono przed początkiem terminu"
+ostatni_dzien = "Ostatni dzień złożenia i zapłaty"
+w_terminie = "Czy zeznanie złożono w terminie"
+
+[odmowy]
+"pit.zeznanie_zlozone_przed_koncem_roku" = "zeznanie złożono przed końcem roku podatkowego, którego dotyczy"
+"przepisy.brak_reguly" = "termin wypada przed 1.04.2026, kiedy reguła terminu jeszcze nie obowiązuje"

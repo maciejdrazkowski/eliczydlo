@@ -1,0 +1,119 @@
+opis = "3-14: 5001 zł, ponad próg, kurs 4,25, 70 euro."
+na_dzien = 2026-09-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+swiadczenie = "5001"
+wymagalne_od = 2026-09-01
+kurs_euro = "4.25"
+
+[[fakt]]
+id = "do_1"
+klucz = "ordynacja.rekompensata_handlowa/1/do"
+wartosc = "5000"
+podstawy = [1]
+
+[[fakt]]
+id = "do_2"
+klucz = "ordynacja.rekompensata_handlowa/2/do"
+wartosc = "50000"
+podstawy = [1]
+
+[[fakt]]
+id = "kwota_eur"
+klucz = "ordynacja.rekompensata_handlowa/2/kwota"
+wartosc = "70"
+podstawy = [1]
+
+[[fakt]]
+id = "miesiecy"
+klucz = "ordynacja.dzien_kursu_rekompensaty"
+wartosc = "-1"
+czesc = "miesiecy_po"
+podstawy = [3]
+
+[[fakt]]
+id = "dzien"
+klucz = "ordynacja.dzien_kursu_rekompensaty"
+wartosc = "31"
+czesc = "dzien"
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 10 ust. 1 pkt 2"
+cytat = "70 euro - gdy wartość świadczenia pieniężnego jest wyższa niż 5000 złotych, ale niższa niż 50 000 złotych"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 10 ust. 1"
+cytat = "od dnia nabycia uprawnienia do odsetek"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 10 ust. 1a"
+cytat = "ostatniego dnia roboczego miesiąca poprzedzającego miesiąc, w którym świadczenie pieniężne stało się wymagalne"
+
+[[rachunek]]
+krok = "prog_1"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.swiadczenie", "fakt.do_1"]
+wynik = false
+podstawy = []
+
+[[rachunek]]
+krok = "prog_2"
+dzialanie = "porownaj:MNIEJSZE"
+z = ["dane.swiadczenie", "fakt.do_2"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "kwota_eur"
+dzialanie = "przyjmij"
+z = ["fakt.kwota_eur"]
+wynik = "70"
+podstawy = []
+
+[[rachunek]]
+krok = "kwota_pln"
+dzialanie = "iloczyn"
+z = ["krok.kwota_eur", "dane.kurs_euro"]
+wynik = "297.50"
+podstawy = []
+
+[[rachunek]]
+krok = "rekompensata"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.kwota_pln"]
+wynik = "297.50"
+podstawy = [2]
+
+[[rachunek]]
+krok = "kurs_miesiac"
+dzialanie = "dzien_miesiaca"
+z = ["dane.wymagalne_od", "fakt.miesiecy", "fakt.dzien"]
+wynik = 2026-08-31
+podstawy = []
+
+[[rachunek]]
+krok = "dzien_kursu"
+dzialanie = "poprzedni_roboczy"
+z = ["krok.kurs_miesiac"]
+wynik = 2026-08-31
+podstawy = [3]
+
+[wynik]
+rekompensata = "297.50"
+
+[ustalenia]
+dzien_kursu = 2026-08-31
+
+[autor]
+sesja = "324-E35-OrdC"
+dzien = 2027-01-02

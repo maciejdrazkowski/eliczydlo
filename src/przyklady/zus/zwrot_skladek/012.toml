@@ -1,0 +1,66 @@
+opis = "Zwrot składek z opłaceniem 10.01.2025, na 7.02.2025 (najstarszy okres): nieprzedawnione, zaległe i bieżące, potem przyszłe."
+na_dzien = 2025-02-07
+brak = ["zawiadomiono", "wniosek", "zwrocono", "zawieszenia"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+oplacono = 2025-01-10
+
+[[rachunek]]
+krok = "koniec_bazowy"
+dzialanie = "przesun:LATA"
+z = ["dane.oplacono", "fakt.piec"]
+wynik = 2030-01-10
+podstawy = [1]
+
+[[rachunek]]
+krok = "koniec"
+dzialanie = "przyjmij"
+z = ["krok.koniec_bazowy"]
+wynik = 2030-01-10
+podstawy = [1]
+
+[[rachunek]]
+krok = "przedawnione"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["na_dzien", "krok.koniec"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "kolejnosc_zaliczenia"
+dzialanie = "ustal"
+z = ["na_dzien"]
+wynik = "zalegle_biezace, przyszle"
+podstawy = [2]
+
+[[fakt]]
+id = "piec"
+klucz = "zus.zwrot_przedawnienie_lat"
+wartosc = "5"
+czesc = "liczba"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 24 ust. 6g"
+cytat = "Nienależnie opłacone składki ulegają przedawnieniu po upływie 5 lat, licząc od dnia: 1) otrzymania zawiadomienia, o którym mowa w ust. 6b; 2) opłacenia składek, w przypadku braku zawiadomienia, o którym mowa w ust. 6b."
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 24 ust. 6a"
+cytat = "Nienależnie opłacone składki podlegają zaliczeniu przez Zakład z urzędu na poczet zaległych lub bieżących składek, a w razie ich braku – na poczet przyszłych składek"
+
+[ustalenia]
+koniec = 2030-01-10
+przedawnione = false
+kolejnosc_zaliczenia = "zalegle_biezace, przyszle"
+
+[autor]
+sesja = "336-E45-Zus"
+dzien = 2027-01-02

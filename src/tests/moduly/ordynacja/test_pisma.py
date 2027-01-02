@@ -31,6 +31,7 @@ from eliczydlo.moduly.ordynacja.dane_pisma import (
     ZapiszZgode,
 )
 from eliczydlo.moduly.ordynacja.operacje_pisma import OPERACJE_PISMA
+from eliczydlo.moduly.ordynacja.podstawy_pisma import KAS_35D_1, KAS_35E_4_PKT_2, KAS_35E_10_PKT_1, OP_148_1
 from eliczydlo.moduly.ordynacja.reguly_pisma import (
     DOREZENIE_ELEKTRONICZNE,
     DOREZENIE_PAPIEROWE,
@@ -182,29 +183,58 @@ def test_e_doreczenie_inny_organ_daje_29_12() -> None:
 
 
 @pytest.mark.parametrize(
-    ("wplynelo", "oczekiwane"),
+    ("wplynelo", "oczekiwane", "obowiazek"),
     [
-        pytest.param("31.12.2024", "15.01.2025", id="4-07a"),
-        pytest.param("1.01.2025", "16.01.2025", id="4-07b"),
+        pytest.param("31.12.2024", "15.01.2025", False, id="4-07a"),
+        pytest.param("1.01.2025", "16.01.2025", True, id="4-07b"),
     ],
 )
-def test_zus_granica_2025(wplynelo: str, oczekiwane: str) -> None:
-    # 4-07: data doręczenia liczona tak samo. Flaga obowiązku (nie / tak) wymaga aktu DU/2023/1077, którego nie ma w akty.toml.
+def test_zus_granica_2025(wplynelo: str, oczekiwane: str, obowiazek: bool) -> None:
+    # 4-07: data doręczenia liczona tak samo. Obowiązek ZUS z okresu ordynacja.e_doreczenia_zus (art. 155 ust. 3).
     o = _e_dor(SposobElektroniczny.E_DORECZENIE, _d(wplynelo), None, nadawca=Nadawca.ZUS)
     assert _doreczono(o) == _d(oczekiwane)
+    assert o.ustalenie("obowiazek_elektroniczny").wartosc is obowiazek
 
 
 @pytest.mark.parametrize(
-    ("wplynelo", "oczekiwane"),
+    ("wplynelo", "oczekiwane", "obowiazek"),
     [
-        pytest.param("31.12.2024", "15.01.2025", id="4-08a"),
-        pytest.param("1.01.2025", "16.01.2025", id="4-08b"),
+        pytest.param("31.12.2024", "15.01.2025", False, id="4-08a"),
+        pytest.param("1.01.2025", "16.01.2025", True, id="4-08b"),
     ],
 )
-def test_kas_granica_2025(wplynelo: str, oczekiwane: str) -> None:
-    # 4-08: jak 4-07, dla KAS.
+def test_kas_granica_2025(wplynelo: str, oczekiwane: str, obowiazek: bool) -> None:
+    # 4-08: jak 4-07, dla KAS (art. 155 ust. 1, okres ordynacja.e_doreczenia_kas).
     o = _e_dor(SposobElektroniczny.E_DORECZENIE, _d(wplynelo), None, nadawca=Nadawca.KAS)
     assert _doreczono(o) == _d(oczekiwane)
+    assert o.ustalenie("obowiazek_elektroniczny").wartosc is obowiazek
+
+
+def test_e_us_brak_zgody_cytuje_art_35d_ust_1() -> None:
+    with pytest.raises(Odmowa) as blad:
+        _e_dor(SposobElektroniczny.E_US, _d("14.12.2026"), None, zgoda=StanZgody.BRAK)
+    assert blad.value.pole == "sposob"
+    assert blad.value.przepisy == (KAS_35D_1,)
+
+
+def test_e_us_przed_zgoda_cytuje_pkt_2_i_pole_wplynelo() -> None:
+    with pytest.raises(Odmowa) as blad:
+        _e_dor(SposobElektroniczny.E_US, _d("14.12.2026"), None, zgoda=StanZgody.OD_TEGO_DNIA)
+    assert blad.value.pole == "wplynelo"
+    assert blad.value.przepisy == (KAS_35E_4_PKT_2,)
+
+
+def test_e_us_odbior_przed_wplywem_cytuje_14_dni() -> None:
+    with pytest.raises(Odmowa) as blad:
+        _e_dor(SposobElektroniczny.E_US, _d("14.12.2026"), _d("13.12.2026"))
+    assert blad.value.pole == "odebrano"
+    assert blad.value.przepisy == (KAS_35E_10_PKT_1,)
+
+
+def test_papier_do_rak_cytuje_art_148_par_1() -> None:
+    # Przykład 001: wręczenie w dniu zdarzenia cytuje art. 148 § 1, a nie art. 153 § 2 (ten dotyczy odmowy).
+    o = _papier(SposobPapierowy.DO_RAK, _d("14.12.2026"), None)
+    assert o.ustalenie("doreczono").przepisy == (OP_148_1,)
 
 
 def test_e_us_zgoda_brak_bez_konta_to_odmowa() -> None:

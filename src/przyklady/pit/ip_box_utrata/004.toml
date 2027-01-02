@@ -1,0 +1,33 @@
+opis = "Spółka cywilna: utratę prawa IP Box rozlicza wspólnik według udziału, program odmawia i wskazuje wspólnika."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+lata = [
+  { rok = "2025", kwalifikowany = "20000.00", podstawa_surowa = "50000.00", podatek = "2500.00" },
+  { rok = "2026", kwalifikowany = "10000.00", podstawa_surowa = "10000.00", podatek = "500.00" },
+]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 8 ust. 2 pkt 2"
+cytat = "ulg podatkowych związanych z prowadzoną działalnością w formie spółki niebędącej osobą prawną"
+
+[[pominiete]]
+pole = "lata"
+powod = "Przy spółce cywilnej program odmawia przed rachunkiem, więc lata nie wchodzą do obliczeń."
+podstawy = [1]
+
+[odmowa]
+kod = "pit.ip_box_utrata_u_wspolnika"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "330-E39-PitBR"
+dzien = 2027-01-02

@@ -20,7 +20,7 @@ cytat = "Zdanie drugie nie ma zastosowania w przypadku, gdy zgłaszana zmiana po
 [odmowa]
 kod = "vat.brak_odpowiedzi_o_urzedzie"
 pole = "zmiana_urzedu"
-z = ["dane.tylko_dane_z_nip"]
+z = ["dane.zarejestrowany", "dane.tylko_dane_z_nip"]
 podstawy = [1]
 
 [autor]

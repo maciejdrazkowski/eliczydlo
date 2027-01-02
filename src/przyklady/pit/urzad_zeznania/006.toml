@@ -1,0 +1,35 @@
+opis = "Wspólnik spółki cywilnej składa zeznanie według własnego miejsca zamieszkania w Polsce; urząd właściwy w dniu złożenia to E."
+na_dzien = 2027-04-30
+brak = ["urzad_ostatni", "urzad_zagraniczny"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+rezydencja = "POLSKA"
+urzad_w_dniu = "E"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 45 ust. 1b"
+cytat = "jest urząd skarbowy, przy pomocy którego naczelnik urzędu skarbowego właściwy według miejsca zamieszkania podatnika w dniu składania zeznania wykonuje swoje zadania"
+
+[[rachunek]]
+krok = "zamieszkanie"
+dzialanie = "ustal"
+z = ["dane.rezydencja"]
+wynik = "POLSKA"
+podstawy = [1]
+
+[[rachunek]]
+krok = "urzad"
+dzialanie = "przyjmij"
+z = ["dane.urzad_w_dniu"]
+wynik = "E"
+podstawy = [1]
+
+[ustalenia]
+urzad = "E"

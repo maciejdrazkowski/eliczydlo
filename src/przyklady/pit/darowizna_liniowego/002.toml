@@ -1,0 +1,69 @@
+opis = "3-02 darowizna 6 000"
+na_dzien = 2026-12-31
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+kwota = "6000.00"
+dochod_po_stracie = "100000.00"
+
+[[fakt]]
+id = "limit"
+klucz = "pit.darowizny_limit_udzial"
+wartosc = "0.06"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30c ust. 2 pkt 4"
+cytat = "kwoty stanowiącej 6 % dochodu"
+tekst = "DU-1991-350.tj-2026-592.txt:3203"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30c ust. 2 pkt 4"
+cytat = "w wysokości dokonanej darowizny"
+tekst = "DU-1991-350.tj-2026-592.txt:3203"
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "6000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "dochod"
+dzialanie = "przyjmij"
+z = ["dane.dochod_po_stracie"]
+wynik = "100000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "limit"
+dzialanie = "iloczyn"
+z = ["krok.dochod", "fakt.limit"]
+wynik = "6000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "odliczenie"
+dzialanie = "mniejsza"
+z = ["krok.kwota", "krok.limit"]
+wynik = "6000.00"
+podstawy = [2]
+
+[wynik]
+limit = "6000.00"
+odliczenie = "6000.00"
+
+[ustalenia]
+
+[autor]
+sesja = "333-E42-PitKwoty"
+dzien = 2027-01-02

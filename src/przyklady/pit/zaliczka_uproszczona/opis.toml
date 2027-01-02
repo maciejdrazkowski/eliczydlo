@@ -1,0 +1,23 @@
+pytanie = "Ile wynosi miesięczna zaliczka w uproszczonej formie na PIT za dany miesiąc i od którego zeznania się ją liczy? Liczy się dochód z wybranego zeznania, a przy formie liniowej obniża się ją o składkę zdrowotną. Przy zawieszeniu działalności zaliczka wynosi zero."
+dzien = "koniec_okresu"
+
+[pola]
+miesiac = "miesiąc zaliczki; na_dzien jest jego ostatnim dniem"
+pierwszy_rok_dzialalnosci = "rok rozpoczęcia działalności, od którego zależy prawo do uproszczonej formy"
+zlozone_rok_wczesniej = "zeznania złożone w roku przed rokiem zaliczki, z korektami tego samego roku dochodu, z dochodem i datą złożenia"
+zlozone_dwa_lata_wczesniej = "to samo dla zeznań złożonych dwa lata przed rokiem zaliczki"
+zdrowotna_w_miesiacu = "składka zdrowotna zapłacona w miesiącu, brak na skali"
+zdrowotna_wykorzystana = "składka zdrowotna już użyta wcześniej w roku, brak na skali"
+bez_zaliczki = "czy cały miesiąc jest zawieszony albo zwolniony"
+
+[kwoty]
+podstawa = "dochód z pozarolniczej działalności z wybranego zeznania, od którego liczy się zaliczkę"
+zaliczka = "zaliczka uproszczona do wpłaty za miesiąc, zaokrąglona do pełnych złotych"
+
+[ustalenia]
+
+[odmowy]
+"pit.brak_zdrowotnej" = "forma liniowa, a składka zdrowotna w miesiącu nie jest podana"
+"pit.uproszczone_brak_dochodu" = "oba zeznania mają dochód nieprzekraczający progu, więc nie wolno płacić zaliczek w formie uproszczonej"
+"pit.uproszczone_brak_zeznania" = "brak zeznania złożonego w roku przed rokiem zaliczki"
+"pit.uproszczone_za_wczesnie" = "działalność rozpoczęta w roku zaliczki albo w roku przed nim"

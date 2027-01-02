@@ -1,6 +1,11 @@
 opis = "Fryzjer nie jest na liście wolnych zawodów."
 na_dzien = 2026-12-31
 
+[[pominiete]]
+pole = "zatrudnia_do_istoty_zawodu"
+powod = "Zawód spoza listy odmawia przed pytaniem o zatrudnianie, więc odpowiedź nie wchodzi do rachunku."
+podstawy = []
+
 [cechy]
 forma = "JDG"
 ksiega = "EWIDENCJA_RYCZALTU"

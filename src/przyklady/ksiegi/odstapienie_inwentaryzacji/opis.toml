@@ -1,0 +1,16 @@
+pytanie = "Czy wolno odstąpić od inwentaryzacji przy połączeniu, podziale albo zawieszeniu działalności?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+powod = "rodzaj zdarzenia: połączenie albo podział, albo zawieszenie działalności"
+umowa_pisemna = "czy strony zawarły pisemną umowę o odstąpieniu od inwentaryzacji"
+zawieszona_caly_rok = "czy działalność była zawieszona przez cały rok obrotowy"
+odpisy_lub_inne_zdarzenia = "czy jednostka dokonuje odpisów albo wystąpiły inne zdarzenia w roku"
+
+[kwoty]
+
+[ustalenia]
+wolno_odstapic = "można odstąpić od inwentaryzacji"
+
+[odmowy]
+"ksiegi.nie_prowadzi_ksiag" = "firma prowadzi KPiR albo ewidencję ryczałtu, więc inwentaryzacja z ksiąg rachunkowych jej nie dotyczy"

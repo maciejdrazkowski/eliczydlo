@@ -1,0 +1,27 @@
+pytanie = "Jakie znacznik faktury i typ dokumentu wpisać w ewidencji: czy jest numer KSeF, offline, papierowa faktura poza KSeF, faktura z kasy, raport kasy, dowód wewnętrzny albo import?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+kierunek = "SPRZEDAZ albo ZAKUP"
+rodzaj = "FAKTURA, FAKTURA_DO_PARAGONU, ZBIORCZY_KASA, WEWNETRZNY, INNY, IMPORT albo FAKTURA_RR"
+nr_ksef = "numer identyfikujący fakturę w Krajowym Systemie e-Faktur; brak, gdy nie nadano"
+offline = "faktura offline, bez numeru KSeF na dzień złożenia ewidencji"
+offline_inny = "dowód wystawiony w innej formie offline"
+poza_ksef = "faktura papierowa albo poza KSeF"
+faktura_z_kasy = "faktura wystawiona przy użyciu kasy rejestrującej"
+metoda_kasowa_sprzedawcy = "sprzedawca zastosował metodę kasową; tylko zakup"
+grupa_towarow = "grupa towarów, np. GTU_02; gdy podana"
+
+[kwoty]
+
+[ustalenia]
+znacznik = "znacznik faktury: NUMER_KSEF, OFF, DI albo BFK; od 1.02.2026"
+typ = "typ dokumentu w ewidencji: RO, WEW, FP, VAT_RR albo BRAK"
+imp = "czy to import towarów przy zakupie"
+mk = "czy sprzedawca wybrał metodę kasową"
+gtu = "oznaczenie grupy towarów, gdy wykazywane"
+
+[odmowy]
+"vat.brak_znacznika_ksef" = "faktura nie ma numeru KSeF ani oznaczenia OFF, BFK lub DI"
+"vat.tylko_czynny" = "ta czynność dotyczy tylko czynnego podatnika VAT"
+

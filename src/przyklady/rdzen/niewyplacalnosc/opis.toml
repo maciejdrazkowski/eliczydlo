@@ -16,8 +16,8 @@ opoznienie_koniec = "ostatni dzień opóźnienia przed domniemaniem, trzy miesi�
 przewaga_koniec = "ostatni dzień przewagi długów nad majątkiem, 24 miesiące od dnia przewagi"
 podstawa_od = "pierwszy dzień, od którego powstał obowiązek wniosku"
 "rdzen.termin_wniosku_o_upadlosc" = "ostatni dzień na złożenie wniosku, 30 dni od podstawy"
-dluznik_kazdy_wspolnik = "czy dłużnikiem jest każdy wspólnik spółki cywilnej"
-obowiazani_czlonkowie_zarzadu = "czy każdy członek zarządu spółki z o.o. ma złożyć wniosek"
+dluznik_kazdy_wspolnik = "kto jest dłużnikiem spółki cywilnej: każdy wspólnik"
+obowiazani_czlonkowie_zarzadu = "kto ma złożyć wniosek w spółce z o.o.: każdy członek zarządu, samodzielnie lub łącznie"
 
 [odmowy]
 "rdzen.brak_dnia_przewagi" = "długi większe od majątku, a nie wiadomo od kiedy"

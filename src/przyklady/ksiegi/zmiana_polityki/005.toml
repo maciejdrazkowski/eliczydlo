@@ -1,0 +1,40 @@
+opis = "Firma na KPiR nie prowadzi ksiąg rachunkowych, więc zmiana polityki rachunkowości się jej nie dotyczy: odmowa."
+na_dzien = 2027-01-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[autor]
+sesja = "323-E34-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+od = 2027-01-01
+uchwala_data = 2026-12-15
+
+[dane.rok]
+od = 2027-01-01
+do = 2027-12-31
+
+[[pominiete]]
+pole = "od"
+powod = "Dla KPiR zmiana polityki nie wchodzi do wyniku, bo księgi rachunkowe nie dotyczą firmy."
+podstawy = []
+
+[[pominiete]]
+pole = "uchwala_data"
+powod = "Dla KPiR zmiana polityki nie wchodzi do wyniku, bo księgi rachunkowe nie dotyczą firmy."
+podstawy = []
+
+[[pominiete]]
+pole = "rok"
+powod = "Dla KPiR zmiana polityki nie wchodzi do wyniku, bo księgi rachunkowe nie dotyczą firmy."
+podstawy = []
+
+[odmowa]
+kod = "ksiegi.nie_prowadzi_ksiag"
+z = []
+podstawy = []
