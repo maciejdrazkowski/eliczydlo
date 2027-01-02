@@ -39,6 +39,7 @@ PRZEPISY = wczytaj()
 DZIEN_PO_ROKU = datetime(2027, 3, 10, 10, 0, tzinfo=UTC)
 NIP_FIKCYJNY = "5260250274"
 KSEF_FIKCYJNY = "5260250274-20260315-A1B2C3-D4E5F6-0A"
+KOD_URZEDU = "0202"
 JDG_EWIDENCJA = Cechy(Forma.JDG, Ksiega.EWIDENCJA_RYCZALTU, Opodatkowanie.RYCZALT, StatusVat.CZYNNY)
 SPOLKA_EWIDENCJA = Cechy(Forma.SPOLKA_CYWILNA, Ksiega.EWIDENCJA_RYCZALTU, Opodatkowanie.U_WSPOLNIKOW, StatusVat.CZYNNY)
 JDG_KPIR = Cechy(Forma.JDG, Ksiega.KPIR, Opodatkowanie.SKALA, StatusVat.CZYNNY)
@@ -197,7 +198,7 @@ def _przygotuj(
         okres=ROK_2026,
         cel=cel,
         kasowy_pit=kasowy_pit,
-        kod_urzedu="1001",
+        kod_urzedu=KOD_URZEDU,
         email=None,
         miejsca=miejsca,
         miejsce_ustalone=miejsce_ustalone,

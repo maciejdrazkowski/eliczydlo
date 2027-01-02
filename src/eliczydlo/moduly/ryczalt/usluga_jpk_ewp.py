@@ -41,10 +41,11 @@ from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okres
 from eliczydlo.silnik.slad import Obliczenie
-from eliczydlo.silnik.transakcja import transakcja
 from eliczydlo.silnik.wybor import Dostepnosc
 
 PRZESTRZEN_NAZW = "http://jpk.mf.gov.pl/wzor/2024/10/30/10301/"
+# Dzieci OsobaFizyczna pochodzą z typu w StrukturyDanych, więc schemat chce je w tej przestrzeni.
+PRZESTRZEN_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/DefinicjeTypy/"
 NAZWA_SCHEMATU = "JPK_EWP (4) 1-0"
 SCHEMAT = Path(__file__).resolve().parent / "schematy" / "JPK_EWP(4)_schemat.xsd"
 MAX_NUMER_DOWODU = 256
@@ -245,8 +246,8 @@ def _czas_utc(teraz: datetime) -> str:
 
 
 def _podmiot(podatnik: DanePodatnika, email: str | None) -> list[str]:
-    # Schemat przyjmuje w Podmiot1 jedną z dwóch osób. Końcowy znacznik Podmiot1 dopisuje buduj_jpk_ewp po Kasowy_PIT.
-    linie = ["<Podmiot1>"]
+    # Schemat wymaga atrybutu rola="Podatnik" i przyjmuje jedną z dwóch osób. Zamknięcie Podmiot1 dopisuje buduj_jpk_ewp po Kasowy_PIT.
+    linie = ['<Podmiot1 rola="Podatnik">']
     if podatnik.osoba_fizyczna:
         if podatnik.imie is None or podatnik.nazwisko is None or podatnik.data_urodzenia is None:
             raise Odmowa(
@@ -256,10 +257,10 @@ def _podmiot(podatnik: DanePodatnika, email: str | None) -> list[str]:
             )
         linie += [
             "<OsobaFizyczna>",
-            _el("NIP", podatnik.nip),
-            _el("ImiePierwsze", podatnik.imie),
-            _el("Nazwisko", podatnik.nazwisko),
-            _el("DataUrodzenia", podatnik.data_urodzenia.isoformat()),
+            _el("etd:NIP", podatnik.nip),
+            _el("etd:ImiePierwsze", podatnik.imie),
+            _el("etd:Nazwisko", podatnik.nazwisko),
+            _el("etd:DataUrodzenia", podatnik.data_urodzenia.isoformat()),
         ]
         znacznik = "OsobaFizyczna"
     else:
@@ -284,7 +285,7 @@ def buduj_jpk_ewp(
     suma = sum((wiersz.kwota for wiersz in wiersze), Decimal(0))
     linie = [
         '<?xml version="1.0" encoding="UTF-8"?>',
-        f'<JPK xmlns="{PRZESTRZEN_NAZW}">',
+        f'<JPK xmlns="{PRZESTRZEN_NAZW}" xmlns:etd="{PRZESTRZEN_ETD}">',
         "<Naglowek>",
         '<KodFormularza kodSystemowy="JPK_EWP (4)" wersjaSchemy="1-0">JPK_EWP</KodFormularza>',
         "<WariantFormularza>4</WariantFormularza>",
@@ -361,39 +362,39 @@ def podglad_jpk_ewp_przygotuj(k: Kontekst, p: PrzygotujJpkEwp) -> PodgladJpkEwp:
 
 
 def jpk_ewp_przygotuj(k: Kontekst, p: PrzygotujJpkEwp) -> WydanyJpkEwp:
-    with transakcja(k.conn):
-        pr = _przygotuj(k, p)
-        podatnik = dane_podatnika(k, p.okres.do)
-        xml = buduj_jpk_ewp(
-            p.okres,
-            pr.cel,
-            p.kasowy_pit,
-            p.kod_urzedu,
-            p.email,
-            podatnik,
-            pr.wiersze,
-            k.zegar.teraz(),
-        )
-        _sprawdz_schemat(xml)
-        nazwa = f"JPK_EWP_{p.okres.od.year}_{pr.cel.value}.xml"
-        id_deklaracji = wydaj_deklaracje(
-            k,
-            WydanieDeklaracji(
-                rodzaj=NAZWA_DEKLARACJI,
-                okres=p.okres,
-                osoba_id=None,
-                schemat=NAZWA_SCHEMATU,
-                nazwa_pliku=nazwa,
-                tresc=xml,
-                obliczenie=pr.obliczenie,
-                koryguje_id=pr.koryguje_id,
-                powod_korekty=pr.powod,
-                obliczenie_id=None,
-            ),
-        )
-        wydana = next(wersja for wersja in deklaracje(k, NAZWA_DEKLARACJI, p.okres, None) if wersja.id == id_deklaracji)
-        if wydana.plik_id is None:
-            raise ValueError("Wydana deklaracja JPK_EWP nie ma pliku.")
+    # Wszystko, co może odmówić, dzieje się przed zapisem. `wydaj_deklaracje` ma własną transakcję.
+    pr = _przygotuj(k, p)
+    podatnik = dane_podatnika(k, p.okres.do)
+    xml = buduj_jpk_ewp(
+        p.okres,
+        pr.cel,
+        p.kasowy_pit,
+        p.kod_urzedu,
+        p.email,
+        podatnik,
+        pr.wiersze,
+        k.zegar.teraz(),
+    )
+    _sprawdz_schemat(xml)
+    nazwa = f"JPK_EWP_{p.okres.od.year}_{pr.cel.value}.xml"
+    id_deklaracji = wydaj_deklaracje(
+        k,
+        WydanieDeklaracji(
+            rodzaj=NAZWA_DEKLARACJI,
+            okres=p.okres,
+            osoba_id=None,
+            schemat=NAZWA_SCHEMATU,
+            nazwa_pliku=nazwa,
+            tresc=xml,
+            obliczenie=pr.obliczenie,
+            koryguje_id=pr.koryguje_id,
+            powod_korekty=pr.powod,
+            obliczenie_id=None,
+        ),
+    )
+    wydana = next((wersja for wersja in deklaracje(k, NAZWA_DEKLARACJI, p.okres, None) if wersja.id == id_deklaracji), None)
+    if wydana is None or wydana.plik_id is None:
+        raise ValueError("Wydana deklaracja JPK_EWP nie ma pliku.")
     return WydanyJpkEwp(
         deklaracja_id=id_deklaracji,
         plik_id=wydana.plik_id,
