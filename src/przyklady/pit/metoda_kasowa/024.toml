@@ -1,0 +1,38 @@
+opis = "Spółka z o.o. płaci CIT, a nie PIT, więc metoda kasowa w PIT jej nie dotyczy."
+na_dzien = 2026-01-01
+brak = ["data_rezygnacji", "rozpoczecie"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+wybor_z_lat = false
+przychod_poprzedni = "100000"
+data_oswiadczenia = 2026-02-20
+
+[[pominiete]]
+pole = "wybor_z_lat"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "przychod_poprzedni"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "data_oswiadczenia"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[odmowa]
+kod = "pit.podatnik_nie_osoba"
+z = []
+podstawy = []
+
+[autor]
+sesja = "557-G3-PitB"
+dzien = 2027-01-02

@@ -25,3 +25,18 @@ podstawy = [1]
 [autor]
 sesja = "206-V2-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B55"
+dzien = 2027-01-02
+skrot = "5c1da59077d8798a0dbb97656fa21af6d7849f4f0221abd7e41c1e2c8e9cee87"
+podstawy = ["DU/2004/535 art. 19a ust. 1"]
+rachunek = "rodzaj INNY_MOMENT ma osobną zasadę i odrzuca regułę art. 19a ust. 1"
+
+[sprawdzenie.odmowa]
+kod = "vat.moment_nieobslugiwany"
+pole = "rodzaj"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 19a ust. 5. Tylko drugi rachunek podaje: DU/2004/535 art. 19a ust. 1."

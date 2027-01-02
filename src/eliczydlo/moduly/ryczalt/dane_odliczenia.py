@@ -29,7 +29,12 @@ class DaneOdliczen:
     spoleczne: Decimal
     skladki_zagraniczne: Decimal
     zwrot_swiadczen: Decimal
+    # Odliczenia osobiste z zeznania PIT bez IKZE i składek na związki zawodowe; kwota już po limitach PIT, których program nie liczy.
     osobiste_pit: Decimal
+    # Wpłaty na IKZE w roku, kwota po limicie z przepisów o IKZE. Rozlicza je zeznanie roczne (art. 26 ust. 6g PIT), więc przy wpłacie odmowa.
+    ikze: Decimal
+    # Składki na związki zawodowe w roku, kwota po limicie z przepisów PIT. Rozlicza je zeznanie roczne (art. 26 ust. 6g PIT), więc przy wpłacie odmowa.
+    zwiazki: Decimal
     zdrowotna_zaplacona: Decimal
     zdrowotna_odliczona: Decimal
     terminal: Decimal

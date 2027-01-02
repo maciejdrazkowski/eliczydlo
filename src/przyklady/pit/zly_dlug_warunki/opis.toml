@@ -1,9 +1,9 @@
-pytanie = "Czy wierzyciel albo dłużnik ma prawo do zmniejszenia podstawy z wierzytelności (art. 26i), jaka część długu jest objęta ulgą i kiedy program odmawia?"
+pytanie = "Czy wierzyciel może zmniejszyć podstawę z wierzytelności, a dłużnik musi ją zwiększyć (art. 26i ust. 1), jaka część długu jest objęta i kiedy program odmawia?"
 dzien = "koniec_okresu"
 
 [pola]
-strona = "WIERZYCIEL albo DLUZNIK, od tej strony zależy, czy ulga jest po stronie wierzyciela"
-wartosc_w_ksiedze = "wartość wierzytelności w księdze, kwota od zera"
+strona = "WIERZYCIEL może zmniejszyć podstawę (ust. 1 pkt 1), DLUZNIK musi ją zwiększyć (ust. 1 pkt 2)"
+wartosc_w_ksiedze = "wartość w księdze, kwota od zera: u wierzyciela wierzytelność, u dłużnika zobowiązanie zaliczone do kosztów"
 brutto = "wartość faktury brutto, dodatnia"
 nieuregulowane = "kwota nieuregulowana, od zera do brutto"
 udzial_licznik = "licznik udziału w wierzytelności"
@@ -21,12 +21,12 @@ metoda_kasowa = "czy podatnik rozlicza się metodą kasową"
 przychod_kasowy_ustalony = "data ustalenia przychodu przy metodzie kasowej, może być brak"
 
 [kwoty]
-czesc_dlugu = "Część długu objęta ulgą"
+czesc_dlugu = "Część długu objęta ulgą (u dłużnika kwota zwiększenia podstawy)"
 
 [ustalenia]
 dzien_prawa = "Dzień prawa, gdy przychód ustalono przy metodzie kasowej"
-powod = "Powód braku prawa"
-spelnione = "Prawo do zmniejszenia podstawy"
+powod = "Powód braku prawa albo obowiązku"
+spelnione = "Prawo do zmniejszenia podstawy u wierzyciela albo obowiązek zwiększenia u dłużnika"
 
 [odmowy]
 "pit.licz_dla_wspolnika" = "spółka cywilna bez wybranego wspólnika"
@@ -35,3 +35,8 @@ spelnione = "Prawo do zmniejszenia podstawy"
 "pit.zly_dlug_bledna_kwota" = "kwota nieuregulowana spoza przedziału od zera do brutto"
 "pit.zly_dlug_brak_daty" = "brak obu dat: faktury i umowy"
 "pit.zly_dlug_brak_odpowiedzi" = "brak odpowiedzi na pytanie o warunek art. 26i"
+
+[[watpliwosc]]
+pole = "metoda_kasowa"
+jednostka = "art. 26i ust. 20 pkt 2 w związku z art. 22 ust. 4a i 4b"
+opis = "Dłużnik na metodzie kasowej: reguła odmawia zawsze, a przepis wyłącza tylko koszty z art. 22 ust. 4a (transakcje z przedsiębiorcą, bez amortyzacji z ust. 8). Dane nie mówią, czy kontrahent jest przedsiębiorcą ani czy koszt to amortyzacja, więc odmowa jest szersza niż przepis."

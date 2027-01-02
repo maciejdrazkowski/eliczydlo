@@ -4,9 +4,9 @@ dzien = "dzien_zdarzenia"
 [pola]
 okres = "Rok obrotowy, w którym ma się znaleźć zapis"
 polecenie = "Polecenie zapisu: daty, dowód, opis, osoba odpowiedzialna, pozycje, kurs i pola dowodu korygującego lub zastępczego"
-rok_operacji_otwarty = "Czy rok, do którego należy operacja, jest jeszcze otwarty"
+rok_operacji_otwarty = "Czy rok, do którego należy operacja, jest jeszcze otwarty; fałsz znaczy, że w roku operacji nie da się już zapisywać"
 data_zaksiegowania = "Dzień, w którym zapis wprowadzono do ksiąg"
-konta_w_dniu = "Konta ujmowane na bieżąco, których zapis dotyczy"
+konta_w_dniu = "Konta z listy gotówkowej, ujmowane na bieżąco, których zapis dotyczy"
 tolerancja = "Dopuszczalna różnica między kwotą w złotych a przeliczeniem waluty"
 
 [kwoty]
@@ -15,8 +15,8 @@ suma_ma = "Suma po stronie Ma"
 
 [ustalenia]
 bilans = "Strony Wn i Ma są równe"
-miesiac_ujecia = "Miesiąc ujęcia"
-na_biezaco = "Ujęte na bieżąco"
+miesiac_ujecia = "Miesiąc ujęcia zapisu w postaci RRRR-MM"
+na_biezaco = "Zapis dotyczy konta z listy gotówkowej i jest ujęty w dniu operacji; fałsz nie znaczy, że księgi prowadzono nie na bieżąco"
 
 [odmowy]
 "ksiegi.brak_kursu" = "Pozycja w walucie nie ma kursu tej waluty albo kurs dotyczy innej waluty"

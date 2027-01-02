@@ -34,7 +34,9 @@ def przeksztalcenie_plan(k: Kontekst, p: DanePrzeksztalceniaSpolki) -> WynikPlan
         na_dzien=p.uchwala,
         przepisy=k.przepisy,
     )
-    if _bool(o, "zawiadomienia_wymagane"):
+    if not _bool(o, "przeksztalcenie_dozwolone"):
+        zdanie = "Tej spółki nie można przekształcić."
+    elif _bool(o, "zawiadomienia_wymagane"):
         zdanie = f"Pierwsze zawiadomienie wysłać najpóźniej {_dzien(_termin(o, 'rdzen.zawiadomienie_miesiac_przed'))}."
     else:
         zdanie = "Zawiadomienia wspólników nie są wymagane."

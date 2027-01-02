@@ -102,3 +102,14 @@ podstawy = [1]
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B48"
+dzien = 2027-01-02
+skrot = "b7237f95b90285a812e7c523bc3a9bf7b7f3746c5e948393108c937c04264ae9"
+podstawy = ["DU/2025/1294 § 8 ust. 5 pkt 2"]
+rachunek = "brak odpowiedzi, czy wartość spółdzielczego prawa ustalono wg art. 22g ust. 10 – nie da się rozstrzygnąć wyłączenia."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.brak_odpowiedzi"
+pole = "wartosc_z_art_22g_ust_10"

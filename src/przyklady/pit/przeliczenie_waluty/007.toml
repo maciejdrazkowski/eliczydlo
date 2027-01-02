@@ -83,3 +83,14 @@ podstawy = [1]
 [autor]
 sesja = "331-E40-PitWaluty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B77"
+dzien = 2027-01-02
+skrot = "57fc29f3f06d56c263b7237d5b44f89c1a28ed34bf6488eeeb5aa6d763a155cc"
+podstawy = ["DU/1991/350 art. 11a ust. 1"]
+rachunek = "Kurs z 2026-06-11 nie pochodzi z ostatniego dnia roboczego przed 2026-06-15 (2026-06-12)."
+
+[sprawdzenie.odmowa]
+kod = "pit.kurs_zla_data"
+pole = "data_kursu"

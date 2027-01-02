@@ -11,7 +11,7 @@ zeznanie = "dzień złożenia zeznania, od którego zależy, czy zgon był przed
 stan_samotny = "czy podatnik samotnie wychowuje dzieci według art. 6 ust. 4c"
 wychowuje_z_drugim_rodzicem = "czy drugi rodzic wychowuje dziecko wspólnie z podatnikiem"
 dzieci = "dzieci w rozliczeniu: rodzaj, data urodzenia i dochód"
-liniowy_lub_ryczalt = "czy ktoś z rozliczenia stosuje art. 30c albo ustawę o ryczałcie"
+liniowy_lub_ryczalt = "czy małżonek albo dziecko ma w roku przychody, koszty, doliczenia albo odliczenia z art. 30c albo ustawy o ryczałcie (art. 6 ust. 8 pkt 1)"
 tonazowy_lub_okretowy = "czy ktoś podlega podatkowi tonażowemu albo przemysłowi okrętowemu"
 nierezydent = "przychody nierezydenta: w Polsce, całkowite, certyfikat i wymiana informacji"
 

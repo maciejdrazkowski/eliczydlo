@@ -85,7 +85,7 @@ podstawy = []
 
 [[rachunek]]
 krok = "oplata_egzekucyjna"
-dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+dzialanie = "suma"
 z = ["krok.oplata_przed_limitem"]
 wynik = "510.80"
 podstawy = []

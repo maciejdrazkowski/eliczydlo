@@ -8,7 +8,7 @@ from typing import assert_never
 
 from eliczydlo.moduly.faktury.dane import SposobWystawienia
 from eliczydlo.moduly.faktury.dane_skutki import DaneKary, DaneSankcji, Naruszenie
-from eliczydlo.moduly.faktury.podstawy import VAT_106NF_7, VAT_106NG, VAT_106NI_1, VAT_106NI_4, VAT_109A
+from eliczydlo.moduly.faktury.podstawy import NOWELA_1745_2_1, VAT_106NG, VAT_106NI_1, VAT_106NI_4, VAT_109A
 from eliczydlo.silnik.firma import Forma, StatusVat
 from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie
 from eliczydlo.silnik.odmowa import Odmowa
@@ -80,14 +80,15 @@ def kara_ksef(r: Rachunek, d: DaneKary) -> Obliczenie:
         return r.wynik(
             r.zero("gorna_granica", "Najwyższa możliwa kara", "kary działają od 1.01.2028", (VAT_106NI_1,))
         )
-    # Przy awarii całkowitej nie trzeba dosyłać faktury, więc kary nie ma przy żadnym naruszeniu.
+    # Przy awarii całkowitej nie trzeba dosyłać faktury, więc kary nie ma przy żadnym naruszeniu. Nowelizacja
+    # wykreśliła z art. 106ni ust. 1 pkt 2 awarię całkowitą, więc niezgodność ze wzorem w tej awarii nie jest karana.
     if d.sposob is SposobWystawienia.AWARIA_CALKOWITA:
         return r.wynik(
             r.zero(
                 "gorna_granica",
                 "Najwyższa możliwa kara",
                 "przy awarii całkowitej nie trzeba dosyłać faktury",
-                (VAT_106NF_7, VAT_106NG),
+                (NOWELA_1745_2_1, VAT_106NG),
             )
         )
     podatek = r.dana("podatek", "Kwota podatku na fakturze", d.podatek, Jednostka.ZL)

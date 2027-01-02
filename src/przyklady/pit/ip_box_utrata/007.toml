@@ -1,4 +1,4 @@
-opis = "Kwalifikowany dochód 0,005 zł z podstawy 1 zł i podatek 1 zł: połowa grosza idzie w górę, więc dochód 0,01 zł i podatek 0,01 zł."
+opis = "Kwalifikowany dochód 0,10 zł z podstawy 20 zł i podatek 1 zł: część 0,005 zł podatku zostaje bez zaokrąglenia, bo art. 30ca ust. 13 nie zaokrągla."
 na_dzien = 2026-12-31
 
 [cechy]
@@ -9,7 +9,7 @@ vat = "CZYNNY"
 
 [dane]
 lata = [
-  { rok = "2025", kwalifikowany = "0.005", podstawa_surowa = "1.00", podatek = "1.00" },
+  { rok = "2025", kwalifikowany = "0.10", podstawa_surowa = "20.00", podatek = "1.00" },
 ]
 
 [[podstawa]]
@@ -21,14 +21,14 @@ cytat = "W tym przypadku od podatku obliczonego od łącznej sumy dochodów odli
 krok = "kwalifikowane"
 dzialanie = "suma"
 z = ["dane.lata.0.kwalifikowany"]
-wynik = "0.005"
+wynik = "0.10"
 podstawy = [1]
 
 [[rachunek]]
 krok = "dochod_do_doliczenia"
-dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+dzialanie = "suma"
 z = ["krok.kwalifikowane"]
-wynik = "0.01"
+wynik = "0.10"
 podstawy = [1]
 
 [[rachunek]]
@@ -61,14 +61,14 @@ podstawy = [1]
 
 [[rachunek]]
 krok = "podatek_do_odliczenia"
-dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+dzialanie = "suma"
 z = ["krok.podatki_lat"]
-wynik = "0.01"
+wynik = "0.005"
 podstawy = [1]
 
 [wynik]
-dochod_do_doliczenia = "0.01"
-podatek_do_odliczenia = "0.01"
+dochod_do_doliczenia = "0.10"
+podatek_do_odliczenia = "0.005"
 
 [autor]
 sesja = "330-E39-PitBR"

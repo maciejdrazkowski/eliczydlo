@@ -10,6 +10,7 @@ vat = "CZYNNY"
 
 [dane]
 podatek_vat = true
+podatek_akcyzowy = false
 ujawnienie = "KOREKTA_PO_ZAWIADOMIENIU"
 zaplata = 2026-01-26
 nalezna = "50000"
@@ -37,17 +38,11 @@ pole = "zaplata"
 powod = "odmowa przy braku zaniżenia przychodzi przed czytaniem tej danej"
 podstawy = []
 
+[[pominiete]]
+pole = "podatek_akcyzowy"
+powod = "zaleglosc dotyczy VAT, wiec regula nie czyta pola akcyzy"
+podstawy = []
+
 [autor]
 sesja = "266-E14-Ord-Ulgi"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B27"
-dzien = 2027-01-02
-skrot = "32a196c91d2a800872477af8b8864a3d38773fbddad9f81c776d5c8ea3265efe"
-podstawy = []
-rachunek = ""
-
-[sprawdzenie.odmowa]
-kod = "ordynacja.brak_danych_stawki"
-pole = "zanizenie"

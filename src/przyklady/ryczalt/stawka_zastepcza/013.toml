@@ -25,3 +25,18 @@ podstawy = []
 [autor]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B46"
+dzien = 2027-01-02
+skrot = "c055ccbf8d65aaebbdb7a23b2af56b6c995d7bc9024ec12491d3214f413f78b6"
+podstawy = ["DU/1998/930 art. 12 ust. 1 pkt 8 i art. 6 ust. 1d"]
+rachunek = "Punkt P8 (2 %, art. 6 ust. 1d) ma osobną ewidencję produktów rolnych, więc program odmawia."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.punkt8_poza_ewidencja"
+pole = "punkty"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 12 ust. 1 pkt 8 i art. 6 ust. 1d."

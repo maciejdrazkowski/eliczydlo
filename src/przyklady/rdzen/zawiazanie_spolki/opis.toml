@@ -1,4 +1,4 @@
-pytanie = "Czy umowa spółki z o.o. jest kompletna, kiedy zgłoszono spółkę i czy zgłoszenie oraz wkłady są w terminie? Stan liczy się na na_dzien z wydruku, czyli dzień umowy."
+pytanie = "Czy umowa spółki z o.o. jest kompletna, kiedy zgłoszono spółkę i czy zgłoszenie oraz wkłady są w terminie? Stan wynika ze wszystkich podanych dat, także późniejszych niż na_dzien."
 dzien = "dzien_zdarzenia"
 
 [pola]
@@ -12,11 +12,12 @@ czas_trwania = "czas trwania spółki, tylko gdy czas jest oznaczony"
 kapital = "kapitał zakładowy w złotych"
 udzial = "wartość nominalna udziału w złotych"
 zgloszono = "dzień zgłoszenia spółki do sądu rejestrowego"
-podpisali_wszyscy = "czy wniosek podpisali wszyscy członkowie zarządu"
+podpisali_wszyscy = "czy wniosek podpisali wszyscy członkowie zarządu, tylko gdy jest dzień zgłoszenia"
 odmowa_prawomocna = "dzień prawomocnej odmowy rejestracji"
 wpis = "dzień wpisu spółki do rejestru"
 wklady_wniesione = "dzień wniesienia wkładów"
 oswiadczenie = "dzień oświadczenia zarządu o wniesieniu wkładów"
+oswiadczenie_dolaczono = "czy oświadczenie o wniesieniu wkładów dołączono do zgłoszenia, tak albo nie; przy wzorcu z dniem wpisu wymagane"
 
 [kwoty]
 kapital = "kapitał zakładowy spółki"
@@ -24,21 +25,23 @@ udzial = "wartość nominalna udziału"
 
 [ustalenia]
 braki_umowy = "brakujące elementy umowy"
-forma = "forma umowy"
+forma = "forma umowy: „wzorzec w systemie teleinformatycznym” albo „akt notarialny”"
 podatnik_cit_od = "dzień, od którego spółka w organizacji jest podatnikiem CIT"
 termin_zgloszenia = "dzień, do którego zgłasza się spółkę"
 zgloszono_po_umowie = "zgłoszono nie przed umową"
 zgloszono_w_terminie = "zgłoszono w terminie"
-stan = "stan spółki: w organizacji, wpisana albo rozwiązana"
+stan = "stan spółki: W_ORGANIZACJI, WPISANA albo ROZWIAZANA. Rozwiązana to rozwiązanie umowy spółki (art. 169 § 1 KSH)"
 termin_wkladow = "dzień, do którego trzeba pokryć kapitał przy wzorcu"
 wklady_w_terminie = "wkłady wniesione w terminie"
-oswiadczenie_przy_zgloszeniu = "wkłady wniesione najpóźniej przy zgłoszeniu"
-termin_oswiadczenia = "dzień, do którego składa się oświadczenie o wkładach"
+oswiadczenie_przy_zgloszeniu = "oświadczenie o wkładach dołączono do zgłoszenia"
+termin_oswiadczenia = "dzień, do którego składa się oświadczenie o wkładach, tylko gdy ustawa daje osobny termin"
 oswiadczenie_w_terminie = "oświadczenie złożone w terminie"
 
 [odmowy]
 "przepisy.brak_reguly" = "umowa jest przed 5.12.2023, a program nie zna przepisu na ten dzień"
 "rdzen.tylko_spolka_zoo" = "zasada dotyczy tylko spółki z o.o., a przy JDG i spółce cywilnej program odmawia"
-"rdzen.wpis_po_rozwiazaniu" = "zgłoszenie po terminie albo odmowa prawomocna, a wpis już jest"
+"rdzen.wpis_po_rozwiazaniu" = "zgłoszenie po terminie albo odmowa prawomocna, a wpis już jest; pole: zgloszono"
 "rdzen.zgloszenie_bez_podpisow" = "wniosek nie jest podpisany przez wszystkich członków zarządu"
 "rdzen.zgloszenie_przed_umowa" = "zgłoszenie jest wcześniejsze niż umowa"
+"rdzen.oswiadczenie_brak_odpowiedzi" = "przy wzorcu z dniem wpisu nie podano, czy oświadczenie o wkładach dołączono do zgłoszenia"
+

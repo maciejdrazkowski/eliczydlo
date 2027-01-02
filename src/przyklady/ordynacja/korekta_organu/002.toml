@@ -51,3 +51,18 @@ bez_odsetek_do = 2027-05-12
 [autor]
 sesja = "325-E36-OrdD"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B64"
+dzien = 2027-01-02
+skrot = "ae0ec7b8771307a2864c1ae4513ded6c5c1f9bc5033b1406043f83e6795f3fb8"
+podstawy = ["DU/2016/1947 art. 35cb ust. 2-3", "DU/1997/926 art. 274 § 3", "DU/1997/926 art. 12 § 1"]
+rachunek = "Termin płatności 2027-04-30; brak korekty organu, własna korekta 2027-05-12: bez odsetek od 2027-05-01 do 2027-05-12 (art. 35cb ust. 3)."
+
+[sprawdzenie.ustalenia]
+"bez_odsetek_od" = 2027-05-01
+"bez_odsetek_do" = 2027-05-12
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2016/1947 art. 35cb ust. 3. Tylko drugi rachunek podaje: DU/1997/926 art. 274 § 3; DU/2016/1947 art. 35cb ust. 2-3."

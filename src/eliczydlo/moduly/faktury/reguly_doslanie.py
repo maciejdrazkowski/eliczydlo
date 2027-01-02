@@ -52,7 +52,8 @@ def termin_doslania(r: Rachunek, d: DaneDoslania) -> Obliczenie:
                 return r.wynik()
             # Komunikat po terminie niczego nie zmienia, więc sprawdza się następny.
             continue
-        if w_terminie:
+        # Bez końca pierwotnej awarii termin jeszcze nie biegnie, więc kolejny komunikat nie może go wyznaczyć.
+        if w_terminie and granica is not None:
             granica = _granica_awarii(r, i, komunikat)
 
     if granica is None:

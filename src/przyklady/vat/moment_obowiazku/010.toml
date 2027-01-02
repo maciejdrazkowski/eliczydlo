@@ -25,3 +25,14 @@ podstawy = [1]
 [autor]
 sesja = "206-V2-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B55"
+dzien = 2027-01-02
+skrot = "46495f9e94783c45368b760c6e2bd666196e793f66218210470497d0c4a5c8e5"
+podstawy = ["DU/2004/535 art. 19a ust. 1"]
+rachunek = "brak dnia wykonania i brak zaliczki przed wykonaniem"
+
+[sprawdzenie.odmowa]
+kod = "vat.brak_dnia_wykonania"
+pole = "wykonanie"

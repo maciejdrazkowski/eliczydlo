@@ -266,14 +266,14 @@ def test_11_19_limit_oplaty_dobrowolnej(podstawa: str, oczekiwane: str) -> None:
     assert egzekucyjna == Decimal(oczekiwane)
 
 
-def test_11_20_zaokraglenie_w_dol_od_polowy() -> None:
+def test_11_20_oplata_bez_zaokraglenia_do_grosza_100_09() -> None:
     _, egzekucyjna, _ = _koszty(_egzekucja("100.09", "0", "0", True))
-    assert egzekucyjna == Decimal("5.00")
+    assert egzekucyjna == Decimal("5.0045")
 
 
-def test_11_20_zaokraglenie_w_gore_od_polowy() -> None:
+def test_11_20_oplata_bez_zaokraglenia_do_grosza_100_10() -> None:
     _, egzekucyjna, _ = _koszty(_egzekucja("100.10", "0", "0", True))
-    assert egzekucyjna == Decimal("5.01")
+    assert egzekucyjna == Decimal("5.005")
 
 
 def test_11_21_przed_dniem_wejscia_w_zycie_to_brak_reguly() -> None:

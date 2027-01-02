@@ -117,3 +117,20 @@ dzien_kursu = 2023-12-29
 [autor]
 sesja = "324-E35-OrdC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B68"
+dzien = 2027-01-02
+skrot = "1fed3f5c46a58b2428bfd2443267e03d2592b4e7e5ff476f97f6007e7a8aa959"
+podstawy = ["DU/2013/403 art. 10 ust. 1 pkt 2", "DU/2013/403 art. 10 ust. 1a"]
+rachunek = "Świadczenie 10000 zł: 70 euro × kurs 4.25 = 297.50 zł; dzień kursu to 2023-12-29, ostatni dzień roboczy grudnia 2023 (31 grudnia niedziela, 30 grudnia sobota)."
+
+[sprawdzenie.wynik]
+"rekompensata" = "297.50"
+
+[sprawdzenie.ustalenia]
+"dzien_kursu" = 2023-12-29
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2013/403 art. 10 ust. 1."

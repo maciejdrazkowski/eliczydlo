@@ -40,7 +40,7 @@ cytat = "Terminy określone w miesiącach kończą się z upływem tego dnia w o
 [[podstawa]]
 eli = "DU/1997/926"
 jednostka = "art. 12 § 5"
-cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+cytat = "Jeżeli ostatni dzień terminu przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
 
 [[podstawa]]
 eli = "DU/1997/926"
@@ -56,11 +56,6 @@ cytat = "w przypadku przewidzianym w art. 77 § 1 pkt 5 i § 2 pkt 2 i 3 – od 
 eli = "DU/1997/926"
 jednostka = "art. 78 § 4"
 cytat = "Oprocentowanie z tytułu nadpłaty przysługuje do dnia zwrotu nadpłaty"
-
-[[podstawa]]
-eli = "DU/1997/926"
-jednostka = "art. 78 § 3 pkt 3 lit. a"
-cytat = "jeżeli nadpłata nie została zwrócona w terminie 30 dni od dnia wydania decyzji stwierdzającej nadpłatę"
 
 [[rachunek]]
 krok = "klucz_terminu"
@@ -102,14 +97,14 @@ krok = "oprocentowanie_surowe"
 dzialanie = "zero"
 z = ["krok.przysluguje"]
 wynik = "0"
-podstawy = [7]
+podstawy = [5]
 
 [[rachunek]]
 krok = "oprocentowanie"
 dzialanie = "zero"
 z = ["krok.przysluguje"]
 wynik = "0"
-podstawy = [7]
+podstawy = [5]
 
 [[pominiete]]
 pole = "kwota"

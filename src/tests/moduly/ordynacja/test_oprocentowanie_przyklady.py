@@ -329,15 +329,24 @@ def test_przyklad_4_27_podatek_dochodowy_bez_zeznania_odmawia_z_polem() -> None:
         _policz(dane)
     assert blad.value.kod == "ordynacja.brak_daty_nadplaty"
     assert blad.value.pole == "zeznanie"
+    assert ("DU/1997/926", "art. 77 § 1 pkt 6") in {(p.eli, p.jednostka) for p in blad.value.przepisy}
 
 
-def test_przyklad_4_14_wniosek_przed_1_10_2026_dawne_oprocentowanie() -> None:
+def test_zeznanie_pokazuje_zdarzenie_i_podstawy_odsetek() -> None:
+    # Art. 77 § 1 pkt 5 liczy termin od zeznania z art. 73 § 2 pkt 1, a art. 78 § 4 ciągnie oprocentowanie do zwrotu.
+    dane = _dane(Z.ZEZNANIE, date(2026, 3, 31), zeznanie=date(2026, 3, 31), zwrot=date(2026, 7, 1))
+    obliczenie = _policz(dane)
+    assert obliczenie.ustalenie("zdarzenie_terminu").wartosc == date(2026, 3, 31)
+    pary = {(p.eli, p.jednostka) for p in obliczenie.ustalenie("przysluguje").przepisy}
+    assert {("DU/1997/926", "art. 73 § 2 pkt 1"), ("DU/1997/926", "art. 78 § 4")} <= pary
+
+
+def test_przyklad_4_14_wniosek_przed_1_10_2026_tsue_liczy_nowe_zasady() -> None:
+    # Art. 22 DU/2026/846 obejmuje tylko nadpłatę ze skorygowanej deklaracji, więc przy orzeczeniu TSUE wniosek przed 1.10.2026 nie powoduje odmowy.
+    # Termin: 30 dni od publikacji 2.10.2026 to 1.11 (niedziela), więc 2.11 (art. 12 § 5).
     dane = _dane(Z.ORZECZENIE_TK_TSUE, date(2026, 10, 1), wniosek=date(2026, 9, 30), publikacja=date(2026, 10, 2),
                  zwrot=date(2026, 10, 10))
-    with pytest.raises(Odmowa) as blad:
-        _policz(dane)
-    assert blad.value.kod == "ordynacja.oprocentowanie_dawne"
-    assert blad.value.pole == "wniosek"
+    _sprawdz(_policz(dane), date(2026, 11, 2), 29)
 
 
 def test_przyklad_4_15_zwrot_vat_odmawia_z_polem_zrodlo() -> None:
@@ -346,6 +355,7 @@ def test_przyklad_4_15_zwrot_vat_odmawia_z_polem_zrodlo() -> None:
         _policz(dane)
     assert blad.value.kod == "ordynacja.zwrot_vat"
     assert blad.value.pole == "zrodlo"
+    assert ("DU/2004/535", "art. 87 ust. 2") in {(p.eli, p.jednostka) for p in blad.value.przepisy}
 
 
 def test_przyklad_4_16_stwierdzenie_bez_wniosku_brak_daty() -> None:
@@ -354,3 +364,4 @@ def test_przyklad_4_16_stwierdzenie_bez_wniosku_brak_daty() -> None:
         _policz(dane)
     assert blad.value.kod == "ordynacja.brak_daty_nadplaty"
     assert blad.value.pole == "wniosek"
+    assert ("DU/1997/926", "art. 78 § 3 pkt 3 lit. a") in {(p.eli, p.jednostka) for p in blad.value.przepisy}

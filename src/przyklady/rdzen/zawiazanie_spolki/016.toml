@@ -1,6 +1,6 @@
 opis = "Umowa notarialna 2.03.2026, zgłoszona 2.03.2026 bez podpisów zarządu: odmowa."
 na_dzien = 2026-03-02
-brak = ["czas_trwania", "odmowa_prawomocna", "wpis", "wklady_wniesione", "oswiadczenie"]
+brak = ["czas_trwania", "odmowa_prawomocna", "wpis", "wklady_wniesione", "oswiadczenie", "oswiadczenie_dolaczono"]
 
 [cechy]
 forma = "SPOLKA_ZOO"
@@ -117,3 +117,18 @@ podstawy = []
 [autor]
 sesja = "308-E28-RdzenB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B42"
+dzien = 2027-01-02
+skrot = "a5fbca048679e8dfa8d8b6af72191211f4ac5bdeefe43245f5e4247b17ccbb04"
+podstawy = ["DU/2000/1037 art. 164 § 1"]
+rachunek = "Wniosek o wpis nie jest podpisany przez wszystkich członków zarządu (art. 164 § 1 KSH); dana brakuje albo ma wartość „nie”, więc idzie przed datą zgłoszenia."
+
+[sprawdzenie.odmowa]
+kod = "rdzen.zgloszenie_bez_podpisow"
+pole = "podpisali_wszyscy"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 1 ust. 1; DU/2000/1037 art. 157 § 1; DU/2000/1037 art. 157 § 2; DU/2000/1037 art. 161; DU/2000/1037 art. 169 § 1. Tylko drugi rachunek podaje: DU/2000/1037 art. 164 § 1."

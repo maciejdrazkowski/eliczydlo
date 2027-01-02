@@ -125,6 +125,15 @@ PRZYPADKI = [
         JDG_KPIR, date(2026, 12, 5), _dane(None, rozpoczecie=date(2026, 12, 5), oswiadczenie=date(2027, 1, 1)),
         KLUCZ_WYBORU_GRUDZIEN, date(2026, 12, 31), True, False, id="M-12",
     ),
+    # 31.12.2028 to niedziela, 1.01 to dzień wolny, więc oświadczenie do końca roku przechodzi na 2.01.2029 (art. 12 § 5).
+    pytest.param(
+        JDG_KPIR, date(2028, 12, 5), _dane(None, rozpoczecie=date(2028, 12, 5), oswiadczenie=date(2029, 1, 2)),
+        KLUCZ_WYBORU_GRUDZIEN, date(2029, 1, 2), True, True, id="M-24",
+    ),
+    pytest.param(
+        JDG_KPIR, date(2028, 12, 5), _dane(None, rozpoczecie=date(2028, 12, 5), oswiadczenie=date(2029, 1, 3)),
+        KLUCZ_WYBORU_GRUDZIEN, date(2029, 1, 2), True, False, id="M-25",
+    ),
     pytest.param(
         JDG_KPIR, date(2026, 1, 1), _dane("100000", wybor_z_lat=True),
         KLUCZ_WYBORU, date(2026, 2, 20), True, True, id="M-13",

@@ -1,0 +1,59 @@
+opis = "Bez ewidencji każdego rodzaju przychodu: punkt 1 daje 17 %, a punkt 5 nie podwyższa 8,5 %, więc w 2027 r. stawka to 17 %."
+
+na_dzien = 2027-03-01
+
+[[pominiete]]
+pole = "punkty"
+powod = "Punkt 5 nie ma wiersza w tabeli, a punkt 1 wchodzi do rachunku przez fakt stawki, więc punkty nie są czytane wprost."
+podstawy = [1]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+punkty = ["P1", "P5"]
+ewidencja_dla_kazdego_rodzaju = false
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 3"
+cytat = "wynosi 8,5 % przychodów, z tym że"
+
+[[fakt]]
+id = "bez"
+klucz = "ryczalt.stawka_zastepcza/bez_ewidencji/stawka"
+wartosc = "0.085"
+podstawy = [1]
+
+[[fakt]]
+id = "k_1"
+klucz = "ryczalt.stawka_zastepcza/1/stawka"
+wartosc = "0.17"
+podstawy = [1]
+
+[[rachunek]]
+krok = "bez_ewidencji"
+dzialanie = "ustal"
+z = ["dane.ewidencja_dla_kazdego_rodzaju"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "stawka"
+dzialanie = "wieksza"
+z = ["fakt.bez", "fakt.k_1"]
+wynik = "0.17"
+podstawy = [1]
+
+[wynik]
+stawka = "0.17"
+
+[ustalenia]
+bez_ewidencji = true
+
+[autor]
+sesja = "487-P37-StawkaZastepcza"
+dzien = 2027-01-02

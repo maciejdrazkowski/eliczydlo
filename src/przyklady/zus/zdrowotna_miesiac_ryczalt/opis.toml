@@ -9,14 +9,18 @@ zwolniony = "czy miesiąc jest zwolniony z art. 82 ust. 8 do 9b"
 powod_zwolnienia = "tekst powodu zwolnienia, który trafia do wyniku"
 
 [kwoty]
-przychod_do_progow = "przychód do progów po wyłączeniach, nie mniej niż zero"
 podstawa_zdrowotna = "podstawa składki zdrowotnej za miesiąc"
 skladka_zdrowotna = "składka zdrowotna za miesiąc"
 
 [ustalenia]
-rok_przychodu = "rok, z którego liczy się przychód do progów"
+rok_przychodu = "biezacy albo poprzedni (nie numer roku)"
 
 [odmowy]
 "przepisy.brak_wartosci" = "brak przeciętnego wynagrodzenia z IV kwartału roku poprzedniego na dzień miesiąca"
 "zus.zdrowotna_nie_firma" = "spółka nie płaci składki zdrowotnej, płacą ją jej wspólnicy"
 "zus.zdrowotna_od_dochodu" = "przy skali albo podatku liniowym składkę liczy się od dochodu, nie od progów przychodu"
+
+[[watpliwosc]]
+pole = "podstawa_zdrowotna"
+jednostka = "art. 81 ust. 2f"
+opis = "W przeszukanych tekstach nie ma przepisu zaokrąglającego podstawę wymiaru: DU/2017/1831 § 5 ust. 2 dotyczy kwot należnych składek, nie podstawy. Przy progu 60 % przeciętnego wynagrodzenia z 9228,64 zł wychodzi 5537,184 zł; zaokrąglenie do 5537,18 zł jest konwencją, a składka wychodzi w tym przypadku ta sama."

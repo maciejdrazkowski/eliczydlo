@@ -40,7 +40,7 @@ from eliczydlo.moduly.pit.podstawy import (
 )
 from eliczydlo.moduly.pit.reguly_wspolne import brak_nie_osoba, brak_spolka
 from eliczydlo.silnik.firma import Opodatkowanie
-from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie
+from eliczydlo.silnik.kwoty import Jednostka
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.podstawa import Podstawa
@@ -428,23 +428,21 @@ def _krew(r: Rachunek, nr: int, litry: Decimal | None) -> Kwota:
     # Rok oddania krwi jest rokiem zeznania, więc rekompensatę i mnożnik czyta się z dnia zeznania.
     rekompensata = r.przepis("pit.krew_rekompensata", jako=f"darowizna.{nr}.rekompensata")
     mnoznik = r.przepis("pit.krew_mnoznik", jako=f"darowizna.{nr}.mnoznik")
-    wartosc = r.iloczyn(
-        f"darowizna.{nr}.wartosc", "Rekompensata razy litry razy mnożnik", rekompensata, ilosc, mnoznik,
+    # Bez zaokrąglenia: art. 26 ust. 1 pkt 9 lit. c podaje iloczyn, więc wynik zachowuje ułamek grosza.
+    return r.iloczyn(
+        f"darowizna.{nr}", "Darowizna krwi: rekompensata razy litry razy mnożnik", rekompensata, ilosc, mnoznik,
         przepisy=podstawy,
     )
-    return r.zaokraglij(f"darowizna.{nr}", "Darowizna krwi", wartosc, Zaokraglenie.GROSZ_OD_POLOWY, podstawy)
 
 
 def _limit_darowizn(r: Rachunek, dochod: Kwota) -> Kwota:
     podstawy = _podstawy(r, RYCZALT_11_2, PIT_26_5)
     udzial = r.przepis("pit.darowizny_limit_udzial", jako="darowizny.udzial")
+    # Bez zaokrąglenia: art. 26 ust. 5 ogranicza odliczenie do kwoty 6 % dochodu, bez zaokrągleń do groszy.
     surowy = r.iloczyn("darowizny.limit_surowy", "Udział procentowy dochodu", dochod, udzial, przepisy=podstawy)
-    zaokraglony = r.zaokraglij(
-        "darowizny.limit_zaokraglony", "Limit darowizn do groszy", surowy, Zaokraglenie.GROSZ_OD_POLOWY, podstawy,
-    )
     # Strata nie daje limitu darowizn, więc dolną granicą limitu jest zero.
     zero = r.zero("darowizny.limit_zero", "Zero jako dolna granica limitu", "Limit darowizn nie jest ujemny.", podstawy)
-    return r.wieksza("darowizny.limit", "Limit darowizn", zaokraglony, zero, przepisy=podstawy)
+    return r.wieksza("darowizny.limit", "Limit darowizn", surowy, zero, przepisy=podstawy)
 
 
 ODLICZENIA_OD_DOCHODU = Wybor[DaneOdliczen](

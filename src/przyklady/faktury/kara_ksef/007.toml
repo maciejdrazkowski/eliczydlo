@@ -1,4 +1,4 @@
-opis = "Faktura nieprzesłana w terminie: kara 230 zł, a zapłata 14 dni od doręczenia decyzji 8.01.2028, czyli 22.01.2028."
+opis = "Faktura nieprzesłana w terminie: kara 230 zł. Zapłata 14 dni od doręczenia decyzji 8.01.2028 wypada w sobotę 22.01.2028, więc przechodzi na poniedziałek 24.01.2028 (art. 12 § 5 Ordynacji)."
 na_dzien = 2028-01-03
 brak = []
 
@@ -29,6 +29,11 @@ cytat = "Karę pieniężną uiszcza się, bez wezwania naczelnika urzędu skarbo
 eli = "DU/2004/535"
 jednostka = "art. 106ni ust. 4"
 cytat = "W przypadku niedopełnienia przez podatnika obowiązku, o którym mowa w art. 106ga ust. 1, art. 106nda ust. 2, art. 106nf ust. 4 lub art. 106nh ust. 2, nie wszczyna się postępowania w sprawach o przestępstwa skarbowe lub wykroczenia skarbowe."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy, chyba że ustawy podatkowe stanowią inaczej."
 
 
 [[rachunek]]
@@ -67,11 +72,18 @@ wynik = "230.00"
 podstawy = [1]
 
 [[rachunek]]
-krok = "faktury.zaplata_kary"
+krok = "faktury.zaplata_kary.ustawowy"
 dzialanie = "przesun:DNI"
 z = ["dane.doreczono_decyzje", "fakt.zaplata"]
 wynik = 2028-01-22
 podstawy = [2]
+
+[[rachunek]]
+krok = "faktury.zaplata_kary"
+dzialanie = "nastepny_roboczy"
+z = ["krok.faktury.zaplata_kary.ustawowy"]
+wynik = 2028-01-24
+podstawy = [2, 4]
 
 [[fakt]]
 id = "kara_podatek"
@@ -102,7 +114,8 @@ podstawy = []
 bez_postepowania_karnego = true
 "faktury.kary_ksef" = true
 bez_podatku = false
-"faktury.zaplata_kary" = 2028-01-22
+"faktury.zaplata_kary.ustawowy" = 2028-01-22
+"faktury.zaplata_kary" = 2028-01-24
 
 [wynik]
 gorna_granica = "230.00"

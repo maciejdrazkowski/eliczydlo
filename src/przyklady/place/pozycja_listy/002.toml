@@ -170,3 +170,18 @@ niedobor = true
 [autor]
 sesja = "348-E48-PlaceB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B38"
+dzien = 2027-01-02
+skrot = "3f7b99dc952e0ef405693a923262595291533d4000990ab0891bdc37bc49834f"
+podstawy = []
+rachunek = "przed korektą = 100.00 + 0.00 - 80.00 - 0.00 - 21.00 - 0.00 = -1.00; netto = 0.00; należność = 1.00; koszt = 100.00"
+
+[sprawdzenie.wynik]
+"netto" = "0.00"
+"naleznosc_od_osoby" = "1.00"
+"koszt_pracodawcy" = "100.00"
+
+[sprawdzenie.ustalenia]
+"niedobor" = true

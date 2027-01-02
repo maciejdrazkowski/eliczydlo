@@ -63,7 +63,19 @@ def zmiana_jdg(r: Rachunek, d: DaneZmiany) -> Obliczenie:
 
 def zmiana_spolki_cywilnej(r: Rachunek, d: DaneZmiany) -> Obliczenie:
     match d.zmiana:
-        case ZmianaDanych.NAZWISKO | ZmianaDanych.OBYWATELSTWO:
+        case ZmianaDanych.NAZWISKO:
+            # Nazwisko wspólnika jest też w NIP-2 spółki, bo NIP obejmuje dane wspólników (art. 5 ust. 3 pkt 2),
+            # więc zgłasza się je w CEIDG wspólnika i w NIP-2 spółki, każde w 7 dni.
+            r.ustal(
+                "gdzie",
+                "Gdzie zgłosić zmianę",
+                "CEIDG wspólnika i urząd skarbowy, NIP-2",
+                _OPIS_GDZIE,
+                (CEIDG_15_1_1A, CEIDG_15_1_3, NIP_5_3, NIP_9_1),
+            )
+            r.termin("rdzen.termin_zmiany_ceidg", r.dzien)
+            r.termin("rdzen.termin_aktualizacji_nip", r.dzien)
+        case ZmianaDanych.OBYWATELSTWO:
             # Te dane dotyczą osoby wspólnika, więc zgłasza się je w CEIDG tej osoby.
             r.ustal("gdzie", "Gdzie zgłosić zmianę", "CEIDG wspólnika", _OPIS_GDZIE, (CEIDG_15_1_1A, CEIDG_15_1_3))
             r.termin("rdzen.termin_zmiany_ceidg", r.dzien)

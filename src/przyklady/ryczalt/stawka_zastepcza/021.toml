@@ -25,3 +25,18 @@ podstawy = []
 [autor]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B46"
+dzien = 2027-01-02
+skrot = "0079858bb61ae1fca8f73eb82a6558ead7932e60e4508373a01e34e1c60a6edd"
+podstawy = ["DU/1998/930 art. 12 ust. 3 zd. 1"]
+rachunek = "Pole ewidencja_dla_kazdego_rodzaju jest puste, więc nie wiadomo, czy stawka liczy się osobno; brak odpowiedzi blokuje wynik."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.brak_odpowiedzi_ewidencja"
+pole = "ewidencja_dla_kazdego_rodzaju"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 12 ust. 3 zd. 1."

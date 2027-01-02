@@ -32,3 +32,18 @@ podstawy = [1]
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B50"
+dzien = 2027-01-02
+skrot = "b37987524b768548abd4399497aac2c3645cdb238f606d61115483f8bb0f7b3f"
+podstawy = ["DU/1998/930 art. 12 ust. 1 pkt 7 lit. f"]
+rachunek = "Grupa spółdzielcze użytkowe dotyczy prawa, a rodzaj to ruchomy składnik; brak zgodności rodzaju z grupą"
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.zbycie_niespojne"
+pole = "grupa"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 12 ust. 10. Tylko drugi rachunek podaje: DU/1998/930 art. 12 ust. 1 pkt 7 lit. f."

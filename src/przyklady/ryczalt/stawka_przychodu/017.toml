@@ -88,3 +88,19 @@ stawka = "0.085"
 [autor]
 sesja = "208-R1-PrzykladyRyczalt"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B45"
+dzien = 2027-01-02
+skrot = "4857c8e3c169b3f6e50ad632ac295575ffef048a1dc71642f9813dd355d750ad"
+podstawy = ["DU/1998/930 art. 2 ust. 1a", "DU/1998/930 art. 12 ust. 1 pkt 4 lit. a", "DU/1998/930 art. 12 ust. 14"]
+rachunek = "Najem prywatny, wczesniej 0.00: 2000.00 poniżej limitu 100000.00, cały po 8.5 %."
+
+[sprawdzenie.wynik]
+"przychod_podstawowy" = "2000.00"
+"przychod_nadwyzka" = "0.00"
+"stawka" = "0.085"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 12 ust. 1 pkt 4. Tylko drugi rachunek podaje: DU/1998/930 art. 12 ust. 1 pkt 4 lit. a; DU/1998/930 art. 12 ust. 14; DU/1998/930 art. 2 ust. 1a."

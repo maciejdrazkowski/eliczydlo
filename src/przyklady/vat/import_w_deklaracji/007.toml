@@ -79,12 +79,25 @@ dzialanie = "ustal"
 z = ["krok.dokumenty", "krok.przedstawiciel_lub_aeo"]
 wynik = false
 podstawy = [1]
+[[rachunek]]
+krok = "po_czterech_miesiacach"
+dzialanie = "przesun:MIESIACE"
+z = ["na_dzien", "fakt.korekta_miesiace"]
+wynik = 2027-11-15
+podstawy = [6]
+[[rachunek]]
+krok = "vat.import_korekta"
+dzialanie = "koniec_miesiaca"
+z = ["krok.po_czterech_miesiacach"]
+wynik = 2027-11-30
+podstawy = [6]
 [[pominiete]]
 pole = "dlug_celny"
 powod = "Dzień przykładu, czyli na_dzien, jest tym samym dniem długu celnego."
 podstawy = [1]
 [ustalenia]
 w_deklaracji = false
+"vat.import_korekta" = 2027-11-30
 [autor]
 sesja = "320-E31-VatC"
 dzien = 2027-01-02

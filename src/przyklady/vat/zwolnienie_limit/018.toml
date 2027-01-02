@@ -24,3 +24,18 @@ podstawy = [1]
 [autor]
 sesja = "95-W6-PrzykladyB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B56"
+dzien = 2027-01-02
+skrot = "86fbb3a15bf1378762fef5d8824ec8b3ff22262c4ed867b0bd047edb8668cd6f"
+podstawy = ["DU/2004/535 art. 113 ust. 1, 1a, 2, 5, 11"]
+rachunek = "Sprzedaż z datą po dniu badania albo przed rokiem poprzednim."
+
+[sprawdzenie.odmowa]
+kod = "vat.czynnosc_poza_latami"
+pole = "czynnosci.0.dzien"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 113 ust. 1. Tylko drugi rachunek podaje: DU/2004/535 art. 113 ust. 1, 1a, 2, 5, 11."

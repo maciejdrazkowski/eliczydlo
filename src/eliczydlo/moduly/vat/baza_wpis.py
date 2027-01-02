@@ -72,6 +72,7 @@ def _data(dzien: date | None) -> str | None:
 
 def naglowek(w: NowyWpis) -> dict[str, SqlWartosc]:
     return {
+        "rodzaj_zapisu": "pierwotny",
         "rodzaj": w.rodzaj.name.lower(),
         "okres": _miesiac(w.okres),
         "dowod": w.dowod,

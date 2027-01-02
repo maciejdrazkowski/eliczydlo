@@ -286,7 +286,7 @@ class Rachunek:
 
     def z_obliczenia(self, klucz: str, nazwa: str, obliczenie: Obliczenie, zrodlo: str) -> Kwota:
         kwota = obliczenie.kwota(zrodlo)
-        return self._kwota(klucz, nazwa, kwota.wartosc, kwota.jednostka, f"z obliczenia {obliczenie.regula}", (kwota,))
+        return self._kwota(klucz, nazwa, kwota.wartosc, kwota.jednostka, f"z obliczenia {obliczenie.regula}", (kwota,), kwota.przepisy)
 
     def wynik(self, *kwoty: Kwota) -> Obliczenie:
         if not kwoty and not self._ustalenia:
@@ -414,6 +414,7 @@ def _opis_zaokraglenia(zaokraglenie: Zaokraglenie) -> str:
         case Zaokraglenie.ZLOTY_OD_50_GR: return "do pełnych złotych"
         case Zaokraglenie.GROSZ_OD_POLOWY: return "do groszy"
         case Zaokraglenie.GROSZ_W_GORE: return "do groszy w górę"
+        case Zaokraglenie.GROSZ_W_DOL: return "do groszy w dół"
         case Zaokraglenie.PROCENT_W_GORE: return "do pełnego procenta w górę"
         case Zaokraglenie.DZIESIEC_GROSZY_W_DOL: return "do dziesięciu groszy w dół"
         case Zaokraglenie.TYSIAC_ZL_OD_POLOWY: return "do pełnych tysięcy złotych"

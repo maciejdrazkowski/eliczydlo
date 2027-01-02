@@ -56,14 +56,15 @@ def _zwrot(zlozono: date, uznane: date, sposob: SposobZlozenia, korekta: bool = 
     return DaneZwrotu(zlozono, uznane, sposob, korekta, TERMIN_ZLOZENIA)
 
 
-# Uzasadnienie: nadpłata z korekty, zobowiązanie przed i po. Bez spadku nadpłata to sama kwota z korekty.
+# Uzasadnienie: próg dotyczy nadpłaty z korekty (art. 81 § 2b, art. 72 § 1 pkt 1). Spadek zobowiązania nie wchodzi do progu.
 @pytest.mark.parametrize(
     ("nadplata", "przed", "po", "wymagane"),
     [
         pytest.param("9999.99", "0", "0", False, id="12-01a"),
         pytest.param("10000", "0", "0", False, id="12-01b"),
         pytest.param("10000.01", "0", "0", True, id="12-01c"),
-        pytest.param("9000", "30000", "19000", True, id="12-02"),
+        pytest.param("9000", "30000", "19000", False, id="12-02"),
+        pytest.param("0", "30000", "0", False, id="12-02b"),
     ],
 )
 def test_uzasadnienie_korekty_przyklady(nadplata: str, przed: str, po: str, wymagane: bool) -> None:

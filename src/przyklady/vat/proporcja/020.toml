@@ -1,4 +1,4 @@
-opis = "Firma zwolniona z VAT w roku 2025; proporcja dotyczy tylko czynnego podatnika, więc nie ma wyniku."
+opis = "Firma zwolniona z VAT, dzień 31.12.2025 przed początkiem reguły proporcji: odmowa przepisy.brak_reguly."
 na_dzien = 2025-12-31
 brak = ["szacunkowa", "nieodliczony_rok", "pierwsze_zastosowanie", "przeslanie_jpk"]
 
@@ -16,15 +16,10 @@ mianownik = "100000.00"
 niereprezentatywna = false
 uproszczenie = false
 
-[[podstawa]]
-eli = "DU/2004/535"
-jednostka = "art. 88 ust. 4"
-cytat = "nie stosuje się również do podatników, którzy nie są zarejestrowani jako podatnicy VAT czynni"
-
 [odmowa]
-kod = "vat.tylko_czynny"
-z = []
-podstawy = [1]
+kod = "przepisy.brak_reguly"
+z = ["na_dzien"]
+podstawy = []
 
 [autor]
 sesja = "206-V2-PrzykladyVat"
@@ -32,30 +27,30 @@ dzien = 2027-01-02
 
 [[pominiete]]
 pole = "rodzaj"
-powod = "firma zwolniona, odmowa przed rachunkiem, więc pole nie wchodzi do wyniku; typ danych wymaga wartości"
+powod = "odmowa zapada przed czytaniem danych, pole nie wchodzi do rachunku"
 podstawy = []
 
 [[pominiete]]
 pole = "cel"
-powod = "firma zwolniona, odmowa przed rachunkiem, więc pole nie wchodzi do wyniku; typ danych wymaga wartości"
+powod = "odmowa zapada przed czytaniem danych, pole nie wchodzi do rachunku"
 podstawy = []
 
 [[pominiete]]
 pole = "licznik"
-powod = "firma zwolniona, odmowa przed rachunkiem, więc pole nie wchodzi do wyniku; typ danych wymaga wartości"
+powod = "odmowa zapada przed czytaniem danych, pole nie wchodzi do rachunku"
 podstawy = []
 
 [[pominiete]]
 pole = "mianownik"
-powod = "firma zwolniona, odmowa przed rachunkiem, więc pole nie wchodzi do wyniku; typ danych wymaga wartości"
+powod = "odmowa zapada przed czytaniem danych, pole nie wchodzi do rachunku"
 podstawy = []
 
 [[pominiete]]
 pole = "niereprezentatywna"
-powod = "firma zwolniona, odmowa przed rachunkiem, więc pole nie wchodzi do wyniku; typ danych wymaga wartości"
+powod = "odmowa zapada przed czytaniem danych, pole nie wchodzi do rachunku"
 podstawy = []
 
 [[pominiete]]
 pole = "uproszczenie"
-powod = "firma zwolniona, odmowa przed rachunkiem, więc pole nie wchodzi do wyniku; typ danych wymaga wartości"
+powod = "odmowa zapada przed czytaniem danych, pole nie wchodzi do rachunku"
 podstawy = []

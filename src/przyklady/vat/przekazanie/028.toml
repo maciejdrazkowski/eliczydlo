@@ -1,0 +1,101 @@
+opis = "Prezent osobie z ewidencją, suma roku dokładnie 100 zł, dzień przed zmianą limitów i stawek 26.08.2026: nadal w limicie."
+na_dzien = 2026-08-25
+brak = ["cena_jednostkowa", "probka_spelnia_warunki"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "PREZENT"
+cel_firmowy = true
+prawo_do_odliczenia = true
+podstawa = "100.00"
+stawka = "PODSTAWOWA"
+w_ewidencji_osob = true
+suma_roku_osoby = "100.00"
+pojazd_50 = false
+
+[[fakt]]
+id = "limit_osoby"
+klucz = "vat.prezent_limit_roczny_ewidencja"
+wartosc = "100.00"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 7 ust. 4 pkt 1"
+cytat = "o łącznej wartości nieprzekraczającej w roku podatkowym kwoty 100 zł (bez podatku)"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 7 ust. 2"
+cytat = "jeżeli podatnikowi przysługiwało, w całości lub w części, prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 29a ust. 2"
+cytat = "W przypadku dostawy towarów, o której mowa w art. 7 ust. 2, podstawą opodatkowania jest cena nabycia towarów lub towarów podobnych"
+
+[[rachunek]]
+krok = "suma_roku_osoby"
+dzialanie = "przyjmij"
+z = ["dane.suma_roku_osoby"]
+wynik = "100.00"
+podstawy = []
+
+[[rachunek]]
+krok = "suma_w_limicie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.suma_roku_osoby", "fakt.limit_osoby"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "opodatkowane"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.cel_firmowy", "dane.prawo_do_odliczenia", "dane.w_ewidencji_osob", "krok.suma_w_limicie"]
+wynik = false
+podstawy = [2, 1, 3]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zero"
+z = ["krok.opodatkowane"]
+wynik = "0.00"
+podstawy = [2, 1, 3]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zero"
+z = ["krok.opodatkowane"]
+wynik = "0.00"
+podstawy = [2, 1, 3]
+
+[[pominiete]]
+pole = "podstawa"
+powod = "Przy tym stanie faktycznym dana nie wchodzi do rachunku."
+podstawy = [2]
+
+[[pominiete]]
+pole = "stawka"
+powod = "Przy tym stanie faktycznym dana nie wchodzi do rachunku."
+podstawy = [2]
+
+[[pominiete]]
+pole = "pojazd_50"
+powod = "Przy tym stanie faktycznym dana nie wchodzi do rachunku."
+podstawy = [2]
+
+[wynik]
+podstawa = "0.00"
+podatek = "0.00"
+
+[ustalenia]
+opodatkowane = false
+
+[autor]
+sesja = "352-E51-VatUe"
+dzien = 2027-01-02

@@ -49,3 +49,18 @@ podstawy = []
 [autor]
 sesja = "208-R1-PrzykladyRyczalt"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B45"
+dzien = 2027-01-02
+skrot = "315e16c5d31b1dc6a04340830b184aa7180836daa3abfe6dc2e9692c2ad25bf2"
+podstawy = ["DU/1998/930 art. 12 ust. 1 pkt 4", "DU/1998/930 art. 12 ust. 14"]
+rachunek = "Brak sumy wcześniejszych przychodów punktu 4 – nie da się ustalić, ile mieści się w limicie 100000.00 zł."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.brak_sumy_punktu4"
+pole = "wczesniej_punkt4"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 12 ust. 1 pkt 4; DU/1998/930 art. 12 ust. 14."

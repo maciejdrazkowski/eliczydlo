@@ -107,3 +107,23 @@ styczen_krotszy_niz_7_dni = false
 [autor]
 sesja = "209-Z1-PrzykladyZus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B57"
+dzien = 2027-01-02
+skrot = "1b20a7d535c3174e708038fc9a515c369f44dea45e68df08ad4bc247de8c8baa"
+podstawy = ["DU/1998/887 art. 36 ust. 14a pkt 1–2", "DU/1998/887 art. 18c ust. 1", "DU/1960/168 art. 57 § 4"]
+rachunek = "zmiana 2027-01-01 w styczniu: koniec stycznia 2027-01-31, 7. dzień 2027-01-08; późniejszy z nich 2027-01-31, po przesunięciu 2027-02-01"
+
+[sprawdzenie.ustalenia]
+"zus.mzp_koniec_stycznia" = 2027-02-01
+"zus.mzp_koniec_stycznia.ustawowy" = 2027-01-31
+"zus.mzp_siedem_dni" = 2027-01-08
+"zus.mzp_siedem_dni.ustawowy" = 2027-01-08
+"styczen_krotszy_niz_7_dni" = false
+"zus.termin_zgloszenia" = 2027-02-01
+"zus.termin_zgloszenia.ustawowy" = 2027-01-31
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/887 art. 123; DU/1998/887 art. 36 ust. 14a pkt 1. Tylko drugi rachunek podaje: DU/1998/887 art. 18c ust. 1; DU/1998/887 art. 36 ust. 14a pkt 1–2."

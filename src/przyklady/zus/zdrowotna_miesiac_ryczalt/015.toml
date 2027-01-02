@@ -65,3 +65,18 @@ cytat = "Za każdy miesiąc podlegania ubezpieczeniu ubezpieczony, o którym mow
 [autor]
 sesja = "269-E17-Zus-Zdrowotna"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B59"
+dzien = 2027-01-02
+skrot = "78bb843a0a2f48240a21c9b83c82eb646eec8ba91795ea5911d97da7ab2f5e81"
+podstawy = ["DU/2004/2135 art. 82 ust. 9b", "DU/2004/2135 art. 81 ust. 2f"]
+rachunek = "Miesiąc zwolniony (art. 82 ust. 9b): podstawa i składka 0.00; P = 40000.00."
+
+[sprawdzenie.wynik]
+"podstawa_zdrowotna" = "0.00"
+"skladka_zdrowotna" = "0.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2004/2135 art. 82 ust. 9b."

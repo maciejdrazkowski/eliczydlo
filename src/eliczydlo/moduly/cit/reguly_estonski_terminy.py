@@ -53,12 +53,13 @@ def termin_ryczaltu(r: Rachunek, d: DaneTerminu) -> Obliczenie:
     podstawy = zwykly.podstawy
     if d.zdarzenie_przyspieszajace is not None and r.porownaj_dni(
         "przed_terminem",
-        "Zdarzenie przed terminem zapłaty",
+        "Zdarzenie przed terminem zapłaty albo w jego ostatnim dniu",
         d.zdarzenie_przyspieszajace,
-        Relacja.MNIEJSZE,
+        Relacja.NIE_WIEKSZE,
         zwykly.dzien,
         (CIT_28T_3,),
     ):
+        # Zdarzenie w ostatnim dniu terminu też go skraca, bo termin upływa z dniem poprzedzającym zdarzenie.
         # Termin przyspieszony liczy się od dnia zdarzenia, bo przepis każe zapłacić dzień przed nim.
         przyspieszony = r.termin(
             "cit.estonski_termin_przyspieszony", d.zdarzenie_przyspieszajace, jako="termin_przyspieszony"

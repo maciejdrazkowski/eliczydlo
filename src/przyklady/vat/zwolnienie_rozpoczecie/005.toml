@@ -150,3 +150,21 @@ zwolnienie = true
 [autor]
 sesja = "205-V1-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B56"
+dzien = 2027-01-02
+skrot = "906b25392e9654a28423c6299fb23be7e7a5a061b4d5737ed1d71dfa37eed45f"
+podstawy = ["DU/2004/535 art. 113 ust. 2, 5, 9, 10", "DU/2026/1270 art. 5"]
+rachunek = "240000 x 73/365 = 48000.00 (dni od 2026-10-20 do 31.12 włącznie); sprzedaż 47900.00 <= limitu; zwolnienie przysługuje."
+
+[sprawdzenie.wynik]
+"limit_proporcjonalny_grosze" = "48000.00"
+"wartosc_sprzedazy" = "47900.00"
+
+[sprawdzenie.ustalenia]
+"zwolnienie" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 113 ust. 1; DU/2004/535 art. 113 ust. 9. Tylko drugi rachunek podaje: DU/2004/535 art. 113 ust. 2, 5, 9, 10."

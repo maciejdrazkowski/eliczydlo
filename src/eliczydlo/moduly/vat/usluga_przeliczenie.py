@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
-from decimal import Decimal
 from typing import assert_never
 
 from eliczydlo.moduly.rdzen import usluga as rdzen_usluga
@@ -50,23 +49,6 @@ def ostatni_dzien_ebc(dzien: date) -> date:
     return kandydat
 
 
-def _brak_kursu_ebc(pole: str) -> Odmowa:
-    return Odmowa(
-        kod="vat.brak_kursu_ebc_przeliczenia",
-        komunikat="Nie podano kursu Europejskiego Banku Centralnego.",
-        co_dalej="Wpisz kurs i jego dzień albo wybierz NBP.",
-        pole=pole,
-    )
-
-
-def _kurs_ebc(p: PrzeliczKwote) -> tuple[Decimal, date]:
-    if p.kurs_ebc is None:
-        raise _brak_kursu_ebc("kurs_ebc")
-    if p.dzien_kursu_ebc is None:
-        raise _brak_kursu_ebc("dzien_kursu_ebc")
-    return p.kurs_ebc, p.dzien_kursu_ebc
-
-
 def przelicz(k: Kontekst, p: PrzeliczKwote) -> Przeliczenie:
     cechy = k.firma.na_dzien(p.dzien_odniesienia)
     match p.zrodlo:
@@ -94,27 +76,40 @@ def przelicz(k: Kontekst, p: PrzeliczKwote) -> Przeliczenie:
                 obliczenie=obliczenie,
             )
         case ZrodloKursu.EBC:
-            kurs, dzien_kursu = _kurs_ebc(p)
+            # Brak kursu albo dnia przekazuje się dalej jako `None`, a odmawia reguła z polem, którego brakuje.
             dane = DanePrzeliczenia(
                 kwota=p.kwota,
                 waluta=p.waluta,
                 zrodlo=p.zrodlo,
-                kurs=kurs,
-                dzien_kursu=dzien_kursu,
+                kurs=p.kurs_ebc,
+                dzien_kursu=p.dzien_kursu_ebc,
                 dzien_odniesienia=p.dzien_odniesienia,
                 ostatni_dzien_ebc=ostatni_dzien_ebc(p.dzien_odniesienia),
                 przeznaczenie=p.przeznaczenie,
             )
-            obliczenie = _policz(k, dane, cechy, p.dzien_odniesienia)
+            try:
+                obliczenie = _policz(k, dane, cechy, p.dzien_odniesienia)
+            except Odmowa as odmowa:
+                raise _w_formularzu(odmowa) from None
             return Przeliczenie(
                 kwota_zl=obliczenie.kwota("kwota_zl").wartosc,
-                kurs=kurs,
-                dzien_kursu=dzien_kursu,
+                kurs=obliczenie.kwota("kurs").wartosc,
+                dzien_kursu=obliczenie.ustalenie("dzien_kursu").wartosc,
                 tabela=None,
                 obliczenie=obliczenie,
             )
         case _:
             assert_never(p.zrodlo)
+
+
+# Reguła nazywa pola danych, a formularz operacji nazywa pola kursu EBC z przedrostkiem.
+_POLA_FORMULARZA_EBC = {"kurs": "kurs_ebc", "dzien_kursu": "dzien_kursu_ebc"}
+
+
+def _w_formularzu(odmowa: Odmowa) -> Odmowa:
+    if odmowa.pole is None:
+        return odmowa
+    return odmowa.z_polem(_POLA_FORMULARZA_EBC.get(odmowa.pole, odmowa.pole))
 
 
 def _policz(k: Kontekst, dane: DanePrzeliczenia, cechy: Cechy, dzien: date) -> Obliczenie:

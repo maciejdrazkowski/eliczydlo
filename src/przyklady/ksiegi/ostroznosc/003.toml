@@ -29,3 +29,17 @@ warunkowo = false
 [autor]
 sesja = "337-E46-KsiegiB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B63"
+dzien = 2027-01-02
+skrot = "5e283f6d7a463ee1713f4d8b116c416cfd9921237af860f2d739c1265478dace"
+podstawy = ["DU/1994/591 art. 7 ust. 2b", "DU/1994/591 art. 3 ust. 1 pkt 1b"]
+rachunek = "Kategoria MALA: rezygnacja dozwolona, kategoria znana, wiec nie warunkowa."
+
+[sprawdzenie.ustalenia]
+"warunkowo" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1994/591 art. 3 ust. 1 pkt 1b."

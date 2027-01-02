@@ -128,6 +128,11 @@ eli = "DU/2004/2135"
 jednostka = "art. 81 ust. 2zd"
 cytat = "Ilekroć w ust. 2, 2b–2c, 2d–2f, 2g i 2h–2zc jest mowa o przychodach lub kosztach ich uzyskania"
 
+[[podstawa]]
+eli = "DU/2017/1831"
+jednostka = "§ 5 ust. 2"
+cytat = "Kwoty należnych składek na ubezpieczenia społeczne oraz na ubezpieczenie zdrowotne podlegają zaokrągleniu do pełnych groszy w górę, jeżeli końcówka jest równa lub wyższa od 0,50 grosza, lub w dół, jeżeli jest niższa od 0,50 grosza."
+
 [[rachunek]]
 krok = "przychody_lutego_zwolnione"
 dzialanie = "zero"
@@ -189,7 +194,7 @@ krok = "skladka_zdrowotna"
 dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
 z = ["krok.skladka_surowa"]
 wynik = "810.00"
-podstawy = [1]
+podstawy = [1, 8]
 
 [wynik]
 podstawa_zdrowotna = "9000.00"

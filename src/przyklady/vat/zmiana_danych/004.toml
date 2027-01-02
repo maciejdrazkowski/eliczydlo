@@ -35,3 +35,13 @@ obowiazek = false
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B56"
+dzien = 2027-01-02
+skrot = "199111626a73136dba12a111390128d8f36629b1c6966645e60b8f3e2c93ab64"
+podstawy = ["DU/2004/535 art. 96 ust. 12"]
+rachunek = "Od 2027: zmiana wyłącznie danych z NIP nie rodzi obowiązku, niezależnie od urzędu."
+
+[sprawdzenie.ustalenia]
+"obowiazek" = false

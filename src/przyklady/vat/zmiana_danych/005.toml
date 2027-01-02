@@ -30,3 +30,13 @@ obowiazek = false
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B56"
+dzien = 2027-01-02
+skrot = "f9089a66b18d8220672f87b223bd0d0361fcb14a90bcfede90bb4a6756d36b4d"
+podstawy = ["DU/2004/535 art. 96 ust. 12"]
+rachunek = "2026: zmiana tylko danych z NIP i urząd bez zmiany, więc wyjątek działa."
+
+[sprawdzenie.ustalenia]
+"obowiazek" = false

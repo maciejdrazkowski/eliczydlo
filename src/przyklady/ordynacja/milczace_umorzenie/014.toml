@@ -1,6 +1,7 @@
-opis = "Wniosek 4.01.2027, zawieszenie na 8 dni: bieg od 12.01, termin 13.03.2027 to sobota, koniec przesunięty na 15.03, milczące załatwienie 16.03.2027, ostateczne 29.03.2027."
+opis = "Wniosek 4.01.2027, zawieszenie na 8 dni: bieg od 12.01, termin 13.03.2027 to sobota, koniec przesunięty na 15.03, milczące załatwienie 16.03.2027, ostateczne 30.03.2027 (29.03 to drugi dzień Wielkanocy, art. 12 § 5)."
 na_dzien = 2027-01-04
 brak = ["rozstrzygnieto"]
+dni_wolne = [2027-03-29]
 
 [cechy]
 forma = "JDG"
@@ -93,6 +94,11 @@ eli = "DU/1997/926"
 jednostka = "art. 67a § 7"
 cytat = "Milczące załatwienie sprawy, o której mowa w § 3, następuje w dniu następującym po upływie terminu"
 
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
 [[rachunek]]
 krok = "rok_podatkowy_od"
 dzialanie = "przyjmij"
@@ -164,17 +170,24 @@ wynik = 2027-03-16
 podstawy = [7]
 
 [[rachunek]]
-krok = "ostateczne"
+krok = "ostateczne_ustawowe"
 dzialanie = "przesun:DNI"
 z = ["krok.koniec", "fakt.skutek"]
 wynik = 2027-03-29
 podstawy = [3]
 
+[[rachunek]]
+krok = "ostateczne"
+dzialanie = "nastepny_roboczy"
+z = ["krok.ostateczne_ustawowe"]
+wynik = 2027-03-30
+podstawy = [8]
+
 [ustalenia]
 milczaco = true
 koniec = 2027-03-15
 zalatwiono = 2027-03-16
-ostateczne = 2027-03-29
+ostateczne = 2027-03-30
 
 [autor]
 sesja = "266-E14-Ord-Ulgi"

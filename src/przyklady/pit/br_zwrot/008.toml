@@ -49,16 +49,9 @@ wynik = "0.12"
 podstawy = [2]
 
 [[rachunek]]
-krok = "zwrot_surowy"
+krok = "zwrot"
 dzialanie = "iloczyn"
 z = ["dane.nieodliczone", "krok.stawka"]
-wynik = "120.00"
-podstawy = [2]
-
-[[rachunek]]
-krok = "zwrot"
-dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
-z = ["krok.zwrot_surowy"]
 wynik = "120.00"
 podstawy = [2]
 
@@ -71,3 +64,20 @@ przysluguje = true
 [autor]
 sesja = "330-E39-PitBR"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B68"
+dzien = 2027-01-02
+skrot = "cdfe1aacee522f29aff5add5ccbf6c398902aea1c90e0f757d6072d51e18ccd4"
+podstawy = ["DU/1991/350 art. 26ea ust. 1 pkt 1", "DU/1991/350 art. 27 ust. 1"]
+rachunek = "Rok pytania 2025 = rok rozpoczęcia; SKALA: 12 % × 1000.00 = 120.00 zł."
+
+[sprawdzenie.wynik]
+"zwrot" = "120.00"
+
+[sprawdzenie.ustalenia]
+"przysluguje" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 26ea ust. 1."

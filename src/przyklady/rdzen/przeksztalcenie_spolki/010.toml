@@ -1,4 +1,4 @@
-opis = "Spółka w upadłości nie może się przekształcić; uchwała i zawiadomienia nie mają znaczenia."
+opis = "Spółka w upadłości nie może się przekształcić, więc zawiadomienia wspólników nie są wymagane."
 na_dzien = 2027-06-10
 brak = ["pierwsze", "drugie", "wszyscy_prowadza_sprawy"]
 
@@ -15,7 +15,7 @@ w_upadlosci = true
 
 [[pominiete]]
 pole = "uchwala"
-powod = "Dzień uchwały nie wpływa na odmowę z powodu upadłości."
+powod = "Dzień uchwały nie wpływa na wynik, bo spółka w upadłości nie może się przekształcić."
 podstawy = []
 
 [[podstawa]]
@@ -30,11 +30,16 @@ z = ["dane.dzieli_majatek_w_likwidacji", "dane.w_upadlosci"]
 wynik = false
 podstawy = [1]
 
-[odmowa]
-kod = "rdzen.przeksztalcenie_zakazane"
-pole = "w_upadlosci"
-z = ["dane.w_upadlosci"]
+[[rachunek]]
+krok = "zawiadomienia_wymagane"
+dzialanie = "ustal"
+z = ["dane.dzieli_majatek_w_likwidacji", "dane.w_upadlosci"]
+wynik = false
 podstawy = [1]
+
+[ustalenia]
+przeksztalcenie_dozwolone = false
+zawiadomienia_wymagane = false
 
 [autor]
 sesja = "270-E18-Rdzen"

@@ -159,8 +159,10 @@ def _po_wyniku(r: Rachunek, d: DaneKorektyKas, zakonczono: date) -> _Ocena:
         termin.dzien,
         (KAS_82_3,),
     ):
-        return PrzyczynaKorektyKas.PO_TERMINIE_KAS, False, False
-    return PrzyczynaKorektyKas.BRAK, False, True
+        # Art. 83 ust. 1c: korekta po zakończeniu kontroli nie cofa ustaleń także wtedy, gdy jest po terminie.
+        return PrzyczynaKorektyKas.PO_TERMINIE_KAS, True, False
+    # Art. 83 ust. 1c: korekta w terminie, zanim urząd ją uwzględnił, też nie cofa ustaleń.
+    return PrzyczynaKorektyKas.BRAK, True, True
 
 
 _OD = date(2026, 10, 21)

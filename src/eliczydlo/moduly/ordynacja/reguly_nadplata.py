@@ -43,15 +43,16 @@ KODY_ODMOW: tuple[str, ...] = (
 
 
 def uzasadnienie_korekty(r: Rachunek, d: DaneKorekty) -> Obliczenie:
-    # Przepis nie rozstrzyga, czy próg dotyczy nadpłaty wykazanej w korekcie, czy spadku zobowiązania,
-    # więc bierze się większą z tych kwot.
+    # Próg z art. 81 § 2b liczy się od nadpłaty (art. 72 § 1 pkt 1), czyli od kwoty wpłaconej ponad należną po korekcie.
+    # Spadek zobowiązania nadpłatą nie jest, więc zostaje w śladzie tylko jako informacja.
     nadplata_korekty = r.dana(
         "nadplata_z_korekty", "Nadpłata wykazana w korekcie", d.nadplata_z_korekty, Jednostka.ZL
     )
     przed = r.dana("zobowiazanie_przed", "Zobowiązanie przed korektą", d.zobowiazanie_przed, Jednostka.ZL)
     po = r.dana("zobowiazanie_po", "Zobowiązanie po korekcie", d.zobowiazanie_po, Jednostka.ZL)
-    spadek = r.roznica("spadek_zobowiazania", "Spadek zobowiązania", przed, po)
-    nadplata = r.wieksza("nadplata", "Nadpłata z korekty", nadplata_korekty, spadek)
+    r.roznica("spadek_zobowiazania", "Spadek zobowiązania", przed, po)
+    # Suma z jednej pozycji przenosi nadpłatę z korekty do śladu pod nazwą `nadplata`.
+    nadplata = r.suma("nadplata", "Nadpłata z korekty", nadplata_korekty)
     prog = r.przepis("ordynacja.uzasadnienie_korekty_prog")
     r.porownaj("wymagane", "Korekta wymaga uzasadnienia", nadplata, Relacja.WIEKSZE, prog, (OP_81_2B,))
     return r.wynik()

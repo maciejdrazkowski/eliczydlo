@@ -51,3 +51,18 @@ podstawy = []
 [autor]
 sesja = "264-E12-Pit-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B75"
+dzien = 2027-01-02
+skrot = "eabd9aa710e946899f794caed886e8a222ee5c8741a2f5beb6d3fe692f870330"
+podstawy = ["DU/2026/1541 art. 1 pkt 1 lit. a i b (uchylenie pkt 6a i ust. 6h)"]
+rachunek = "odmowa: w roku 2027 ulga na internet nie przysługuje (pierwszy rok 2025, wydatki 800.00)"
+
+[sprawdzenie.odmowa]
+kod = "pit.internet_brak_prawa"
+pole = "internet_pierwszy_rok"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 26 ust. 1 pkt 2c. Tylko drugi rachunek podaje: DU/2026/1541 art. 1 pkt 1 lit. a i b (uchylenie pkt 6a i ust. 6h)."

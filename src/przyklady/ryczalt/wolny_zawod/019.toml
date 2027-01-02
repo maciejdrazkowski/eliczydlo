@@ -45,3 +45,13 @@ podstawy = [2]
 [autor]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B47"
+dzien = 2027-01-02
+skrot = "eb395da4e6d39948404b305f05621020c10f5b64699de6fdca85a08f19efba97"
+podstawy = ["DU/1998/930 art. 4 ust. 1 pkt 11"]
+rachunek = "Rzecznik patentowy na liście, bez zatrudnienia do istoty zawodu: wolny zawód."
+
+[sprawdzenie.ustalenia]
+"wolny_zawod" = true

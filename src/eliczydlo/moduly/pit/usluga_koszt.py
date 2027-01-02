@@ -35,6 +35,9 @@ def czesci_kosztu(k: Kontekst, dane: DaneKosztu, na_dzien: date) -> tuple[CzescK
     pierwszy_wynik = _licz(k, cechy, _z_rokiem(k, cechy, dane, dane.rok), na_dzien)
     if not _jest_kosztem(pierwszy_wynik):
         return ()
+    if dane.rodzaj is RodzajKosztu.ZANIECHANA_INWESTYCJA and dane.data_zbycia_inwestycji is None:
+        # Koszt zaniechanej inwestycji czeka na zbycie albo likwidację (art. 22 ust. 5e PIT), więc nie ma jeszcze roku ani części.
+        return ()
     pierwszy = _rok_potracenia(pierwszy_wynik)
     ostatni = pierwszy if dane.okres is None else max(pierwszy, dane.okres.do.year)
     czesci: list[CzescKosztu] = []

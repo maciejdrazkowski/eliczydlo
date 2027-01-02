@@ -176,6 +176,24 @@ def test_e_doreczenie_bez_odbioru_daje_29_12() -> None:
     assert _doreczono(o) == _d("29.12.2026")
 
 
+@pytest.mark.parametrize(
+    ("sposob", "odebrano", "oczekiwane"),
+    [
+        pytest.param(SposobElektroniczny.E_US, "28.12.2026", False, id="e-us-ostatni-dzien"),
+        pytest.param(SposobElektroniczny.E_US, "29.12.2026", True, id="e-us-dzien-po"),
+        pytest.param(SposobElektroniczny.E_DORECZENIE, "28.12.2026", False, id="e-doreczenie-ostatni-dzien"),
+        pytest.param(SposobElektroniczny.E_DORECZENIE, "29.12.2026", True, id="e-doreczenie-dzien-po"),
+    ],
+)
+def test_zalozone_przy_odbiorze_po_ostatnim_dniu_okresu(
+    sposob: SposobElektroniczny, odebrano: str, oczekiwane: bool
+) -> None:
+    # Odbiór w ostatnim dniu okresu mieści się w nim, dzień po nim już nie: DU/2016/1947 art. 35e ust. 10 pkt 2
+    # i DU/2020/2320 art. 41 ust. 1 pkt 3. Wynik z przykładów 004, 007 i 008.
+    o = _e_dor(sposob, _d("14.12.2026"), _d(odebrano))
+    assert _flaga(o, "zalozone") is oczekiwane
+
+
 def test_e_doreczenie_inny_organ_daje_29_12() -> None:
     # 4-09.
     o = _e_dor(SposobElektroniczny.E_DORECZENIE, _d("14.12.2026"), None, nadawca=Nadawca.INNY_ORGAN)
@@ -285,6 +303,13 @@ def test_e_us_obowiazek_konta_pomija_zgode() -> None:
 def test_awizo_uplyw_14_dni(odebrano: str | None, oczekiwane: str) -> None:
     o = _papier(SposobPapierowy.AWIZO, _d("14.12.2026"), None if odebrano is None else _d(odebrano))
     assert _doreczono(o) == _d(oczekiwane)
+
+
+@pytest.mark.parametrize(("odebrano", "oczekiwane"), [("28.12.2026", False), ("29.12.2026", True)])
+def test_awizo_zalozone_przy_odbiorze_po_ostatnim_dniu_okresu(odebrano: str, oczekiwane: bool) -> None:
+    # Art. 150 § 4 OP: niepodjęcie w 14 dniach od pierwszego zawiadomienia, doręczenie z upływem ostatniego dnia.
+    o = _papier(SposobPapierowy.AWIZO, _d("14.12.2026"), _d(odebrano))
+    assert _flaga(o, "zalozone") is oczekiwane
 
 
 @pytest.mark.parametrize("sposob", [SposobPapierowy.DO_RAK, SposobPapierowy.ODMOWA_PRZYJECIA])
@@ -507,6 +532,23 @@ def test_podglad_awizo_bez_odbioru(tmp_path: Path) -> None:
     assert podglad.doreczono == date(2026, 12, 28)
     assert podglad.zalozone is True
     assert podglad.odpowiedz_do == date(2027, 1, 4)
+
+
+@pytest.mark.parametrize(
+    ("odebrano", "uwaga_pokazana"),
+    [
+        pytest.param(None, True, id="bez-odbioru"),
+        pytest.param(date(2026, 12, 29), False, id="odbior-po-ostatnim-dniu"),
+    ],
+)
+def test_uwaga_o_dniu_odbioru_tylko_bez_dnia_odbioru(
+    tmp_path: Path, odebrano: date | None, uwaga_pokazana: bool
+) -> None:
+    # Odbiór 29.12.2026 jest po ostatnim dniu e-US (28.12.2026): doręczenie przyjęte bez odbioru, dzień podany.
+    k = _kontekst(tmp_path / f"uwaga-{uwaga_pokazana}.sqlite", datetime(2027, 1, 2, 22, 30, tzinfo=UTC), zgoda=True)
+    stan = _zapis(k, sposob=SposobPisma.E_US, zdarzenie=date(2026, 12, 14), odebrano=odebrano)
+    assert stan.zalozone is True
+    assert ("Podaj dzień odbioru" in stan.uwaga) is uwaga_pokazana
 
 
 @pytest.mark.parametrize(

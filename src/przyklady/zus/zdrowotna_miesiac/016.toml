@@ -111,6 +111,11 @@ eli = "DU/2004/2135"
 jednostka = "art. 82 ust. 10 pkt 1"
 cytat = "miesięczna składka na ubezpieczenie zdrowotne jest opłacana w wysokości nieprzekraczającej kwoty zaliczki na podatek dochodowy od osób fizycznych należnej za miesiąc, za który opłacana jest składka"
 
+[[podstawa]]
+eli = "DU/2017/1831"
+jednostka = "§ 5 ust. 2"
+cytat = "Kwoty należnych składek na ubezpieczenia społeczne oraz na ubezpieczenie zdrowotne podlegają zaokrągleniu do pełnych groszy w górę, jeżeli końcówka jest równa lub wyższa od 0,50 grosza, lub w dół, jeżeli jest niższa od 0,50 grosza."
+
 [[rachunek]]
 krok = "koszty_z_skladkami"
 dzialanie = "suma"
@@ -158,7 +163,7 @@ krok = "skladka_przed_limitem"
 dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
 z = ["krok.skladka_surowa"]
 wynik = "990.00"
-podstawy = [1]
+podstawy = [1, 8]
 
 [[rachunek]]
 krok = "skladka_zdrowotna"

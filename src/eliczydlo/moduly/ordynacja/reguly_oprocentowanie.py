@@ -9,7 +9,6 @@ from eliczydlo.moduly.ordynacja.dane_odsetki import RodzajStawki
 from eliczydlo.moduly.ordynacja.dane_oprocentowanie import DaneOprocentowania, ZrodloNadplaty
 from eliczydlo.moduly.ordynacja.podstawy import (
     ART_87_VAT,
-    OP_22_DU_2026_846,
     OP_63_1,
     OP_76B_1A_PKT_2,
     OP_76B_1C_PKT_2,
@@ -43,9 +42,17 @@ from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.wybor import Gdy, Podmiot, Wiersz, Wybor
 
+# Podstawy, których nie ma w `podstawy.py`. Stąd przenieść je do tamtego pliku.
+OP_35_DU_2026_846 = Podstawa("DU/2026/846", "art. 35")
+OP_73_2_PKT_1 = Podstawa("DU/1997/926", "art. 73 § 2 pkt 1")
+OP_76B_1D = Podstawa("DU/1997/926", "art. 76b § 1d")
+OP_78_4 = Podstawa("DU/1997/926", "art. 78 § 4")
+ART_87_UST_2_VAT = Podstawa("DU/2004/535", "art. 87 ust. 2")
+
 # Dane Ordynacji są od 17.12.2024, jak przy odsetkach za zwłokę.
 OD = date(2024, 12, 17)
-# Od 1.10.2026 obowiązują nowe zasady zwrotu podatku i orzeczeń (DU/2026/846 art. 35). Wnioski wcześniejsze mają stare zasady (art. 22).
+# Od 1.10.2026 obowiązują nowe przepisy o zwrocie podatku i korekcie (DU/2026/846 art. 35).
+# Art. 22 tej ustawy obejmuje tylko nadpłatę ze skorygowanej deklaracji.
 DATA_ZMIANY = date(2026, 10, 1)
 
 KODY_ODMOW: tuple[str, ...] = (
@@ -55,7 +62,7 @@ KODY_ODMOW: tuple[str, ...] = (
 )
 
 
-def _wymagana[T](wartosc: T | None, pole: str) -> T:
+def _wymagana[T](wartosc: T | None, pole: str, przepisy: tuple[Podstawa, ...]) -> T:
     # Brak daty to odmowa, bo bez niej nie da się ustalić terminu, a zero byłoby zgadywaniem.
     if wartosc is None:
         raise Odmowa(
@@ -63,6 +70,7 @@ def _wymagana[T](wartosc: T | None, pole: str) -> T:
             "Bez tej daty nie da się ustalić terminu zwrotu.",
             "Uzupełnij datę.",
             pole=pole,
+            przepisy=przepisy,
         )
     return wartosc
 
@@ -73,16 +81,16 @@ def _odmowa_vat() -> Odmowa:
         "Zwrot VAT ma własne terminy i oprocentowanie.",
         "Sprawdź termin zwrotu w module VAT.",
         pole="zrodlo",
-        przepisy=(ART_87_VAT,),
+        przepisy=(ART_87_UST_2_VAT,),
     )
 
 
 def _podstawy(zrodlo: ZrodloNadplaty) -> tuple[Podstawa, ...]:
     match zrodlo:
         case ZrodloNadplaty.ZEZNANIE:
-            return (OP_77_1_PKT_5, OP_78_3_PKT_4)
+            return (OP_77_1_PKT_5, OP_78_3_PKT_4, OP_73_2_PKT_1)
         case ZrodloNadplaty.ZEZNANIE_ELEKTRONICZNE_PIT:
-            return (OP_77_1_PKT_5A, OP_78_3_PKT_4A)
+            return (OP_77_1_PKT_5A, OP_78_3_PKT_4A, OP_73_2_PKT_1)
         case ZrodloNadplaty.KOREKTA_W_TERMINIE:
             return (OP_77_2_1, OP_77_2_3, OP_78_3_PKT_4, OP_78_3_PKT_4A)
         case ZrodloNadplaty.KOREKTA_BEZ_DECYZJI:
@@ -96,29 +104,34 @@ def _podstawy(zrodlo: ZrodloNadplaty) -> tuple[Podstawa, ...]:
         case ZrodloNadplaty.INTERPRETACJA:
             return (OP_77_1_PKT_2, OP_78_3_PKT_3_LIT_B, OP_78_3_PKT_3B_LIT_B)
         case ZrodloNadplaty.ZWROT_PODATKU:
-            return (OP_76B_1A_PKT_2, OP_76B_1C_PKT_2)
+            return (OP_76B_1A_PKT_2, OP_76B_1C_PKT_2, OP_76B_1D)
         case ZrodloNadplaty.ZWROT_VAT:
             return (ART_87_VAT,)
         case _:
             assert_never(zrodlo)
 
 
+def _podstawy_oprocentowania(zrodlo: ZrodloNadplaty) -> tuple[Podstawa, ...]:
+    # Art. 78 § 4: oprocentowanie nadpłaty przysługuje do dnia zwrotu, więc ta podstawa dotyczy każdego ustalenia.
+    # Zwrot podatku ma odesłanie w art. 76b § 1d, które nie wymienia § 4.
+    if zrodlo is ZrodloNadplaty.ZWROT_PODATKU:
+        return _podstawy(zrodlo)
+    return (*_podstawy(zrodlo), OP_78_4)
+
+
 def _sprawdz_przed_liczeniem(d: DaneOprocentowania) -> None:
     if d.zrodlo is ZrodloNadplaty.ZWROT_VAT:
         raise _odmowa_vat()
-    # Dla tych źródeł zasady zmieniły się 1.10.2026, a wniosek wcześniejszy liczy urząd według dawnego brzmienia.
-    dawne = d.zrodlo in (
-        ZrodloNadplaty.ORZECZENIE_TK_TSUE,
-        ZrodloNadplaty.INTERPRETACJA,
-        ZrodloNadplaty.ZWROT_PODATKU,
-    )
+    # Zwrot podatku (art. 76b § 1a-1d) i interpretacje (art. 78 § 3 pkt 3b) zmieniły się od 1.10.2026 (art. 35). Art. 22
+    # obejmuje tylko korektę, więc orzeczenia TK i TSUE (art. 77 § 1 pkt 4 i 4a) nie mają dawnego brzmienia i nie są odmawiane.
+    dawne = d.zrodlo in (ZrodloNadplaty.INTERPRETACJA, ZrodloNadplaty.ZWROT_PODATKU)
     if dawne and d.wniosek is not None and d.wniosek < DATA_ZMIANY:
         raise Odmowa(
             "ordynacja.oprocentowanie_dawne",
             "Program nie liczy tego oprocentowania dla wniosków sprzed 1 października 2026 r.",
             "Zapytaj urząd o wyliczenie.",
             pole="wniosek",
-            przepisy=(OP_22_DU_2026_846,),
+            przepisy=(OP_35_DU_2026_846,),
         )
 
 
@@ -127,7 +140,7 @@ def _termin_bez_decyzji(r: Rachunek, d: DaneOprocentowania, wniosek: date) -> da
     od_korekty = r.termin("ordynacja.decyzja_nadplaty", wniosek, jako="termin_od_korekty")
     if not d.podatek_dochodowy:
         return od_korekty.dzien
-    zeznanie = _wymagana(d.zeznanie, "zeznanie")
+    zeznanie = _wymagana(d.zeznanie, "zeznanie", _podstawy(d.zrodlo))
     klucz = "ordynacja.zwrot_pit_elektroniczny" if d.zeznanie_elektroniczne_pit else "ordynacja.zwrot_zeznania"
     od_zeznania = r.termin(klucz, zeznanie, jako="termin_od_zeznania")
     return max(od_korekty.dzien, od_zeznania.dzien)
@@ -137,15 +150,23 @@ def _termin_i_od(r: Rachunek, d: DaneOprocentowania) -> tuple[date, date]:
     """Termin zwrotu i dzień, od którego liczy się oprocentowanie. Termin zapisuje się w śladzie jako `termin_zwrotu`."""
     match d.zrodlo:
         case ZrodloNadplaty.ZEZNANIE:
-            zeznanie = _wymagana(d.zeznanie, "zeznanie")
+            zeznanie = _wymagana(d.zeznanie, "zeznanie", _podstawy(d.zrodlo))
+            r.ustal(
+                "zdarzenie_terminu", "Dzień złożenia zeznania, od którego liczy się termin", zeznanie,
+                "Zeznanie roczne, art. 73 § 2 pkt 1.", (OP_73_2_PKT_1,),
+            )
             termin = r.termin("ordynacja.zwrot_zeznania", zeznanie, jako="termin_zwrotu")
             return termin.dzien, d.powstanie
         case ZrodloNadplaty.ZEZNANIE_ELEKTRONICZNE_PIT:
-            zeznanie = _wymagana(d.zeznanie, "zeznanie")
+            zeznanie = _wymagana(d.zeznanie, "zeznanie", _podstawy(d.zrodlo))
+            r.ustal(
+                "zdarzenie_terminu", "Dzień złożenia zeznania, od którego liczy się termin", zeznanie,
+                "Zeznanie roczne elektroniczne, art. 73 § 2 pkt 1.", (OP_73_2_PKT_1,),
+            )
             termin = r.termin("ordynacja.zwrot_pit_elektroniczny", zeznanie, jako="termin_zwrotu")
             return termin.dzien, d.powstanie
         case ZrodloNadplaty.KOREKTA_W_TERMINIE:
-            wniosek = _wymagana(d.wniosek, "wniosek")
+            wniosek = _wymagana(d.wniosek, "wniosek", _podstawy(d.zrodlo))
             klucz = (
                 "ordynacja.zwrot_korekty_elektronicznej"
                 if d.zeznanie_elektroniczne_pit
@@ -154,24 +175,24 @@ def _termin_i_od(r: Rachunek, d: DaneOprocentowania) -> tuple[date, date]:
             termin = r.termin(klucz, wniosek, jako="termin_zwrotu")
             return termin.dzien, d.powstanie
         case ZrodloNadplaty.KOREKTA_BEZ_DECYZJI:
-            wniosek = _wymagana(d.wniosek, "wniosek")
+            wniosek = _wymagana(d.wniosek, "wniosek", _podstawy(d.zrodlo))
             dzien = _termin_bez_decyzji(r, d, wniosek)
             r.ustal("termin_zwrotu", "Termin zwrotu nadpłaty", dzien, "Późniejszy z terminów.", _podstawy(d.zrodlo))
             return dzien, wniosek
         case ZrodloNadplaty.STWIERDZENIE:
-            wniosek = _wymagana(d.wniosek, "wniosek")
-            decyzja = _wymagana(d.decyzja, "decyzja")
+            wniosek = _wymagana(d.wniosek, "wniosek", _podstawy(d.zrodlo))
+            decyzja = _wymagana(d.decyzja, "decyzja", _podstawy(d.zrodlo))
             termin = r.termin("ordynacja.zwrot_po_decyzji", decyzja, jako="termin_zwrotu")
             return termin.dzien, wniosek
         case ZrodloNadplaty.UCHYLENIE_DECYZJI:
-            poczatek = _wymagana(d.poczatek_terminu, "poczatek_terminu")
+            poczatek = _wymagana(d.poczatek_terminu, "poczatek_terminu", _podstawy(d.zrodlo))
             termin = r.termin("ordynacja.zwrot_po_decyzji", poczatek, jako="termin_zwrotu")
             if d.przyczynil_sie_organ:
                 return termin.dzien, d.powstanie
-            return termin.dzien, _wymagana(d.uchylenie, "uchylenie")
+            return termin.dzien, _wymagana(d.uchylenie, "uchylenie", _podstawy(d.zrodlo))
         case ZrodloNadplaty.ORZECZENIE_TK_TSUE:
-            wniosek = _wymagana(d.wniosek, "wniosek")
-            publikacja = _wymagana(d.publikacja_orzeczenia, "publikacja_orzeczenia")
+            wniosek = _wymagana(d.wniosek, "wniosek", _podstawy(d.zrodlo))
+            publikacja = _wymagana(d.publikacja_orzeczenia, "publikacja_orzeczenia", _podstawy(d.zrodlo))
             # Termin biegnie od późniejszej z dat: wejścia w życie orzeczenia albo złożenia wniosku.
             termin = r.termin("ordynacja.zwrot_po_decyzji", max(wniosek, publikacja), jako="termin_zwrotu")
             return termin.dzien, d.powstanie
@@ -179,12 +200,12 @@ def _termin_i_od(r: Rachunek, d: DaneOprocentowania) -> tuple[date, date]:
             if d.decyzja is not None:
                 termin = r.termin("ordynacja.zwrot_po_decyzji", d.decyzja, jako="termin_zwrotu")
                 return termin.dzien, d.powstanie
-            wniosek = _wymagana(d.wniosek, "wniosek")
+            wniosek = _wymagana(d.wniosek, "wniosek", _podstawy(d.zrodlo))
             dzien = _termin_bez_decyzji(r, d, wniosek)
             r.ustal("termin_zwrotu", "Termin zwrotu nadpłaty", dzien, "Późniejszy z terminów.", _podstawy(d.zrodlo))
             return dzien, d.powstanie
         case ZrodloNadplaty.ZWROT_PODATKU:
-            wniosek = _wymagana(d.wniosek, "wniosek")
+            wniosek = _wymagana(d.wniosek, "wniosek", _podstawy(d.zrodlo))
             termin = r.termin("ordynacja.zwrot_podatku", wniosek, jako="termin_zwrotu")
             return termin.dzien, wniosek
         case ZrodloNadplaty.ZWROT_VAT:
@@ -211,8 +232,8 @@ def _przysluguje(r: Rachunek, d: DaneOprocentowania, zwrot: date, termin: date) 
             return po_terminie and not d.opoznil_podatnik
         case ZrodloNadplaty.STWIERDZENIE:
             # Są dwie drogi: zwrot po 30 dniach od decyzji albo decyzja po 2 miesiącach od wniosku bez winy podatnika.
-            wniosek = _wymagana(d.wniosek, "wniosek")
-            decyzja = _wymagana(d.decyzja, "decyzja")
+            wniosek = _wymagana(d.wniosek, "wniosek", _podstawy(d.zrodlo))
+            decyzja = _wymagana(d.decyzja, "decyzja", _podstawy(d.zrodlo))
             termin_decyzji = r.termin("ordynacja.decyzja_nadplaty", wniosek, jako="termin_decyzji")
             decyzja_po_terminie = r.porownaj_dni(
                 "decyzja_po_terminie", "Decyzja wydana po terminie", decyzja, Relacja.WIEKSZE,
@@ -241,7 +262,7 @@ def oprocentowanie_nadplaty(r: Rachunek, d: DaneOprocentowania) -> Obliczenie:
     if d.zwrot is None:
         return r.wynik()
     zwrot = d.zwrot
-    przepisy = _podstawy(d.zrodlo)
+    przepisy = _podstawy_oprocentowania(d.zrodlo)
     przysluguje = _przysluguje(r, d, zwrot, termin)
     r.ustal(
         "przysluguje",

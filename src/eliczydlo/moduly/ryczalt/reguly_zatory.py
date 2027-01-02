@@ -2,12 +2,12 @@
 
 Reguła nic nie zapisuje i nie czyta bazy. Stan z poprzednich okresów wchodzi w `PozycjaZatoru.stan`, a wynik niesie kwoty,
 które usługa zapisze. `uzyte.<klucz>.<rok>` to część prawa odliczona w tym okresie, a `reszta.<klucz>.<rok>` to część,
-która zostaje na następne lata.
+która zostaje na następne lata albo przepada po końcu okresu.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 
@@ -66,12 +66,15 @@ class _Zmniejszenie:
     rok: int
     dzien: date
     kwota: Kwota
+    # Ostatni dzień odliczenia reszty z lat poprzednich. Zmniejszenie z tego okresu go nie ma.
+    ostatni_dzien: date | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class _Rozliczenie:
     uzyte: Kwota
     reszta: Kwota
+    zostaje: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,7 +142,7 @@ def zatory_platnicze(r: Rachunek, d: DaneZatorow) -> Obliczenie:
     zmniejszenia_uzyte = r.mniejsza(
         "zmniejszenia_uzyte", "Zmniejszenie przychodu", zmniejszenia, dostepne_suma, przepisy=(RYCZ_21_3F,)
     )
-    rozl_nowe = _wykorzystaj(r, zmniejszenia_uzyte, nowe)
+    rozl_nowe = _wykorzystaj(r, d.okres.do, zmniejszenia_uzyte, nowe)
 
     # Reszty z poprzednich lat idą po zmniejszeniach z tego okresu, a tylko te, które jeszcze nie wygasły.
     reszty_wazne = r.suma("reszty_wazne", "Reszta z poprzednich lat ważna w tym okresie", *(z.kwota for z in wazne))
@@ -149,7 +152,7 @@ def zatory_platnicze(r: Rachunek, d: DaneZatorow) -> Obliczenie:
     reszty_uzyte = r.mniejsza(
         "reszty_uzyte", "Odliczona reszta z poprzednich lat", reszty_wazne, po_zmniejszeniach
     )
-    rozl_stare = _wykorzystaj(r, reszty_uzyte, wazne)
+    rozl_stare = _wykorzystaj(r, d.okres.do, reszty_uzyte, wazne)
 
     zmn_czesci = _podziel(
         r, "zmniejszenia_czesci", "Zmniejszenie przychodu", zmniejszenia_uzyte,
@@ -180,7 +183,10 @@ def zatory_platnicze(r: Rachunek, d: DaneZatorow) -> Obliczenie:
             po_zatorach.append(r.suma(f"po_zatorach.{czesc.kod}", nazwa, przychody[i]))
 
     wykorzystane = (*rozl_nowe, *rozl_stare)
-    nierozliczone = r.suma("nierozliczone", "Zostaje na następne lata", *(rozl.reszta for rozl in wykorzystane))
+    # Reszta, której ostatni dzień odliczenia nie jest późniejszy niż koniec okresu, przepada po nim i nie zostaje.
+    nierozliczone = r.suma(
+        "nierozliczone", "Zostaje na następne lata", *(rozl.reszta for rozl in wykorzystane if rozl.zostaje)
+    )
     reszty_niewazne = tuple(
         r.roznica(f"reszta.{z.klucz}.{z.rok}", "Zostaje na następne lata", z.kwota) for z in niewazne
     )
@@ -465,20 +471,28 @@ def _waznosc(
             f"wazna.{z.klucz}.{z.rok}", "Reszta jeszcze do odliczenia", d.okres.do, Relacja.NIE_WIEKSZE,
             ostatni[z.rok], (RYCZ_11_5,),
         ):
-            wazne.append(z)
+            wazne.append(replace(z, ostatni_dzien=ostatni[z.rok]))
         else:
             niewazne.append(z)
     return tuple(wazne), tuple(niewazne)
 
 
-def _wykorzystaj(r: Rachunek, pula: Kwota, pozycje: tuple[_Zmniejszenie, ...]) -> tuple[_Rozliczenie, ...]:
+def _wykorzystaj(
+    r: Rachunek, okres_do: date, pula: Kwota, pozycje: tuple[_Zmniejszenie, ...]
+) -> tuple[_Rozliczenie, ...]:
     rozliczenia: list[_Rozliczenie] = []
     zostalo = pula
     for z in sorted(pozycje, key=lambda z: (z.rok, z.dzien, z.klucz)):
         uzyte = r.mniejsza(f"uzyte.{z.klucz}.{z.rok}", f"Odliczone z prawa {z.rok}: {z.klucz}", z.kwota, zostalo)
-        reszta = r.roznica(f"reszta.{z.klucz}.{z.rok}", "Zostaje na następne lata", z.kwota, uzyte)
+        # Reszta wygasa po ostatnim dniu odliczenia, więc zostaje tylko wtedy, gdy ten dzień przypada po końcu okresu.
+        zostaje = z.ostatni_dzien is None or r.porownaj_dni(
+            f"zostaje.{z.klucz}.{z.rok}", "Reszta zostaje po końcu okresu", okres_do, Relacja.MNIEJSZE,
+            z.ostatni_dzien, (RYCZ_11_5,),
+        )
+        nazwa = "Zostaje na następne lata" if zostaje else "Przepada po końcu okresu"
+        reszta = r.roznica(f"reszta.{z.klucz}.{z.rok}", nazwa, z.kwota, uzyte)
         zostalo = r.roznica(f"zostalo.{z.klucz}.{z.rok}", "Pozostało do odliczenia", zostalo, uzyte)
-        rozliczenia.append(_Rozliczenie(uzyte, reszta))
+        rozliczenia.append(_Rozliczenie(uzyte, reszta, zostaje))
     return tuple(rozliczenia)
 
 

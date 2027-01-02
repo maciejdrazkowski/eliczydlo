@@ -39,4 +39,4 @@ opis = "Dla zwrotu podatku reguła liczy 30 dni od wniosek (deklaracji). Ustawa 
 [[watpliwosc]]
 pole = "zrodlo"
 jednostka = "DU/2026/846 art. 22"
-opis = "Reguła odmawia oprocentowania dawnego dla wniosków sprzed 1.10.2026 w źródłach TSUE, interpretacji i zwrotu podatku. Art. 22 obejmuje tylko nadpłatę ze skorygowanej deklaracji, więc przykład 17 liczy według ustawy."
+opis = "Reguła odmawia oprocentowania dawnego dla wniosków sprzed 1.10.2026 w źródłach interpretacja i zwrot podatku (art. 35 DU/2026/846). Orzeczenia TK i TSUE nie są odmawiane: art. 22 obejmuje tylko nadpłatę ze skorygowanej deklaracji, więc przykład 17 liczy według ustawy."

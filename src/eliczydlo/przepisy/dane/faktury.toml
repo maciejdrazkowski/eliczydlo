@@ -283,7 +283,7 @@ od_podstawa = { eli = "DU/2026/1745", jednostka = "art. 2 pkt 2 lit. b" }
 wartosc = "0.187"
 podstawy = [{ eli = "DU/2004/535", jednostka = "art. 106ni ust. 1" }]
 
-# Zapłata kary w ciągu 14 dni od doręczenia decyzji. Termin liczy się po dniach bez przesunięcia z art. 12 § 5 Ordynacji, tę część trzeba potwierdzić.
+# Zapłata kary w ciągu 14 dni od doręczenia decyzji. Kara jest niepodatkową należnością budżetu państwa (DU/1997/926 art. 2 § 1 pkt 1, art. 3 pkt 8), więc termin na sobotę albo dzień wolny przechodzi na następny dzień roboczy (art. 12 § 5).
 [[termin]]
 klucz = "faktury.zaplata_kary"
 nazwa = "Zapłata kary za fakturę poza KSeF"
@@ -293,8 +293,8 @@ od = 2028-01-01
 od_rodzaj = "wprowadzony"
 od_podstawa = { eli = "DU/2026/1745", jednostka = "art. 2 pkt 2 lit. b" }
 wzor = { typ = "po_dniach", liczba = 14 }
-przesuniecie = "BRAK"
-podstawy = [{ eli = "DU/2004/535", jednostka = "art. 106ni ust. 3" }]
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 106ni ust. 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
 # Dodatkowe zobowiązanie nabywcy za fakturę do paragonu bez numeru: 100 % kwoty podatku, od 1.01.2020.
 [[fakt]]

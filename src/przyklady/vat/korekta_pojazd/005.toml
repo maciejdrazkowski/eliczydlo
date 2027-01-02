@@ -23,12 +23,6 @@ od = 2027-01-01
 do = 2027-01-31
 
 [[fakt]]
-id = "okres"
-klucz = "vat.pojazd_korekta_miesiace"
-wartosc = "60"
-podstawy = [1]
-
-[[fakt]]
 id = "prog"
 klucz = "vat.korekta_prog_srodka"
 wartosc = "15000"
@@ -66,20 +60,6 @@ jednostka = "art. 90b ust. 6"
 cytat = "W przypadku pojazdów samochodowych o wartości początkowej nieprzekraczającej 15 000 zł korekty, o której mowa w ust. 1, dokonuje się, jeżeli zmiana ich wykorzystywania nastąpiła w okresie 12 miesięcy"
 
 [[rachunek]]
-krok = "koniec_okna"
-dzialanie = "przesun:MIESIACE"
-z = ["dane.miesiac_nabycia.od", "fakt.okres"]
-wynik = 2031-01-01
-podstawy = [1]
-
-[[rachunek]]
-krok = "w_oknie"
-dzialanie = "porownaj_dni:NIE_WIEKSZE"
-z = ["na_dzien", "krok.koniec_okna"]
-wynik = true
-podstawy = [1]
-
-[[rachunek]]
 krok = "prog"
 dzialanie = "porownaj:WIEKSZE"
 z = ["dane.wartosc_poczatkowa", "fakt.prog"]
@@ -103,7 +83,7 @@ podstawy = [5]
 [[rachunek]]
 krok = "dozwolona"
 dzialanie = "ustal"
-z = ["krok.w_oknie", "krok.prog", "krok.w_oknie_tani"]
+z = ["krok.prog", "krok.w_oknie_tani"]
 wynik = false
 podstawy = [1, 5]
 

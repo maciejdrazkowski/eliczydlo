@@ -25,11 +25,6 @@ eli = "DU/1994/591"
 jednostka = "art. 26 ust. 1 pkt 1"
 cytat = "drogą spisu ich ilości z natury"
 
-[[podstawa]]
-eli = "DU/1994/591"
-jednostka = "art. 26 ust. 3 pkt 1"
-cytat = "rozpoczęto niewcześniej niż 3 miesiące przed końcem roku obrotowego, a zakończono do 15 dnia następnego roku"
-
 [[pominiete]]
 pole = "nastepny_dzien_bilansowy"
 powod = "częstotliwość z przepisów dotyczy spisu przy końcu roku, nie przy zakończeniu działalności"
@@ -61,14 +56,14 @@ krok = "rozpocznij_od"
 dzialanie = "przyjmij"
 z = ["krok.dzien_inwentaryzacji"]
 wynik = 2026-11-30
-podstawy = [3]
+podstawy = [1]
 
 [[rachunek]]
 krok = "zakoncz_do"
 dzialanie = "przyjmij"
 z = ["krok.dzien_inwentaryzacji"]
 wynik = 2026-11-30
-podstawy = [3]
+podstawy = [1]
 
 [ustalenia]
 dzien_inwentaryzacji = 2026-11-30
@@ -80,3 +75,21 @@ zakoncz_do = 2026-11-30
 [autor]
 sesja = "337-E46-KsiegiB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B63"
+dzien = 2027-01-02
+skrot = "5f0041ff9a5bd96bff7732710ad42acc240d908a07d1052b5c4530b39c577273"
+podstawy = ["DU/1994/591 art. 26 ust. 1 pkt 1", "DU/1994/591 art. 26 ust. 3 pkt 1", "DU/1994/591 art. 26 ust. 4"]
+rachunek = "ZAPASY: spis na 2026-11-30; okno 2026-11-30 do 2026-11-30."
+
+[sprawdzenie.ustalenia]
+"dzien_inwentaryzacji" = 2026-11-30
+"metoda" = "SPIS"
+"wymagana" = true
+"rozpocznij_od" = 2026-11-30
+"zakoncz_do" = 2026-11-30
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1994/591 art. 26 ust. 3 pkt 1."

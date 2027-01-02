@@ -1,0 +1,105 @@
+opis = "Zeznanie PIT-36L za 2026 złożone 10.03.2027 w terminie, przy podatku liniowym."
+na_dzien = 2026-12-31
+brak = ["wyjazd"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+rok = "2026"
+zlozono = 2027-03-10
+rezydencja = "POLSKA"
+
+[[pominiete]]
+pole = "rok"
+powod = "rok wyznacza termin przez na_dzien, w rachunku nie wchodzi"
+podstawy = []
+
+[[pominiete]]
+pole = "rezydencja"
+powod = "POLSKA: wcześniejszy termin z art. 45 ust. 7 nie dotyczy, więc rezydencja nie wchodzi do rachunku"
+podstawy = []
+
+[[fakt]]
+id = "wzor_lat"
+klucz = "pit.zeznanie_liniowe"
+czesc = "lat_po"
+wartosc = "1"
+podstawy = [1]
+
+[[fakt]]
+id = "wzor_miesiac"
+klucz = "pit.zeznanie_liniowe"
+czesc = "miesiac"
+wartosc = "4"
+podstawy = [1]
+
+[[fakt]]
+id = "wzor_dzien"
+klucz = "pit.zeznanie_liniowe"
+czesc = "dzien"
+wartosc = "30"
+podstawy = [1]
+
+[[fakt]]
+id = "opp_miesiace"
+klucz = "pit.opp_korekta_miesiace"
+wartosc = "1"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 45 ust. 1"
+cytat = "w terminie od dnia 15 lutego do dnia 30 kwietnia roku następującego po roku podatkowym"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 45c ust. 1 pkt 2"
+cytat = "jeżeli została dokonana w ciągu miesiąca od upływu terminu dla złożenia zeznania podatkowego"
+
+[[rachunek]]
+krok = "koniec_roku"
+dzialanie = "koniec_roku"
+z = ["na_dzien"]
+wynik = 2026-12-31
+podstawy = []
+
+[[rachunek]]
+krok = "wzor"
+dzialanie = "data_roku"
+z = ["krok.koniec_roku", "fakt.wzor_lat", "fakt.wzor_miesiac", "fakt.wzor_dzien"]
+wynik = 2027-04-30
+podstawy = [1]
+
+[[rachunek]]
+krok = "uznane_za_zlozone"
+dzialanie = "ustal"
+z = ["dane.zlozono"]
+wynik = 2027-03-10
+podstawy = [1]
+
+[[rachunek]]
+krok = "ostatni_dzien"
+dzialanie = "przyjmij"
+z = ["krok.wzor"]
+wynik = 2027-04-30
+podstawy = [1]
+
+[[rachunek]]
+krok = "w_terminie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["krok.uznane_za_zlozone", "krok.ostatni_dzien"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+uznane_za_zlozone = 2027-03-10
+ostatni_dzien = 2027-04-30
+w_terminie = true
+
+[autor]
+sesja = "558-G4-PitC"
+dzien = 2027-01-02

@@ -41,6 +41,16 @@ powod = "Odmowa zapada przed rachunkiem tej danej."
 podstawy = [2]
 
 [[pominiete]]
+pole = "ikze"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [2]
+
+[[pominiete]]
+pole = "zwiazki"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [2]
+
+[[pominiete]]
 pole = "zdrowotna_zaplacona"
 powod = "Odmowa zapada przed rachunkiem tej danej."
 podstawy = [2]
@@ -76,6 +86,8 @@ spoleczne = "0"
 skladki_zagraniczne = "0"
 zwrot_swiadczen = "0"
 osobiste_pit = "0"
+ikze = "0"
+zwiazki = "0"
 zdrowotna_zaplacona = "0"
 zdrowotna_odliczona = "0"
 terminal = "100"

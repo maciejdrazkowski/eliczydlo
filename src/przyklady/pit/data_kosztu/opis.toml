@@ -26,3 +26,8 @@ data_poniesienia = "dzień poniesienia kosztu z dowodu"
 "pit.ryczalt_bez_kosztow" = "ewidencja ryczałtu nie ustala kosztów podatkowych"
 "pit.podatnik_nie_osoba" = "podatnik to spółka z o.o., która płaci CIT, a nie PIT"
 "przepisy.brak_reguly" = "dzień poniesienia jest przed 1.01.2026, a program nie zna przepisu na ten dzień"
+
+[[watpliwosc]]
+pole = "okres"
+jednostka = "art. 22 ust. 5c"
+opis = "Cytat: „Koszty uzyskania przychodów, inne niż koszty bezpośrednio związane z przychodami, są potrącalne w dacie ich poniesienia. Jeżeli koszty te dotyczą okresu przekraczającego rok podatkowy, a nie jest możliwe określenie, jaka ich część dotyczy danego roku podatkowego, w takim przypadku stanowią koszty uzyskania przychodów proporcjonalnie do długości okresu, którego dotyczą.” (DU/1991/350, tekst jednolity DU/2026/592). Odczyt A (przyjęty, reguła tak liczy): nic nie potrąca się przed dniem poniesienia, a część za wcześniejszy rok trafia do roku poniesienia. Przykład 023 (okres 1.07.2026–30.06.2027, 3650 zł, poniesienie 10.01.2027): całe 3650 zł w 2027. Przykład 025 (okres 1.07.2026–30.06.2028, 7310 zł, poniesienie 10.01.2027): w 2027 5490 zł, 2026 nic, 2028 reszta 1820 zł. Odczyt B: podział według długości okresu, także wstecz, każdy rok dostaje swoją część niezależnie od dnia poniesienia. Przykład 023: 2026 – 1840 zł (184/365), 2027 – 1810 zł (181/365). Przykład 025: 2026 – 1840 zł, 2027 – 3650 zł, 2028 – 1820 zł. Przykłady 023–025 liczą według odczytu A."

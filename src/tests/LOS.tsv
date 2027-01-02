@@ -759,7 +759,7 @@ src/tests/test_scripts_sprawdz_przepisy.py	test_czujka_nie_przyjmuje_zmienionego
 src/tests/test_scripts_sprawdz_przepisy.py	test_pusta_odpowiedz_wyszukiwarki_nie_jest_ostrzezeniem	1	ZOSTAJE	sprawdz_przepisy		czujka nie ostrzega przy poprawnej pustej odpowiedzi; skrypt zostaje	0-Main		CZEKA	d900ddcee
 src/tests/test_scripts_sprawdz_przepisy.py	test_licznik_niezgodny_z_lista_daje_ostrzezenie	1	ZOSTAJE	sprawdz_przepisy		czujka ostrzega, gdy licznik nie zgadza się z listą; skrypt zostaje	0-Main		CZEKA	d900ddcee
 src/tests/test_scripts_sprawdz_przepisy.py	test_numer_po_znaku_zmiany_nie_jest_przypisem,test_przypis_po_litere_lub_kropce_nadal_znika,test_zmiana_numeru_punktu_w_cudzyslowie_daje_zgloszenie,test_brzmienie_spoza_dnia_biegu_idzie_do_recznego_sprawdzenia,test_wczytaj_brzmienia_koniec_okna_wlacznie,test_wczytaj_brzmienia_przyszla_i_wygasla_nie_sa_brzmieniem,test_wczytaj_brzmienia_zla_suma_to_blad,test_nastepna_wartosc_po_dniu_do_bez_nastepczyni_daje_zgloszenie,test_nastepna_wartosc_po_luce_w_datach_daje_zgloszenie,test_pusta_odpowiedz_przy_znanych_aktach_daje_ostrzezenie,test_okno_pomija_akt_sprzed_okna_a_zostawia_z_okna_i_bez_daty,test_okres_zapisanego_brzmienia_wobec_zmiany_rozroznia_wiersz,test_tekst_jednolity_z_nowelizacja_po_nie_jest_czytany,test_nieodczytany_tekst_jednolity_daje_wiersz_i_ostrzezenie	14	ZOSTAJE	sprawdz_przepisy		czujka wybiera brzmienie z dnia biegu i nie przemilcza luk ani pustych odpowiedzi; skrypt zostaje	0-Main		CZEKA	
-src/tests/test_scripts_sprawdz_wzory.py	*	29	DO_DECYZJI						CZEKA	
+src/tests/test_scripts_sprawdz_wzory.py	*	34	DO_DECYZJI						CZEKA	
 src/tests/test_scripts_zrzuty_dane.py	*	20	DO_DECYZJI						CZEKA	
 src/tests/test_scripts_zrzuty_kontrola.py	*	15	DO_DECYZJI						CZEKA	
 src/tests/test_scripts_zrzuty_sprzatanie.py	*	3	DO_DECYZJI						CZEKA	
@@ -899,7 +899,7 @@ src/tests/test_vat_ue.py	*	39	DO_DECYZJI						CZEKA
 src/tests/test_vat_ue_wydruk_call_off.py	*	3	DO_DECYZJI						CZEKA	
 src/tests/test_vat_utrata_cd.py	*	16	DO_DECYZJI						CZEKA	
 src/tests/test_watek_bazy_kolejnosc_odpowiedzi.py	*	2	DO_DECYZJI						CZEKA	
-src/tests/test_wejscie_cli.py	*	35	ZOSTAJE	wejscie_cli		granica wejścia: wybór programu i instalator; zmienia się import z core.config	572-LosyNowychTestow		CZEKA	
+src/tests/test_wejscie_cli.py	*	38	ZOSTAJE	wejscie_cli		granica wejścia: wybór programu i instalator; zmienia się import z core.config	572-LosyNowychTestow		CZEKA	
 src/tests/test_wplata_plik_potwierdzenia.py	*	10	DO_DECYZJI						CZEKA	
 src/tests/test_wplata_po_zlozeniu_zeznania.py	*	8	DO_DECYZJI						CZEKA	
 src/tests/test_wycena_zobowiazan.py	*	17	DO_DECYZJI						CZEKA	

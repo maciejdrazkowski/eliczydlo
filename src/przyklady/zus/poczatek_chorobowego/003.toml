@@ -87,3 +87,20 @@ chorobowe_od = 2026-10-09
 [autor]
 sesja = "209-Z1-PrzykladyZus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B57"
+dzien = 2027-01-02
+skrot = "22c499cfeef853eadc04cc095baaca21297aad0b05c5fe852be126f54fa944bb"
+podstawy = ["DU/1998/887 art. 11 ust. 2", "DU/1998/887 art. 14 ust. 1 i 1a", "DU/1998/887 art. 36 ust. 4", "DU/1960/168 art. 57 § 4"]
+rachunek = "termin 2026-10-08 (ustawowy 2026-10-08); złożono 2026-10-09 (po terminie); objęcie od dnia złożenia 2026-10-09, bo wskazany dzień nie obowiązuje (art. 14 ust. 1a)"
+
+[sprawdzenie.ustalenia]
+"w_terminie" = false
+"zus.termin_zgloszenia" = 2026-10-08
+"zus.termin_zgloszenia.ustawowy" = 2026-10-08
+"chorobowe_od" = 2026-10-09
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/887 art. 123; DU/1998/887 art. 14 ust. 1; DU/1998/887 art. 14 ust. 1a. Tylko drugi rachunek podaje: DU/1998/887 art. 11 ust. 2; DU/1998/887 art. 14 ust. 1 i 1a."

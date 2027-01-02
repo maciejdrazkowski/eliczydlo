@@ -1,4 +1,4 @@
-pytanie = "Ile dochodu daje zbycie udziałów spółki powstałej z przekształcenia JDG i jaki koszt się przyjmuje? Stan liczy się na dzień przeniesienia własności z wydruku."
+pytanie = "Ile dochodu daje zbycie udziałów spółki powstałej z przekształcenia JDG i jaki koszt się przyjmuje? Udziały pochodzą z przekształcenia jednoosobowej działalności, niezależnie od obecnej formy firmy zbywcy. Stan liczy się na dzień przeniesienia własności z wydruku."
 dzien = "dzien_zdarzenia"
 
 [pola]
@@ -9,7 +9,7 @@ udzialy_zbywane = "liczba zbywanych udziałów"
 udzialy_razem = "liczba udziałów objętych"
 
 [kwoty]
-dochod = "dochód ze zbycia udziałów"
+dochod = "dochód ze zbycia udziałów; ujemny oznacza stratę"
 
 [ustalenia]
 zeznanie = "zeznanie, w którym wykazuje się dochód"

@@ -25,3 +25,18 @@ podstawy = []
 [autor]
 sesja = "133-P5-PrzykladyRdzen"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B39"
+dzien = 2027-01-02
+skrot = "5642e52943c6b26b646722ab87f48c8adf5f0965b754268291595a404b924106"
+podstawy = ["DU/2000/1037 art. 551 § 5"]
+rachunek = "JDG mozna przeksztalcic tylko w jednoosobowa spolke kapitalowa"
+
+[sprawdzenie.odmowa]
+kod = "rdzen.jdg_tylko_kapitalowa"
+pole = "docelowa"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2000/1037 art. 551 § 5."

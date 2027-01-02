@@ -81,3 +81,13 @@ skutek = "przyjete"
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B46"
+dzien = 2027-01-02
+skrot = "0a87b5f59c08b61d08b278e87bc743593c5ca831a90e1a83703ae88e1aa1efe2"
+podstawy = ["DU/1998/930 art. 9 ust. 1", "DU/1997/926 art. 12 § 5"]
+rachunek = "Pierwszy przychód 2027-01-15, termin 20.02.2027 (sobota) przechodzi na 22.02.2027 (poniedziałek); złożono 21.02, czyli w terminie, oświadczenie przyjęte."
+
+[sprawdzenie.ustalenia]
+"skutek" = "przyjete"

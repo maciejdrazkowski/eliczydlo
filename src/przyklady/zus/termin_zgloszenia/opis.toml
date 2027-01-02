@@ -2,14 +2,14 @@ pytanie = "Do kiedy zgłosić zdarzenie do ZUS, jakim dokumentem i którą drog�
 dzien = "dzien_zdarzenia"
 
 [pola]
-zdarzenie = "rodzaj zdarzenia: POWSTANIE_OBOWIAZKU, WYGASNIECIE_TYTULU, ZMIANA_DANYCH albo ZMIANA_TYTULU"
+zdarzenie = "rodzaj zdarzenia: POWSTANIE_OBOWIAZKU, WYGASNIECIE_TYTULU, ZMIANA_DANYCH albo ZMIANA_TYTULU; ZMIANA_DANYCH = zmiana danych innych niż identyfikacyjne u osoby w ubezpieczeniach społecznych"
 dzien = "dzień zdarzenia; przy wygaśnięciu tytułu ostatni dzień tytułu"
 mzp = "czy zgłoszenie dotyczy Małego ZUS Plus przy powstaniu obowiązku albo zmianie tytułu"
 
 [kwoty]
 
 [ustalenia]
-dokument = "dokument zgłoszenia zależny od zdarzenia"
+dokument = "symbol druku: ZUA albo ZZA, ZWUA, ZUA ze zmianą, ZWUA i ZUA"
 droga = "droga zgłoszenia: CEIDG_ALBO_ZUS dla osoby wpisanej do CEIDG, ZUS dla wspólnika spółki z o.o. za siebie"
 "zus.termin_zgloszenia" = "dzień zgłoszenia po przesunięciu na dzień roboczy"
 "zus.termin_zgloszenia.ustawowy" = "dzień zgłoszenia przed przesunięciem"

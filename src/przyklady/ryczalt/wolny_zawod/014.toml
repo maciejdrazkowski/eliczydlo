@@ -45,3 +45,13 @@ podstawy = [2]
 [autor]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B47"
+dzien = 2027-01-02
+skrot = "e5ec02410a6665b4d252584c06a7ef2734808814a407dd7b78ed55297d633292"
+podstawy = ["DU/1998/930 art. 4 ust. 1 pkt 11"]
+rachunek = "Doradca podatkowy na liście, bez zatrudnienia do istoty zawodu: wolny zawód."
+
+[sprawdzenie.ustalenia]
+"wolny_zawod" = true

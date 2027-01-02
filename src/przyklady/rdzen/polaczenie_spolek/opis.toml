@@ -23,4 +23,4 @@ drugie_przed_uchwala = "czy drugie zawiadomienie jest przed zgromadzeniem"
 [odmowy]
 "rdzen.brak_pierwszego_zawiadomienia" = "podano drugie zawiadomienie bez pierwszego"
 "rdzen.polaczenie_tylko_spolka" = "program planuje połączenie tylko dla spółki z o.o."
-"rdzen.polaczenie_uproszczone" = "tego uproszczonego połączenia program nie obsługuje"
+"rdzen.polaczenie_uproszczone" = "tryb inny uproszczony: tego połączenia program nie obsługuje"

@@ -1,0 +1,33 @@
+opis = "Działalność rozpoczęta 1.03.2026, nie podano, czy wcześniej prowadzono działalność: program nie ustala prawa do zaliczek kwartalnych."
+na_dzien = 2026-12-31
+brak = ["wczesniejsza_dzialalnosc", "sprzedaz_brutto_poprzedni_rok", "kurs_euro"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rok = "2026"
+rozpoczecie = 2026-03-01
+
+[[pominiete]]
+pole = "rok"
+powod = "rok podatkowy wyznacza na_dzien, w rachunku nie wchodzi"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22k ust. 11"
+cytat = "prowadził działalność gospodarczą samodzielnie lub jako wspólnik spółki niebędącej osobą prawną"
+
+[odmowa]
+kod = "pit.brak_odpowiedzi_dzialalnosc"
+pole = "wczesniejsza_dzialalnosc"
+z = ["dane.rozpoczecie"]
+podstawy = [1]
+
+[autor]
+sesja = "558-G4-PitC"
+dzien = 2027-01-02

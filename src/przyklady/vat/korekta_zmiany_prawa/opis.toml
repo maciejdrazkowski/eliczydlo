@@ -15,16 +15,16 @@ niewykorzystany = "czy towar był niewykorzystany w dniu zmiany"
 jednorazowo = "czy korekta ma być dokonana jednorazowo"
 
 [kwoty]
-kwota_razem = "Korekta razem"
-kwota_roczna = "Korekta za jeden pełny rok"
-lata_pozostale = "Pozostałe lata korekty"
-czesc_roku_zmiany = "Część korekty za rok zmiany, według proporcji"
-rata_roku_zmiany = "Korekta za rok zmiany"
+kwota_razem = "Korekta razem; sumuje kwoty zaokrąglone. Przy korekcie całej kwoty (ust. 7c, 7d) wynikiem jest tylko kwota_razem."
+kwota_roczna = "Korekta za jeden pełny rok; kwota roczna i część są zaokrąglane do grosza (połówka w górę)."
+lata_pozostale = "Liczba lat (nie kwota) od roku zmiany włącznie do końca okresu korekty."
+czesc_roku_zmiany = "Część korekty za rok zmiany: kwota_roczna × proporcja (przy utracie prawa: część, do której prawo zostaje); zaokrąglana do grosza (połówka w górę)."
+rata_roku_zmiany = "Korekta za rok zmiany: przy nabyciu równa czesc_roku_zmiany, przy utracie kwota_roczna − czesc_roku_zmiany; oba pola są tylko przy niepełnym roku."
 
 [ustalenia]
 korekta = "Zmiana prawa wymaga korekty"
 kierunek = "Korekta zwiększa albo zmniejsza odliczenie"
-pierwszy_dzien_ujecia = "Pierwszy dzień okresu, w którym ująć korektę"
+pierwszy_dzien_ujecia = "Przy korekcie rocznej 1 stycznia następnego roku, przy ust. 7c, 7d i 7e sam dzień zdarzenia."
 
 [odmowy]
 "vat.brak_dnia_oddania" = "brak roku albo dnia oddania do używania"
@@ -34,3 +34,8 @@ pierwszy_dzien_ujecia = "Pierwszy dzień okresu, w którym ująć korektę"
 "vat.brak_wartosci_poczatkowej" = "brak wartości początkowej środka trwałego"
 "vat.jednorazowo_tylko_utrata" = "korekta jednorazowa przy nabyciu prawa"
 "vat.tylko_czynny" = "firma jest zwolniona z VAT, a reguła dotyczy czynnego podatnika"
+
+[[watpliwosc]]
+pole = "kwota_roczna"
+jednostka = "art. 91 ust. 2"
+opis = "Ustawa nie reguluje zaokrąglenia do grosza; przyjęto grosz od każdej kwoty rocznej."

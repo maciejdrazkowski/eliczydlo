@@ -5,7 +5,7 @@ dzien = "koniec_roku_podatkowego"
 zwiazki = "składki na związki zawodowe zapłacone w roku"
 internet = "wydatki na internet w roku, bez wypłat"
 internet_pierwszy_rok = "rok, w którym ulgę na internet odliczono po raz pierwszy, pusto gdy jej nie odliczano"
-darowizny = "lista darowizn w roku z rodzajem i odpowiedziami o obdarowanym i o kosztach, a przy krwi z litrami"
+darowizny = "lista darowizn w roku z rodzajem: KSZTALCENIE to materiały dydaktyczne lub środki trwałe dla publicznej szkoły lub placówki kształcenia zawodowego, kompletne, zdatne do użytku i nie starsze niż 12 lat (art. 26 ust. 6ea); odpowiedzi o obdarowanym i o kosztach dotyczą darowizn innych niż krew, a przy krwi podaje się litry"
 dochod = "dochód z art. 9 przed składkami, od którego liczy się limit darowizn"
 
 [kwoty]
@@ -15,14 +15,14 @@ darowizny = "Darowizny do odliczenia w limicie"
 darowizny_odrebne = "Darowizny spoza limitu"
 
 [ustalenia]
-internet_prawo = "Czy w tym roku przysługuje ulga na internet"
+internet_prawo = "Prawo do ulgi na internet w tym roku; pojawia się tylko jako prawda, bo gdy ulgi nie ma, program odmawia"
 
 [odmowy]
 "pit.kwota_ujemna" = "kwota jest ujemna, a program jej nie przyjmuje"
 "pit.internet_brak_roku" = "wydatki na internet bez roku pierwszego odliczenia"
 "pit.internet_brak_prawa" = "w tym roku ulga na internet nie przysługuje"
 "pit.darowizna_brak_ilosci" = "krew bez litrów albo darowizna bez kwoty"
-"pit.darowizna_brak_odpowiedzi" = "brak odpowiedzi o obdarowanym albo o kosztach"
+"pit.darowizna_brak_odpowiedzi" = "brak odpowiedzi o obdarowanym albo o kosztach darowizny innej niż krew"
 "pit.odliczenie_nie_dla_liniowego" = "przy podatku liniowym tego odliczenia nie ma"
 "pit.licz_dla_wspolnika" = "spółka cywilna bez wspólnika, program nie liczy podatku"
 "pit.podatnik_nie_osoba" = "podatnik to spółka, podatku od osób fizycznych nie liczy się"

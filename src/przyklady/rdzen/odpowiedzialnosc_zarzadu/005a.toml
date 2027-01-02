@@ -123,3 +123,20 @@ solidarnie = false
 [autor]
 sesja = "307-E27-RdzenA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B40"
+dzien = 2027-01-02
+skrot = "e4cc56578f6c0358710cfe48d57156a42e7c7222266af52f5b6633f0d94c7061"
+podstawy = ["DU/2000/1037 art. 299 § 1–2 z przypisem 12 (wyrok TK P 5/19)"]
+rachunek = "były członek; orzeczenie w postępowaniu wszczętym po utracie funkcji; wierzytelność nie istnieje: zwolnienie, 50000.00 - 50000.00 = 0.00"
+
+[sprawdzenie.wynik]
+"do_zaplaty" = "0"
+
+[sprawdzenie.ustalenia]
+"solidarnie" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/1037 art. 299 § 1; DU/2000/1037 art. 299 § 2; DU/2000/1037 art. 299 § 4. Tylko drugi rachunek podaje: DU/2000/1037 art. 299 § 1–2 z przypisem 12 (wyrok TK P 5/19)."

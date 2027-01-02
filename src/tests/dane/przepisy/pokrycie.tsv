@@ -148,7 +148,7 @@ K1-017	N05-faktury-ksef-bank	E	faktury	czeka		los w pliku paczki: regula; krok N
 K1-018	N05-faktury-ksef-bank	E	faktury	czeka		los w pliku paczki: regula; krok N05-1-11; od 1.01.2028
 K1-019	N05-faktury-ksef-bank	D	faktury	fakt	faktury.kara_od_podatku	od 1.01.2028
 K1-020	N05-faktury-ksef-bank	D	faktury	fakt	faktury.kara_od_naleznosci	od 1.01.2028
-K1-021	N05-faktury-ksef-bank	E	faktury	fakt	faktury.zaplata_kary	od 1.01.2028, bez przesunięcia
+K1-021	N05-faktury-ksef-bank	E	faktury	fakt	faktury.zaplata_kary	od 1.01.2028, z dnia wolnego na roboczy (art. 12 § 5 Ordynacji)
 K1-022	N05-faktury-ksef-bank	G	faktury	czeka		los w pliku paczki: regula; krok N05-1-11; ustalenie bez_postepowania_karnego, działa od 1.02.2026
 K1-023	N05-faktury-ksef-bank	D		poza		przepisy o postępowaniu urzędu nie zmieniają żadnego wyniku programu
 K1-024	N05-faktury-ksef-bank	E	faktury	fakt	faktury.uwierz_wezel	od 14.02.2026

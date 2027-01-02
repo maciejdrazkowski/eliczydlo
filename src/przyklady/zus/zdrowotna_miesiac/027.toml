@@ -50,3 +50,17 @@ podstawy = [1]
 [autor]
 sesja = "269-E17-Zus-Zdrowotna"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B58"
+dzien = 2027-01-02
+skrot = "045f033324762d848f4b5cb81756077eb6e8c6fa27160edaf2456745658f6584"
+podstawy = ["DU/2004/2135 art. 81 ust. 2 (osoba prowadząca działalność pozarolniczą)"]
+rachunek = "odmowa — brak odpowiedzi programu dla tego stanu faktycznego"
+
+[sprawdzenie.odmowa]
+kod = "zus.zdrowotna_nie_firma"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/2135 art. 66 ust. 1. Tylko drugi rachunek podaje: DU/2004/2135 art. 81 ust. 2 (osoba prowadząca działalność pozarolniczą)."

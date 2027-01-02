@@ -176,6 +176,19 @@ def test_w_kosztach_inaczej_nie_dotyczy_dluznika(przepisy: Przepisy) -> None:
     assert wynik.kwota("czesc_dlugu").wartosc == Decimal("10000")
 
 
+# Wierzyciel ma prawo do zmniejszenia podstawy, a dłużnik obowiązek jej zwiększenia: nazwa warunku zależy od strony.
+def test_wierzyciel_ma_prawo_do_zmniejszenia_podstawy(przepisy: Przepisy) -> None:
+    spelnione = _warunki(przepisy, BAZA).ustalenie("spelnione")
+    assert spelnione.nazwa == "Prawo do zmniejszenia podstawy"
+    assert spelnione.wartosc is True
+
+
+def test_dluznik_ma_obowiazek_zwiekszenia_podstawy(przepisy: Przepisy) -> None:
+    spelnione = _warunki(przepisy, replace(BAZA, strona=Strona.DLUZNIK)).ustalenie("spelnione")
+    assert spelnione.nazwa == "Obowiązek zwiększenia podstawy"
+    assert spelnione.wartosc is True
+
+
 # Część długu to wartość w księdze razy nieuregulowane ÷ brutto razy udział, zaokrąglone do groszy od połowy.
 @pytest.mark.parametrize(
     ("wartosc", "nieuregulowane", "brutto", "licznik", "mianownik", "oczekiwana"),

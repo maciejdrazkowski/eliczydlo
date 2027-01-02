@@ -16,6 +16,7 @@ from eliczydlo.moduly.ryczalt.dane_skladniki import GrupaSkladnika, RodzajSkladn
 from eliczydlo.moduly.ryczalt.dane_wykaz import DaneWykazu, SposobUzyskania
 from eliczydlo.moduly.ryczalt.reguly_wykaz import WYKAZ
 from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, Opodatkowanie, StatusVat
+from eliczydlo.silnik.kwoty import Jednostka
 from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno, Okres
@@ -23,15 +24,27 @@ from eliczydlo.silnik.podstawa import Brzmienie, Podstawa, Stosowanie, Tabela, T
 from eliczydlo.silnik.slad import Obliczenie
 
 _OKNO_PELNYCH_DANYCH = Okno(date(2026, 1, 1), None)
+_PROG_NISKOCENNY = "pit.amort_niskocenny_prog_zl"
+_WARTOSCI = {
+    _PROG_NISKOCENNY: Wartosc(
+        _PROG_NISKOCENNY, "Próg składnika niskocennego", Decimal("10000"), Jednostka.ZL,
+        Okno(date(2024, 2, 6), None), (Podstawa("DU/1991/350", "art. 22d ust. 1"),),
+    ),
+}
 
 
 class PrzepisyWykazu:
-    """Odczyt tylko daty pełnych danych wykazu. Inne klucze to błąd testu."""
+    """Odczyt daty pełnych danych wykazu i progu niskocennego. Inne klucze to błąd testu."""
 
     stan_prawny = date(2027, 1, 1)
 
     def wartosc(self, klucz: str, dzien: date) -> Wartosc:
-        raise NotImplementedError("Wartości nie są używane przez wykaz środków trwałych.")
+        if klucz != _PROG_NISKOCENNY:
+            raise NotImplementedError(f"Wartość {klucz} nie jest używana przez wykaz środków trwałych.")
+        wartosc = _WARTOSCI[klucz]
+        if not wartosc.okno.zawiera(dzien):
+            raise Odmowa("przepisy.brak_wartosci", f"Nie znamy wartości {klucz} na {dzien}.", "Sprawdź stan prawny.")
+        return wartosc
 
     def wartosci(self, klucz: str, okres: Okres) -> tuple[Wartosc, ...]:
         raise NotImplementedError("Odcinki nie są używane przez wykaz środków trwałych.")
@@ -135,7 +148,12 @@ POZA_WYKAZEM = [
         id="K7-spoldzielcze-z-wartoscia-22g",
     ),
     pytest.param(replace(KOMPLET, rodzaj=R.MIESZKALNY), id="K10-lokal-mieszkalny"),
-    pytest.param(replace(KOMPLET, grupa=G.NISKOCENNY), id="K11-niskocenny"),
+    pytest.param(replace(KOMPLET, grupa=G.NISKOCENNY, wartosc_poczatkowa=Decimal("5000")), id="K11-niskocenny"),
+    pytest.param(
+        replace(KOMPLET, grupa=G.NISKOCENNY, wartosc_poczatkowa=Decimal("10000")),
+        id="K11-niskocenny-rowno-prog",
+    ),
+    pytest.param(replace(KOMPLET, grupa=G.NISKOCENNY, wartosc_poczatkowa=None), id="K11-niskocenny-bez-wartosci"),
     pytest.param(replace(KOMPLET, grupa=G.KROTKOTRWALY), id="K11-krotkotrwaly"),
 ]
 
@@ -143,6 +161,15 @@ POZA_WYKAZEM = [
 @pytest.mark.parametrize("dane", POZA_WYKAZEM)
 def test_skladnik_poza_wykazem(dane: DaneWykazu) -> None:
     assert _licz(dane).ustalenie("podlega").wartosc is False
+
+
+# Niskocenny powyżej progu z art. 22d ust. 1 PIT: odmowa zamiast wyłączenia z wykazu.
+@pytest.mark.parametrize("wartosc", [Decimal("10000.01"), Decimal("20000")])
+def test_niskocenny_powyzej_progu_odmawia(wartosc: Decimal) -> None:
+    with pytest.raises(Odmowa) as blad:
+        _licz(replace(KOMPLET, grupa=G.NISKOCENNY, wartosc_poczatkowa=wartosc))
+    assert blad.value.kod == "ryczalt.wykaz_niskocenny_ponad_prog"
+    assert blad.value.pole == "wartosc_poczatkowa"
 
 
 # Brak danej: kod odmowy i pole, które odmowa wskazuje.

@@ -261,6 +261,20 @@ def test_krew_mnozy_przez_rok_zeznania(dzien: date, litry: str, odliczenie: str)
     assert obliczenie.kwota("darowizna.0").wartosc == Decimal(odliczenie)
 
 
+@pytest.mark.parametrize(
+    ("dzien", "odliczenie"),
+    [
+        pytest.param(ROK_2026, "59.371", id="2026-mnoznik-1"),
+        pytest.param(ROK_2027, "118.742", id="2027-mnoznik-2"),
+    ],
+)
+def test_krew_nie_zaokragla_do_groszy(dzien: date, odliczenie: str) -> None:
+    # 0,4567 l razy 130 zł to 59,371 zł, a w 2027 r. razy 2 to 118,742 zł.
+    krew = DarowiznaRoku(RodzajDarowizny.KREW, None, Decimal("0.4567"), None, None)
+    obliczenie = _licz(darowizny=(krew,), dzien=dzien)
+    assert obliczenie.kwota("darowizna.0").wartosc == Decimal(odliczenie)
+
+
 def test_krew_ilosc_idzie_w_litrach() -> None:
     krew = DarowiznaRoku(RodzajDarowizny.KREW, None, Decimal("0.45"), None, None)
     obliczenie = _licz(darowizny=(krew,), dzien=ROK_2026)
@@ -287,11 +301,18 @@ def test_darowizny_tna_do_6_procent_dochodu() -> None:
     assert obliczenie.kwota("darowizny").wartosc == Decimal("600")
 
 
-def test_limit_darowizn_zaokragla_do_groszy() -> None:
-    # 1 234,56 zł razy 6 % to 74,0736 zł, czyli 74,07 zł.
-    obliczenie = _licz(dochod="1234.56", darowizny=(_pozytek("100"),))
-    assert obliczenie.kwota("darowizny.limit").wartosc == Decimal("74.07")
-    assert obliczenie.kwota("darowizny").wartosc == Decimal("74.07")
+@pytest.mark.parametrize(
+    ("dochod", "limit"),
+    [
+        pytest.param("100000.74", "6000.0444", id="6000-0444"),
+        pytest.param("100000.75", "6000.045", id="6000-045"),
+        pytest.param("1234.56", "74.0736", id="74-0736"),
+    ],
+)
+def test_limit_darowizn_nie_zaokragla_do_groszy(dochod: str, limit: str) -> None:
+    obliczenie = _licz(dochod=dochod, darowizny=(_pozytek("100000"),))
+    assert obliczenie.kwota("darowizny.limit").wartosc == Decimal(limit)
+    assert obliczenie.kwota("darowizny").wartosc == Decimal(limit)
 
 
 def test_darowizna_odrebna_jest_poza_limitem() -> None:

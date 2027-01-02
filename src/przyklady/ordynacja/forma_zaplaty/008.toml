@@ -1,0 +1,53 @@
+opis = "Ryczałt z ewidencji zapłacony gotówką: forma dozwolona, bo art. 61 § 1 obejmuje tylko podatników prowadzących księgę rachunkową albo KPiR."
+na_dzien = 2026-04-01
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "CZYNNY"
+
+[dane]
+kanal = "GOTOWKA"
+mikroprzedsiebiorca = false
+oplata_skarbowa = false
+zwiazany_z_dzialalnoscia = true
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 61 § 1"
+cytat = "Zapłata podatków przez podatników prowadzących działalność gospodarczą i obowiązanych do prowadzenia księgi rachunkowej lub podatkowej księgi przychodów i rozchodów następuje:"
+
+[[rachunek]]
+krok = "dozwolona"
+dzialanie = "ustal"
+z = ["na_dzien"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+dozwolona = true
+
+[[pominiete]]
+pole = "kanal"
+powod = "ewidencja ryczałtu nie ma ograniczenia formy zapłaty, więc kanał płatności nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "mikroprzedsiebiorca"
+powod = "ewidencja ryczałtu nie ma ograniczenia formy zapłaty, więc status mikroprzedsiębiorcy nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "oplata_skarbowa"
+powod = "ewidencja ryczałtu nie ma ograniczenia formy zapłaty, więc cel zapłaty nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "zwiazany_z_dzialalnoscia"
+powod = "ewidencja ryczałtu nie jest księgą rachunkową ani KPiR, więc związek z działalnością nie zmienia wyniku"
+podstawy = []
+
+[autor]
+sesja = "556-G2-OrdB"
+dzien = 2027-01-02

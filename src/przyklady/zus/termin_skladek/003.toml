@@ -69,3 +69,18 @@ podstawy = [1]
 [autor]
 sesja = "209-Z1-PrzykladyZus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B57"
+dzien = 2027-01-02
+skrot = "dc8bfdcd7c9fe82f1d4c89612a51e10e8a54cf4c382d3fb8ae274b5c1f6f84f5"
+podstawy = ["DU/1998/887 art. 47 ust. 1 pkt 4", "DU/1997/926 art. 12 § 5"]
+rachunek = "składki za 2027-01: 20. dzień = 2027-02-20, po przesunięciu 2027-02-22"
+
+[sprawdzenie.ustalenia]
+"zus.termin_skladek" = 2027-02-22
+"zus.termin_skladek.ustawowy" = 2027-02-20
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/887 art. 31."

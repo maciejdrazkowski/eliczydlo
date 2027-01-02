@@ -3,7 +3,7 @@ dzien = "dzien_zdarzenia"
 
 [pola]
 naruszenie = "rodzaj naruszenia: faktury nie wystawiono w KSeF, wystawiono niezgodnie ze wzorem albo nie przesłano w terminie"
-sposob = "sposób wystawienia faktury: w KSeF, offline, niedostępność, awaria, awaria całkowita albo poza KSeF"
+sposob = "sposób wystawienia faktury: w KSeF, offline, niedostępność, awaria, awaria całkowita albo poza KSeF; awaria całkowita pasuje do każdego naruszenia i daje 0"
 podatek = "kwota podatku wykazanego na fakturze, 0 gdy faktura go nie wykazuje"
 naleznosc = "należność ogółem wykazana na fakturze"
 doreczono_decyzje = "dzień doręczenia decyzji o karze, brak gdy decyzji jeszcze nie ma"
@@ -25,10 +25,6 @@ bez_podatku = "faktura nie wykazuje podatku"
 "faktury.kwota_ujemna" = "podatek albo należność jest ujemna"
 "przepisy.brak_reguly" = "dzień naruszenia jest przed 1 lutego 2026, więc przepisu nie ma"
 
-[[watpliwosc]]
-pole = "doreczono_decyzje"
-jednostka = "art. 12 § 5 ustawy Ordynacja podatkowa"
-opis = "Nie wiadomo, czy termin 14 dni z art. 106ni ust. 3 przesuwa się z soboty na poniedziałek. Program nie przesuwa terminu."
 
 [[nieosiagalne]]
 klucz = "bez_podatku"

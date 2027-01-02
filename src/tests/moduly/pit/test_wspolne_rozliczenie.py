@@ -148,6 +148,17 @@ def test_liniowy_lub_ryczalt_w_roku_wylacza_prawo(przepisy: Przepisy) -> None:
     assert _prawo(przepisy, _prawa(liniowy_lub_ryczalt=True)) is False
 
 
+# Opis warunku mówi to samo co art. 6 ust. 8 pkt 1: przychody, koszty, doliczenia albo odliczenia z art. 30c albo ryczałtu.
+def test_liniowy_lub_ryczalt_opisuje_warunek_jak_art_6_ust_8_pkt_1(przepisy: Przepisy) -> None:
+    o = policz(
+        PRAWO_DO_WSPOLNEGO, _prawa(liniowy_lub_ryczalt=True), cechy=JDG_SKALA, na_dzien=DZIEN, przepisy=przepisy
+    )
+    assert o.ustalenie("liniowy_lub_ryczalt").opis == (
+        "Ktoś z małżonków albo dziecko ma w roku przychody, koszty, doliczenia albo odliczenia z art. 30c "
+        "albo ustawy o ryczałcie."
+    )
+
+
 def test_tonaz_lub_przemysl_okretowy_wylacza_prawo(przepisy: Przepisy) -> None:
     assert _prawo(przepisy, _prawa(tonazowy_lub_okretowy=True)) is False
 

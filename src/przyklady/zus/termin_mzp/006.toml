@@ -53,3 +53,18 @@ podstawy = [2, 3]
 [autor]
 sesja = "209-Z1-PrzykladyZus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B57"
+dzien = 2027-01-02
+skrot = "57384f04b3c4b846e20d70c4b4992e51e28631dced3df9909dbbfdf1019d004e"
+podstawy = ["DU/1998/887 art. 36 ust. 14a pkt 1–2", "DU/1998/887 art. 18c ust. 1", "DU/1960/168 art. 57 § 4"]
+rachunek = "zmiana 2025-02-10 poza styczniem: 7 dni = 2025-02-17, po przesunięciu 2025-02-17"
+
+[sprawdzenie.ustalenia]
+"zus.termin_zgloszenia" = 2025-02-17
+"zus.termin_zgloszenia.ustawowy" = 2025-02-17
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/887 art. 123; DU/1998/887 art. 36 ust. 14a pkt 2. Tylko drugi rachunek podaje: DU/1998/887 art. 18c ust. 1; DU/1998/887 art. 36 ust. 14a pkt 1–2."

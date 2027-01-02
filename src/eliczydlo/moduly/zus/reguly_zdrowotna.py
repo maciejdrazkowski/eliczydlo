@@ -16,6 +16,7 @@ from eliczydlo.moduly.zus.dane_zdrowotna import (
 )
 from eliczydlo.moduly.zus.podstawy import UZ_79_1
 from eliczydlo.moduly.zus.podstawy_zdrowotna import (
+    ROZP_5_2,
     UZ_66_1,
     UZ_79A_1,
     UZ_81_2C,
@@ -259,7 +260,7 @@ def _skladka_kwotowa(r: Rachunek, d: DaneKwotowe, udzial_klucz: str | None, pods
         "skladka_surowa", "Składka przed zaokrągleniem", podstawa_zdrowotna, stawka, przepisy=(UZ_79_1,)
     )
     skladka = r.zaokraglij(
-        "skladka_zdrowotna", "Składka zdrowotna", skladka_surowa, Zaokraglenie.GROSZ_OD_POLOWY, (UZ_79_1,)
+        "skladka_zdrowotna", "Składka zdrowotna", skladka_surowa, Zaokraglenie.GROSZ_OD_POLOWY, (UZ_79_1, ROZP_5_2)
     )
     return r.wynik(podstawa_zdrowotna, skladka)
 
@@ -381,7 +382,9 @@ def skladka_ryczaltowa(r: Rachunek, d: DaneSkladkiRyczaltowej) -> Obliczenie:
     skladka_surowa = r.iloczyn(
         "skladka_surowa", "Składka przed zaokrągleniem", podstawa, stawka, przepisy=(UZ_79_1,)
     )
-    skladka = r.zaokraglij("skladka_zdrowotna", "Składka zdrowotna", skladka_surowa, Zaokraglenie.GROSZ_OD_POLOWY, (UZ_79_1,))
+    skladka = r.zaokraglij(
+        "skladka_zdrowotna", "Składka zdrowotna", skladka_surowa, Zaokraglenie.GROSZ_OD_POLOWY, (UZ_79_1, ROZP_5_2)
+    )
     return r.wynik(podstawa, skladka)
 
 
@@ -532,13 +535,13 @@ def skladka_skala(r: Rachunek, d: DaneSkladkiDochodowej) -> Obliczenie:
     surowa = r.iloczyn("skladka_surowa", "Składka przed zaokrągleniem", podstawa, stawka, przepisy=(UZ_79_1,))
     if d.limit_zaliczki is None:
         skladka = r.zaokraglij(
-            "skladka_zdrowotna", "Składka zdrowotna", surowa, Zaokraglenie.GROSZ_OD_POLOWY, (UZ_79_1,)
+            "skladka_zdrowotna", "Składka zdrowotna", surowa, Zaokraglenie.GROSZ_OD_POLOWY, (UZ_79_1, ROZP_5_2)
         )
     else:
         # Na skali składka nie przekracza zaliczki narastającej, bo tak stanowi art. 82 ust. 10 pkt 1.
         przed_limitem = r.zaokraglij(
             "skladka_przed_limitem", "Składka zdrowotna przed limitem zaliczki", surowa, Zaokraglenie.GROSZ_OD_POLOWY,
-            (UZ_79_1,),
+            (UZ_79_1, ROZP_5_2),
         )
         limit = r.dana("limit_zaliczki", "Limit zaliczki na podatek", d.limit_zaliczki, Jednostka.ZL)
         skladka = r.mniejsza(
@@ -567,7 +570,7 @@ def skladka_liniowa(r: Rachunek, d: DaneSkladkiDochodowej) -> Obliczenie:
         "skladka_przed_zaokragleniem", "Składka przed zaokrągleniem", wedlug_stawki, minimalna, przepisy=(UZ_79A_1,)
     )
     skladka = r.zaokraglij(
-        "skladka_zdrowotna", "Składka zdrowotna", surowa, Zaokraglenie.GROSZ_OD_POLOWY, (UZ_79A_1,)
+        "skladka_zdrowotna", "Składka zdrowotna", surowa, Zaokraglenie.GROSZ_OD_POLOWY, (UZ_79A_1, ROZP_5_2)
     )
     return r.wynik(podstawa, skladka)
 

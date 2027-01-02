@@ -1,16 +1,11 @@
-opis = "Punkt 5 i zbycie praw mają stawkę 8,5 %, bez kodu w tabeli."
+opis = "Punkt 5 i zbycie praw: zbycie praw ma własne 10 % i do podziału się nie liczy, więc zostaje jeden punkt i program odmawia."
 
 na_dzien = 2026-12-31
 
 [[pominiete]]
-pole = "punkty"
-powod = "Punkty wybierają wiersze tabeli stawek, a w rachunku są stawki z faktów."
-podstawy = [1]
-
-[[pominiete]]
 pole = "ewidencja_dla_kazdego_rodzaju"
-powod = "Gdy ewidencja pozwala ustalić każdy rodzaj, liczą się stawki punktów, a pole tylko wybiera gałąź."
-podstawy = [1]
+powod = "Odmowa przychodzi przed wyborem stawki, więc ewidencja nie wchodzi do rachunku."
+podstawy = []
 
 [cechy]
 forma = "JDG"
@@ -22,36 +17,11 @@ vat = "ZWOLNIONY"
 punkty = ["P5", "ZBYCIE_PRAW"]
 ewidencja_dla_kazdego_rodzaju = true
 
-[[podstawa]]
-eli = "DU/1998/930"
-jednostka = "art. 12 ust. 3"
-cytat = "wynosi 8,5 % przychodów, z tym że"
-
-[[fakt]]
-id = "k_inne"
-klucz = "ryczalt.stawka_zastepcza/inne/stawka"
-wartosc = "0.085"
-podstawy = [1]
-
-[[rachunek]]
-krok = "stawka"
-dzialanie = "przyjmij"
-z = ["fakt.k_inne"]
-wynik = "0.085"
-podstawy = [1]
-
-[[rachunek]]
-krok = "kilka_stawek"
-dzialanie = "ustal"
-z = ["fakt.k_inne"]
-wynik = false
-podstawy = [1]
-
-[wynik]
-stawka = "0.085"
-
-[ustalenia]
-kilka_stawek = false
+[odmowa]
+kod = "ryczalt.jedna_stawka"
+pole = "punkty"
+z = []
+podstawy = []
 
 [autor]
 sesja = "306-E26-RyczaltC"

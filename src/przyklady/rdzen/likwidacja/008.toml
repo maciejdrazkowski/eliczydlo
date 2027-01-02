@@ -144,3 +144,25 @@ podzial_od = 2027-03-02
 [autor]
 sesja = "67-K1-N10-4-2"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B39"
+dzien = 2027-01-02
+skrot = "0c32dba23a35bb5e0a0297b6772ebe30864d54319c44926c9bbb1fdb84ab7abb"
+podstawy = ["DU/2000/1037 art. 274 § 2", "DU/1997/926 art. 116b § 1", "DU/2000/1037 art. 270 pkt 2", "DU/2000/1037 art. 279", "DU/2000/1037 art. 286 § 1", "DU/1964/93 art. 112", "DU/1964/93 art. 115", "DU/1951/28 art. 1"]
+rachunek = "ogloszenie 2026-08-31 +3 mies. = 2026-11-30 (pon); +6 mies. = 2027-02-28 (niedz), przesuniete na 2027-03-01; podzial od 2027-03-02 (KSH 286 § 1)"
+
+[sprawdzenie.ustalenia]
+"oznaczenie_firmy" = "w likwidacji"
+"odpowiadaja_likwidatorzy" = true
+"ogloszono" = true
+"ogloszenie_przed_otwarciem" = false
+"rdzen.likwidacja_wezwanie" = 2026-11-30
+"rdzen.likwidacja_wezwanie.ustawowy" = 2026-11-30
+"rdzen.likwidacja_podzial_majatku" = 2027-03-01
+"rdzen.likwidacja_podzial_majatku.ustawowy" = 2027-02-28
+"podzial_od" = 2027-03-02
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1951/28 art. 1; DU/1964/93 art. 112; DU/2000/1037 art. 270 pkt 2."

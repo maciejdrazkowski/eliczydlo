@@ -1,4 +1,4 @@
-opis = "Braku deklaracji w VAT, bez zaniżenia: art. 56b pkt 3 daje stawkę podwyższoną; kod podaje podstawę pkt 2 i 56ba, więc różnica w podstawie."
+opis = "Brak deklaracji w VAT i brak zapłaty w chwili ujawnienia, bez zaniżenia: art. 56b pkt 3 daje stawkę podwyższoną. Art. 56ba nie wchodzi, bo nie ustalono dodatkowego zobowiązania z art. 112b albo 112c VAT."
 na_dzien = 2026-01-26
 brak = ["termin_deklaracji", "korekta", "zanizenie", "nalezna"]
 
@@ -10,6 +10,7 @@ vat = "CZYNNY"
 
 [dane]
 podatek_vat = true
+podatek_akcyzowy = false
 ujawnienie = "BRAK_DEKLARACJI"
 zaplata = 2026-01-26
 dzien_po_terminie = 2026-01-27
@@ -36,6 +37,11 @@ dzialanie = "ustal"
 z = ["dane.ujawnienie", "dane.podatek_vat", "dane.sankcja_vat"]
 wynik = "PODWYZSZONA"
 podstawy = [1]
+
+[[pominiete]]
+pole = "podatek_akcyzowy"
+powod = "zaleglosc dotyczy VAT, wiec regula nie czyta pola akcyzy"
+podstawy = []
 
 [autor]
 sesja = "266-E14-Ord-Ulgi"

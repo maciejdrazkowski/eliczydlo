@@ -112,3 +112,18 @@ podstawy = [3]
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B48"
+dzien = 2027-01-02
+skrot = "eda9623976b7e6b31bada65c2608c9e94836eda2bf15142686a55922ec60e17a"
+podstawy = ["DU/2025/1294 § 8 ust. 1 pkt 6"]
+rachunek = "amortyzowany ST bez stawki amortyzacyjnej (§ 8 ust. 1 pkt 6)."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.wykaz_brak_danych"
+pole = "stawka_amortyzacji"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2025/1294 § 10 ust. 1; DU/2025/1294 § 8 ust. 2."

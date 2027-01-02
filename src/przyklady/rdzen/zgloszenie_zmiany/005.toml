@@ -1,4 +1,4 @@
-opis = "Spółka cywilna, zmiana nazwiska wspólnika: CEIDG wspólnika do 17.03.2026."
+opis = "Spółka cywilna, zmiana nazwiska wspólnika: CEIDG wspólnika i NIP-2 spółki do 17.03.2026."
 na_dzien = 2026-03-10
 
 [cechy]
@@ -17,12 +17,19 @@ czesc = "liczba"
 wartosc = "7"
 podstawy = [1]
 
+[[fakt]]
+id = "liczba_nip"
+klucz = "rdzen.termin_aktualizacji_nip"
+czesc = "liczba"
+wartosc = "7"
+podstawy = [3]
+
 [[rachunek]]
 krok = "gdzie"
 dzialanie = "ustal"
 z = ["dane.zmiana"]
-wynik = "CEIDG wspólnika"
-podstawy = [1]
+wynik = "CEIDG wspólnika i urząd skarbowy, NIP-2"
+podstawy = [1, 2, 3]
 
 [[rachunek]]
 krok = "rdzen.termin_zmiany_ceidg"
@@ -31,14 +38,32 @@ z = ["na_dzien", "fakt.liczba"]
 wynik = 2026-03-17
 podstawy = [1]
 
+[[rachunek]]
+krok = "rdzen.termin_aktualizacji_nip"
+dzialanie = "przesun:DNI"
+z = ["na_dzien", "fakt.liczba_nip"]
+wynik = 2026-03-17
+podstawy = [3]
+
 [[podstawa]]
 eli = "DU/2018/647"
 jednostka = "art. 15 ust. 1 pkt 1 lit. a"
 cytat = "w terminie 7 dni od dnia zmiany danych, o których mowa w art. 5 ust. 1 pkt 1, z wyjątkiem danych w zakresie numeru PESEL, pkt 2, 5–8"
 
+[[podstawa]]
+eli = "DU/1995/702"
+jednostka = "art. 5 ust. 3"
+cytat = "dane dotyczące wspólników, w tym również identyfikator podatkowy poszczególnych wspólników"
+
+[[podstawa]]
+eli = "DU/1995/702"
+jednostka = "art. 9 ust. 1"
+cytat = "niepóźniej niż w terminie 7 dni od dnia, w którym nastąpiła zmiana danych"
+
 [ustalenia]
-"gdzie" = "CEIDG wspólnika"
+"gdzie" = "CEIDG wspólnika i urząd skarbowy, NIP-2"
 "rdzen.termin_zmiany_ceidg" = 2026-03-17
+"rdzen.termin_aktualizacji_nip" = 2026-03-17
 
 [autor]
 sesja = "308-E28-RdzenB"

@@ -95,7 +95,8 @@ OPERACJE_ULGI: tuple[OperacjaUlgi, ...] = (
         wykonaj=usluga.wynik_stawki,
         pola=(
             PoleWejscia(nazwa="kwota", etykieta="Zaległość bez odsetek, w złotych z groszami"),
-            PoleWejscia(nazwa="podatek_vat", etykieta="Zaległość w VAT albo w akcyzie"),
+            PoleWejscia(nazwa="podatek_vat", etykieta="Zaległość w podatku od towarów i usług"),
+            PoleWejscia(nazwa="podatek_akcyzowy", etykieta="Zaległość w podatku akcyzowym", nieobowiazkowe=True),
             PoleWejscia(nazwa="ujawnienie", etykieta="Jak ujawniono zaległość", nazwy=_NAZWY_UJAWNIENIA),
             PoleWejscia(nazwa="termin_deklaracji", etykieta="Termin złożenia deklaracji", nieobowiazkowe=True),
             PoleWejscia(nazwa="korekta", etykieta="Dzień złożenia korekty", nieobowiazkowe=True),
@@ -147,7 +148,7 @@ OPERACJE_ULGI: tuple[OperacjaUlgi, ...] = (
         wykonaj=usluga.wynik_umorzenia,
         pola=(
             PoleWejscia(nazwa="wniosek", etykieta="Dzień złożenia wniosku"),
-            PoleWejscia(nazwa="rok_podatkowy_od", etykieta="Początek roku podatkowego, którego dotyczy wniosek"),
+            PoleWejscia(nazwa="rok_podatkowy_od", etykieta="Początek roku podatkowego, w którym złożono wniosek"),
             PoleWejscia(nazwa="kwota_w_roku", etykieta="Suma wniosków do tego organu w roku, w złotych z groszami"),
             PoleWejscia(nazwa="wezwanie", etykieta="Organ wezwał przed upływem terminu"),
             PoleWejscia(

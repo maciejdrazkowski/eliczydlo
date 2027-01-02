@@ -9,8 +9,8 @@ vat = "CZYNNY"
 
 [dane]
 poczatek_roku = 2027-01-01
-dzien_umowy = 2026-06-01
-dzien_splaty = 2031-06-01
+dzien_umowy = 2027-06-01
+dzien_splaty = 2032-06-01
 oprocentowanie_z_obwieszczenia = true
 stopa_zmienna_co_3_miesiace = false
 inne_oplaty = false
@@ -83,7 +83,7 @@ podstawy = [6]
 krok = "koniec_okresu_pozyczki"
 dzialanie = "przesun:LATA"
 z = ["dane.dzien_umowy", "fakt.lata"]
-wynik = 2031-06-01
+wynik = 2032-06-01
 podstawy = [3]
 [[rachunek]]
 krok = "okres_w_granicy"

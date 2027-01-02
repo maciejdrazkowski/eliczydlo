@@ -28,6 +28,6 @@ wolno_dzielic = "czy wolno podzielić majątek"
 [odmowy]
 "rdzen.likwidacja_tylko_spolka" = "likwidacja dotyczy osoby fizycznej albo spółki cywilnej"
 "rdzen.likwidacja_brak_wzorca" = "przy uchwale elektronicznej nie wiadomo, czy umowa była w S24"
-"rdzen.likwidacja_forma_uchwaly" = "umowy nie zawarto w S24, więc uchwała wymaga protokołu notariusza"
+"rdzen.likwidacja_forma_uchwaly" = "pole przyczyna: umowy nie zawarto w S24, więc uchwała wymaga protokołu notariusza"
 "rdzen.likwidacja_ogloszenie_za_wczesne" = "ogłoszenie jest wcześniej niż otwarcie likwidacji"
 "rdzen.likwidacja_brak_odpowiedzi_dlugi" = "nie wiadomo, czy długi są spłacone, a podział ma datę"

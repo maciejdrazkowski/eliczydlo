@@ -41,3 +41,17 @@ podstawy = [1]
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B50"
+dzien = 2027-01-02
+skrot = "15cd702f3e7397509c1fc465911d14446d73687aa8d08dd96231bcde7e460b2d"
+podstawy = ["DU/1998/930 art. 12 ust. 1 pkt 7"]
+rachunek = "Spółka prowadzi księgi rachunkowe i opodatkowanie CIT, nie ewidencję przychodów ryczałtu"
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.inna_ksiega"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 6 ust. 1. Tylko drugi rachunek podaje: DU/1998/930 art. 12 ust. 1 pkt 7."

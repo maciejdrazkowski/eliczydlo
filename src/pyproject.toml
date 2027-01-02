@@ -311,6 +311,7 @@ eliczydlo = [
     # Dane nowego silnika: przepisy z datami, migracje i losy tabel. Program czyta je
     # w czasie pracy, więc bez nich instalacja z koła nie policzy niczego.
     "przepisy/**/*.toml",
+    "przepisy/*.tsv",
     "moduly/**/*.toml",
     "moduly/**/*.csv",
     "moduly/**/*.tsv",

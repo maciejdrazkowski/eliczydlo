@@ -167,3 +167,27 @@ wolno_dzielic = true
 [autor]
 sesja = "67-K1-N10-4-2"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B39"
+dzien = 2027-01-02
+skrot = "f5531d52825c1a86e23a0bd22b093899503cea12c2e5831c3d15202e9b43b092"
+podstawy = ["DU/2000/1037 art. 274 § 2", "DU/1997/926 art. 116b § 1", "DU/2000/1037 art. 270 pkt 2", "DU/2000/1037 art. 279", "DU/2000/1037 art. 286 § 1", "DU/1964/93 art. 112"]
+rachunek = "ogloszenie 2027-03-15 +3 mies. = 2027-06-15 (wt); +6 mies. = 2027-09-15 (śr); podzial od 2027-09-16 (KSH 286 § 1); podzial 2027-09-16 po koncu zakazu 2027-09-15; zobowiazania_splacone = true"
+
+[sprawdzenie.ustalenia]
+"oznaczenie_firmy" = "w likwidacji"
+"odpowiadaja_likwidatorzy" = true
+"ogloszono" = true
+"ogloszenie_przed_otwarciem" = false
+"rdzen.likwidacja_wezwanie" = 2027-06-15
+"rdzen.likwidacja_wezwanie.ustawowy" = 2027-06-15
+"rdzen.likwidacja_podzial_majatku" = 2027-09-15
+"rdzen.likwidacja_podzial_majatku.ustawowy" = 2027-09-15
+"podzial_od" = 2027-09-16
+"po_szesciu_miesiacach" = true
+"wolno_dzielic" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1964/93 art. 115; DU/2000/1037 art. 275 § 2. Tylko drugi rachunek podaje: DU/1964/93 art. 112; DU/2000/1037 art. 270 pkt 2."

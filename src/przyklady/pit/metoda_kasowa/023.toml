@@ -1,0 +1,43 @@
+opis = "Spółka cywilna: metoda kasowa dotyczy tylko działalności prowadzonej samodzielnie, więc program odmawia."
+na_dzien = 2026-01-01
+brak = ["data_rezygnacji", "rozpoczecie"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+wybor_z_lat = false
+przychod_poprzedni = "100000"
+data_oswiadczenia = 2026-02-20
+
+[[pominiete]]
+pole = "wybor_z_lat"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "przychod_poprzedni"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "data_oswiadczenia"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14c ust. 1"
+cytat = "Podatnik, w tym podatnik rozpoczynający prowadzenie działalności gospodarczej, osiągający przychody z działalności gospodarczej prowadzonej samodzielnie stosuje metodę kasową rozliczania przychodów, jeżeli łącznie są spełnione następujące warunki:"
+
+[odmowa]
+kod = "pit.kasowa_tylko_samodzielna"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "557-G3-PitB"
+dzien = 2027-01-02

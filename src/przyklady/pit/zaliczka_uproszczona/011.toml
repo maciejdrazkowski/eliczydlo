@@ -1,6 +1,6 @@
 opis = "Liniowy, I 2026: brak składki zdrowotnej w miesiącu, więc program nie liczy obniżki i zaliczki uproszczonej."
 na_dzien = 2026-01-31
-brak = ["zdrowotna_w_miesiacu", "zlozone_dwa_lata_wczesniej"]
+brak = ["zdrowotna_w_miesiacu"]
 
 [cechy]
 forma = "JDG"
@@ -9,28 +9,77 @@ opodatkowanie = "LINIOWY"
 vat = "CZYNNY"
 
 [dane]
+zlozone_dwa_lata_wczesniej = []
 pierwszy_rok_dzialalnosci = "2020"
 zdrowotna_wykorzystana = "0"
 bez_zaliczki = false
+
+[[pominiete]]
+pole = "zlozone_dwa_lata_wczesniej"
+powod = "pierwsze zeznanie wykazuje dochód ponad próg albo odmowa zapada wcześniej, więc drugie zeznanie nie wchodzi do rachunku"
+podstawy = []
+
+[dane.miesiac]
+od = 2026-01-01
+do = 2026-01-31
 
 [[dane.zlozone_rok_wczesniej]]
 rok_dochodu = "2024"
 zlozono = 2025-04-20
 dochod = "120000.00"
 
-[dane.miesiac]
-od = 2026-01-01
-do = 2026-01-31
-
-[[pominiete]]
-pole = "pierwszy_rok_dzialalnosci"
-powod = "rok rozpoczęcia nie wchodzi, bo odmowa dotyczy składki zdrowotnej"
-podstawy = []
-
 [[pominiete]]
 pole = "bez_zaliczki"
 powod = "zawieszenie nie dotyczy tego przykładu"
 podstawy = []
+
+[[fakt]]
+id = "zmniejszenie"
+klucz = "pit.skala/1/zmniejszenie"
+wartosc = "3600"
+podstawy = [4]
+
+[[fakt]]
+id = "stawka"
+klucz = "pit.skala/1/stawka"
+wartosc = "0.12"
+podstawy = [4]
+
+[[fakt]]
+id = "stawka_uproszczona"
+klucz = "pit.uproszczona_stawka"
+wartosc = "0.19"
+podstawy = [6]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 6b"
+cytat = "mogą wpłacać zaliczki miesięczne w danym roku podatkowym w uproszczonej formie w wysokości 1/12 kwoty obliczonej"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 6b"
+cytat = "nie są możliwe wpłaty zaliczek w uproszczonej formie"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 6e"
+cytat = "nie mają zastosowania do podatników, którzy po raz pierwszy podjęli działalność w roku podatkowym albo w roku poprzedzającym rok podatkowy"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27 ust. 1"
+cytat = "12 % minus kwota zmniejszająca podatek 3600 zł"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące mniej niż 50 groszy pomija się, a końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 6h"
+cytat = "przy zastosowaniu stawki podatku w wysokości 19 %"
 
 [[podstawa]]
 eli = "DU/1991/350"
@@ -44,11 +93,46 @@ z = ["dane.miesiac.od"]
 wynik = "0"
 podstawy = [1]
 
+[[rachunek]]
+krok = "nie_za_wczesnie"
+dzialanie = "ustal"
+z = ["dane.pierwszy_rok_dzialalnosci", "dane.miesiac.od"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "prog"
+dzialanie = "iloraz"
+z = ["fakt.zmniejszenie", "fakt.stawka"]
+wynik = "30000"
+podstawy = [4]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "ustal"
+z = ["dane.zlozone_rok_wczesniej.0.dochod", "krok.prog", "krok.nie_za_wczesnie"]
+wynik = "120000"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "podatek_przed_zaokragleniem"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "fakt.stawka_uproszczona"]
+wynik = "22800"
+podstawy = [6]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_przed_zaokragleniem"]
+wynik = "22800"
+podstawy = [5]
+
 [odmowa]
 kod = "pit.brak_zdrowotnej"
 pole = "zdrowotna_w_miesiacu"
 z = ["dane.zdrowotna_wykorzystana"]
-podstawy = [1]
+podstawy = [7]
 
 [autor]
 sesja = "334-E43-PitZaliczki"

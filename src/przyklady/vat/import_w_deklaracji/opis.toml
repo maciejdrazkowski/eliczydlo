@@ -17,5 +17,5 @@ w_deklaracji = "import można wykazać w deklaracji za okres powstania długu ce
 "vat.import_korekta" = "ostatni dzień czwartego miesiąca od miesiąca następującego po powstaniu długu celnego"
 
 [odmowy]
-"vat.import_bez_warunkow" = "import zapisywany z danymi warunków, a warunki art. 33a ust. 2 i 3 nie są spełnione; pole zaswiadczenia"
+"vat.import_bez_warunkow" = "Reguła nie odmawia: przy niespełnionych warunkach ustala w_deklaracji = false. Odmowę vat.import_bez_warunkow (pole import_33a) daje dopiero zapis importu."
 "vat.import_zwolniony" = "firma zwolniona z VAT; art. 33a ust. 1 dotyczy podatnika VAT czynnego"

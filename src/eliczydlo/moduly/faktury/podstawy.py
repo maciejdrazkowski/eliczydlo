@@ -177,6 +177,12 @@ VAT_106NI_4 = Podstawa(
     "art. 106ni ust. 4",
     "W przypadku niedopełnienia przez podatnika obowiązku, o którym mowa w art. 106ga ust. 1, art. 106nda ust. 2, art. 106nf ust. 4 lub art. 106nh ust. 2, nie wszczyna się postępowania w sprawach o przestępstwa skarbowe lub wykroczenia skarbowe.",
 )
+# Ustawa nowelizująca skreśla „lub 3” w art. 106ni ust. 1 pkt 2, więc awaria całkowita nie jest objęta karą za niezgodny wzór.
+NOWELA_1745_2_1 = Podstawa(
+    "DU/2026/1745",
+    "art. 2 pkt 1",
+    "w art. 1 w pkt 24, w art. 106ni w ust. 1 w pkt 2 skreśla się wyrazy „lub 3”",
+)
 VAT_109A = Podstawa(
     "DU/2004/535",
     "art. 109a",

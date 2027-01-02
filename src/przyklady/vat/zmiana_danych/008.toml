@@ -26,3 +26,14 @@ podstawy = [1]
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B56"
+dzien = 2027-01-02
+skrot = "c2d9bb6356c0a3ebf9c7b800dde71736dc5ab59777518f4bf96f350e2250c559"
+podstawy = ["DU/2004/535 art. 96 ust. 12"]
+rachunek = "W 2026 r. wyjątek dla danych z NIP nie działa, gdy zmienia się urząd; brak tej danej."
+
+[sprawdzenie.odmowa]
+kod = "vat.brak_odpowiedzi_o_urzedzie"
+pole = "zmiana_urzedu"

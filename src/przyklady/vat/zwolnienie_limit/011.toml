@@ -110,3 +110,24 @@ czynnosc_przekraczajaca = "C2"
 [autor]
 sesja = "169-E1-PrzykladyVatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B56"
+dzien = 2027-01-02
+skrot = "771fc01c0faf296dc7c52031814d90b0f35d23dedaab52417eba37a0554186eb"
+podstawy = ["DU/2004/535 art. 113 ust. 1, 1a, 2, 5, 11", "DU/2026/1270 art. 1 pkt 29, art. 9"]
+rachunek = "Sprzedaż 2027 r. narastająco do C2 = 240100.00 > 240000.00; nadwyżka 100.00; zwolnienie traci moc od C2."
+
+[sprawdzenie.wynik]
+"wartosc_poprzedniego_roku" = "0.00"
+"wartosc_sprzedazy" = "240100.00"
+"nadwyzka" = "100.00"
+
+[sprawdzenie.ustalenia]
+"zwolnienie" = false
+"poprzedni_rok_ponad_limit" = false
+"czynnosc_przekraczajaca" = "C2"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 113 ust. 1; DU/2004/535 art. 113 ust. 1a; DU/2004/535 art. 113 ust. 5. Tylko drugi rachunek podaje: DU/2004/535 art. 113 ust. 1, 1a, 2, 5, 11; DU/2026/1270 art. 1 pkt 29, art. 9."

@@ -31,3 +31,13 @@ moze_zadac = true
 [autor]
 sesja = "325-E36-OrdD"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B68"
+dzien = 2027-01-02
+skrot = "2738737dd6f6879c46e55b64911469f6912fb59c31a34e07c966bdb96bab8672"
+podstawy = ["DU/1997/926 art. 193a § 1"]
+rachunek = "Księgi podatkowe (KPiR) prowadzone programem; KSIEGA nie jest wyłączona przez § 1a; tekst DU/2026/622, stan 2026-04-21."
+
+[sprawdzenie.ustalenia]
+"moze_zadac" = true

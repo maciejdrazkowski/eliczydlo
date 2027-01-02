@@ -31,3 +31,13 @@ moze_zadac = true
 [autor]
 sesja = "325-E36-OrdD"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B68"
+dzien = 2027-01-02
+skrot = "1a500fbdce9df34d97645d39b75ae577572e14065f48317d6ac5569cc9858809"
+podstawy = ["DU/1997/926 art. 193a § 1"]
+rachunek = "KPiR prowadzona programem; dokument magazynowy traktowany jako dowód księgowy, § 1a go nie wyłącza."
+
+[sprawdzenie.ustalenia]
+"moze_zadac" = true

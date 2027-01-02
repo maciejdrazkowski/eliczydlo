@@ -40,26 +40,26 @@ podstawy = [4, 5]
 id = "koszty_upomnienia"
 klucz = "rdzen.koszty_upomnienia"
 wartosc = "16"
-podstawy = [9, 10]
+podstawy = [8, 9]
 
 [[fakt]]
 id = "krotnosc"
 klucz = "ordynacja.nadplata_krotnosc"
 wartosc = "2"
-podstawy = [10]
+podstawy = [9]
 
 [[fakt]]
 id = "dni_roku"
 klucz = "rdzen.dni_roku_odsetek"
 wartosc = "365"
-podstawy = [11]
+podstawy = [10]
 
 [[fakt]]
 id = "w2026_03"
 klucz = "rdzen.stawka_odsetek_zwloki"
 wartosc = "0.105"
 dzien = 2026-03-05
-podstawy = [12, 13]
+podstawy = [11, 12]
 
 [[podstawa]]
 eli = "DU/1997/926"
@@ -95,11 +95,6 @@ cytat = "jeżeli nadpłata nie została zwrócona w terminie 30 dni od dnia wyda
 eli = "DU/1997/926"
 jednostka = "art. 78 § 3 pkt 3 lit. a"
 cytat = "od dnia złożenia wniosku o stwierdzenie nadpłaty albo skorygowanej deklaracji, o której mowa w art. 165 § 8a:"
-
-[[podstawa]]
-eli = "DU/1997/926"
-jednostka = "art. 78 § 3 pkt 1"
-cytat = "w przypadkach przewidzianych w art. 77 § 1 pkt 1 i 3 – od dnia powstania nadpłaty"
 
 [[podstawa]]
 eli = "DU/2021/67"
@@ -190,63 +185,63 @@ krok = "od_dnia"
 dzialanie = "ustal"
 z = ["dane.wniosek"]
 wynik = 2026-04-01
-podstawy = [8]
+podstawy = [7]
 
 [[rachunek]]
 krok = "prog"
 dzialanie = "iloczyn"
 z = ["fakt.koszty_upomnienia", "fakt.krotnosc"]
 wynik = "32"
-podstawy = [10]
+podstawy = [9]
 
 [[rachunek]]
 krok = "ponizej_progu"
 dzialanie = "porownaj:NIE_WIEKSZE"
 z = ["dane.kwota", "krok.prog"]
 wynik = false
-podstawy = [10]
+podstawy = [9]
 
 [[rachunek]]
 krok = "dni_0"
 dzialanie = "dni"
 z = ["krok.od_dnia", "dane.zwrot"]
 wynik = "93"
-podstawy = [2]
+podstawy = [13]
 
 [[rachunek]]
 krok = "licznik_0"
 dzialanie = "iloczyn"
 z = ["dane.kwota", "fakt.w2026_03", "krok.dni_0"]
 wynik = "97650.000"
-podstawy = [11]
+podstawy = [10]
 
 [[rachunek]]
 krok = "licznik"
 dzialanie = "suma"
 z = ["krok.licznik_0"]
 wynik = "97650.000"
-podstawy = [11]
+podstawy = [10]
 
 [[rachunek]]
 krok = "odsetki_okresu"
 dzialanie = "iloraz"
 z = ["krok.licznik", "fakt.dni_roku"]
 wynik = "267.5342465753424657534246575"
-podstawy = [11]
+podstawy = [10]
 
 [[rachunek]]
 krok = "oprocentowanie_surowe"
 dzialanie = "suma"
 z = ["krok.odsetki_okresu"]
 wynik = "267.5342465753424657534246575"
-podstawy = [14]
+podstawy = [13]
 
 [[rachunek]]
 krok = "oprocentowanie"
 dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
 z = ["krok.oprocentowanie_surowe"]
 wynik = "268"
-podstawy = [15]
+podstawy = [14]
 
 [[pominiete]]
 pole = "zrodlo"

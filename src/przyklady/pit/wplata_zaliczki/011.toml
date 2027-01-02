@@ -1,0 +1,118 @@
+opis = "Uproszczona forma zaliczek: w marcu 2026 płaci się 1/12 podatku z zeznania za 2025 (300 zł), a wpłacono 600 zł za styczeń i luty."
+na_dzien = 2026-03-31
+brak = ["podatek_od_poczatku_roku"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+tryb = "UPROSZCZONE"
+zaliczka = "300"
+wymagane_wczesniej = "600"
+wplacone_do_terminu = "600"
+wplacone_razem = "600"
+bez_zaliczki = false
+
+[[pominiete]]
+pole = "wplacone_do_terminu"
+powod = "przy formie uproszczonej próg z ust. 15 nie jest sprawdzany, więc wpłaty do terminu nie wchodzą do rachunku"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 6b"
+cytat = "mogą wpłacać zaliczki miesięczne w danym roku podatkowym w uproszczonej formie w wysokości 1/12 kwoty obliczonej"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 15"
+cytat = "obliczonej według zasad określonych w ust. 3 i ust. 3f–3h"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 44 ust. 6"
+cytat = "Zaliczki miesięczne od dochodów wymienionych w ust. 1, wpłaca się w terminie do 20 dnia każdego miesiąca za miesiąc poprzedni."
+
+[[fakt]]
+id = "termin_miesiecy"
+klucz = "pit.zaliczka_miesieczna"
+czesc = "miesiecy_po"
+wartosc = "1"
+podstawy = [3]
+
+[[fakt]]
+id = "termin_dzien"
+klucz = "pit.zaliczka_miesieczna"
+czesc = "dzien"
+wartosc = "20"
+podstawy = [2]
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["na_dzien"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "wymagane"
+dzialanie = "suma"
+z = ["dane.wymagane_wczesniej", "dane.zaliczka"]
+wynik = "900"
+podstawy = [3]
+
+[[rachunek]]
+krok = "nalezna_za_okres"
+dzialanie = "roznica"
+z = ["krok.wymagane", "dane.wymagane_wczesniej"]
+wynik = "300"
+podstawy = []
+
+[[rachunek]]
+krok = "zalegla_raw"
+dzialanie = "roznica"
+z = ["dane.wymagane_wczesniej", "dane.wplacone_razem"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "zalegla_wczesniejsza"
+dzialanie = "wieksza"
+z = ["krok.zalegla_raw", "krok.zero"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "do_zaplaty_raw"
+dzialanie = "roznica"
+z = ["krok.wymagane", "dane.wplacone_razem"]
+wynik = "300"
+podstawy = []
+
+[[rachunek]]
+krok = "do_zaplaty"
+dzialanie = "wieksza"
+z = ["krok.do_zaplaty_raw", "krok.zero"]
+wynik = "300"
+podstawy = []
+
+[[rachunek]]
+krok = "dobrowolna"
+dzialanie = "ustal"
+z = ["dane.tryb", "dane.bez_zaliczki"]
+wynik = "0"
+podstawy = [2]
+
+[wynik]
+wymagane = "900"
+nalezna_za_okres = "300"
+zalegla_wczesniejsza = "0"
+do_zaplaty = "300"
+dobrowolna = "0"
+
+[autor]
+sesja = "558-G4-PitC"
+dzien = 2027-01-02

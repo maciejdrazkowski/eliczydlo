@@ -82,3 +82,18 @@ bez_odsetek_do = 2027-05-24
 [autor]
 sesja = "325-E36-OrdD"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B64"
+dzien = 2027-01-02
+skrot = "d3beaff108d2227cb1e8c59cf869dab856c6a1e5a15a87e9ead523a353d79acc"
+podstawy = ["DU/2016/1947 art. 35cb ust. 2-3", "DU/1997/926 art. 274 § 3", "DU/1997/926 art. 12 § 1"]
+rachunek = "Termin płatności 2027-04-30; korekta organu doręczona 2027-05-10: bez odsetek od 2027-05-01 do upływu 14-dniowego sprzeciwu 2027-05-24 (art. 35cb ust. 2, art. 274 § 3)."
+
+[sprawdzenie.ustalenia]
+"bez_odsetek_od" = 2027-05-01
+"bez_odsetek_do" = 2027-05-24
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5; DU/2016/1947 art. 35cb ust. 2. Tylko drugi rachunek podaje: DU/2016/1947 art. 35cb ust. 2-3."

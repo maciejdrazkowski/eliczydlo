@@ -14,3 +14,8 @@ termin = "dzień, w którym upływa termin po przesunięciu na dzień roboczy, p
 [odmowy]
 "cit.nie_podatnik" = "podatnik nie jest spółką na ryczałcie od dochodów spółek, więc nie ma tego terminu"
 "przepisy.brak_reguly" = "dzień zdarzenia jest przed 18.03.2026, a program nie zna terminu na ten dzień"
+
+[[watpliwosc]]
+pole = "zdarzenie_przyspieszajace"
+jednostka = "art. 28t ust. 3"
+opis = "Przepis mówi, że termin zapłaty upływa z dniem poprzedzającym dzień zdarzenia, ale nie mówi wprost, czy zdarzenie wypadające w ostatnim dniu terminu go skraca. Odczyt ostrożniejszy (w programie i w przykładzie 013): zdarzenie 31.03.2028 skraca termin, który upływa 30.03.2028. Drugi odczyt: zdarzenie skraca termin tylko wtedy, gdy wypada przed jego ostatnim dniem, więc przy zdarzeniu 31.03.2028 termin zostaje 31.03.2028. Ordynacja podatkowa art. 2a (DU/1997/926): niedające się usunąć wątpliwości co do treści przepisów prawa podatkowego rozstrzyga się na korzyść podatnika, a to przemawia za drugim odczytem, czyli przeciwko wyborowi 30.03.2028. Do decyzji właściciela."

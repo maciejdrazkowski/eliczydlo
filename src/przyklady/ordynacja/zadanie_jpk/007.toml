@@ -36,3 +36,17 @@ moze_zadac = false
 [autor]
 sesja = "325-E36-OrdD"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B68"
+dzien = 2027-01-02
+skrot = "4d89c9dbfd98956269f4307dd7aba6e4eb340bf1e57341dd1ee36d9700c3e01a"
+podstawy = ["DU/1997/926 art. 193a § 1a pkt 1"]
+rachunek = "Dzień 2026-04-21: DU/2026/622 (stan 2026-04-21), faktura ustrukturyzowana wyłączona z § 1 przez § 1a pkt 1."
+
+[sprawdzenie.ustalenia]
+"moze_zadac" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 193a § 1."

@@ -28,7 +28,7 @@ mozna_poza_ksef = "można wystawić poza KSeF"
 limit_2024 = "sprzedaż w 2024 r. mieści się w limicie"
 limit_miesiaca = "faktury poza KSeF mieszczą się w limicie miesiąca"
 "faktury.obowiazek_ksef" = "obowiązek wystawiania faktur ustrukturyzowanych obowiązuje w dniu"
-"faktury.poza_ksef_145l" = "okres odroczenia dla podatników do 200 mln zł obowiązuje"
+"faktury.poza_ksef_145l" = "okres z art. 145l VAT obowiązuje w tym dniu"
 "faktury.poza_ksef_145m" = "limit 10 000 zł miesięcznie obowiązuje"
 "faktury.poza_ksef_145n" = "wyjątek dla kas rejestrujących i paragonów obowiązuje"
 
@@ -45,3 +45,8 @@ opis = "Przepis nie mówi, czy prawo do faktur poza KSeF wraca w kolejnym miesi�
 pole = "brutto"
 jednostka = "art. 145m ust. 2"
 opis = "Czy faktura, która przekroczyła limit i poszła do KSeF, jest fakturą, którą przekroczono wartość. Przyjęto, że tak."
+
+[[watpliwosc]]
+pole = "stan_ksef"
+jednostka = "art. 106ne ust. 1"
+opis = "W dniu zakończenia awarii sposób wystawienia zależy od godziny z komunikatu, a przepis tej godziny nie podaje. Drugi odczyt: cały dzień zakończenia awarii liczy się jak awaria. Przykłady 034 do 036 zakładają, że w tym dniu wolno wystawić w KSeF."

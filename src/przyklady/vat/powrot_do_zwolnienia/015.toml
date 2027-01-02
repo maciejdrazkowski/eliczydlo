@@ -67,3 +67,18 @@ najwczesniej = 2027-01-01
 [autor]
 sesja = "205-V1-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B55"
+dzien = 2027-01-02
+skrot = "aef3c338e89824d76d5a8de27ed88ea3da409a5e34de62c37884670bc89d1ab6"
+podstawy = ["DU/2004/535 art. 113 ust. 11"]
+rachunek = "utrata 2025-05-05 (WYLACZENIE) → art. 113 ust. 11: najwcześniej 2027-01-01; na dzień 2026-09-01"
+
+[sprawdzenie.ustalenia]
+"moze_wrocic" = false
+"najwczesniej" = 2027-01-01
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 113 ust. 11a."

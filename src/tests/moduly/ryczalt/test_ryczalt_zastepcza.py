@@ -47,35 +47,80 @@ def _zwolnienie(kod: str, przychod: str, dzien: date) -> Obliczenie:
     return policz(ZWOLNIENIE_ART10, dane, cechy=JDG_RYCZALT, na_dzien=dzien, przepisy=PRZEPISY)
 
 
-# T1 do T13: punkty, dzień, stawka z przykładu i czy przepis daje kilka stawek, czyli są różne kody.
+def _bez_kwoty_stawki(obliczenie: Obliczenie) -> bool:
+    return all(kwota.klucz != "stawka" for kwota in obliczenie.kwoty)
+
+
+# T1 do T13 przy ewidencji każdego rodzaju: każdy rodzaj ma własną stawkę, więc kwoty stawki nie ma.
 @pytest.mark.parametrize(
-    ("punkty", "dzien", "stawka", "kilka"),
+    ("punkty", "dzien"),
     [
-        ((Punkt.P5, Punkt.P7), KONIEC_2026, "0.085", False),  # T1
-        ((Punkt.P4, Punkt.P5), KONIEC_2026, "0.125", True),  # T2 do 31.12.2026
-        ((Punkt.P4, Punkt.P5), POCZATEK_2027, "0.15", True),  # T2 od 1.01.2027
-        ((Punkt.P2, Punkt.P5), KONIEC_2026, "0.15", True),  # T3, w opisie bez dnia
-        ((Punkt.P1, Punkt.P2), KONIEC_2026, "0.17", True),  # T4, w opisie bez dnia
-        ((Punkt.P2, Punkt.P4), KONIEC_2026, "0.15", True),  # T5 do 31.12.2026
-        ((Punkt.P2, Punkt.P4), POCZATEK_2027, "0.15", True),  # T5 od 1.01.2027
-        ((Punkt.P1B, Punkt.P5), date(2027, 6, 15), "0.17", True),  # T6
-        ((Punkt.P2A, Punkt.P5), KONIEC_2026, "0.14", True),  # T7
-        ((Punkt.P2B, Punkt.P5), KONIEC_2026, "0.12", True),  # T7
-        ((Punkt.P3, Punkt.P5), KONIEC_2026, "0.10", True),  # T7
-        ((Punkt.P5, Punkt.ZBYCIE_PRAW), KONIEC_2026, "0.085", False),  # T10
-        ((Punkt.P5, Punkt.P6), KONIEC_2026, "0.085", False),  # T11 do 31.12.2026
-        ((Punkt.P5, Punkt.P6), POCZATEK_2027, "0.085", False),  # T11 od 1.01.2027
-        ((Punkt.P1, Punkt.P2, Punkt.P2A, Punkt.P2B, Punkt.P3), KONIEC_2026, "0.17", True),  # T12 do 31.12.2026
-        ((Punkt.P1, Punkt.P2, Punkt.P2A, Punkt.P2B, Punkt.P3), POCZATEK_2027, "0.17", True),  # T12 od 1.01.2027
-        ((Punkt.P5, Punkt.P7), STYCZEN_2025, "0.085", False),  # T13
+        ((Punkt.P5, Punkt.P7), KONIEC_2026),  # T1: 8,5 % i 3 %
+        ((Punkt.P4, Punkt.P5), KONIEC_2026),  # T2: 12,5 % i 8,5 %
+        ((Punkt.P4, Punkt.P5), POCZATEK_2027),  # T2: 15 % i 8,5 %
+        ((Punkt.P2, Punkt.P4), POCZATEK_2027),  # T5: od 2027 r. obie po 15 %, ale to dwa różne wiersze tabeli
+        ((Punkt.P2, Punkt.P5), KONIEC_2026),  # T3: 15 % i 8,5 %
+        ((Punkt.P1, Punkt.P2), KONIEC_2026),  # T4: 17 % i 15 %
+        ((Punkt.P2, Punkt.P4), KONIEC_2026),  # T5: 15 % i 12,5 %
+        ((Punkt.P1B, Punkt.P5), date(2027, 6, 15)),  # T6: 17 % i 8,5 %
+        ((Punkt.P2A, Punkt.P5), KONIEC_2026),  # T7: 14 % i 8,5 %
+        ((Punkt.P2B, Punkt.P5), KONIEC_2026),  # T7: 12 % i 8,5 %
+        ((Punkt.P3, Punkt.P5), KONIEC_2026),  # T7: 10 % i 8,5 %
+        ((Punkt.P5, Punkt.P6), KONIEC_2026),  # T11: 8,5 % i 5,5 %
+        ((Punkt.P5, Punkt.P6), POCZATEK_2027),  # T11: 8,5 % i 5,5 %
+        ((Punkt.P1, Punkt.P2, Punkt.P2A, Punkt.P2B, Punkt.P3), KONIEC_2026),  # T12: 17 %, 15 %, 14 %, 12 %, 10 %
+        ((Punkt.P1, Punkt.P2, Punkt.P2A, Punkt.P2B, Punkt.P3), POCZATEK_2027),  # T12: jak wyżej
+        ((Punkt.P5, Punkt.P7), STYCZEN_2025),  # T13: 8,5 % i 3 %
     ],
 )
-def test_t_stawka_zastepcza_z_tabeli(
-    punkty: tuple[Punkt, ...], dzien: date, stawka: str, kilka: bool
-) -> None:
+def test_t_przy_ewidencji_kilka_stawek_bez_kwoty(punkty: tuple[Punkt, ...], dzien: date) -> None:
     obliczenie = _stawka(punkty, dzien)
+    assert _bez_kwoty_stawki(obliczenie)
+    assert obliczenie.ustalenie("bez_ewidencji").wartosc is False
+    assert obliczenie.ustalenie("kilka_stawek").wartosc is True
+
+
+# Bez ewidencji każdego rodzaju stawka to najwyższa z 8,5 % i stawek podwyższających z art. 12 ust. 3 zd. 2.
+@pytest.mark.parametrize(
+    ("punkty", "dzien", "stawka"),
+    [
+        ((Punkt.P5, Punkt.P7), KONIEC_2026, "0.085"),  # T1: punkty 5 i 7 nie podwyższają 8,5 %
+        ((Punkt.P4, Punkt.P5), KONIEC_2026, "0.125"),  # T2 do 31.12.2026
+        ((Punkt.P4, Punkt.P5), POCZATEK_2027, "0.15"),  # T2 od 1.01.2027
+        ((Punkt.P2, Punkt.P5), KONIEC_2026, "0.15"),  # T3
+        ((Punkt.P1, Punkt.P2), KONIEC_2026, "0.17"),  # T4
+        ((Punkt.P2, Punkt.P4), KONIEC_2026, "0.15"),  # T5 do 31.12.2026
+        ((Punkt.P2, Punkt.P4), POCZATEK_2027, "0.15"),  # T5 od 1.01.2027
+        ((Punkt.P1B, Punkt.P5), date(2027, 6, 15), "0.17"),  # T6
+        ((Punkt.P2A, Punkt.P5), KONIEC_2026, "0.14"),  # T7
+        ((Punkt.P2B, Punkt.P5), KONIEC_2026, "0.12"),  # T7
+        ((Punkt.P3, Punkt.P5), KONIEC_2026, "0.10"),  # T7
+        ((Punkt.P5, Punkt.P6), KONIEC_2026, "0.085"),  # T11
+        ((Punkt.P5, Punkt.P6), POCZATEK_2027, "0.085"),  # T11
+        ((Punkt.P1, Punkt.P2, Punkt.P2A, Punkt.P2B, Punkt.P3), KONIEC_2026, "0.17"),  # T12
+        ((Punkt.P1, Punkt.P2, Punkt.P2A, Punkt.P2B, Punkt.P3), POCZATEK_2027, "0.17"),  # T12
+        ((Punkt.P5, Punkt.P7), STYCZEN_2025, "0.085"),  # T13
+    ],
+)
+def test_t_bez_ewidencji_najwyzsza_stawka(punkty: tuple[Punkt, ...], dzien: date, stawka: str) -> None:
+    obliczenie = _stawka(punkty, dzien, False)
     assert obliczenie.kwota("stawka").wartosc == Decimal(stawka)
-    assert obliczenie.ustalenie("kilka_stawek").wartosc == kilka
+    assert obliczenie.ustalenie("bez_ewidencji").wartosc is True
+    assert obliczenie.ustalenie("kilka_stawek").wartosc is False
+
+
+def test_ewidencja_punkty_1_i_1b_maja_jeden_wiersz_i_jedna_kwote() -> None:
+    # Punkty 1 i 1b mają ten sam wiersz tabeli, więc stawka 17 % jest wspólna nawet przy ewidencji.
+    obliczenie = _stawka((Punkt.P1, Punkt.P1B), KONIEC_2026)
+    assert obliczenie.kwota("stawka").wartosc == Decimal("0.17")
+    assert obliczenie.ustalenie("kilka_stawek").wartosc is False
+    assert obliczenie.ustalenie("bez_ewidencji").wartosc is False
+
+
+def test_t10_zbycie_praw_nie_tworzy_podzialu_odmawia() -> None:
+    with pytest.raises(Odmowa) as blad:
+        _stawka((Punkt.P5, Punkt.ZBYCIE_PRAW), KONIEC_2026)
+    assert (blad.value.kod, blad.value.pole) == ("ryczalt.jedna_stawka", "punkty")
 
 
 def test_t8_jeden_punkt_odmawia_kodem_jedna_stawka() -> None:
@@ -93,10 +138,10 @@ def test_e1_brak_odpowiedzi_o_ewidencje_odmawia() -> None:
     )
 
 
-def test_e2_bez_ewidencji_stawka_8_5_procent() -> None:
-    # Art. 12 ust. 3: bez ewidencji pozwalającej ustalić przychody każdego rodzaju stawka to 8,5 % bez podziału na punkty.
+def test_e2_bez_ewidencji_podwyzsza_8_5_procent_punktem() -> None:
+    # Art. 12 ust. 3 zd. 2: bez ewidencji stawka to 8,5 %, a przy punkcie 2 (15 %) i 4 (12,5 %) wyższa z nich.
     obliczenie = _stawka((Punkt.P2, Punkt.P4), KONIEC_2026, False)
-    assert obliczenie.kwota("stawka").wartosc == Decimal("0.085")
+    assert obliczenie.kwota("stawka").wartosc == Decimal("0.15")
     assert obliczenie.ustalenie("bez_ewidencji").wartosc is True
 
 

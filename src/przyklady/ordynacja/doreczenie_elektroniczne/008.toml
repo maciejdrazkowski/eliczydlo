@@ -104,8 +104,8 @@ podstawy = [6]
 [[rachunek]]
 krok = "zalozone"
 dzialanie = "ustal"
-z = ["dane.odebrano"]
-wynik = false
+z = ["dane.odebrano", "krok.termin"]
+wynik = true
 podstawy = [6]
 
 [[rachunek]]
@@ -138,7 +138,7 @@ podstawy = []
 
 [ustalenia]
 doreczono = 2026-12-29
-zalozone = false
+zalozone = true
 fikcja = 2026-12-29
 obowiazek_elektroniczny = true
 

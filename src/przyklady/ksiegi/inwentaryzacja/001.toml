@@ -61,14 +61,14 @@ krok = "rozpocznij_od"
 dzialanie = "przyjmij"
 z = ["krok.dzien_inwentaryzacji"]
 wynik = 2026-12-31
-podstawy = [3]
+podstawy = [1, 3]
 
 [[rachunek]]
 krok = "zakoncz_do"
 dzialanie = "przyjmij"
 z = ["krok.dzien_inwentaryzacji"]
 wynik = 2026-12-31
-podstawy = [3]
+podstawy = [1, 3]
 
 [ustalenia]
 dzien_inwentaryzacji = 2026-12-31
@@ -82,11 +82,11 @@ sesja = "337-E46-KsiegiB"
 dzien = 2027-01-02
 
 [sprawdzenie]
-sesja = "B21"
+sesja = "B63"
 dzien = 2027-01-02
-skrot = "c40db9b038c57e2fe3ab63e48b90436a9837c652221a9f6371fdc135e973e70c"
-podstawy = ["DU/1994/591 art. 26 ust. 1 pkt 1 i ust. 3 pkt 1 (aktywa pieniężne wyłączone z terminu)"]
-rachunek = "Gotówka: spis z natury na ostatni dzień roku obrotowego 2026-12-31; okno z art. 26 ust. 3 pkt 1 nie ma zastosowania."
+skrot = "c179eab09ba763b20ce9bffd05d54118ecf875705728ac79f613a3a4a72ee3e2"
+podstawy = ["DU/1994/591 art. 26 ust. 1 pkt 1", "DU/1994/591 art. 26 ust. 3 pkt 1"]
+rachunek = "GOTOWKA: spis na 2026-12-31; okno 2026-12-31 do 2026-12-31."
 
 [sprawdzenie.ustalenia]
 "dzien_inwentaryzacji" = 2026-12-31
@@ -97,4 +97,4 @@ rachunek = "Gotówka: spis z natury na ostatni dzień roku obrotowego 2026-12-31
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1994/591 art. 26 ust. 1; DU/1994/591 art. 26 ust. 1 pkt 1; DU/1994/591 art. 26 ust. 3 pkt 1. Tylko drugi rachunek podaje: DU/1994/591 art. 26 ust. 1 pkt 1 i ust. 3 pkt 1 (aktywa pieniężne wyłączone z terminu)."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1994/591 art. 26 ust. 1."

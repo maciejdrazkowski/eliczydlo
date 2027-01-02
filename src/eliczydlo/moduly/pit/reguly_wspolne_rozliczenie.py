@@ -251,7 +251,8 @@ def _limit_dochodu_uczacego(r: Rachunek, rok: int, numer: int) -> Kwota:
 def _bez_wylaczen(r: Rachunek, d: DanePrawa) -> bool:
     liniowy = _ustal(
         r, "liniowy_lub_ryczalt", "Stosowanie liniowego albo ryczałtu", d.liniowy_lub_ryczalt,
-        "Ktoś z małżonków albo dziecka stosuje art. 30c albo ustawę o ryczałcie.", (PIT_6_8_1,),
+        "Ktoś z małżonków albo dziecko ma w roku przychody, koszty, doliczenia albo odliczenia z art. 30c "
+        "albo ustawy o ryczałcie.", (PIT_6_8_1,),
     )
     tonazowy = _ustal(
         r, "tonazowy_lub_okretowy", "Podatek tonażowy albo przemysł okrętowy", d.tonazowy_lub_okretowy,

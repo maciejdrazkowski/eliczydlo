@@ -1,4 +1,4 @@
-opis = "Wspólnik 2/3 spółki cywilnej z dochodem 666,67 zł po udziale: limit do grosza 666,67 zł, odliczenie 666,67 zł, nieodliczone 333,33 zł."
+opis = "Wspólnik 2/3 spółki cywilnej z dochodem 666,67 zł po udziale: limit w dół do grosza 666,66 zł, odliczenie 666,66 zł, nieodliczone 333,34 zł."
 na_dzien = 2026-12-31
 
 [cechy]
@@ -46,30 +46,30 @@ podstawy = [1]
 
 [[rachunek]]
 krok = "limit"
-dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+dzialanie = "zaokraglij:GROSZ_W_DOL"
 z = ["krok.limit_surowy"]
-wynik = "666.67"
+wynik = "666.66"
 podstawy = [1]
 
 [[rachunek]]
 krok = "uzyto_biezace"
 dzialanie = "mniejsza"
 z = ["dane.przyslugujace", "krok.limit"]
-wynik = "666.67"
+wynik = "666.66"
 podstawy = [1]
 
 [[rachunek]]
 krok = "nieodliczone"
 dzialanie = "roznica"
 z = ["dane.przyslugujace", "krok.uzyto_biezace"]
-wynik = "333.33"
+wynik = "333.34"
 podstawy = [2]
 
 [[rachunek]]
 krok = "odliczenie"
 dzialanie = "suma"
 z = ["krok.uzyto_biezace"]
-wynik = "666.67"
+wynik = "666.66"
 podstawy = [2]
 
 [[pominiete]]
@@ -78,9 +78,9 @@ powod = "Pusta lista: bez reszt z lat poprzednich rachunek nie ma czego odlicza�
 podstawy = [2]
 
 [wynik]
-odliczenie = "666.67"
-uzyto_biezace = "666.67"
-nieodliczone = "333.33"
+odliczenie = "666.66"
+uzyto_biezace = "666.66"
+nieodliczone = "333.34"
 
 [autor]
 sesja = "330-E39-PitBR"

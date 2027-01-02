@@ -58,3 +58,18 @@ skladka_zdrowotna = "0.00"
 [autor]
 sesja = "269-E17-Zus-Zdrowotna"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B58"
+dzien = 2027-01-02
+skrot = "88d0ea0d81230501d744d3f2079846644a4363878c8587bd272ea7b4cd140439"
+podstawy = ["DU/2004/2135 art. 82 ust. 8 pkt 1"]
+rachunek = "miesiąc zwolniony — składka 0 i brak podstawy"
+
+[sprawdzenie.wynik]
+"podstawa_zdrowotna" = "0.00"
+"skladka_zdrowotna" = "0.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/2135 art. 81 ust. 2zd. Tylko drugi rachunek podaje: DU/2004/2135 art. 82 ust. 8 pkt 1."

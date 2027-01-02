@@ -20,7 +20,7 @@ from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.wybor import Brak, Gdy, Podmiot, Regula, Stan, Wiersz, Wybor
 
 _TABELA_STAWEK = "ryczalt.stawka_zastepcza"
-# Wiersz tabeli z jedną stawką dla całego przychodu, gdy nie ma ewidencji każdego rodzaju (art. 12 ust. 3).
+# Wiersz tabeli z 8,5 % dla całego przychodu, gdy nie ma ewidencji każdego rodzaju (art. 12 ust. 3 zd. 2).
 _KOD_BEZ_EWIDENCJI = "bez_ewidencji"
 _TABELA_ZAWODOW = "ryczalt.wolne_zawody"
 _TABELA_ZWOLNIEN = "ryczalt.zwolnienia_art10"
@@ -36,11 +36,13 @@ def stawka_zastepcza(r: Rachunek, d: DaneZastepcza) -> Obliczenie:
             co_dalej="Zapisz ją w ewidencji sprzedaży produktów, poza ewidencją firmy.",
             pole="punkty",
         )
-    if len(set(d.punkty)) < 2:
+    # Zbycie praw ma własne 10 % z art. 12 ust. 10, więc nie wchodzi do podziału z ust. 3 ani do liczby punktów.
+    punkty = tuple(dict.fromkeys(punkt for punkt in d.punkty if punkt is not Punkt.ZBYCIE_PRAW))
+    if len(punkty) < 2:
         raise Odmowa(
             kod="ryczalt.jedna_stawka",
             komunikat="Stawka bez podziału dotyczy przychodów z co najmniej dwóch różnych punktów.",
-            co_dalej="Przy jednym punkcie stosuje się stawkę tego punktu z art. 12 ust. 1.",
+            co_dalej="Przy jednym punkcie stosuje się stawkę tego punktu z art. 12 ust. 1. Zbycie praw się do tego nie liczy.",
             pole="punkty",
         )
     if d.ewidencja_dla_kazdego_rodzaju is None:
@@ -50,31 +52,60 @@ def stawka_zastepcza(r: Rachunek, d: DaneZastepcza) -> Obliczenie:
             co_dalej="Odpowiedz tak albo nie.",
             pole="ewidencja_dla_kazdego_rodzaju",
         )
+    # Każdy kod czyta się raz, bo drugi odczyt tego samego klucza zostaje odrzucony.
+    kody = tuple(dict.fromkeys(_kod(punkt) for punkt in punkty))
     if not d.ewidencja_dla_kazdego_rodzaju:
-        # Bez ewidencji każdego rodzaju przepis daje jedną stawkę dla wszystkich punktów, więc nie czyta się kodów.
-        kwota = r.wiersz_tabeli(_TABELA_STAWEK, kod=_KOD_BEZ_EWIDENCJI, jako="wiersz_bez_ewidencji").kwota("stawka")
+        # Bez ewidencji każdego rodzaju przepis daje 8,5 % dla całego przychodu, a punkty z wierszem tabeli tę stawkę podwyższają.
+        # Punkty 5 do 7 wiersza nie mają i nie podwyższają 8,5 %, więc są pomijane.
+        wiersze = {wiersz.kod for wiersz in r.tabela(_TABELA_STAWEK).wiersze}
+        podstawowa = r.wiersz_tabeli(_TABELA_STAWEK, kod=_KOD_BEZ_EWIDENCJI, jako="wiersz_bez_ewidencji").kwota("stawka")
+        podwyzszone = tuple(
+            r.wiersz_tabeli(_TABELA_STAWEK, kod=kod, jako=f"wiersz_{kod}").kwota("stawka")
+            for kod in kody
+            if kod in wiersze
+        )
         r.ustal(
             "bez_ewidencji",
             "Brak ewidencji przychodów każdego rodzaju",
             True,
-            "Bez ewidencji przepis daje 8,5 % przychodów bez podziału na punkty.",
+            "Bez ewidencji przepis daje jedną stawkę dla całego przychodu, bez podziału na punkty.",
             (U_12_3,),
         )
-        return r.wynik(r.suma("stawka", "Stawka bez ewidencji", kwota))
-    # Każdy kod czyta się raz, bo drugi odczyt tego samego klucza zostałby odrzucony.
-    kody = tuple(dict.fromkeys(_kod(punkt) for punkt in d.punkty))
-    stawki = tuple(
-        r.wiersz_tabeli(_TABELA_STAWEK, kod=kod, jako=f"wiersz_{kod}").kwota("stawka") for kod in kody
+        r.ustal(
+            "kilka_stawek",
+            "Przepis daje więcej niż jedną stawkę",
+            False,
+            "Bez ewidencji jest jedna stawka, najwyższa z 8,5 % i stawek podwyższających.",
+            (U_12_3,),
+        )
+        return r.wynik(r.wieksza("stawka", "Stawka bez ewidencji", podstawowa, *podwyzszone))
+    r.ustal(
+        "bez_ewidencji",
+        "Brak ewidencji przychodów każdego rodzaju",
+        False,
+        "Ewidencja pozwala ustalić przychody każdego rodzaju, więc każdy rodzaj ma własną stawkę.",
+        (U_12_3,),
     )
-    stawka = r.wieksza("stawka", "Stawka bez podziału przychodów", stawki[0], *stawki[1:])
-    kilka = len(kody) > 1
-    if kilka:
-        # Przepis nie mówi, którą stawkę wybrać przy kilku punktach, więc program przyjmuje wyższą i pokazuje to na karcie.
-        opis = "Przepis nie mówi, którą stawkę wybrać przy kilku punktach. Przyjęto najwyższą z podanych, jako ostrożniejszą."
-    else:
-        opis = "Wszystkie przychody mają jeden kod stawki."
-    r.ustal("kilka_stawek", "Przepis daje więcej niż jedną stawkę", kilka, opis, (U_12_3,))
-    return r.wynik(stawka)
+    if len(kody) == 1:
+        # Jedyny kod to punkty 1 i 1b z tym samym wierszem, więc jedna stawka z tabeli jest właściwa także przy ewidencji.
+        stawka = r.wiersz_tabeli(_TABELA_STAWEK, kod=kody[0], jako=f"wiersz_{kody[0]}").kwota("stawka")
+        r.ustal(
+            "kilka_stawek",
+            "Przepis daje więcej niż jedną stawkę",
+            False,
+            "Wszystkie punkty mają ten sam wiersz tabeli, więc przepis daje jedną stawkę.",
+            (U_12_3,),
+        )
+        return r.wynik(r.suma("stawka", "Stawka wspólna dla wszystkich punktów", stawka))
+    # Punkty z różnymi wierszami to różne rodzaje z własnymi stawkami, nawet gdy stawki wychodzą tyle samo, więc jednej kwoty nie ma.
+    r.ustal(
+        "kilka_stawek",
+        "Przepis daje więcej niż jedną stawkę",
+        True,
+        "Przy ewidencji każdy rodzaj ma własną stawkę, a punkty mają różne wiersze tabeli, więc jednej stawki nie ma.",
+        (U_12_3,),
+    )
+    return r.wynik()
 
 
 def wolny_zawod(r: Rachunek, d: DaneZawodu) -> Obliczenie:
@@ -146,12 +177,16 @@ def _kod(punkt: Punkt) -> str:
             return "3"
         case Punkt.P4:
             return "4"
-        case Punkt.P5 | Punkt.P6 | Punkt.P7 | Punkt.ZBYCIE_PRAW:
-            # Te punkty nie mają kodu w tabeli, więc ich stawkę daje wiersz `inne`.
-            return "inne"
-        case Punkt.P8:
-            # Punkt 8 odmawia przed odczytem kodów, więc tu nie powinien dojść.
-            raise ValueError("Punkt 8 odmawia przed odczytem kodów, to błąd programu.")
+        # Punkty 5 do 7 nie mają wiersza w tabeli, więc ich kod nie jest w wierszach i bez ewidencji nie podwyższają stawki.
+        case Punkt.P5:
+            return "5"
+        case Punkt.P6:
+            return "6"
+        case Punkt.P7:
+            return "7"
+        case Punkt.P8 | Punkt.ZBYCIE_PRAW:
+            # Punkt 8 odmawia, a zbycie praw jest odfiltrowane przed odczytem kodów, więc tu nie powinno dojść.
+            raise ValueError("Punkt 8 i zbycie praw nie mają kodu stawki zastępczej, to błąd programu.")
         case _:
             assert_never(punkt)
 

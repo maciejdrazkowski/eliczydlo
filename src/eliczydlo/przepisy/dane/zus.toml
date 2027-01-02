@@ -1176,6 +1176,16 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 24 ust. 4 ustawy o systemie ubezpieczeń społecznych (tekst jednolity Dz.U. 2026 poz. 1474): należności z tytułu składek przedawniają się po 5 latach od dnia, w którym stały się wymagalne"
 
+# Te same 5 lat są w DU/2020/266, DU/2021/423, DU/2022/1009 i DU/2023/1230 (art. 24 ust. 4), więc wersja zaczyna się od stanu najstarszego sprawdzonego tekstu.
+[[fakt.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2020/266"
+wartosc = "5"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 24 ust. 4" }]
+
 [[fakt.wersja]]
 od = 2024-04-03
 do = 2026-10-03
@@ -1198,6 +1208,16 @@ nazwa = "Lata przedawnienia prawa do zwrotu składek"
 jednostka = "LATA"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
+
+# Te same 5 lat są w DU/2020/266, DU/2021/423, DU/2022/1009 i DU/2023/1230 (art. 24 ust. 6g), więc wersja zaczyna się od stanu najstarszego sprawdzonego tekstu.
+[[fakt.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2020/266"
+wartosc = "5"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 24 ust. 6g" }]
 
 [[fakt.wersja]]
 od = 2024-04-03

@@ -23,6 +23,7 @@ from eliczydlo.moduly.zus.podstawy import (
     SUS_24_6G,
     SUS_24_6H,
     USTAWA_2026_1713_ART_2_PKT_1,
+    USTAWA_2026_1713_ART_11_PKT_1,
 )
 from eliczydlo.silnik.odmowa import Odmowa, Podstawa
 from eliczydlo.silnik.okres import Okno, Okres, dzien_po
@@ -47,7 +48,7 @@ _PODSTAWY_ZAWIESZEN_BIEGU: tuple[Podstawa, ...] = (
 )
 
 
-def _sprawdz_nakladanie(zawieszenia: tuple[Okres, ...]) -> None:
+def _sprawdz_nakladanie(zawieszenia: tuple[Okres, ...], podstawy: tuple[Podstawa, ...]) -> None:
     # Nakładające się okresy liczyłyby te same dni dwa razy, więc program odmawia i nie łączy ich po cichu.
     posortowane = sorted(zawieszenia, key=lambda okres: okres.od)
     for poprzedni, nastepny in zip(posortowane, posortowane[1:]):
@@ -57,6 +58,7 @@ def _sprawdz_nakladanie(zawieszenia: tuple[Okres, ...]) -> None:
                 "Okresy zawieszenia się nakładają.",
                 "Połącz je w jeden okres.",
                 pole="zawieszenia",
+                przepisy=podstawy,
             )
 
 
@@ -68,10 +70,28 @@ def _koniec_biegu(
     podstawy_lat: tuple[Podstawa, ...],
     podstawy_zawieszen: tuple[Podstawa, ...],
 ) -> date:
-    # Zawieszenie zakończone przed startem nie ma skutku, a zaczęte po wyliczonym końcu się nie liczy.
     koniec = r.przesun("koniec_po_latach", "Koniec po latach od początku biegu", start, lata, podstawy_lat)
     for numer, okres in enumerate(sorted(zawieszenia, key=lambda o: o.od)):
-        if okres.do < start or okres.od > koniec:
+        # Zawieszenie zakończone przed startem nie wydłuża biegu, bo bieg jeszcze nie trwał.
+        # Ustalenie pokazuje w śladzie, że to zawieszenie nie miało skutku.
+        if okres.do < start:
+            r.ustal(
+                f"zawieszenie_przed_poczatkiem_{numer}",
+                "Zawieszenie przed początkiem biegu",
+                True,
+                "Zawieszenie zakończone przed początkiem biegu go nie wydłuża.",
+                podstawy_zawieszen,
+            )
+            continue
+        # Zawieszenie zaczęte po wyliczonym końcu nie wydłuża biegu, bo zawiesza tylko bieg, który trwa.
+        if okres.od > koniec:
+            r.ustal(
+                f"zawieszenie_przed_koncem_{numer}",
+                "Zawieszenie przed końcem biegu",
+                False,
+                "Zawieszenie zaczęte po końcu biegu go nie wydłuża.",
+                podstawy_zawieszen,
+            )
             continue
         # Do biegu liczy się tylko część zawieszenia od dnia startu, bo wcześniej bieg jeszcze nie trwał.
         dni = r.dni(
@@ -105,13 +125,13 @@ def _poczatek_przedawnienia(r: Rachunek, d: DanePrzedawnienia) -> date:
                 "Początek po zawieszeniu",
                 poczatek,
                 "Bieg nie rozpoczyna się w czasie zawieszenia.",
-                (SUS_24_5A,),
+                _PODSTAWY_ZAWIESZEN_BIEGU,
             )
     return poczatek
 
 
 def _przedawnienie(r: Rachunek, d: DanePrzedawnienia) -> Obliczenie:
-    _sprawdz_nakladanie(d.zawieszenia)
+    _sprawdz_nakladanie(d.zawieszenia, _PODSTAWY_ZAWIESZEN_BIEGU)
     if d.zabezpieczona:
         # Zabezpieczenie hipoteką albo zastawem wyłącza przedawnienie. Po terminie egzekucja idzie tylko z przedmiotu.
         r.ustal(
@@ -133,7 +153,7 @@ def _przedawnienie(r: Rachunek, d: DanePrzedawnienia) -> Obliczenie:
 
 
 def _zwrot(r: Rachunek, d: DaneZwrotu, kolejnosc: str, podstawy_kolejnosci: tuple[Podstawa, ...]) -> Obliczenie:
-    _sprawdz_nakladanie(d.zawieszenia)
+    _sprawdz_nakladanie(d.zawieszenia, (SUS_24_6H,))
     start = d.zawiadomiono if d.zawiadomiono is not None else d.oplacono
     r.ustal(
         "poczatek",
@@ -178,12 +198,17 @@ def _zwrot(r: Rachunek, d: DaneZwrotu, kolejnosc: str, podstawy_kolejnosci: tupl
 
 
 def zwrot_skladek_do_2027(r: Rachunek, d: DaneZwrotu) -> Obliczenie:
-    return _zwrot(r, d, "zalegle_biezace, przyszle", (SUS_24_6A,))
+    return _zwrot(r, d, "zalegle_biezace, przyszle", (SUS_24_6A, USTAWA_2026_1713_ART_11_PKT_1))
 
 
 def zwrot_skladek(r: Rachunek, d: DaneZwrotu) -> Obliczenie:
     # Od 17.12.2027 składki zdrowotne za rok idą przed przyszłymi składkami.
-    return _zwrot(r, d, "zalegle_biezace, zdrowotna_roczna, przyszle", (SUS_24_6A, USTAWA_2026_1713_ART_2_PKT_1))
+    return _zwrot(
+        r,
+        d,
+        "zalegle_biezace, zdrowotna_roczna, przyszle",
+        (SUS_24_6A, USTAWA_2026_1713_ART_2_PKT_1, USTAWA_2026_1713_ART_11_PKT_1),
+    )
 
 
 WYBOR_PRZEDAWNIENIA: Wybor[DanePrzedawnienia] = Wybor(

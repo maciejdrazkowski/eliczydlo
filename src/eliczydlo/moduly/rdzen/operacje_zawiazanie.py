@@ -172,6 +172,11 @@ OPERACJE_ZAWIAZANIA: tuple[OperacjaZawiazania, ...] = (
                 etykieta="Dzień złożenia oświadczenia zarządu do sądu",
                 nieobowiazkowe=True,
             ),
+            PoleWejscia(
+                nazwa="oswiadczenie_dolaczono",
+                etykieta="Oświadczenie o wkładach dołączono do zgłoszenia, przy wzorcu z dniem wpisu wymagane",
+                nieobowiazkowe=True,
+            ),
         ),
         wynik=WynikKarta(zdanie=_zdanie_zawiazania),
         cofniecie="Popraw dane tą samą operacją albo wycofaj wpis.",

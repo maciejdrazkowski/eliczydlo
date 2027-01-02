@@ -25,3 +25,18 @@ podstawy = []
 [autor]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B47"
+dzien = 2027-01-02
+skrot = "b1d6be3d36cd9175db84b9a61a7351af4aa1418ceafc84a9740754c3a9a5e570"
+podstawy = ["DU/1998/930 art. 4 ust. 1 pkt 11"]
+rachunek = "Fryzjer nie jest na liście wolnych zawodów z art. 4 ust. 1 pkt 11: odmowa z kodem z wydruku."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.zawod_spoza_listy"
+pole = "zawod"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 4 ust. 1 pkt 11."

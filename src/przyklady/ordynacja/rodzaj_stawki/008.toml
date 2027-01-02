@@ -10,6 +10,7 @@ vat = "CZYNNY"
 
 [dane]
 podatek_vat = true
+podatek_akcyzowy = false
 ujawnienie = "UJAWNIONE_W_KONTROLI"
 zaplata = 2026-01-26
 zanizenie = "24030"
@@ -52,6 +53,11 @@ podstawy = []
 [[pominiete]]
 pole = "dzien_po_terminie"
 powod = "ujawnienie w kontroli to art. 56b pkt 1, bez progu, więc reguła tego pola nie czyta"
+podstawy = []
+
+[[pominiete]]
+pole = "podatek_akcyzowy"
+powod = "zaleglosc dotyczy VAT, wiec regula nie czyta pola akcyzy"
 podstawy = []
 
 [autor]

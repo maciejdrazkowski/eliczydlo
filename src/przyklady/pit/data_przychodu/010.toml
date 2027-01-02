@@ -55,3 +55,14 @@ data_przychodu = 2026-05-07
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B72"
+dzien = 2027-01-02
+skrot = "82bd58513e7207b91f8234b079b211747cdde93c207f0005888403221c4629ae"
+podstawy = ["DU/1991/350 art. 14 ust. 3 pkt 1"]
+rachunek = "Wpłata na poczet 2026-05-07 nie jest przychodem (ust. 3 pkt 1); data przychodu to dzień zapłaty zgodnie z konwencją wydruku dla nieprzychodowej wpłaty na poczet."
+
+[sprawdzenie.ustalenia]
+"jest_przychodem" = false
+"data_przychodu" = 2026-05-07

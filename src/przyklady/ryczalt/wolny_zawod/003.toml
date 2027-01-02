@@ -25,3 +25,18 @@ podstawy = []
 [autor]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B47"
+dzien = 2027-01-02
+skrot = "7d45fb953f4aeba377937af0a00cecae20dc29a131ae464506cf4ceb046f9488"
+podstawy = ["DU/1998/930 art. 4 ust. 1 pkt 11"]
+rachunek = "Brak danej zatrudnia_do_istoty_zawodu: nie wiadomo, czy osobiste wykonywanie zawodu jest zachowane."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.brak_odpowiedzi_zatrudnienie"
+pole = "zatrudnia_do_istoty_zawodu"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 4 ust. 1 pkt 11."

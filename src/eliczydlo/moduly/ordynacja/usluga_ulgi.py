@@ -77,6 +77,7 @@ def wynik_stawki(k: Kontekst, polecenie: PoliczStawke) -> WynikStawki:
         nalezna=polecenie.nalezna,
         dzien_po_terminie=polecenie.dzien_po_terminie,
         sankcja_vat=polecenie.sankcja_vat,
+        podatek_akcyzowy=polecenie.podatek_akcyzowy,
     )
     rodzaj = _rodzaj_z_ustalenia(rodzaj_stawki(k, d))
     odsetki = odsetki_za_zwloke(k, polecenie.kwota, d.dzien_po_terminie, d.zaplata, rodzaj)

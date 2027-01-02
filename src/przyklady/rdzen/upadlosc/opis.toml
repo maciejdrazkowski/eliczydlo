@@ -8,8 +8,8 @@ stan = "stan postępowania upadłościowego: trwa, zakończona, zaspokojenie wsz
 [kwoty]
 
 [ustalenia]
-rozwiazanie = "czy spółka ulega rozwiązaniu z chwilą wykreślenia z rejestru"
-wniosek_sklada = "kto składa wniosek o wykreślenie z rejestru"
+rozwiazanie = "czy spółka ulega rozwiązaniu po ogłoszeniu upadłości: tak, także przy trwającym postępowaniu; nie, gdy postępowanie zakończyło się zaspokojeniem wierzycieli, układem albo uchyleniem lub umorzeniem"
+wniosek_sklada = "kto składa wniosek o wykreślenie z rejestru: syndyk; przy trwającym postępowaniu odpowiedź może się zmienić, gdy skończy się jak w art. 289 § 2, wtedy nikt, bo spółka się nie rozwiązuje"
 
 [odmowy]
 "rdzen.upadlosc_tylko_spolka" = "upadłość dotyczy tylko spółki z o.o., a przy osobie fizycznej albo spółce cywilnej program odmawia"

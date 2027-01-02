@@ -29,3 +29,17 @@ podstawy = []
 [autor]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B47"
+dzien = 2027-01-02
+skrot = "2beefb0b45cc1dc2b0979eb627a05b32afe6f3a08dc80f0d0839be0de170bbc7"
+podstawy = ["DU/1998/930 art. 2 ust. 1"]
+rachunek = "Podatnik rozlicza się na skali (księga KPiR, opodatkowanie SKALA), nie w ryczałcie: odmowa z kodem z wydruku."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.inna_forma"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 2 ust. 1."

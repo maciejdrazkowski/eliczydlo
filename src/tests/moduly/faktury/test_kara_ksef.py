@@ -96,7 +96,7 @@ def test_granica_kary_na_dzien_wejscia_przepisu(dzien: date, granica: Decimal) -
                 Decimal("1230"),
                 date(2028, 1, 8),
             ),
-            Decimal("230"), True, date(2028, 1, 22), id="007",
+            Decimal("230"), True, date(2028, 1, 24), id="007",
         ),
         pytest.param(
             date(2026, 2, 1),
@@ -128,6 +128,33 @@ def test_kara_z_przykladu(
     else:
         assert zaplata is not None
         assert zaplata.dzien == termin
+
+
+# Kara jest niepodatkową należnością budżetu państwa, więc termin z soboty i dnia wolnego przechodzi na dzień roboczy.
+@pytest.mark.parametrize(
+    ("doreczono", "ustawowy", "dzien"),
+    [
+        pytest.param(date(2028, 1, 8), date(2028, 1, 22), date(2028, 1, 24), id="sobota_na_poniedzialek"),
+        pytest.param(date(2028, 1, 7), date(2028, 1, 21), date(2028, 1, 21), id="piatek_bez_przesuniecia"),
+    ],
+)
+def test_zaplata_kary_przesuwa_termin_na_dzien_roboczy(doreczono: date, ustawowy: date, dzien: date) -> None:
+    dane = DaneKary(
+        Naruszenie.NIE_PRZESLANO_W_TERMINIE, SposobWystawienia.OFFLINE24, Decimal("230"), Decimal("1230"), doreczono
+    )
+    zaplata = _policz(date(2028, 1, 3), dane).termin("faktury.zaplata_kary")
+    assert zaplata is not None
+    assert zaplata.dzien_ustawowy == ustawowy
+    assert zaplata.dzien == dzien
+
+
+# Zero przy awarii całkowitej wynika z nowelizacji, która wykreśliła ją z art. 106ni ust. 1 pkt 2, a nie z art. 106nf ust. 7.
+def test_zero_przy_awarii_calkowitej_ma_podstawe_z_nowelizacji() -> None:
+    dane = DaneKary(Naruszenie.NIEZGODNIE_ZE_WZOREM, SposobWystawienia.AWARIA_CALKOWITA, Decimal("230"), Decimal("1230"), None)
+    wynik = _policz(date(2028, 1, 3), dane)
+    podstawy = [(podstawa.eli, podstawa.jednostka) for podstawa in wynik.kwota("gorna_granica").przepisy]
+    assert ("DU/2026/1745", "art. 2 pkt 1") in podstawy
+    assert ("DU/2004/535", "art. 106nf ust. 7") not in podstawy
 
 
 # Odmowy z przykładów 008, 011 i 012: kod i pole formularza.

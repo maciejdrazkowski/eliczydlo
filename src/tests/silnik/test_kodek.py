@@ -101,3 +101,14 @@ def test_unia_z_nieznanym_typem_to_blad_programu() -> None:
     dane["wartosc"] = {"typ": "int", "wartosc": 1}
     with pytest.raises(ValueError, match="nieznany typ w unii: 'int'"):
         z_json(Ustalenie, json.dumps(dane))
+
+
+def test_slownik_kolumn_wiersza_zapisuje_sie_w_kolejnosci_kluczy() -> None:
+    # Taki słownik dostaje dziennik przy zapisie wiersza tabeli.
+    wiersz = {"kwota_gr": 12300, "data": date(2026, 11, 3), "opis": None}
+    assert do_json(wiersz) == '{"kwota_gr": 12300, "data": "2026-11-03", "opis": null}'
+
+
+def test_slownik_z_kluczem_innym_niz_napis_to_blad_programu() -> None:
+    with pytest.raises(ValueError, match="klucza typu int"):
+        do_json({1: "a"})

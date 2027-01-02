@@ -10,6 +10,7 @@ CREATE TABLE zawiazanie_spolki (
   odmowa_prawomocna TEXT CHECK (odmowa_prawomocna IS NULL OR date(odmowa_prawomocna) IS odmowa_prawomocna),
   wklady_wniesione TEXT CHECK (wklady_wniesione IS NULL OR date(wklady_wniesione) IS wklady_wniesione),
   oswiadczenie TEXT CHECK (oswiadczenie IS NULL OR date(oswiadczenie) IS oswiadczenie),
+  oswiadczenie_dolaczono INTEGER CHECK (oswiadczenie_dolaczono IS NULL OR oswiadczenie_dolaczono IN (0,1)),
   wycofano TEXT, utworzono TEXT NOT NULL,
   CHECK (czas_oznaczony = 0 OR czas_trwania IS NOT NULL)) STRICT;
 CREATE UNIQUE INDEX uq_zawiazanie_spolki_umowa ON zawiazanie_spolki (umowa_id) WHERE wycofano IS NULL;

@@ -2,13 +2,13 @@ pytanie = "Ile dochodu z praw własności intelektualnej wchodzi do podstawy 5 %
 dzien = "koniec_roku_podatkowego"
 
 [pola]
-prawa = "prawa własności intelektualnej w roku: udziały, przychody i koszty części, koszty nexus, B+R, straty i reszty B+R od najstarszej"
+prawa = "prawa własności intelektualnej w roku: udziały, przychody i koszty części, koszty nexus narastająco od początku prawa, B+R, straty i reszty B+R od najstarszej; utracone: zgłoszenie albo wniosek wycofany, odrzucony albo odmowa prawa"
 
 [kwoty]
 podstawa = "Podstawa podatku z IP Box"
 podatek = "Podatek z IP Box"
-dochod_wylaczony = "Dochód wyłączony z podstawy"
-dochod_poza_5 = "Dochód poza stawką 5 %"
+dochod_wylaczony = "Wynik praw IP Box odejmowany od podstawy skali albo 19 % (ujemny przy stracie)"
+dochod_poza_5 = "Część dochodu praw IP Box ponad wskaźnik, zostaje na skali albo 19 %. Nie obejmuje praw w całości poza IP Box, których dochodu nie da się ustalić (art. 30cb ust. 3 PIT)."
 przychod_razem = "Przychód praw na stawce 5 %"
 koszt_razem = "Koszt praw na stawce 5 %"
 dochod_razem = "Dochód dodatni praw na stawce 5 %"

@@ -61,3 +61,14 @@ data_przychodu = 2026-03-31
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B72"
+dzien = 2027-01-02
+skrot = "21099da31692a5df864a52765db118df9c45273a3ce6108249274dc4a3590a7e"
+podstawy = ["DU/1991/350 art. 14 ust. 1e"]
+rachunek = "Okres rozliczeniowy kończy się 2026-03-31; brak poprzedniego okresu, więc limitu roku nie sprawdza się; przychód 2026-03-31."
+
+[sprawdzenie.ustalenia]
+"jest_przychodem" = true
+"data_przychodu" = 2026-03-31

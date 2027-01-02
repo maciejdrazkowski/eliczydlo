@@ -49,3 +49,18 @@ podstawy = []
 [autor]
 sesja = "208-R1-PrzykladyRyczalt"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B45"
+dzien = 2027-01-02
+skrot = "21917f452921704a365e9e1701098959da612b49c4de28f089928f745f0ed200"
+podstawy = ["DU/1998/930 art. 4 ust. 1 pkt 1", "DU/2025/1829 § 2 pkt 2"]
+rachunek = "2029-01-01: PKWiU 2015 przestaje obowiązywać dla ryczałtu; pkt 5 lit. a (działalność usługowa) nie ma podstawy klasyfikacyjnej."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.pkwiu_wygasla"
+pole = "punkt"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 4 ust. 1 pkt 1."

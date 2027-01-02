@@ -46,3 +46,14 @@ podstawy = [1]
 [autor]
 sesja = "308-E28-RdzenB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B42"
+dzien = 2027-01-02
+skrot = "0a39372d3287ec21656c3ed71ffee95b6bd21bcffd5c81a841014a93f19a2569"
+podstawy = ["DU/2018/646 art. 24 ust. 3"]
+rachunek = "Spółka z o.o. zaczyna zawieszenie 2026-02-01 przed dniem wniosku 2026-02-02 (art. 24 ust. 3 PrPrz)."
+
+[sprawdzenie.odmowa]
+kod = "rdzen.zawieszenie_przed_wnioskiem"
+pole = "dzien_wniosku"

@@ -1,4 +1,4 @@
-opis = "Kwalifikowany dochód 1 zł z podstawy 3 zł i podatek 100 zł: część 1/3 daje 33,33 zł podatku do odliczenia, a dochód do doliczenia 1,00 zł."
+opis = "Kwalifikowany dochód 2 000 zł z podstawy 4 000 zł i podatek 200 zł (5 %): połowa podatku, czyli 100 zł, idzie do odliczenia, a dochód do doliczenia to 2 000 zł."
 na_dzien = 2026-12-31
 
 [cechy]
@@ -9,7 +9,7 @@ vat = "CZYNNY"
 
 [dane]
 lata = [
-  { rok = "2025", kwalifikowany = "1.00", podstawa_surowa = "3.00", podatek = "100.00" },
+  { rok = "2025", kwalifikowany = "2000.00", podstawa_surowa = "4000.00", podatek = "200.00" },
 ]
 
 [[podstawa]]
@@ -21,54 +21,54 @@ cytat = "W tym przypadku od podatku obliczonego od łącznej sumy dochodów odli
 krok = "kwalifikowane"
 dzialanie = "suma"
 z = ["dane.lata.0.kwalifikowany"]
-wynik = "1.00"
+wynik = "2000.00"
 podstawy = [1]
 
 [[rachunek]]
 krok = "dochod_do_doliczenia"
-dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+dzialanie = "suma"
 z = ["krok.kwalifikowane"]
-wynik = "1.00"
+wynik = "2000.00"
 podstawy = [1]
 
 [[rachunek]]
 krok = "czesc_2025"
 dzialanie = "iloraz"
 z = ["dane.lata.0.kwalifikowany", "dane.lata.0.podstawa_surowa"]
-wynik = "0.3333333333333333333333333333"
+wynik = "0.5"
 podstawy = [1]
 
 [[rachunek]]
 krok = "podatek_czesci_2025"
 dzialanie = "iloczyn"
 z = ["dane.lata.0.podatek", "krok.czesc_2025"]
-wynik = "33.33333333333333333333333333"
+wynik = "100.00"
 podstawy = [1]
 
 [[rachunek]]
 krok = "podatek_2025"
 dzialanie = "mniejsza"
 z = ["krok.podatek_czesci_2025", "dane.lata.0.podatek"]
-wynik = "33.33333333333333333333333333"
+wynik = "100.00"
 podstawy = [1]
 
 [[rachunek]]
 krok = "podatki_lat"
 dzialanie = "suma"
 z = ["krok.podatek_2025"]
-wynik = "33.33333333333333333333333333"
+wynik = "100.00"
 podstawy = [1]
 
 [[rachunek]]
 krok = "podatek_do_odliczenia"
-dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+dzialanie = "suma"
 z = ["krok.podatki_lat"]
-wynik = "33.33"
+wynik = "100.00"
 podstawy = [1]
 
 [wynik]
-dochod_do_doliczenia = "1.00"
-podatek_do_odliczenia = "33.33"
+dochod_do_doliczenia = "2000.00"
+podatek_do_odliczenia = "100.00"
 
 [autor]
 sesja = "330-E39-PitBR"

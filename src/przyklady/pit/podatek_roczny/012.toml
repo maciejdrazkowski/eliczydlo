@@ -81,3 +81,22 @@ podatek = "9500"
 [autor]
 sesja = "171-E3-PrzykladyPitA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B35"
+dzien = 2027-01-02
+skrot = "94dee9ca1435322359049f8e6aa125fc7178b75307ab3870b64d5aaa1d636c44"
+podstawy = ["DU/1991/350 art. 30c ust. 1", "DU/1991/350 art. 30c ust. 2", "DU/1997/926 art. 63 § 1"]
+rachunek = "Suma 50001.50, po odliczeniach 50001.50, podstawa 50002. Liniowo: 19 % × 50002 = 9500.38; podatek 9500."
+
+[sprawdzenie.wynik]
+"suma_dochodow" = "50001.50"
+"po_odliczeniach" = "50001.50"
+"dochod_do_opodatkowania" = "50001.50"
+"podstawa" = "50002"
+"podatek_przed_zaokragleniem" = "9500.38"
+"podatek" = "9500"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 30c ust. 2."

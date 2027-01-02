@@ -8,8 +8,8 @@ sklada_sprawozdanie = "czy podmiot składa sprawozdanie za rok zaprzestania dzia
 [kwoty]
 
 [ustalenia]
-wykreslic = "czy trzeba złożyć wniosek o wykreślenie z rejestru"
-zlozyc_sprawozdanie = "czy trzeba złożyć sprawozdanie po zaprzestaniu"
+wykreslic = "ostatni dzień na wniosek o wykreślenie (data) albo „brak wpisu”"
+zlozyc_sprawozdanie = "ostatni dzień na sprawozdanie (data) albo „nie składa”, gdy go nie składa"
 
 [odmowy]
 "przepisy.brak_reguly" = "przed 7.07.2023 nie ma przepisu"

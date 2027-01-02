@@ -58,6 +58,8 @@ UZYTE = (
     "skladki_zagraniczne",
     "zwrot_swiadczen",
     "osobiste_pit",
+    "ikze",
+    "zwiazki",
     "zdrowotna",
     "terminal",
     "zabytki",
@@ -77,6 +79,8 @@ _POLA_KWOT = (
     "skladki_zagraniczne",
     "zwrot_swiadczen",
     "osobiste_pit",
+    "ikze",
+    "zwiazki",
     "zdrowotna_zaplacona",
     "zdrowotna_odliczona",
     "terminal",
@@ -109,7 +113,7 @@ PRZYKLADY = [
     ),
     pytest.param(
         ROK_2026, JDG_RYCZALT, (_czesc(D_170, "5000"), _czesc(N_85, "5000")), {"strata_najmu": "8000"},
-        {"D_170": "2500", "N_85": "2500"}, {"strata_najmu": "5000"}, id="O3",
+        {"D_170": "5000", "N_85": "0"}, {"strata_najmu": "5000"}, id="O3",
     ),
     pytest.param(
         ROK_2026, JDG_RYCZALT, (_czesc(D_120, "6000"), _czesc(N_85, "2000")),
@@ -131,7 +135,7 @@ PRZYKLADY = [
     ),
     pytest.param(
         ROK_2026, JDG_RYCZALT, (_czesc(D_170, "5000"), _czesc(N_85, "5000")), {"strata_dzialalnosci": "2000"},
-        {"D_170": "4000", "N_85": "4000"}, {"strata_dzialalnosci": "2000"}, id="O8",
+        {"D_170": "3000", "N_85": "5000"}, {"strata_dzialalnosci": "2000"}, id="O8",
     ),
     pytest.param(
         ROK_2026, JDG_RYCZALT, (_czesc(D_30, "9000"), _czesc(D_170, "61000")), {"spoleczne": "70000"},
@@ -163,6 +167,10 @@ PRZYKLADY = [
     pytest.param(
         STYCZ_2027, JDG_RYCZALT, (_czesc(D_85, "1000"),), {"zdrowotna_zaplacona": "200"},
         {"D_85": "900"}, {"zdrowotna": "100"}, id="O23",
+    ),
+    pytest.param(
+        ROK_2026, JDG_RYCZALT, (_czesc(D_30, "1000"),), {"ikze": "300", "zwiazki": "200"},
+        {"D_30": "500"}, {"ikze": "300", "zwiazki": "200"}, id="O24",
     ),
 ]
 
@@ -204,8 +212,12 @@ def test_przyjecie_suma_po_odliczeniach_i_uzyte_rowna_sie_przychodowi(
     ("okres", "roczne", "czesci", "kwoty", "kod", "pole"),
     [
         pytest.param(
-            MARZ_2026, False, (_czesc(D_30, "1000"),), {"osobiste_pit": "100"},
-            "ryczalt.tylko_w_zeznaniu", "osobiste_pit", id="O12",
+            MARZ_2026, False, (_czesc(D_30, "1000"),), {"ikze": "100"},
+            "ryczalt.tylko_w_zeznaniu", "ikze", id="O12",
+        ),
+        pytest.param(
+            MARZ_2026, False, (_czesc(D_30, "1000"),), {"zwiazki": "100"},
+            "ryczalt.tylko_w_zeznaniu", "zwiazki", id="O12b",
         ),
         pytest.param(
             MARZ_2026, False, (_czesc(D_30, "1000"),), {"terminal": "100"},
@@ -277,3 +289,22 @@ def test_zapis_odliczenia_zero_odmawia_i_nic_nie_zapisuje(k: Kontekst) -> None:
         zapisz_odliczenie(k, ZapiszOdliczenie(2026, None, TytulOsobisty.SKLADKI_ZAGRANICZNE, Decimal("0")))
     assert (blad.value.kod, blad.value.pole) == ("ryczalt.odliczenie_niedodatnie", "kwota")
     assert kwota_wpisana(k, "ryczalt.odliczenie", "SKLADKI_ZAGRANICZNE", ROK_2026) is None
+
+
+def test_osobiste_pit_we_wplacie_nie_jest_odmowa() -> None:
+    # Art. 26 ust. 6g PIT wyłącza z wpłaty tylko IKZE i związki, więc osobiste odliczenia z PIT wchodzą do wpłaty.
+    ob = _licz(
+        _dane(Okres(date(2026, 1, 1), date(2026, 3, 31)), (_czesc(D_170, "1000"),), roczne=False, osobiste_pit="100"),
+        JDG_RYCZALT,
+    )
+    assert ob.kwota("uzyte.osobiste_pit").wartosc == Decimal("100")
+    assert ob.kwota("po_odliczeniach.D_170").wartosc == Decimal("900")
+
+
+def test_dostepne_ogolne_zaokragla_w_dol_do_grosza() -> None:
+    # Przychód 8000 przy części działalności 5000 po terminalu daje 8000 * 5000 / 6000 = 6666,666..., w dół do grosza 6666,66.
+    ob = _licz(
+        _dane(ROK_2026, (_czesc(D_120, "6000"), _czesc(N_85, "2000")), terminal="1000", termomodernizacja="2000"),
+        JDG_RYCZALT,
+    )
+    assert ob.kwota("dostepne_ogolne").wartosc == Decimal("6666.66")

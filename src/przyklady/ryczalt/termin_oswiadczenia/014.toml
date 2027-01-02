@@ -26,7 +26,7 @@ cytat = "chyba że w terminie do 20. dnia miesiąca następującego po miesiącu
 [[podstawa]]
 eli = "DU/1997/926"
 jednostka = "art. 12 § 5"
-cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+cytat = "Jeżeli ostatni dzień terminu przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
 
 [[fakt]]
 id = "miesiecy_po"
@@ -72,3 +72,17 @@ termin = 2025-02-20
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B46"
+dzien = 2027-01-02
+skrot = "b5e9de7392ff1f5bac6d1dfeedaf80558f2d419f68c8ce43feeef8f920b69ebf"
+podstawy = ["DU/1998/930 art. 12 ust. 7", "DU/1997/926 art. 12 § 5"]
+rachunek = "Pierwszy przychód z najmu 2025-01-15: 20.02.2025 (czwartek); brak daty złożenia, więc skutek nieustalony."
+
+[sprawdzenie.ustalenia]
+"termin" = 2025-02-20
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 12 ust. 8a."

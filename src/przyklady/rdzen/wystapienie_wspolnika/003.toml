@@ -86,3 +86,18 @@ dochod = "50000.00"
 [autor]
 sesja = "270-E18-Rdzen"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B41"
+dzien = 2027-01-02
+skrot = "7f391893ac40eed4bd6a05a03bd641e7f3c2a5474d0a3ec45f058d0e573fdb4a"
+podstawy = ["DU/1991/350 art. 14 ust. 2 pkt 16", "DU/1991/350 art. 14 ust. 3 pkt 11", "DU/1991/350 art. 22 ust. 3c", "DU/1991/350 art. 8 ust. 1"]
+rachunek = "wyłączenie: 25000.00 - 20000.00 - 5000.00 = 0.00, ograniczone do zera i do środków 100000.00 -> 0.00; przychód = 100000.00 - 0.00 = 100000.00; dochód = 100000.00 - 50000.00 = 50000.00"
+
+[sprawdzenie.wynik]
+"przychod" = "100000.00"
+"dochod" = "50000.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 14 ust. 1i; DU/1991/350 art. 24 ust. 3c. Tylko drugi rachunek podaje: DU/1991/350 art. 14 ust. 3 pkt 11; DU/1991/350 art. 22 ust. 3c; DU/1991/350 art. 8 ust. 1."

@@ -45,23 +45,11 @@ from eliczydlo.silnik.wybor import Brak, Gdy, Stan, Wiersz, Wybor
 OD = date(2023, 12, 5)
 
 KODY_ODMOW_REORGANIZACJI: tuple[str, ...] = (
-    "rdzen.przeksztalcenie_zakazane",
     "rdzen.brak_odpowiedzi_prowadzenie",
     "rdzen.brak_pierwszego_zawiadomienia",
     "rdzen.jdg_tylko_kapitalowa",
     "rdzen.polaczenie_uproszczone",
 )
-
-
-def _przeksztalcenie_zakazane(pole: str) -> Odmowa:
-    # Spółka w upadłości albo dzieląca majątek nie ma przekształcenia, a przepis nie zna wyjątku.
-    return Odmowa(
-        kod="rdzen.przeksztalcenie_zakazane",
-        komunikat="Tej spółki nie można przekształcić.",
-        co_dalej="Ustal dalsze kroki z prawnikiem.",
-        pole=pole,
-        przepisy=(KSH_551_4,),
-    )
 
 
 def _brak_odpowiedzi_prowadzenie() -> Odmowa:
@@ -130,10 +118,23 @@ def _zawiadomienia(
 
 
 def przeksztalcenie_spolki(r: Rachunek, d: DanePrzeksztalceniaSpolki) -> Obliczenie:
-    if d.w_upadlosci:
-        raise _przeksztalcenie_zakazane("w_upadlosci")
-    if d.dzieli_majatek_w_likwidacji:
-        raise _przeksztalcenie_zakazane("dzieli_majatek_w_likwidacji")
+    # Przepis nie zna wyjątku, więc zakaz jest wynikiem reguły, a nie odmową: nie ma przekształcenia, więc nie ma zawiadomień.
+    if d.w_upadlosci or d.dzieli_majatek_w_likwidacji:
+        r.ustal(
+            "przeksztalcenie_dozwolone",
+            "Przekształcenie dozwolone",
+            False,
+            "Spółka w upadłości albo dzieląca majątek w likwidacji nie może się przekształcić.",
+            (KSH_551_4,),
+        )
+        r.ustal(
+            "zawiadomienia_wymagane",
+            "Zawiadomienia wymagane",
+            False,
+            "Bez przekształcenia zawiadomienia wspólników nie są wymagane.",
+            (KSH_551_4,),
+        )
+        return r.wynik()
     r.ustal(
         "przeksztalcenie_dozwolone",
         "Przekształcenie dozwolone",

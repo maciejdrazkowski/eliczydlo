@@ -14,7 +14,7 @@ automatyczne = "czy pismo wygenerowano automatycznie w e-Urzędzie Skarbowym"
 
 [ustalenia]
 doreczono = "dzień doręczenia: dzień odebrania, a bez odbioru dzień fikcji"
-zalozone = "czy doręczenie przyjęto bez odbioru"
+zalozone = "czy doręczenie przyjęto bez odbioru w okresie, czyli gdy pisma nie odebrano albo odebrano po ostatnim dniu okresu"
 fikcja = "dzień doręczenia bez odbioru"
 obowiazek_elektroniczny = "czy organ KAS albo ZUS miał obowiązek e-doręczeń na dzień wpłynięcia"
 

@@ -61,11 +61,6 @@ eli = "DU/1997/926"
 jednostka = "art. 78 § 3 pkt 3b lit. a"
 cytat = "od dnia złożenia skorygowanej deklaracji, jeżeli nadpłata nie została zwrócona w terminie, o którym mowa w tym przepisie"
 
-[[podstawa]]
-eli = "DU/1997/926"
-jednostka = "art. 78 § 3 pkt 3 lit. a"
-cytat = "jeżeli nadpłata nie została zwrócona w terminie 30 dni od dnia wydania decyzji stwierdzającej nadpłatę"
-
 [[rachunek]]
 krok = "termin_od_korekty.ustawowy"
 dzialanie = "przesun:MIESIACE"
@@ -120,14 +115,14 @@ krok = "oprocentowanie_surowe"
 dzialanie = "zero"
 z = ["krok.przysluguje"]
 wynik = "0"
-podstawy = [6]
+podstawy = [5]
 
 [[rachunek]]
 krok = "oprocentowanie"
 dzialanie = "zero"
 z = ["krok.przysluguje"]
 wynik = "0"
-podstawy = [6]
+podstawy = [5]
 
 [[pominiete]]
 pole = "zrodlo"

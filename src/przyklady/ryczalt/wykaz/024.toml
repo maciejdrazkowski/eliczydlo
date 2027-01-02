@@ -1,0 +1,122 @@
+opis = "Składnik niskocenny o wartości równej progowi z art. 22d ust. 1 PIT nie podlega wykazowi; odmowy nie ma."
+na_dzien = 2026-03-31
+brak = ["wartosc_z_art_22g_ust_10"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "RUCHOMY"
+grupa = "NISKOCENNY"
+sposob = "NABYCIE"
+niematerialny = false
+amortyzowany = true
+przyjeto = 2026-03-10
+wprowadzono = 2026-03-31
+okreslenie = "Tokarka"
+kst = "400"
+wartosc_poczatkowa = "10000.00"
+stawka_amortyzacji = "0.14"
+numer_dokumentu = "PT 1"
+rodzaj_dokumentu = "faktura"
+data_uzyskania = 2026-03-05
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22d ust. 1"
+cytat = "Podatnicy mogą nie dokonywać odpisów amortyzacyjnych od składników majątku, o których mowa w art. 22a i 22b, których wartość początkowa, określona zgodnie z art. 22g, nie przekracza 10 000 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22d ust. 2"
+cytat = "Składniki majątku, o których mowa w art. 22a–22c, z wyłączeniem składników wymienionych w ust. 1, wprowadza się do ewidencji środków trwałych oraz wartości niematerialnych i prawnych zgodnie z art. 22n"
+
+[[fakt]]
+id = "prog_niskocenny"
+klucz = "pit.amort_niskocenny_prog_zl"
+wartosc = "10000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "ponad_prog"
+dzialanie = "porownaj:WIEKSZE"
+z = ["dane.wartosc_poczatkowa", "fakt.prog_niskocenny"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "podlega"
+dzialanie = "ustal"
+z = ["dane.grupa"]
+wynik = false
+podstawy = [1, 2]
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "sposob"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "niematerialny"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "amortyzowany"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "przyjeto"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "wprowadzono"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "okreslenie"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "kst"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "stawka_amortyzacji"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "numer_dokumentu"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "rodzaj_dokumentu"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "data_uzyskania"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[ustalenia]
+podlega = false
+
+[autor]
+sesja = "517-P47-Ryczalt"
+dzien = 2027-01-02

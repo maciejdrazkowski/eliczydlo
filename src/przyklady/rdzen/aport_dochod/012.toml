@@ -43,3 +43,18 @@ podstawy = [2]
 [autor]
 sesja = "270-E18-Rdzen"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B38"
+dzien = 2027-01-02
+skrot = "54da796745fff25ba4ee939fad7e0be7f155a15dcee28f141178613ce0e05269"
+podstawy = ["DU/1991/350 art. 21 ust. 1 pkt 109"]
+rachunek = "przedsiębiorstwo z przejętymi wartościami (przejete = true), uzasadnienie nieznane: odmowa programu, brak wyniku"
+
+[sprawdzenie.odmowa]
+kod = "rdzen.aport_brak_uzasadnienia"
+pole = "uzasadnienie_ekonomiczne"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 24 ust. 20."

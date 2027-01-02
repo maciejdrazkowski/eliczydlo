@@ -59,3 +59,19 @@ obowiazek = true
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B56"
+dzien = 2027-01-02
+skrot = "73e79360c28cd37273ef9a92d9a7a226defa84c6ba7a2320fa6e7df0e5230680"
+podstawy = ["DU/2004/535 art. 96 ust. 12", "DU/1997/926 art. 12 § 1 i § 5"]
+rachunek = "2027-04-24 + 7 dni = 2027-05-01; dzień wolny/sobota, przesunięcie na 2027-05-04 (Ordynacja art. 12 § 5). Zmiana danych spoza wyjątku z NIP: obowiązek zgłoszenia w 7 dni od zmiany."
+
+[sprawdzenie.ustalenia]
+"obowiazek" = true
+"vat.vat_r_zmiana_danych" = 2027-05-04
+"vat.vat_r_zmiana_danych.ustawowy" = 2027-05-01
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 1 i § 5."

@@ -16,7 +16,7 @@ dzien_inwentaryzacji = "dzień, na który ustala się stan"
 metoda = "metoda inwentaryzacji: spis, potwierdzenie salda albo weryfikacja"
 wymagana = "inwentaryzacja jest wymagana"
 rozpocznij_od = "inwentaryzację wolno rozpocząć od dnia"
-zakoncz_do = "inwentaryzację trzeba zakończyć do dnia"
+zakoncz_do = "inwentaryzację trzeba zakończyć do dnia; dla rachunku bankowego na koniec roku, bez okna, to dzień 31.12, na który potwierdza się saldo"
 
 [odmowy]
 "ksiegi.nie_prowadzi_ksiag" = "firma prowadzi KPiR albo ewidencję ryczałtu, więc inwentaryzacja z ksiąg rachunkowych jej nie dotyczy"

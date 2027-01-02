@@ -709,3 +709,23 @@ cytat = "uznaje się za spełniony, jeżeli mały podatnik zatrudnia na podstawi
 eli = "DU/2026/1585"
 jednostka = "art. 2 pkt 15 lit. a"
 cytat = "ponosi miesięcznie wydatki w kwocie stanowiącej co najmniej trzykrotność przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw z tytułu wypłaty wynagrodzeń wynikających z umowy o pracę lub umowy innej niż umowa o pracę, zawartych z co najmniej 3 osobami fizycznymi"
+
+[sprawdzenie]
+sesja = "B61"
+dzien = 2027-01-02
+skrot = "854298216cc42fe88a722c719a9321c90eda3a1739e9a85a04703b70bf84d9db"
+podstawy = ["DU/1992/86 art. 28j ust. 3 pkt 1 lit. a i pkt 2 lit. b", "DU/1992/86 art. 28j ust. 2 pkt 2", "DU/1992/86 art. 28c pkt 2a", "MP/2026/1032 przecietne miesieczne wynagrodzenie w sektorze przedsiebiorstw, III kw. 2026: 9386.28 zl"]
+rachunek = "Maly podatnik, 1. rok: 0 dni z 1 etatem, wymagane 300 dni -> nie. Wynagrodzenia inne: najmniej 9386.28 wobec progu 9386.28 (1 x), najmniej osob 0 (1) -> nie. Prog ogolny (wydatki, 3 x 9386.28 = 28158.84, najmniej 9386.28; osoby najmniej 0) -> nie. brak rok_od_rozpoczecia = dzialalnosc dluzsza niz 3 lata (opis pola): nie."
+
+[sprawdzenie.ustalenia]
+"start_dzialalnosci" = false
+"dwanascie_miesiecy" = true
+"dni_etatow" = false
+"wydatki_wystarczaja" = false
+"osoby_wystarczaja" = false
+"spelniony" = false
+"sposob" = "brak"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 28j ust. 1 pkt 3 lit. a; DU/1992/86 art. 28j ust. 1 pkt 3 lit. b; DU/1992/86 art. 28j ust. 3 pkt 1; DU/1992/86 art. 28j ust. 3 pkt 2; DU/2026/1585 art. 2 pkt 15 lit. a; DU/2026/1585 art. 4 ust. 2; MP/2026/1032 obwieszczenie o przeciętnym wynagrodzeniu. Tylko drugi rachunek podaje: DU/1992/86 art. 28c pkt 2a; DU/1992/86 art. 28j ust. 3 pkt 1 lit. a i pkt 2 lit. b; MP/2026/1032 przecietne miesieczne wynagrodzenie w sektorze przedsiebiorstw, III kw. 2026: 9386.28 zl."

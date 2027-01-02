@@ -43,6 +43,20 @@ def test_grosz_w_gore_zaokragla_10_001_do_10_01() -> None:
     assert zaokraglij(Decimal("10.001"), Zaokraglenie.GROSZ_W_GORE) == Decimal("10.01")
 
 
+def test_grosz_w_dol_zaokragla_dodatnia_w_dol() -> None:
+    # Limit ulgi 666,666... idzie do 666,66, a nie do 666,67 jak od połowy.
+    assert zaokraglij(Decimal("666.6666666666666666666666667"), Zaokraglenie.GROSZ_W_DOL) == Decimal("666.66")
+
+
+def test_grosz_w_dol_dla_zera_daje_zero() -> None:
+    assert zaokraglij(Decimal("0"), Zaokraglenie.GROSZ_W_DOL) == Decimal("0.00")
+
+
+def test_grosz_w_dol_dla_ujemnej_idzie_w_strone_minus_nieskonczonosci() -> None:
+    assert zaokraglij(Decimal("-0.001"), Zaokraglenie.GROSZ_W_DOL) == Decimal("-0.01")
+    assert zaokraglij(Decimal("-666.6666666666666666666666667"), Zaokraglenie.GROSZ_W_DOL) == Decimal("-666.67")
+
+
 def test_procent_w_gore_zaokragla_0_1201_do_0_13() -> None:
     assert zaokraglij(Decimal("0.1201"), Zaokraglenie.PROCENT_W_GORE) == Decimal("0.13")
 

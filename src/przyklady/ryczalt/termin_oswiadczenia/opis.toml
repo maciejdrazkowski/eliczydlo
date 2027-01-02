@@ -11,6 +11,6 @@ zlozono = "data złożenia oświadczenia; brak, gdy nie wpisano"
 
 [ustalenia]
 termin = "termin złożenia oświadczenia, gdy nie podano daty złożenia"
-skutek = "przyjete, zasady_ogolne albo bez_zmiany"
+skutek = "przyjete, zasady_ogolne albo bez_zmiany; zasady_ogolne to tylko rozpoczęcie działalności bez oświadczenia w terminie, a bez_zmiany to po terminie dotychczasowy stan"
 
 [odmowy]

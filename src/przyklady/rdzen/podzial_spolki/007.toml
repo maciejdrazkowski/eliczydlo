@@ -43,3 +43,14 @@ podstawy = [1]
 [autor]
 sesja = "133-P5-PrzykladyRdzen"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B40"
+dzien = 2027-01-02
+skrot = "3e752c38c193192420030c9aa4557c86c9e396897d95038d1755baa3b79aa606"
+podstawy = ["DU/2000/1037 art. 539 § 1"]
+rachunek = "drugie zawiadomienie 2027-05-13 podane bez pierwszego; art. 539 § 1 wymaga dwóch zawiadomień"
+
+[sprawdzenie.odmowa]
+kod = "rdzen.brak_pierwszego_zawiadomienia"
+pole = "pierwsze"

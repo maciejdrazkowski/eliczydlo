@@ -155,3 +155,14 @@ dzien = 2027-01-02
 eli = "DU/1992/86"
 jednostka = "art. 28j ust. 1 pkt 3 lit. b"
 cytat = "ponosi miesięcznie wydatki w kwocie stanowiącej co najmniej trzykrotność przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw z tytułu wypłaty wynagrodzeń na rzecz zatrudnionych na podstawie umowy innej niż umowa o pracę co najmniej 3 osób fizycznych"
+
+[sprawdzenie]
+sesja = "B61"
+dzien = 2027-01-02
+skrot = "9cf75b28df80e7a7db1e2b38c62e111496e560e32a46171c1c07859e6829d8cb"
+podstawy = ["DU/1992/86 art. 28j ust. 1 pkt 3 lit. b"]
+rachunek = "Brak rachunku: brak wynagrodzenia za miesiac roku."
+
+[sprawdzenie.odmowa]
+kod = "cit.estonski_brak_miesiecy"
+pole = "miesiace"

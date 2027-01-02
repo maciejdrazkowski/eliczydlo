@@ -21,7 +21,7 @@ cytat = "do 20. dnia miesiąca następującego po miesiącu, w którym osiągną
 [[podstawa]]
 eli = "DU/1997/926"
 jednostka = "art. 12 § 5"
-cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+cytat = "Jeżeli ostatni dzień terminu przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
 
 [[fakt]]
 id = "miesiecy_po"
@@ -67,3 +67,13 @@ termin = 2025-02-20
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B46"
+dzien = 2027-01-02
+skrot = "cb7877915c06645f61e3135bf9e53c9a4da22ad7a45988549e8c84c15a1ff572"
+podstawy = ["DU/1998/930 art. 9 ust. 1", "DU/1997/926 art. 12 § 5"]
+rachunek = "Pierwszy przychód 2025-01-15: 20.02.2025 (czwartek), bez przesunięcia; brak daty złożenia, więc skutek nieustalony."
+
+[sprawdzenie.ustalenia]
+"termin" = 2025-02-20

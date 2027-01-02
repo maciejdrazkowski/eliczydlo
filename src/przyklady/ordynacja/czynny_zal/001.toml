@@ -92,3 +92,18 @@ skuteczne = true
 [autor]
 sesja = "324-E35-OrdC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B64"
+dzien = 2027-01-02
+skrot = "608784805c4a6ba107c0e74bb61676bd31aa0b1f57aa1fc1344b0d6b536142ec"
+podstawy = ["DU/1999/930 art. 16a § 1", "DU/1999/930 art. 16a § 2", "DU/1999/930 art. 16a § 3"]
+rachunek = "Korekta prawnie skuteczna (art. 16a § 1); uszczuplenie 0 zł, więc § 2 nie wymaga wpłaty; przed korektą nie wszczęto postępowania i czynu nie ujawniono (§ 3); czynny żal skuteczny."
+
+[sprawdzenie.ustalenia]
+"droga" = "korekta"
+"skuteczne" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1999/930 art. 16a § 2; DU/1999/930 art. 16a § 3."

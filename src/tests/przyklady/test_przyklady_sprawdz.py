@@ -230,6 +230,7 @@ def drzewo_pit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr("przyklady.kontrola.wczytaj_modul", lambda m: wczytaj_modul(m, (katalog,)))
     monkeypatch.setattr("przyklady.kontrola.wczytaj_opis", lambda m, r: wczytaj_opis(m, r, (katalog,)))
     monkeypatch.setattr("przyklady.kontrola.wybory", lambda: (PROG_ZALICZKI,))
+    monkeypatch.setattr("przyklady.kontrola.WZORCE_BEZ_REGULY", frozenset())
     return katalog
 
 
@@ -252,7 +253,7 @@ def test_polecenie_sprawdz_przy_module_bez_kodu_daje_zero_i_wypisuje_liczbe(
     with contextlib.redirect_stdout(bufor):
         kod = _sprawdz_polecenie("pit", None)
     assert kod == 0, bufor.getvalue()
-    assert bufor.getvalue() == "niesprawdzone katalogi wzorców bez kodu modułu: 1: pit/prog_zaliczki\n"
+    assert bufor.getvalue() == "niesprawdzone katalogi wzorców bez reguły w programie: 1: pit/prog_zaliczki\n"
 
 
 def test_katalog_bez_reguly_przy_istniejacym_module_to_blad_i_nie_przerywa_sprawdzania(drzewo_pit: Path) -> None:
@@ -271,6 +272,20 @@ def test_wzorzec_przy_istniejacym_module_bez_reguly_to_blad(drzewo_pit: Path) ->
     podzial = _podzial_modulu("pit")
     assert podzial.bledy == ("pit/nie_ma_reguly: Katalog nie_ma_reguly nie ma reguły w żadnym wyborze.",), podzial
     assert podzial.niesprawdzone == (), podzial
+
+
+def test_wzorzec_z_listy_bez_reguly_jest_niesprawdzony(drzewo_pit: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("przyklady.kontrola.WZORCE_BEZ_REGULY", frozenset({"pit/nie_ma_reguly"}))
+    (drzewo_pit / "pit" / "nie_ma_reguly").mkdir(parents=True)
+    podzial = _podzial_modulu("pit")
+    assert (podzial.bledy, podzial.niesprawdzone) == ((), ("pit/nie_ma_reguly",)), podzial
+
+
+def test_wzorzec_z_listy_ktory_ma_juz_regule_to_blad(drzewo_pit: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("przyklady.kontrola.WZORCE_BEZ_REGULY", frozenset({"pit/prog_zaliczki"}))
+    (drzewo_pit / "pit" / "prog_zaliczki").mkdir(parents=True)
+    bledy = _podzial_modulu("pit").bledy
+    assert bledy == ("pit/prog_zaliczki: reguła już jest, usuń katalog z WZORCE_BEZ_REGULY",), bledy
 
 
 def test_katalog_programu_przy_nieistniejacym_module_to_blad() -> None:
@@ -326,6 +341,31 @@ def _przyklad_na_tekst(baza: Path, cytat: str, dzien: date) -> Przyklad:
 def test_tekst_bez_daty_wchodzi_do_wykazu(tmp_path: Path) -> None:
     akty = _akty_z_tekstami(tmp_path, [(None, "tekst.txt")])
     assert czytaj_wykaz_aktow(akty) == {_ELI_BEZ_DATY: ((None, "tekst.txt"),)}
+
+
+def test_cytat_zgadza_sie_mimo_lamania_slowa_naglowka_strony_i_zgubionego_odstepu(tmp_path: Path) -> None:
+    akty = _akty_z_tekstami(tmp_path, [(date(2000, 1, 1), "a.txt")])
+    tresc = "Wpłata następuje nie póź-\nniej niż dnia 2026-04-21 ©Kancelaria Sejmu s. 87/347 20. każdego miesiąca."
+    teksty = _teksty_aktow(tmp_path, {"a.txt": tresc})
+    wykaz = czytaj_wykaz_aktow(akty)
+    zgodny = _przyklad_na_tekst(tmp_path / "a", "następuje niepóźniej niż dnia 20. każdego miesiąca", date(2001, 1, 1))
+    assert bledy_cytatow(zgodny, teksty, wykaz, _przepisy()) == ()
+    inny_dzien = _przyklad_na_tekst(tmp_path / "b", "następuje niepóźniej niż dnia 25. każdego miesiąca", date(2001, 1, 1))
+    assert any("cytatu nie ma w a.txt" in b for b in bledy_cytatow(inny_dzien, teksty, wykaz, _przepisy()))
+
+
+def test_cytat_z_ustawy_zmieniajacej_liczy_sie_od_dnia_wejscia_zmiany(tmp_path: Path) -> None:
+    akty = _akty_z_tekstami(tmp_path, [(date(2000, 1, 1), "a.txt")])
+    teksty = _teksty_aktow(tmp_path, {"a.txt": _CYTAT_STARY, "zmiana.txt": _CYTAT_NOWY})
+    wykaz = czytaj_wykaz_aktow(akty)
+    zmiany = {_ELI_BEZ_DATY: ((date(2001, 1, 1), "zmiana.txt"),)}
+    w_dniu_zmiany = _przyklad_na_tekst(tmp_path / "a", _CYTAT_NOWY, date(2001, 1, 1))
+    assert bledy_cytatow(w_dniu_zmiany, teksty, wykaz, _przepisy(), zmiany) == ()
+    dzien_wczesniej = _przyklad_na_tekst(tmp_path / "b", _CYTAT_NOWY, date(2000, 12, 31))
+    assert any("cytatu nie ma w a.txt" in b for b in bledy_cytatow(dzien_wczesniej, teksty, wykaz, _przepisy(), zmiany))
+    # Zmiana sprzed stanu tekstu jest już w tekście, więc jej brzmienie nie zastępuje cytatu.
+    ujeta = {_ELI_BEZ_DATY: ((date(1999, 1, 1), "zmiana.txt"),)}
+    assert any("cytatu nie ma w a.txt" in b for b in bledy_cytatow(w_dniu_zmiany, teksty, wykaz, _przepisy(), ujeta))
 
 
 def test_dwa_teksty_bez_daty_w_jednym_akcie_to_blad_wykazu(tmp_path: Path) -> None:

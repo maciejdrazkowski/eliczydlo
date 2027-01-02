@@ -86,3 +86,17 @@ skutek = "zasady_ogolne"
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B46"
+dzien = 2027-01-02
+skrot = "74ee4dbb7959642facab22e48e426a75a499af500bc7e20b2f684a28d015f492"
+podstawy = ["DU/1998/930 art. 9 ust. 3", "DU/1997/926 art. 12 § 5"]
+rachunek = "Pierwszy przychód 2027-01-15, termin do 22.02.2027; złożono 23.02, po terminie przy rozpoczęciu działalności, więc księgi i zasady ogólne (art. 9 ust. 3)."
+
+[sprawdzenie.ustalenia]
+"skutek" = "zasady_ogolne"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 9 ust. 1."

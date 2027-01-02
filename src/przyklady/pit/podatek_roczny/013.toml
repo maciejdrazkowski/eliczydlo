@@ -93,3 +93,22 @@ podatek = "0"
 [autor]
 sesja = "171-E3-PrzykladyPitA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B35"
+dzien = 2027-01-02
+skrot = "e3cd0195b716297e7d36a8405237adea94765a34ddc941f1359c55a9e2aa808c"
+podstawy = ["DU/1991/350 art. 30c ust. 1", "DU/1991/350 art. 30c ust. 2", "DU/1997/926 art. 63 § 1"]
+rachunek = "Suma 5000.00, po odliczeniach -1000.00, podstawa 0. Liniowo: 19 % × 0 = 0.00; podatek 0."
+
+[sprawdzenie.wynik]
+"suma_dochodow" = "5000.00"
+"po_odliczeniach" = "-1000.00"
+"dochod_do_opodatkowania" = "0.00"
+"podstawa" = "0"
+"podatek_przed_zaokragleniem" = "0.00"
+"podatek" = "0"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 9 ust. 2. Tylko drugi rachunek podaje: DU/1991/350 art. 30c ust. 2."

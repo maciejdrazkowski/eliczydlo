@@ -1,6 +1,6 @@
 opis = "Najstarsza umowa notarialna 2.01.2025, bez zgłoszenia: termin 2.07.2025."
 na_dzien = 2025-01-02
-brak = ["czas_trwania", "zgloszono", "podpisali_wszyscy", "odmowa_prawomocna", "wpis", "wklady_wniesione", "oswiadczenie"]
+brak = ["czas_trwania", "zgloszono", "podpisali_wszyscy", "odmowa_prawomocna", "wpis", "wklady_wniesione", "oswiadczenie", "oswiadczenie_dolaczono"]
 
 [cechy]
 forma = "SPOLKA_ZOO"

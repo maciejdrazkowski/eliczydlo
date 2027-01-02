@@ -132,3 +132,17 @@ ostatni_dzien = 2027-03-19
 [autor]
 sesja = "334-E43-PitZaliczki"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B74"
+dzien = 2027-01-02
+skrot = "795b497cf14affdfae5f5924b8ee0b84014d55e24296651654924da5c9c329b4"
+podstawy = ["DU/1991/350 art. 45 ust. 7", "DU/1991/350 art. 3 ust. 2a"]
+rachunek = "OGRANICZONY (art. 3 ust. 2a), wyjazd 2027-03-20, brak art. 45 ust. 7a: zeznanie przed wyjazdem, ostatni dzień 2027-03-19 (dzień przed wyjazdem). Złożenie 2026-12-31 uznane za 2027-02-15: w terminie."
+
+[sprawdzenie.ustalenia]
+"ostatni_dzien" = 2027-03-19
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 45 ust. 1; DU/1991/350 art. 45c ust. 1 pkt 2. Tylko drugi rachunek podaje: DU/1991/350 art. 3 ust. 2a."

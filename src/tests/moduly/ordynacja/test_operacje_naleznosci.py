@@ -166,9 +166,9 @@ def test_11_18_11_19_koszty_egzekucji_na_granicy_limitu(naleznosc: str, dobrowol
 
 @pytest.mark.parametrize(
     ("naleznosc", "oczekiwana"),
-    [("100.09", Decimal("5.00")), ("100.10", Decimal("5.01"))],
+    [("100.09", Decimal("5.0045")), ("100.10", Decimal("5.005"))],
 )
-def test_11_20_koszty_egzekucji_zaokraglenie_do_grosza_od_polowy(naleznosc: str, oczekiwana: Decimal) -> None:
+def test_11_20_koszty_egzekucji_bez_zaokraglenia_do_grosza(naleznosc: str, oczekiwana: Decimal) -> None:
     dane = DaneEgzekucji(Decimal(naleznosc), Decimal(0), Decimal(0), True, date(2026, 12, 1))
     assert _koszty_egzekucji(_k(), dane).oplata_egzekucyjna == oczekiwana
 

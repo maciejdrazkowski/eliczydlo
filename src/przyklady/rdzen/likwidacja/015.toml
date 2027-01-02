@@ -48,3 +48,18 @@ podstawy = [1, 2]
 [autor]
 sesja = "67-K1-N10-4-2"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B39"
+dzien = 2027-01-02
+skrot = "803cfd6385b5262596ad2449466a90efef54666de1cae2089ba4ee18c13b7733"
+podstawy = ["DU/2000/1037 art. 270 pkt 2 1"]
+rachunek = "uchwala elektroniczna, brak danej umowa_z_wzorca"
+
+[sprawdzenie.odmowa]
+kod = "rdzen.likwidacja_brak_wzorca"
+pole = "umowa_z_wzorca"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/1037 art. 270 pkt 2; DU/2000/1037 art. 270 pkt 2(1). Tylko drugi rachunek podaje: DU/2000/1037 art. 270 pkt 2 1."

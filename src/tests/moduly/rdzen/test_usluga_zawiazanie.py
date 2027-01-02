@@ -77,6 +77,7 @@ def _zawiazanie(
     *,
     zgloszono: date | None = None,
     podpisali_wszyscy: bool | None = None,
+    oswiadczenie_dolaczono: bool | None = None,
 ) -> ZapiszZawiazanie:
     return ZapiszZawiazanie(
         umowa_id=umowa_id,
@@ -89,6 +90,7 @@ def _zawiazanie(
         odmowa_prawomocna=None,
         wklady_wniesione=None,
         oswiadczenie=None,
+        oswiadczenie_dolaczono=oswiadczenie_dolaczono,
     )
 
 
@@ -139,11 +141,50 @@ def test_wklady_s24_po_wpisie_maja_termin_po_7_dniach(k: Kontekst) -> None:
     umowa_id = _umowa(k, FormaUmowy.S24)
     usluga_zawiazanie.zapisz_wpis_krs(k, ZapiszWpisKrs(date(2027, 4, 1)))
     usluga_zawiazanie.zapisz_zawiazanie(
-        k, _zawiazanie(umowa_id, zgloszono=date(2027, 3, 5), podpisali_wszyscy=True)
+        k,
+        _zawiazanie(umowa_id, zgloszono=date(2027, 3, 5), podpisali_wszyscy=True, oswiadczenie_dolaczono=False),
     )
     terminy = {z.klucz: z.termin.dzien for z in zobowiazania(k, _ROK)}
     assert terminy["rdzen.wklady_s24"] == date(2027, 4, 8)
     assert terminy["rdzen.oswiadczenie_wkladow"] == date(2027, 4, 8)
+
+
+def test_oswiadczenie_dolaczone_do_zgloszenia_nie_ma_terminu(k: Kontekst) -> None:
+    # Art. 167 § 4 pkt 3 KSH: oświadczenie złożone razem ze zgłoszeniem nie ma osobnego terminu.
+    umowa_id = _umowa(k, FormaUmowy.S24)
+    usluga_zawiazanie.zapisz_wpis_krs(k, ZapiszWpisKrs(date(2027, 4, 1)))
+    usluga_zawiazanie.zapisz_zawiazanie(
+        k,
+        _zawiazanie(umowa_id, zgloszono=date(2027, 3, 5), podpisali_wszyscy=True, oswiadczenie_dolaczono=True),
+    )
+    wynik = usluga_zawiazanie.zawiazanie(k, PokazZawiazanie())
+    assert wynik.obliczenie.ustalenie("oswiadczenie_przy_zgloszeniu").wartosc is True
+    assert wynik.obliczenie.termin("termin_oswiadczenia") is None
+    assert "rdzen.oswiadczenie_wkladow" not in {z.klucz for z in zobowiazania(k, _ROK)}
+
+
+def test_oswiadczenie_niedolaczone_ma_termin_7_dni_od_wpisu(k: Kontekst) -> None:
+    # Art. 167 § 5 pkt 1 KSH: bez dołączenia oświadczenie składa się w 7 dni od wpisu, także gdy wkłady były wcześniej.
+    umowa_id = _umowa(k, FormaUmowy.S24)
+    usluga_zawiazanie.zapisz_wpis_krs(k, ZapiszWpisKrs(date(2027, 4, 1)))
+    usluga_zawiazanie.zapisz_zawiazanie(
+        k,
+        _zawiazanie(umowa_id, zgloszono=date(2027, 3, 5), podpisali_wszyscy=True, oswiadczenie_dolaczono=False),
+    )
+    wynik = usluga_zawiazanie.zawiazanie(k, PokazZawiazanie())
+    assert wynik.obliczenie.ustalenie("oswiadczenie_przy_zgloszeniu").wartosc is False
+    assert wynik.obliczenie.termin("termin_oswiadczenia").dzien == date(2027, 4, 8)
+
+
+def test_brak_odpowiedzi_o_dolaczeniu_przy_wzorcu_z_wpisem_odmowa(k: Kontekst) -> None:
+    umowa_id = _umowa(k, FormaUmowy.S24)
+    usluga_zawiazanie.zapisz_wpis_krs(k, ZapiszWpisKrs(date(2027, 4, 1)))
+    with pytest.raises(Odmowa) as blad:
+        usluga_zawiazanie.zapisz_zawiazanie(
+            k, _zawiazanie(umowa_id, zgloszono=date(2027, 3, 5), podpisali_wszyscy=True)
+        )
+    assert blad.value.kod == "rdzen.oswiadczenie_brak_odpowiedzi"
+    assert blad.value.pole == "oswiadczenie_dolaczono"
 
 
 def _terminy_wpisu(k: Kontekst, forma: FormaUmowy, wpis: date):

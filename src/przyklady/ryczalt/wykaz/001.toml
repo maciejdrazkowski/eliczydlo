@@ -110,3 +110,17 @@ podlega = true
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B48"
+dzien = 2027-01-02
+skrot = "fe8d0f1589c49192e5d7e2fca23cff8b113aa15c9b19f25f058ec8ece9f66435"
+podstawy = ["DU/2025/1294 § 8 ust. 1 pkt 1–6, ust. 2", "DU/1991/350 art. 22a ust. 1 pkt 2; art. 22d ust. 2"]
+rachunek = "ST amortyzowany, wartość 20000.00 > 10 000 zł (art. 22d ust. 1 nie zwalnia); dane § 8 ust. 1 kompletne; przyjęto 2026-03-10, wprowadzono 2026-03-31 w tym samym miesiącu → podlega."
+
+[sprawdzenie.ustalenia]
+"podlega" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2025/1294 § 10 ust. 1; DU/2025/1294 § 8 ust. 2. Tylko drugi rachunek podaje: DU/1991/350 art. 22a ust. 1 pkt 2; art. 22d ust. 2; DU/2025/1294 § 8 ust. 1 pkt 1–6, ust. 2."

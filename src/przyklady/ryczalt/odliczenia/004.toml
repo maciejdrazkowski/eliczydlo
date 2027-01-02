@@ -26,6 +26,8 @@ spoleczne = "0"
 skladki_zagraniczne = "0"
 zwrot_swiadczen = "0"
 osobiste_pit = "0"
+ikze = "0"
+zwiazki = "0"
 zdrowotna_zaplacona = "0"
 zdrowotna_odliczona = "0"
 terminal = "1000"
@@ -151,9 +153,37 @@ wynik = "8000"
 podstawy = []
 
 [[rachunek]]
+krok = "uzyte.ikze"
+dzialanie = "mniejsza"
+z = ["dane.ikze", "krok.rem.6"]
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "rem.6.ikze"
+dzialanie = "roznica"
+z = ["krok.rem.6", "krok.uzyte.ikze"]
+wynik = "8000"
+podstawy = []
+
+[[rachunek]]
+krok = "uzyte.zwiazki"
+dzialanie = "mniejsza"
+z = ["dane.zwiazki", "krok.rem.6.ikze"]
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "rem.6.zwiazki"
+dzialanie = "roznica"
+z = ["krok.rem.6.ikze", "krok.uzyte.zwiazki"]
+wynik = "8000"
+podstawy = []
+
+[[rachunek]]
 krok = "ogolne_1"
 dzialanie = "roznica"
-z = ["krok.przychod_razem", "krok.rem.6"]
+z = ["krok.przychod_razem", "krok.rem.6.zwiazki"]
 wynik = "0"
 podstawy = [3]
 
@@ -263,11 +293,18 @@ wynik = "6666.666666666666666666666667"
 podstawy = [6]
 
 [[rachunek]]
-krok = "dostepne_ogolne"
+krok = "dostepne_ogolne.e"
 dzialanie = "wieksza"
 z = ["krok.dostepne_ogolne.d", "krok.zero"]
 wynik = "6666.666666666666666666666667"
 podstawy = [6]
+
+[[rachunek]]
+krok = "dostepne_ogolne"
+dzialanie = "zaokraglij:GROSZ_W_DOL"
+z = ["krok.dostepne_ogolne.e"]
+wynik = "6666.66"
+podstawy = [3]
 
 [[rachunek]]
 krok = "uzyte.zabytki"
@@ -280,7 +317,7 @@ podstawy = [3]
 krok = "termo.reszta"
 dzialanie = "roznica"
 z = ["krok.dostepne_ogolne", "krok.uzyte.zabytki"]
-wynik = "6666.666666666666666666666667"
+wynik = "6666.66"
 podstawy = [3]
 
 [[rachunek]]
@@ -407,7 +444,7 @@ podstawy = []
 "uzyte.zabytki" = "0"
 "uzyte.termomodernizacja" = "2000"
 "dostepne_dzialalnosci" = "6000.0"
-"dostepne_ogolne" = "6666.666666666666666666666667"
+"dostepne_ogolne" = "6666.66"
 "po_odliczeniach.D_120" = "3500.00"
 "po_odliczeniach.N_85" = "1500.00"
 

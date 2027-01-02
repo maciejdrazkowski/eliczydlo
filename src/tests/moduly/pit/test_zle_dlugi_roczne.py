@@ -9,6 +9,7 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.moduly.pit.dane_zle_dlugi import DaneZlychDlugow, ResztaDlugu
+from eliczydlo.moduly.pit.podstawy import PIT_26I_1, PIT_26I_4, PIT_26I_7
 from eliczydlo.moduly.pit.reguly_zle_dlugi import ZLE_DLUGI_ROCZNE
 from eliczydlo.przepisy.zbior import wczytaj
 from eliczydlo.silnik.firma import DOPUSZCZALNE, DOPUSZCZALNE_WSPOLNIKA, Cechy, Forma, Ksiega, Opodatkowanie, StatusVat
@@ -128,6 +129,14 @@ def test_reszty_z_tego_samego_roku_liczy_sie_razem(przepisy: Przepisy) -> None:
     wynik_dwie = _roczne(przepisy, dwie)
     assert wynik_dwie.kwota("zmniejszenie").wartosc == _roczne(przepisy, jedna).kwota("zmniejszenie").wartosc
     assert wynik_dwie.kwota("reszta_razem").wartosc == Decimal("20000")
+
+
+# Wierzytelność uregulowana w roku zwiększa podstawę o kwotę odliczoną wcześniej, art. 26i ust. 7. Bez straty
+# nic z niej nie zmniejsza podstawy, więc cała kwota jest zwiększeniem.
+def test_uregulowane_wierzytelnosci_zwiekszaja_podstawe_z_ust_7(przepisy: Przepisy) -> None:
+    wynik = _roczne(przepisy, replace(BAZA, wierzytelnosci_uregulowane=Decimal("8000")))
+    assert wynik.kwota("zwiekszenie").wartosc == Decimal("8000")
+    assert wynik.kwota("zwiekszenie").przepisy == (PIT_26I_1, PIT_26I_4, PIT_26I_7)
 
 
 # Kwoty z ujemną wartością nie są danymi, więc reguła odmawia, nie liczy.

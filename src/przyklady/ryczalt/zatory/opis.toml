@@ -16,7 +16,7 @@ dzien = "koniec_okresu"
 "zwiekszenia" = "Zwiększenie przychodu z zobowiązań"
 "zmniejszenia_uzyte" = "Zmniejszenie przychodu z wierzytelności"
 "reszty_uzyte" = "Odliczona reszta z poprzednich lat"
-"nierozliczone" = "Zostaje na następne lata"
+"nierozliczone" = "Zostaje na następne lata, a po trzecim roku reszta przepada"
 
 [ustalenia]
 

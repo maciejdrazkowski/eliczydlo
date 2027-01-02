@@ -29,3 +29,17 @@ podstawy = []
 [autor]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B47"
+dzien = 2027-01-02
+skrot = "5d53e95dcdc34813e5fc6be67c163ee381cabe5eaff29c4583c64a79d01d8212"
+podstawy = ["DU/1998/930 art. 6 ust. 1"]
+rachunek = "Spółka z o.o. na CIT: ryczałt nie dotyczy tej formy (art. 6 ust. 1): odmowa z kodem z wydruku."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.spolka_zoo"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 6 ust. 1."

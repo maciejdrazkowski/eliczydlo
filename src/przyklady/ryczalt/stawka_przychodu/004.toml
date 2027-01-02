@@ -99,3 +99,19 @@ stawka = "0.085"
 [autor]
 sesja = "208-R1-PrzykladyRyczalt"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B45"
+dzien = 2027-01-02
+skrot = "9ddef7883bed16c7d51acd69fccbc266b5d02b9925b62a880dc9263c19b31f56"
+podstawy = ["DU/1998/930 art. 12 ust. 1 pkt 4", "DU/1998/930 art. 12 ust. 14"]
+rachunek = "Limit 100000.00 - wczesniej 90000.00 = 10000.00 = przychód; cały po 8.5 %, nadwyżka 0.00."
+
+[sprawdzenie.wynik]
+"przychod_podstawowy" = "10000.00"
+"przychod_nadwyzka" = "0.00"
+"stawka" = "0.085"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 4 ust. 1 pkt 1. Tylko drugi rachunek podaje: DU/1998/930 art. 12 ust. 14."

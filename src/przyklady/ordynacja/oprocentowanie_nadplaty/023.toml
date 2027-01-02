@@ -53,11 +53,6 @@ eli = "DU/1997/926"
 jednostka = "art. 78 § 3 pkt 1"
 cytat = "w przypadkach przewidzianych w art. 77 § 1 pkt 1 i 3 – od dnia powstania nadpłaty"
 
-[[podstawa]]
-eli = "DU/1997/926"
-jednostka = "art. 78 § 3 pkt 3 lit. a"
-cytat = "jeżeli nadpłata nie została zwrócona w terminie 30 dni od dnia wydania decyzji stwierdzającej nadpłatę"
-
 [[rachunek]]
 krok = "termin_zwrotu.ustawowy"
 dzialanie = "przesun:DNI"
@@ -91,14 +86,14 @@ krok = "oprocentowanie_surowe"
 dzialanie = "zero"
 z = ["krok.przysluguje"]
 wynik = "0"
-podstawy = [6]
+podstawy = [5]
 
 [[rachunek]]
 krok = "oprocentowanie"
 dzialanie = "zero"
 z = ["krok.przysluguje"]
 wynik = "0"
-podstawy = [6]
+podstawy = [5]
 
 [[pominiete]]
 pole = "zrodlo"

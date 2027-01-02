@@ -61,14 +61,14 @@ krok = "rozpocznij_od"
 dzialanie = "przyjmij"
 z = ["krok.dzien_inwentaryzacji"]
 wynik = 2026-12-31
-podstawy = [2]
+podstawy = [1, 2]
 
 [[rachunek]]
 krok = "zakoncz_do"
 dzialanie = "przyjmij"
 z = ["krok.dzien_inwentaryzacji"]
 wynik = 2026-12-31
-podstawy = [2]
+podstawy = [1, 2]
 
 [ustalenia]
 dzien_inwentaryzacji = 2026-12-31

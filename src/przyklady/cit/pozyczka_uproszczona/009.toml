@@ -10,8 +10,8 @@ vat = "CZYNNY"
 
 [dane]
 poczatek_roku = 2027-01-01
-dzien_umowy = 2026-06-01
-dzien_splaty = 2031-06-01
+dzien_umowy = 2027-06-01
+dzien_splaty = 2032-06-01
 oprocentowanie_z_obwieszczenia = true
 inne_oplaty = false
 najwyzszy_poziom_w_roku = "20000000"

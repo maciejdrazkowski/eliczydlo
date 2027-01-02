@@ -52,11 +52,6 @@ eli = "DU/1997/926"
 jednostka = "art. 78 § 4"
 cytat = "Oprocentowanie z tytułu nadpłaty przysługuje do dnia zwrotu nadpłaty"
 
-[[podstawa]]
-eli = "DU/1997/926"
-jednostka = "art. 78 § 3 pkt 3 lit. a"
-cytat = "jeżeli nadpłata nie została zwrócona w terminie 30 dni od dnia wydania decyzji stwierdzającej nadpłatę"
-
 [[rachunek]]
 krok = "klucz_terminu"
 dzialanie = "ustal"
@@ -97,14 +92,14 @@ krok = "oprocentowanie_surowe"
 dzialanie = "zero"
 z = ["krok.przysluguje"]
 wynik = "0"
-podstawy = [6]
+podstawy = [4]
 
 [[rachunek]]
 krok = "oprocentowanie"
 dzialanie = "zero"
 z = ["krok.przysluguje"]
 wynik = "0"
-podstawy = [6]
+podstawy = [4]
 
 [[pominiete]]
 pole = "zrodlo"

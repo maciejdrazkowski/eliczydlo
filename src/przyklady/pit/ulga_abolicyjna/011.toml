@@ -1,4 +1,4 @@
-opis = "Ulga abolicyjna, różnica 1 000,005 zł: zaokrąglona w górę do grosza, 1 000,01 zł."
+opis = "Ulga abolicyjna, różnica 1 000,005 zł: odliczenie bez zaokrąglenia, 1 000,005 zł (art. 27g ust. 2 nie każe zaokrąglać)."
 na_dzien = 2026-12-31
 
 [cechy]
@@ -104,13 +104,13 @@ podstawy = [2]
 
 [[rachunek]]
 krok = "odliczenie"
-dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+dzialanie = "suma"
 z = ["krok.odliczenie_z_limitem"]
-wynik = "1000.01"
+wynik = "1000.005"
 podstawy = [2]
 
 [wynik]
-odliczenie = "1000.01"
+odliczenie = "1000.005"
 
 [autor]
 sesja = "265-E13-Pit-Wspolne"

@@ -85,3 +85,19 @@ nieodliczone = "0.00"
 [autor]
 sesja = "330-E39-PitBR"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B35"
+dzien = 2027-01-02
+skrot = "c229cf06b1dacb6b69fa8cc08cd0ac937afb114a63976a73efca04b01c9d96fa"
+podstawy = ["DU/1991/350 art. 30c ust. 2", "DU/1991/350 art. 26e ust. 1", "DU/1991/350 art. 26e ust. 8"]
+rachunek = "Limit: min(dochód ze źródła 100000.00, dochód dostępny 80000.00) = 80000.00; przysługujące 13000.00; ważne reszty 0.00. Odliczenie 13000.00 = reszty 0.00 + rok bieżący 13000.00; nieodliczone 0.00."
+
+[sprawdzenie.wynik]
+"odliczenie" = "13000.00"
+"uzyto_biezace" = "13000.00"
+"nieodliczone" = "0.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 30c ust. 2."

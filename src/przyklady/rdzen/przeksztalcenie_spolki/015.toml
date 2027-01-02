@@ -41,3 +41,13 @@ podstawy = [1]
 [autor]
 sesja = "270-E18-Rdzen"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B40"
+dzien = 2027-01-02
+skrot = "fcfc5731621b0ca895b43de7af7d5a308cae8094755f8081f69ab3635ab0112a"
+podstawy = ["DU/2000/1037 art. 551 § 5"]
+rachunek = "JDG: przekształcenie przedsiębiorcy ma osobny tryb; przepis dotyczący spółek nie ma zastosowania"
+
+[sprawdzenie.odmowa]
+kod = "rdzen.przeksztalcenie_jdg_osobno"

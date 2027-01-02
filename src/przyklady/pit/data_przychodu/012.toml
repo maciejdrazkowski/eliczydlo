@@ -64,3 +64,19 @@ wykazac_w_zeznaniu = false
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B72"
+dzien = 2027-01-02
+skrot = "87ae789099ef8fdf69926fc7216e5f2815665f96793c42bb162502f36f339398"
+podstawy = ["DU/1991/350 art. 14 ust. 1j", "DU/1991/350 art. 14 ust. 3 pkt 1"]
+rachunek = "Brak wyboru z ust. 1j (wybrano_date_wplaty=false): wpłata z kasy nie jest przychodem w dniu wpłaty; nieprzychód, ust. 3 pkt 1."
+
+[sprawdzenie.ustalenia]
+"jest_przychodem" = false
+"data_przychodu" = 2026-05-07
+"wykazac_w_zeznaniu" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 14 ust. 3 pkt 1."

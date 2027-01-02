@@ -51,3 +51,20 @@ przysluguje = false
 [autor]
 sesja = "330-E39-PitBR"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B68"
+dzien = 2027-01-02
+skrot = "7596429b6c5abf05fff6a4054e60f691697502c2b997a7dbc5bfc5771ad3c095"
+podstawy = ["DU/1991/350 art. 26ea ust. 2"]
+rachunek = "Rok 2026 to rok następny po roku rozpoczęcia 2025; msp w 2026 = false, więc ust. 2 nie stosuje się: zwrot 0."
+
+[sprawdzenie.wynik]
+"zwrot" = "0.00"
+
+[sprawdzenie.ustalenia]
+"przysluguje" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 26ea ust. 1."

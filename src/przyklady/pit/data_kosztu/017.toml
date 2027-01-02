@@ -1,4 +1,4 @@
-opis = "Zaniechana inwestycja bez daty zbycia albo likwidacji: koszt jeszcze nie powstaje, jest_kosztem nie, koszt 0 zł."
+opis = "Zaniechana inwestycja bez daty zbycia albo likwidacji: koszt jest kosztem (art. 22 ust. 5e), ale potrąca się dopiero w dacie zbycia albo likwidacji, więc w roku 2026 koszt wynosi 0 zł."
 na_dzien = 2026-03-01
 brak = ["rozliczenie_memorialowe", "rok_przychodu", "data_zamkniecia", "okres", "data_zbycia_inwestycji"]
 
@@ -21,7 +21,7 @@ podstawy = []
 
 [[pominiete]]
 pole = "kwota"
-powod = "kwota nie wchodzi do wyniku, bo inwestycja nie jest jeszcze zbyta"
+powod = "kwota nie wchodzi do koszt_roku, bo zbycie albo likwidacja jeszcze nie nastąpiły; potrąci się w tej dacie"
 podstawy = [1]
 
 [[pominiete]]
@@ -45,7 +45,7 @@ podstawy = []
 krok = "jest_kosztem"
 dzialanie = "ustal"
 z = ["krok.w_celu"]
-wynik = false
+wynik = true
 podstawy = [1]
 
 [[rachunek]]
@@ -66,9 +66,23 @@ podstawy = [1]
 koszt_roku = "0.00"
 
 [ustalenia]
-jest_kosztem = false
+jest_kosztem = true
 data_poniesienia = 2026-03-01
 
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B71"
+dzien = 2027-01-02
+skrot = "be54aad7cbbcdb2812788018251e3e7b670e1038de8164abd1cba9c3f81c9075"
+podstawy = ["DU/1991/350 art. 22 ust. 5e"]
+rachunek = "Brak data_zbycia_inwestycji = zbycie jeszcze nie nastapilo; ust. 5e: potracalny dopiero w dacie zbycia -> w 2026 zero (0.00)."
+
+[sprawdzenie.wynik]
+"koszt_roku" = "0.00"
+
+[sprawdzenie.ustalenia]
+"jest_kosztem" = true
+"data_poniesienia" = 2026-03-01

@@ -71,3 +71,18 @@ podstawy = [1, 2]
 [autor]
 sesja = "326-E37-PitUlgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B36"
+dzien = 2027-01-02
+skrot = "349edf6f227382d6cd9f66b4391d8d2fb3d01e94f0bdc7b44bd4b02c44dbb3ec"
+podstawy = ["DU/1991/350 art. 27f ust. 2 pkt 1 lit. a i b", "DU/1991/350 art. 6 ust. 4c"]
+rachunek = "Odmowa, bez kwot."
+
+[sprawdzenie.odmowa]
+kod = "pit.dzieci_brak_samotnosci"
+pole = "stan"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 27f ust. 2 pkt 1 lit. a; DU/1991/350 art. 27f ust. 2 pkt 1 lit. b. Tylko drugi rachunek podaje: DU/1991/350 art. 27f ust. 2 pkt 1 lit. a i b; DU/1991/350 art. 6 ust. 4c."

@@ -31,26 +31,26 @@ podstawy = [1, 2, 3]
 id = "koszty_upomnienia"
 klucz = "rdzen.koszty_upomnienia"
 wartosc = "16"
-podstawy = [6, 7]
+podstawy = [5, 6]
 
 [[fakt]]
 id = "krotnosc"
 klucz = "ordynacja.nadplata_krotnosc"
 wartosc = "2"
-podstawy = [7]
+podstawy = [6]
 
 [[fakt]]
 id = "dni_roku"
 klucz = "rdzen.dni_roku_odsetek"
 wartosc = "365"
-podstawy = [8]
+podstawy = [7]
 
 [[fakt]]
 id = "w2026_03"
 klucz = "rdzen.stawka_odsetek_zwloki"
 wartosc = "0.105"
 dzien = 2026-03-05
-podstawy = [9, 10]
+podstawy = [8, 9]
 
 [[podstawa]]
 eli = "DU/1997/926"
@@ -71,11 +71,6 @@ cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobo
 eli = "DU/1997/926"
 jednostka = "art. 78 § 3 pkt 3b lit. b"
 cytat = "od dnia powstania nadpłaty, jeżeli nadpłata powstała w wyniku zastosowania się do interpretacji indywidualnej"
-
-[[podstawa]]
-eli = "DU/1997/926"
-jednostka = "art. 78 § 3 pkt 1"
-cytat = "w przypadkach przewidzianych w art. 77 § 1 pkt 1 i 3 – od dnia powstania nadpłaty"
 
 [[podstawa]]
 eli = "DU/2021/67"
@@ -101,11 +96,6 @@ cytat = "Stawka odsetek za zwłokę jest równa sumie 200 % podstawowej stopy op
 eli = "DU/1997/926"
 jednostka = "art. 56c"
 cytat = "ulegają obniżeniu lub podwyższeniu w stopniu odpowiadającym obniżeniu lub podwyższeniu podstawowej stopy oprocentowania kredytu lombardowego, począwszy od dnia, w którym stopa ta uległa zmianie"
-
-[[podstawa]]
-eli = "DU/1997/926"
-jednostka = "art. 12 § 1"
-cytat = "Jeżeli początkiem terminu określonego w dniach jest pewne zdarzenie, przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło."
 
 [[podstawa]]
 eli = "DU/1997/926"
@@ -143,63 +133,63 @@ krok = "od_dnia"
 dzialanie = "ustal"
 z = ["dane.powstanie"]
 wynik = 2026-10-01
-podstawy = [5]
+podstawy = [4]
 
 [[rachunek]]
 krok = "prog"
 dzialanie = "iloczyn"
 z = ["fakt.koszty_upomnienia", "fakt.krotnosc"]
 wynik = "32"
-podstawy = [7]
+podstawy = [6]
 
 [[rachunek]]
 krok = "ponizej_progu"
 dzialanie = "porownaj:NIE_WIEKSZE"
 z = ["dane.kwota", "krok.prog"]
 wynik = false
-podstawy = [7]
+podstawy = [6]
 
 [[rachunek]]
 krok = "dni_0"
 dzialanie = "dni"
 z = ["krok.od_dnia", "dane.zwrot"]
 wynik = "10"
-podstawy = [11]
+podstawy = [10]
 
 [[rachunek]]
 krok = "licznik_0"
 dzialanie = "iloczyn"
 z = ["dane.kwota", "fakt.w2026_03", "krok.dni_0"]
 wynik = "10500.000"
-podstawy = [8]
+podstawy = [7]
 
 [[rachunek]]
 krok = "licznik"
 dzialanie = "suma"
 z = ["krok.licznik_0"]
 wynik = "10500.000"
-podstawy = [8]
+podstawy = [7]
 
 [[rachunek]]
 krok = "odsetki_okresu"
 dzialanie = "iloraz"
 z = ["krok.licznik", "fakt.dni_roku"]
 wynik = "28.76712328767123287671232877"
-podstawy = [8]
+podstawy = [7]
 
 [[rachunek]]
 krok = "oprocentowanie_surowe"
 dzialanie = "suma"
 z = ["krok.odsetki_okresu"]
 wynik = "28.76712328767123287671232877"
-podstawy = [12]
+podstawy = [10]
 
 [[rachunek]]
 krok = "oprocentowanie"
 dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
 z = ["krok.oprocentowanie_surowe"]
 wynik = "29"
-podstawy = [13]
+podstawy = [11]
 
 [[pominiete]]
 pole = "zrodlo"

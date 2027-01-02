@@ -1005,6 +1005,22 @@ wartosc = "10000"
 podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22k ust. 9" }]
 
 [[fakt]]
+klucz = "pit.amort_niskocenny_prog_zl"
+nazwa = "Próg wartości początkowej składnika niskocennego, do którego nie dokonuje się odpisów"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22d ust. 1 ustawy o PIT: składnik o wartości początkowej nieprzekraczającej progu, bez odpisów amortyzacyjnych"
+
+# Najwcześniejszy tekst w `akty`: DU/2024/226 (stan 2024-02-06). Starszych wersji nie ma, więc wcześniejsze daty odmawiają.
+[[fakt.wersja]]
+od = 2024-02-06
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/226"
+wartosc = "10000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22d ust. 1" }]
+
+[[fakt]]
 klucz = "pit.amort_zmiana_stawki_od_roku"
 nazwa = "Rok, od którego zmienia się stawki amortyzacyjne"
 jednostka = "SZTUKI"
@@ -1497,15 +1513,15 @@ podstawy = [{ eli = "DU/1991/350", jednostka = "art. 14c ust. 1 pkt 3" }, { eli 
 [[termin]]
 klucz = "pit.kasowa_wybor_grudzien"
 nazwa = "Oświadczenie o wyborze metody kasowej przy rozpoczęciu działalności w grudniu"
-gdzie_szukac = "art. 14c ust. 1 pkt 3 ustawy o PIT (DU/1991/350): w grudniu do końca roku podatkowego"
+gdzie_szukac = "art. 14c ust. 1 pkt 3 ustawy o PIT (DU/1991/350): w grudniu do końca roku podatkowego, oraz art. 12 § 5 Ordynacji podatkowej (DU/1997/926)"
 
 [[termin.wersja]]
 od = 2025-01-01
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2025/163"
 wzor = { typ = "data_roku", lat_po = 0, miesiac = 12, dzien = 31 }
-przesuniecie = "BRAK"
-podstawy = [{ eli = "DU/1991/350", jednostka = "art. 14c ust. 1 pkt 3" }]
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 14c ust. 1 pkt 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
 [[termin]]
 klucz = "pit.kasowa_rezygnacja"

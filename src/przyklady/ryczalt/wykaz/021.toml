@@ -110,3 +110,17 @@ podlega = true
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B48"
+dzien = 2027-01-02
+skrot = "f9c6322e7fc9d141119ab4df985f58df5ba18c4e7d3baca804d50efca0e163ff"
+podstawy = ["DU/1998/930 art. 15 ust. 1", "DU/2025/1294 § 2 ust. 2, § 9"]
+rachunek = "spółka cywilna na ryczałcie u wspólników, wspólny wykaz; dane § 8 ust. 1 kompletne → podlega."
+
+[sprawdzenie.ustalenia]
+"podlega" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2025/1294 § 10 ust. 1; DU/2025/1294 § 8 ust. 2. Tylko drugi rachunek podaje: DU/1998/930 art. 15 ust. 1; DU/2025/1294 § 2 ust. 2, § 9."

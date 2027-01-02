@@ -1,0 +1,62 @@
+opis = "Zaległość w akcyzie ujawniona w kontroli, zaniżenie 30 000 zł bez kwoty należnej: art. 56b obejmuje też akcyzę, a pkt 1 nie ma progu, więc stawka podwyższona. Art. 56ba dotyczy tylko VAT, więc nie wchodzi."
+na_dzien = 2026-01-26
+brak = ["termin_deklaracji", "korekta", "nalezna"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+podatek_vat = false
+podatek_akcyzowy = true
+ujawnienie = "UJAWNIONE_W_KONTROLI"
+zaplata = 2026-01-26
+zanizenie = "30000"
+dzien_po_terminie = 2026-01-27
+sankcja_vat = false
+
+[[pominiete]]
+pole = "zaplata"
+powod = "przy ujawnieniu w kontroli zapłata nie zmienia stawki"
+podstawy = []
+
+[[pominiete]]
+pole = "nalezna"
+powod = "przy ujawnieniu w kontroli próg z art. 56b pkt 2 nie dotyczy, więc brak należnej nie blokuje stawki"
+podstawy = [1]
+
+[[pominiete]]
+pole = "zanizenie"
+powod = "ujawnienie w kontroli to art. 56b pkt 1, bez progu, więc reguła tego pola nie czyta"
+podstawy = [2]
+
+[[pominiete]]
+pole = "dzien_po_terminie"
+powod = "ujawnienie w kontroli to art. 56b pkt 1, bez progu, więc reguła tego pola nie czyta"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56b"
+cytat = "Podwyższoną stawkę odsetek za zwłokę w wysokości 150 % stawki odsetek za zwłokę stosuje się do zaległości w podatku od towarów i usług oraz w podatku akcyzowym w przypadku:"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56b pkt 1"
+cytat = "zaniżenia zobowiązania podatkowego, zawyżenia kwoty nadpłaty lub zwrotu podatku ujawnionych przez organ podatkowy w toku kontroli podatkowej, kontroli celno-skarbowej lub postępowania podatkowego"
+
+[[rachunek]]
+krok = "rodzaj"
+dzialanie = "ustal"
+z = ["dane.ujawnienie", "dane.podatek_vat", "dane.podatek_akcyzowy", "dane.sankcja_vat"]
+wynik = "PODWYZSZONA"
+podstawy = [1, 2]
+
+[autor]
+sesja = "457-P30-RodzajStawki"
+dzien = 2027-01-02
+
+[ustalenia]
+rodzaj = "PODWYZSZONA"

@@ -102,3 +102,23 @@ szesc_lat_trwa = true
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B50"
+dzien = 2027-01-02
+skrot = "17e9c73e07bdb49965619f8ab3e35713c23ce9133b9dd3851d11639094c6733f"
+podstawy = ["DU/1998/930 art. 12 ust. 1 pkt 7 lit. f", "DU/1997/926 art. 12 § 4"]
+rachunek = "1000.00 x 0.03; wycofanie 2021-01-15, okres od 2021-02-01 kończy się z upływem 2027-02-01, zbycie 2027-02-01 w okresie"
+
+[sprawdzenie.wynik]
+"przychod_zbycia" = "1000.00"
+"stawka" = "0.03"
+
+[sprawdzenie.ustalenia]
+"punkt" = "P7"
+"sposob" = "ryczalt"
+"szesc_lat_trwa" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 12 ust. 1 pkt 7."

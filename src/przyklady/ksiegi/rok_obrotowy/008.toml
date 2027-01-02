@@ -1,4 +1,4 @@
-opis = "Rok połączony spółki cywilnej od 2 lipca 2027, dzień po granicy drugiej połowy: zgodne."
+opis = "Rok połączony spółki cywilnej od 2 lipca 2027, dzień po granicy drugiej połowy: zgodne. Spółka cywilna nie płaci CIT, więc podstawą łączenia jest tylko art. 3 ust. 1 pkt 9 ustawy o rachunkowości."
 na_dzien = 2027-07-02
 brak = ["podstawa_zamkniecia", "koniec_przed_skroceniem"]
 
@@ -42,7 +42,7 @@ krok = "poczatek_drugiej_polowy"
 dzialanie = "przesun:MIESIACE"
 z = ["dane.przyjety_od", "fakt.polowa"]
 wynik = 2027-07-01
-podstawy = [2, 3, 4]
+podstawy = [2]
 
 [[rachunek]]
 krok = "koniec_przyjetego"
@@ -56,70 +56,70 @@ krok = "od_w_drugiej_polowie"
 dzialanie = "porownaj_dni:NIE_MNIEJSZE"
 z = ["dane.okres.od", "krok.poczatek_drugiej_polowy"]
 wynik = true
-podstawy = [3, 4]
+podstawy = [2]
 
 [[rachunek]]
 krok = "od_przed_koncem"
 dzialanie = "porownaj_dni:MNIEJSZE"
 z = ["dane.okres.od", "krok.koniec_przyjetego"]
 wynik = true
-podstawy = [3, 4]
+podstawy = [2]
 
 [[rachunek]]
 krok = "rok_laczony_nastepny"
 dzialanie = "przesun:MIESIACE"
 z = ["krok.koniec_przyjetego", "fakt.rok"]
 wynik = 2029-01-01
-podstawy = [3, 4]
+podstawy = [2]
 
 [[rachunek]]
 krok = "zero"
 dzialanie = "zero"
 z = ["na_dzien"]
 wynik = "0"
-podstawy = [3, 4]
+podstawy = [2]
 
 [[rachunek]]
 krok = "jeden"
 dzialanie = "jeden"
 z = []
 wynik = "1"
-podstawy = [3, 4]
+podstawy = [2]
 
 [[rachunek]]
 krok = "minus_jeden"
 dzialanie = "roznica"
 z = ["krok.zero", "krok.jeden"]
 wynik = "-1"
-podstawy = [3, 4]
+podstawy = [2]
 
 [[rachunek]]
 krok = "dzien_przed_nastepnego"
 dzialanie = "przesun:DNI"
 z = ["krok.rok_laczony_nastepny", "krok.minus_jeden"]
 wynik = 2028-12-31
-podstawy = [3, 4]
+podstawy = [2]
 
 [[rachunek]]
 krok = "zgodne"
 dzialanie = "porownaj_dni:ROWNE"
 z = ["dane.okres.do", "krok.dzien_przed_nastepnego"]
 wynik = true
-podstawy = [3, 4]
+podstawy = [2]
 
 [[rachunek]]
 krok = "ostatni_dzien"
 dzialanie = "ustal"
 z = ["krok.od_w_drugiej_polowie", "krok.od_przed_koncem", "krok.zgodne", "dane.okres.do"]
 wynik = 2028-12-31
-podstawy = [1, 2, 3]
+podstawy = [1, 2]
 
 [[rachunek]]
 krok = "granice_zgodne"
 dzialanie = "ustal"
 z = ["krok.od_w_drugiej_polowie", "krok.od_przed_koncem", "krok.zgodne"]
 wynik = true
-podstawy = [1, 2, 3]
+podstawy = [1, 2]
 
 [ustalenia]
 granice_zgodne = true
@@ -135,12 +135,17 @@ eli = "DU/1994/591"
 jednostka = "art. 3 ust. 1 pkt 9"
 cytat = "w drugiej połowie przyjętego roku obrotowego"
 
-[[podstawa]]
-eli = "DU/1992/86"
-jednostka = "art. 8 ust. 2"
-cytat = "pierwszy rok podatkowy trwa od dnia rozpoczęcia działalności do końca roku kalendarzowego albo do ostatniego dnia wybranego roku podatkowego"
+[sprawdzenie]
+sesja = "B63"
+dzien = 2027-01-02
+skrot = "1d0b0086c0699263238a27ebaafca5a30f91c19250083eab21eab460dbddef71"
+podstawy = ["DU/1994/591 art. 2 ust. 1 pkt 1", "DU/1994/591 art. 3 ust. 1 pkt 9"]
+rachunek = "Start 2027-07-02 w drugiej polowie przyjetego roku 2027 (od 2027-01-01): rok laczony z rokiem 2028, koniec 2028-12-31; skracanie nie dotyczy."
 
-[[podstawa]]
-eli = "DU/1992/86"
-jednostka = "art. 8 ust. 2a"
-cytat = "pierwszy rok podatkowy może trwać od dnia rozpoczęcia działalności do końca roku kalendarzowego następującego po roku, w którym rozpoczęto działalność"
+[sprawdzenie.ustalenia]
+"granice_zgodne" = true
+"ostatni_dzien" = 2028-12-31
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1994/591 art. 2 ust. 1 pkt 1."

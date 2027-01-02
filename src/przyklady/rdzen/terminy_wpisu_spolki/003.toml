@@ -29,3 +29,13 @@ podstawy = []
 [autor]
 sesja = "308-E28-RdzenB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B40"
+dzien = 2027-01-02
+skrot = "87ae46330419471a8f7cdb9b478ea5c6611706728c9e60f7e7341ca5fea71575"
+podstawy = []
+rachunek = "forma JDG: zasada wkładów i oświadczenia dotyczy spółki z o.o.; przepis nie ma zastosowania"
+
+[sprawdzenie.odmowa]
+kod = "rdzen.tylko_spolka_zoo"

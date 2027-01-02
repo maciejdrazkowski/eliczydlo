@@ -16,7 +16,7 @@ from eliczydlo.moduly.ksiegi.dane_inwentaryzacja import (
     PowodInwentaryzacji,
     RodzajSkladnika,
 )
-from eliczydlo.moduly.ksiegi.podstawy import UOR_26_1_3
+from eliczydlo.moduly.ksiegi.podstawy import UOR_26_1, UOR_26_1_3, UOR_26_3_1, UOR_26_4
 from eliczydlo.moduly.ksiegi.reguly_inwentaryzacja import WYBOR_INWENTARYZACJA, WYBOR_ODSTAPIENIE
 from eliczydlo.przepisy.zbior import wczytaj
 from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, Opodatkowanie, StatusVat
@@ -109,6 +109,9 @@ def test_przyklad_2_gotowka_spis_na_dzien_bilansowy() -> None:
     assert wynik.ustalenie("metoda").wartosc == "SPIS"
     assert wynik.ustalenie("rozpocznij_od").wartosc == date(2026, 12, 31)
     assert wynik.ustalenie("zakoncz_do").wartosc == date(2026, 12, 31)
+    # Dzień z art. 26 ust. 1, a brak okna z ust. 3 pkt 1, bo aktywa pieniężne są wyłączone z terminu.
+    assert wynik.ustalenie("rozpocznij_od").przepisy == (UOR_26_1, UOR_26_3_1)
+    assert wynik.ustalenie("zakoncz_do").przepisy == (UOR_26_1, UOR_26_3_1)
 
 
 def test_przyklad_3_rachunek_bankowy_potwierdzenie_salda_bez_okna() -> None:
@@ -116,6 +119,9 @@ def test_przyklad_3_rachunek_bankowy_potwierdzenie_salda_bez_okna() -> None:
     assert wynik.ustalenie("metoda").wartosc == "POTWIERDZENIE_SALDA"
     assert wynik.ustalenie("rozpocznij_od").wartosc == date(2026, 12, 31)
     assert wynik.ustalenie("zakoncz_do").wartosc == date(2026, 12, 31)
+    # Dzień z art. 26 ust. 1, a brak okna z ust. 3 pkt 1, jak w przykładzie 002.
+    assert wynik.ustalenie("rozpocznij_od").przepisy == (UOR_26_1, UOR_26_3_1)
+    assert wynik.ustalenie("zakoncz_do").przepisy == (UOR_26_1, UOR_26_3_1)
 
 
 def test_przyklad_4_naleznosc_potwierdzenie_salda_z_oknem() -> None:
@@ -197,6 +203,7 @@ def test_przyklad_13_likwidacja_dzien_przed_bez_okna() -> None:
     assert wynik.ustalenie("dzien_inwentaryzacji").wartosc == date(2026, 11, 14)
     assert wynik.ustalenie("rozpocznij_od").wartosc == date(2026, 11, 14)
     assert wynik.ustalenie("zakoncz_do").wartosc == date(2026, 11, 14)
+    assert wynik.ustalenie("zakoncz_do").przepisy == (UOR_26_4,)
 
 
 def test_przyklad_14_upadlosc_dzien_przed_bez_okna() -> None:
@@ -204,6 +211,7 @@ def test_przyklad_14_upadlosc_dzien_przed_bez_okna() -> None:
     assert wynik.ustalenie("dzien_inwentaryzacji").wartosc == date(2026, 11, 14)
     assert wynik.ustalenie("rozpocznij_od").wartosc == date(2026, 11, 14)
     assert wynik.ustalenie("zakoncz_do").wartosc == date(2026, 11, 14)
+    assert wynik.ustalenie("zakoncz_do").przepisy == (UOR_26_4,)
 
 
 def test_przyklad_15_zakonczenie_dzialalnosci_dzien_zakonczenia() -> None:
@@ -213,6 +221,9 @@ def test_przyklad_15_zakonczenie_dzialalnosci_dzien_zakonczenia() -> None:
     assert wynik.ustalenie("dzien_inwentaryzacji").wartosc == date(2026, 11, 30)
     assert wynik.ustalenie("rozpocznij_od").wartosc == date(2026, 11, 30)
     assert wynik.ustalenie("zakoncz_do").wartosc == date(2026, 11, 30)
+    # Bez okna przy zakończeniu działalności podstawa to art. 26 ust. 4, a nie ust. 3 pkt 1.
+    assert wynik.ustalenie("rozpocznij_od").przepisy == (UOR_26_4,)
+    assert wynik.ustalenie("zakoncz_do").przepisy == (UOR_26_4,)
 
 
 def test_przyklad_16_srodki_trwale_koniec_polowy_roku_okno_od_kwietnia() -> None:

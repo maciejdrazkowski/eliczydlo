@@ -53,3 +53,18 @@ eli = "DU/1998/930"
 jednostka = "art. 8 ust. 1 pkt 3 lit. a"
 cytat = "a) prowadzenia aptek,"
 
+[sprawdzenie]
+sesja = "B47"
+dzien = 2027-01-02
+skrot = "b34435738f8fde3dea84011d70d86552d5cf52ffeb0fe064708b1dae59a4af8d"
+podstawy = ["DU/1998/930 art. 8 ust. 1 pkt 3 lit. a", "DU/1998/930 art. 8 ust. 3", "DU/1998/930 art. 22 ust. 2"]
+rachunek = "Prowadzenie aptek także w roku poprzednim: art. 8 ust. 3 nie ma zastosowania, więc wyłączenie z art. 8 ust. 1 pkt 3 lit. a obejmuje cały rok 2027; skala od 2027-01-01 do 2027-12-31."
+
+[sprawdzenie.ustalenia]
+"przysluguje" = false
+"ogolne_od" = 2027-01-01
+"ogolne_do" = 2027-12-31
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 22 ust. 2; DU/1998/930 art. 8 ust. 3."

@@ -8,7 +8,7 @@ kategoria = "kategoria jednostki: mikro, mała, średnia, duża albo pozostała;
 [kwoty]
 
 [ustalenia]
-warunkowo = "rezygnacja zależy od kategorii i zostaje warunkowa do zamknięcia roku"
+warunkowo = "rezygnacja zostaje warunkowa do zamknięcia roku; prawda tylko wtedy, gdy kategoria jednostki nie jest znana"
 
 [odmowy]
 "ksiegi.nie_prowadzi_ksiag" = "Firma prowadzi KPiR albo ewidencję ryczałtu, więc zasada ostrożności z ksiąg rachunkowych jej nie dotyczy"

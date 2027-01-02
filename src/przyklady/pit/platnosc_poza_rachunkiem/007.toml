@@ -155,3 +155,22 @@ cytat = "w miesiącu, w którym odpowiednio została dokonana płatność bez po
 [autor]
 sesja = "263-E11-Pit-ZleDlugi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B34"
+dzien = 2027-01-02
+skrot = "69f781eff471de4bc6b65edc0aba379aa0a22a6eabfbc9069959dcc3631d1c59"
+podstawy = ["DU/1991/350 art. 22p ust. 1 pkt 1", "DU/1991/350 art. 22p ust. 2", "DU/2018/646 art. 19 pkt 1–2"]
+rachunek = "koszt 20000.00 × płatność poza rachunkiem 12300.00 / wartość transakcji 24600.00 = 10000.00; koszty okresu 6000.00: zmniejszenie 6000.00, zwiększenie przychodu 4000.00."
+
+[sprawdzenie.wynik]
+"kwota_wylaczona" = "10000.00"
+"zmniejszenie_kosztow" = "6000.00"
+"zwiekszenie_przychodu" = "4000.00"
+
+[sprawdzenie.ustalenia]
+"naruszenie" = "BEZ_RACHUNKU"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 22p ust. 1; DU/2018/646 art. 19 pkt 2. Tylko drugi rachunek podaje: DU/1991/350 art. 22p ust. 1 pkt 1; DU/2018/646 art. 19 pkt 1–2."

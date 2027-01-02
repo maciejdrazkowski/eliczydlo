@@ -2,12 +2,14 @@
 
 import argparse
 import hashlib
+import re
 import sys
 import tomllib
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, fields
 from datetime import date, timedelta
 from decimal import ROUND_FLOOR, Decimal
+from functools import lru_cache
 from pathlib import Path
 from types import NoneType
 from typing import TYPE_CHECKING, Never, get_args, get_type_hints
@@ -189,8 +191,13 @@ def bledy_cytatow(
     teksty: Path,
     wykaz: Mapping[str, tuple[tuple[date | None, str], ...]],
     przepisy: Przepisy,
+    zmiany: Mapping[str, tuple[tuple[date, str], ...]] = {},
 ) -> tuple[str, ...]:
     """Każdy cytat z podstawy ma być w tekście aktu, który obowiązywał w dniu przykładu.
+
+    Przepis zmieniony między dwoma tekstami jednolitymi ma nowe brzmienie tylko w ustawie zmieniającej. Cytat
+    może więc pochodzić z jej tekstu, gdy zmiana weszła w życie po stanie tekstu aktu i nie później niż w dniu
+    przykładu.
 
     Tekst bez `stan_prawny` bierze się tylko wtedy, gdy żaden tekst z datą nie obowiązuje tego dnia. Jego stan
     prawny jest nieznany, więc przykład na nim oparty dostaje komunikat o tym, nawet gdy cytat się zgadza.
@@ -216,8 +223,12 @@ def bledy_cytatow(
         if not (teksty / plik).is_file():
             bledy.append(f"{pod.eli}: brak pliku {plik} w {teksty}")
             continue
-        tekst = (teksty / plik).read_text(encoding="utf-8")
-        zgodny = _normalizuj(pod.cytat) in _normalizuj(tekst)
+        zgodny = _normalizuj(pod.cytat) in _tekst_aktu(teksty / plik)
+        if stan is not None and not zgodny:
+            zgodny = any(
+                stan < od <= p.na_dzien and _normalizuj(pod.cytat) in _tekst_aktu(teksty / zmieniajacy)
+                for od, zmieniajacy in zmiany.get(pod.eli, ())
+            )
         if stan is not None and not zgodny:
             bledy.append(f"{pod.eli} {pod.jednostka}: cytatu nie ma w {plik}")
         elif stan is None and not zgodny:
@@ -252,6 +263,29 @@ def czytaj_wykaz_aktow(plik: Path) -> Mapping[str, tuple[tuple[date | None, str]
     return wykaz
 
 
+def czytaj_zmiany_aktow(plik: Path) -> Mapping[str, tuple[tuple[date, str], ...]]:
+    """Czyta z `akty.toml` zmiany aktu: dzień wejścia zmiany w życie i plik tekstu ustawy zmieniającej.
+
+    `[[akt.zmiana]]` ma `eli` ustawy zmieniającej z tego samego wykazu i dzień `od`.
+    """
+    wykaz = czytaj_wykaz_aktow(plik)
+    with plik.open("rb") as f:
+        tab: Mapping[str, object] = tomllib.load(f)
+    zmiany: dict[str, tuple[tuple[date, str], ...]] = {}
+    for akt in _tabele(tab.get("akt", [])):
+        eli = _napis_wykazu(akt, "eli")
+        pozycje: list[tuple[date, str]] = []
+        for zmiana in _tabele(akt.get("zmiana", [])):
+            zmieniajacy = _napis_wykazu(zmiana, "eli")
+            od = _data_wykazu(zmiana, "od")
+            teksty = wykaz.get(zmieniajacy, ())
+            if od is None or not teksty:
+                raise ValueError(f"akty.toml: zmiana {eli} przez {zmieniajacy} nie ma dnia albo tekstu w wykazie")
+            pozycje.extend((od, plik_tekstu) for _, plik_tekstu in teksty)
+        zmiany[eli] = tuple(pozycje)
+    return zmiany
+
+
 def _przyklady(modul: str | None) -> tuple[Przyklad, ...]:
     return tuple(p for m in _moduly(modul) for p in wczytaj_modul(m))
 
@@ -277,6 +311,7 @@ def sprawdz_przyklady(modul: str | None, teksty: Path | None) -> tuple[str, ...]
     nie przerywa sprawdzania pozostałych. Wzorzec modułu bez kodu nie jest liczony, patrz `niesprawdzone_katalogi`.
     """
     wykaz = None if teksty is None else czytaj_wykaz_aktow(AKTY_TOML)
+    zmiany = {} if teksty is None else czytaj_zmiany_aktow(AKTY_TOML)
     przepisy = zbior.wczytaj()
     bledy: list[str] = []
     for m in _moduly(modul):
@@ -292,7 +327,7 @@ def sprawdz_przyklady(modul: str | None, teksty: Path | None) -> tuple[str, ...]
             _, regula, _ = rozbij_id(p.id)
             bledy.extend(f"{p.id}: {b}" for b in bledy_sprawdzenia(p, wczytaj_opis(m, regula)))
             if teksty is not None and wykaz is not None:
-                bledy.extend(f"{p.id}: {b}" for b in bledy_cytatow(p, teksty, wykaz, przepisy))
+                bledy.extend(f"{p.id}: {b}" for b in bledy_cytatow(p, teksty, wykaz, przepisy, zmiany))
     return tuple(bledy)
 
 
@@ -326,9 +361,23 @@ def _skrot_wydruku(p: Przyklad, opis: OpisReguly) -> str:
     return zaslon(p, opis).rpartition("skrot: ")[2].strip()
 
 
+_NAGLOWEK_STRONY = re.compile(
+    r"(?:\d{4}-\d{2}-\d{2}\s+)?©\s?Kancelaria Sejmu\s+s\.\s*\d+/\d+(?:\s+\d{4}-\d{2}-\d{2})?"
+)
+_LACZNIK = re.compile(r"[-\u00ad\u2010\u2011]")
+
+
 def _normalizuj(tekst: str) -> str:
-    # Cytat i tekst aktu różnią się łamaniem wierszy, więc porównuje się słowa, nie odstępy.
-    return " ".join(tekst.split())
+    # Teksty aktów pochodzą z PDF: wiersz dzieli słowo łącznikiem, nagłówek strony wchodzi w środek zdania, a odstęp
+    # bywa zgubiony („niepóźniej”). Porównuje się więc same znaki, bez odstępów, łączników i nagłówków stron.
+    bez_naglowkow = _NAGLOWEK_STRONY.sub(" ", tekst)
+    return "".join(_LACZNIK.sub("", bez_naglowkow).split())
+
+
+@lru_cache(maxsize=None)
+def _tekst_aktu(plik: Path) -> str:
+    # Ten sam akt powtarza się w setkach przykładów, a ustawa ma do kilku megabajtów.
+    return _normalizuj(plik.read_text(encoding="utf-8"))
 
 
 # Kody odmów, które znaczą, że na dzień przykładu nie ma przeczytanego tekstu.
@@ -453,7 +502,7 @@ def _sprawdz_polecenie(modul: str | None, teksty: Path | None) -> int:
         print(blad, file=sys.stderr)
         return KOD_BLEDU_WEJSCIA
     if niesprawdzone:
-        print(f"niesprawdzone katalogi wzorców bez kodu modułu: {len(niesprawdzone)}: {', '.join(niesprawdzone)}")
+        print(f"niesprawdzone katalogi wzorców bez reguły w programie: {len(niesprawdzone)}: {', '.join(niesprawdzone)}")
     for wada in bledy:
         print(wada)
     return KOD_BLEDU_KONTROLI if bledy else 0
@@ -732,6 +781,19 @@ def _brak_zaokraglen[D](
     return braki
 
 
+# Wzorce, których reguła w programie jeszcze nie powstała, choć moduł ma już kod. Katalog z tej listy jest
+# wypisywany jako niesprawdzony. Gdy reguła powstanie, kontrola każe go stąd usunąć, więc nie zostanie pominięty.
+WZORCE_BEZ_REGULY = frozenset(
+    {
+        "pit/prog_zaliczki",
+        "pit/termin_zaliczki_miesiecznej",
+        "pit/zaliczka_skala",
+        "vat/zwolnienie_limit_wzorzec",
+        "zus/podstawa_preferencyjna",
+    }
+)
+
+
 @dataclass(frozen=True, slots=True)
 class _Podzial:
     """Katalogi jednego modułu: przypisane do wyborów, błędy i katalogi wzorców bez kodu."""
@@ -745,8 +807,8 @@ class _Podzial:
 def _podzial_modulu(modul: str) -> _Podzial:
     """Dzieli katalogi modułu na przypisane do wyborów, błędne i niesprawdzone.
 
-    Wzorzec modułu, którego kodu nie ma, nie jest błędem: jego regułą jest test, a nie program. Każdy inny
-    katalog bez reguły to błąd z jego nazwą, a nie wyjątek, żeby kontrola sprawdziła też pozostałe katalogi.
+    Wzorzec modułu, którego kodu nie ma, nie jest błędem: jego regułą jest test, a nie program. Tak samo
+    wzorzec z `WZORCE_BEZ_REGULY`. Każdy inny katalog bez reguły to błąd z jego nazwą, a nie wyjątek, żeby kontrola sprawdziła też pozostałe katalogi.
     """
     wybory_mod = tuple(w for w in wybory() if w.klucz.partition(".")[0] == modul)
     nazwy: dict[str, list[str]] = {w.klucz: [] for w in wybory_mod}
@@ -759,11 +821,17 @@ def _podzial_modulu(modul: str) -> _Podzial:
             else:
                 niesprawdzone.append(f"{modul}/{nazwa}")
             continue
+        czeka = f"{modul}/{nazwa}" in WZORCE_BEZ_REGULY
         try:
             wybor = wybor_katalogu(nazwa, wybory_mod)
         except ValueError as blad:
-            bledy.append(f"{modul}/{nazwa}: {blad}")
+            if czeka and KATALOG_MODULOW not in korzenie:
+                niesprawdzone.append(f"{modul}/{nazwa}")
+            else:
+                bledy.append(f"{modul}/{nazwa}: {blad}")
             continue
+        if czeka:
+            bledy.append(f"{modul}/{nazwa}: reguła już jest, usuń katalog z WZORCE_BEZ_REGULY")
         nazwy[wybor.klucz].append(nazwa)
     return _Podzial(
         przypisane=tuple((w, tuple(nazwy[w.klucz])) for w in wybory_mod),
@@ -773,7 +841,7 @@ def _podzial_modulu(modul: str) -> _Podzial:
 
 
 def niesprawdzone_katalogi(modul: str | None) -> tuple[str, ...]:
-    """Katalogi wzorców modułów bez kodu, których kontrola nie liczy. Wypisuje je polecenie, nie błąd."""
+    """Katalogi wzorców bez reguły w programie, których kontrola nie liczy. Wypisuje je polecenie, nie błąd."""
     return tuple(n for m in _moduly(modul) for n in _podzial_modulu(m).niesprawdzone)
 
 

@@ -1,4 +1,4 @@
-opis = "Zaokrąglenie: 5,0045 zł od podstawy 100,09 zł zapłaconej dobrowolnie daje 5,00 zł."
+opis = "Opłata 5 % od podstawy 100,09 zł zapłaconej dobrowolnie daje 5,0045 zł, bez zaokrąglenia do grosza."
 na_dzien = 2026-12-01
 
 [cechy]
@@ -85,9 +85,9 @@ podstawy = []
 
 [[rachunek]]
 krok = "oplata_egzekucyjna"
-dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+dzialanie = "suma"
 z = ["krok.oplata_przed_limitem"]
-wynik = "5.00"
+wynik = "5.0045"
 podstawy = []
 
 [[rachunek]]
@@ -101,7 +101,7 @@ podstawy = [3]
 krok = "razem"
 dzialanie = "suma"
 z = ["krok.oplata_manipulacyjna", "krok.oplata_egzekucyjna"]
-wynik = "105.00"
+wynik = "105.0045"
 podstawy = []
 
 [[rachunek]]
@@ -120,8 +120,8 @@ podstawy = [6]
 
 [wynik]
 oplata_manipulacyjna = "100"
-oplata_egzekucyjna = "5.00"
-razem = "105.00"
+oplata_egzekucyjna = "5.0045"
+razem = "105.0045"
 
 [ustalenia]
 "uwaga.wydatki" = "Nie doliczono wydatków egzekucyjnych ani opłat za protokoły."

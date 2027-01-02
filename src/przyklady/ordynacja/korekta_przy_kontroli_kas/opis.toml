@@ -1,4 +1,4 @@
-pytanie = "Czy w kontroli celno-skarbowej kontrolowany może jeszcze złożyć deklarację albo korektę deklaracji w tym dniu? Termin to 14 dni od doręczenia upoważnienia, a po zakończeniu kontroli od doręczenia wyniku, liczonych od następnego dnia roboczego."
+pytanie = "Czy w kontroli celno-skarbowej kontrolowany może jeszcze złożyć deklarację albo korektę deklaracji w tym dniu? Termin to 14 dni od doręczenia upoważnienia (art. 62 ust. 4 ustawy o KAS), a po zakończeniu kontroli 14 dni od doręczenia wyniku (art. 82 ust. 3). Dzień doręczenia nie wlicza się do terminu. Gdy jego koniec przypada na sobotę albo dzień wolny od pracy, termin przechodzi na następny dzień po tych dniach (art. 12 § 1 i § 5 Ordynacji podatkowej, stosowane przez art. 94 ust. 1 pkt 1 ustawy o KAS)."
 dzien = "dzien_zdarzenia"
 
 [pola]
@@ -10,9 +10,14 @@ kontrola = "kontrola celno-skarbowa: podatek, okres, daty doręczenia upoważnie
 [ustalenia]
 wolno = "czy korekta w tym dniu ma skutek prawny"
 przyczyna = "BRAK, PO_TERMINIE_KAS albo PRZEKSZTALCONA: dlaczego korekty nie można złożyć albo czy kontrola zamyka korektę"
-nie_cofa_ustalen = "czy korekta nie może cofać ustaleń kontroli"
-zgodna_z_wynikiem = "czy korekta musi zgadzać się z wynikiem kontroli"
+nie_cofa_ustalen = "czy korekta nie może cofać ustaleń kontroli (art. 83 ust. 1c ustawy o KAS); po wyniku z nieprawidłowościami tak także bez odpowiedzi urzędu i po terminie"
+zgodna_z_wynikiem = "czy korekta musi zgadzać się z wynikiem kontroli (art. 82 ust. 3 ustawy o KAS). Gdy korekty nie wolno złożyć (wolno = false, czyli po terminie), wartość to false: prawa do korekty nie ma, więc zgodności nie ma czego sprawdzać, a false nie oznacza zgody na korektę niezgodną z wynikiem"
 
 [odmowy]
 "ordynacja.brak_wyniku_kas" = "kontrola zakończona wynikiem, a nie wiadomo, czy wykazano nieprawidłowości"
 "przepisy.brak_reguly" = "dzień przed najstarszym przepisem reguły, stanu prawnego nie ma"
+
+[[watpliwosc]]
+pole = "nie_cofa_ustalen"
+jednostka = "art. 83 ust. 1d ustawy o KAS"
+opis = "Art. 83 ust. 1d wyłącza ust. 1c po zawiadomieniu o uwzględnieniu korekty po zakończeniu kontroli w trzech przypadkach: pkt 1 orzeczenie wydane po zakończeniu kontroli ma wpływ na ustalenia w wyniku; pkt 2 ustalenia opierają się na przepisie, którego niezgodność z Konstytucją, ustawą albo ratyfikowaną umową orzekł Trybunał Konstytucyjny; pkt 3 korekta ma uniknąć podwójnego opodatkowania tego samego dochodu lub majątku w Polsce i w innym państwie członkowskim UE albo innym państwie. Program nie ma danych o orzeczeniach, przepisach TK ani podwójnym opodatkowaniu, więc tych wyjątków nie rozstrzyga: po zawiadomieniu o uwzględnieniu zawsze ustawia nie_cofa_ustalen = true."

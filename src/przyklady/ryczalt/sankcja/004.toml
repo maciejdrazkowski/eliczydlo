@@ -109,3 +109,18 @@ ryczalt = "1000"
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B44"
+dzien = 2027-01-02
+skrot = "5fcfb2fc8dffc88e5a00490cc28e67f8cb0daf7fbaf8a971bf1f7548ff0c290a"
+podstawy = ["DU/1998/930 art. 17 ust. 3, art. 12 ust. 1 pkt 8", "DU/1997/926 art. 63 § 1"]
+rachunek = "podstawa 10000 zł (z 10000); sprzedaż rolna: 5 × 2 % (art. 12 ust. 1 pkt 8) × 10000 = 1000; bez granicy 75 %; zaokr. = 1000"
+
+[sprawdzenie.wynik]
+"podstawa" = "10000"
+"ryczalt" = "1000"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 12 ust. 1 pkt 8; DU/1998/930 art. 17 ust. 2; DU/1998/930 art. 17 ust. 3. Tylko drugi rachunek podaje: DU/1998/930 art. 17 ust. 3, art. 12 ust. 1 pkt 8."

@@ -1,5 +1,5 @@
-opis = "Wydruk na 1.01.2027, krew 2,7 litra: mnożnik 2 po zmianie przepisu, 702 zł. Para do przykładu 016."
-na_dzien = 2027-01-01
+opis = "Wydruk na 31.12.2027, krew 2,7 litra: mnożnik 2 od 2027 r., 702 zł. Para do przykładu 011, gdzie ta sama krew w 2026 r. daje 351 zł."
+na_dzien = 2027-12-31
 brak = ["internet_pierwszy_rok"]
 
 [cechy]
@@ -86,23 +86,9 @@ wynik = "0"
 podstawy = [5]
 
 [[rachunek]]
-krok = "darowizna.0.surowa"
-dzialanie = "iloczyn"
-z = ["fakt.rekompensata_0", "dane.darowizny.0.litry"]
-wynik = "351"
-podstawy = [2]
-
-[[rachunek]]
-krok = "darowizna.0.wartosc"
-dzialanie = "iloczyn"
-z = ["krok.darowizna.0.surowa", "fakt.mnoznik_0"]
-wynik = "702"
-podstawy = [2]
-
-[[rachunek]]
 krok = "darowizna.0"
-dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
-z = ["krok.darowizna.0.wartosc"]
+dzialanie = "iloczyn"
+z = ["fakt.rekompensata_0", "dane.darowizny.0.litry", "fakt.mnoznik_0"]
 wynik = "702"
 podstawy = [2]
 
@@ -121,13 +107,6 @@ wynik = "6000"
 podstawy = [4]
 
 [[rachunek]]
-krok = "darowizny.limit_zaokraglony"
-dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
-z = ["krok.darowizny.limit_surowy"]
-wynik = "6000"
-podstawy = [4]
-
-[[rachunek]]
 krok = "darowizny.limit_zero"
 dzialanie = "zero"
 z = ["dane.dochod"]
@@ -137,7 +116,7 @@ podstawy = [4]
 [[rachunek]]
 krok = "darowizny.limit"
 dzialanie = "wieksza"
-z = ["krok.darowizny.limit_zaokraglony", "krok.darowizny.limit_zero"]
+z = ["krok.darowizny.limit_surowy", "krok.darowizny.limit_zero"]
 wynik = "6000"
 podstawy = [4]
 

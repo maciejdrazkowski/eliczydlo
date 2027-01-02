@@ -1,4 +1,4 @@
-opis = "Ujawnione w kontroli, VAT, zaniżenie 30 000 zł bez kwoty należnej: art. 56b pkt 1 nie wymaga należnej, stawka podwyższona; kod zgłasza brak danych, więc różnica."
+opis = "Ujawnione w kontroli, VAT, zaniżenie 30 000 zł bez kwoty należnej: art. 56b pkt 1 nie ma progu, więc kwota należna nie jest potrzebna; stawka podwyższona."
 na_dzien = 2026-01-26
 brak = ["termin_deklaracji", "korekta", "nalezna"]
 
@@ -10,6 +10,7 @@ vat = "CZYNNY"
 
 [dane]
 podatek_vat = true
+podatek_akcyzowy = false
 ujawnienie = "UJAWNIONE_W_KONTROLI"
 zaplata = 2026-01-26
 zanizenie = "30000"
@@ -51,6 +52,11 @@ podstawy = [1]
 pole = "nalezna"
 powod = "przy ujawnieniu w kontroli próg z art. 56b pkt 2 nie dotyczy, więc brak należnej nie blokuje stawki"
 podstawy = [1]
+
+[[pominiete]]
+pole = "podatek_akcyzowy"
+powod = "zaleglosc dotyczy VAT, wiec regula nie czyta pola akcyzy"
+podstawy = []
 
 [autor]
 sesja = "266-E14-Ord-Ulgi"

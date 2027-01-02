@@ -26,6 +26,8 @@ spoleczne = "200"
 skladki_zagraniczne = "0"
 zwrot_swiadczen = "0"
 osobiste_pit = "0"
+ikze = "0"
+zwiazki = "0"
 zdrowotna_zaplacona = "0"
 zdrowotna_odliczona = "0"
 terminal = "0"
@@ -151,9 +153,37 @@ wynik = "800"
 podstawy = []
 
 [[rachunek]]
+krok = "uzyte.ikze"
+dzialanie = "mniejsza"
+z = ["dane.ikze", "krok.rem.6"]
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "rem.6.ikze"
+dzialanie = "roznica"
+z = ["krok.rem.6", "krok.uzyte.ikze"]
+wynik = "800"
+podstawy = []
+
+[[rachunek]]
+krok = "uzyte.zwiazki"
+dzialanie = "mniejsza"
+z = ["dane.zwiazki", "krok.rem.6.ikze"]
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "rem.6.zwiazki"
+dzialanie = "roznica"
+z = ["krok.rem.6.ikze", "krok.uzyte.zwiazki"]
+wynik = "800"
+podstawy = []
+
+[[rachunek]]
 krok = "ogolne_1"
 dzialanie = "roznica"
-z = ["krok.przychod_razem", "krok.rem.6"]
+z = ["krok.przychod_razem", "krok.rem.6.zwiazki"]
 wynik = "200"
 podstawy = [3]
 

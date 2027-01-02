@@ -86,3 +86,19 @@ stawka = "0.03"
 [autor]
 sesja = "208-R1-PrzykladyRyczalt"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B45"
+dzien = 2027-01-02
+skrot = "78f3e1feae270addc8535987e1fc531e40b6187e63a23a5a9d1a745a25c74329"
+podstawy = ["DU/1998/930 art. 12 ust. 1 pkt 7"]
+rachunek = "100.00 × 3.0 % = 3.00, bez limitu."
+
+[sprawdzenie.wynik]
+"przychod_podstawowy" = "100.00"
+"przychod_nadwyzka" = "0.00"
+"stawka" = "0.03"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 4 ust. 1 pkt 1."

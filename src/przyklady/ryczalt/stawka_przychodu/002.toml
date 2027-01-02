@@ -124,3 +124,20 @@ stawka_nadwyzki = "0.125"
 [autor]
 sesja = "208-R1-PrzykladyRyczalt"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B45"
+dzien = 2027-01-02
+skrot = "6e2f22cc3d2705d664d01977e10e25f37365313dc1af93b5c5622e5834f886ba"
+podstawy = ["DU/1998/930 art. 12 ust. 1 pkt 4", "DU/2026/1585 art. 3 pkt 3 lit. a tiret drugie; art. 4 ust. 1"]
+rachunek = "Limit 100000.00 - wczesniej 95000.00 = 5000.00 po 8.5 %; 10000.00 - 5000.00 = 5000.00 po 12.5 % (powiazany=false)."
+
+[sprawdzenie.wynik]
+"przychod_podstawowy" = "5000.00"
+"przychod_nadwyzka" = "5000.00"
+"stawka" = "0.085"
+"stawka_nadwyzki" = "0.125"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 4 ust. 1 pkt 1; DU/2026/1585 art. 4 ust. 1. Tylko drugi rachunek podaje: DU/2026/1585 art. 3 pkt 3 lit. a tiret drugie; art. 4 ust. 1."

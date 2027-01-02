@@ -44,3 +44,18 @@ podstawy = []
 [autor]
 sesja = "208-R1-PrzykladyRyczalt"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B45"
+dzien = 2027-01-02
+skrot = "95928c585aa6d8fc45c029f98ceae2119b3841dcd89163bb229a8a051c14c6e9"
+podstawy = ["DU/1998/930 art. 2 ust. 1", "DU/1998/930 art. 2 ust. 1a"]
+rachunek = "Skala (KPIR) i działalność: ryczałt tylko dla najmu prywatnego; przychód 2000.00 nie liczony."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.tylko_najem"
+pole = "zrodlo"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 2 ust. 1; DU/1998/930 art. 2 ust. 1a."

@@ -190,3 +190,21 @@ nierozliczone = "0"
 [autor]
 sesja = "329-E38-Zatory"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B49"
+dzien = 2027-01-02
+skrot = "7fef1b5d11cf166d4fa271c859c07b4f50fac0ee2a80d49f66aa14142e2965a9"
+podstawy = ["DU/1998/930 art. 11 ust. 8"]
+rachunek = "Zapłata 1000.00 w 2027-08-01 wierzytelności zmniejszonej w 2026 (ujeto 1000.00): 5000.00 + 1000.00 = 6000.00."
+
+[sprawdzenie.wynik]
+"po_zatorach.D_170" = "6000"
+"zwiekszenia" = "1000"
+"zmniejszenia_uzyte" = "0"
+"reszty_uzyte" = "0"
+"nierozliczone" = "0"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 11 ust. 10; DU/1998/930 art. 11 ust. 11; DU/1998/930 art. 11 ust. 4; DU/1998/930 art. 11 ust. 5."

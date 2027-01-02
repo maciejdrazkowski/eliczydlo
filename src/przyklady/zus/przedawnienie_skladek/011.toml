@@ -35,26 +35,33 @@ krok = "poczatek"
 dzialanie = "ustal"
 z = ["dane.dzien_odniesienia"]
 wynik = 2021-01-21
-podstawy = [1, 2]
+podstawy = [1]
 
 [[rachunek]]
 krok = "zawieszenie_obejmuje_poczatek"
 dzialanie = "ustal"
 z = ["dane.zawieszenia.0.od", "krok.poczatek"]
 wynik = true
-podstawy = [3]
+podstawy = [2]
 
 [[rachunek]]
-krok = "poczatek"
+krok = "jeden_dzien"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [2]
+
+[[rachunek]]
+krok = "poczatek_po_zawieszeniu_0"
 dzialanie = "przesun:DNI"
-z = ["dane.zawieszenia.0.do", "fakt.dzien_po"]
+z = ["dane.zawieszenia.0.do", "krok.jeden_dzien"]
 wynik = 2021-03-01
-podstawy = [3]
+podstawy = [2]
 
 [[rachunek]]
 krok = "koniec_po_latach"
 dzialanie = "przesun:LATA"
-z = ["krok.poczatek", "fakt.piec"]
+z = ["krok.poczatek_po_zawieszeniu_0", "fakt.piec"]
 wynik = 2026-03-01
 podstawy = [1]
 
@@ -83,11 +90,6 @@ podstawy = [1]
 eli = "DU/1998/887"
 jednostka = "art. 24 ust. 4"
 cytat = "Należności z tytułu składek ulegają przedawnieniu po upływie 5 lat, licząc od dnia, w którym stały się wymagalne"
-
-[[podstawa]]
-eli = "DU/1998/887"
-jednostka = "art. 47 ust. 1 pkt 4"
-cytat = "do 20 dnia następnego miesiąca – dla pozostałych płatników składek"
 
 [[podstawa]]
 eli = "DU/1998/887"

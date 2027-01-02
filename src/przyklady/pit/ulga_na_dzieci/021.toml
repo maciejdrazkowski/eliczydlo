@@ -65,3 +65,14 @@ podstawy = [2]
 [autor]
 sesja = "326-E37-PitUlgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B36"
+dzien = 2027-01-02
+skrot = "12348a97d9fba8696ca127c9010b7571fd17aacb84f751ad36001fd22711c087"
+podstawy = ["DU/1991/350 art. 27f ust. 2e", "DU/1991/350 art. 27f ust. 2 pkt 1 lit. a"]
+rachunek = "Odmowa, bez kwot."
+
+[sprawdzenie.odmowa]
+kod = "pit.dzieci_brak_orzeczenia"
+pole = "dzieci.0.orzeczenie"

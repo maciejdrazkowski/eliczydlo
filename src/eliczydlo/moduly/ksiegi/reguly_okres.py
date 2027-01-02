@@ -7,8 +7,15 @@ from datetime import date
 from typing import assert_never
 
 from eliczydlo.moduly.ksiegi.dane_okres import DaneRoku, PodstawaZamkniecia, RodzajOkresu
-from eliczydlo.moduly.ksiegi.podstawy import ROK, ROK_CIT, ROK_KALENDARZOWY, ROK_LACZONY, ROK_LIKWIDACJI
-from eliczydlo.silnik.firma import Forma
+from eliczydlo.moduly.ksiegi.podstawy import (
+    ROK,
+    ROK_CIT,
+    ROK_KALENDARZOWY,
+    ROK_LACZONY_BEZ_CIT,
+    ROK_LACZONY_CIT,
+    ROK_LIKWIDACJI,
+)
+from eliczydlo.silnik.firma import Forma, Opodatkowanie
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import dzien_przed
 from eliczydlo.silnik.podstawa import Podstawa
@@ -104,15 +111,23 @@ def _pierwszy(r: Rachunek, d: DaneRoku) -> None:
     _koniec_roku(r, d.okres.do, dzien_przed(nastepny), (ROK,))
 
 
+def _laczenie(r: Rachunek) -> P:
+    # Art. 8 CIT dotyczy tylko podatnika CIT, a spółka cywilna i JDG łączą rok według ustawy o rachunkowości.
+    if r.cechy.opodatkowanie in (Opodatkowanie.CIT, Opodatkowanie.CIT_ESTONSKI):
+        return ROK_LACZONY_CIT
+    return ROK_LACZONY_BEZ_CIT
+
+
 def _pierwszy_polaczony(r: Rachunek, d: DaneRoku) -> None:
     przyjety = _przyjety(d)
+    laczenie = _laczenie(r)
     if (przyjety.month, przyjety.day) != (1, 1):
         raise Odmowa(
             "ksiegi.laczenie_tylko_kalendarzowy",
             "Pierwszy rok wolno połączyć z następnym tylko przy roku kalendarzowym.",
             "Wybierz pierwszy rok bez łączenia.",
             pole="przyjety_od",
-            przepisy=ROK_LACZONY,
+            przepisy=laczenie,
         )
     rok_miesiace = r.przepis("ksiegi.rok_obrotowy_miesiace")
     druga_polowa = r.przesun(
@@ -120,7 +135,7 @@ def _pierwszy_polaczony(r: Rachunek, d: DaneRoku) -> None:
         "Początek drugiej połowy przyjętego roku",
         przyjety,
         r.przepis("ksiegi.polowa_roku_miesiace"),
-        ROK_LACZONY,
+        laczenie,
     )
     koniec_przyjetego = r.przesun(
         "przyjety_rok_nastepny", "Początek roku następnego po przyjętym", przyjety, rok_miesiace, (ROK,)
@@ -131,7 +146,7 @@ def _pierwszy_polaczony(r: Rachunek, d: DaneRoku) -> None:
         "Początek roku następnego po roku łączonym",
         koniec_przyjetego,
         rok_miesiace,
-        ROK_LACZONY,
+        laczenie,
     )
     if not druga_polowa <= d.okres.od < koniec_przyjetego:
         raise Odmowa(
@@ -140,9 +155,9 @@ def _pierwszy_polaczony(r: Rachunek, d: DaneRoku) -> None:
             f"do {dzien_przed(koniec_przyjetego):%d.%m.%Y}.",
             "Wybierz pierwszy rok bez łączenia.",
             pole="okres.od",
-            przepisy=ROK_LACZONY,
+            przepisy=laczenie,
         )
-    _koniec_roku(r, d.okres.do, dzien_przed(nastepny), ROK_LACZONY)
+    _koniec_roku(r, d.okres.do, dzien_przed(nastepny), laczenie)
 
 
 def _po_zmianie(r: Rachunek, d: DaneRoku) -> None:

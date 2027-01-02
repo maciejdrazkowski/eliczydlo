@@ -90,3 +90,17 @@ odliczenie = "1800.00"
 [autor]
 sesja = "264-E12-Pit-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B37"
+dzien = 2027-01-02
+skrot = "5b92d02d4f70a8544df7b6c7d77665fc621196b1f27b5ad337ac2428ed5de6e1"
+podstawy = ["DU/1991/350 art. 26 ust. 1 pkt 6 i ust. 7b"]
+rachunek = "BEZ_LIMITU: 3000.00 - 1200.00 (dofinansowanie) = 1800.00, bez limitu"
+
+[sprawdzenie.wynik]
+"odliczenie" = "1800.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 26 ust. 1 pkt 6; DU/1991/350 art. 26 ust. 7a pkt 12; DU/1991/350 art. 26 ust. 7a pkt 14; DU/1991/350 art. 26 ust. 7a pkt 3a; DU/1991/350 art. 26 ust. 7a pkt 7; DU/1991/350 art. 26 ust. 7a pkt 8; DU/1991/350 art. 26 ust. 7b. Tylko drugi rachunek podaje: DU/1991/350 art. 26 ust. 1 pkt 6 i ust. 7b."

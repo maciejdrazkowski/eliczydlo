@@ -46,3 +46,17 @@ podstawy = [1]
 [autor]
 sesja = "330-E39-PitBR"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B35"
+dzien = 2027-01-02
+skrot = "bc190dd4d8257fe13ec10ab92e596d8415f6332052ef6728915795e8c07f9151"
+podstawy = ["DU/1991/350 art. 26e ust. 1", "DU/1998/930 art. 11 ust. 1"]
+rachunek = "Brak obliczenia: ryczałt, ulga B+R nie działa."
+
+[sprawdzenie.odmowa]
+kod = "pit.ulga_br_ryczalt"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 11 ust. 1."

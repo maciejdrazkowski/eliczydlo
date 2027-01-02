@@ -35,3 +35,17 @@ podstawy = []
 [autor]
 sesja = "95-W6-PrzykladyB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B35"
+dzien = 2027-01-02
+skrot = "b74c79ce5ef90daed7ba8e0659f3f1ff77a67fa28b03ed53ad879c913b128687"
+podstawy = ["DU/1991/350 art. 9a ust. 1"]
+rachunek = "Brak obliczenia: ryczałt, dochód nie liczony na skali."
+
+[sprawdzenie.odmowa]
+kod = "pit.przy_ryczalcie"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 9a ust. 1."

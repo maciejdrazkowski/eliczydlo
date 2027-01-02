@@ -35,3 +35,17 @@ podstawy = []
 [autor]
 sesja = "95-W6-PrzykladyB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B35"
+dzien = 2027-01-02
+skrot = "00dcaff78a6cc6896adce88d147f53b2e1c1f6119f7fa1767f96339e2f41d998"
+podstawy = ["DU/1991/350 art. 27 ust. 1"]
+rachunek = "Brak obliczenia: data przed 2026-01-01, poza zakresem reguły programu."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 27 ust. 1."

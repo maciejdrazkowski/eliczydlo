@@ -115,3 +115,18 @@ ryczalt = "3"
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B44"
+dzien = 2027-01-02
+skrot = "9d5126cba62d1896de59cc515f4e9f3ff568a626aa4d7b7983b38966f34d5422"
+podstawy = ["DU/1998/930 art. 17 ust. 1 i 2", "DU/1997/926 art. 63 § 1"]
+rachunek = "podstawa 10 zł (z 10); 5 × 0.055 × 10 = 2.75; granica 75 % = 7.5; mniejsza = 2.75; zaokr. = 3"
+
+[sprawdzenie.wynik]
+"podstawa" = "10"
+"ryczalt" = "3"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 17 ust. 2. Tylko drugi rachunek podaje: DU/1998/930 art. 17 ust. 1 i 2."

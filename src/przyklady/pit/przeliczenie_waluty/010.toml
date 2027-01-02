@@ -48,3 +48,14 @@ podstawy = [1]
 [autor]
 sesja = "331-E40-PitWaluty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B77"
+dzien = 2027-01-02
+skrot = "5f9c1ea9b1a23936374c7c357947f60f865abefe4c0740e6eca1d865b012365c"
+podstawy = ["DU/1991/350 art. 11a ust. 1"]
+rachunek = "Kwota 0.00 nie jest wieksza od zera."
+
+[sprawdzenie.odmowa]
+kod = "pit.przeliczenie_kwota"
+pole = "kwota_wal"

@@ -123,3 +123,20 @@ solidarnie = false
 [autor]
 sesja = "307-E27-RdzenA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B40"
+dzien = 2027-01-02
+skrot = "e9abaab3f0190fed51ea3b1b7ce3bcafdb883900582b75273c868db070c9d5ba"
+podstawy = ["DU/2000/1037 art. 299 § 2"]
+rachunek = "wniosek o upadłość zgłoszony we właściwym czasie albo restrukturyzacja w tym czasie: wyłączenie, 50000.00 - 50000.00 = 0.00"
+
+[sprawdzenie.wynik]
+"do_zaplaty" = "0"
+
+[sprawdzenie.ustalenia]
+"solidarnie" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/1037 art. 299 § 1; DU/2000/1037 art. 299 § 4."

@@ -45,3 +45,13 @@ podstawy = [2]
 [autor]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B47"
+dzien = 2027-01-02
+skrot = "a4e811f57abcc55279c7823763fc3cd6d72dec11664f79ad12f98d2641e26f07"
+podstawy = ["DU/1998/930 art. 4 ust. 1 pkt 11"]
+rachunek = "Agent firmy inwestycyjnej na liście, bez zatrudnienia do istoty zawodu: wolny zawód."
+
+[sprawdzenie.ustalenia]
+"wolny_zawod" = true

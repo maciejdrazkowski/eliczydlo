@@ -186,3 +186,20 @@ dodatkowe = "0.00"
 [autor]
 sesja = "95-W6-PrzykladyB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B68"
+dzien = 2027-01-02
+skrot = "17cfd0833ecc7071a93b417b2f5ab4dd58d913920f4f371ee5a48436a4043970"
+podstawy = ["DU/1991/350 art. 26e ust. 2 pkt 1", "DU/1991/350 art. 26e ust. 2 pkt 2", "DU/1991/350 art. 26e ust. 7 pkt 3"]
+rachunek = "PRACA: 10000 × 80/160 = 5000 (ust. 2 pkt 1) × 200 % = 10000; MATERIALY: 3000 (ust. 2 pkt 2) × 100 % = 3000; razem 13000."
+
+[sprawdzenie.wynik]
+"przyslugujace_surowe" = "13000.00"
+"przyslugujace" = "13000.00"
+"cbr_przyjete" = "0.00"
+"dodatkowe" = "0.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 26e ust. 2; DU/1991/350 art. 26e ust. 3a; DU/1991/350 art. 26e ust. 3c; DU/1991/350 art. 26e ust. 3d. Tylko drugi rachunek podaje: DU/1991/350 art. 26e ust. 2 pkt 1; DU/1991/350 art. 26e ust. 2 pkt 2."

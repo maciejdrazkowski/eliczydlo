@@ -55,3 +55,18 @@ podstawy = [1]
 [autor]
 sesja = "270-E18-Rdzen"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B43"
+dzien = 2027-01-02
+skrot = "10bb957c07a91a845356af29c57de896e31ba9b396e73ac153c05ad3fce4b7da"
+podstawy = []
+rachunek = "zbywane 101 > objete 100: brak wyniku"
+
+[sprawdzenie.odmowa]
+kod = "rdzen.zbycie_za_duzo"
+pole = "udzialy_zbywane"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 22 ust. 1ł; DU/1991/350 art. 30b ust. 2 pkt 6."

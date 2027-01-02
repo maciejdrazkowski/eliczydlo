@@ -17,3 +17,17 @@ podstawy = []
 [autor]
 sesja = "308-E28-RdzenB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B38"
+dzien = 2027-01-02
+skrot = "6a5f42ff8a467398c2e774483636e07f200484677b057e74e3c573e5883cd923"
+podstawy = ["DU/1997/926 art. 116 § 1"]
+rachunek = "forma JDG, płatność 2026-12-30 po 2023-10-11: odmowa tylko_spolka_zoo, brak wyniku"
+
+[sprawdzenie.odmowa]
+kod = "rdzen.tylko_spolka_zoo"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1997/926 art. 116 § 1."

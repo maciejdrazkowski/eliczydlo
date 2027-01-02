@@ -176,3 +176,20 @@ dodatkowe = "0.00"
 [autor]
 sesja = "95-W6-PrzykladyB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B68"
+dzien = 2027-01-02
+skrot = "f4d9356668deb7803fbbe7579db3ba5dd7e44391231ba3ef8f8f0da73efcb681"
+podstawy = ["DU/1991/350 art. 26e ust. 7 pkt 2", "DU/1991/350 art. 26e ust. 2 pkt 5"]
+rachunek = "Firma niebędąca MSP w statusie centrum: PATENT 1000 × 100 % = 1000 (ust. 7 pkt 2); brak kosztów budynków i usług centrum."
+
+[sprawdzenie.wynik]
+"przyslugujace_surowe" = "1000.00"
+"przyslugujace" = "1000.00"
+"cbr_przyjete" = "0.00"
+"dodatkowe" = "0.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 26e ust. 2; DU/1991/350 art. 26e ust. 3a; DU/1991/350 art. 26e ust. 3c; DU/1991/350 art. 26e ust. 3d; DU/1991/350 art. 26e ust. 7 pkt 1. Tylko drugi rachunek podaje: DU/1991/350 art. 26e ust. 2 pkt 5."

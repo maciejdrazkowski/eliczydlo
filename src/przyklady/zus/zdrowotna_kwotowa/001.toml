@@ -1,4 +1,4 @@
-opis = "Maj 2026 r., JDG: 75 % przeciętnego wynagrodzenia z IV kwartału 2025 r. daje podstawę 6921,48 zł i składkę 622,93 zł."
+opis = "Maj 2026 r., JDG, za osobę współpracującą: 75 % przeciętnego wynagrodzenia z IV kwartału 2025 r. daje podstawę 6921,48 zł i składkę 622,93 zł."
 na_dzien = 2026-05-31
 brak = []
 
@@ -78,7 +78,7 @@ krok = "skladka_zdrowotna"
 dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
 z = ["krok.skladka_surowa"]
 wynik = "622.93"
-podstawy = [3]
+podstawy = [3, 4]
 
 [[fakt]]
 id = "przecietne"
@@ -119,6 +119,11 @@ cytat = "Podstawę wymiaru składki na ubezpieczenie zdrowotne osób współprac
 eli = "DU/2004/2135"
 jednostka = "art. 79 ust. 1"
 cytat = "Składka na ubezpieczenie zdrowotne wynosi 9 % podstawy wymiaru składki, z zastrzeżeniem art. 79a, art. 80, art. 82 i art. 242."
+
+[[podstawa]]
+eli = "DU/2017/1831"
+jednostka = "§ 5 ust. 2"
+cytat = "Kwoty należnych składek na ubezpieczenia społeczne oraz na ubezpieczenie zdrowotne podlegają zaokrągleniu do pełnych groszy w górę, jeżeli końcówka jest równa lub wyższa od 0,50 grosza, lub w dół, jeżeli jest niższa od 0,50 grosza."
 
 [autor]
 sesja = "269-E17-Zus-Zdrowotna"

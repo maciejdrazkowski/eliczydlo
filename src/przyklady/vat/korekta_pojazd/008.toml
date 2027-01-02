@@ -40,12 +40,6 @@ klucz = "vat.pojazd_korekta_miesiace_tani"
 wartosc = "12"
 podstawy = [5]
 
-[[fakt]]
-id = "pozostale"
-klucz = "vat.pojazd_korekta_miesiace"
-wartosc = "53"
-podstawy = [3]
-
 [[podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 90b ust. 1 pkt 1"
@@ -121,13 +115,6 @@ wynik = "0"
 podstawy = [1]
 
 [[rachunek]]
-krok = "jeden"
-dzialanie = "jeden"
-z = []
-wynik = "1"
-podstawy = [3]
-
-[[rachunek]]
 krok = "udzial_roznica"
 dzialanie = "roznica"
 z = ["krok.udzial_po", "dane.udzial_przed"]
@@ -149,9 +136,16 @@ wynik = "-1150.00"
 podstawy = [4]
 
 [[rachunek]]
+krok = "miesiace_przed_zmiana"
+dzialanie = "ustal"
+z = ["dane.miesiac_nabycia.od", "dane.miesiac_zmiany.od"]
+wynik = "6"
+podstawy = [2]
+
+[[rachunek]]
 krok = "pozostale"
-dzialanie = "suma"
-z = ["fakt.pozostale", "krok.jeden"]
+dzialanie = "roznica"
+z = ["fakt.okres", "krok.miesiace_przed_zmiana"]
 wynik = "54"
 podstawy = [3]
 
@@ -174,11 +168,6 @@ krok = "korekta"
 dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
 z = ["krok.korekta_przed"]
 wynik = "-1035.00"
-podstawy = [2]
-
-[[pominiete]]
-pole = "miesiac_zmiany"
-powod = "Dzień przykładu, czyli na_dzien, jest ostatnim dniem miesiąca zmiany."
 podstawy = [2]
 
 [[pominiete]]

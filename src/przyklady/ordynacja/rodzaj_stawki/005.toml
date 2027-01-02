@@ -10,6 +10,7 @@ vat = "CZYNNY"
 
 [dane]
 podatek_vat = true
+podatek_akcyzowy = false
 ujawnienie = "BEZ_KOREKTY"
 zaplata = 2026-03-10
 dzien_po_terminie = 2026-03-11
@@ -35,6 +36,11 @@ podstawy = []
 [[pominiete]]
 pole = "dzien_po_terminie"
 powod = "bez korekty płaca minimalna nie jest czytana"
+podstawy = []
+
+[[pominiete]]
+pole = "podatek_akcyzowy"
+powod = "zaleglosc dotyczy VAT, wiec regula nie czyta pola akcyzy"
 podstawy = []
 
 [autor]

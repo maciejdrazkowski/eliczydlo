@@ -5,9 +5,9 @@ dzien = "dzien_zdarzenia"
 rodzaj = "rodzaj wpływu: RZECZ_PRAWO_USLUGA, OKRES_ROZLICZENIOWY, MEDIA, INNY_PRZYCHOD, WPLATA_NA_POCZET albo WPLATA_Z_KASY; wybiera gałąź"
 data_wykonania = "dzień wydania rzeczy, zbycia prawa albo wykonania usługi, art. 14 ust. 1c; wymagany przy RZECZ_PRAWO_USLUGA"
 data_faktury = "dzień wystawienia faktury, art. 14 ust. 1c pkt 1"
-data_zaplaty = "dzień otrzymania zapłaty, art. 14 ust. 1c pkt 2, ust. 1i oraz wpłaty na poczet i z kasy"
+data_zaplaty = "dzień otrzymania zapłaty, art. 14 ust. 1c pkt 2, ust. 1i oraz wpłaty na poczet i z kasy; pusta przy RZECZ_PRAWO_USLUGA znaczy, że nie zapłacono, a przy INNY_PRZYCHOD, WPLATA_NA_POCZET i WPLATA_Z_KASY brak daty to odmowa"
 koniec_okresu_rozliczeniowego = "ostatni dzień okresu rozliczeniowego z umowy albo faktury, art. 14 ust. 1e i 1h"
-koniec_poprzedniego_okresu = "ostatni dzień okresu poprzedzającego; gdy od niego minął ponad rok, okres jest za długi"
+koniec_poprzedniego_okresu = "ostatni dzień okresu poprzedzającego; gdy od niego minął ponad rok, okres jest za długi; pusty znaczy, że nie było poprzedniego okresu, więc limitu roku nie sprawdza się"
 faktura_zaliczkowa = "faktura dokumentuje samą wpłatę na poczet, więc z wcześniejszego okresu nie wchodzi do przychodu"
 okres_kwartalny = "podatnik płaci zaliczki kwartalnie, więc okres sprawozdawczy to kwartał, a nie miesiąc"
 wybrano_date_wplaty = "wybór na cały rok, czy wpłata z kasy jest przychodem w dniu wpłaty, art. 14 ust. 1j; tylko przy WPLATA_Z_KASY"
@@ -16,7 +16,7 @@ wybrano_date_wplaty = "wybór na cały rok, czy wpłata z kasy jest przychodem w
 
 [ustalenia]
 jest_przychodem = "kwota jest przychodem; wpłata na poczet w następnych okresach nie jest"
-data_przychodu = "dzień powstania przychodu"
+data_przychodu = "dzień powstania przychodu; przy wpłacie na poczet, która nie jest przychodem, dzień zapłaty (art. 14 ust. 3 pkt 1)"
 wykazac_w_zeznaniu = "wybór wpłaty z kasy wykazuje się w zeznaniu; tylko przy WPLATA_Z_KASY"
 
 [odmowy]

@@ -1,4 +1,4 @@
-opis = "Awaria trwa bez końca, a komunikat 5.01.2027 kończy się 8.01.2027, więc termin wypada 19.01.2027."
+opis = "Awaria 4.01.2027 trwa bez końca, a komunikat 5.01.2027 z końcem 8.01.2027 nie wyznacza terminu: 7 dni roboczych liczy się od końca pierwotnej awarii, której koniec nie jest znany."
 na_dzien = 2027-01-04
 brak = ["koniec_przyczyny"]
 
@@ -17,52 +17,12 @@ eli = "DU/2004/535"
 jednostka = "art. 106nf ust. 4"
 cytat = "W terminie 7 dni roboczych od dnia zakończenia awarii Krajowego Systemu e-Faktur, o której mowa w ust. 1, wskazanego w komunikacie o zakończeniu tej awarii, podatnik jest obowiązany do przesłania do Krajowego Systemu e-Faktur faktur, o których mowa w ust. 1"
 
-[[podstawa]]
-eli = "DU/1997/926"
-jednostka = "art. 12 § 1"
-cytat = "Jeżeli początkiem terminu określonego w dniach jest pewne zdarzenie, przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło. Upływ ostatniego z wyznaczonej liczby dni uważa się za koniec terminu."
 
-
-[[fakt]]
-id = "awaria_kolejna"
-klucz = "faktury.doslanie_awaria"
-czesc = "liczba"
-dzien = 2027-01-08
-wartosc = "7"
-podstawy = [1, 2]
-
-[[rachunek]]
-krok = "w_terminie.0"
-dzialanie = "ustal"
-z = ["dane.kolejne.0.zamieszczono"]
-wynik = true
+[odmowa]
+kod = "faktury.przyczyna_trwa"
+pole = "koniec_przyczyny"
+z = ["dane.tryb", "dane.koniec_przyczyny", "dane.kolejne.0.zamieszczono", "dane.kolejne.0.koniec"]
 podstawy = [1]
-
-[[rachunek]]
-krok = "termin_awarii.0"
-dzialanie = "przesun:DNI_ROBOCZE"
-z = ["dane.kolejne.0.koniec", "fakt.awaria_kolejna"]
-wynik = 2027-01-19
-podstawy = [1, 2]
-
-[[rachunek]]
-krok = "dosylka_wymagana"
-dzialanie = "ustal"
-z = ["dane.tryb"]
-wynik = true
-podstawy = [1, 2]
-
-[[rachunek]]
-krok = "termin_doslania"
-dzialanie = "przyjmij"
-z = ["krok.termin_awarii.0"]
-wynik = 2027-01-19
-podstawy = []
-
-[ustalenia]
-"w_terminie.0" = true
-dosylka_wymagana = true
-termin_doslania = 2027-01-19
 
 [autor]
 sesja = "335-E44-Faktury"

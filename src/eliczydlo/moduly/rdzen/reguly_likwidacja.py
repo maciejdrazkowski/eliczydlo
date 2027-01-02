@@ -8,6 +8,7 @@ from eliczydlo.moduly.rdzen.dane_likwidacja import DaneLikwidacji, DaneUpadlosci
 from eliczydlo.moduly.rdzen.podstawy import (
     KSH_270_2,
     KSH_270_2_1,
+    KSH_270_3,
     KSH_274_2,
     KSH_275_2,
     KSH_279,
@@ -26,6 +27,11 @@ from eliczydlo.silnik.wybor import Brak, Gdy, Stan, Wiersz, Wybor
 # Przepisy o likwidacji czyta się z tekstów od 17.12.2024 (Ordynacja art. 116b § 1), a przepisy o upadłości od 5.12.2023 (KSH).
 OD_LIKWIDACJI = date(2024, 12, 17)
 OD_UPADLOSCI = date(2023, 12, 5)
+
+# Zakończenia, po których spółka nie ulega rozwiązaniu (art. 289 § 2 KSH).
+_STANY_WYJATKU_289_2 = frozenset(
+    {StanUpadlosci.ZASPOKOJENIE_WSZYSTKICH, StanUpadlosci.UKLAD, StanUpadlosci.UCHYLONA_ALBO_UMORZONA}
+)
 
 KODY_ODMOW: tuple[str, ...] = (
     "rdzen.likwidacja_tylko_spolka",
@@ -86,16 +92,19 @@ def likwidacja(r: Rachunek, d: DaneLikwidacji) -> Obliczenie:
 
 
 def upadlosc(r: Rachunek, d: DaneUpadlosci) -> Obliczenie:
-    zakonczona = d.stan is StanUpadlosci.ZAKONCZONA
+    # Ogłoszenie upadłości rozwiązuje spółkę już w trwającym postępowaniu (art. 270 pkt 3),
+    # więc trwające i zakończone bez wyjątku z art. 289 § 2 dają ten sam wynik.
+    wyjatek = d.stan in _STANY_WYJATKU_289_2
     r.ustal(
-        "rozwiazanie", "Spółka ulega rozwiązaniu z chwilą wykreślenia z rejestru", zakonczona,
-        "Rozwiązanie następuje dopiero po zakończeniu postępowania upadłościowego.", (KSH_289_1,),
+        "rozwiazanie", "Spółka ulega rozwiązaniu z ogłoszeniem upadłości", not wyjatek,
+        "Ogłoszenie upadłości rozwiązuje spółkę. Po zaspokojeniu wierzycieli, układzie albo uchyleniu lub umorzeniu spółka nie ulega rozwiązaniu.",
+        (KSH_270_3, KSH_289_1, KSH_289_2),
     )
-    # Wniosek o wykreślenie składa syndyk, ale tylko gdy postępowanie się skończyło.
-    wniosek = "syndyk" if zakonczona else "nikt"
+    # Wniosek składa syndyk (art. 289 § 1). Gdy spółka się nie rozwiązuje, wykreślenia nie ma, więc wniosku nie składa nikt.
     r.ustal(
-        "wniosek_sklada", "Kto składa wniosek o wykreślenie z rejestru", wniosek,
-        "Wniosek o wykreślenie z rejestru składa syndyk po zakończeniu postępowania.", (KSH_289_1, KSH_289_2),
+        "wniosek_sklada", "Kto składa wniosek o wykreślenie z rejestru", "nikt" if wyjatek else "syndyk",
+        "Wniosek o wykreślenie z rejestru składa syndyk. Gdy spółka się nie rozwiązuje, nikt.",
+        (KSH_289_1, KSH_289_2),
     )
     return r.wynik()
 

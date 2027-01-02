@@ -16,7 +16,7 @@ termin_doslania = "ostatni dzień dosłania"
 [odmowy]
 "faktury.komunikat_przed_wystawieniem" = "komunikat zamieszczono przed dniem wystawienia faktury"
 "faktury.koniec_przed_poczatkiem" = "koniec komunikatu jest przed jego zamieszczeniem"
-"faktury.przyczyna_trwa" = "awaria albo niedostępność jeszcze trwa, więc termin się nie liczy"
+"faktury.przyczyna_trwa" = "awaria albo niedostępność jeszcze trwa albo jej koniec nie jest znany, więc termin się nie liczy; kolejny komunikat go nie wyznacza"
 
 [[watpliwosc]]
 pole = "kolejne"

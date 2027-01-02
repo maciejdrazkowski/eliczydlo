@@ -42,3 +42,13 @@ podstawy = []
 [autor]
 sesja = "133-P5-PrzykladyRdzen"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B40"
+dzien = 2027-01-02
+skrot = "5a94bb4107bdeab9935fa3adc489752c0138efb6eeac1ab752ff3072a3f10297"
+podstawy = []
+rachunek = "forma JDG: program planuje połączenie tylko spółki z o.o.; przepis nie ma zastosowania"
+
+[sprawdzenie.odmowa]
+kod = "rdzen.polaczenie_tylko_spolka"

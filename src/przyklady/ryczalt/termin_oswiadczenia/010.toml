@@ -86,3 +86,17 @@ skutek = "przyjete"
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B46"
+dzien = 2027-01-02
+skrot = "d7dc67dc853694eb6412fc713114fe8e30619da253b54ae594e918eaea5812bf"
+podstawy = ["DU/1998/930 art. 12 ust. 7", "DU/1997/926 art. 12 § 5"]
+rachunek = "Pierwszy przychód z najmu 2027-01-15; termin przesunięty na 22.02.2027; złożono 22.02, w terminie."
+
+[sprawdzenie.ustalenia]
+"skutek" = "przyjete"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 12 ust. 8a."

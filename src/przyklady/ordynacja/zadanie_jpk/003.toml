@@ -31,3 +31,17 @@ moze_zadac = true
 [autor]
 sesja = "325-E36-OrdD"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B68"
+dzien = 2027-01-02
+skrot = "183c2ab3ea2ab990834e907904128f880d94c0d74783d84d2212ea4aa5b72910"
+podstawy = ["DU/1997/926 art. 193a § 1", "DU/1997/926 art. 193a § 1a"]
+rachunek = "Faktura poza KSeF jest dowodem księgowym prowadzonym programem; § 1a pkt 1–3 jej nie wyłącza."
+
+[sprawdzenie.ustalenia]
+"moze_zadac" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1997/926 art. 193a § 1a."

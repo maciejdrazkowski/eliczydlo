@@ -19,5 +19,5 @@ dzien = "koniec_okresu"
 "ryczalt.kwota_niedodatnia" = "Zmniejszenie jest zerem albo mniejsze"
 "ryczalt.kwota_ujemna" = "Przychód z tej samej stawki jest ujemny"
 "ryczalt.spolka_zoo" = "Spółka z o.o. na CIT, ryczałt nie dotyczy tej formy"
-"ryczalt.zmniejszenie_inna_stawka" = "Reszta zmniejszenia przechodzi na inną stawkę, a nie podano, która"
+"ryczalt.zmniejszenie_inna_stawka" = "Reszta zmniejszenia przechodzi na inną stawkę, a nie podano, która. Odmowa pada, gdy zmniejszenie jest większe niż przychód z tej stawki, przychod_innych_punktow > 0 i brak przychod_punktu_reszty. Gdy przychod_punktu_reszty jest podany, ale nie pokrywa całej reszty, reszta przechodzi na następny okres bez odmowy."
 

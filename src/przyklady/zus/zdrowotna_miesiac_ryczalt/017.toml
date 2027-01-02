@@ -57,3 +57,17 @@ cytat = "Obowiązkowi ubezpieczenia zdrowotnego podlegają:"
 [autor]
 sesja = "269-E17-Zus-Zdrowotna"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B59"
+dzien = 2027-01-02
+skrot = "f0b756b1aa44dcfa6855eb8a76089a5dd254b98791ef8f86a9cd55ce59a172e0"
+podstawy = ["DU/2004/2135 art. 82 ust. 5"]
+rachunek = "Spółka z o.o. (CIT): składkę płacą wspólnicy; brak wyniku."
+
+[sprawdzenie.odmowa]
+kod = "zus.zdrowotna_nie_firma"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/2135 art. 66 ust. 1. Tylko drugi rachunek podaje: DU/2004/2135 art. 82 ust. 5."

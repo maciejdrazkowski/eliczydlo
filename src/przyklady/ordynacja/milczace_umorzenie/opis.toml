@@ -3,11 +3,11 @@ dzien = "dzien_zdarzenia"
 
 [pola]
 wniosek = "dzień złożenia wniosku o umorzenie"
-rok_podatkowy_od = "pierwszy dzień roku podatkowego, którego dotyczy wniosek"
+rok_podatkowy_od = "pierwszy dzień roku podatkowego, w którym podatnik złożył wniosek, a nie roku, którego wniosek dotyczy (art. 20 ust. 1 DU/2026/875)"
 kwota_w_roku = "suma wniosków podatnika do tego organu w tym podatku w roku, łącznie z tym wnioskiem, w złotych"
 wezwanie = "czy organ wezwał podatnika do uzupełnienia wniosku"
-odmowa_zgody = "czy podatnik odmówił zgody na przedłużenie terminu"
-stan_nadzwyczajny = "czy obowiązuje stan nadzwyczajny"
+odmowa_zgody = "czy organ, którego zgoda jest wymagana do udzielenia ulgi, odmówił wyrażenia zgody (art. 67a § 5 pkt 2)"
+stan_nadzwyczajny = "czy termin upływa w stanie klęski żywiołowej albo wyjątkowym, w stanie epidemii albo zagrożenia epidemicznego na obszarze organu, albo w 60 dniach od zniesienia, odwołania albo zakończenia tego stanu (art. 67a § 5 pkt 3)"
 dni_zawieszenia = "liczba dni zawieszenia postępowania"
 rozstrzygnieto = "dzień decyzji albo postanowienia, albo brak, gdy go nie ma"
 
@@ -17,7 +17,12 @@ rozstrzygnieto = "dzień decyzji albo postanowienia, albo brak, gdy go nie ma"
 milczaco = "czy wniosek załatwiono milcząco"
 koniec = "ostatni dzień terminu załatwienia wniosku"
 zalatwiono = "dzień milczącego załatwienia, gdy wniosek załatwiono milcząco"
-ostateczne = "dzień, w którym milczące załatwienie staje się ostateczne, gdy wniosek załatwiono milcząco"
+ostateczne = "dzień, w którym milczące załatwienie staje się ostateczne, gdy wniosek załatwiono milcząco: 14 dni od końca terminu, a gdy ten dzień przypada na dzień wolny, następny dzień roboczy (art. 12 § 5)"
+
+[[watpliwosc]]
+pole = "ostateczne"
+jednostka = "art. 67a § 13 i art. 12 § 5 ustawy Ordynacja podatkowa"
+opis = "Ustawa mówi „w terminie 14 dni”, a art. 12 § 5 przesuwa dzień wolny na następny dzień roboczy. Program stosuje przesunięcie, bo to odczyt ostrożniejszy: w 010 i 014 skutek wypada 29.03.2027 (drugi dzień Wielkanocy), więc staje się ostateczny 30.03.2027. Drugi odczyt, bez przesunięcia, daje 29.03.2027."
 
 [odmowy]
 "ordynacja.dni_ujemne" = "liczba dni zawieszenia jest ujemna"

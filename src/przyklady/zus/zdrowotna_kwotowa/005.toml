@@ -1,4 +1,4 @@
-opis = "Grudzień 2025 r., sp. z o.o. opodatkowana CIT: podstawa 8549,18 zł i składka 769,43 zł."
+opis = "Grudzień 2025 r., sp. z o.o. opodatkowana CIT, jedyny wspólnik: podstawa 8549,18 zł i składka 769,43 zł."
 na_dzien = 2025-12-31
 brak = []
 
@@ -64,7 +64,7 @@ krok = "skladka_zdrowotna"
 dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
 z = ["krok.skladka_surowa"]
 wynik = "769.43"
-podstawy = [2]
+podstawy = [2, 4]
 
 [[fakt]]
 id = "przecietne"
@@ -98,6 +98,11 @@ cytat = "Składka na ubezpieczenie zdrowotne wynosi 9 % podstawy wymiaru składk
 eli = "DU/2004/2135"
 jednostka = "art. 81 ust. 2za"
 cytat = "Podstawę wymiaru składki na ubezpieczenie zdrowotne pozostałych osób prowadzących działalność pozarolniczą wymienionych w art. 8 ust. 6 ustawy z dnia 13 października 1998 r. o systemie ubezpieczeń społecznych, innych niż wskazane w ust. 2, 2e, 2z i 2zaa, stanowi kwota przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw w czwartym kwartale roku poprzedniego, włącznie z wypłatami z zysku, ogłaszanego przez Prezesa Głównego Urzędu Statystycznego w Dzienniku Urzędowym Rzeczypospolitej Polskiej „Monitor Polski”."
+
+[[podstawa]]
+eli = "DU/2017/1831"
+jednostka = "§ 5 ust. 2"
+cytat = "Kwoty należnych składek na ubezpieczenia społeczne oraz na ubezpieczenie zdrowotne podlegają zaokrągleniu do pełnych groszy w górę, jeżeli końcówka jest równa lub wyższa od 0,50 grosza, lub w dół, jeżeli jest niższa od 0,50 grosza."
 
 [autor]
 sesja = "269-E17-Zus-Zdrowotna"

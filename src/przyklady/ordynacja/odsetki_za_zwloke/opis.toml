@@ -10,7 +10,7 @@ surowe_wczesniej = "odsetki z wcześniejszych wpłat przed zaokrągleniem, w zł
 odsetki_wczesniej = "odsetki pokryte wcześniejszymi wpłatami, w złotych"
 
 [kwoty]
-odsetki_surowe = "odsetki za dni przed zaokrągleniem i progiem"
+odsetki_surowe = "odsetki za dni oraz odsetki naliczone wcześniej (surowe_wczesniej) przed zaokrągleniem i progiem"
 odsetki_naliczone = "odsetki zaokrąglone do złotych od 50 groszy"
 odsetki = "odsetki do zapłaty, nie mniej niż zero"
 
@@ -21,3 +21,8 @@ w_progu = "czy odsetki nie przekraczają progu trzykrotności opłaty za polecen
 "przepisy.brak_wartosci" = "dzień jest przed najstarszym przeczytanym tekstem, więc stawki na ten dzień nie ma"
 "przepisy.brak_reguly" = "dzień przed najstarszym przepisem reguly, stanu prawnego nie ma"
 "ordynacja.kwota_ujemna" = "kwota zaległości, surowe odsetki wcześniej albo odsetki wcześniej są ujemne"
+
+[[watpliwosc]]
+pole = "w_progu"
+jednostka = "art. 54 § 1 pkt 5 OP"
+opis = "Przepis porównuje wysokość odsetek z trzykrotnością opłaty i nie mówi o zaokrągleniu. Reguła porównuje odsetki przed zaokrągleniem. Drugi odczyt: porównać odsetki po zaokrągleniu do złotych (art. 63 § 1). Wtedy odsetki 8,6999 zł dają 9 zł, więcej niż próg 8,70 zł, i nie mieszczą się w progu."

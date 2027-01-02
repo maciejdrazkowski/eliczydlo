@@ -46,3 +46,17 @@ podstawy = [1]
 [autor]
 sesja = "330-E39-PitBR"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B35"
+dzien = 2027-01-02
+skrot = "d2ee693e0dda4e64b6045646e93ce44d82ed00a86c08648973d6193d862fc0f5"
+podstawy = ["DU/1991/350 art. 8 ust. 1", "DU/1991/350 art. 8 ust. 2 pkt 2", "DU/1991/350 art. 26e ust. 1"]
+rachunek = "Brak obliczenia: spółka cywilna, ulgę rozlicza wspólnik."
+
+[sprawdzenie.odmowa]
+kod = "pit.ulga_br_u_wspolnika"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 26e ust. 1; DU/1991/350 art. 8 ust. 1."

@@ -55,3 +55,18 @@ data_przychodu = 2026-04-30
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B72"
+dzien = 2027-01-02
+skrot = "04596e104e0c8a3511449ffbf5447e806e25aa6d730fd2e686a2b5d0141fce0f"
+podstawy = ["DU/1991/350 art. 14 ust. 1h w zw. z ust. 1e"]
+rachunek = "Media: przepis ust. 1e stosuje się odpowiednio; koniec okresu rozliczeniowego 2026-04-30 to data przychodu."
+
+[sprawdzenie.ustalenia]
+"jest_przychodem" = true
+"data_przychodu" = 2026-04-30
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 14 ust. 1h. Tylko drugi rachunek podaje: DU/1991/350 art. 14 ust. 1h w zw. z ust. 1e."

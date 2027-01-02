@@ -13,10 +13,10 @@ awaria_po_wystawieniu = "komunikat o awarii zamieszczono po wystawieniu faktury 
 
 [ustalenia]
 data_wystawienia = "data wystawienia faktury"
-otrzymana = "nabywca otrzymał fakturę"
+otrzymana = "otrzymanie potwierdzone datą"
 data_otrzymania = "dzień otrzymania faktury, gdy nabywca ją otrzymał"
 przeslano_po_dacie = "faktura przesłana do KSeF później niż data na fakturze"
-otrzymano_po_numerze = "odbiór poza KSeF później niż nadanie numeru, przy awarii po wystawieniu"
+otrzymano_po_numerze = "odbiór poza KSeF później niż nadanie numeru, także przy zwykłej awarii"
 
 [odmowy]
 "faktury.nie_przeslano" = "faktura w KSeF nie ma dnia przesłania do KSeF"

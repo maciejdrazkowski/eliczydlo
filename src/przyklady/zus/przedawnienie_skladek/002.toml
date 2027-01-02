@@ -37,7 +37,7 @@ krok = "poczatek"
 dzialanie = "ustal"
 z = ["dane.dzien_odniesienia"]
 wynik = 2021-01-21
-podstawy = [1, 2]
+podstawy = [1]
 
 [[rachunek]]
 krok = "koniec_po_latach"
@@ -71,11 +71,6 @@ podstawy = [1]
 eli = "DU/1998/887"
 jednostka = "art. 24 ust. 4"
 cytat = "Należności z tytułu składek ulegają przedawnieniu po upływie 5 lat, licząc od dnia, w którym stały się wymagalne"
-
-[[podstawa]]
-eli = "DU/1998/887"
-jednostka = "art. 47 ust. 1 pkt 4"
-cytat = "do 20 dnia następnego miesiąca – dla pozostałych płatników składek"
 
 [ustalenia]
 koniec = 2026-01-21

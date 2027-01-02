@@ -48,3 +48,13 @@ podstawy = [1]
 [autor]
 sesja = "325-E36-OrdD"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B68"
+dzien = 2027-01-02
+skrot = "3b7cbbb70fcb9231d30987951690c4c57d20e93271ed41a0075fa41868b817d9"
+podstawy = ["DU/2026/1098 art. 46"]
+rachunek = "Dzień przykładu 2026-12-31 jest przed wejściem w życie art. 35ca–35cc (2027-01-01); odmowa."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"

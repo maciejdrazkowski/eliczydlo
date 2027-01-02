@@ -37,3 +37,13 @@ urzad = "C"
 [autor]
 sesja = "334-E43-PitZaliczki"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B37"
+dzien = 2027-01-02
+skrot = "0f9a90cd61a310e5080636bf8d102ec6a271ba1ab20fc2ec3bb79cb54f01bf85"
+podstawy = ["DU/1991/350 art. 45 ust. 1b"]
+rachunek = "rezydencja WYJECHAL: zamieszkanie w Polsce ustalo przed zlozeniem zeznania, urzad ostatniego miejsca zamieszkania = C"
+
+[sprawdzenie.ustalenia]
+"urzad" = "C"

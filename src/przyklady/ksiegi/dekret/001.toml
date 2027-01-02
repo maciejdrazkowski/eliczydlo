@@ -77,8 +77,18 @@ cytat = "stwierdzenie sprawdzenia i zakwalifikowania dowodu do ujęcia w księga
 
 [[podstawa]]
 eli = "DU/1994/591"
-jednostka = "art. 24 ust. 5 pkt 3"
-cytat = "ujęcie wpłat i wypłat gotówką, czekami i wekslami obcymi oraz obrotu detalicznego i gastronomii następuje w tym samym dniu, w którym zostały dokonane"
+jednostka = "art. 20 ust. 1"
+cytat = "Do ksiąg rachunkowych okresu sprawozdawczego należy wprowadzić, w postaci zapisu, każde zdarzenie, które nastąpiło w tym okresie sprawozdawczym"
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 24 ust. 5 pkt 1"
+cytat = "pochodzące z nich informacje umożliwiają sporządzenie w terminie obowiązujących jednostkę sprawozdań finansowych i innych, sprawozdań, w tym deklaracji podatkowych oraz dokonanie rozliczeń finansowych"
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 24 ust. 5 pkt 2"
+cytat = "zestawienia obrotów i sald kont księgi głównej są sporządzane przynajmniej za poszczególne okresy sprawozdawcze, nierzadziej niż na koniec miesiąca"
 
 [[rachunek]]
 krok = "suma_wn"
@@ -106,7 +116,7 @@ krok = "zaksiegowano_w_dniu_operacji"
 dzialanie = "porownaj_dni:ROWNE"
 z = ["dane.data_zaksiegowania", "dane.polecenie.data_operacji"]
 wynik = true
-podstawy = [3]
+podstawy = [3, 4, 5]
 
 [[rachunek]]
 krok = "miesiac_ujecia"
@@ -120,7 +130,7 @@ krok = "na_biezaco"
 dzialanie = "ustal"
 z = ["krok.zaksiegowano_w_dniu_operacji"]
 wynik = false
-podstawy = [3]
+podstawy = [3, 4, 5]
 
 [wynik]
 suma_wn = "1230.00"
@@ -130,3 +140,23 @@ suma_ma = "1230.00"
 bilans = true
 miesiac_ujecia = "2027-03"
 na_biezaco = false
+
+[sprawdzenie]
+sesja = "B63"
+dzien = 2027-01-02
+skrot = "024145c40e532cf4bd81da4c667f1f0630e356615e567e8511e4694696da7bda"
+podstawy = ["DU/1994/591 art. 20 ust. 1", "DU/1994/591 art. 23 ust. 2", "DU/1994/591 art. 15 ust. 1", "DU/1994/591 art. 20 ust. 2 pkt 1"]
+rachunek = "Suma Wn 1230.00 = suma Ma 1230.00 (bilans); ujecie 2027-03-10, operacja 2027-03-10."
+
+[sprawdzenie.wynik]
+"suma_wn" = "1230.00"
+"suma_ma" = "1230.00"
+
+[sprawdzenie.ustalenia]
+"bilans" = true
+"miesiac_ujecia" = "2027-03"
+"na_biezaco" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1994/591 art. 21 ust. 1 pkt 6; DU/1994/591 art. 24 ust. 5 pkt 1; DU/1994/591 art. 24 ust. 5 pkt 2. Tylko drugi rachunek podaje: DU/1994/591 art. 20 ust. 2 pkt 1; DU/1994/591 art. 23 ust. 2."

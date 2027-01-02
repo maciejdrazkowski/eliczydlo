@@ -25,3 +25,14 @@ podstawy = [1]
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B56"
+dzien = 2027-01-02
+skrot = "cded210b826bd95948d9b5f005684d8ed0de84527f8c75f149c4405180d46cb6"
+podstawy = ["DU/2004/535 art. 96 ust. 12"]
+rachunek = "Brak danej o tym, czy zmieniono wyłącznie dane z NIP."
+
+[sprawdzenie.odmowa]
+kod = "vat.brak_odpowiedzi_o_zmianie"
+pole = "tylko_dane_z_nip"

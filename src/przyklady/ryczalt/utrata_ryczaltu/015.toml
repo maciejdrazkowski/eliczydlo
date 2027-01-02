@@ -37,3 +37,13 @@ eli = "DU/1998/930"
 jednostka = "art. 8 ust. 1 pkt 4"
 cytat = "4) wytwarzających wyroby opodatkowane podatkiem akcyzowym, na podstawie odrębnych przepisów, z wyjątkiem wytwarzania energii elektrycznej z odnawialnych źródeł energii;"
 
+[sprawdzenie]
+sesja = "B47"
+dzien = 2027-01-02
+skrot = "50d0f92ae7794531652e458d2c20371235948282239c357b55bb1c0292bd8487"
+podstawy = ["DU/1998/930 art. 8 ust. 1 pkt 4"]
+rachunek = "Brak danej tylko_energia_oze: nie wiadomo, czy zachodzi wyjątek dla wytwarzania wyłącznie energii z OZE."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.brak_odpowiedzi"
+pole = "tylko_energia_oze"

@@ -200,3 +200,34 @@ kurs_za_niski = false
 [autor]
 sesja = "331-E40-PitWaluty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B77"
+dzien = 2027-01-02
+skrot = "23c53ade330a68ea73894979f4a51b22b4fdabf7b922556d73d1c00219a78ee3"
+podstawy = ["DU/1991/350 art. 24c ust. 1", "DU/1991/350 art. 24c ust. 2 pkt 2", "DU/1991/350 art. 11a ust. 2", "DU/1991/350 art. 24c ust. 10", "DU/1991/350 art. 24c ust. 5"]
+rachunek = "100.00 x 4.0000 = 400.00; 100.00 x 3.8000 = 380.00; X-Y = 20.00; dodatnia 20.00, ujemna 0.00."
+
+[sprawdzenie.wynik]
+"kwota_waluta" = "100"
+"kurs_poczatkowy" = "4.0000"
+"kurs_zaplaty" = "3.8000"
+"wartosc_poczatkowa_surowa" = "400.0000"
+"wartosc_zaplaty_surowa" = "380.0000"
+"wartosc_poczatkowa" = "400.00"
+"wartosc_zaplaty" = "380.00"
+"roznica_dodatnia" = "20.00"
+"roznica_ujemna" = "0"
+"sredni_nbp" = "4.0000"
+"odchylenie" = "0.200000"
+"gorna" = "4.200000"
+"dolna" = "3.800000"
+
+[sprawdzenie.ustalenia]
+"dodatnia" = true
+"kurs_za_wysoki" = false
+"kurs_za_niski" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 24c ust. 2; DU/1991/350 art. 24c ust. 3. Tylko drugi rachunek podaje: DU/1991/350 art. 11a ust. 2; DU/1991/350 art. 24c ust. 10."

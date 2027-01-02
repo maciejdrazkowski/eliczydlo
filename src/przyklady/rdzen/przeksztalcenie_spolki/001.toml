@@ -79,3 +79,18 @@ zawiadomienia_wymagane = true
 [autor]
 sesja = "270-E18-Rdzen"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B40"
+dzien = 2027-01-02
+skrot = "ae260452481258a9c16b2e47727c3b70747ea8f4a7e51569e48cfdf9be894e15"
+podstawy = ["DU/2000/1037 art. 551 § 1, § 4", "DU/2000/1037 art. 560 § 1"]
+rachunek = "spółka z o.o. nie w upadłości i bez podziału majątku; brak obu zawiadomień: pierwsze nie w terminie, odstęp i drugie przed uchwałą nie spełnione"
+
+[sprawdzenie.ustalenia]
+"przeksztalcenie_dozwolone" = true
+"zawiadomienia_wymagane" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/1037 art. 551 § 4. Tylko drugi rachunek podaje: DU/2000/1037 art. 551 § 1, § 4."

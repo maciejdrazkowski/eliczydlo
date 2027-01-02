@@ -11,8 +11,10 @@ OD = date(2026, 3, 26)
 
 ROK = Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 9")
 ROK_CIT = Podstawa("DU/1992/86", "art. 8 ust. 3")
-# Łączenie roku z następnym: ust. 2 daje zasadę, ust. 2a dopuszcza ją przy starcie w drugiej połowie roku.
-ROK_LACZONY = (Podstawa("DU/1992/86", "art. 8 ust. 2"), Podstawa("DU/1992/86", "art. 8 ust. 2a"))
+# Łączenie roku z następnym dla podatnika CIT: ust. 2 daje zasadę, ust. 2a dopuszcza ją przy starcie w drugiej połowie roku.
+ROK_LACZONY_CIT = (Podstawa("DU/1992/86", "art. 8 ust. 2"), Podstawa("DU/1992/86", "art. 8 ust. 2a"))
+# Spółka cywilna i JDG nie płacą CIT, więc łączenie wynika tylko z definicji roku obrotowego w ustawie o rachunkowości.
+ROK_LACZONY_BEZ_CIT = (ROK,)
 ROK_KALENDARZOWY = Podstawa("DU/1997/926", "art. 11")
 ROK_LIKWIDACJI = Podstawa("DU/1992/86", "art. 8 ust. 6")
 
@@ -46,7 +48,11 @@ DEKRETACJA = Podstawa("DU/1994/591", "art. 21 ust. 1 pkt 6")
 PODWOJNY = Podstawa("DU/1994/591", "art. 15 ust. 1")
 KURS = Podstawa("DU/1994/591", "art. 21 ust. 3")
 W_WALUCIE = Podstawa("DU/1994/591", "art. 23 ust. 3")
+# Pkt 3 dotyczy tylko wpłat i wypłat gotówką, czekami i wekslami obcymi oraz obrotu detalicznego i gastronomii.
+# Dla pozostałych zapisów bieżące prowadzenie ksiąg wyznaczają pkt 1 i 2, a zapis w okresie art. 20 ust. 1.
 BIEZACO = Podstawa("DU/1994/591", "art. 24 ust. 5 pkt 3")
+BIEZACO_PKT_1 = Podstawa("DU/1994/591", "art. 24 ust. 5 pkt 1")
+BIEZACO_PKT_2 = Podstawa("DU/1994/591", "art. 24 ust. 5 pkt 2")
 # Inwentaryzacja: metody z art. 26 ust. 1 pkt 1 do 3, okno i częstotliwość z ust. 3, koniec działalności z ust. 4 i odstąpienie z ust. 5.
 UOR_26_1 = Podstawa("DU/1994/591", "art. 26 ust. 1")
 UOR_26_1_1 = Podstawa("DU/1994/591", "art. 26 ust. 1 pkt 1")

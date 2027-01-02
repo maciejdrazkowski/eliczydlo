@@ -196,7 +196,7 @@ def _poza_stawka(r: Rachunek, prawo: PrawoRoku) -> _Prawo:
         powody.append("dochodu z tego prawa nie da się ustalić z ksiąg")
     if prawo.utracone:
         przepisy.append(PIT_30CA_13)
-        powody.append("prawo utracono w tym roku")
+        powody.append("zgłoszenie albo wniosek wycofany, odrzucony albo odmowa prawa")
     r.ustal(
         f"poza.{prawo.id}",
         "Prawo poza stawką 5 %",
@@ -304,6 +304,7 @@ class _RokUtraty:
 
 
 def utrata(r: Rachunek, d: UtrataPrawa) -> Obliczenie:
+    # Art. 30ca ust. 13 nie mówi o zaokrągleniu, więc kwoty idą bez zaokrąglenia.
     lata = tuple(_rok_utraty(r, rok) for rok in d.lata)
     kwalifikowane = r.suma(
         "kwalifikowane",
@@ -311,12 +312,11 @@ def utrata(r: Rachunek, d: UtrataPrawa) -> Obliczenie:
         *(rok.kwalifikowany for rok in lata),
         przepisy=(PIT_30CA_13,),
     )
-    dochod = r.zaokraglij(
+    dochod = r.suma(
         "dochod_do_doliczenia",
         "Dochód do doliczenia w roku utraty",
         kwalifikowane,
-        Zaokraglenie.GROSZ_OD_POLOWY,
-        (PIT_30CA_13,),
+        przepisy=(PIT_30CA_13,),
     )
     podatki = r.suma(
         "podatki_lat",
@@ -324,12 +324,11 @@ def utrata(r: Rachunek, d: UtrataPrawa) -> Obliczenie:
         *(p for p in (rok.podatek for rok in lata) if p is not None),
         przepisy=(PIT_30CA_13,),
     )
-    podatek = r.zaokraglij(
+    podatek = r.suma(
         "podatek_do_odliczenia",
         "Podatek do odliczenia w roku utraty",
         podatki,
-        Zaokraglenie.GROSZ_OD_POLOWY,
-        (PIT_30CA_13,),
+        przepisy=(PIT_30CA_13,),
     )
     return r.wynik(dochod, podatek)
 
@@ -390,7 +389,7 @@ def danina_do_2026(r: Rachunek, d: DaninaIp) -> Obliczenie:
     return r.wynik(
         r.zero(
             "ip_box_danina",
-            "Podstawa daniny z IP Box",
+            "Dochód z IP Box wliczany do sumy dla daniny",
             "Dochód z IP Box nie wchodzi do podstawy daniny przed 2027 r.",
             (PIT_30H_2,),
         )
@@ -400,7 +399,9 @@ def danina_do_2026(r: Rachunek, d: DaninaIp) -> Obliczenie:
 def danina_od_2027(r: Rachunek, d: DaninaIp) -> Obliczenie:
     # Od 2027 r. art. 30h ust. 2 wymienia art. 30ca ust. 3, więc cały dochód z IP Box wchodzi do podstawy daniny.
     podstawa = r.dana("podstawa", "Podstawa z IP Box", d.podstawa, Jednostka.ZL)
-    return r.wynik(r.suma("ip_box_danina", "Podstawa daniny z IP Box", podstawa, przepisy=(PIT_30H_2,)))
+    return r.wynik(
+        r.suma("ip_box_danina", "Dochód z IP Box wliczany do sumy dla daniny", podstawa, przepisy=(PIT_30H_2,))
+    )
 
 
 # Okna daniny zaczynają się 1.01.2022 jak układ B+R, bo tabela musi mieć wiersz w każdym dniu od swojego początku.

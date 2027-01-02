@@ -52,3 +52,18 @@ cytat = "Podstawę wymiaru składki na ubezpieczenie zdrowotne osób współprac
 [autor]
 sesja = "269-E17-Zus-Zdrowotna"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B57"
+dzien = 2027-01-02
+skrot = "ea3ea37f206f4aca874e89eefeb595f8b9fdda703dc01994efc55857bd6fd43c"
+podstawy = ["DU/2004/2135 art. 81 ust. 2e–2f", "DU/2004/2135 art. 81 ust. 2", "DU/2004/2135 art. 82 ust. 9a"]
+rachunek = "brak składki kwotowej z przeciętnego wynagrodzenia w tym stanie faktycznym: podstawa 0.00, składka 0.00"
+
+[sprawdzenie.wynik]
+"podstawa_zdrowotna" = "0.00"
+"skladka_zdrowotna" = "0.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/2135 art. 81 ust. 2ya. Tylko drugi rachunek podaje: DU/2004/2135 art. 81 ust. 2; DU/2004/2135 art. 81 ust. 2e–2f; DU/2004/2135 art. 82 ust. 9a."

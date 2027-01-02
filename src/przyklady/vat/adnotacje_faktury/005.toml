@@ -50,3 +50,18 @@ podstawa_zwolnienia = "art. 43 ust. 1 pkt 19 ustawy o VAT"
 [autor]
 sesja = "170-E2-PrzykladyVatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B53"
+dzien = 2027-01-02
+skrot = "bdc2a03802900440560446f2824fb466878f30dae114cdcdb14bf48af28c290e"
+podstawy = ["DU/2004/535 art. 106e ust. 1 pkt 19 lit. a", "DU/2004/535 art. 43 ust. 1 pkt 19"]
+rachunek = "Zwolnienie ART_43 z podanym przepisem = adnotacja podstawy zwolnienia (art. 106e ust. 1 pkt 19 lit. a); metoda kasowa = false."
+
+[sprawdzenie.ustalenia]
+"sa_adnotacje" = true
+"podstawa_zwolnienia" = "art. 43 ust. 1 pkt 19 ustawy o VAT"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 106e ust. 1 pkt 16; DU/2004/535 art. 106e ust. 1 pkt 27. Tylko drugi rachunek podaje: DU/2004/535 art. 43 ust. 1 pkt 19."

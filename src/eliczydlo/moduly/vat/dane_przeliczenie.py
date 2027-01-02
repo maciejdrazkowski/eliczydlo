@@ -26,8 +26,9 @@ class DanePrzeliczenia:
     kwota: Decimal
     waluta: str
     zrodlo: ZrodloKursu
-    kurs: Decimal
-    dzien_kursu: date
+    # Kurs i jego dzień podaje użytkownik przy kursie EBC, więc `None` to brak. Reguła odmawia z polem, którego brakuje.
+    kurs: Decimal | None
+    dzien_kursu: date | None
     dzien_odniesienia: date
     # Tylko kurs EBC. Liczy go usługa, bo reguła nie zna kalendarza zamknięć systemu TARGET.
     ostatni_dzien_ebc: date | None

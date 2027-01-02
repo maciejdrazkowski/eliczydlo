@@ -35,3 +35,14 @@ cytat = "w przypadku pozostałych podatników, o których mowa w ust. 3a"
 [autor]
 sesja = "171-E3-PrzykladyPitA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B68"
+dzien = 2027-01-02
+skrot = "d956971694f93ae9030242f60bd0362816009340e998bc7c3a408bd34b55f414"
+podstawy = ["DU/1991/350 art. 26e ust. 7 pkt 1", "DU/1991/350 art. 26e ust. 7 pkt 2"]
+rachunek = "Status centrum z kosztem PATENT (w_statusie_cbr = true), a msp brak: nie wiadomo, czy stosować ust. 7 pkt 1 czy 2; odmowa."
+
+[sprawdzenie.odmowa]
+kod = "pit.br_brak_msp"
+pole = "msp"

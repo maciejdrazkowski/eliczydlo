@@ -52,3 +52,18 @@ zlozone_dnia = 2027-04-30
 [autor]
 sesja = "325-E36-OrdD"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B68"
+dzien = 2027-01-02
+skrot = "a641bb4104cc056617940cc4c6ebdba9b75e35f75b4e6d71a49c9a112f0e5529"
+podstawy = ["DU/2026/1098 art. 35ca ust. 4"]
+rachunek = "Brak zatwierdzenia, pelne dane, termin 2027-04-30: automatyczna akceptacja z upływem terminu, więc pismo złożone od 2027-04-30."
+
+[sprawdzenie.ustalenia]
+"zaakceptowane" = true
+"zlozone_dnia" = 2027-04-30
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2016/1947 art. 35ca ust. 4; DU/2026/1098 art. 46. Tylko drugi rachunek podaje: DU/2026/1098 art. 35ca ust. 4."

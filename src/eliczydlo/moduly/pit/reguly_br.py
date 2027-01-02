@@ -308,7 +308,9 @@ def odlicz_br(r: Rachunek, d: UlgaBr) -> Obliczenie:
     mniejszy = r.mniejsza("dochod_mniejszy", "Mniejszy z dochodów", dochod, dostepny, przepisy=(PIT_26E_1,))
     zero = r.zero("zero_limitu", "Zero", "Limit nie może być ujemny.", (PIT_26E_1,))
     limit_surowy = r.wieksza("limit_surowy", "Limit przed zaokrągleniem", mniejszy, zero, przepisy=(PIT_26E_1,))
-    limit = r.zaokraglij("limit", "Dochód do odliczenia", limit_surowy, Zaokraglenie.GROSZ_OD_POLOWY, (PIT_26E_1,))
+    # Limit w dół do grosza: odliczenie nie może przekroczyć dochodu (art. 26e ust. 1),
+    # a zaokrąglenie w górę by go przekroczyło.
+    limit = r.zaokraglij("limit", "Dochód do odliczenia", limit_surowy, Zaokraglenie.GROSZ_W_DOL, (PIT_26E_1,))
     wolny = limit
     uzyte: list[Kwota] = []
     for reszta in d.reszty:
@@ -339,8 +341,8 @@ def zwrot_br(r: Rachunek, d: ZwrotBr) -> Obliczenie:
     if not _przysluguje_zwrot(r, d):
         return r.wynik(r.zero("zwrot", "Zwrot ulgi", "Zwrot nie przysługuje za ten rok.", (PIT_26EA_1,)))
     stawka, przepisy = _stawka_zwrotu(r)
-    surowy = r.iloczyn("zwrot_surowy", "Zwrot przed zaokrągleniem", nieodliczone, stawka, przepisy=przepisy)
-    zwrot = r.zaokraglij("zwrot", "Zwrot ulgi", surowy, Zaokraglenie.GROSZ_OD_POLOWY, przepisy)
+    # Ani art. 26ea ust. 1 pkt 1, ani pkt 2 nie każe zaokrąglać zwrotu, więc kwota zostaje bez zaokrąglenia.
+    zwrot = r.iloczyn("zwrot", "Zwrot ulgi", nieodliczone, stawka, przepisy=przepisy)
     return r.wynik(zwrot)
 
 

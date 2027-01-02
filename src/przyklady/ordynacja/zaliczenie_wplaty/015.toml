@@ -1,0 +1,40 @@
+opis = "Koszty doręczonego upomnienia ujemne: zaliczenie odmówione, zanim wpłata trafi na długi."
+na_dzien = 2026-04-01
+brak = ["wskazany_podatek"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+wplata = "525"
+dzien = 2026-04-01
+koszty_upomnienia = "-10"
+dlugi = [{ id = "A", podatek = "VAT", termin = 2026-02-25, kwota = "1000", odsetki = "50" }]
+
+[odmowa]
+kod = "ordynacja.kwota_ujemna"
+pole = "koszty_upomnienia"
+z = ["dane.koszty_upomnienia"]
+podstawy = []
+
+[[pominiete]]
+pole = "dzien"
+powod = "odmowa zapada przed podziałem długów, więc dzień wpłaty nie jest czytany"
+podstawy = []
+
+[[pominiete]]
+pole = "wplata"
+powod = "wpłata jest dodatnia, więc przechodzi sprawdzenie, a odmowa zapada na kosztach upomnienia przed jej podziałem"
+podstawy = []
+
+[[pominiete]]
+pole = "dlugi"
+powod = "długi są sprawdzane dopiero po kosztach upomnienia, więc nie są czytane"
+podstawy = []
+
+[autor]
+sesja = "556-G2-OrdB"
+dzien = 2027-01-02

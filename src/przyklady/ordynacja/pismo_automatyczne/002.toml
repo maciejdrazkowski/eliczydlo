@@ -57,3 +57,18 @@ zlozone_dnia = 2027-03-10
 [autor]
 sesja = "325-E36-OrdD"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B68"
+dzien = 2027-01-02
+skrot = "f4cc4f987932aede2c73e69994d476048e8d8cce222d338c4357725bc8649a40"
+podstawy = ["DU/2026/1098 art. 35ca ust. 5"]
+rachunek = "Zatwierdzenie przez podatnika 2027-03-10, przed terminem 2027-04-30, jest równoznaczne ze złożeniem pisma; złożone od 2027-03-10."
+
+[sprawdzenie.ustalenia]
+"zaakceptowane" = true
+"zlozone_dnia" = 2027-03-10
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2016/1947 art. 35ca ust. 5; DU/2026/1098 art. 46. Tylko drugi rachunek podaje: DU/2026/1098 art. 35ca ust. 5."

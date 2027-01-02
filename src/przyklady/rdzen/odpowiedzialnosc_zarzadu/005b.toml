@@ -123,3 +123,20 @@ solidarnie = true
 [autor]
 sesja = "307-E27-RdzenA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B40"
+dzien = 2027-01-02
+skrot = "fb39d3e17850cd08c4f095d51e3955706d5c5cd5fcb388d2dca62592dceac9d8"
+podstawy = ["DU/2000/1037 art. 299 § 1"]
+rachunek = "były członek, postępowanie nie wszczęte po utracie funkcji: przypis 12 nie obejmuje tego stanu, 50000.00 - 0.00 = 50000.00"
+
+[sprawdzenie.wynik]
+"do_zaplaty" = "50000.00"
+
+[sprawdzenie.ustalenia]
+"solidarnie" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/1037 art. 299 § 2; DU/2000/1037 art. 299 § 4."

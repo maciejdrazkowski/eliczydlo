@@ -139,3 +139,19 @@ forma = "SKALA"
 [autor]
 sesja = "331-E40-PitWaluty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B72"
+dzien = 2027-01-02
+skrot = "c8ba57c3f9bf675c4a25590d059ca11593e2a1f6c6ad04d471b861375883fc36"
+podstawy = ["DU/1998/930 art. 9 ust. 1a", "DU/1997/926 art. 12 § 1", "DU/1991/350 art. 9a ust. 1"]
+rachunek = "Pierwszy przychód 2026-01-15, termin 2026-02-20; rezygnacja z ryczałtu 2026-02-20 przed upływem terminu (koniec terminu to koniec 2026-02-20): skala."
+
+[sprawdzenie.ustalenia]
+"spoznione" = false
+"utrata_liniowego" = false
+"forma" = "SKALA"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 9a ust. 2; DU/1991/350 art. 9a ust. 3; DU/1997/926 art. 12 § 5; DU/1998/930 art. 9 ust. 1. Tylko drugi rachunek podaje: DU/1991/350 art. 9a ust. 1; DU/1997/926 art. 12 § 1."

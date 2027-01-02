@@ -14,7 +14,7 @@ przychod_zbycia = "przychód objęty ryczałtem; zero, gdy zbycie jest poza rycz
 stawka = "stawka ryczałtu od przychodu ze zbycia"
 
 [ustalenia]
-sposob = "sposób opodatkowania: ryczalt, art_30e albo poza_ryczaltem"
+sposob = "sposób opodatkowania: ryczalt, art_30e albo poza_ryczaltem. Mieszkanie po pięciu latach jest poza ryczałtem (art. 14 ust. 2c PIT), mimo brzmienia art. 12 ust. 10."
 punkt = "punkt ewidencji, według którego liczy się stawka: P7 albo ZBYCIE_PRAW"
 przed_uplywem = "zbycie mieszkania nastąpiło przed upływem pięciu lat"
 niskocenny_wylaczony = "wartość początkowa nie przekracza 1500 zł, więc składnik jest poza ryczałtem"
@@ -26,4 +26,9 @@ szesc_lat_trwa = "od pierwszego dnia miesiąca po wycofaniu do zbycia nie upłyn
 "ryczalt.brak_wartosci_poczatkowej" = "składnik niskocenny bez wartości początkowej"
 "ryczalt.inna_ksiega" = "firma nie prowadzi ewidencji przychodów ryczałtu"
 "ryczalt.kwota_niedodatnia" = "przychód z zbycia równy zeru albo ujemny"
-"ryczalt.zbycie_niespojne" = "rodzaj składnika nie pasuje do grupy"
+"ryczalt.zbycie_niespojne" = "rodzaj składnika nie pasuje do grupy. ryczalt.zbycie_niespojne ma pierwszeństwo przed brakiem daty; PO_LEASINGU pasuje tylko do RUCHOMY."
+
+[[watpliwosc]]
+pole = "ustalenia.sposob"
+jednostka = "art. 12 ust. 10 ryczałtu"
+opis = "Drugi odczyt: mieszkanie po pięciu latach jest w ryczałcie po 10 %, bo art. 12 ust. 10 stosuje stawkę „bez względu na okres ich nabycia”. Przyjęto odczyt z art. 14 ust. 2c PIT: lokal mieszkalny nie jest przychodem z ryczałtu."

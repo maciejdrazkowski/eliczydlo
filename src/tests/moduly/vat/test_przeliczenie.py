@@ -21,7 +21,7 @@ from eliczydlo.moduly.spis import kody_odmow
 from eliczydlo.moduly.vat import usluga
 from eliczydlo.moduly.vat.dane_przeliczenie import DanePrzeliczenia, DaneWdt, PrzeliczKwote, Przeznaczenie, ZrodloKursu
 from eliczydlo.moduly.vat.operacje import OPERACJE
-from eliczydlo.moduly.vat.podstawy import VAT_106E_11_ZD3
+from eliczydlo.moduly.vat.podstawy import VAT_31A_1, VAT_106E_11_ZD3
 from eliczydlo.moduly.vat.reguly_przeliczenie import WYBOR_MOMENT_WDT, WYBOR_PRZELICZENIE_WALUTY
 from eliczydlo.moduly.vat.usluga_przeliczenie import ostatni_dzien_ebc
 from eliczydlo.przepisy.zbior import wczytaj
@@ -144,6 +144,60 @@ def test_ebc_kurs_z_ostatniego_dnia_przed_dniem() -> None:
         przeznaczenie=Przeznaczenie.PODSTAWA,
     )
     assert _przelicz(dane).kwota("kwota_zl").wartosc == Decimal("390")
+
+
+def _dane_ebc(kurs: Decimal | None, dzien_kursu: date | None) -> DanePrzeliczenia:
+    return DanePrzeliczenia(
+        kwota=Decimal("100"),
+        waluta="USD",
+        zrodlo=ZrodloKursu.EBC,
+        kurs=kurs,
+        dzien_kursu=dzien_kursu,
+        dzien_odniesienia=date(2027, 1, 5),
+        ostatni_dzien_ebc=date(2027, 1, 4),
+        przeznaczenie=Przeznaczenie.PODSTAWA,
+    )
+
+
+def test_ebc_bez_kursu_odmawia_polem_kurs() -> None:
+    with pytest.raises(Odmowa) as info:
+        _przelicz(_dane_ebc(None, None))
+    # Brak jest w kursie i w dniu, odmowa wskazuje pierwsze pole z przepisu: kurs.
+    assert info.value.kod == "vat.brak_kursu_ebc_przeliczenia"
+    assert info.value.pole == "kurs"
+    assert info.value.przepisy == (VAT_31A_1,)
+
+
+def test_ebc_bez_dnia_kursu_odmawia_polem_dzien_kursu() -> None:
+    with pytest.raises(Odmowa) as info:
+        _przelicz(_dane_ebc(Decimal("3.9"), None))
+    assert info.value.kod == "vat.brak_kursu_ebc_przeliczenia"
+    assert info.value.pole == "dzien_kursu"
+    assert info.value.przepisy == (VAT_31A_1,)
+
+
+def test_ebc_komplet_danych_liczy_jak_dotad() -> None:
+    # 100 USD po kursie 3,9 zł za dolara to 390,00 zł, a dzień kursu 4.01.2027 jest ostatnim dniem EBC przed 5.01.
+    o = _przelicz(_dane_ebc(Decimal("3.9"), date(2027, 1, 4)))
+    assert o.kwota("kwota_zl").wartosc == Decimal("390")
+    assert o.kwota("kurs").wartosc == Decimal("3.9")
+    assert o.ustalenie("dzien_kursu").wartosc == date(2027, 1, 4)
+
+
+def test_nbp_bez_kursu_to_blad_programu() -> None:
+    # Kurs NBP daje usługa z rdzenia razem z dniem, więc brak to błąd programu, nie odmowa dla użytkownika.
+    dane = DanePrzeliczenia(
+        kwota=Decimal("100"),
+        waluta="EUR",
+        zrodlo=ZrodloKursu.NBP,
+        kurs=None,
+        dzien_kursu=None,
+        dzien_odniesienia=date(2027, 1, 5),
+        ostatni_dzien_ebc=None,
+        przeznaczenie=Przeznaczenie.PODSTAWA,
+    )
+    with pytest.raises(ValueError):
+        _przelicz(dane)
 
 
 def test_ebc_kurs_z_innego_dnia_odmawia() -> None:
@@ -295,7 +349,9 @@ def test_usluga_ebc_bez_kursu_wskazuje_pole(k: Kontekst) -> None:
     with pytest.raises(Odmowa) as brak_kursu:
         usluga.przelicz(k, _ebc(None, date(2027, 1, 4)))
     assert brak_kursu.value.kod == "vat.brak_kursu_ebc_przeliczenia"
+    # Pole odmowy to nazwa z formularza operacji, a reguła nazywa je `kurs` i `dzien_kursu`.
     assert brak_kursu.value.pole == "kurs_ebc"
+    assert brak_kursu.value.przepisy == (VAT_31A_1,)
     with pytest.raises(Odmowa) as brak_dnia:
         usluga.przelicz(k, _ebc(Decimal("4.3"), None))
     assert brak_dnia.value.kod == "vat.brak_kursu_ebc_przeliczenia"

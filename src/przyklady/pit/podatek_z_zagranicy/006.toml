@@ -193,3 +193,19 @@ podatek_po_odliczeniu = "5400.00"
 [autor]
 sesja = "265-E13-Pit-Wspolne"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B76"
+dzien = 2027-01-02
+skrot = "9683dcf838316d61a91e4ede318564928266c6629e5d9bd435a3e1c3c03b3878"
+podstawy = ["DU/1991/350 art. 27 ust. 1 i 8 pkt 1–3"]
+rachunek = "suma do stopy 120000.00 (podstawa 60000.00 + zwolnione 60000.00); skala art. 27 ust. 1 = 10800.00; stopa 0.09; podstawa 60000.00 × stopa = 5400.00; odliczenie: brak kraju z podatkiem zagranicznym: odliczenie 0.00; 5400.00 − 0.00 = 5400.00"
+
+[sprawdzenie.wynik]
+"podatek_obliczony" = "5400.00"
+"odliczenie_zagraniczne" = "0.00"
+"podatek_po_odliczeniu" = "5400.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 27 ust. 1; DU/1991/350 art. 27 ust. 8; DU/1991/350 art. 27 ust. 9; DU/1991/350 art. 30c ust. 1; DU/1991/350 art. 30c ust. 4; DU/1997/926 art. 63 § 1. Tylko drugi rachunek podaje: DU/1991/350 art. 27 ust. 1 i 8 pkt 1–3."

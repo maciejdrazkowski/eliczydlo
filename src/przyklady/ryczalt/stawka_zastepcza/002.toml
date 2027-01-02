@@ -1,15 +1,10 @@
-opis = "Punkty 4 i 5 w 2026 r.: wyższa stawka punktu 4 to 12,5 %."
+opis = "Punkty 4 i 5 w 2026 r.: stawki 12,5 % i 8,5 %, każdy rodzaj ma swoją stawkę, więc jednej kwoty nie ma."
 
 na_dzien = 2026-12-31
 
 [[pominiete]]
 pole = "punkty"
-powod = "Punkty wybierają wiersze tabeli stawek, a w rachunku są stawki z faktów."
-podstawy = [1]
-
-[[pominiete]]
-pole = "ewidencja_dla_kazdego_rodzaju"
-powod = "Gdy ewidencja pozwala ustalić każdy rodzaj, liczą się stawki punktów, a pole tylko wybiera gałąź."
+powod = "Punkty wpływają na kilka_stawek, a rachunek czyta tylko gałąź ewidencji, więc punktów nie czyta."
 podstawy = [1]
 
 [cechy]
@@ -25,39 +20,25 @@ ewidencja_dla_kazdego_rodzaju = true
 [[podstawa]]
 eli = "DU/1998/930"
 jednostka = "art. 12 ust. 3"
-cytat = "wynosi 8,5 % przychodów, z tym że"
-
-[[fakt]]
-id = "k_4"
-klucz = "ryczalt.stawka_zastepcza/4/stawka"
-wartosc = "0.125"
-podstawy = [1]
-
-[[fakt]]
-id = "k_inne"
-klucz = "ryczalt.stawka_zastepcza/inne/stawka"
-wartosc = "0.085"
-podstawy = [1]
+cytat = "ryczałt od przychodów ewidencjonowanych ustala się według stawki właściwej dla przychodów z każdego rodzaju działalności"
 
 [[rachunek]]
-krok = "stawka"
-dzialanie = "wieksza"
-z = ["fakt.k_4", "fakt.k_inne"]
-wynik = "0.125"
+krok = "bez_ewidencji"
+dzialanie = "ustal"
+z = ["dane.ewidencja_dla_kazdego_rodzaju"]
+wynik = false
 podstawy = [1]
 
 [[rachunek]]
 krok = "kilka_stawek"
 dzialanie = "ustal"
-z = ["fakt.k_4", "fakt.k_inne"]
+z = ["dane.ewidencja_dla_kazdego_rodzaju"]
 wynik = true
 podstawy = [1]
 
-[wynik]
-stawka = "0.125"
-
 [ustalenia]
 kilka_stawek = true
+bez_ewidencji = false
 
 [autor]
 sesja = "306-E26-RyczaltC"

@@ -19,8 +19,8 @@ miesiace = "wynagrodzenia i liczba osób za każdy miesiąc roku: umowa o pracę
 start_dzialalnosci = "czy rok startu działalności spełnia warunek; przy działalności dłuższej niż trzy lata fałsz"
 dwanascie_miesiecy = "czy rok obejmuje dwanaście kolejnych miesięcy kalendarzowych"
 dni_etatow = "czy dni zatrudnienia są co najmniej wymagane"
-wydatki_wystarczaja = "czy wydatki na wynagrodzenia w każdym miesiącu są co najmniej progiem"
-osoby_wystarczaja = "czy liczba osób w każdym miesiącu jest co najmniej wymaganą"
+wydatki_wystarczaja = "czy w każdym miesiącu wydatki na wynagrodzenia są co najmniej progiem ogólnym: trzykrotność przeciętnego wynagrodzenia (art. 28j ust. 1 pkt 3 lit. b). Od roku podatkowego po 31.12.2026 wlicza się też wynagrodzenia z umów o pracę (DU/2026/1585 art. 2 pkt 15 lit. a). Gdy mały podatnik w pierwszym roku nie spełnia progu małego podatnika, wartość pokazuje próg ogólny, nie jednokrotność. Przy spełnionym progu małego podatnika wpisu nie ma."
+osoby_wystarczaja = "czy w każdym miesiącu co najmniej 3 osoby fizyczne, niebędące udziałowcami, akcjonariuszami ani wspólnikami, mają wynagrodzenie (art. 28j ust. 1 pkt 3 lit. b). Gdy mały podatnik w pierwszym roku nie spełnia progu małego podatnika, wartość pokazuje próg ogólny, a nie jedną osobę. Przy spełnionym progu małego podatnika wpisu nie ma."
 spelniony = "czy warunek zatrudnienia albo wydatków na wynagrodzenia jest spełniony"
 sposob = "którą drogą warunek jest spełniony: start, etaty, wynagrodzenia albo brak"
 

@@ -41,3 +41,13 @@ cytat = "W przypadku spółki, której umowa została zawarta przy wykorzystaniu
 [autor]
 sesja = "308-E28-RdzenB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B43"
+dzien = 2027-01-02
+skrot = "88c220217ed97f4e92b4240f5eba55560ae60683d833ee1db8513bacae5b1ac6"
+podstawy = ["DU/2000/1037 art. 169 § 2"]
+rachunek = "2026-03-02 + 7 dni = 2026-03-09 (wzorzec umowy, S24)"
+
+[sprawdzenie.ustalenia]
+"termin_zgloszenia" = 2026-03-09

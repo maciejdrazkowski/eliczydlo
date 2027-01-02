@@ -3,7 +3,7 @@ dzien = "koniec_okresu"
 
 [pola]
 okres = "pierwszy i ostatni dzień roku podatkowego; ostatni dzień to dzień, na który liczy się stan"
-rodzaj = "rodzaj roku: ZWYKLY, PIERWSZY, PO_ZMIANIE albo SKROCONY; wybiera sposób sprawdzenia"
+rodzaj = "rodzaj roku: ZWYKLY, PIERWSZY, PO_ZMIANIE albo SKROCONY; wybiera sposób sprawdzenia. SKROCONY to rok, który kończy się dniem zamknięcia ksiąg rachunkowych, gdy z odrębnych przepisów wynika obowiązek zamknięcia ksiąg (sporządzenia bilansu) przed upływem przyjętego roku podatkowego (art. 8 ust. 6 CIT). Zaczyna się pierwszym dniem miesiąca następującego po zakończeniu poprzedniego roku podatkowego. Dzień zamknięcia ksiąg nie musi być ostatnim dniem miesiąca."
 
 [kwoty]
 

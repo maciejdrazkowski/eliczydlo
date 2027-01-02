@@ -222,3 +222,19 @@ abolicja = "1359.99"
 [autor]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B48"
+dzien = 2027-01-02
+skrot = "abf52b3ce0187c5cf3b7de27287d09c10c2453bb9f1e396ef0efa526f25866a1"
+podstawy = ["DU/1991/350 art. 27 ust. 9", "DU/1998/930 art. 12 ust. 12; art. 13a", "DU/1991/350 art. 27g ust. 1–2"]
+rachunek = "metoda odliczenia: udział ryczałtu na kraj = 10000.00 × 30000.00 / 100000.00 = 3000.00; odliczenie = min(1640.01; 3000.00) = 1640.01 (art. 27 ust. 9); abolicja = min(1360; 3000.00 − 1640.01) = 1359.99 (art. 27g ust. 2)."
+
+[sprawdzenie.wynik]
+"doliczenie" = "0.00"
+"odliczenie_zagraniczne" = "1640.01"
+"abolicja" = "1359.99"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 27 ust. 8; DU/1991/350 art. 27g ust. 1; DU/1991/350 art. 27g ust. 2; DU/1998/930 art. 12 ust. 1 pkt 4; DU/1998/930 art. 12 ust. 13; DU/2026/1585 art. 4 ust. 1. Tylko drugi rachunek podaje: DU/1991/350 art. 27g ust. 1–2; DU/1998/930 art. 12 ust. 12; art. 13a."

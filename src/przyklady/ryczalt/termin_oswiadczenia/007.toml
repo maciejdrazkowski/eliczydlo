@@ -81,3 +81,17 @@ skutek = "przyjete"
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B46"
+dzien = 2027-01-02
+skrot = "ae0c3a48c2feb7109a856a0e7aebbd58218dda6d5cf102f9358a7dad616a5585"
+podstawy = ["DU/1998/930 art. 9 ust. 1a", "DU/1997/926 art. 12 § 5"]
+rachunek = "Rezygnacja przed upływem terminu (przesuniętego na 22.02.2027), złożona 22.02; przyjęta."
+
+[sprawdzenie.ustalenia]
+"skutek" = "przyjete"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 9 ust. 1. Tylko drugi rachunek podaje: DU/1998/930 art. 9 ust. 1a."

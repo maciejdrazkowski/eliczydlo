@@ -40,3 +40,17 @@ podstawy = [1]
 [autor]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B52"
+dzien = 2027-01-02
+skrot = "379427f8cde92f0789794fd2c461351ad3e54d29faa5597b0e91e800aef5e18e"
+podstawy = ["DU/1998/930 art. 10", "DU/1991/350 art. 21 ust. 1 pkt 136"]
+rachunek = "przychod 100.00 = zwolniony 100.00"
+
+[sprawdzenie.wynik]
+"zwolniony" = "100.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 21 ust. 1 pkt 136."

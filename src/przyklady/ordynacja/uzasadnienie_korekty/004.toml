@@ -1,4 +1,4 @@
-opis = "Nadpłata z korekty 9 000 zł, ale zobowiązanie spadło z 30 000 do 19 000 zł: spadek 11 000 zł przekracza próg, więc uzasadnienie jest wymagane."
+opis = "Nadpłata wynikająca z korekty 9 000 zł. Zobowiązanie spadło z 30 000 zł do 19 000 zł, ale spadek nie jest nadpłatą, więc próg 10 000 zł nie jest przekroczony i uzasadnienie nie jest wymagane."
 na_dzien = 2026-12-31
 
 [cechy]
@@ -53,9 +53,9 @@ podstawy = []
 
 [[rachunek]]
 krok = "nadplata"
-dzialanie = "wieksza"
-z = ["krok.nadplata_z_korekty", "krok.spadek_zobowiazania"]
-wynik = "11000.00"
+dzialanie = "suma"
+z = ["krok.nadplata_z_korekty"]
+wynik = "9000.00"
 podstawy = []
 
 [[rachunek]]
@@ -69,16 +69,34 @@ podstawy = [1]
 krok = "wymagane"
 dzialanie = "porownaj:WIEKSZE"
 z = ["krok.nadplata", "krok.ordynacja.uzasadnienie_korekty_prog"]
-wynik = true
+wynik = false
 podstawy = [1]
 
 [wynik]
 spadek_zobowiazania = "11000.00"
-nadplata = "11000.00"
+nadplata = "9000.00"
 
 [ustalenia]
-wymagane = true
+wymagane = false
 
 [autor]
 sesja = "267-E15-Ord-Korekty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B69"
+dzien = 2027-01-02
+skrot = "8a7aea4663d2fa0a05f8cc5c149f8cfbd8fabec46c0a99ac1888512bdc030c64"
+podstawy = ["DU/1997/926 art. 81 § 2b", "DU/1997/926 art. 72 § 1 pkt 1"]
+rachunek = "spadek = 30000.00 - 19000.00 = 11000.00; nadpłata z korekty 9000.00 <= 10000.00 -> wymagane=nie"
+
+[sprawdzenie.wynik]
+"spadek_zobowiazania" = "11000.00"
+"nadplata" = "9000.00"
+
+[sprawdzenie.ustalenia]
+"wymagane" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1997/926 art. 72 § 1 pkt 1."

@@ -31,13 +31,13 @@ podstawy = [1, 2, 3, 4]
 id = "koszty_upomnienia"
 klucz = "rdzen.koszty_upomnienia"
 wartosc = "16"
-podstawy = [8, 9]
+podstawy = [7, 8]
 
 [[fakt]]
 id = "krotnosc"
 klucz = "ordynacja.nadplata_krotnosc"
 wartosc = "2"
-podstawy = [9]
+podstawy = [8]
 
 [[podstawa]]
 eli = "DU/1997/926"
@@ -68,11 +68,6 @@ cytat = "w przypadku przewidzianym w art. 77 § 1 pkt 5 i § 2 pkt 2 i 3 – od 
 eli = "DU/1997/926"
 jednostka = "art. 78 § 4"
 cytat = "Oprocentowanie z tytułu nadpłaty przysługuje do dnia zwrotu nadpłaty"
-
-[[podstawa]]
-eli = "DU/1997/926"
-jednostka = "art. 78 § 3 pkt 1"
-cytat = "w przypadkach przewidzianych w art. 77 § 1 pkt 1 i 3 – od dnia powstania nadpłaty"
 
 [[podstawa]]
 eli = "DU/2021/67"
@@ -124,35 +119,35 @@ krok = "od_dnia"
 dzialanie = "ustal"
 z = ["dane.powstanie"]
 wynik = 2026-03-31
-podstawy = [7]
+podstawy = [5]
 
 [[rachunek]]
 krok = "prog"
 dzialanie = "iloczyn"
 z = ["fakt.koszty_upomnienia", "fakt.krotnosc"]
 wynik = "32"
-podstawy = [9]
+podstawy = [8]
 
 [[rachunek]]
 krok = "ponizej_progu"
 dzialanie = "porownaj:NIE_WIEKSZE"
 z = ["dane.kwota", "krok.prog"]
 wynik = true
-podstawy = [9]
+podstawy = [8]
 
 [[rachunek]]
 krok = "oprocentowanie_surowe"
 dzialanie = "zero"
 z = ["krok.ponizej_progu"]
 wynik = "0"
-podstawy = [9]
+podstawy = [8]
 
 [[rachunek]]
 krok = "oprocentowanie"
 dzialanie = "zero"
 z = ["krok.ponizej_progu"]
 wynik = "0"
-podstawy = [9]
+podstawy = [8]
 
 [[pominiete]]
 pole = "podatek_dochodowy"

@@ -107,3 +107,18 @@ podstawy = [2]
 [autor]
 sesja = "308-E28-RdzenB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B42"
+dzien = 2027-01-02
+skrot = "7317d6700d6cdfd1987e7297137c4eee78243418c2d28ed6a8d04437175c34be"
+podstawy = ["DU/2018/646 art. 23 ust. 2", "DU/1997/769 art. 20d", "DU/1960/168 art. 57 § 3"]
+rachunek = "Spółka z o.o. zawiesza do 2028-02-02, dłużej niż 24 miesiące (najpóźniej 2028-02-01)."
+
+[sprawdzenie.odmowa]
+kod = "rdzen.zawieszenie_za_dlugie"
+pole = "dzien_wznowienia"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2018/646 art. 23 ust. 1; DU/2018/646 art. 24 ust. 3; DU/2018/646 art. 24 ust. 7."

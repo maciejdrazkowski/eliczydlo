@@ -92,3 +92,17 @@ przysluguje = true
 [autor]
 sesja = "265-E13-Pit-Wspolne"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B76"
+dzien = 2027-01-02
+skrot = "f49319bca78afd435340f0f952dcede3416336809c153569dff0e3ad94a6ed81"
+podstawy = ["DU/1991/350 art. 6 ust. 2 pkt 1 i ust. 8 pkt 1 lit. a"]
+rachunek = "Cecha LINIOWY, ale dana liniowy_lub_ryczalt=nie (brak przychodów z art. 30c w roku): blokada ust. 8 pkt 1 lit. a dotyczy tylko osiągniętych przychodów, więc nie działa."
+
+[sprawdzenie.ustalenia]
+"przysluguje" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 6 ust. 2; DU/1991/350 art. 6 ust. 8 pkt 1; DU/1991/350 art. 6 ust. 8 pkt 2. Tylko drugi rachunek podaje: DU/1991/350 art. 6 ust. 2 pkt 1 i ust. 8 pkt 1 lit. a."

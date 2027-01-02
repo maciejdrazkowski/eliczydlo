@@ -35,3 +35,13 @@ podstawy = [1]
 [autor]
 sesja = "133-P5-PrzykladyRdzen"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B38"
+dzien = 2027-01-02
+skrot = "f07cad849783b28ec5acb0856b481b3458784f7cf9d6ce438c6882ba2e3bbfbe"
+podstawy = ["DU/2000/1037 art. 175 § 1"]
+rachunek = "forma JDG: art. 175 § 1 dotyczy spółki z o.o. (wkład niepieniężny), brak wyniku"
+
+[sprawdzenie.odmowa]
+kod = "rdzen.aport_tylko_spolka"

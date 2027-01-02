@@ -120,19 +120,24 @@ def test_a09_brak_odpowiedzi_o_kraju_to_odmowa(przepisy: Przepisy) -> None:
     assert wyjatek.pole == "kraj_wylaczony"
 
 
-# A10 i A11: zaokrąglenie różnicy do groszy w górę od połowy.
-def test_a10_zaokraglenie_w_dol_do_1000_00(przepisy: Przepisy) -> None:
-    assert _ulga(przepisy, podatek="10000.004", wylaczenie="9000") == Decimal("1000.00")
+# A10 i A11: odliczenie nie jest zaokrąglane do groszy, art. 27g ust. 2 tego nie każe.
+def test_a10_bez_zaokraglenia_1000_004(przepisy: Przepisy) -> None:
+    assert _ulga(przepisy, podatek="10000.004", wylaczenie="9000") == Decimal("1000.004")
 
 
-def test_a11_zaokraglenie_od_polowy_do_1000_01(przepisy: Przepisy) -> None:
-    assert _ulga(przepisy, podatek="10000.005", wylaczenie="9000") == Decimal("1000.01")
+def test_a11_bez_zaokraglenia_1000_005(przepisy: Przepisy) -> None:
+    assert _ulga(przepisy, podatek="10000.005", wylaczenie="9000") == Decimal("1000.005")
 
 
 def test_a12_ryczalt_to_odmowa_i_dostepnosc_nieobslugiwana(przepisy: Przepisy) -> None:
     wyjatek = _odmowa(lambda: _ulga(przepisy, podatek="10000", wylaczenie="9000", cechy=RYCZALT))
     assert wyjatek.kod == "pit.abolicja_ryczalt"
     assert ULGA_ABOLICYJNA.dostepnosc(RYCZALT, DZIEN).stan is Stan.NIEOBSLUGIWANE
+
+
+# Dodatkowy przypadek poza planem: ułamkowa różnica ponad limit daje dokładnie limit, bez zaokrąglania.
+def test_ulga_limit_obcina_ulamkowa_roznice_do_1360(przepisy: Przepisy) -> None:
+    assert _ulga(przepisy, podatek="10000.005", wylaczenie="8639.01") == Decimal("1360")
 
 
 def test_spolka_cywilna_bez_wspolnika_to_odmowa(przepisy: Przepisy) -> None:

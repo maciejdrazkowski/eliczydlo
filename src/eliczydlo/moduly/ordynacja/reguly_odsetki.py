@@ -17,6 +17,7 @@ from eliczydlo.moduly.ordynacja.podstawy import (
     OP_55_2,
     OP_56A_1,
     OP_56B,
+    OP_56C,
     OP_63_1,
 )
 from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie
@@ -78,6 +79,9 @@ def kwota_za_dni(r: Rachunek, kwota: Kwota, okresy: tuple[Okres, ...], rodzaj: R
         # Każdy odcinek ma swoją stawkę, więc wzór liczy się osobno i dopiero suma składa odsetki.
         for odcinek in r.odcinki("rdzen.stawka_odsetek_zwloki", okres):
             dzien = odcinek.okres.od.isoformat()
+            # Nowa stawka działa od dnia zmiany stopy lombardowej (art. 56c), więc odcinek,
+            # który zaczyna się po początku okresu, ma ten przepis.
+            zmiana = odcinek.okres.od != okres.od
             stawka = (
                 odcinek.wartosc
                 if udzial is None
@@ -90,7 +94,7 @@ def kwota_za_dni(r: Rachunek, kwota: Kwota, okresy: tuple[Okres, ...], rodzaj: R
             licznik.append(
                 r.iloczyn(
                     f"licznik@{dzien}", "Kwota, stawka i dni odcinka", kwota, stawka, dni,
-                    przepisy=_podstawa_licznika(rodzaj),
+                    przepisy=(*_podstawa_licznika(rodzaj), OP_56C) if zmiana else _podstawa_licznika(rodzaj),
                 )
             )
     suma = r.suma("licznik", "Suma odcinków", *licznik, przepisy=(ODS_2_1,))

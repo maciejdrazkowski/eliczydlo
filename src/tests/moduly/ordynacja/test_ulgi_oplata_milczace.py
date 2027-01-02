@@ -162,6 +162,13 @@ def test_milczace_2_35_zawieszenie_10_dni_przesuwa_koniec() -> None:
     assert _data(d, "zalatwiono") == date(2027, 3, 16)
 
 
+# Art. 67a § 13 i art. 12 § 5: 14. dzień po 15.03.2027 to 29.03 (drugi dzień Wielkanocy), skutek przechodzi na 30.03.
+def test_milczace_2_35_ostateczne_w_dzien_wolny_przechodzi_na_nastepny_roboczy() -> None:
+    d = _umorzenie(dni_zawieszenia=10)
+    assert _data(d, "ostateczne_ustawowe") == date(2027, 3, 29)
+    assert _data(d, "ostateczne") == date(2027, 3, 30)
+
+
 def test_milczace_2_36_wniosek_przed_2027_to_brak_reguly() -> None:
     with pytest.raises(Odmowa) as blad:
         _milczaco(_umorzenie(wniosek=date(2026, 12, 31), rok_podatkowy_od=date(2027, 1, 1)))

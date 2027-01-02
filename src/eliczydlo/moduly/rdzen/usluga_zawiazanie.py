@@ -210,7 +210,7 @@ def zobowiazania_zawiazanie(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ..
         if (
             oswiadczenie is not None
             and okres.od <= oswiadczenie.dzien <= okres.do
-            and not _oswiadczenie_przy_zgloszeniu(zawiazanie_wiersz)
+            and not _oswiadczenie_dolaczono(zawiazanie_wiersz)
         ):
             wynik.append(
                 _zobowiazanie(
@@ -236,11 +236,9 @@ def _zobowiazanie(klucz: str, nazwa: str, termin: Termin, umowa_id: int, zalatwi
     )
 
 
-def _oswiadczenie_przy_zgloszeniu(wiersz: WierszZawiazania | None) -> bool:
-    # Oświadczenie złożone razem ze zgłoszeniem nie ma osobnego terminu, art. 167 § 4 pkt 3.
-    if wiersz is None or wiersz.wklady_wniesione is None or wiersz.zgloszono is None:
-        return False
-    return wiersz.wklady_wniesione <= wiersz.zgloszono
+def _oswiadczenie_dolaczono(wiersz: WierszZawiazania | None) -> bool:
+    # Bez zapisanych danych zawiązania oświadczenia nie ma w zgłoszeniu, więc jego termin zostaje na liście.
+    return wiersz is not None and wiersz.oswiadczenie_dolaczono is True
 
 
 def _licz(k: Kontekst, umowa: Zdarzenie, p: ZapiszZawiazanie) -> Obliczenie:
@@ -262,6 +260,7 @@ def _licz(k: Kontekst, umowa: Zdarzenie, p: ZapiszZawiazanie) -> Obliczenie:
         wpis=_wpis_czynny(k),
         wklady_wniesione=p.wklady_wniesione,
         oswiadczenie=p.oswiadczenie,
+        oswiadczenie_dolaczono=p.oswiadczenie_dolaczono,
     )
     return policz(W_ZOO, dane, cechy=k.firma.na_dzien(umowa.data), na_dzien=umowa.data, przepisy=k.przepisy)
 
@@ -335,6 +334,7 @@ def _zapisane(wiersz: WierszZawiazania, siedziba: str) -> ZapiszZawiazanie:
         odmowa_prawomocna=wiersz.odmowa_prawomocna,
         wklady_wniesione=wiersz.wklady_wniesione,
         oswiadczenie=wiersz.oswiadczenie,
+        oswiadczenie_dolaczono=wiersz.oswiadczenie_dolaczono,
     )
 
 

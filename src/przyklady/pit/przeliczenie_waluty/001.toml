@@ -112,3 +112,20 @@ kurs_z_wlasciwego_dnia = true
 [autor]
 sesja = "331-E40-PitWaluty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B77"
+dzien = 2027-01-02
+skrot = "c30c1ca7df8f252f2f550dfd864da50baaa03eda88fb14b01b6330cdae08c8ce"
+podstawy = ["DU/1991/350 art. 11a ust. 1"]
+rachunek = "1000.00 EUR x 4.2567 = 4256.70 zl"
+
+[sprawdzenie.wynik]
+"kwota_waluta" = "1000"
+"kurs" = "4.2567"
+"wartosc_surowa" = "4256.7000"
+"wartosc_zl" = "4256.70"
+
+[sprawdzenie.ustalenia]
+"data_kursu" = 2026-06-12
+"kurs_z_wlasciwego_dnia" = true

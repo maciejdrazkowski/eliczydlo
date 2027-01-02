@@ -45,3 +45,13 @@ podstawy = [2]
 [autor]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B47"
+dzien = 2027-01-02
+skrot = "52eb8507a73412700e07979d81cb82f581a45c83170dc038f5e72480bf29e5ef"
+podstawy = ["DU/1998/930 art. 4 ust. 1 pkt 11"]
+rachunek = "Broker ubezpieczeniowy na liście, bez zatrudnienia do istoty zawodu: wolny zawód."
+
+[sprawdzenie.ustalenia]
+"wolny_zawod" = true

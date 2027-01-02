@@ -28,3 +28,18 @@ podstawy = []
 [autor]
 sesja = "308-E28-RdzenB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B42"
+dzien = 2027-01-02
+skrot = "1e6e78ce6e9559e4647dbc2b0603ca1f2c7a56077fcdcf129c07c9a84fe9f215"
+podstawy = ["DU/2018/646 art. 23 ust. 1", "DU/2018/646 art. 24 ust. 7"]
+rachunek = "Wznowienie 2026-03-10 nie jest po dniu zawieszenia 2026-03-10; okres zawieszenia ma długość co najmniej 1 dnia."
+
+[sprawdzenie.odmowa]
+kod = "rdzen.wznowienie_przed_zawieszeniem"
+pole = "dzien_wznowienia"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2018/646 art. 23 ust. 1; DU/2018/646 art. 24 ust. 7."

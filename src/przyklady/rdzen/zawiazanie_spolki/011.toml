@@ -22,6 +22,7 @@ podpisali_wszyscy = true
 wpis = 2026-03-12
 wklady_wniesione = 2026-03-04
 oswiadczenie = 2026-03-05
+oswiadczenie_dolaczono = true
 
 [[pominiete]]
 pole = "oswiadczenie"
@@ -128,8 +129,8 @@ podstawy = [8]
 
 [[rachunek]]
 krok = "oswiadczenie_przy_zgloszeniu"
-dzialanie = "porownaj_dni:NIE_WIEKSZE"
-z = ["dane.wklady_wniesione", "dane.zgloszono"]
+dzialanie = "przyjmij"
+z = ["dane.oswiadczenie_dolaczono"]
 wynik = true
 podstawy = [9]
 

@@ -2,7 +2,7 @@ pytanie = "Czy przychód z ryczałtu jest zwolniony z podatku jako zwolnienie z 
 dzien = "dzien_zdarzenia"
 
 [pola]
-kod = "numer punktu z art. 21 ust. 1 PIT, np. 129"
+kod = "numer punktu z art. 21 ust. 1 PIT, np. 129. Pkt 29 zwalnia też przed 1.11.2024; tego dnia do listy dochodzi pkt 160."
 przychod = "przychód objęty zwolnieniem, w złotych; musi być dodatni"
 
 [kwoty]

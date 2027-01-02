@@ -37,3 +37,13 @@ urzad = "E"
 [autor]
 sesja = "334-E43-PitZaliczki"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B37"
+dzien = 2027-01-02
+skrot = "cc34121f92504d1532bf93ae68220f88593e06dfd6146e3f603ee7688244d2c5"
+podstawy = ["DU/1991/350 art. 45 ust. 1b"]
+rachunek = "rezydencja POLSKA: urzad wlasciwy w dniu zlozenia zeznania = E"
+
+[sprawdzenie.ustalenia]
+"urzad" = "E"

@@ -59,3 +59,22 @@ cytat = "Nie można wydać decyzji o odpowiedzialności podatkowej osoby trzecie
 [autor]
 sesja = "308-E28-RdzenB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B38"
+dzien = 2027-01-02
+skrot = "918f2f6a3d315dfb90c31986f956ab3d6e2d181010865c9f9bbc734651b0edcf"
+podstawy = ["DU/1997/926 art. 118 § 1", "DU/1997/926 art. 116 § 1"]
+rachunek = "płatność 2026-12-30 -> zaległość 2026-12-31; koniec roku 2026-12-31; + 5 lat = 2031-12-31"
+
+[sprawdzenie.wynik]
+"rdzen.decyzja_osoby_trzeciej_lata" = "5"
+
+[sprawdzenie.ustalenia]
+"zaleglosc" = 2026-12-31
+"koniec_roku_zaleglosci" = 2026-12-31
+"decyzja_najpozniej" = 2031-12-31
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1997/926 art. 116 § 1."

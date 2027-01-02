@@ -138,3 +138,19 @@ forma = "RYCZALT"
 [autor]
 sesja = "331-E40-PitWaluty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B72"
+dzien = 2027-01-02
+skrot = "fbad5b3dd9ee49881f7046f4f5277be69a6186b9c0dc5a7fce63afcff1e9bd4b"
+podstawy = ["DU/1998/930 art. 9 ust. 1", "DU/1991/350 art. 9a ust. 1"]
+rachunek = "Pierwszy przychód 2026-01-15, termin 2026-02-20; oświadczenie o ryczałcie 2026-02-20 w terminie: RYCZALT w 2026."
+
+[sprawdzenie.ustalenia]
+"spoznione" = false
+"utrata_liniowego" = false
+"forma" = "RYCZALT"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 9a ust. 2; DU/1991/350 art. 9a ust. 3; DU/1997/926 art. 12 § 5; DU/1998/930 art. 9 ust. 1a. Tylko drugi rachunek podaje: DU/1991/350 art. 9a ust. 1."

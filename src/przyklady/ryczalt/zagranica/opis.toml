@@ -11,9 +11,9 @@ limit_malzonkow = "oświadczenie małżonków z art. 12 ust. 6, zmienia limit pu
 kraje = "przychody zagraniczne: kraj, metoda, źródło, przychód, punkt 4, podatek zapłacony, raj i punkt4_powiazany"
 
 [kwoty]
-doliczenie = "Doliczenie z wyłączenia"
+doliczenie = "Doliczenie z wyłączenia. Doliczenie to dodatkowy ryczałt (podatek, nie przychód) od krajowego przychodu punktu 4, wynikający ze stopy liczonej od przychodu krajowego i zwolnionego łącznie; działalność i najem liczy się osobno."
 odliczenie_zagraniczne = "Odliczenie podatku zapłaconego za granicą"
-abolicja = "Ulga abolicyjna"
+abolicja = "Ulga abolicyjna. Abolicja nie przysługuje od najmu prywatnego."
 
 [ustalenia]
 

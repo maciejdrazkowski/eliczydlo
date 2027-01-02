@@ -45,3 +45,13 @@ podstawy = [2]
 [autor]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B47"
+dzien = 2027-01-02
+skrot = "39626b4aff6cf6d49603d274d318c73ef863e5510f8cb9db795bb608ad6ce53d"
+podstawy = ["DU/1998/930 art. 4 ust. 1 pkt 11"]
+rachunek = "Adwokat na liście, bez zatrudnienia do istoty zawodu: osobiste wykonywanie, więc wolny zawód."
+
+[sprawdzenie.ustalenia]
+"wolny_zawod" = true

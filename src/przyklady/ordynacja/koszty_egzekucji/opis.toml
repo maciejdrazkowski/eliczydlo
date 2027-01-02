@@ -10,7 +10,7 @@ dzien = "dzień wyegzekwowania albo zapłaty"
 
 [kwoty]
 oplata_manipulacyjna = "opłata manipulacyjna w złotych, 100 zł po wszczęciu egzekucji"
-oplata_egzekucyjna = "opłata egzekucyjna zaokrąglona do grosza od połowy, po limicie"
+oplata_egzekucyjna = "opłata egzekucyjna według stawki i limitu, bez zaokrąglenia do grosza"
 razem = "opłata manipulacyjna i egzekucyjna razem"
 
 [ustalenia]

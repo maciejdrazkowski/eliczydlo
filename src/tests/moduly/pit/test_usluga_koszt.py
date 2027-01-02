@@ -107,11 +107,11 @@ def test_wydatek_bez_zwiazku_nie_jest_kosztem(przepisy: Przepisy) -> None:
     assert wynik.kwota("koszt_roku").wartosc == 0
 
 
-# Punkt 4a.2: koszt zaniechanej inwestycji przed zbyciem nie jest jeszcze kosztem.
-def test_zaniechana_inwestycja_przed_zbyciem_nie_jest_kosztem(przepisy: Przepisy) -> None:
+# Punkt 4a.2 i art. 22 ust. 5e: koszt zaniechanej inwestycji przed zbyciem jest kosztem, ale jeszcze nie w roku.
+def test_zaniechana_inwestycja_przed_zbyciem_jest_kosztem_bez_roku(przepisy: Przepisy) -> None:
     dane = _dane(RodzajKosztu.ZANIECHANA_INWESTYCJA, zbycie=None)
     wynik = _licz(przepisy, dane, DZIEN)
-    assert wynik.ustalenie("jest_kosztem").wartosc is False
+    assert wynik.ustalenie("jest_kosztem").wartosc is True
     assert wynik.kwota("koszt_roku").wartosc == 0
 
 
@@ -221,6 +221,10 @@ def test_czesci_kosztu_zaniechanej_data_zbycia(k: Kontekst) -> None:
     dane = _dane(RodzajKosztu.ZANIECHANA_INWESTYCJA, rok=2028, zbycie=date(2028, 3, 15))
     czesci = usluga_koszt.czesci_kosztu(k, dane, DZIEN)
     assert czesci == (CzescKosztu(czesc=1, data=date(2028, 3, 15), kwota=Decimal("1000")),)
+
+
+def test_czesci_kosztu_zaniechanej_bez_zbycia_puste(k: Kontekst) -> None:
+    assert usluga_koszt.czesci_kosztu(k, _dane(RodzajKosztu.ZANIECHANA_INWESTYCJA), DZIEN) == ()
 
 
 # Punkt 9: koszt bezpośredni memoriałowo bez roku przychodu to odmowa z polem rok_przychodu.

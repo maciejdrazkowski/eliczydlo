@@ -97,3 +97,17 @@ odliczenie = "2280.00"
 [autor]
 sesja = "264-E12-Pit-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B37"
+dzien = 2027-01-02
+skrot = "4e083184d4fa6f318234af1a190e4a2fe23331bda5ff1403e0c2deff9d5aaf4d"
+podstawy = ["DU/1991/350 art. 26 ust. 1 pkt 6 i ust. 7a pkt 14"]
+rachunek = "SAMOCHOD: min(2280.00 - 0.00; 2280.00) = 2280.00"
+
+[sprawdzenie.wynik]
+"odliczenie" = "2280.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 26 ust. 1 pkt 6; DU/1991/350 art. 26 ust. 7a pkt 12; DU/1991/350 art. 26 ust. 7a pkt 14; DU/1991/350 art. 26 ust. 7a pkt 3a; DU/1991/350 art. 26 ust. 7a pkt 7; DU/1991/350 art. 26 ust. 7a pkt 8; DU/1991/350 art. 26 ust. 7b. Tylko drugi rachunek podaje: DU/1991/350 art. 26 ust. 1 pkt 6 i ust. 7a pkt 14."

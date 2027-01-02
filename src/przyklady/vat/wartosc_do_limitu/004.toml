@@ -31,3 +31,14 @@ podstawy = [1]
 [autor]
 sesja = "169-E1-PrzykladyVatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B55"
+dzien = 2027-01-02
+skrot = "e2dcb63d63696bb032e49a2ed0397763f5267dd02d1dd52956662174dd0dbca3"
+podstawy = ["DU/2004/535 art. 113 ust. 12"]
+rachunek = "powiązanie zaniża cenę, brak wartości rynkowej"
+
+[sprawdzenie.odmowa]
+kod = "vat.brak_wartosci_rynkowej"
+pole = "wartosc_rynkowa"

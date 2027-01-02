@@ -158,3 +158,24 @@ dzien_utraty = 2028-11-01
 [autor]
 sesja = "205-V1-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B56"
+dzien = 2027-01-02
+skrot = "ddbef38358efc6e672d698f32613bcf07029934055be1368c14c4a1c67fb3a96"
+podstawy = ["DU/2004/535 art. 113 ust. 2, 5, 9, 10"]
+rachunek = "240000 x 61/366 = 40000.00; narastająco do C1 = 40000.01, nadwyżka 0.01; zwolnienie traci moc od 2028-11-01."
+
+[sprawdzenie.wynik]
+"limit_proporcjonalny_grosze" = "40000.00"
+"wartosc_sprzedazy" = "40000.01"
+"nadwyzka" = "0.01"
+
+[sprawdzenie.ustalenia]
+"zwolnienie" = false
+"czynnosc_przekraczajaca" = "C1"
+"dzien_utraty" = 2028-11-01
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 113 ust. 1; DU/2004/535 art. 113 ust. 9. Tylko drugi rachunek podaje: DU/2004/535 art. 113 ust. 2, 5, 9, 10."

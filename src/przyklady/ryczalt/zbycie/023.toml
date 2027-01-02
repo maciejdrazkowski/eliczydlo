@@ -74,3 +74,22 @@ sposob = "ryczalt"
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B50"
+dzien = 2027-01-02
+skrot = "69c2b48cf344a380e318cb4bfbde8b251613c96720e5a10cf689ebff1a012bf2"
+podstawy = ["DU/1998/930 art. 12 ust. 1 pkt 7 lit. e i f", "DU/2021/2105 art. 1 (PIT art. 14 ust. 2 pkt 19), art. 51"]
+rachunek = "40000.00 x 0.03; składnik po leasingu nabyty 2022-01-01, przychód z art. 14 ust. 2 pkt 19 PIT w ryczałcie 3%"
+
+[sprawdzenie.wynik]
+"przychod_zbycia" = "40000.00"
+"stawka" = "0.03"
+
+[sprawdzenie.ustalenia]
+"punkt" = "P7"
+"sposob" = "ryczalt"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 12 ust. 1 pkt 7; DU/1998/930 art. 12 ust. 1 pkt 7 lit. e. Tylko drugi rachunek podaje: DU/1998/930 art. 12 ust. 1 pkt 7 lit. e i f; DU/2021/2105 art. 1 (PIT art. 14 ust. 2 pkt 19), art. 51."

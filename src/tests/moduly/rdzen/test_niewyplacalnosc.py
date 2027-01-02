@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.moduly.rdzen import usluga_niewyplacalnosc
+from eliczydlo.moduly.rdzen.dane_likwidacja import DaneUpadlosci, StanUpadlosci
 from eliczydlo.moduly.rdzen.dane_niewyplacalnosc import (
     KoniecOstrzezenia,
     RodzajDlugu,
@@ -25,9 +26,12 @@ from eliczydlo.moduly.rdzen.dane_niewyplacalnosc import (
     SprawdzTerminDecyzji,
     ZamknijOstrzezenie,
 )
+from eliczydlo.moduly.rdzen.podstawy import KSH_270_3
+from eliczydlo.moduly.rdzen.reguly_likwidacja import UPADLOSC
 from eliczydlo.przepisy.zbior import wczytaj
 from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, Opodatkowanie, OkresCech, StatusVat
 from eliczydlo.silnik.kontekst import Kontekst
+from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno, Okres
 from eliczydlo.silnik.slad import Obliczenie
@@ -198,7 +202,7 @@ def test_niewyplacalnosc_004_majatek_rowny_lub_wiekszy_od_dlugow_nie_daje_podsta
         assert not _niewyplacalny(o)
 
 
-def test_niewyplacalnosc_005_utrata_zdolnosci_10_12_2026_wniosek_do_9_01_2027(zoo: Kontekst) -> None:
+def test_niewyplacalnosc_005_utrata_zdolnosci_10_12_2026_wniosek_do_11_01_2027(zoo: Kontekst) -> None:
     o = usluga_niewyplacalnosc.sprawdz_niewyplacalnosc(
         zoo,
         _sprawdz(
@@ -210,7 +214,9 @@ def test_niewyplacalnosc_005_utrata_zdolnosci_10_12_2026_wniosek_do_9_01_2027(zo
         ),
     )
     assert o.ustalenie("podstawa_od").wartosc == date(2026, 12, 10)
-    assert _termin_wniosku(o) == date(2027, 1, 9)
+    # 30 dni wypada w sobotę 9.01.2027, więc wniosek przechodzi na poniedziałek (art. 115 k.c.).
+    assert _termin_wniosku(o) == date(2027, 1, 11)
+    assert o.termin("rdzen.termin_wniosku_o_upadlosc").dzien_ustawowy == date(2027, 1, 9)
 
 
 def test_niewyplacalnosc_006_dlugi_wieksze_bez_dnia_przewagi_odmawia(zoo: Kontekst) -> None:
@@ -248,6 +254,38 @@ def test_niewyplacalnosc_009_przed_wersja_przepisu_odmawia_odstepstwo_od_planu(j
     with pytest.raises(Odmowa) as blad:
         usluga_niewyplacalnosc.sprawdz_niewyplacalnosc(jdg, _sprawdz(date(2025, 1, 15), termin=date(2024, 10, 1)))
     assert blad.value.kod == "przepisy.brak_reguly"
+
+
+# upadlosc: ogłoszenie rozwiązuje spółkę, a zakończenie z art. 289 § 2 KSH to jedyny wyjątek.
+
+
+def _upadlosc(stan: StanUpadlosci) -> Obliczenie:
+    dane = DaneUpadlosci(ogloszenie=date(2027, 3, 1), stan=stan)
+    return policz(UPADLOSC, dane, cechy=ZOO, na_dzien=date(2027, 3, 1), przepisy=wczytaj())
+
+
+def test_upadlosc_001_trwa_rozwiazuje_spolke_a_wniosek_sklada_syndyk() -> None:
+    o = _upadlosc(StanUpadlosci.TRWA)
+    assert o.ustalenie("rozwiazanie").wartosc is True
+    assert KSH_270_3 in o.ustalenie("rozwiazanie").przepisy
+    assert o.ustalenie("wniosek_sklada").wartosc == "syndyk"
+
+
+def test_upadlosc_002_zakonczona_bez_wyjatku_jak_trwa() -> None:
+    o = _upadlosc(StanUpadlosci.ZAKONCZONA)
+    assert o.ustalenie("rozwiazanie").wartosc is True
+    assert o.ustalenie("wniosek_sklada").wartosc == "syndyk"
+
+
+@pytest.mark.parametrize(
+    "stan",
+    [StanUpadlosci.ZASPOKOJENIE_WSZYSTKICH, StanUpadlosci.UKLAD, StanUpadlosci.UCHYLONA_ALBO_UMORZONA],
+    ids=["zaspokojenie", "uklad", "uchylona_albo_umorzona"],
+)
+def test_upadlosc_003_wyjatek_289_2_nie_rozwiazuje_i_wniosku_nikt(stan: StanUpadlosci) -> None:
+    o = _upadlosc(stan)
+    assert o.ustalenie("rozwiazanie").wartosc is False
+    assert o.ustalenie("wniosek_sklada").wartosc == "nikt"
 
 
 # odpowiedzialnosc/001 do 007: spółka z o.o., zaległość 50 000 zł.

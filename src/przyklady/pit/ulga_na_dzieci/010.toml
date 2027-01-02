@@ -293,3 +293,19 @@ zwrot = "0.00"
 [autor]
 sesja = "326-E37-PitUlgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B36"
+dzien = 2027-01-02
+skrot = "4536a8796c2bafe5ad76e7daddf335a2199bc58bdd8842faffe1a179b204d0f3"
+podstawy = ["DU/1991/350 art. 27f ust. 2 pkt 3 lit. a-c"]
+rachunek = "przysługuje 4224.12; odliczenie min(4224.12; 10000.00) = 4224.12; zwrot min(0.00; składki 5000.00) = 0.00"
+
+[sprawdzenie.wynik]
+"przysluguje" = "4224.12"
+"odliczenie" = "4224.12"
+"zwrot" = "0.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 27f ust. 2; DU/1991/350 art. 27f ust. 3; DU/1991/350 art. 27f ust. 4; DU/1991/350 art. 27f ust. 8; DU/1991/350 art. 27f ust. 9. Tylko drugi rachunek podaje: DU/1991/350 art. 27f ust. 2 pkt 3 lit. a-c."

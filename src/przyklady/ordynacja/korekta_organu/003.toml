@@ -26,3 +26,18 @@ podstawy = [1]
 [autor]
 sesja = "325-E36-OrdD"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B64"
+dzien = 2027-01-02
+skrot = "6f39b10eef9a8edea8ad9e79f6b243c9bf8243d579cc4e08bef99a7803829d11"
+podstawy = ["DU/2016/1947 art. 35cb ust. 2-3", "DU/1997/926 art. 274 § 3", "DU/1997/926 art. 12 § 1"]
+rachunek = "Nie podano ani doręczenia korekty organu, ani własnej korekty podatnika: brak odpowiedzi programu."
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.brak_doreczenia_korekty"
+pole = "doreczono_korekte"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 274 § 2. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 1; DU/1997/926 art. 274 § 3; DU/2016/1947 art. 35cb ust. 2-3."

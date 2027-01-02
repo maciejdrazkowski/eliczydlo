@@ -37,6 +37,7 @@ class Zaokraglenie(Enum):
     ZLOTY_OD_50_GR = auto()
     GROSZ_OD_POLOWY = auto()
     GROSZ_W_GORE = auto()
+    GROSZ_W_DOL = auto()
     PROCENT_W_GORE = auto()
     DZIESIEC_GROSZY_W_DOL = auto()
     TYSIAC_ZL_OD_POLOWY = auto()
@@ -172,6 +173,8 @@ def zaokraglij(wartosc: Decimal, zaokraglenie: Zaokraglenie) -> Decimal:
             return wartosc.quantize(_GROSZ, rounding=ROUND_HALF_UP)
         case Zaokraglenie.GROSZ_W_GORE:
             return wartosc.quantize(_GROSZ, rounding=ROUND_CEILING)
+        case Zaokraglenie.GROSZ_W_DOL:
+            return wartosc.quantize(_GROSZ, rounding=ROUND_FLOOR)
         case Zaokraglenie.PROCENT_W_GORE:
             # Ułamek 0,1201 to 12,01 %, a przepis zaokrągla procent w górę do pełnego.
             return wartosc.quantize(_GROSZ, rounding=ROUND_CEILING)

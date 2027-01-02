@@ -1,4 +1,4 @@
-opis = "Wynik kontroli z nieprawidłowościami 1 grudnia 2026, postępowanie przekształcono 20 stycznia 2027: korekta 19 stycznia jest po terminie 15 grudnia i nie wywołuje skutków."
+opis = "Wynik kontroli z nieprawidłowościami 1 grudnia 2026, postępowanie przekształcono 20 stycznia 2027: korekta 19 stycznia jest po terminie 15 grudnia i nie wywołuje skutków; nie cofa ustaleń kontroli (art. 83 ust. 1c KAS)."
 na_dzien = 2027-01-19
 
 [cechy]
@@ -39,6 +39,11 @@ cytat = "W terminie 14 dni od dnia doręczenia wyniku kontroli kontrolowany moż
 eli = "DU/2016/1947"
 jednostka = "art. 82 ust. 3"
 cytat = "Deklaracja i korekta deklaracji złożone po upływie tego terminu, a przed doręczeniem postanowienia, o którym mowa w art. 83 ust. 3, nie wywołują skutków prawnych."
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 83 ust. 1c"
+cytat = "Skorygowanie deklaracji ani ponowne skorygowanie deklaracji po zakończeniu kontroli celno-skarbowej nie wywołują skutków prawnych w zakresie, w jakim dokonana korekta przewiduje cofnięcie ustaleń kontroli celno-skarbowej."
 
 [[rachunek]]
 krok = "trwa"
@@ -93,8 +98,8 @@ podstawy = [2]
 krok = "nie_cofa_ustalen"
 dzialanie = "ustal"
 z = ["krok.wolno"]
-wynik = false
-podstawy = [1]
+wynik = true
+podstawy = [3]
 
 [[rachunek]]
 krok = "zgodna_z_wynikiem"
@@ -106,9 +111,26 @@ podstawy = [1]
 [ustalenia]
 wolno = false
 przyczyna = "PO_TERMINIE_KAS"
-nie_cofa_ustalen = false
+nie_cofa_ustalen = true
 zgodna_z_wynikiem = false
 
 [autor]
 sesja = "322-E33-OrdB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B64"
+dzien = 2027-01-02
+skrot = "5e4feeed16d9046558b81ff7ced7498f7db9daac1aadf7d6e97ba7b3ec67645e"
+podstawy = ["DU/2016/1947 art. 82 ust. 3", "DU/2016/1947 art. 83 ust. 1c", "DU/1997/926 art. 12 § 1"]
+rachunek = "Wynik 2026-12-01 z nieprawidłowościami; termin 14 dni (art. 82 ust. 3) upływa 2026-12-15; złożenie 2027-01-19 po terminie, przed przekształceniem: brak skutków prawnych."
+
+[sprawdzenie.ustalenia]
+"wolno" = false
+"przyczyna" = "PO_TERMINIE_KAS"
+"nie_cofa_ustalen" = true
+"zgodna_z_wynikiem" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 1."

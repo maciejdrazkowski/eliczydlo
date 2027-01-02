@@ -4,17 +4,28 @@
 #
 # gh workflow run wybrane.yml --ref <gałąź> -f testy="tests/test_oss.py tests/test_gui_oss.py" -f mypy=true
 #
+# Z `-f grupa=true` ten plik woła całą `grupa.yml` z tej gałęzi zamiast listy testów. GitHub uruchamia ręcznie tylko
+# workflow obecne na `main`, a `grupa.yml` jeszcze tam nie ma, więc paczki planu 64 idą tędy:
+#
+# gh workflow run wybrane.yml --ref <gałąź> -f grupa=true
+#
 # Ścieżki są względem `src/`, tak jak przy pytest. Testy okna biegną razem z resztą, szeregowo.
 name: Wybrane testy
-run-name: "Wybrane testy: ${{ inputs.testy }}"
+run-name: "${{ inputs.grupa && 'Grupa nowego silnika' || format('Wybrane testy: {0}', inputs.testy) }}"
 
 on:
   workflow_dispatch:
     inputs:
       testy:
         description: Pliki albo identyfikatory testów względem src/, rozdzielone spacją
-        required: true
+        required: false
+        default: ""
         type: string
+      grupa:
+        description: Uruchom całą grupa.yml zamiast listy testów
+        required: false
+        default: false
+        type: boolean
       mypy:
         description: Uruchom też mypy na całym pakiecie
         required: false
@@ -25,8 +36,16 @@ permissions:
   contents: read
 
 jobs:
+  grupa:
+    if: ${{ inputs.grupa }}
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/grupa.yml
+
   wybrane:
     name: wybrane testy (Python 3.14)
+    if: ${{ !inputs.grupa }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:

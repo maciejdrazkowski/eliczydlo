@@ -53,3 +53,17 @@ podstawy = []
 [autor]
 sesja = "326-E37-PitUlgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B36"
+dzien = 2027-01-02
+skrot = "02897b0dc1c58f123b69a573c8b07ac34e479acbd9e55f29a59d60694358d865"
+podstawy = ["DU/1991/350 art. 27f ust. 1 (odliczenie od podatku z art. 27)", "DU/1991/350 art. 30c ust. 1 (podatek liniowy)"]
+rachunek = "Odmowa, bez kwot."
+
+[sprawdzenie.odmowa]
+kod = "pit.dzieci_tylko_skala"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 27f ust. 1 (odliczenie od podatku z art. 27); DU/1991/350 art. 30c ust. 1 (podatek liniowy)."

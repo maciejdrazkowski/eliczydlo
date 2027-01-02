@@ -59,3 +59,14 @@ podstawy = [1]
 [autor]
 sesja = "270-E18-Rdzen"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B38"
+dzien = 2027-01-02
+skrot = "d6c349bd1de12d418d9d58480da54b884201b6d00609c514ece84ec0d06446a5"
+podstawy = ["DU/1991/350 art. 22 ust. 1e pkt 1"]
+rachunek = "środek trwały: wartość początkowa 10000.00 - odpisy 10001.00 = -1.00; odpisy większe niż wartość początkowa, brak wyniku"
+
+[sprawdzenie.odmowa]
+kod = "rdzen.aport_odpisy_za_duze"
+pole = "odpisy"

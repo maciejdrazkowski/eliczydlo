@@ -1,4 +1,4 @@
-opis = "Koszt pośredni 3650 zł za okres 1.07.2026–30.06.2027, dowód 10.01.2027, rok pytany 2027: pierwszy rok okresu to rok 2027, więc koszt idzie w całości."
+opis = "Koszt pośredni 3650 zł za okres 1.07.2026–30.06.2027, dowód 10.01.2027, rok pytany 2027: okres zaczyna się w 2026, ale poniesienie w 2027 przypada w roku, w którym okres się kończy, więc koszt idzie w całości w 2027 (odczyt A, zob. opis.toml)."
 na_dzien = 2027-01-10
 brak = ["rok_przychodu", "data_zamkniecia", "data_zbycia_inwestycji"]
 

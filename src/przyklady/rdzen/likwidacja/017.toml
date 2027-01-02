@@ -145,3 +145,18 @@ podstawy = [6, 5]
 [autor]
 sesja = "67-K1-N10-4-2"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B39"
+dzien = 2027-01-02
+skrot = "ee592f621ea6800b33799da1332dd0d32a02a7da50b2ef07fbc74a030d15f165"
+podstawy = ["DU/2000/1037 art. 275 § 2"]
+rachunek = "podzial 2027-09-16 zadany, brak zobowiazania_splacone"
+
+[sprawdzenie.odmowa]
+kod = "rdzen.likwidacja_brak_odpowiedzi_dlugi"
+pole = "zobowiazania_splacone"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1964/93 art. 115; DU/1997/926 art. 116b § 1; DU/2000/1037 art. 274 § 2; DU/2000/1037 art. 279; DU/2000/1037 art. 286 § 1."

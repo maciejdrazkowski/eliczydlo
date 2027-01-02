@@ -73,3 +73,19 @@ korekta_potrzebna = true
 [autor]
 sesja = "170-E2-PrzykladyVatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B53"
+dzien = 2027-01-02
+skrot = "4f0479ec31f49e0b5c571a4cca886f7415ff188cd83048800b9b839b7fef1c98"
+podstawy = ["DU/2004/535 art. 113 ust. 5"]
+rachunek = "Faktura nr 3 nie była wystawiona jako zwolniona; zwolniona faktura nr 4 ma kolejność 4 >= 3 (kolejnosc_utraty), więc wymaga korekty."
+
+[sprawdzenie.ustalenia]
+"faktura.3" = false
+"faktura.4" = true
+"korekta_potrzebna" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 106j ust. 1 pkt 1."

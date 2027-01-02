@@ -123,3 +123,20 @@ solidarnie = true
 [autor]
 sesja = "307-E27-RdzenA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B40"
+dzien = 2027-01-02
+skrot = "fe1f02c17f4fb5afb9f433ff91a6c3a31464867ecd7f51831c61b384968ac474"
+podstawy = ["DU/2000/1037 art. 299 § 1"]
+rachunek = "członek obecny; 'wierzytelność nie istnieje' nie jest wyłączeniem: 50000.00 - 0.00 = 50000.00"
+
+[sprawdzenie.wynik]
+"do_zaplaty" = "50000.00"
+
+[sprawdzenie.ustalenia]
+"solidarnie" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/1037 art. 299 § 2; DU/2000/1037 art. 299 § 4."

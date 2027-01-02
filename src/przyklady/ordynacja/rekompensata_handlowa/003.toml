@@ -104,3 +104,20 @@ dzien_kursu = 2026-08-31
 [autor]
 sesja = "324-E35-OrdC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B68"
+dzien = 2027-01-02
+skrot = "cd1f027f5c9c84756230b5a63580f6c0f7aef446bff620871bb4f91a813be1e6"
+podstawy = ["DU/2013/403 art. 10 ust. 1 pkt 1", "DU/2013/403 art. 10 ust. 1a"]
+rachunek = "Świadczenie 5000 zł nie przekracza 5000 zł: 40 euro × kurs 4.25 = 170.00 zł."
+
+[sprawdzenie.wynik]
+"rekompensata" = "170.00"
+
+[sprawdzenie.ustalenia]
+"dzien_kursu" = 2026-08-31
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2013/403 art. 10 ust. 1."

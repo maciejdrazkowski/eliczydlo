@@ -1,4 +1,4 @@
-pytanie = "Ile wynosi opłata prolongacyjna za odroczoną kwotę albo ratę, liczona od dnia po pierwotnym terminie do terminu raty? Stan liczy się na dzień wydania decyzji z wydruku."
+pytanie = "Ile wynosi opłata prolongacyjna za odroczoną kwotę albo ratę do terminu raty? Gdy wniosek złożono przed terminem płatności, opłata biegnie od dnia po pierwotnym terminie, a przy zaległości od dnia po złożeniu podania (DU/2005/1373 § 11 pkt 1 i 2). Stan liczy się na dzień wydania decyzji z wydruku."
 dzien = "dzien_zdarzenia"
 
 [pola]

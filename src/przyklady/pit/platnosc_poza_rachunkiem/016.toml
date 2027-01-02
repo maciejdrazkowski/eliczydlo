@@ -1,4 +1,4 @@
-opis = "Przelew 30.12.2026 spoza wykazu, faktura 4.01.2027: brzmienie wg faktury wystawionej przed 2027 r. nie dotyczy, brak korekty."
+opis = "Przelew 30.12.2026 spoza wykazu, faktura 4.01.2027, bez zawiadomienia: dawne brzmienie, bo wcześniejsza z dat (płatność) wypada przed 1.01.2027; korekta 20 000 zł za grudzień 2026. Drugi odczyt w opis.toml."
 na_dzien = 2026-12-30
 brak = ["pierwszy_przelew", "zawiadomienie", "dzien_zdarzenia"]
 
@@ -34,9 +34,9 @@ podstawy = [1]
 [[okres]]
 id = "brz"
 klucz = "pit.platnosci_brzmienie_2027"
-wartosc = true
-dzien = 2027-01-04
-podstawy = [3]
+wartosc = false
+dzien = 2026-12-30
+podstawy = [2]
 
 [[rachunek]]
 krok = "przez_rachunek_wymagane"
@@ -53,112 +53,117 @@ wynik = true
 podstawy = [1]
 
 [[rachunek]]
+krok = "przez_rachunek"
+dzialanie = "ustal"
+z = ["dane.przez_rachunek"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "faktura_wczesniejsza"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.data_faktury", "na_dzien"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
 krok = "brzmienie"
 dzialanie = "przyjmij"
 z = ["okres.brz"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "podzielona"
+dzialanie = "ustal"
+z = ["dane.adnotacja_podzielonej"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "wyjatki_ust4"
+dzialanie = "ustal"
+z = ["dane.rachunek_banku", "dane.zaplacono_podzielona", "dane.rozlicza_nabywca"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "sprzedawca_czynny"
+dzialanie = "ustal"
+z = ["dane.sprzedawca_vat_czynny"]
 wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "w_wykazie"
+dzialanie = "ustal"
+z = ["dane.rachunek_w_wykazie"]
+wynik = false
 podstawy = [3]
 
 [[rachunek]]
 krok = "naruszenie"
 dzialanie = "ustal"
-z = ["krok.brzmienie"]
-wynik = "BRAK"
+z = ["krok.w_wykazie"]
+wynik = "INNY_RACHUNEK"
+podstawy = [3]
+
+[[rachunek]]
+krok = "po_platnosci"
+dzialanie = "ustal"
+z = ["dane.po_platnosci"]
+wynik = "NIC"
+podstawy = [4]
+
+[[rachunek]]
+krok = "dzien_korekty"
+dzialanie = "koniec_miesiaca"
+z = ["na_dzien"]
+wynik = 2026-12-31
+podstawy = [4]
+
+[[rachunek]]
+krok = "udzial"
+dzialanie = "iloraz"
+z = ["dane.platnosc", "dane.wartosc_transakcji"]
+wynik = "1"
 podstawy = [3]
 
 [[rachunek]]
 krok = "kwota_wylaczona"
-dzialanie = "zero"
-z = ["krok.naruszenie"]
-wynik = "0"
+dzialanie = "iloczyn"
+z = ["dane.koszt_transakcji", "krok.udzial"]
+wynik = "20000.00"
 podstawy = [3]
 
 [[rachunek]]
+krok = "koszt_zaliczony"
+dzialanie = "ustal"
+z = ["dane.zaliczono_do_kosztow"]
+wynik = true
+podstawy = [4]
+
+[[rachunek]]
 krok = "zmniejszenie_kosztow"
-dzialanie = "zero"
-z = ["krok.naruszenie"]
-wynik = "0"
+dzialanie = "mniejsza"
+z = ["krok.kwota_wylaczona", "dane.koszty_okresu"]
+wynik = "20000.00"
 podstawy = [4]
 
 [[rachunek]]
 krok = "zwiekszenie_przychodu"
-dzialanie = "zero"
-z = ["krok.naruszenie"]
-wynik = "0"
+dzialanie = "roznica"
+z = ["krok.kwota_wylaczona", "krok.zmniejszenie_kosztow"]
+wynik = "0.00"
 podstawy = [4]
 
-[[pominiete]]
-pole = "platnosc"
-powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
-
-[[pominiete]]
-pole = "koszt_transakcji"
-powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
-
-[[pominiete]]
-pole = "zaliczono_do_kosztow"
-powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
-
-[[pominiete]]
-pole = "koszty_okresu"
-powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
-
-[[pominiete]]
-pole = "data_faktury"
-powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
-
-[[pominiete]]
-pole = "przez_rachunek"
-powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
-
-[[pominiete]]
-pole = "sprzedawca_vat_czynny"
-powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
-
-[[pominiete]]
-pole = "rachunek_w_wykazie"
-powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
-
-[[pominiete]]
-pole = "adnotacja_podzielonej"
-powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
-
-[[pominiete]]
-pole = "zaplacono_podzielona"
-powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
-
-[[pominiete]]
-pole = "rachunek_banku"
-powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
-
-[[pominiete]]
-pole = "rozlicza_nabywca"
-powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
-
-[[pominiete]]
-pole = "po_platnosci"
-powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
-
 [wynik]
-kwota_wylaczona = "0"
-zmniejszenie_kosztow = "0"
-zwiekszenie_przychodu = "0"
+kwota_wylaczona = "20000.00"
+zmniejszenie_kosztow = "20000.00"
+zwiekszenie_przychodu = "0.00"
 
 [ustalenia]
-naruszenie = "BRAK"
+naruszenie = "INNY_RACHUNEK"
 
 [[podstawa]]
 eli = "DU/2018/646"

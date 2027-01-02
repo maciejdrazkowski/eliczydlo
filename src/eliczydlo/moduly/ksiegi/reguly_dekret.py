@@ -15,6 +15,8 @@ from eliczydlo.moduly.ksiegi.dane_dekret import (
 )
 from eliczydlo.moduly.ksiegi.podstawy import (
     BIEZACO,
+    BIEZACO_PKT_1,
+    BIEZACO_PKT_2,
     CHRONOLOGIA,
     DEKRETACJA,
     KORYGUJACE,
@@ -33,6 +35,7 @@ from eliczydlo.silnik.firma import Ksiega
 from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie, kwota_tekst
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno
+from eliczydlo.silnik.podstawa import Podstawa
 from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Kwota, Obliczenie
 from eliczydlo.silnik.wybor import Gdy, Wiersz, Wybor
@@ -303,14 +306,23 @@ def _sprawdz_przeliczenie(
         )
 
 
+def _podstawa_ujecia(d: DaneDekretu) -> tuple[Podstawa, ...]:
+    # Pkt 3 dotyczy tylko wpłat i wypłat gotówką, czekami i wekslami obcymi, więc bez konta z listy gotówkowej go nie cytujemy.
+    # Pozostały zapis opiera się na zapisie w okresie (art. 20 ust. 1) i bieżącym prowadzeniu (art. 24 ust. 5 pkt 1 i 2).
+    if d.konta_w_dniu:
+        return (BIEZACO,)
+    return (ZDARZENIE, BIEZACO_PKT_1, BIEZACO_PKT_2)
+
+
 def _ujecie_na_biezaco(r: Rachunek, d: DaneDekretu) -> None:
+    podstawa = _podstawa_ujecia(d)
     w_dniu = r.porownaj_dni(
         "zaksiegowano_w_dniu_operacji",
         "Zaksięgowano w dniu operacji",
         d.data_zaksiegowania,
         Relacja.ROWNE,
         d.polecenie.data_operacji,
-        (BIEZACO,),
+        podstawa,
     )
     # Brak konta z `w_dniu` albo inny dzień zapisu to nie odmowa, tylko brak tego skutku.
     na_biezaco = bool(d.konta_w_dniu) and w_dniu
@@ -319,7 +331,7 @@ def _ujecie_na_biezaco(r: Rachunek, d: DaneDekretu) -> None:
         if na_biezaco
         else "Brak konta ujmowanego na bieżąco albo zapis zrobiono innego dnia."
     )
-    r.ustal("na_biezaco", "Ujęte na bieżąco", na_biezaco, opis, (BIEZACO,))
+    r.ustal("na_biezaco", "Ujęte na bieżąco", na_biezaco, opis, podstawa)
 
 
 def _niepelny(pole: str) -> Odmowa:

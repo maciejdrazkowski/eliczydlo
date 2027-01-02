@@ -62,3 +62,19 @@ ogloszono = false
 [autor]
 sesja = "67-K1-N10-4-2"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B39"
+dzien = 2027-01-02
+skrot = "4d2306b6c6a2cc2b25b4bf934e8305fd379771f7571a9d6966de49a670b09f47"
+podstawy = ["DU/2000/1037 art. 274 § 2", "DU/1997/926 art. 116b § 1", "DU/2000/1037 art. 270 pkt 2"]
+rachunek = "brak ogloszenia: terminy wezwania i zakazu podzialu nie biegna (KSH 279, 286 § 1)"
+
+[sprawdzenie.ustalenia]
+"oznaczenie_firmy" = "w likwidacji"
+"odpowiadaja_likwidatorzy" = true
+"ogloszono" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/1037 art. 279. Tylko drugi rachunek podaje: DU/2000/1037 art. 270 pkt 2."

@@ -30,7 +30,7 @@ class RodzajUlgi(Enum):
 
 @dataclass(frozen=True, slots=True)
 class DaneRodzajuStawki:
-    # True dla zaległości w VAT albo w akcyzie, bo tylko one wchodzą w art. 56b.
+    # True dla zaległości w podatku od towarów i usług; tylko dla niej działa art. 56ba.
     podatek_vat: bool
     ujawnienie: Ujawnienie
     termin_deklaracji: date | None
@@ -42,8 +42,10 @@ class DaneRodzajuStawki:
     nalezna: Decimal | None
     # Dzień po terminie płatności; na ten dzień czyta się płacę minimalną.
     dzien_po_terminie: date
-    # Dodatkowe zobowiązanie z art. 112b albo 112c ustawy o VAT wyłącza art. 56b (art. 56ba).
+    # Dodatkowe zobowiązanie z art. 112b albo 112c ustawy o VAT wyłącza art. 56b w VAT (art. 56ba).
     sankcja_vat: bool
+    # True dla zaległości w podatku akcyzowym, która wchodzi w art. 56b; art. 56ba jej nie wyłącza.
+    podatek_akcyzowy: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +95,7 @@ class PoliczStawke:
     nalezna: Decimal | None
     dzien_po_terminie: date
     sankcja_vat: bool
+    podatek_akcyzowy: bool = False
 
 
 @dataclass(frozen=True, slots=True)

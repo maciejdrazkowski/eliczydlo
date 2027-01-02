@@ -47,3 +47,18 @@ koszty_uznane = "3000.00"
 [autor]
 sesja = "332-E41-PitZwolnienia"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B74"
+dzien = 2027-01-02
+skrot = "fd06d9672ef30b0b7387254cf0b95060910c854bc730bc2d9aa47a9b1ff70cef"
+podstawy = ["DU/1991/350 art. 22 ust. 3b", "DU/1991/350 art. 21 ust. 1 pkt 152–154"]
+rachunek = "Opodatkowane: 88528.00 − 85527.00 = 3001.00; koszty uznane = min(3000.00; 3001.00) = 3000.00."
+
+[sprawdzenie.wynik]
+"opodatkowane" = "3001.00"
+"koszty_uznane" = "3000.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 21 ust. 44. Tylko drugi rachunek podaje: DU/1991/350 art. 21 ust. 1 pkt 152–154."

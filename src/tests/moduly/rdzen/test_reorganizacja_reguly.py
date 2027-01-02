@@ -131,6 +131,18 @@ PRZEKSZTALCENIE_WYNIKI: list[tuple[str, DanePrzeksztalceniaSpolki, Cechy, dict[s
         {"drugie_przed_uchwala": False},
     ),
     (
+        "010",
+        _przeksztalcenie(None, None, w_upadlosci=True),
+        ZOO,
+        {"przeksztalcenie_dozwolone": False, "zawiadomienia_wymagane": False},
+    ),
+    (
+        "011",
+        _przeksztalcenie(None, None, dzieli=True),
+        ZOO,
+        {"przeksztalcenie_dozwolone": False, "zawiadomienia_wymagane": False},
+    ),
+    (
         "012",
         _przeksztalcenie(None, None, wszyscy=True),
         CYWILNA,
@@ -191,20 +203,6 @@ def test_przeksztalcenie_drugie_bez_pierwszego_to_odmowa_009(przepisy: ZbiorPrze
     with pytest.raises(Odmowa) as blad:
         _liczy(PRZEKSZTALCENIE_SPOLKI, dane, ZOO, UCHWALA, przepisy)
     assert (blad.value.kod, blad.value.pole) == ("rdzen.brak_pierwszego_zawiadomienia", "pierwsze")
-
-
-def test_przeksztalcenie_w_upadlosci_to_odmowa_010(przepisy: ZbiorPrzepisow) -> None:
-    dane = _przeksztalcenie(None, None, w_upadlosci=True)
-    with pytest.raises(Odmowa) as blad:
-        _liczy(PRZEKSZTALCENIE_SPOLKI, dane, ZOO, UCHWALA, przepisy)
-    assert (blad.value.kod, blad.value.pole) == ("rdzen.przeksztalcenie_zakazane", "w_upadlosci")
-
-
-def test_przeksztalcenie_dzielacej_majatek_to_odmowa_011(przepisy: ZbiorPrzepisow) -> None:
-    dane = _przeksztalcenie(None, None, dzieli=True)
-    with pytest.raises(Odmowa) as blad:
-        _liczy(PRZEKSZTALCENIE_SPOLKI, dane, ZOO, UCHWALA, przepisy)
-    assert (blad.value.kod, blad.value.pole) == ("rdzen.przeksztalcenie_zakazane", "dzieli_majatek_w_likwidacji")
 
 
 def test_przeksztalcenie_spolka_cywilna_bez_odpowiedzi_to_odmowa_014(przepisy: ZbiorPrzepisow) -> None:

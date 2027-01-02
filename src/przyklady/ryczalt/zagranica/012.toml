@@ -132,3 +132,18 @@ podstawy = []
 [autor]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B48"
+dzien = 2027-01-02
+skrot = "79e11e208b8c5c70a5f59741762dc75c857707d7391138d55560465d43827ff0"
+podstawy = ["DU/2026/1585 art. 3 pkt 3 lit. a, art. 4 ust. 1", "DU/1998/930 art. 12 ust. 1 pkt 4"]
+rachunek = "od 2027 r. przychód punktu 4 z podmiotu powiązanego – pole punkt4_powiazany puste albo true."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.zagranica_powiazany"
+pole = "kraje.0.punkt4_powiazany"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 27 ust. 8; DU/1991/350 art. 27 ust. 9; DU/1991/350 art. 27g ust. 1; DU/1991/350 art. 27g ust. 2; DU/1998/930 art. 12 ust. 13; DU/2026/1585 art. 4 ust. 1. Tylko drugi rachunek podaje: DU/2026/1585 art. 3 pkt 3 lit. a, art. 4 ust. 1."

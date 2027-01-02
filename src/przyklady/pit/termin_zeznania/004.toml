@@ -103,3 +103,19 @@ w_terminie = true
 [autor]
 sesja = "334-E43-PitZaliczki"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B74"
+dzien = 2027-01-02
+skrot = "d4a998ef01fda75aa113543d00f89e4c293c9ca0474b1ec02ba66cca5c232b5f"
+podstawy = ["DU/1991/350 art. 45 ust. 1"]
+rachunek = "Złożono 2027-04-30 (ostatni dzień, piątek): w terminie."
+
+[sprawdzenie.ustalenia]
+"uznane_za_zlozone" = 2027-04-30
+"ostatni_dzien" = 2027-04-30
+"w_terminie" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 45c ust. 1 pkt 2."

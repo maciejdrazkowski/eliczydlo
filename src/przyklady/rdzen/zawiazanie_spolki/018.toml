@@ -1,6 +1,6 @@
 opis = "Umowa 2.03.2026, zgłoszona 1.03.2026, przed umową: odmowa."
 na_dzien = 2026-03-02
-brak = ["czas_trwania", "odmowa_prawomocna", "wpis", "wklady_wniesione", "oswiadczenie"]
+brak = ["czas_trwania", "odmowa_prawomocna", "wpis", "wklady_wniesione", "oswiadczenie", "oswiadczenie_dolaczono"]
 
 [cechy]
 forma = "SPOLKA_ZOO"
@@ -122,3 +122,18 @@ podstawy = [6]
 [autor]
 sesja = "308-E28-RdzenB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B42"
+dzien = 2027-01-02
+skrot = "7194ca724fd7534163b0c9bd02bba21517ed206f649de89beb2058c072949aed"
+podstawy = ["DU/2000/1037 art. 164 § 1", "DU/2000/1037 art. 161 § 1"]
+rachunek = "Zgłoszenie 2026-03-01 jest wcześniejsze niż umowa 2026-03-02."
+
+[sprawdzenie.odmowa]
+kod = "rdzen.zgloszenie_przed_umowa"
+pole = "zgloszono"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 1 ust. 1; DU/2000/1037 art. 157 § 1; DU/2000/1037 art. 157(1) § 1; DU/2000/1037 art. 161; DU/2000/1037 art. 169 § 1; DU/2000/1037 art. 169 § 2. Tylko drugi rachunek podaje: DU/2000/1037 art. 161 § 1; DU/2000/1037 art. 164 § 1."

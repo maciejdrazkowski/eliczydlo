@@ -45,3 +45,13 @@ podstawy = [2]
 [autor]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B47"
+dzien = 2027-01-02
+skrot = "9c900a2010e50def92b115966b11af5ef6262381d72102712d5985bf54c14245"
+podstawy = ["DU/1998/930 art. 4 ust. 1 pkt 11"]
+rachunek = "Tłumacz bez zatrudnienia do istoty zawodu: osobiste wykonywanie (art. 4 ust. 1 pkt 11), więc wolny zawód."
+
+[sprawdzenie.ustalenia]
+"wolny_zawod" = true

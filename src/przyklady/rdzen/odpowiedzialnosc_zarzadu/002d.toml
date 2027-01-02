@@ -123,3 +123,20 @@ solidarnie = false
 [autor]
 sesja = "307-E27-RdzenA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B40"
+dzien = 2027-01-02
+skrot = "bb9a394b60b2cc9b20efce8ea641e87474af3ffca677b8da1bf80152da98be1f"
+podstawy = ["DU/2000/1037 art. 299 § 4"]
+rachunek = "obowiązek złożenia wniosku powstał w czasie egzekucji przez zarząd przymusowy: wyłączenie, 50000.00 - 50000.00 = 0.00"
+
+[sprawdzenie.wynik]
+"do_zaplaty" = "0"
+
+[sprawdzenie.ustalenia]
+"solidarnie" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/1037 art. 299 § 1; DU/2000/1037 art. 299 § 2."

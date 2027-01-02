@@ -109,3 +109,17 @@ odliczenie = "1000.00"
 [autor]
 sesja = "264-E12-Pit-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B37"
+dzien = 2027-01-02
+skrot = "0e1c8e6d2e171fb5491412c977e72c12d9871afa35ab864079137c7c94e75f50"
+podstawy = ["DU/1991/350 art. 26 ust. 1 pkt 6 i ust. 7e"]
+rachunek = "BEZ_LIMITU 1000.00 - 0.00 = 1000.00 (dochod tak); BEZ_LIMITU 500.00 - 0.00 (dochod nie) = 0.00; razem 1000.00"
+
+[sprawdzenie.wynik]
+"odliczenie" = "1000.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 26 ust. 1 pkt 6; DU/1991/350 art. 26 ust. 7a pkt 12; DU/1991/350 art. 26 ust. 7a pkt 14; DU/1991/350 art. 26 ust. 7a pkt 3a; DU/1991/350 art. 26 ust. 7a pkt 7; DU/1991/350 art. 26 ust. 7a pkt 8; DU/1991/350 art. 26 ust. 7b; DU/1991/350 art. 26 ust. 7e. Tylko drugi rachunek podaje: DU/1991/350 art. 26 ust. 1 pkt 6 i ust. 7e."

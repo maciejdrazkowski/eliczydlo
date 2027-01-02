@@ -63,6 +63,7 @@ class DaneZawiazania:
     wpis: date | None
     wklady_wniesione: date | None
     oswiadczenie: date | None
+    oswiadczenie_dolaczono: bool | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +78,8 @@ class ZapiszZawiazanie:
     odmowa_prawomocna: date | None
     wklady_wniesione: date | None
     oswiadczenie: date | None
+    # Przy wzorcu z dniem wpisu wymagane: bez odpowiedzi reguła odmawia, bo od niej zależy termin oświadczenia.
+    oswiadczenie_dolaczono: bool | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +115,7 @@ class WierszZawiazania:
     odmowa_prawomocna: date | None
     wklady_wniesione: date | None
     oswiadczenie: date | None
+    oswiadczenie_dolaczono: bool | None
 
 
 @dataclass(frozen=True, slots=True)

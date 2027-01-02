@@ -45,3 +45,13 @@ podstawy = [2]
 [autor]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B47"
+dzien = 2027-01-02
+skrot = "5c2cb133e29f9bbf69e84c8f518273a4daa526e61437be224329da2c7025692f"
+podstawy = ["DU/1998/930 art. 4 ust. 1 pkt 11"]
+rachunek = "Tłumacz bez zatrudnienia do istoty zawodu: wolny zawód; stawka VAT (czynny) nie wpływa na kwalifikację."
+
+[sprawdzenie.ustalenia]
+"wolny_zawod" = true

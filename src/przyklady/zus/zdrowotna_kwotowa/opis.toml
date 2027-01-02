@@ -1,4 +1,4 @@
-pytanie = "Ile wynosi miesięczna składka zdrowotna właściciela ze składki kwotowej z przeciętnego wynagrodzenia za dany miesiąc?"
+pytanie = "Ile wynosi miesięczna składka zdrowotna liczona od przeciętnego wynagrodzenia: przy JDG i spółce cywilnej za osobę współpracującą (75 %), przy spółce z o.o. za jedynego wspólnika (100 %)? Nie dotyczy składki właściciela JDG."
 dzien = "dzien_zdarzenia"
 
 [pola]

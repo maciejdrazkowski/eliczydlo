@@ -79,3 +79,17 @@ termin = 2027-12-31
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B46"
+dzien = 2027-01-02
+skrot = "815553186ff836c5dc4357ac9458294d1e3f04a830093aa8147b26474291e2ea"
+podstawy = ["DU/1998/930 art. 12 ust. 7"]
+rachunek = "Pierwszy przychód z najmu 2027-12-10 w grudniu: termin do końca roku 2027-12-31; brak daty złożenia, więc skutek nieustalony."
+
+[sprawdzenie.ustalenia]
+"termin" = 2027-12-31
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5; DU/1998/930 art. 12 ust. 8a."

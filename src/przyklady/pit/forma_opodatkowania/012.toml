@@ -59,3 +59,19 @@ forma = "LINIOWY"
 [autor]
 sesja = "331-E40-PitWaluty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B72"
+dzien = 2027-01-02
+skrot = "1856a1953c93bdccad498a6fbd537d8fe53e06fdd2c58ddc22aa9a8584420f3c"
+podstawy = ["DU/1991/350 art. 9a ust. 2"]
+rachunek = "Brak pierwszego przychodu w 2026, więc termin z ust. 2 nie wystąpił; oświadczenie 2026-09-01 przed końcem roku: art. 30c."
+
+[sprawdzenie.ustalenia]
+"spoznione" = false
+"utrata_liniowego" = false
+"forma" = "LINIOWY"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 9a ust. 3."

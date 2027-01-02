@@ -29,3 +29,13 @@ podstawy = [1]
 [autor]
 sesja = "206-V2-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B55"
+dzien = 2027-01-02
+skrot = "3e28695bc1cd3a13f4496ae6b736a34578f811990e29fd48d7e98cdcd2119825"
+podstawy = ["DU/2004/535 art. 20 ust. 1"]
+rachunek = "firma zwolniona z VAT nie wykazuje WDT"
+
+[sprawdzenie.odmowa]
+kod = "vat.wdt_tylko_czynny"

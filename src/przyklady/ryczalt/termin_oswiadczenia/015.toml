@@ -88,3 +88,17 @@ skutek = "przyjete"
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B46"
+dzien = 2027-01-02
+skrot = "87347e82ac0fdefd9c17a6c31a2f2c673109f5d68eb0f013c86180d8e1354117"
+podstawy = ["DU/1998/930 art. 9 ust. 1"]
+rachunek = "Pierwszy przychód 2027-12-01 w grudniu: termin do 2027-12-31; złożono 2027-12-31, w ostatnim dniu, więc w terminie."
+
+[sprawdzenie.ustalenia]
+"skutek" = "przyjete"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5."

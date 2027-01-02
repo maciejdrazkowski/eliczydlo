@@ -23,3 +23,8 @@ kurs_z_wlasciwego_dnia = "Kurs z ostatniego dnia roboczego przed zdarzeniem"
 "pit.przeliczenie_kurs" = "kurs nie jest większy od zera"
 "pit.przeliczenie_kwota" = "kwota w walucie nie jest większa od zera"
 "pit.przeliczenie_waluta_pln" = "kwota jest w złotych, bez waluty"
+
+[[watpliwosc]]
+pole = "kwota_wal"
+jednostka = "art. 11a ust. 1 i 2"
+opis = "Przepis każe przeliczyć kwotę według kursu średniego, a o zaokrągleniu nie mówi. Program zaokrągla wartosc_zl do grosza od połowy, bo taką kwotę zapisuje się w księdze. To konwencja programu. Wartość przed zaokrągleniem podaje wartosc_surowa."

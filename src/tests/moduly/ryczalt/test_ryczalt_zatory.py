@@ -142,7 +142,14 @@ PRZYKLADY = [
                       stan=StanZatoru(Decimal("3000"), Decimal(0), (ResztaZatoru(2026, Decimal("3000")),),
                                       ZLOZENIE_2026)),
               okres=ROK_2029, zlozenie=date(2030, 4, 30), czesci=(_czesc(D_170, "2000"),)),
-        {"po_zatorach.D_170": "0", "reszty_uzyte": "2000", "nierozliczone": "1000"}, id="Z10"),
+        {"po_zatorach.D_170": "0", "reszty_uzyte": "2000", "nierozliczone": "0"}, id="Z10"),
+    # Reszta z 2026 roku w miesiącu 2029 r.: koniec odliczenia przypada 31.12.2029, czyli po końcu czerwca, więc zostaje.
+    pytest.param(
+        _dane(replace(BAZA_WIERZYTELNOSC, kwota=Decimal("3000"), brutto=Decimal("3000"),
+                      stan=StanZatoru(Decimal("3000"), Decimal(0), (ResztaZatoru(2026, Decimal("3000")),),
+                                      ZLOZENIE_2026)),
+              okres=Okres.miesiac(2029, 6), zlozenie=date(2030, 4, 30), czesci=(_czesc(D_170, "2000"),)),
+        {"po_zatorach.D_170": "0", "reszty_uzyte": "2000", "nierozliczone": "1000"}, id="Z10_miesiac"),
     pytest.param(
         _dane(replace(BAZA_WIERZYTELNOSC, kwota=Decimal("3000"), brutto=Decimal("3000"),
                       stan=StanZatoru(Decimal("3000"), Decimal(0), (ResztaZatoru(2026, Decimal("3000")),),

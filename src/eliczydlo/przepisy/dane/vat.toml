@@ -755,6 +755,16 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 90b ust. 1 ustawy o VAT (60 miesięcy od miesiąca nabycia)"
 
+# Tekst DU/2025/775 (stan 16.05.2025) ma ten sam okres w art. 90b ust. 1, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "60"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90b ust. 1" }]
+
 [[fakt.wersja]]
 od = 2026-08-26
 od_rodzaj = "znany_od"
@@ -769,6 +779,16 @@ jednostka = "MIESIACE"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 90b ust. 6 ustawy o VAT (12 miesięcy dla pojazdu do 15 000 zł)"
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma ten sam okres w art. 90b ust. 6, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "12"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90b ust. 6" }]
 
 [[fakt.wersja]]
 od = 2026-08-26
@@ -996,6 +1016,17 @@ podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 3" }, { eli = "DU/1
 klucz = "vat.kurs_nbp_dzien"
 nazwa = "Dzień kursu NBP przy przeliczeniu kwoty z waluty obcej"
 gdzie_szukac = "art. 31a ust. 1 ustawy o VAT (ostatni dzień roboczy przed dniem powstania obowiązku)"
+
+# Teksty DU/2024/361 (stan 7.02.2024) i DU/2025/775 mają w art. 31a ust. 1 tę samą zasadę, więc wersja zaczyna się od starszego.
+[[termin.wersja]]
+od = 2024-02-07
+do = 2026-01-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wzor = { typ = "przed_dniach_roboczych", liczba = 1 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 31a ust. 1" }]
 
 # Kurs z ostatniego dnia roboczego przed dniem powstania obowiązku, tak jak w tekście DU/2026/1263.
 [[termin.wersja]]

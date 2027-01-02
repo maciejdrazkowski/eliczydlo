@@ -101,6 +101,11 @@ eli = "DU/2023/1893"
 jednostka = "§ 1"
 cytat = "Od dnia 1 stycznia 2024 r. ustala się minimalne wynagrodzenie za pracę w wysokości 4242 zł."
 
+[[podstawa]]
+eli = "DU/2017/1831"
+jednostka = "§ 5 ust. 2"
+cytat = "Kwoty należnych składek na ubezpieczenia społeczne oraz na ubezpieczenie zdrowotne podlegają zaokrągleniu do pełnych groszy w górę, jeżeli końcówka jest równa lub wyższa od 0,50 grosza, lub w dół, jeżeli jest niższa od 0,50 grosza."
+
 [[rachunek]]
 krok = "koszty_z_odpisami"
 dzialanie = "suma"
@@ -148,7 +153,7 @@ krok = "skladka_zdrowotna"
 dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
 z = ["krok.skladka_surowa"]
 wynik = "2250.00"
-podstawy = [1]
+podstawy = [1, 6]
 
 [wynik]
 podstawa_zdrowotna = "25000.00"

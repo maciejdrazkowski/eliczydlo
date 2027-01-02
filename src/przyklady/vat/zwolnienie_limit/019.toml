@@ -23,3 +23,17 @@ podstawy = []
 [autor]
 sesja = "95-W6-PrzykladyB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B56"
+dzien = 2027-01-02
+skrot = "a782a685007438b1359a5f2b0bea76c6ecbe3ed38fc1909d0c619ac319dd9ae1"
+podstawy = ["DU/2004/535 art. 113 ust. 1, 1a, 2, 5, 11"]
+rachunek = "Podatnik czynny, zwolnienie z limitu nie dotyczy."
+
+[sprawdzenie.odmowa]
+kod = "vat.limit_czynny"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2004/535 art. 113 ust. 1, 1a, 2, 5, 11."

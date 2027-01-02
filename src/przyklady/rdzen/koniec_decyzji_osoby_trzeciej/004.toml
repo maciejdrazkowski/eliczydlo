@@ -17,3 +17,17 @@ podstawy = []
 [autor]
 sesja = "308-E28-RdzenB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B38"
+dzien = 2027-01-02
+skrot = "a6232a791420c9e4e37a6fb92f6440819cd13467740f2b08991136e257cb51fe"
+podstawy = ["DU/1997/926 art. 118 § 1"]
+rachunek = "płatność 2023-10-10 jest przed 2023-10-11: program nie zna reguły na ten dzień, brak wyniku"
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1997/926 art. 118 § 1."

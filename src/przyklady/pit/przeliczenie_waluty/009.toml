@@ -48,3 +48,14 @@ podstawy = [1]
 [autor]
 sesja = "331-E40-PitWaluty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B77"
+dzien = 2027-01-02
+skrot = "88477b3d94014349518ff922b5b6857097534a0b0ab794972d3b2a50bb1eeb08"
+podstawy = ["DU/1991/350 art. 11a ust. 1"]
+rachunek = "Waluta PLN: przeliczenie kursem nie dotyczy."
+
+[sprawdzenie.odmowa]
+kod = "pit.przeliczenie_waluta_pln"
+pole = "waluta"

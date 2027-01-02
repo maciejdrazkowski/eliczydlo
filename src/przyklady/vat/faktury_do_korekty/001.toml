@@ -93,3 +93,20 @@ korekta_potrzebna = true
 [autor]
 sesja = "170-E2-PrzykladyVatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B53"
+dzien = 2027-01-02
+skrot = "0b5bf7091f294d80df3d82a6a6285ecc571cd66dd0ddcfa6a563716080e50542"
+podstawy = ["DU/2004/535 art. 113 ust. 5"]
+rachunek = "Utrata zwolnienia przy fakturze nr 3 (kolejnosc_utraty = 3): zwolnione faktury nr 3 i 4 są od tej czynności wzwyż, nr 2 jest wcześniej."
+
+[sprawdzenie.ustalenia]
+"faktura.2" = false
+"faktura.3" = true
+"faktura.4" = true
+"korekta_potrzebna" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 106j ust. 1 pkt 1."

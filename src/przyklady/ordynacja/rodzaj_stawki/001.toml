@@ -10,6 +10,7 @@ vat = "CZYNNY"
 
 [dane]
 podatek_vat = true
+podatek_akcyzowy = false
 ujawnienie = "KOREKTA_WLASNA"
 termin_deklaracji = 2026-01-26
 korekta = 2026-07-27
@@ -44,7 +45,7 @@ cytat = "zapłaty zaległości podatkowej w ciągu 7 dni od dnia złożenia kore
 [[podstawa]]
 eli = "DU/1997/926"
 jednostka = "art. 12 § 5"
-cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+cytat = "Jeżeli ostatni dzień terminu przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
 
 [[rachunek]]
 krok = "ordynacja.obnizona_korekta.ustawowy"
@@ -98,6 +99,11 @@ podstawy = [1, 2]
 [[pominiete]]
 pole = "dzien_po_terminie"
 powod = "w tej gałęzi płaca minimalna nie jest czytana"
+podstawy = []
+
+[[pominiete]]
+pole = "podatek_akcyzowy"
+powod = "zaleglosc dotyczy VAT, wiec regula nie czyta pola akcyzy"
 podstawy = []
 
 [autor]

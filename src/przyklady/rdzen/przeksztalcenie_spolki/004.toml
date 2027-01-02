@@ -127,3 +127,21 @@ drugie_przed_uchwala = true
 [autor]
 sesja = "270-E18-Rdzen"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B40"
+dzien = 2027-01-02
+skrot = "af1509ba656de1856500a538464180c73d97ebf3902702ce3207b5589e0c1427"
+podstawy = ["DU/2000/1037 art. 551 § 1, § 4", "DU/2000/1037 art. 560 § 1"]
+rachunek = "pierwsze 2027-05-10 w terminie; drugie 2027-05-24: odstęp 14 dni (nie krótszy niż 2 tygodnie), przed uchwałą"
+
+[sprawdzenie.ustalenia]
+"przeksztalcenie_dozwolone" = true
+"zawiadomienia_wymagane" = true
+"pierwsze_w_terminie" = true
+"odstep_zachowany" = true
+"drugie_przed_uchwala" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/1037 art. 551 § 4. Tylko drugi rachunek podaje: DU/2000/1037 art. 551 § 1, § 4."

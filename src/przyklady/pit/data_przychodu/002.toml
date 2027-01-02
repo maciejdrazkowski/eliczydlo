@@ -56,3 +56,14 @@ data_przychodu = 2026-03-10
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B72"
+dzien = 2027-01-02
+skrot = "50f553c32d1b32b0c7af667335e20f99bcc08cf493823be2563f164c36a40c00"
+podstawy = ["DU/1991/350 art. 14 ust. 1c"]
+rachunek = "Brak zapłaty; wykonanie 2026-03-10 przed fakturą 2026-03-12; przychód 2026-03-10."
+
+[sprawdzenie.ustalenia]
+"jest_przychodem" = true
+"data_przychodu" = 2026-03-10

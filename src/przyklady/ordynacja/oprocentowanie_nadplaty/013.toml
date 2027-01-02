@@ -52,11 +52,6 @@ eli = "DU/1997/926"
 jednostka = "art. 76b § 1d"
 cytat = "Jeżeli odrębne przepisy nie stanowią inaczej, do oprocentowania zwrotu podatku stosuje się odpowiednio przepisy art. 78 § 1 i 2."
 
-[[podstawa]]
-eli = "DU/1997/926"
-jednostka = "art. 78 § 3 pkt 3 lit. a"
-cytat = "jeżeli nadpłata nie została zwrócona w terminie 30 dni od dnia wydania decyzji stwierdzającej nadpłatę"
-
 [[rachunek]]
 krok = "termin_zwrotu.ustawowy"
 dzialanie = "przesun:DNI"
@@ -90,14 +85,14 @@ krok = "oprocentowanie_surowe"
 dzialanie = "zero"
 z = ["krok.przysluguje"]
 wynik = "0"
-podstawy = [6]
+podstawy = [4]
 
 [[rachunek]]
 krok = "oprocentowanie"
 dzialanie = "zero"
 z = ["krok.przysluguje"]
 wynik = "0"
-podstawy = [6]
+podstawy = [4]
 
 [[pominiete]]
 pole = "zrodlo"

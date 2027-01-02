@@ -156,3 +156,23 @@ pomoc_wykluczona = true
 [autor]
 sesja = "171-E3-PrzykladyPitA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B68"
+dzien = 2027-01-02
+skrot = "012fcf2758d3d075e52bc0a7eb0ced662eea8ed7fb9da88e6146b1ac1206763f"
+podstawy = ["DU/1991/350 art. 26e ust. 3d", "DU/1991/350 art. 26e ust. 3h", "DU/1991/350 art. 26e ust. 7 pkt 3"]
+rachunek = "Pomoc wyklucza odliczenia z ust. 3d, więc brak wyższej ulgi centrum: MATERIALY 1000 × 100 % = 1000 (ust. 7 pkt 3); koszty budynków i usług centrum nie są przyjęte (cbr_przyjete = 0)."
+
+[sprawdzenie.wynik]
+"przyslugujace_surowe" = "1000.00"
+"przyslugujace" = "1000.00"
+"cbr_przyjete" = "0.00"
+"dodatkowe" = "0.00"
+
+[sprawdzenie.ustalenia]
+"pomoc_wykluczona" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 26e ust. 3d."

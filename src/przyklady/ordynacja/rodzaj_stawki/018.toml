@@ -10,6 +10,7 @@ vat = "CZYNNY"
 
 [dane]
 podatek_vat = true
+podatek_akcyzowy = false
 ujawnienie = "KOREKTA_PO_UPOWAZNIENIU"
 zaplata = 2026-01-26
 zanizenie = "30000"
@@ -78,6 +79,11 @@ dzialanie = "ustal"
 z = ["dane.ujawnienie", "dane.podatek_vat", "dane.sankcja_vat"]
 wynik = "PODWYZSZONA"
 podstawy = [1]
+
+[[pominiete]]
+pole = "podatek_akcyzowy"
+powod = "zaleglosc dotyczy VAT, wiec regula nie czyta pola akcyzy"
+podstawy = []
 
 [autor]
 sesja = "266-E14-Ord-Ulgi"

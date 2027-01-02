@@ -85,18 +85,18 @@ def test_utrata_spolek_odmawia(przepisy: Przepisy, cechy: Cechy, kod: str) -> No
     assert blad.value.kod == kod
 
 
-def test_podatek_zaokraglony_do_grosza(przepisy: Przepisy) -> None:
-    # Jedna trzecia z podatku 100 to 33,333... zł, w groszach 33,33.
-    wynik = _utrata(przepisy, _rok(2025, "1", "3", "100"))
-    assert wynik.kwota("dochod_do_doliczenia").wartosc == Decimal("1")
-    assert wynik.kwota("podatek_do_odliczenia").wartosc == Decimal("33.33")
+def test_czesc_proporcjonalna_bez_zaokraglenia(przepisy: Przepisy) -> None:
+    # Z podatku 200 od podstawy 4000 połowa, czyli 2000 z kwalifikowanego, daje 100 zł do odliczenia.
+    wynik = _utrata(przepisy, _rok(2025, "2000", "4000", "200"))
+    assert wynik.kwota("dochod_do_doliczenia").wartosc == Decimal("2000")
+    assert wynik.kwota("podatek_do_odliczenia").wartosc == Decimal("100")
 
 
-def test_polowa_grosza_w_gore_w_obu_kwotach(przepisy: Przepisy) -> None:
-    # 0,005 zł idzie w górę do 0,01 zł zarówno przy dochodzie, jak i przy podatku.
-    wynik = _utrata(przepisy, _rok(2025, "0.005", "1", "1"))
-    assert wynik.kwota("dochod_do_doliczenia").wartosc == Decimal("0.01")
-    assert wynik.kwota("podatek_do_odliczenia").wartosc == Decimal("0.01")
+def test_polowa_grosza_bez_zaokraglenia_w_obu_kwotach(przepisy: Przepisy) -> None:
+    # Część 0,005 z podatku 1 zł zostaje 0,005 zł, bo art. 30ca ust. 13 nie zaokrągla.
+    wynik = _utrata(przepisy, _rok(2025, "0.10", "20", "1"))
+    assert wynik.kwota("dochod_do_doliczenia").wartosc == Decimal("0.10")
+    assert wynik.kwota("podatek_do_odliczenia").wartosc == Decimal("0.005")
 
 
 def test_jeden_rok_na_koniec_2025(przepisy: Przepisy) -> None:

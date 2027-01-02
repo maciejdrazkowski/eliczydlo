@@ -19,6 +19,7 @@ from eliczydlo.moduly.ksiegi.dane_dekret import (
     ZapiszDekret,
     ZrodloKursu,
 )
+from eliczydlo.moduly.ksiegi.podstawy import BIEZACO, BIEZACO_PKT_1, BIEZACO_PKT_2, ZDARZENIE
 from eliczydlo.moduly.ksiegi.reguly_dekret import WYBOR_DEKRET
 from eliczydlo.przepisy.zbior import wczytaj
 from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, Opodatkowanie, StatusVat
@@ -310,4 +311,30 @@ def test_przyklad_dekretu_odmawia(
         _licz(dane, cechy)
     assert blad.value.kod == kod
     assert blad.value.pole == pole
+
+
+def test_na_biezaco_bez_konta_gotowkowego_nie_cytuje_pkt_3() -> None:
+    # Brak konta z listy gotówkowej: ust. 5 pkt 3 nie dotyczy zapisu, a skutek na bieżąco i dzień zapisu
+    # opierają się na art. 20 ust. 1 oraz art. 24 ust. 5 pkt 1 i 2.
+    obliczenie = _licz(
+        _dane([_poz(Strona.WN, "402", "100.00"), _poz(Strona.MA, "100", "100.00")], zaksiegowano=DZIEN),
+        SPOLKA_ZOO,
+    )
+    podstawy = (ZDARZENIE, BIEZACO_PKT_1, BIEZACO_PKT_2)
+    assert obliczenie.ustalenie("na_biezaco").wartosc is False
+    assert obliczenie.ustalenie("na_biezaco").przepisy == podstawy
+    assert obliczenie.ustalenie("zaksiegowano_w_dniu_operacji").przepisy == podstawy
+
+
+def test_na_biezaco_z_kontem_gotowkowym_cytuje_pkt_3() -> None:
+    obliczenie = _licz(
+        _dane(
+            [_poz(Strona.WN, "402", "100.00"), _poz(Strona.MA, "100", "100.00")],
+            konta_w_dniu=("100",), zaksiegowano=DZIEN,
+        ),
+        SPOLKA_ZOO,
+    )
+    assert obliczenie.ustalenie("na_biezaco").wartosc is True
+    assert obliczenie.ustalenie("na_biezaco").przepisy == (BIEZACO,)
+    assert obliczenie.ustalenie("zaksiegowano_w_dniu_operacji").przepisy == (BIEZACO,)
 

@@ -1,0 +1,150 @@
+opis = "Nabycie 01.2027 za 2 400 zł VAT, wartość 14 000 zł, zmiana na mieszane w 12. miesiącu: pojazd do 15 000 zł, korekta w dół o 49/60."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zmiana = "NA_MIESZANE"
+podatek = "2400"
+wartosc_poczatkowa = "14000"
+udzial_przed = "0.50"
+proporcja = "1"
+
+[dane.miesiac_nabycia]
+od = 2027-01-01
+do = 2027-01-31
+
+[dane.miesiac_zmiany]
+od = 2027-12-01
+do = 2027-12-31
+
+[[fakt]]
+id = "okres"
+klucz = "vat.pojazd_korekta_miesiace"
+wartosc = "60"
+podstawy = [2]
+
+[[fakt]]
+id = "tani"
+klucz = "vat.pojazd_korekta_miesiace_tani"
+wartosc = "12"
+podstawy = [5]
+
+[[fakt]]
+id = "prog"
+klucz = "vat.korekta_prog_srodka"
+wartosc = "15000"
+podstawy = [5]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 90b ust. 1 pkt 1"
+cytat = "podatnik jest obowiązany do dokonania korekty kwoty podatku naliczonego odliczonej przy nabyciu, imporcie lub wytworzeniu tego pojazdu"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 90b ust. 1"
+cytat = "w ciągu 60 miesięcy, licząc od miesiąca, w którym odpowiednio nabyto, dokonano importu lub oddano do używania pojazd samochodowy"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 90b ust. 4"
+cytat = "w kwocie proporcjonalnej do pozostałego okresu korekty"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 90b ust. 5"
+cytat = "kwota korekty, o której mowa w ust. 1, powinna uwzględniać proporcję określoną w art. 90"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 90b ust. 6"
+cytat = "W przypadku pojazdów samochodowych o wartości początkowej nieprzekraczającej 15 000 zł korekty, o której mowa w ust. 1, dokonuje się, jeżeli zmiana ich wykorzystywania nastąpiła w okresie 12 miesięcy"
+
+[[rachunek]]
+krok = "koniec_okna"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.miesiac_nabycia.od", "fakt.tani"]
+wynik = 2028-01-01
+podstawy = [5]
+
+[[rachunek]]
+krok = "w_oknie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["na_dzien", "krok.koniec_okna"]
+wynik = true
+podstawy = [5]
+
+[[rachunek]]
+krok = "wartosc_do_progu"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.wartosc_poczatkowa", "fakt.prog"]
+wynik = true
+podstawy = [5]
+
+[[rachunek]]
+krok = "miesiace_przed_zmiana"
+dzialanie = "ustal"
+z = ["dane.miesiac_nabycia.od", "dane.miesiac_zmiany.od"]
+wynik = "11"
+podstawy = [2]
+
+[[rachunek]]
+krok = "pozostale"
+dzialanie = "roznica"
+z = ["fakt.okres", "krok.miesiace_przed_zmiana"]
+wynik = "49"
+podstawy = [3]
+
+[[rachunek]]
+krok = "udzial_po"
+dzialanie = "zero"
+z = ["dane.zmiana"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "roznica_udzialow"
+dzialanie = "roznica"
+z = ["krok.udzial_po", "dane.udzial_przed"]
+wynik = "-0.50"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatek_zmiany"
+dzialanie = "iloczyn"
+z = ["dane.podatek", "krok.roznica_udzialow", "dane.proporcja"]
+wynik = "-1200.00"
+podstawy = [4]
+
+[[rachunek]]
+krok = "licznik"
+dzialanie = "iloczyn"
+z = ["krok.podatek_zmiany", "krok.pozostale"]
+wynik = "-58800.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "korekta_surowa"
+dzialanie = "iloraz"
+z = ["krok.licznik", "fakt.okres"]
+wynik = "-980.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "korekta"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.korekta_surowa"]
+wynik = "-980.00"
+podstawy = [2]
+
+[wynik]
+korekta = "-980.00"
+
+[autor]
+sesja = "559-G5-Vat"
+dzien = 2027-01-02

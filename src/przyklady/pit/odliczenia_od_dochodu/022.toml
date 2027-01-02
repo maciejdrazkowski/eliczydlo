@@ -1,4 +1,4 @@
-opis = "Krew 0,769231 litra, 130 zł za litr: 100,00003 zł, wynik 100,00 zł."
+opis = "Krew 0,45 litra, 130 zł za litr: 58,50 zł, wynik 58,50 zł."
 na_dzien = 2026-12-31
 brak = ["internet_pierwszy_rok"]
 
@@ -15,7 +15,7 @@ dochod = "100000.00"
 
 [[dane.darowizny]]
 rodzaj = "KREW"
-litry = "0.769231"
+litry = "0.45"
 
 [[podstawa]]
 eli = "DU/1991/350"
@@ -81,44 +81,23 @@ wynik = "0"
 podstawy = [4]
 
 [[rachunek]]
-krok = "darowizna.0.surowa"
-dzialanie = "iloczyn"
-z = ["fakt.rekompensata_0", "dane.darowizny.0.litry"]
-wynik = "100.00003"
-podstawy = [2]
-
-[[rachunek]]
-krok = "darowizna.0.wartosc"
-dzialanie = "iloczyn"
-z = ["krok.darowizna.0.surowa", "fakt.mnoznik_0"]
-wynik = "100.00003"
-podstawy = [2]
-
-[[rachunek]]
 krok = "darowizna.0"
-dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
-z = ["krok.darowizna.0.wartosc"]
-wynik = "100"
+dzialanie = "iloczyn"
+z = ["fakt.rekompensata_0", "dane.darowizny.0.litry", "fakt.mnoznik_0"]
+wynik = "58.50"
 podstawy = [2]
 
 [[rachunek]]
 krok = "darowizny.suma"
 dzialanie = "suma"
 z = ["krok.darowizna.0"]
-wynik = "100"
+wynik = "58.50"
 podstawy = [3]
 
 [[rachunek]]
 krok = "darowizny.limit_surowy"
 dzialanie = "iloczyn"
 z = ["dane.dochod", "fakt.udzial"]
-wynik = "6000"
-podstawy = [3]
-
-[[rachunek]]
-krok = "darowizny.limit_zaokraglony"
-dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
-z = ["krok.darowizny.limit_surowy"]
 wynik = "6000"
 podstawy = [3]
 
@@ -132,7 +111,7 @@ podstawy = [3]
 [[rachunek]]
 krok = "darowizny.limit"
 dzialanie = "wieksza"
-z = ["krok.darowizny.limit_zaokraglony", "krok.darowizny.limit_zero"]
+z = ["krok.darowizny.limit_surowy", "krok.darowizny.limit_zero"]
 wynik = "6000"
 podstawy = [3]
 
@@ -140,7 +119,7 @@ podstawy = [3]
 krok = "darowizny"
 dzialanie = "mniejsza"
 z = ["krok.darowizny.suma", "krok.darowizny.limit"]
-wynik = "100"
+wynik = "58.50"
 podstawy = [3]
 
 [[rachunek]]
@@ -153,7 +132,7 @@ podstawy = [5]
 [wynik]
 zwiazki = "0.00"
 internet = "0.00"
-darowizny = "100.00"
+darowizny = "58.50"
 darowizny_odrebne = "0.00"
 
 [autor]

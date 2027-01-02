@@ -81,3 +81,17 @@ skutek = "bez_zmiany"
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B46"
+dzien = 2027-01-02
+skrot = "dc11eea0bcd00e059603082f4aab2618dd47c05c679a6d16df6729f712c6a4db"
+podstawy = ["DU/1998/930 art. 9 ust. 1 i 1b", "DU/1997/926 art. 12 § 5"]
+rachunek = "Działalność trwa (rozpoczyna = false), cechy wskazują ryczałt; oświadczenie po terminie 22.02.2027, więc wybór z lat poprzednich trwa (art. 9 ust. 1b)."
+
+[sprawdzenie.ustalenia]
+"skutek" = "bez_zmiany"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 9 ust. 1. Tylko drugi rachunek podaje: DU/1998/930 art. 9 ust. 1 i 1b."

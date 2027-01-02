@@ -283,3 +283,25 @@ strata_razem = "3000.00"
 [autor]
 sesja = "330-E39-PitBR"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B73"
+dzien = 2027-01-02
+skrot = "64a3c74260b2072edf4dab7e902a2e86118248dc4021fa553b30e3b2e0f6f462"
+podstawy = ["DU/1991/350 art. 30ca ust. 1, 3, 4, 6", "DU/1991/350 art. 30ca ust. 7, 9a, 10", "DU/1991/350 art. 26e ust. 1 zd. 2, ust. 8", "DU/1997/926 art. 63 par. 1"]
+rachunek = "prawo 1: strata 3000.00, w IP Box 0; podstawa 5 % = 0 zl (zaokr. art. 63 par. 1 OP); podatek 5 % = 0 zl."
+
+[sprawdzenie.wynik]
+"podstawa" = "0.00"
+"podatek" = "0.00"
+"dochod_wylaczony" = "-3000.00"
+"dochod_poza_5" = "0.00"
+"przychod_razem" = "1000.00"
+"koszt_razem" = "4000.00"
+"dochod_razem" = "0.00"
+"br_razem" = "0.00"
+"strata_razem" = "3000.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 26e ust. 8; DU/1991/350 art. 30ca ust. 1; DU/1991/350 art. 30ca ust. 10; DU/1997/926 art. 63 § 1. Tylko drugi rachunek podaje: DU/1991/350 art. 26e ust. 1 zd. 2, ust. 8; DU/1991/350 art. 30ca ust. 1, 3, 4, 6; DU/1991/350 art. 30ca ust. 7, 9a, 10; DU/1997/926 art. 63 par. 1."

@@ -1,4 +1,4 @@
-opis = "Reszta 3 000 zł z 2026 roku jeszcze do odliczenia w 2029 roku, bo od końca 2026 minęły trzy lata, więc odlicza się 2 000 zł i zostaje 1 000 zł."
+opis = "Reszta 3 000 zł z 2026 roku jeszcze do odliczenia w 2029 roku, bo od końca 2026 minęły trzy lata, więc odlicza się 2 000 zł, a pozostałe 1 000 zł przepada."
 na_dzien = 2029-12-31
 brak = ["koniec_rozliczen"]
 
@@ -217,10 +217,10 @@ podstawy = []
 
 [[rachunek]]
 krok = "nierozliczone"
-dzialanie = "suma"
-z = ["krok.reszta.s1.2026"]
-wynik = "1000"
-podstawy = []
+dzialanie = "zero"
+z = ["krok.reszty_uzyte"]
+wynik = "0"
+podstawy = [4]
 
 [[rachunek]]
 krok = "po_zmniejszeniu.D_170"
@@ -241,7 +241,7 @@ podstawy = []
 zwiekszenia = "0"
 zmniejszenia_uzyte = "0"
 reszty_uzyte = "2000"
-nierozliczone = "1000"
+nierozliczone = "0"
 
 [autor]
 sesja = "329-E38-Zatory"

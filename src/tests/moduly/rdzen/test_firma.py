@@ -130,7 +130,8 @@ def _gdzie_termin(przepisy: ZbiorPrzepisow, cechy: Cechy, zmiana: ZmianaDanych, 
         (JDG, ZmianaDanych.ADRES, date(2026, 3, 10), "CEIDG", date(2026, 3, 17)),
         (JDG, ZmianaDanych.RACHUNEK_FIRMOWY, date(2026, 3, 10), "CEIDG, część dla urzędu skarbowego", date(2026, 3, 17)),
         (SPOLKA_CYWILNA, ZmianaDanych.ADRES, date(2025, 1, 2), "urząd skarbowy, NIP-2", date(2025, 1, 9)),
-        (SPOLKA_CYWILNA, ZmianaDanych.NAZWISKO, date(2026, 3, 10), "CEIDG wspólnika", date(2026, 3, 17)),
+        (SPOLKA_CYWILNA, ZmianaDanych.NAZWISKO, date(2026, 3, 10), "CEIDG wspólnika i urząd skarbowy, NIP-2", date(2026, 3, 17)),
+        (SPOLKA_CYWILNA, ZmianaDanych.OBYWATELSTWO, date(2026, 3, 10), "CEIDG wspólnika", date(2026, 3, 17)),
         (SPOLKA_ZOO, ZmianaDanych.RACHUNEK_FIRMOWY, date(2026, 3, 10), "urząd skarbowy, NIP-8", date(2026, 3, 17)),
         (SPOLKA_ZOO, ZmianaDanych.ADRES, date(2026, 3, 10), "KRS", date(2026, 3, 17)),
         (SPOLKA_ZOO, ZmianaDanych.PKD, date(2025, 1, 2), "KRS", date(2025, 1, 9)),
@@ -161,6 +162,24 @@ def test_data_dzialalnosci_jdg_nie_ma_terminu(przepisy: ZbiorPrzepisow) -> None:
     assert obliczenie.ustalenie("gdzie").wartosc == "CEIDG"
     assert _bez_terminu(obliczenie) is True
     assert obliczenie.termin("rdzen.termin_zmiany_ceidg") is None
+
+
+def test_nazwisko_wspolnika_ma_termin_ceidg_i_nip(przepisy: ZbiorPrzepisow) -> None:
+    # Nazwisko wspólnika zgłasza się w CEIDG wspólnika i w NIP-2 spółki, każde w 7 dni od zmiany.
+    obliczenie = policz(
+        ZGLOSZENIE_ZMIANY,
+        DaneZmiany(zmiana=ZmianaDanych.NAZWISKO),
+        cechy=SPOLKA_CYWILNA,
+        na_dzien=date(2026, 3, 10),
+        przepisy=przepisy,
+    )
+    assert obliczenie.ustalenie("gdzie").wartosc == "CEIDG wspólnika i urząd skarbowy, NIP-2"
+    termin_ceidg = obliczenie.termin("rdzen.termin_zmiany_ceidg")
+    termin_nip = obliczenie.termin("rdzen.termin_aktualizacji_nip")
+    assert termin_ceidg is not None
+    assert termin_nip is not None
+    assert termin_ceidg.dzien == date(2026, 3, 17)
+    assert termin_nip.dzien == date(2026, 3, 17)
 
 
 def test_zoo_dane_osoby_odmawiaja(przepisy: ZbiorPrzepisow) -> None:

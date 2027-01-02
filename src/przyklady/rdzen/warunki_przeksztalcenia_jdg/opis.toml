@@ -11,7 +11,7 @@ akt_zalozycielski = "czy jest akt założycielski"
 [kwoty]
 
 [ustalenia]
-brakuje = "nazwy niespełnionych warunków po przecinku, albo nic"
+brakuje = "nazwy brakujących warunków po przecinku, w tej kolejności: plan przekształcenia, opinia biegłego, oświadczenie o przekształceniu, powołanie organów, akt założycielski; albo „nic”"
 komplet = "czy wszystkie warunki są spełnione"
 
 [odmowy]

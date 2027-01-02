@@ -142,3 +142,28 @@ dodatnia = true
 [autor]
 sesja = "331-E40-PitWaluty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B77"
+dzien = 2027-01-02
+skrot = "b07bcd8562977afd0fe6a6167b573dfe16473497295f6bfd3ae6f3b135c7f4dc"
+podstawy = ["DU/1991/350 art. 24c ust. 1", "DU/1991/350 art. 24c ust. 2 pkt 1", "DU/1991/350 art. 11a ust. 1", "DU/1991/350 art. 24c ust. 10"]
+rachunek = "1000.00 x 4.2000 = 4200.00; 1000.00 x 4.2500 = 4250.00; Y-X = 50.00; dodatnia 50.00, ujemna 0.00."
+
+[sprawdzenie.wynik]
+"kwota_waluta" = "1000"
+"kurs_poczatkowy" = "4.2000"
+"kurs_zaplaty" = "4.2500"
+"wartosc_poczatkowa_surowa" = "4200.0000"
+"wartosc_zaplaty_surowa" = "4250.0000"
+"wartosc_poczatkowa" = "4200.00"
+"wartosc_zaplaty" = "4250.00"
+"roznica_dodatnia" = "50.00"
+"roznica_ujemna" = "0"
+
+[sprawdzenie.ustalenia]
+"dodatnia" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 24c ust. 2; DU/1991/350 art. 24c ust. 3. Tylko drugi rachunek podaje: DU/1991/350 art. 11a ust. 1; DU/1991/350 art. 24c ust. 10."

@@ -1,5 +1,5 @@
-opis = "Zeznanie za 2024 bez złożenia; termin z ustawy z 2025 r. to 30.04.2025, środa, bez przesunięcia."
-na_dzien = 2024-12-31
+opis = "Zeznanie za 2026 bez złożenia; termin 30.04.2027, piątek, bez przesunięcia."
+na_dzien = 2026-12-31
 brak = ["zlozono", "wyjazd"]
 
 [cechy]
@@ -9,7 +9,7 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
-rok = "2024"
+rok = "2026"
 rezydencja = "POLSKA"
 
 [[pominiete]]
@@ -43,35 +43,61 @@ czesc = "dzien"
 wartosc = "30"
 podstawy = [1]
 
+[[fakt]]
+id = "opp_miesiace"
+klucz = "pit.opp_korekta_miesiace"
+dzien = 2027-04-30
+wartosc = "1"
+podstawy = [2]
+
 [[podstawa]]
-eli = "DU/2025/163"
+eli = "DU/1991/350"
 jednostka = "art. 45 ust. 1"
 cytat = "w terminie od dnia 15 lutego do dnia 30 kwietnia roku następującego po roku podatkowym"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 45c ust. 1 pkt 2"
+cytat = "jeżeli została dokonana w ciągu miesiąca od upływu terminu dla złożenia zeznania podatkowego"
 
 [[rachunek]]
 krok = "koniec_roku"
 dzialanie = "koniec_roku"
 z = ["na_dzien"]
-wynik = 2024-12-31
+wynik = 2026-12-31
 podstawy = []
 
 [[rachunek]]
 krok = "wzor"
 dzialanie = "data_roku"
 z = ["krok.koniec_roku", "fakt.wzor_lat", "fakt.wzor_miesiac", "fakt.wzor_dzien"]
-wynik = 2025-04-30
+wynik = 2027-04-30
 podstawy = [1]
 
 [[rachunek]]
 krok = "ostatni_dzien"
 dzialanie = "przyjmij"
 z = ["krok.wzor"]
-wynik = 2025-04-30
+wynik = 2027-04-30
 podstawy = [1]
 
 [ustalenia]
-ostatni_dzien = 2025-04-30
+ostatni_dzien = 2027-04-30
 
 [autor]
-sesja = "334-E43-PitZaliczki"
+sesja = "452-P25-KasowaTermin"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B74"
+dzien = 2027-01-02
+skrot = "04bc61dcaa87750f473709e96ecaa34a14fd2939ad2d02fe0fd317d312e5cf72"
+podstawy = ["DU/1991/350 art. 45 ust. 1"]
+rachunek = "Brak złożenia: złożenie w dniu 2026-12-31 uznane za 2027-02-15; ostatni dzień 2027-04-30; w terminie."
+
+[sprawdzenie.ustalenia]
+"ostatni_dzien" = 2027-04-30
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 45c ust. 1 pkt 2."

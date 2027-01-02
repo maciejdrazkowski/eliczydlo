@@ -3,7 +3,7 @@ dzien = "dzien_zdarzenia"
 
 [pola]
 miesiac = "miesiąc składki; od jego pierwszego dnia czyta się stawkę, minimum i udział"
-miesiace = "miesiące od początku roku składkowego do miesiąca poprzedniego, każdy z przychodami, kosztami i składkami"
+miesiace = "miesiące od stycznia roku, w którym leży miesiąc poprzedzający miesiąc składki, do tego miesiąca włącznie; każdy wiersz ma kwoty tylko swojego miesiąca, nie narastająco. Przychody i koszty to wszystkie kwoty miesiąca; przychody i koszty zbycia, zawieszenia oraz bez podatku są ich częścią; inne_przychody i inne_koszty są dodatkowe; odpisy_sprzed_2022 to osobne odliczenie."
 limit_zaliczki = "limit składki na skali, czyli zaliczka na podatek; brak przy podatku liniowym"
 zwolniony = "czy miesiąc jest zwolniony z art. 82 ust. 8 do 9a"
 powod_zwolnienia = "tekst powodu zwolnienia, który trafia do wyniku zwolnienia"
@@ -15,5 +15,5 @@ skladka_zdrowotna = "składka zdrowotna za miesiąc"
 [ustalenia]
 
 [odmowy]
-"zus.zdrowotna_nie_firma" = "spółka nie płaci składki zdrowotnej, płacą ją jej wspólnicy"
+"zus.zdrowotna_nie_firma" = "spółka nie płaci składki zdrowotnej, płacą ją jej wspólnicy. Przy formie SPOLKA_CYWILNA i opodatkowaniu SKALA albo LINIOWY liczy się składkę wspólnika od jego udziału w przychodach i kosztach; odmowa zus.zdrowotna_nie_firma dotyczy U_WSPOLNIKOW, CIT i CIT_ESTONSKI."
 "zus.zdrowotna_od_przychodu" = "ryczałt: składkę liczy się od progów przychodu, nie od dochodu miesiąca"

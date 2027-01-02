@@ -12,11 +12,11 @@ spolka_opodatkowana_w_ue = "czy spółka jest opodatkowana w UE lub EOG"
 uzasadnienie_ekonomiczne = "czy wkład ma uzasadnienie gospodarcze, brak gdy nie odpowiedziano"
 
 [kwoty]
-dochod = "dochód z wkładu, 0 gdy wkład jest zwolniony"
+dochod = "dochód z wkładu; ujemny oznacza stratę; 0 gdy wkład jest zwolniony"
 
 [ustalenia]
 zwolnienie = "czy wkład jest zwolniony z art. 21 ust. 1 pkt 109"
-zeznanie = "zeznanie, w którym wykazuje się dochód"
+zeznanie = "nazwa formularza, w którym wykazuje się dochód, np. PIT-38, albo „brak” przy zwolnieniu"
 
 [odmowy]
 "rdzen.aport_brak_uzasadnienia" = "przy przedsiębiorstwie z przejętymi wartościami nie wiadomo, czy wkład ma uzasadnienie gospodarcze"

@@ -24,6 +24,7 @@ from eliczydlo.moduly.ordynacja.dane_kontrola_kas import (
     ZapiszKontroleKas,
 )
 from eliczydlo.moduly.ordynacja.dane_postepowania import DodajPostepowanie, PodatekPostepowania, RodzajPostepowania
+from eliczydlo.moduly.ordynacja.podstawy import KAS_83_1C
 from eliczydlo.moduly.ordynacja.reguly_kontrola_kas import PRAWO_DO_KOREKTY_KAS
 from eliczydlo.moduly.ordynacja.usluga_korekta import sprawdz_korekte
 from eliczydlo.przepisy.zbior import wczytaj
@@ -123,16 +124,16 @@ def _licz(dzien: date, kontrola: KontrolaKas) -> tuple[bool, str, bool, bool]:
             (False, "PO_TERMINIE_KAS", False, False),
             id="12-02-po-przesunieciu",
         ),
-        pytest.param(date(2026, 12, 1), _wynik(), (True, "BRAK", False, True), id="12-03-pierwszy-dzien"),
-        pytest.param(date(2026, 12, 15), _wynik(), (True, "BRAK", False, True), id="12-03-ostatni-dzien"),
+        pytest.param(date(2026, 12, 1), _wynik(), (True, "BRAK", True, True), id="12-03-pierwszy-dzien"),
+        pytest.param(date(2026, 12, 15), _wynik(), (True, "BRAK", True, True), id="12-03-ostatni-dzien"),
         pytest.param(
-            date(2026, 12, 16), _wynik(), (False, "PO_TERMINIE_KAS", False, False), id="12-03-po-terminie"
+            date(2026, 12, 16), _wynik(), (False, "PO_TERMINIE_KAS", True, False), id="12-03-po-terminie"
         ),
         pytest.param(date(2026, 12, 16), _wynik(False), (True, "BRAK", False, False), id="12-04-bez-nieprawidlowosci"),
         pytest.param(
             date(2026, 12, 17),
             _wynik(uwzgledniono=date(2026, 12, 18)),
-            (False, "PO_TERMINIE_KAS", False, False),
+            (False, "PO_TERMINIE_KAS", True, False),
             id="12-05-przed-uwzglednieniem",
         ),
         pytest.param(
@@ -144,7 +145,7 @@ def _licz(dzien: date, kontrola: KontrolaKas) -> tuple[bool, str, bool, bool]:
         pytest.param(
             date(2027, 1, 19),
             _wynik(przeksztalcono=date(2027, 1, 20)),
-            (False, "PO_TERMINIE_KAS", False, False),
+            (False, "PO_TERMINIE_KAS", True, False),
             id="12-06-przed-przeksztalceniem",
         ),
         pytest.param(
@@ -192,6 +193,19 @@ def test_przyklad_12_10_korekta_przed_21_10_2026_odmawia_brakiem_reguly() -> Non
     with pytest.raises(Odmowa) as blad:
         _licz(date(2026, 10, 20), _kontrola())
     assert blad.value.kod == "przepisy.brak_reguly"
+
+
+def test_przyklad_12_03_nie_cofa_ustalen_cytuje_art_83_ust_1c() -> None:
+    # Art. 83 ust. 1c: po wyniku z nieprawidłowościami korekta nie cofa ustaleń, w terminie i po terminie.
+    for dzien in (date(2026, 12, 15), date(2026, 12, 16)):
+        obliczenie = policz(
+            PRAWO_DO_KOREKTY_KAS,
+            DaneKorektyKas(dzien=dzien, kontrola=_wynik()),
+            cechy=JDG,
+            na_dzien=dzien,
+            przepisy=PRZEPISY,
+        )
+        assert KAS_83_1C in obliczenie.ustalenie("nie_cofa_ustalen").przepisy
 
 
 @pytest.fixture

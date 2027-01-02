@@ -136,3 +136,16 @@ korekta = false
 [autor]
 sesja = "207-V3-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B54"
+dzien = 2027-01-02
+skrot = "63cb0650b5c0c31703c02a1e75ed6e3947ae2b2e9578070671e8599927eaf0db"
+podstawy = ["DU/2004/535 art. 91 ust. 2", "DU/2004/535 art. 91 ust. 7a"]
+rachunek = "0.00 - brak korekty"
+
+[sprawdzenie.wynik]
+"kwota_razem" = "0.00"
+
+[sprawdzenie.ustalenia]
+"korekta" = false

@@ -374,3 +374,25 @@ strata_razem = "0.00"
 [autor]
 sesja = "330-E39-PitBR"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B73"
+dzien = 2027-01-02
+skrot = "7b00e7993fc0c0270a52239f4d4b86befcdf93c8bde84f143c74a9f2d7a191a3"
+podstawy = ["DU/1991/350 art. 30ca ust. 1, 3, 4, 6", "DU/1991/350 art. 30ca ust. 7, 9a, 10", "DU/1991/350 art. 26e ust. 1 zd. 2, ust. 8", "DU/1997/926 art. 63 par. 1"]
+rachunek = "prawo 1: dochod 60000.00 - straty 2000.00 - B+R 5000.00 = 53000.00; wskaznik (1.00*1,3)/(1.00) -> 1; w 5 % 53000.00; poza 5 % 0.00; prawo 1: wskaznik ograniczony do 1 (art. 30ca ust. 6); podstawa 5 % = 53000 zl (zaokr. art. 63 par. 1 OP); podatek 5 % = 2650 zl."
+
+[sprawdzenie.wynik]
+"podstawa" = "53000"
+"podatek" = "2650"
+"dochod_wylaczony" = "60000.00"
+"dochod_poza_5" = "0.00"
+"przychod_razem" = "100000.00"
+"koszt_razem" = "40000.00"
+"dochod_razem" = "60000.00"
+"br_razem" = "5000.00"
+"strata_razem" = "0.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 26e ust. 8; DU/1991/350 art. 30ca ust. 1; DU/1991/350 art. 30ca ust. 10; DU/1991/350 art. 30ca ust. 4; DU/1991/350 art. 30ca ust. 6; DU/1997/926 art. 63 § 1. Tylko drugi rachunek podaje: DU/1991/350 art. 26e ust. 1 zd. 2, ust. 8; DU/1991/350 art. 30ca ust. 1, 3, 4, 6; DU/1991/350 art. 30ca ust. 7, 9a, 10; DU/1997/926 art. 63 par. 1."

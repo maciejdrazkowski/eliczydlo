@@ -4,17 +4,17 @@ dzien = "koniec_roku_podatkowego"
 [pola]
 podstawa_po_ulgach = "podstawa po ulgach, od zera"
 strata_ze_zrodla = "strata ze źródła, od zera"
-wierzytelnosci = "kwota ulgi z wierzytelności, od zera"
-zobowiazania = "kwota ulgi ze zobowiązań, od zera"
-wierzytelnosci_uregulowane = "wierzytelności uregulowane w roku, od zera"
-zobowiazania_uregulowane = "zobowiązania uregulowane w roku, od zera"
+wierzytelnosci = "kwota wierzytelności, która zmniejsza podstawę w roku (ust. 1 pkt 1), a przy stracie zwiększa ją (ust. 2 pkt 1), od zera"
+zobowiazania = "kwota zobowiązania nieuregulowanego w roku, które zwiększa podstawę (ust. 1 pkt 2) albo zmniejsza stratę (ust. 2 pkt 2), od zera"
+wierzytelnosci_uregulowane = "kwota wcześniej odliczona albo doliczona od wierzytelności uregulowanej w roku (ust. 7), od zera"
+zobowiazania_uregulowane = "kwota wcześniej doliczona albo odliczona od zobowiązania uregulowanego w roku (ust. 8), od zera"
 reszty = "nieodliczone reszty z lat poprzednich: rok prawa i kwota"
 
 [kwoty]
 zmniejszenie_roku = "Zmniejszenie podstawy z prawa roku"
 zmniejszenie_z_lat = "Zmniejszenie z ważnych reszt"
 zmniejszenie = "Zmniejszenie podstawy razem"
-zwiekszenie = "Zwiększenie podstawy z zobowiązań"
+zwiekszenie = "Zwiększenie podstawy z zobowiązań i uregulowanych wierzytelności (przy stracie różnica)"
 strata_po = "Strata po zmniejszeniach"
 reszta_razem = "Niewykorzystane prawo roku i ważne reszty"
 

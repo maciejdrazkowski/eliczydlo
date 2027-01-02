@@ -41,3 +41,13 @@ cytat = "Jeżeli zawiązanie spółki nie zostało zgłoszone do sądu rejestrow
 [autor]
 sesja = "308-E28-RdzenB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B43"
+dzien = 2027-01-02
+skrot = "8184c9225262d0b93b1587542ba598faf55fb4775ae0aed7d859cd4dc74c1ea5"
+podstawy = ["DU/2000/1037 art. 169 § 1"]
+rachunek = "2026-03-02 + 6 miesiecy = 2026-09-02 (akt notarialny)"
+
+[sprawdzenie.ustalenia]
+"termin_zgloszenia" = 2026-09-02

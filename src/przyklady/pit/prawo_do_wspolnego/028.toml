@@ -67,3 +67,13 @@ podstawy = []
 [autor]
 sesja = "265-E13-Pit-Wspolne"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B76"
+dzien = 2027-01-02
+skrot = "75ac599d5ee5aa3a4c74cff14978fa14a035e6b4b769f2c85709296d0d9d6fa2"
+podstawy = []
+rachunek = "Dzień 2025-12-31 przed 1.01.2026: granica zakresu programu."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"

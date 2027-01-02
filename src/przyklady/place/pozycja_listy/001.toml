@@ -170,3 +170,18 @@ niedobor = false
 [autor]
 sesja = "348-E48-PlaceB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B38"
+dzien = 2027-01-02
+skrot = "e1f138ddd0b7c289f38a896e9ba1eeeca6ac1e2e8c0028a722205cd36f4fc14c"
+podstawy = []
+rachunek = "netto = 5000.00 + 0.00 - 685.50 - 388.31 - 188.00 - 0.00 = 3738.19; koszt = 5000.00 + 896.50 + 122.50 + 5.00 + 0.00 = 6024.00"
+
+[sprawdzenie.wynik]
+"netto" = "3738.19"
+"naleznosc_od_osoby" = "0.00"
+"koszt_pracodawcy" = "6024.00"
+
+[sprawdzenie.ustalenia]
+"niedobor" = false

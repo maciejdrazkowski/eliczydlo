@@ -10,6 +10,7 @@ vat = "CZYNNY"
 
 [dane]
 podatek_vat = true
+podatek_akcyzowy = false
 ujawnienie = "UJAWNIONE_W_KONTROLI"
 zaplata = 2026-01-26
 zanizenie = "24030.01"
@@ -52,6 +53,11 @@ podstawy = [1]
 [[pominiete]]
 pole = "zanizenie"
 powod = "przy sankcji VAT próg nie jest czytany"
+podstawy = []
+
+[[pominiete]]
+pole = "podatek_akcyzowy"
+powod = "zaleglosc dotyczy VAT, wiec regula nie czyta pola akcyzy"
 podstawy = []
 
 [autor]

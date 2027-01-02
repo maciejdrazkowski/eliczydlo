@@ -42,6 +42,15 @@ NOWE_PLIKI: tuple[str, ...] = (
     "test_scripts_przenies_zbior.py",
     "test_scripts_zakres_kroku.py",
     "test_sciezki_prywatne.py",
+    # Karty i sposoby doradcy, mapa prawa, zmiany ustaw i dane ryczałtu czytają tylko nowy kod i skrypty.
+    "scripts/test_karta_b01.py",
+    "scripts/test_karty_doradcy.py",
+    "test_licencje_czcionek.py",
+    "test_mapa_prawa.py",
+    "test_raport_ustawy.py",
+    "test_ryczalt_dane.py",
+    "test_scripts_sposoby_doradcy.py",
+    "test_scripts_zmiany_ustawy.py",
 )
 
 _KATALOG_TESTOW = Path(__file__).resolve().parent

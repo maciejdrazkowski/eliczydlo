@@ -36,10 +36,11 @@ from eliczydlo.moduly.ryczalt.podstawy import (
     odmowa_brak_odpowiedzi,
 )
 from eliczydlo.silnik.firma import Ksiega
+from eliczydlo.silnik.kwoty import Jednostka
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.podstawa import Podstawa
-from eliczydlo.silnik.rachunek import Rachunek
+from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.wybor import Brak, Gdy, Stan, Wiersz, Wybor
 
@@ -78,6 +79,16 @@ def _wykaz_brak_danych(pole: str, pelne: bool) -> Odmowa:
     )
 
 
+def _niskocenny_ponad_prog() -> Odmowa:
+    return Odmowa(
+        "ryczalt.wykaz_niskocenny_ponad_prog",
+        "Składnik niskocenny o wartości początkowej powyżej progu z art. 22d ust. 1 PIT nie może być wpisany do wykazu.",
+        "Zmień grupę na środek trwały albo popraw wartość początkową.",
+        pole="wartosc_poczatkowa",
+        przepisy=(PIT_22D_1,),
+    )
+
+
 def _poza_wykazem(r: Rachunek, opis: str, przepisy: tuple[Podstawa, ...]) -> Obliczenie:
     r.ustal("podlega", "Składnik wchodzi do wykazu", False, opis, przepisy)
     return r.wynik()
@@ -110,6 +121,12 @@ def _pierwsze_brakujace(d: DaneWykazu, pelne: bool) -> str | None:
 def wykaz_skladnika(r: Rachunek, d: DaneWykazu) -> Obliczenie:
     if d.rodzaj is RodzajSkladnika.MIESZKALNY:
         return _poza_wykazem(r, "Lokal mieszkalny i grunt z nim związany nie wchodzą do wykazu.", (R_8_5_1,))
+    if d.grupa is GrupaSkladnika.NISKOCENNY and d.wartosc_poczatkowa is not None:
+        # Próg bierzemy z przepisów (art. 22d ust. 1 PIT), a brak wartości zostaje przy dotychczasowym wyłączeniu.
+        prog = r.przepis("pit.amort_niskocenny_prog_zl")
+        wartosc = r.dana("wartosc_poczatkowa", "Wartość początkowa", d.wartosc_poczatkowa, Jednostka.ZL)
+        if r.porownaj("ponad_prog", "Wartość przekracza próg", wartosc, Relacja.WIEKSZE, prog, (PIT_22D_1,)):
+            raise _niskocenny_ponad_prog()
     if d.grupa in (GrupaSkladnika.NISKOCENNY, GrupaSkladnika.KROTKOTRWALY):
         return _poza_wykazem(
             r, "Składnik niskocenny albo krótkotrwały nie wchodzi do wykazu.", (PIT_22D_1, PIT_22D_2)

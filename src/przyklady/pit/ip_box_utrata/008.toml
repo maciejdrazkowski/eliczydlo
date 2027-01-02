@@ -26,7 +26,7 @@ podstawy = [1]
 
 [[rachunek]]
 krok = "dochod_do_doliczenia"
-dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+dzialanie = "suma"
 z = ["krok.kwalifikowane"]
 wynik = "1000.00"
 podstawy = [1]
@@ -61,7 +61,7 @@ podstawy = [1]
 
 [[rachunek]]
 krok = "podatek_do_odliczenia"
-dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+dzialanie = "suma"
 z = ["krok.podatki_lat"]
 wynik = "50.00"
 podstawy = [1]

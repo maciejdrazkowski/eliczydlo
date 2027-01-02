@@ -29,3 +29,17 @@ podstawy = []
 [autor]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B46"
+dzien = 2027-01-02
+skrot = "db1d0599d4fc0d49ef511185907028917467b759d94525a797cef28f2164dd22"
+podstawy = ["DU/1998/930 art. 6 ust. 1 i art. 9 ust. 1"]
+rachunek = "Opodatkowanie SKALA (księga KPIR): ryczałt nie jest tu formą opodatkowania, więc program odmawia."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.inna_forma"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 6 ust. 1 i art. 9 ust. 1."

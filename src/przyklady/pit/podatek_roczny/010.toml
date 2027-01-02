@@ -1,37 +1,126 @@
-opis = "Spółka cywilna bez wspólnika: program nie liczy podatku, bo podatek płaci wspólnik, a nie spółka."
+opis = "Skala, dochód 119 999 zł, o 1 zł poniżej progu 120 000 zł: podatek 12 % minus 3600 zł, zaokrąglony do 10 800 zł."
 na_dzien = 2026-12-31
 
 [cechy]
-forma = "SPOLKA_CYWILNA"
+forma = "JDG"
 ksiega = "KPIR"
-opodatkowanie = "U_WSPOLNIKOW"
+opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
-dochod = "30000.00"
+dochod = "119999.00"
 inne_dochody = "0.00"
 odliczenia = "0.00"
 
-[[pominiete]]
-pole = "dochod"
-powod = "odmowa następuje przed liczeniem, więc dochód nie wchodzi do rachunku"
+[[fakt]]
+id = "stawka1"
+klucz = "pit.skala/1/stawka"
+wartosc = "0.12"
+podstawy = [1]
+
+[[fakt]]
+id = "zmniejszenie1"
+klucz = "pit.skala/1/zmniejszenie"
+wartosc = "3600"
+podstawy = [1]
+
+[[fakt]]
+id = "granica"
+klucz = "pit.skala/2/ponad"
+wartosc = "120000"
+podstawy = [2]
+
+[[fakt]]
+id = "stala2"
+klucz = "pit.skala/2/stala"
+wartosc = "10800"
+podstawy = [2]
+
+[[fakt]]
+id = "stawka2"
+klucz = "pit.skala/2/stawka"
+wartosc = "0.32"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27 ust. 1"
+cytat = "12 % minus kwota zmniejszająca podatek 3600 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27 ust. 1"
+cytat = "10 800 zł + 32 % nadwyżki ponad 120 000 zł"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "zaokrągla się do pełnych złotych"
+
+[[rachunek]]
+krok = "suma_dochodow"
+dzialanie = "suma"
+z = ["dane.dochod", "dane.inne_dochody"]
+wynik = "119999.00"
 podstawy = []
 
-[[pominiete]]
-pole = "inne_dochody"
-powod = "odmowa następuje przed liczeniem, więc inne dochody nie wchodzą do rachunku"
+[[rachunek]]
+krok = "po_odliczeniach"
+dzialanie = "roznica"
+z = ["krok.suma_dochodow", "dane.odliczenia"]
+wynik = "119999.00"
 podstawy = []
 
-[[pominiete]]
-pole = "odliczenia"
-powod = "odmowa następuje przed liczeniem, więc odliczenia nie wchodzą do rachunku"
+[[rachunek]]
+krok = "dochod_do_opodatkowania"
+dzialanie = "przyjmij"
+z = ["krok.po_odliczeniach"]
+wynik = "119999.00"
 podstawy = []
 
-[odmowa]
-kod = "pit.licz_dla_wspolnika"
-z = []
-podstawy = []
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.dochod_do_opodatkowania"]
+wynik = "119999"
+podstawy = [3]
+
+[[rachunek]]
+krok = "prog_przekroczony"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.podstawa", "fakt.granica"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "iloczyn_stawki"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "fakt.stawka1"]
+wynik = "14399.88"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatek_przed_zaokragleniem"
+dzialanie = "roznica"
+z = ["krok.iloczyn_stawki", "fakt.zmniejszenie1"]
+wynik = "10799.88"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_przed_zaokragleniem"]
+wynik = "10800"
+podstawy = [3]
+
+[wynik]
+suma_dochodow = "119999.00"
+po_odliczeniach = "119999.00"
+dochod_do_opodatkowania = "119999.00"
+podstawa = "119999"
+podatek_przed_zaokragleniem = "10799.88"
+podatek = "10800"
 
 [autor]
-sesja = "95-W6-PrzykladyB"
+sesja = "558-G4-PitC"
 dzien = 2027-01-02

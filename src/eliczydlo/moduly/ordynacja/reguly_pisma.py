@@ -19,10 +19,12 @@ from eliczydlo.moduly.ordynacja.dane_pisma import (
 )
 from eliczydlo.moduly.ordynacja.podstawy import OP_12_5
 from eliczydlo.moduly.ordynacja.podstawy_pisma import (
+    DOR_41_1_PKT_3,
     DOR_42_2,
     KAS_35D_1,
     KAS_35D_4,
     KAS_35E_10_PKT_1,
+    KAS_35E_10_PKT_2,
     KAS_35E_4_PKT_2,
     OP_148_1,
     OP_150_4,
@@ -65,7 +67,12 @@ def _sprawdz_odbior(odebrano: date | None, wplyw: date, przepisy: tuple[Podstawa
 
 
 def _doreczenie(
-    r: Rachunek, odebrano: date | None, fikcja: date, przepisy: tuple[Podstawa, ...]
+    r: Rachunek,
+    odebrano: date | None,
+    ostatni: date,
+    fikcja: date,
+    przepisy: tuple[Podstawa, ...],
+    przepisy_zalozone: tuple[Podstawa, ...],
 ) -> Obliczenie:
     # Odbiór wcześniej albo w dniu fikcji daje dzień odbioru. Bez odbioru albo po fikcji pismo doręczono z fikcją.
     doreczono = odebrano if odebrano is not None and odebrano <= fikcja else fikcja
@@ -76,13 +83,13 @@ def _doreczenie(
         "Dzień odbioru, jeżeli nastąpił przed fikcją, w przeciwnym razie dzień fikcji.",
         przepisy,
     )
-    # Doręczenie bez odbioru ustala się z samej fikcji, więc użytkownik musi o tym wiedzieć.
+    # Odbiór po ostatnim dniu okresu przychodzi za późno, bo skutek z upływem okresu już nastąpił.
     r.ustal(
         "zalozone",
         "Doręczenie przyjęte bez odbioru",
-        odebrano is None,
-        "Nie podano dnia odbioru, więc doręczenie przyjęto z fikcji.",
-        przepisy,
+        odebrano is None or odebrano > ostatni,
+        "Pisma nie odebrano w okresie, więc doręczenie przyjęto z upływem okresu.",
+        przepisy_zalozone,
     )
     return r.wynik()
 
@@ -97,7 +104,7 @@ def doreczenie_elektroniczne(r: Rachunek, d: DaneDoreczeniaElektronicznego) -> O
             # Fikcja przypada na dzień po upływie czternastu dni od wpływu, więc przesuwamy termin o jeden dzień.
             jeden_dzien = r.dana("ordynacja.dzien_po_terminie", "Dzień po upływie terminu", Decimal(1), Jednostka.DNI)
             fikcja = r.przesun("fikcja", "Dzień doręczenia z fikcji", termin.dzien, jeden_dzien, (DOR_42_2,))
-            return _doreczenie(r, d.odebrano, fikcja, (DOR_42_2,))
+            return _doreczenie(r, d.odebrano, termin.dzien, fikcja, (DOR_42_2,), (DOR_41_1_PKT_3,))
         case SposobElektroniczny.E_US:
             if not d.obowiazek_konta:
                 if d.zgoda is StanZgody.BRAK:
@@ -119,7 +126,8 @@ def doreczenie_elektroniczne(r: Rachunek, d: DaneDoreczeniaElektronicznego) -> O
                     )
             # Liczbę dni odbioru czyta fakt `ordynacja.e_us_dni`, a nie stała w kodzie. Liczy się od dnia po umieszczeniu.
             koniec = r.termin("ordynacja.e_us_dni", d.wplynelo, jako="fikcja").dzien
-            return _doreczenie(r, d.odebrano, koniec, (KAS_35E_10_PKT_1,))
+            # W e-US ostatni dzień okresu to dzień fikcji, bo pismo uznaje się za doręczone z jego upływem (pkt 2).
+            return _doreczenie(r, d.odebrano, koniec, koniec, (KAS_35E_10_PKT_1,), (KAS_35E_10_PKT_2,))
         case _:
             assert_never(d.sposob)
 
@@ -138,7 +146,7 @@ def doreczenie_papierowe(r: Rachunek, d: DaneDoreczeniaPapierowego) -> Obliczeni
         case SposobPapierowy.AWIZO:
             termin = r.termin("ordynacja.awizo_dni", d.zdarzenie)
             r.ustal("fikcja", "Dzień doręczenia z fikcji", termin.dzien, "Koniec 14 dni od awizo.", (OP_150_4,))
-            return _doreczenie(r, d.odebrano, termin.dzien, (OP_150_4,))
+            return _doreczenie(r, d.odebrano, termin.dzien, termin.dzien, (OP_150_4,), (OP_150_4,))
         case _:
             assert_never(d.sposob)
 

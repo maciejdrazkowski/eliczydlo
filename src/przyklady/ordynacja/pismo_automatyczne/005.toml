@@ -49,3 +49,17 @@ zaakceptowane = false
 [autor]
 sesja = "325-E36-OrdD"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B68"
+dzien = 2027-01-02
+skrot = "91fe3e556a0fa7cd43f54200428e395bb4b71390929b920f08f5367e49a9d0e6"
+podstawy = ["DU/2026/1098 art. 35ca ust. 6"]
+rachunek = "zlozono_inaczej = true: art. 35ca ust. 6 wyłącza automatyczną akceptację; brak zatwierdzenia, więc pismo nie jest złożone przez konto."
+
+[sprawdzenie.ustalenia]
+"zaakceptowane" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2016/1947 art. 35ca ust. 6; DU/2026/1098 art. 46. Tylko drugi rachunek podaje: DU/2026/1098 art. 35ca ust. 6."

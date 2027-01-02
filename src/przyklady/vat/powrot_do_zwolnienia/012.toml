@@ -62,3 +62,14 @@ najwczesniej = 2029-01-01
 [autor]
 sesja = "205-V1-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B55"
+dzien = 2027-01-02
+skrot = "4fc24bdbe9c68f173cddc09590c634bdcc7668461eb0cc346623cd3a61b5e5ae"
+podstawy = ["DU/2004/535 art. 113 ust. 11"]
+rachunek = "utrata 2027-05-01 (REZYGNACJA) → art. 113 ust. 11: najwcześniej 2029-01-01; na dzień 2029-01-01"
+
+[sprawdzenie.ustalenia]
+"moze_wrocic" = true
+"najwczesniej" = 2029-01-01

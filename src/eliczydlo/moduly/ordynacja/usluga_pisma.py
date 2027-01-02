@@ -215,7 +215,8 @@ def _ocen(k: Kontekst, w: WierszPisma, odpowiedz: WierszOdpowiedzi | None) -> _O
     else:
         doreczono = _dzien(doreczenie.ustalenie("doreczono"))
         zalozone = _prawda(doreczenie.ustalenie("zalozone"))
-        if zalozone:
+        # Dzień odbioru podany przez użytkownika, także po terminie, już nie wymaga dopytania.
+        if zalozone and w.data_odebrania is None:
             uwagi.append("Przyjęto doręczenie bez odbioru. Podaj dzień odbioru, jeżeli pismo odebrano wcześniej.")
     odpowiedz_do, termin = _termin(k, w, doreczono)
     odpowiedziano = None

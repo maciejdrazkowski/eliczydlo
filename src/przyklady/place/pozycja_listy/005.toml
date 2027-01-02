@@ -170,3 +170,18 @@ niedobor = false
 [autor]
 sesja = "348-E48-PlaceB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B38"
+dzien = 2027-01-02
+skrot = "37bb42941091ac01733dae2c02ef3753cb066028eb16fb688ebf968da72a946e"
+podstawy = []
+rachunek = "przed korektą = 1000.00 + 500.00 - 0.00 - 0.00 - 0.00 - 20.00 = 1480.00; koszt = 1000.00 + 0.00 + 0.00 + 0.00 + 15.00 = 1015.00 (zasiłek 500.00 poza kosztem)"
+
+[sprawdzenie.wynik]
+"netto" = "1480.00"
+"naleznosc_od_osoby" = "0.00"
+"koszt_pracodawcy" = "1015.00"
+
+[sprawdzenie.ustalenia]
+"niedobor" = false

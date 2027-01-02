@@ -75,3 +75,17 @@ dzien_obowiazku = 2027-05-01
 [autor]
 sesja = "206-V2-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B55"
+dzien = 2027-01-02
+skrot = "9be343ed89f4cee32ea6277f73f441bb4a039e8925a4ae71ae8caaba6232171e"
+podstawy = ["DU/2004/535 art. 19a ust. 5 pkt 3 lit. a", "DU/2004/535 art. 106i ust. 3 pkt 1"]
+rachunek = "faktura 2027-05-01 nie później niż termin 2027-05-01 (wykonanie 2027-04-01 + 30 dni) → obowiązek z chwilą wystawienia faktury"
+
+[sprawdzenie.ustalenia]
+"dzien_obowiazku" = 2027-05-01
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 1; DU/1997/926 art. 12 § 5."

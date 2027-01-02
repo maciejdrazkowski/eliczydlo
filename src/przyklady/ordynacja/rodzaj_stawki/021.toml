@@ -10,6 +10,7 @@ vat = "CZYNNY"
 
 [dane]
 podatek_vat = true
+podatek_akcyzowy = false
 ujawnienie = "KOREKTA_WLASNA"
 termin_deklaracji = 2026-01-26
 zaplata = 2026-08-03
@@ -37,17 +38,11 @@ pole = "dzien_po_terminie"
 powod = "odmowa przy braku korekty przychodzi przed czytaniem tej daty"
 podstawy = []
 
+[[pominiete]]
+pole = "podatek_akcyzowy"
+powod = "zaleglosc dotyczy VAT, wiec regula nie czyta pola akcyzy"
+podstawy = []
+
 [autor]
 sesja = "266-E14-Ord-Ulgi"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B27"
-dzien = 2027-01-02
-skrot = "ff1a97f70e08d224a7f1bee7c3394562cdb03b4a162c1130e5d77d2df62eda63"
-podstawy = []
-rachunek = ""
-
-[sprawdzenie.odmowa]
-kod = "ordynacja.brak_danych_stawki"
-pole = "korekta"

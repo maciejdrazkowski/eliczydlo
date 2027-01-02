@@ -53,3 +53,17 @@ podstawy = []
 [autor]
 sesja = "326-E37-PitUlgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B79"
+dzien = 2027-01-02
+skrot = "198fe90b7e655593ea574d035a790d3fb8d70ec124d511fc35ae75087be77a5c"
+podstawy = ["DU/1991/350 art. 27f ust. 1"]
+rachunek = "spolka cywilna z opodatkowaniem U_WSPOLNIKOW: wydruk nie wskazuje wspolnika; program nie liczy podatku dla samej spolki."
+
+[sprawdzenie.odmowa]
+kod = "pit.licz_dla_wspolnika"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 27f ust. 1."

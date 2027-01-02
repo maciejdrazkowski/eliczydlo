@@ -141,3 +141,20 @@ solidarnie = true
 [autor]
 sesja = "307-E27-RdzenA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B40"
+dzien = 2027-01-02
+skrot = "14da5e388b1c367748dec776e6b501620d1c5623898e9f867c52f51e0a07f5fa"
+podstawy = ["DU/1997/926 art. 116 § 1 pkt 1 lit. a–b, pkt 2; § 2"]
+rachunek = "brak wniosku i winy, brak wskazanego mienia, termin płatności w kadencji: 50000.00 - 0.00 = 50000.00"
+
+[sprawdzenie.wynik]
+"do_zaplaty" = "50000.00"
+
+[sprawdzenie.ustalenia]
+"solidarnie" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 116 § 1; DU/1997/926 art. 116 § 1a; DU/1997/926 art. 116 § 2; DU/1997/926 art. 116 § 4. Tylko drugi rachunek podaje: DU/1997/926 art. 116 § 1 pkt 1 lit. a–b, pkt 2; § 2."

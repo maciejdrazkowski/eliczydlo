@@ -1,4 +1,4 @@
-pytanie = "Ile dochodu z utraty prawa IP Box wchodzi do roku utraty i ile podatku z lat od zgłoszenia odlicza się od podatku, i kiedy program odmawia? Stan liczy się na na_dzien z wydruku, czyli 31 grudnia roku podatkowego."
+pytanie = "Ile dochodu z utraty prawa IP Box (zgłoszenie albo wniosek wycofany, odrzucony albo odmowa prawa; wygaśnięcie udzielonego prawa tu się nie liczy) wchodzi do roku utraty i ile podatku z lat od zgłoszenia odlicza się od podatku, i kiedy program odmawia? Stan liczy się na na_dzien z wydruku, czyli 31 grudnia roku podatkowego."
 dzien = "koniec_roku_podatkowego"
 
 [pola]
@@ -14,3 +14,8 @@ podatek_do_odliczenia = "Podatek do odliczenia w roku utraty"
 "pit.ip_box_utrata_ryczalt" = "ryczałt: trzeba rozliczyć podatek 5 % z wcześniejszych lat, program tego nie liczy"
 "pit.ip_box_utrata_spolka" = "spółka z o.o. rozlicza utratę w module CIT"
 "pit.ip_box_utrata_u_wspolnika" = "spółka cywilna nie rozlicza utraty sama, rozlicza ją wspólnik według udziału"
+
+[[watpliwosc]]
+pole = "podatek_do_odliczenia"
+jednostka = "art. 30ca ust. 13"
+opis = "Przepis nie mówi, jak dzielić podatek między prawa. Program dzieli podatek z roku proporcjonalnie do dochodu z utraconego prawa. Odczyt jest ostrożniejszy, bo nie zaniża podatku."

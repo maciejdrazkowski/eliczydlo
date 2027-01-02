@@ -42,4 +42,16 @@ eli = "DU/1998/930"
 jednostka = "art. 6 ust. 1"
 cytat = "Opodatkowaniu ryczałtem od przychodów ewidencjonowanych podlegają przychody osób fizycznych lub przedsiębiorstw w spadku z pozarolniczej działalności gospodarczej"
 
+[sprawdzenie]
+sesja = "B47"
+dzien = 2027-01-02
+skrot = "e64df53353f356788a8589ed18b96d3ba0debc76d7c771ced48b56af49581031"
+podstawy = ["DU/1998/930 art. 2 ust. 1"]
+rachunek = "Podatnik rozlicza się na skali (cecha opodatkowanie = SKALA), nie w ryczałcie (art. 2 ust. 1)."
 
+[sprawdzenie.odmowa]
+kod = "ryczalt.inna_forma"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 6 ust. 1. Tylko drugi rachunek podaje: DU/1998/930 art. 2 ust. 1."

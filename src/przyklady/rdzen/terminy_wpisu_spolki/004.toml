@@ -39,3 +39,17 @@ wklady_przy_wzorcu = false
 [autor]
 sesja = "308-E28-RdzenB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B40"
+dzien = 2027-01-02
+skrot = "5d4ff046894d300a0999ec59a2ae5a29e567277ef5bc2c50488570d061e72f9b"
+podstawy = ["DU/2000/1037 art. 167 § 4"]
+rachunek = "umowa w formie aktu notarialnego: przepisy o wzorcu (art. 167 § 4–5) nie dotyczą; terminy wkładów i oświadczenia nie powstają"
+
+[sprawdzenie.ustalenia]
+"wklady_przy_wzorcu" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/1037 art. 158 § 1(1)."

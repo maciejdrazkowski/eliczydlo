@@ -1389,33 +1389,33 @@ wzor = { typ = "po_dniach", liczba = 7 }
 przesuniecie = "BRAK"
 podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 169 § 2" }]
 
-# Pokrycie kapitału przy wzorcu umowy: wkłady pieniężne w 7 dni od wpisu, art. 158 § 1(1) KSH.
+# Pokrycie kapitału przy wzorcu umowy: wkłady pieniężne w 7 dni od wpisu, art. 158 § 1(1) KSH. KSH nie podaje sposobu liczenia, a art. 2 KSH odsyła do k.c., więc termin przesuwa się według art. 115 k.c.
 [[termin]]
 klucz = "rdzen.termin_wkladow_s24"
 nazwa = "Pokrycie kapitału spółki zawartej przy wzorcu umowy"
-gdzie_szukac = "art. 158 § 1(1) KSH (DU/2000/1037)"
+gdzie_szukac = "art. 158 § 1(1) KSH (DU/2000/1037); art. 115 k.c. (następny dzień roboczy)"
 
 [[termin.wersja]]
 od = 2023-12-05
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2024/18"
 wzor = { typ = "po_dniach", liczba = 7 }
-przesuniecie = "BRAK"
-podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 158 § 1(1)" }]
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 158 § 1(1)" }, { eli = "DU/1964/93", jednostka = "art. 115" }]
 
-# Oświadczenie członków zarządu o wniesieniu wkładów: 7 dni od wpisu, art. 167 § 5 pkt 1 KSH.
+# Oświadczenie członków zarządu o wniesieniu wkładów: 7 dni od wpisu, art. 167 § 5 pkt 1 KSH. KSH nie podaje sposobu liczenia, a art. 2 KSH odsyła do k.c., więc termin przesuwa się według art. 115 k.c.
 [[termin]]
 klucz = "rdzen.termin_oswiadczenia_wkladow"
 nazwa = "Oświadczenie zarządu o wniesieniu wkładów przy wzorcu umowy"
-gdzie_szukac = "art. 167 § 5 pkt 1 KSH (DU/2000/1037)"
+gdzie_szukac = "art. 167 § 5 pkt 1 KSH (DU/2000/1037); art. 115 k.c. (następny dzień roboczy)"
 
 [[termin.wersja]]
 od = 2023-12-05
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2024/18"
 wzor = { typ = "po_dniach", liczba = 7 }
-przesuniecie = "BRAK"
-podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 167 § 5 pkt 1" }]
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 167 § 5 pkt 1" }, { eli = "DU/1964/93", jednostka = "art. 115" }]
 
 # Zgłoszenie aktualizacyjne do urzędu skarbowego: 7 dni od dnia zmiany danych (art. 9 ust. 1 ustawy o NIP).
 [[termin]]
@@ -1495,19 +1495,19 @@ odczytano_z = "DU/2026/913"
 wartosc = "24"
 podstawy = [{ eli = "DU/2003/535", jednostka = "art. 11 ust. 2" }]
 
-# Wniosek o ogłoszenie upadłości: 30 dni od dnia, w którym wystąpiła podstawa (art. 21 ust. 1 Prawa upadłościowego).
+# Wniosek o ogłoszenie upadłości: 30 dni od dnia, w którym wystąpiła podstawa (art. 21 ust. 1 Prawa upadłościowego). Termin liczy się według k.c., więc gdy wypada w sobotę albo dzień wolny, przesuwa się według art. 110 i 115 k.c.
 [[termin]]
 klucz = "rdzen.termin_wniosku_o_upadlosc"
 nazwa = "Wniosek o ogłoszenie upadłości przez dłużnika"
-gdzie_szukac = "art. 21 ust. 1 ustawy Prawo upadłościowe (DU/2003/535, tekst DU/2026/913): 30 dni"
+gdzie_szukac = "art. 21 ust. 1 ustawy Prawo upadłościowe (DU/2003/535, tekst DU/2026/913): 30 dni; art. 115 k.c. (następny dzień roboczy)"
 
 [[termin.wersja]]
 od = 2026-06-10
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/913"
 wzor = { typ = "po_dniach", liczba = 30 }
-przesuniecie = "BRAK"
-podstawy = [{ eli = "DU/2003/535", jednostka = "art. 21 ust. 1" }]
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2003/535", jednostka = "art. 21 ust. 1" }, { eli = "DU/1964/93", jednostka = "art. 115" }]
 
 # Decyzja o odpowiedzialności osoby trzeciej nie może zapaść po 5 latach od końca roku powstania zaległości (art. 118 § 1 Ordynacji podatkowej).
 [[fakt]]

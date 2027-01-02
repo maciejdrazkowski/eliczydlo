@@ -102,6 +102,11 @@ eli = "DU/2024/1915"
 jednostka = "art. 4 pkt 1 lit. a"
 cytat = "w art. 79a ust. 1 pkt 1 ustawy zmienianej w art. 1, nie może być niższa niż kwota 75% minimalnego wynagrodzenia obowiązującego w pierwszym dniu roku składkowego,"
 
+[[podstawa]]
+eli = "DU/2017/1831"
+jednostka = "§ 5 ust. 2"
+cytat = "Kwoty należnych składek na ubezpieczenia społeczne oraz na ubezpieczenie zdrowotne podlegają zaokrągleniu do pełnych groszy w górę, jeżeli końcówka jest równa lub wyższa od 0,50 grosza, lub w dół, jeżeli jest niższa od 0,50 grosza."
+
 [[rachunek]]
 krok = "minimum"
 dzialanie = "iloczyn"
@@ -149,7 +154,7 @@ krok = "skladka_zdrowotna"
 dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
 z = ["krok.skladka_surowa"]
 wynik = "314.96"
-podstawy = [2]
+podstawy = [2, 7]
 
 [wynik]
 podstawa_zdrowotna = "3499.50"

@@ -259,3 +259,19 @@ zwrot = "0.00"
 [autor]
 sesja = "326-E37-PitUlgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B79"
+dzien = 2027-01-02
+skrot = "1c1fceff7265b172530b4347853a997c6f4976bcd189bc19500213518582f97e"
+podstawy = ["DU/1991/350 art. 27f ust. 2 pkt 2", "DU/1991/350 art. 27f ust. 2b", "DU/1991/350 art. 27f ust. 8"]
+rachunek = "dwoje dzieci w roku (ust. 2b): 2010 12 x 92.67 = 1112.04; 2015 2 x 92.67 = 185.34; suma 1297.38; odliczenie min(1297.38; 10000) = 1297.38; zwrot 0.00."
+
+[sprawdzenie.wynik]
+"przysluguje" = "1297.38"
+"odliczenie" = "1297.38"
+"zwrot" = "0.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 27f ust. 2; DU/1991/350 art. 27f ust. 3; DU/1991/350 art. 27f ust. 4; DU/1991/350 art. 27f ust. 9. Tylko drugi rachunek podaje: DU/1991/350 art. 27f ust. 2 pkt 2; DU/1991/350 art. 27f ust. 2b."

@@ -84,9 +84,9 @@ podstawy = [1]
 [[rachunek]]
 krok = "zalozone"
 dzialanie = "ustal"
-z = ["dane.odebrano"]
-wynik = false
-podstawy = [1]
+z = ["dane.odebrano", "krok.fikcja"]
+wynik = true
+podstawy = [2]
 
 
 [[pominiete]]
@@ -116,7 +116,7 @@ podstawy = []
 
 [ustalenia]
 doreczono = 2026-12-28
-zalozone = false
+zalozone = true
 fikcja = 2026-12-28
 
 [autor]

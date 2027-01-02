@@ -10,6 +10,7 @@ from datetime import date
 import pytest
 
 from eliczydlo.moduly.ksiegi.dane_okres import DaneRoku, PodstawaZamkniecia, RodzajOkresu
+from eliczydlo.moduly.ksiegi.podstawy import ROK_LACZONY_BEZ_CIT, ROK_LACZONY_CIT
 from eliczydlo.moduly.ksiegi.reguly import ROK_OBROTOWY
 from eliczydlo.przepisy.zbior import wczytaj
 from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, Opodatkowanie, StatusVat
@@ -123,6 +124,8 @@ def test_1_6_pierwszy_rok_laczony_ostatni_dzien_2028_12_31() -> None:
         przyjety_od=date(2027, 1, 1),
     )
     assert wynik.ustalenie("ostatni_dzien").wartosc == date(2028, 12, 31)
+    # Spółka z o.o. jest podatnikiem CIT, więc łączenie pokazuje art. 8 ustawy o CIT.
+    assert wynik.ustalenie("ostatni_dzien").przepisy == ROK_LACZONY_CIT
     assert wynik.ustalenie("granice_zgodne").wartosc is True
 
 
@@ -146,6 +149,8 @@ def test_1_8_pierwszy_rok_laczony_spolka_cywilna_od_2_lipca_zgodny() -> None:
         cechy=SPOLKA_CYWILNA,
     )
     assert wynik.ustalenie("granice_zgodne").wartosc is True
+    # Spółka cywilna nie płaci CIT, więc art. 8 CIT nie jest podstawą łączenia, tylko art. 3 ust. 1 pkt 9.
+    assert wynik.ustalenie("ostatni_dzien").przepisy == ROK_LACZONY_BEZ_CIT
 
 
 def test_1_9_rok_po_zmianie_dwadziescia_trzy_miesiace_zgodny() -> None:

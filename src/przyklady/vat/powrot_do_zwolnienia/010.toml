@@ -105,3 +105,18 @@ najwczesniej = 2027-01-01
 [autor]
 sesja = "205-V1-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B55"
+dzien = 2027-01-02
+skrot = "0e8cbc832430a8ecae9c9599baa5cd5e981ef226c212ccb1a03dee6452c879cc"
+podstawy = ["DU/2004/535 art. 113 ust. 11"]
+rachunek = "sprzedaż za 2025 200000.00: poza przedziałem przejściowym → art. 113 ust. 11 → 2027-01-01; na dzień 2026-09-01"
+
+[sprawdzenie.ustalenia]
+"moze_wrocic" = false
+"najwczesniej" = 2027-01-01
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 113 ust. 1; DU/2004/535 art. 113 ust. 11a; DU/2025/896 art. 2 ust. 1."

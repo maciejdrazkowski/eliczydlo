@@ -101,3 +101,22 @@ poprzedni_rok_ponad_limit = false
 [autor]
 sesja = "169-E1-PrzykladyVatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B56"
+dzien = 2027-01-02
+skrot = "dcbd5d3646e52009dd062f62155f94bd0a9dd313dd12c52dceaa2a6fda9f12da"
+podstawy = ["DU/2004/535 art. 113 ust. 1, 1a, 2, 5, 11"]
+rachunek = "Sprzedaż 2027 r. = 240000.00 <= 240000.00; poprzedni rok 0.00 <= 240000.00; zwolnienie przysługuje."
+
+[sprawdzenie.wynik]
+"wartosc_poprzedniego_roku" = "0.00"
+"wartosc_sprzedazy" = "240000.00"
+
+[sprawdzenie.ustalenia]
+"zwolnienie" = true
+"poprzedni_rok_ponad_limit" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 113 ust. 1; DU/2004/535 art. 2 pkt 22. Tylko drugi rachunek podaje: DU/2004/535 art. 113 ust. 1, 1a, 2, 5, 11."

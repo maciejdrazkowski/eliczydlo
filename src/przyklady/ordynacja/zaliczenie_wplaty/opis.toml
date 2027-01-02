@@ -10,7 +10,7 @@ dlugi = "długi podatnika: id, podatek, termin płatności, należność i odset
 
 [kwoty]
 na_koszty = "część wpłaty zaliczona na koszty upomnienia"
-nadwyzka = "część wpłaty, która zostaje po spłacie wszystkich długów"
+nadwyzka = "część wpłaty niezaliczona na długi w trybie art. 62 § 1 Ordynacji: to nadpłata do zaliczenia z urzędu według art. 76 § 1 (a przy braku długów do zwrotu), a nie zwykła reszta po spłacie wszystkich długów"
 "na_naleznosc@A" = "część wpłaty zaliczona na należność długu A"
 "na_odsetki@A" = "część wpłaty zaliczona na odsetki długu A"
 "na_naleznosc@B" = "część wpłaty zaliczona na należność długu B"

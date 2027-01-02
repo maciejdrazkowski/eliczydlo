@@ -1,4 +1,4 @@
-opis = "Spółka z o.o., utrata zdolności 10.12.2026, badanie 2.01.2027: wcześniejsza podstawa 10.12.2026, wniosek do 9.01.2027."
+opis = "Spółka z o.o., utrata zdolności 10.12.2026, badanie 2.01.2027: wcześniejsza podstawa 10.12.2026, 30 dni wypada 9.01.2027 w sobotę, więc wniosek do 11.01.2027."
 na_dzien = 2027-01-02
 brak = ["najstarszy_termin"]
 
@@ -52,6 +52,11 @@ eli = "DU/2003/535"
 jednostka = "art. 21 ust. 2"
 cytat = "obowiązek, o którym mowa w ust. 1, spoczywa na każdym, kto na podstawie ustawy, umowy spółki lub statutu ma prawo do prowadzenia spraw dłużnika i do jego reprezentowania, samodzielnie lub łącznie z innymi osobami."
 
+[[podstawa]]
+eli = "DU/1964/93"
+jednostka = "art. 115"
+cytat = "Jeżeli koniec terminu do wykonania czynności przypada na dzień uznany ustawowo za wolny od pracy lub na sobotę, termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą."
+
 [[rachunek]]
 krok = "przewaga_koniec"
 dzialanie = "przesun:MIESIACE"
@@ -81,11 +86,18 @@ wynik = 2026-12-10
 podstawy = [1]
 
 [[rachunek]]
-krok = "rdzen.termin_wniosku_o_upadlosc"
+krok = "rdzen.termin_wniosku_o_upadlosc.ustawowy"
 dzialanie = "przesun:DNI"
 z = ["krok.podstawa_od", "fakt.termin"]
 wynik = 2027-01-09
 podstawy = [4]
+
+[[rachunek]]
+krok = "rdzen.termin_wniosku_o_upadlosc"
+dzialanie = "nastepny_roboczy"
+z = ["krok.rdzen.termin_wniosku_o_upadlosc.ustawowy"]
+wynik = 2027-01-11
+podstawy = [6]
 
 [[rachunek]]
 krok = "niewyplacalny"
@@ -105,7 +117,8 @@ podstawy = [5]
 niewyplacalny = true
 przewaga_koniec = 2027-01-01
 podstawa_od = 2026-12-10
-"rdzen.termin_wniosku_o_upadlosc" = 2027-01-09
+"rdzen.termin_wniosku_o_upadlosc" = 2027-01-11
+"rdzen.termin_wniosku_o_upadlosc.ustawowy" = 2027-01-09
 obowiazani_czlonkowie_zarzadu = "każdy członek zarządu, samodzielnie lub łącznie"
 
 [autor]

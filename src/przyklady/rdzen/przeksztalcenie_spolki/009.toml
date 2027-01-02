@@ -28,3 +28,14 @@ cytat = "Pierwsze zawiadomienie powinno być dokonane nie później niż na mies
 [autor]
 sesja = "133-P5-PrzykladyRdzen"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B40"
+dzien = 2027-01-02
+skrot = "592230ccdf6352fcf3ff373311bbf753ca576413a83122f4387e03cbefd6af44"
+podstawy = ["DU/2000/1037 art. 560 § 1"]
+rachunek = "drugie zawiadomienie 2027-05-24 podane bez pierwszego; art. 560 § 1 wymaga dwóch zawiadomień"
+
+[sprawdzenie.odmowa]
+kod = "rdzen.brak_pierwszego_zawiadomienia"
+pole = "pierwsze"

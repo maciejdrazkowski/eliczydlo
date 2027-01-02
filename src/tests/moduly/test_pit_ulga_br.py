@@ -216,13 +216,14 @@ def test_u8_wspolnik_zaokragla_limit_do_grosza_333_33() -> None:
     assert ob.kwota("nieodliczone").wartosc == Decimal("666.67")
 
 
-def test_u8a_wspolnik_zaokragla_limit_do_grosza_666_67() -> None:
-    # Dochód i dostępny po 2 000 / 3, przysługuje 1 000: limit 666,67, nieodliczone 333,33.
+def test_u8a_wspolnik_zaokragla_limit_w_dol_do_grosza_666_66() -> None:
+    # Dochód i dostępny po 2 000 / 3, przysługuje 1 000: limit 666,66 (w dół, bo nie może
+    # przekroczyć dochodu), nieodliczone 333,34.
     udzial = Decimal(2000) / Decimal(3)
     ob = _licz(ULGA_BR, UlgaBr(udzial, udzial, Decimal("1000"), ()), cechy=WSPOLNIK_LINIOWY)
-    assert ob.kwota("limit").wartosc == Decimal("666.67")
-    assert ob.kwota("odliczenie").wartosc == Decimal("666.67")
-    assert ob.kwota("nieodliczone").wartosc == Decimal("333.33")
+    assert ob.kwota("limit").wartosc == Decimal("666.66")
+    assert ob.kwota("odliczenie").wartosc == Decimal("666.66")
+    assert ob.kwota("nieodliczone").wartosc == Decimal("333.34")
 
 
 # Zwrot ulgi przy rozpoczęciu działalności.
@@ -273,6 +274,18 @@ def test_z7_wczesniejsza_dzialalnosc_nie_daje_zwrotu() -> None:
 def test_z8_skala_rok_2025_daje_zwrot_120_00() -> None:
     ob = _licz(ZWROT_BR, _zwrot("1000", 2025), cechy=JDG_SKALA, dzien=date(2025, 12, 31))
     assert ob.kwota("zwrot").wartosc == Decimal("120.00")
+
+
+# Art. 26ea ust. 1 pkt 2 nie każe zaokrąglać zwrotu, więc 0,50 zł po 19 % daje 0,095 zł, a nie 0,10 zł.
+def test_z10_liniowy_nie_zaokragla_zwrotu_do_grosza() -> None:
+    ob = _licz(ZWROT_BR, _zwrot("0.50", 2026), cechy=JDG_LINIOWY)
+    assert ob.kwota("zwrot").wartosc == Decimal("0.095")
+
+
+# 0,49 zł po 19 % daje 0,0931 zł, a po zaokrągleniu byłoby 0,09 zł.
+def test_z11_liniowy_zwrot_ponizej_grosza_zostaje_bez_zaokraglenia() -> None:
+    ob = _licz(ZWROT_BR, _zwrot("0.49", 2026), cechy=JDG_LINIOWY)
+    assert ob.kwota("zwrot").wartosc == Decimal("0.0931")
 
 
 @pytest.mark.parametrize(

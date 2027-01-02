@@ -89,3 +89,17 @@ dzien_obowiazku = 2027-03-10
 [autor]
 sesja = "206-V2-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B54"
+dzien = 2027-01-02
+skrot = "555a94e81588cff08b3d1ecae890a105b2e503e583ab2dee5ab6632a1a4394fe"
+podstawy = ["DU/2004/535 art. 19a ust. 5 pkt 4 lit. b", "DU/2004/535 art. 19a ust. 7", "DU/2004/535 art. 106i ust. 3 pkt 4"]
+rachunek = "dzień obowiązku = 2027-03-10"
+
+[sprawdzenie.ustalenia]
+"dzien_obowiazku" = 2027-03-10
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 19a ust. 5; DU/2004/535 art. 19a ust. 5 pkt 4; DU/2004/535 art. 19a ust. 5a pkt 1."

@@ -104,3 +104,17 @@ podlega = true
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B48"
+dzien = 2027-01-02
+skrot = "9e509f3714b3c02e5ba98dc1f1166a23926d31ab230049e8ff0fe04bb4116fea"
+podstawy = ["DU/2025/1294 § 8 ust. 1 pkt 2–3, 5–6; ust. 2", "DU/1991/350 art. 22m ust. 1 pkt 1"]
+rachunek = "WNiP (licencja na program komputerowy, art. 22m ust. 1 pkt 1), wartość 12000.00; KŚT nie dotyczy WNiP; dane kompletne → podlega."
+
+[sprawdzenie.ustalenia]
+"podlega" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2025/1294 § 10 ust. 1; DU/2025/1294 § 8 ust. 2. Tylko drugi rachunek podaje: DU/1991/350 art. 22m ust. 1 pkt 1; DU/2025/1294 § 8 ust. 1 pkt 2–3, 5–6; ust. 2."

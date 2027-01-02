@@ -41,6 +41,16 @@ powod = "Bez części przychodu ta kwota nie wchodzi do rachunku."
 podstawy = []
 
 [[pominiete]]
+pole = "ikze"
+powod = "Bez części przychodu ta kwota nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "zwiazki"
+powod = "Bez części przychodu ta kwota nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
 pole = "zdrowotna_zaplacona"
 powod = "Bez części przychodu ta kwota nie wchodzi do rachunku."
 podstawy = []
@@ -81,6 +91,8 @@ spoleczne = "500"
 skladki_zagraniczne = "0"
 zwrot_swiadczen = "0"
 osobiste_pit = "0"
+ikze = "0"
+zwiazki = "0"
 zdrowotna_zaplacona = "0"
 zdrowotna_odliczona = "0"
 terminal = "0"

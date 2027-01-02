@@ -1,4 +1,4 @@
-pytanie = "Czy i w jakiej kwocie przysługuje zwrot ulgi B+R za rok rozpoczęcia działalności i za rok następny, z jaką stawką, i kiedy program odmawia? Stan liczy się na na_dzien z wydruku, czyli 31 grudnia roku podatkowego."
+pytanie = "Czy i w jakiej kwocie przysługuje zwrot ulgi B+R za rok rozpoczęcia działalności i za rok następny, z jaką stawką, i kiedy program odmawia? Rok liczony to rok z dnia pytania, a stan liczy się na na_dzien z wydruku."
 dzien = "koniec_roku_podatkowego"
 
 [pola]

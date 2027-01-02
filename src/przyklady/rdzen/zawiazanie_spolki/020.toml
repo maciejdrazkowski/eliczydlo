@@ -1,6 +1,6 @@
 opis = "Umowa 2.03.2026, zgłoszona 3.03.2026: w terminie."
 na_dzien = 2026-03-02
-brak = ["czas_trwania", "odmowa_prawomocna", "wpis", "wklady_wniesione", "oswiadczenie"]
+brak = ["czas_trwania", "odmowa_prawomocna", "wpis", "wklady_wniesione", "oswiadczenie", "oswiadczenie_dolaczono"]
 
 [cechy]
 forma = "SPOLKA_ZOO"

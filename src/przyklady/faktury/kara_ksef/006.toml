@@ -1,4 +1,4 @@
-opis = "Awaria całkowita: faktura wystawiona na papierze bez dosyłki, więc kary nie ma."
+opis = "Awaria całkowita: faktura wystawiona na papierze bez dosyłki, więc kary nie ma. Od 2028 r. art. 106ni ust. 1 pkt 2 nie obejmuje tej awarii."
 na_dzien = 2028-01-03
 brak = ["doreczono_decyzje"]
 
@@ -25,9 +25,9 @@ jednostka = "art. 106ni ust. 4"
 cytat = "W przypadku niedopełnienia przez podatnika obowiązku, o którym mowa w art. 106ga ust. 1, art. 106nda ust. 2, art. 106nf ust. 4 lub art. 106nh ust. 2, nie wszczyna się postępowania w sprawach o przestępstwa skarbowe lub wykroczenia skarbowe."
 
 [[podstawa]]
-eli = "DU/2004/535"
-jednostka = "art. 106nf ust. 7"
-cytat = "W przypadku gdy w okresie trwania awarii Krajowego Systemu e-Faktur, o której mowa w art. 106ne ust. 1, albo w terminie, o którym mowa w ust. 4 i 5, został zamieszczony komunikat o wystąpieniu awarii, o którym mowa w art. 106ne ust. 3, przepisów ust. 4–6 nie stosuje się."
+eli = "DU/2026/1745"
+jednostka = "art. 2 pkt 1"
+cytat = "w art. 1 w pkt 24, w art. 106ni w ust. 1 w pkt 2 skreśla się wyrazy „lub 3”"
 
 [[podstawa]]
 eli = "DU/2004/535"

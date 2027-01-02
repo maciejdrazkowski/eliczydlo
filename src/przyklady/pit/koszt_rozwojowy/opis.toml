@@ -31,3 +31,8 @@ okres_dozwolony = "rozłożenie na dozwoloną liczbę miesięcy, art. 22 ust. 7b
 pole = "czesc"
 jednostka = "ZL"
 opis = "Zaokrąglenie części miesięcznej do grosza od połowy: ustawa nie mówi o groszach, to założenie planu."
+
+[[watpliwosc]]
+pole = "czesc"
+jednostka = "art. 22 ust. 7b pkt 1"
+opis = "Art. 22 ust. 7b pkt 1 mówi o równych częściach i nie podaje zaokrąglenia. Program zaokrągla część do grosza, bo mniejszej kwoty nie da się zapisać w księdze, a ostatnia część dopełnia sumę."

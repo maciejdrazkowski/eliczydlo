@@ -200,3 +200,20 @@ dodatkowe = "2800.00"
 [autor]
 sesja = "95-W6-PrzykladyB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B68"
+dzien = 2027-01-02
+skrot = "44cd67b916f963b90a491bc9a89f50585d25f2322ac9dc21380a3819520d6b80"
+podstawy = ["DU/1991/350 art. 26e ust. 7 pkt 1", "DU/1991/350 art. 26e ust. 3a pkt 2", "DU/1991/350 art. 26e ust. 3c"]
+rachunek = "MSP w statusie centrum: MATERIALY 1000 × 200 % = 2000; PATENT 1000 × 200 % = 2000; USLUGI_CBR 500 ograniczone limitem 10 % × 4000 = 400, × 200 % = 800; razem 4800; dodatkowe = 4800 − 2000 (100 % kosztów ust. 2 pkt 2–5) = 2800."
+
+[sprawdzenie.wynik]
+"przyslugujace_surowe" = "4800.00"
+"przyslugujace" = "4800.00"
+"cbr_przyjete" = "400.00"
+"dodatkowe" = "2800.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 26e ust. 3a pkt 2."

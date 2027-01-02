@@ -1,21 +1,26 @@
-pytanie = "Jaka stawka ryczałtu obowiązuje bez podziału przychodów z kilku punktów, kiedy bez ewidencji każdego rodzaju wchodzi 8,5 %, i kiedy program odmawia liczenia? Stan liczy się na dzień zdarzenia, bo stawki zmieniają się od 1.01.2027."
+pytanie = "Jaka stawka ryczałtu obowiązuje przy przychodach z kilku punktów art. 12 ust. 1: gdy ewidencja pozwala ustalić przychody każdego rodzaju, a gdy nie pozwala, i kiedy program odmawia liczenia? Stan liczy się na dzień zdarzenia, bo stawki zmieniają się od 1.01.2027."
 dzien = "dzien_zdarzenia"
 
 [pola]
-punkty = "punkty art. 12 ust. 1, z których firma ma przychody w tym wpisie, np. P1B albo P5; powtórzony punkt nie zmienia wyniku"
-ewidencja_dla_kazdego_rodzaju = "czy ewidencja pozwala ustalić przychody każdego rodzaju: true tak, false nie, brak odpowiedzi blokuje wynik"
+punkty = "punkty art. 12 ust. 1, z których firma ma przychody w tym wpisie, np. P1B albo P5; zbycie praw ma własne 10 % i do podziału się nie liczy; powtórzony punkt nie zmienia wyniku"
+ewidencja_dla_kazdego_rodzaju = "czy ewidencja pozwala ustalić przychody każdego rodzaju: true tak, false nie, brak odpowiedzi blokuje wynik; przy tak każdy rodzaj ma własną stawkę, więc kwoty stawki zwykle nie ma"
 
 [kwoty]
-stawka = "Stawka bez podziału przychodów"
+stawka = "stawka, gdy brak ewidencji każdego rodzaju przychodów"
 
 [ustalenia]
 kilka_stawek = "Przepis daje więcej niż jedną stawkę"
-bez_ewidencji = "Brak ewidencji każdego rodzaju przychodu, stawka 8,5 % bez podziału"
+bez_ewidencji = "Brak ewidencji każdego rodzaju przychodów: stawka 8,5 % podwyższana przez punkty 1, 2, 2a, 2b, 3 i 4"
 
 [odmowy]
 "ryczalt.brak_odpowiedzi_ewidencja" = "nie wiadomo, czy ewidencja pozwala ustalić przychody każdego rodzaju, a pole jest puste"
 "ryczalt.inna_forma" = "skala albo podatek liniowy, ryczałt nie jest formą opodatkowania"
-"ryczalt.jedna_stawka" = "podano jeden punkt, a stawka bez podziału dotyczy co najmniej dwóch punktów"
+"ryczalt.jedna_stawka" = "po pominięciu zbycia praw, które ma własne 10 %, zostaje mniej niż dwa punkty, a stawka bez podziału dotyczy co najmniej dwóch punktów"
 "ryczalt.punkt8_poza_ewidencja" = "punkt 8 ma osobną ewidencję produktów rolnych"
 "ryczalt.spolka_zoo" = "spółka z o.o. na CIT, stawek ryczałtu nie liczy się"
 "ryczalt.u_wspolnika" = "spółka cywilna z opodatkowaniem u wspólników, ryczałt liczy się u wspólnika"
+
+[[watpliwosc]]
+pole = "stawka"
+jednostka = "art. 12 ust. 3 zd. 2"
+opis = "Bez ewidencji każdego rodzaju przepis podaje podwyżki: 17 % (pkt 1), 15 % (pkt 2), 14 % (pkt 2a), 12 % (pkt 2b), 10 % (pkt 3) i 12,5 % (pkt 4, do 31.12.2026; od 2027 r. 15 %). Nie mówi, która ma pierwszeństwo, gdy przychody są z kilku punktów, np. pkt 2 i pkt 4 w 2026 r. Program bierze wyższą, czyli 15 %. Ten odczyt nie zaniża podatku."

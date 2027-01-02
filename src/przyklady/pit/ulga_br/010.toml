@@ -41,3 +41,17 @@ podstawy = []
 [autor]
 sesja = "330-E39-PitBR"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B35"
+dzien = 2027-01-02
+skrot = "ea89a1fdf56b3af42eb267119e1d91c6ec03feb63fbbd29d5786facb7a3b51f2"
+podstawy = ["DU/1991/350 art. 26e ust. 1"]
+rachunek = "Brak obliczenia: spółka z o.o., ulga dla osób fizycznych."
+
+[sprawdzenie.odmowa]
+kod = "pit.ulga_br_spolka"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 26e ust. 1."

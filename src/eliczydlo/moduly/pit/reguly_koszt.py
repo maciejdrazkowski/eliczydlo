@@ -82,11 +82,20 @@ def _licz(r: Rachunek, d: DaneKosztu, memorialowe: bool | None) -> Obliczenie:
 
 def _zaniechana(r: Rachunek, d: DaneKosztu) -> Obliczenie:
     if d.data_zbycia_inwestycji is None:
-        return _nie_koszt(
-            r,
-            "Inwestycja nie jest jeszcze zbyta ani zlikwidowana, więc koszt nie jest jeszcze potrącalny.",
-            PIT_22_5E,
+        # Koszt zaniechanej inwestycji jest kosztem od razu, ale potrąca się dopiero w dacie zbycia albo likwidacji.
+        # Bez tej daty roku potrącenia nie ma, więc w pytanym roku koszt wynosi zero.
+        r.ustal(
+            "jest_kosztem",
+            "Wydatek jest kosztem",
+            True,
+            "Koszt zaniechanej inwestycji jest kosztem; potrąca się w dacie zbycia albo likwidacji.",
+            (PIT_22_5E,),
         )
+        r.ustal("data_poniesienia", "Dzień poniesienia kosztu", r.dzien, "Dzień poniesienia z danych.", (PIT_22_5E,))
+        koszt = r.zero(
+            "koszt_roku", "Koszt pytanego roku", "Zbycie albo likwidacja inwestycji jeszcze nie nastąpiły.", (PIT_22_5E,)
+        )
+        return r.wynik(koszt)
     return _potracenie(
         r,
         d,

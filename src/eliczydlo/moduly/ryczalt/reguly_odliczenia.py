@@ -10,9 +10,10 @@ from decimal import Decimal
 
 from eliczydlo.moduly.ryczalt.dane import ZrodloPrzychodu
 from eliczydlo.moduly.ryczalt.dane_odliczenia import DaneOdliczen
+from eliczydlo.moduly.ryczalt.dane_rozliczenie import CzescRyczaltu
 from eliczydlo.moduly.ryczalt.podstawy import PIT_9_3, RYCZ_11_1, RYCZ_11_1A, RYCZ_11_3, RYCZ_11_3A, RYCZ_21_3
 from eliczydlo.moduly.ryczalt.reguly_wspolne import OD, PozycjaPodzialu, _podziel, formy_ryczaltu_i_najmu
-from eliczydlo.silnik.kwoty import Jednostka, wartosc_tekst
+from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie, wartosc_tekst
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.rachunek import Rachunek
 from eliczydlo.silnik.slad import Kwota, Obliczenie
@@ -24,8 +25,9 @@ KODY_ODMOW: tuple[str, ...] = (
     "ryczalt.tylko_w_zeznaniu",
 )
 
-# Pola, których art. 21 ust. 3 pozwala nie odliczać we wpłacie, bo rozlicza je zeznanie roczne.
-_ROCZNE = frozenset({"skladki_zagraniczne", "zwrot_swiadczen", "osobiste_pit", "terminal", "zabytki", "termomodernizacja"})
+# Pola, których art. 21 ust. 3 pozwala nie odliczać we wpłacie, bo rozlicza je zeznanie roczne: IKZE i związki
+# (art. 26 ust. 6g PIT), terminal (art. 26hd ust. 12), zabytek (art. 26hb ust. 7) i termomodernizacja (art. 26h ust. 6).
+_ROCZNE = frozenset({"ikze", "zwiazki", "terminal", "zabytki", "termomodernizacja"})
 
 # Nazwy kwot wyniku, gdy nie ma części: te same kwoty `uzyte.*` są zerem, żeby wynik miał ten sam kształt.
 _NAZWY_UZYTYCH: tuple[tuple[str, str], ...] = (
@@ -35,6 +37,8 @@ _NAZWY_UZYTYCH: tuple[tuple[str, str], ...] = (
     ("uzyte.skladki_zagraniczne", "Odliczone składki zagraniczne"),
     ("uzyte.zwrot_swiadczen", "Odliczony zwrot świadczeń"),
     ("uzyte.osobiste_pit", "Odliczone wydatki osobiste"),
+    ("uzyte.ikze", "Odliczone wpłaty na IKZE"),
+    ("uzyte.zwiazki", "Odliczone składki na związki zawodowe"),
     ("uzyte.zdrowotna", "Odliczona składka zdrowotna"),
     ("uzyte.terminal", "Odliczony terminal płatniczy"),
     ("uzyte.zabytki", "Odliczone wydatki na zabytek"),
@@ -61,7 +65,6 @@ def _policz(r: Rachunek, d: DaneOdliczen) -> Obliczenie:
                czesc.przychod, Jednostka.ZL)
         for czesc in d.czesci
     )
-    wagi = tuple(PozycjaPodzialu(czesc.kod, kwota, kwota) for czesc, kwota in zip(d.czesci, przychody, strict=True))
     przychod_d = r.suma(
         "przychod_dzialalnosci", "Przychód z działalności",
         *(kwota for czesc, kwota in zip(d.czesci, przychody, strict=True) if czesc.zrodlo is ZrodloPrzychodu.DZIALALNOSC),
@@ -72,7 +75,8 @@ def _policz(r: Rachunek, d: DaneOdliczen) -> Obliczenie:
     )
     przychod_s = r.suma("przychod_razem", "Przychód razem", przychod_d, przychod_n)
 
-    # Strata z działalności nie przekracza przychodu z działalności, a strata z najmu przychodu z najmu (art. 9 ust. 3 PIT).
+    # Strata z działalności obniża tylko przychód z działalności, a strata z najmu tylko przychód z najmu
+    # (art. 9 ust. 3 PIT przez art. 11 ust. 2). Między stawki jednego źródła strata dzieli się według ich przychodu.
     strata_d = r.dana("strata_dzialalnosci", "Wpisana strata z działalności", d.strata_dzialalnosci, Jednostka.ZL)
     strata_n = r.dana("strata_najmu", "Wpisana strata z najmu", d.strata_najmu, Jednostka.ZL)
     u_strata_d = r.mniejsza(
@@ -80,6 +84,23 @@ def _policz(r: Rachunek, d: DaneOdliczen) -> Obliczenie:
     )
     u_strata_n = r.mniejsza(
         "uzyte.strata_najmu", "Odliczona strata z najmu", strata_n, przychod_n, przepisy=(PIT_9_3,)
+    )
+    strata_d_po_czesci = _podziel(
+        r, "strata_d", "Odliczona strata z działalności", u_strata_d,
+        _pozycje_zrodla(d.czesci, przychody, zero, ZrodloPrzychodu.DZIALALNOSC),
+    )
+    strata_n_po_czesci = _podziel(
+        r, "strata_n", "Odliczona strata z najmu", u_strata_n,
+        _pozycje_zrodla(d.czesci, przychody, zero, ZrodloPrzychodu.NAJEM_PRYWATNY),
+    )
+    strata_po_czesci = tuple(
+        r.suma(f"strata.{czesc.kod}", f"Strata części: {czesc.kod}", sd, sn)
+        for czesc, sd, sn in zip(d.czesci, strata_d_po_czesci, strata_n_po_czesci, strict=True)
+    )
+    # Przychód, który po stratach został w części, to podstawa podziału pozostałych odliczeń.
+    przychod_po_stracie = tuple(
+        r.roznica(f"przychod_po_stracie.{czesc.kod}", f"Przychód części po stracie: {czesc.kod}", przychod, strata)
+        for czesc, przychod, strata in zip(d.czesci, przychody, strata_po_czesci, strict=True)
     )
 
     # Kwoty z punktu 5 biorą się po kolei z tego, co zostało z przychodu po stratach (art. 11 ust. 1 ustawy o ryczałcie).
@@ -90,14 +111,26 @@ def _policz(r: Rachunek, d: DaneOdliczen) -> Obliczenie:
     u_sz, zostalo = _odlicz(r, "skladki_zagraniczne", "Odliczone składki zagraniczne", d.skladki_zagraniczne, zostalo)
     u_zw, zostalo = _odlicz(r, "zwrot_swiadczen", "Odliczony zwrot świadczeń", d.zwrot_swiadczen, zostalo)
     u_os, zostalo = _odlicz(r, "osobiste_pit", "Odliczone wydatki osobiste", d.osobiste_pit, zostalo)
-    ogolne_1 = r.suma(
-        "ogolne_1", "Odliczenia ogólne przed podziałem", u_strata_d, u_strata_n, u_sp, u_sz, u_zw, u_os
+    u_ikze, zostalo = _odlicz(r, "ikze", "Odliczone wpłaty na IKZE", d.ikze, zostalo)
+    u_zwiazki, zostalo = _odlicz(r, "zwiazki", "Odliczone składki na związki zawodowe", d.zwiazki, zostalo)
+    nie_strat = r.suma(
+        "ogolne_nie_strat", "Odliczenia ogólne bez strat", u_sp, u_sz, u_zw, u_os, u_ikze, u_zwiazki
     )
+    ogolne_1 = r.suma("ogolne_1", "Odliczenia ogólne przed podziałem", u_strata_d, u_strata_n, nie_strat)
 
-    # Udział części działalności w odliczeniach ogólnych zmniejsza przychód z działalności przed odliczeniami zdrowotnej.
-    udzialy_1 = _podziel(r, "udzial_ogolne", "Udział w odliczeniach ogólnych", ogolne_1, wagi)
+    # Odliczenia ogólne bez strat dzielą się według przychodu po stratach (art. 11 ust. 3). Strata nie idzie do drugiego
+    # źródła, więc do tego podziału nie wchodzi.
+    wagi = tuple(
+        PozycjaPodzialu(czesc.kod, przychod, przychod)
+        for czesc, przychod in zip(d.czesci, przychod_po_stracie, strict=True)
+    )
+    udzialy_1 = _podziel(r, "ogolne_1_nie_strat", "Udział w odliczeniach ogólnych", nie_strat, wagi)
+
+    # Udział części działalności w odliczeniach ogólnych, razem ze stratą tej działalności, zmniejsza przychód z działalności
+    # przed odliczeniami zdrowotnej.
     udzial_d = r.suma(
         "udzial_ogolne_dzialalnosc", "Udział części działalności w odliczeniach ogólnych",
+        *strata_d_po_czesci,
         *(udzial for czesc, udzial in zip(d.czesci, udzialy_1, strict=True) if czesc.zrodlo is ZrodloPrzychodu.DZIALALNOSC),
     )
     dostepne_d_1 = r.roznica("dostepne_dzialalnosci_1", "Pozostało do odliczeń z działalności", przychod_d, udzial_d)
@@ -123,8 +156,14 @@ def _policz(r: Rachunek, d: DaneOdliczen) -> Obliczenie:
     )
 
     # Terminal płatniczy to wydatek na działalność, więc odlicza się tylko od części działalności (art. 11 ust. 3a).
-    dostepne_d = r.roznica(
-        "dostepne_dzialalnosci", "Pozostało do odliczeń z działalności", dostepne_d_1, u_zdr
+    dostepne_d_przed_zaokragleniem = r.roznica(
+        "dostepne_dzialalnosci_przed_zaokragleniem", "Pozostało do odliczeń z działalności przed zaokrągleniem",
+        dostepne_d_1, u_zdr,
+    )
+    # Dostępna kwota idzie w dół do grosza, żeby odliczenie nie przekroczyło tego, co przepis daje.
+    dostepne_d = r.zaokraglij(
+        "dostepne_dzialalnosci", "Pozostało do odliczeń z działalności", dostepne_d_przed_zaokragleniem,
+        Zaokraglenie.GROSZ_W_DOL, (RYCZ_11_1,),
     )
     terminal = r.dana("terminal", "Wpisany terminal płatniczy", d.terminal, Jednostka.ZL)
     u_term = r.mniejsza(
@@ -135,7 +174,10 @@ def _policz(r: Rachunek, d: DaneOdliczen) -> Obliczenie:
     # Pozostało do odliczeń ogólnych. Gdy jest najem i odliczenia tylko z działalności, przychód rozkłada się proporcjonalnie
     # także na działalność, z której już odjęto odliczenia tylko z działalności (art. 11 ust. 3).
     if przychod_n.wartosc == 0 or tylko_d.wartosc == 0:
-        dostepne_ogolne = r.roznica("dostepne_ogolne", "Pozostało do odliczeń", przychod_s, ogolne_1, tylko_d)
+        dostepne_ogolne_przed_zaokragleniem = r.roznica(
+            "dostepne_ogolne_przed_zaokragleniem", "Pozostało do odliczeń przed zaokrągleniem",
+            przychod_s, ogolne_1, tylko_d,
+        )
     else:
         przychod_d_bez_tylko = r.roznica(
             "przychod_dzialalnosci_bez_tylko", "Przychód z działalności bez odliczeń tylko z działalności",
@@ -146,7 +188,13 @@ def _policz(r: Rachunek, d: DaneOdliczen) -> Obliczenie:
             przychod_s, przychod_d_bez_tylko, przychod_d, przepisy=(RYCZ_11_3,),
         )
         surowe = r.roznica("dostepne_ogolne_surowe", "Pozostało do odliczeń przed zerem", proporcja, ogolne_1)
-        dostepne_ogolne = r.wieksza("dostepne_ogolne", "Pozostało do odliczeń", surowe, zero)
+        dostepne_ogolne_przed_zaokragleniem = r.wieksza(
+            "dostepne_ogolne_przed_zaokragleniem", "Pozostało do odliczeń przed zaokrągleniem", surowe, zero
+        )
+    dostepne_ogolne = r.zaokraglij(
+        "dostepne_ogolne", "Pozostało do odliczeń", dostepne_ogolne_przed_zaokragleniem,
+        Zaokraglenie.GROSZ_W_DOL, (RYCZ_11_1,),
+    )
 
     zabytki = r.dana("zabytki", "Wpisane wydatki na zabytek", d.zabytki, Jednostka.ZL)
     u_zab = r.mniejsza("uzyte.zabytki", "Odliczone wydatki na zabytek", zabytki, dostepne_ogolne, przepisy=(RYCZ_11_1,))
@@ -160,14 +208,18 @@ def _policz(r: Rachunek, d: DaneOdliczen) -> Obliczenie:
         "uzyte.termomodernizacja", "Odliczona termomodernizacja", termomodernizacja, po_zabytkach, przepisy=(RYCZ_11_1,)
     )
 
-    # Odliczenia ogólne dzielą się na wszystkie części, z granicą równą przychodowi części (F.1 wzoru).
-    ogolne_razem = r.suma("odliczenia_ogolne", "Odliczenia ogólne", ogolne_1, u_zab, u_termo)
-    ogolne = _podziel(r, "ogolne", "Odliczenia ogólne", ogolne_razem, wagi)
-    ogolne_po_kodzie = {czesc.kod: kwota for czesc, kwota in zip(d.czesci, ogolne, strict=True)}
+    # Odliczenia ogólne dzielą się na części według przychodu po stratach, z granicą tego przychodu (F.1 wzoru).
+    # Strata części wraca do tej części, więc suma części daje pełne odliczenia ogólne.
+    ogolne_bez_strat = r.suma("odliczenia_ogolne_bez_strat", "Odliczenia ogólne bez strat", nie_strat, u_zab, u_termo)
+    udzialy_ogolne = _podziel(r, "ogolne_bez_strat", "Odliczenia ogólne bez strat", ogolne_bez_strat, wagi)
+    ogolne_po_kodzie = {
+        czesc.kod: r.suma(f"ogolne.{czesc.kod}", f"Odliczenia ogólne: {czesc.kod}", strata, udzial)
+        for czesc, strata, udzial in zip(d.czesci, strata_po_czesci, udzialy_ogolne, strict=True)
+    }
 
     # Odliczenia tylko z działalności dzielą się na części działalności, z granicą pomniejszoną o odliczenia ogólne (F.2).
     pozycje_d: list[PozycjaPodzialu] = []
-    for czesc, przychod in zip(d.czesci, przychody, strict=True):
+    for czesc, przychod, przychod_po in zip(d.czesci, przychody, przychod_po_stracie, strict=True):
         if czesc.zrodlo is ZrodloPrzychodu.DZIALALNOSC:
             granica = r.roznica(
                 f"granica_dzialalnosci.{czesc.kod}",
@@ -175,7 +227,7 @@ def _policz(r: Rachunek, d: DaneOdliczen) -> Obliczenie:
                 przychod,
                 ogolne_po_kodzie[czesc.kod],
             )
-            pozycje_d.append(PozycjaPodzialu(czesc.kod, przychod, granica))
+            pozycje_d.append(PozycjaPodzialu(czesc.kod, przychod_po, granica))
     dzialalnosci = _podziel(r, "dzialalnosci", "Odliczenia z działalności", tylko_d, tuple(pozycje_d))
     dzialalnosci_po_kodzie = {pozycja.kod: kwota for pozycja, kwota in zip(pozycje_d, dzialalnosci, strict=True)}
 
@@ -201,6 +253,8 @@ def _policz(r: Rachunek, d: DaneOdliczen) -> Obliczenie:
         u_sz,
         u_zw,
         u_os,
+        u_ikze,
+        u_zwiazki,
         u_zdr,
         u_term,
         u_zab,
@@ -217,6 +271,17 @@ def _odlicz(r: Rachunek, pole: str, nazwa: str, wpisana: Decimal, zostalo: Kwota
     r.roznica(f"zostaje.{pole}", f"Niewykorzystana kwota: {nazwa}", kwota, uzyte)
     nowe_zostalo = r.roznica(f"zostalo.po_{pole}", "Przychód po odliczeniu", zostalo, uzyte)
     return uzyte, nowe_zostalo
+
+
+def _pozycje_zrodla(
+    czesci: tuple[CzescRyczaltu, ...], przychody: tuple[Kwota, ...], zero: Kwota, zrodlo: ZrodloPrzychodu
+) -> tuple[PozycjaPodzialu, ...]:
+    # Część z innego źródła nie ma wagi, więc strata tego źródła jej nie dotyczy.
+    return tuple(
+        PozycjaPodzialu(czesc.kod, przychod, przychod) if czesc.zrodlo is zrodlo
+        else PozycjaPodzialu(czesc.kod, zero, None)
+        for czesc, przychod in zip(czesci, przychody, strict=True)
+    )
 
 
 def _bez_czesci(r: Rachunek) -> Obliczenie:
@@ -267,6 +332,8 @@ def _kwoty_odliczen(d: DaneOdliczen) -> tuple[tuple[str, Decimal], ...]:
         ("skladki_zagraniczne", d.skladki_zagraniczne),
         ("zwrot_swiadczen", d.zwrot_swiadczen),
         ("osobiste_pit", d.osobiste_pit),
+        ("ikze", d.ikze),
+        ("zwiazki", d.zwiazki),
         ("zdrowotna_zaplacona", d.zdrowotna_zaplacona),
         ("zdrowotna_odliczona", d.zdrowotna_odliczona),
         ("terminal", d.terminal),

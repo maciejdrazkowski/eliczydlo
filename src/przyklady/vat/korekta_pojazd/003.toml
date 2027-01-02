@@ -26,7 +26,7 @@ do = 2030-12-31
 id = "okres"
 klucz = "vat.pojazd_korekta_miesiace"
 wartosc = "60"
-podstawy = [1]
+podstawy = [2]
 
 [[fakt]]
 id = "prog"
@@ -34,21 +34,15 @@ klucz = "vat.korekta_prog_srodka"
 wartosc = "15000"
 podstawy = [5]
 
-[[fakt]]
-id = "pozostale"
-klucz = "vat.pojazd_korekta_miesiace"
-wartosc = "0"
-podstawy = [3]
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 90b ust. 1 pkt 2"
+cytat = "podatnik jest uprawniony do dokonania korekty kwoty podatku naliczonego odliczonej przy nabyciu, imporcie lub wytworzeniu tego pojazdu"
 
 [[podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 90b ust. 1"
 cytat = "w ciągu 60 miesięcy, licząc od miesiąca, w którym odpowiednio nabyto, dokonano importu lub oddano do używania pojazd samochodowy"
-
-[[podstawa]]
-eli = "DU/2004/535"
-jednostka = "art. 90b ust. 1 pkt 2"
-cytat = "podatnik jest uprawniony do dokonania korekty kwoty podatku naliczonego odliczonej przy nabyciu, imporcie lub wytworzeniu tego pojazdu"
 
 [[podstawa]]
 eli = "DU/2004/535"
@@ -70,101 +64,82 @@ krok = "koniec_okna"
 dzialanie = "przesun:MIESIACE"
 z = ["dane.miesiac_nabycia.od", "fakt.okres"]
 wynik = 2031-01-01
-podstawy = [1]
+podstawy = [2]
 
 [[rachunek]]
 krok = "w_oknie"
 dzialanie = "porownaj_dni:NIE_WIEKSZE"
 z = ["na_dzien", "krok.koniec_okna"]
 wynik = true
-podstawy = [1]
+podstawy = [2]
 
 [[rachunek]]
-krok = "prog"
-dzialanie = "porownaj:WIEKSZE"
+krok = "wartosc_do_progu"
+dzialanie = "porownaj:NIE_WIEKSZE"
 z = ["dane.wartosc_poczatkowa", "fakt.prog"]
-wynik = true
+wynik = false
 podstawy = [5]
 
 [[rachunek]]
-krok = "dozwolona"
+krok = "miesiace_przed_zmiana"
 dzialanie = "ustal"
-z = ["krok.w_oknie", "krok.prog"]
-wynik = true
-podstawy = [1]
+z = ["dane.miesiac_nabycia.od", "dane.miesiac_zmiany.od"]
+wynik = "59"
+podstawy = [2]
+
+[[rachunek]]
+krok = "pozostale"
+dzialanie = "roznica"
+z = ["fakt.okres", "krok.miesiace_przed_zmiana"]
+wynik = "1"
+podstawy = [3]
 
 [[rachunek]]
 krok = "udzial_po"
 dzialanie = "jeden"
 z = []
 wynik = "1"
-podstawy = [2]
+podstawy = [1]
 
 [[rachunek]]
-krok = "jeden"
-dzialanie = "jeden"
-z = []
-wynik = "1"
-podstawy = [3]
-
-[[rachunek]]
-krok = "udzial_roznica"
+krok = "roznica_udzialow"
 dzialanie = "roznica"
 z = ["krok.udzial_po", "dane.udzial_przed"]
 wynik = "0.50"
-podstawy = [2]
+podstawy = [1]
 
 [[rachunek]]
-krok = "podstawa_zmiany"
+krok = "podatek_zmiany"
 dzialanie = "iloczyn"
-z = ["dane.podatek", "krok.udzial_roznica"]
-wynik = "6000.00"
-podstawy = [2]
-
-[[rachunek]]
-krok = "proporcja_kwoty"
-dzialanie = "iloczyn"
-z = ["krok.podstawa_zmiany", "dane.proporcja"]
+z = ["dane.podatek", "krok.roznica_udzialow", "dane.proporcja"]
 wynik = "6000.00"
 podstawy = [4]
 
 [[rachunek]]
-krok = "pozostale"
-dzialanie = "suma"
-z = ["fakt.pozostale", "krok.jeden"]
-wynik = "1"
-podstawy = [3]
-
-[[rachunek]]
 krok = "licznik"
 dzialanie = "iloczyn"
-z = ["krok.proporcja_kwoty", "krok.pozostale"]
+z = ["krok.podatek_zmiany", "krok.pozostale"]
 wynik = "6000.00"
 podstawy = [3]
 
 [[rachunek]]
-krok = "korekta_przed"
+krok = "korekta_surowa"
 dzialanie = "iloraz"
 z = ["krok.licznik", "fakt.okres"]
 wynik = "100.00"
-podstawy = [1]
+podstawy = [2]
 
 [[rachunek]]
 krok = "korekta"
 dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
-z = ["krok.korekta_przed"]
+z = ["krok.korekta_surowa"]
 wynik = "100.00"
-podstawy = [1]
-
-[[pominiete]]
-pole = "miesiac_zmiany"
-powod = "Dzień przykładu, czyli na_dzien, jest ostatnim dniem miesiąca zmiany."
-podstawy = [1]
+podstawy = [2]
 
 [[pominiete]]
 pole = "zmiana"
 powod = "Przy zmianie na firmowe stały wynik 1 nie zależy od źródła; rodzaj zmiany wybiera krok jeden."
-podstawy = [2]
+podstawy = [1]
 
 [wynik]
 korekta = "100.00"

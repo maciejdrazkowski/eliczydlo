@@ -41,3 +41,17 @@ odpowiada_do = 2031-02-28
 [autor]
 sesja = "133-P5-PrzykladyRdzen"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B39"
+dzien = 2027-01-02
+skrot = "a93e22fc46c7f9119245238f7d0b84e7ad58b3886041b83d6b9e45c6ff674bc2"
+podstawy = ["DU/2000/1037 art. 551 § 5", "DU/2000/1037 art. 584 13", "DU/1964/93 art. 112"]
+rachunek = "przeksztalcenie 2028-02-29 JDG -> kapitalowa: 3 lata od dnia przeksztalcenia = 2031-02-28"
+
+[sprawdzenie.ustalenia]
+"odpowiada_do" = 2031-02-28
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/1037 art. 584(13). Tylko drugi rachunek podaje: DU/1964/93 art. 112; DU/2000/1037 art. 551 § 5; DU/2000/1037 art. 584 13."

@@ -37,6 +37,11 @@ pole = "zabezpieczona"
 powod = "Odmowa zapada przed liczeniem początku biegu, więc zabezpieczenie nie wchodzi do rachunku."
 podstawy = []
 
+[[pominiete]]
+pole = "na_dzien"
+powod = "Odmowa zapada przed porównaniem z dniem sprawdzenia, więc dzień nie wchodzi do rachunku."
+podstawy = [1]
+
 [odmowa]
 kod = "zus.zawieszenia_nakladaja_sie"
 pole = "zawieszenia"

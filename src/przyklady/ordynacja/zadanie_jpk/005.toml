@@ -31,3 +31,13 @@ moze_zadac = false
 [autor]
 sesja = "325-E36-OrdD"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B68"
+dzien = 2027-01-02
+skrot = "08870f9378d04d82598c8f2c0bd5f27c04b23d7a368f7b2a89908e776c535349"
+podstawy = ["DU/1997/926 art. 193a § 1"]
+rachunek = "Księgi nie są prowadzone programem komputerowym (prowadzone_programem = false); § 1 nie ma zastosowania."
+
+[sprawdzenie.ustalenia]
+"moze_zadac" = false

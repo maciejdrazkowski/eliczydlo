@@ -56,3 +56,18 @@ data_przychodu = 2026-03-10
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B72"
+dzien = 2027-01-02
+skrot = "c9e66a5aaf2c1fd43140e4974b7859d5d182bcac7e9e3270cc4ec77ce2fc8691"
+podstawy = ["DU/1991/350 art. 14 ust. 1c pkt 1"]
+rachunek = "Spółka cywilna (U_WSPOLNIKOW), liczona jako sama spółka: wykonanie 2026-03-10, faktura 2026-03-12, brak zapłaty; przychód 2026-03-10."
+
+[sprawdzenie.ustalenia]
+"jest_przychodem" = true
+"data_przychodu" = 2026-03-10
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 14 ust. 1c. Tylko drugi rachunek podaje: DU/1991/350 art. 14 ust. 1c pkt 1."

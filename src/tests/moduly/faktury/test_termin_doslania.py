@@ -102,13 +102,6 @@ def _dosylka(wynik: Obliczenie) -> bool:
             id="014",
         ),
         pytest.param(date(2026, 2, 1), DaneDoslania(TrybOffline.OFFLINE24, None, ()), date(2026, 2, 2), {}, id="020"),
-        pytest.param(
-            date(2027, 1, 4),
-            DaneDoslania(TrybOffline.AWARIA, None, (_komunikat(date(2027, 1, 5), date(2027, 1, 8)),)),
-            date(2027, 1, 19),
-            {0: True},
-            id="021",
-        ),
     ],
 )
 def test_termin_dosylki_z_przykladu(
@@ -186,6 +179,14 @@ def test_komunikat_w_srodkach_przekazu_znosi_dosylke(
             "faktury.przyczyna_trwa",
             "koniec_przyczyny",
             id="017",
+        ),
+        # Koniec pierwotnej awarii nie jest znany, więc kolejny komunikat o awarii nie wyznacza terminu.
+        pytest.param(
+            date(2027, 1, 4),
+            DaneDoslania(TrybOffline.AWARIA, None, (_komunikat(date(2027, 1, 5), date(2027, 1, 8)),)),
+            "faktury.przyczyna_trwa",
+            "koniec_przyczyny",
+            id="021",
         ),
         pytest.param(
             date(2026, 2, 6),

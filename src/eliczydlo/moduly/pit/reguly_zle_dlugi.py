@@ -69,13 +69,14 @@ def zly_dlug_warunki(r: Rachunek, d: DaneWarunkow) -> Obliczenie:
     # Przy ustalonym przychodzie metody kasowej dwuletni warunek nie obowiązuje (art. 26i ust. 21).
     if powod is None and d.przychod_kasowy_ustalony is None and not _dwa_lata(r, d):
         powod = ("dwa_lata", PIT_26I_10_2)
+    nazwa, brak, nazwa_powodu = _skutek(d)
     if powod is None:
-        r.ustal("spelnione", "Prawo do zmniejszenia podstawy", True, "Warunki art. 26i są spełnione.", (PIT_26I_1,))
+        r.ustal("spelnione", nazwa, True, "Warunki art. 26i są spełnione.", (PIT_26I_1,))
         czesc = _czesc_dlugu(r, d)
     else:
         klucz_powodu, podstawa = powod
-        r.ustal("spelnione", "Prawo do zmniejszenia podstawy", False, "Brak prawa do zmniejszenia podstawy.", (podstawa,))
-        r.ustal("powod", "Powód braku prawa", klucz_powodu, "Jeden z warunków art. 26i nie jest spełniony.", (podstawa,))
+        r.ustal("spelnione", nazwa, False, brak, (podstawa,))
+        r.ustal("powod", nazwa_powodu, klucz_powodu, "Jeden z warunków art. 26i nie jest spełniony.", (podstawa,))
         czesc = r.zero("czesc_dlugu", "Część długu objęta ulgą", "brak prawa do ulgi", (podstawa,))
     return r.wynik(czesc)
 
@@ -141,6 +142,13 @@ def _sprawdz_kwote(d: DaneWarunkow) -> None:
         )
 
 
+def _skutek(d: DaneWarunkow) -> tuple[str, str, str]:
+    # Wierzyciel może zmniejszyć podstawę (ust. 1 pkt 1), a dłużnik musi ją zwiększyć (ust. 1 pkt 2).
+    if d.strona is Strona.WIERZYCIEL:
+        return "Prawo do zmniejszenia podstawy", "Brak prawa do zmniejszenia podstawy.", "Powód braku prawa"
+    return "Obowiązek zwiększenia podstawy", "Brak obowiązku zwiększenia podstawy.", "Powód braku obowiązku"
+
+
 def _kasowa_ustalona(d: DaneWarunkow) -> bool:
     # Wierzyciel na metodzie kasowej z ustalonym przychodem liczy dzień prawa od dnia tego przychodu.
     return d.strona is Strona.WIERZYCIEL and d.metoda_kasowa and d.przychod_kasowy_ustalony is not None
@@ -183,7 +191,8 @@ def _powod_braku_prawa(d: DaneWarunkow) -> tuple[str, Podstawa] | None:
         if d.metoda_kasowa and d.przychod_kasowy_ustalony is None:
             return ("metoda_kasowa", PIT_26I_20_1)
     elif d.metoda_kasowa:
-        # Dłużnik na metodzie kasowej rozlicza koszt, a nie przychód, więc prawa nie ma nigdy (art. 26i ust. 20 pkt 2).
+        # Ust. 20 pkt 2 wyłącza tylko koszty z art. 22 ust. 4a i 4b (kontrahent przedsiębiorca, bez amortyzacji z ust. 8).
+        # Dane tego nie odróżniają, więc odmowa jest szersza niż przepis. Patrz [[watpliwosc]] w opis.toml.
         return ("metoda_kasowa", PIT_26I_20_2)
     return None
 
@@ -262,7 +271,8 @@ def zle_dlugi_roczne(r: Rachunek, d: DaneZlychDlugow) -> Obliczenie:
     zobowiazania_uregulowane = r.dana(
         "zobowiazania_uregulowane", "Zobowiązania uregulowane w roku", d.zobowiazania_uregulowane, Jednostka.ZL
     )
-    # Doliczenia podnoszą podstawę albo zwiększają stratę, a prawo roku ją zmniejsza albo zmniejsza stratę.
+    # Doliczenia (ust. 1 pkt 2, ust. 7) podnoszą podstawę albo zmniejszają stratę. Prawo roku (ust. 1 pkt 1, ust. 8)
+    # zmniejsza podstawę albo zwiększa stratę (ust. 2 pkt 1).
     doliczenia = r.suma(
         "doliczenia",
         "Doliczenia: zobowiązania i uregulowane wierzytelności",
@@ -287,7 +297,10 @@ def zle_dlugi_roczne(r: Rachunek, d: DaneZlychDlugow) -> Obliczenie:
             przepisy=(PIT_26I_1, PIT_26I_3),
         )
         zwiekszenie = r.suma(
-            "zwiekszenie", "Zwiększenie podstawy z zobowiązań", doliczenia, przepisy=(PIT_26I_1, PIT_26I_4)
+            "zwiekszenie",
+            "Zwiększenie podstawy z zobowiązań i uregulowanych wierzytelności",
+            doliczenia,
+            przepisy=(PIT_26I_1, PIT_26I_4, PIT_26I_7),
         )
         strata_po = r.zero("strata_po", "Strata po zmniejszeniach", "brak straty ze źródła", (PIT_26I_2,))
         prawo_niewykorzystane = r.roznica(

@@ -68,3 +68,18 @@ podstawy = [1, 2]
 [autor]
 sesja = "331-E40-PitWaluty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B77"
+dzien = 2027-01-02
+skrot = "ab4b19a98321482aa2ef65b2d5c980f4ff2871d8e7d64a5616f0c4378eb2e39c"
+podstawy = ["DU/1991/350 art. 24c ust. 5"]
+rachunek = "Kurs zaplaty 4.2500 faktyczny z 2026-06-15; brak sredni_nbp_zaplaty."
+
+[sprawdzenie.odmowa]
+kod = "pit.roznica_brak_sredniego"
+pole = "sredni_nbp_zaplaty"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 24c ust. 1; DU/1991/350 art. 24c ust. 10. Tylko drugi rachunek podaje: DU/1991/350 art. 24c ust. 5."

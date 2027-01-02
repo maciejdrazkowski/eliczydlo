@@ -37,3 +37,13 @@ urzad = "D"
 [autor]
 sesja = "334-E43-PitZaliczki"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B37"
+dzien = 2027-01-02
+skrot = "62eb88498228bbe05d738caf12243479168bba5b5d271471271e2f7cef2d77ed"
+podstawy = ["DU/1991/350 art. 45 ust. 1c"]
+rachunek = "rezydencja OGRANICZONY (art. 3 ust. 2a): urzad dla osob zagranicznych = D"
+
+[sprawdzenie.ustalenia]
+"urzad" = "D"

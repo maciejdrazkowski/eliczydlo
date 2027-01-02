@@ -1,4 +1,4 @@
-opis = "Wartość 20 000 zł, płatność 10 000 zł, koszt 16 000,01 zł: 8 000,005 zaokrąglone od połowy do 8 000,01 zł."
+opis = "Wartość 20 000 zł, płatność 10 000 zł, koszt 16 000,01 zł: 16 000,01 razy 0,5 to 8 000,005 zł. Art. 22p ust. 1 nie zaokrągla części kosztu."
 na_dzien = 2026-06-10
 brak = ["sprzedawca_vat_czynny", "rachunek_w_wykazie", "pierwszy_przelew", "zawiadomienie", "dzien_zdarzenia"]
 
@@ -65,17 +65,10 @@ wynik = "0.5"
 podstawy = [2]
 
 [[rachunek]]
-krok = "czesc_kosztu"
+krok = "kwota_wylaczona"
 dzialanie = "iloczyn"
 z = ["dane.koszt_transakcji", "krok.udzial"]
 wynik = "8000.005"
-podstawy = [2]
-
-[[rachunek]]
-krok = "kwota_wylaczona"
-dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
-z = ["krok.czesc_kosztu"]
-wynik = "8000.01"
 podstawy = [2]
 
 [[rachunek]]
@@ -89,7 +82,7 @@ podstawy = [3]
 krok = "zmniejszenie_kosztow"
 dzialanie = "mniejsza"
 z = ["krok.kwota_wylaczona", "dane.koszty_okresu"]
-wynik = "8000.01"
+wynik = "8000.005"
 podstawy = [3]
 
 [[rachunek]]
@@ -130,8 +123,8 @@ powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zale�
 podstawy = [2]
 
 [wynik]
-kwota_wylaczona = "8000.01"
-zmniejszenie_kosztow = "8000.01"
+kwota_wylaczona = "8000.005"
+zmniejszenie_kosztow = "8000.005"
 zwiekszenie_przychodu = "0.00"
 
 [ustalenia]

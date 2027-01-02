@@ -6,7 +6,7 @@ rodzaj = "rodzaj składnika: RUCHOMY, PRAWO_LUB_NIERUCHOMOSC albo MIESZKALNY"
 grupa = "grupa składnika: SRODEK_TRWALY, NISKOCENNY, KROTKOTRWALY, SPOLDZIELCZE_UZYTKOWE albo PO_LEASINGU"
 sposob = "sposób uzyskania: NABYCIE albo WYTWORZENIE"
 niematerialny = "składnik jest wartością niematerialną i prawną"
-amortyzowany = "składnik podlega amortyzacji; fałsz dla gruntu"
+amortyzowany = "składnik podlega amortyzacji; fałsz dla gruntu. amortyzowany = false nie wyłącza gruntu z wykazu."
 wartosc_z_art_22g_ust_10 = "odpowiedź, czy spółdzielcze prawo ma wartość z art. 22g ust. 10 PIT; brak, gdy nie udzielono odpowiedzi"
 przyjeto = "dzień przyjęcia do używania"
 wprowadzono = "dzień wpisu do wykazu"
@@ -21,9 +21,15 @@ data_uzyskania = "dzień nabycia albo wytworzenia; brak, gdy nie podano"
 [kwoty]
 
 [ustalenia]
-podlega = "składnik wchodzi do wykazu"
+podlega = "składnik wchodzi do wykazu. Składnik do 10 000 zł wchodzi do wykazu, gdy grupa to SRODEK_TRWALY (wybór podatnika); NISKOCENNY (tylko do 10 000 zł) nie wchodzi. Odczyt art. 22d ust. 2 jest sporny."
 
 [odmowy]
 "ryczalt.brak_odpowiedzi" = "brak odpowiedzi na pytanie o spółdzielcze prawo do lokalu użytkowego"
 "ryczalt.inna_ksiega" = "firma nie prowadzi ewidencji przychodów ryczałtu"
 "ryczalt.wykaz_brak_danych" = "w wpisie brakuje danej wymaganej dla wpisu do wykazu"
+"ryczalt.wykaz_niskocenny_ponad_prog" = "składnik niskocenny o wartości początkowej powyżej 10 000 zł, zamiast wyłączenia z wykazu (art. 22d ust. 1 PIT)"
+
+[[watpliwosc]]
+pole = "ustalenia.podlega"
+jednostka = "art. 22d ust. 2 PIT"
+opis = "Drugi odczyt: art. 22d ust. 2 PIT wpisuje do ewidencji składniki „z wyłączeniem składników wymienionych w ust. 1”, więc składnik do 10 000 zł nie wchodzi do wykazu i nie ma odmowy. Przyjęto odczyt A: podatnik ujął składnik jako środek trwały, więc wpis wymaga pełnych danych, a brak numeru daje odmowę."

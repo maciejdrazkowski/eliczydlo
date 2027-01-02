@@ -1,4 +1,4 @@
-opis = "Postępowanie trwa: spółka się nie rozwiązuje, wniosku o wykreślenie nie składa nikt."
+opis = "Postępowanie trwa: spółka się rozwiązuje z ogłoszeniem upadłości, wniosek o wykreślenie składa syndyk."
 na_dzien = 2027-03-01
 
 [cechy]
@@ -10,6 +10,11 @@ vat = "CZYNNY"
 [dane]
 ogloszenie = 2027-03-01
 stan = "TRWA"
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 270 pkt 3"
+cytat = "ogłoszenie upadłości spółki;"
 
 [[podstawa]]
 eli = "DU/2000/1037"
@@ -25,24 +30,24 @@ cytat = "Spółka nie ulega rozwiązaniu, w przypadku gdy postępowanie upadło�
 krok = "rozwiazanie"
 dzialanie = "ustal"
 z = ["dane.stan"]
-wynik = false
-podstawy = [1]
+wynik = true
+podstawy = [1, 2, 3]
 
 [[rachunek]]
 krok = "wniosek_sklada"
 dzialanie = "ustal"
 z = ["dane.stan"]
-wynik = "nikt"
-podstawy = [1, 2]
+wynik = "syndyk"
+podstawy = [2, 3]
 
 [[pominiete]]
 pole = "ogloszenie"
-powod = "dzień ogłoszenia jest dniem zdarzenia, rozwiązanie od niego nie zależy"
+powod = "dzień ogłoszenia nie zmienia wyniku, liczy się sam fakt ogłoszenia"
 podstawy = []
 
 [ustalenia]
-rozwiazanie = false
-wniosek_sklada = "nikt"
+rozwiazanie = true
+wniosek_sklada = "syndyk"
 
 [autor]
 sesja = "67-K1-N10-4-2"

@@ -1,4 +1,4 @@
-pytanie = "Czy korektę deklaracji wolno złożyć, skoro trwa albo zakończyła się kontrola, postępowanie albo postępowanie o unikanie opodatkowania? Stan liczy się na dzień korekty."
+pytanie = "Czy korektę deklaracji wolno złożyć, skoro trwa albo zakończyła się kontrola, postępowanie albo postępowanie o unikanie opodatkowania? Kody odmów powstają przy zapisie korekty; to pytanie odpowiada tylko, czy wolno. Stan liczy się na dzień korekty."
 dzien = "dzien_zdarzenia"
 
 [pola]
@@ -12,6 +12,11 @@ korekty_zlozone = "dni wcześniejszych korekt tego okresu, podaje moduł podatku
 wolno = "czy korektę wolno złożyć"
 przyczyna = "przyczyna braku prawa do korekty: TRWA, DECYZJA, PO_TERMINIE_119G albo BRAK, gdy korekta jest dozwolona"
 wymaga_uzasadnienia = "czy korekta w postępowaniu o unikanie wymaga pisemnego uzasadnienia"
+
+[[watpliwosc]]
+pole = "postepowania"
+jednostka = "art. 291 § 4 i art. 81b § 1 pkt 2 ustawy Ordynacja podatkowa"
+opis = "Dzień zakończenia kontroli: art. 291 § 4 mówi, że kontrola kończy się w dniu doręczenia protokołu, a art. 81b § 1 pkt 2 lit. a daje prawo do korekty po zakończeniu kontroli. Program uznaje, że w tym dniu kontrola jeszcze trwa, więc korekty nie wolno (przyczyna TRWA). Drugi odczyt: w tym dniu kontrola już się zakończyła, więc korekta jest dozwolona."
 
 [odmowy]
 "ordynacja.brak_wyniku_postepowania" = "postępowanie zakończone, a nie wiadomo, czy decyzja określiła podatek"

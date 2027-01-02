@@ -2,16 +2,16 @@ pytanie = "Ile wynosi podatek po odliczeniu podatku zapłaconego za granicą, os
 dzien = "koniec_roku_podatkowego"
 
 [pola]
-podstawa = "podstawa opodatkowania po odliczeniach, przed zaokrągleniem"
+podstawa = "dochód podlegający opodatkowaniu po odliczeniach, bez dochódów zwolnionych z art. 27 ust. 8 (te wchodzą tylko do ustalenia stopy), przed zaokrągleniem"
 na_polowe = "czy rozliczenie jest wspólne albo samotnego rodzica, wtedy podstawa dzieli się na pół"
 dochod_laczny = "suma dochodów przed odliczeniami, z dochodami z krajów"
-dochod_zwolniony = "dochód zwolniony z art. 27 ust. 8, tylko na skali"
+dochod_zwolniony = "dochód zwolniony z art. 27 ust. 8, tylko na skali; przy wspólnym rozliczeniu łączny dla obojga małżonków"
 kraje = "kraje: dochód i podatek zapłacony w każdym kraju"
 
 [kwoty]
 podatek_obliczony = "Podatek obliczony"
 odliczenie_zagraniczne = "Podatek zapłacony za granicą do odliczenia"
-podatek_po_odliczeniu = "Podatek po odliczeniu zagranicznego"
+podatek_po_odliczeniu = "Podatek po odliczeniu zagranicznego (kwota pośrednia, przed końcowym zaokrągleniem do pełnych złotych)"
 
 [ustalenia]
 

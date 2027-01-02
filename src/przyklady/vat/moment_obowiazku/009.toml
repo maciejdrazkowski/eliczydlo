@@ -30,3 +30,13 @@ dzien_obowiazku = 2026-01-02
 [autor]
 sesja = "206-V2-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B55"
+dzien = 2027-01-02
+skrot = "42e69285b0a2c71e89b6211a35ffda3897e56afe6eb9420ff12a529738d96e5f"
+podstawy = ["DU/2004/535 art. 19a ust. 1"]
+rachunek = "wykonanie 2026-01-02 → obowiązek (ust. 1); brak zaliczki przed wykonaniem: kwota 0.00"
+
+[sprawdzenie.ustalenia]
+"dzien_obowiazku" = 2026-01-02

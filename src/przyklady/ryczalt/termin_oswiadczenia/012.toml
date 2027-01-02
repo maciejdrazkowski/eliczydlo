@@ -86,3 +86,17 @@ skutek = "przyjete"
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B46"
+dzien = 2027-01-02
+skrot = "26331721845f03088ad9338af2623617a0f52021f3da43be83eecdc9282e3067"
+podstawy = ["DU/1998/930 art. 12 ust. 8a", "DU/1997/926 art. 12 § 5"]
+rachunek = "Zawiadomienie małżonków o rezygnacji złożone 22.02.2027, w terminie przesuniętym z 20.02; przyjęte."
+
+[sprawdzenie.ustalenia]
+"skutek" = "przyjete"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 12 ust. 7."

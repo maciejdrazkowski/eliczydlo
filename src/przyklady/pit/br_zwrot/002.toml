@@ -49,16 +49,9 @@ wynik = "0.19"
 podstawy = [2]
 
 [[rachunek]]
-krok = "zwrot_surowy"
+krok = "zwrot"
 dzialanie = "iloczyn"
 z = ["dane.nieodliczone", "krok.stawka"]
-wynik = "570.19"
-podstawy = [2]
-
-[[rachunek]]
-krok = "zwrot"
-dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
-z = ["krok.zwrot_surowy"]
 wynik = "570.19"
 podstawy = [2]
 

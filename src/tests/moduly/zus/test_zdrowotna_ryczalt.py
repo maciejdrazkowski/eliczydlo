@@ -13,6 +13,7 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.moduly.zus.dane_zdrowotna import DaneSkladkiRyczaltowej, PrzychodyRyczaltu
+from eliczydlo.moduly.zus.podstawy_zdrowotna import ROZP_5_2
 from eliczydlo.moduly.zus.reguly_zdrowotna import ZDROWOTNA_MIESIAC_RYCZALT
 from eliczydlo.przepisy.zbior import wczytaj
 from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, Opodatkowanie, StatusVat
@@ -145,6 +146,12 @@ def test_przyklad_r01_bez_oswiadczenia_liczy_sie_biezacy_rok() -> None:
     wejscie = PRZYKLADY_R[0][0]
     ob = _policz(wejscie.dane(), wejscie.cechy, wejscie.miesiac)
     assert ob.ustalenie("rok_przychodu").wartosc == "biezacy"
+
+
+def test_slad_skladka_zaokraglona_cytuje_rozporzadzenie_o_skladkach() -> None:
+    wejscie = PRZYKLADY_R[0][0]
+    ob = _policz(wejscie.dane(), wejscie.cechy, wejscie.miesiac)
+    assert ROZP_5_2 in ob.kwota("skladka_zdrowotna").przepisy
 
 
 def test_przyklad_r14_brak_przecietnego_na_2027_to_odmowa() -> None:

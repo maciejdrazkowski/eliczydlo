@@ -22,6 +22,7 @@ from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, Opodatkowanie, StatusVa
 from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okres
+from eliczydlo.silnik.podstawa import Podstawa
 from eliczydlo.silnik.slad import Obliczenie
 from tests.moduly.ordynacja.przepisy_odsetki import PrzepisyOdsetek
 
@@ -31,6 +32,7 @@ ZERO = Decimal(0)
 TOLERANCJA = Decimal("0.001")
 
 POZ = RodzajStawki.PODSTAWOWA
+_OP_56C = Podstawa("DU/1997/926", "art. 56c")
 
 
 def _policz(
@@ -183,3 +185,11 @@ def test_przyklad_1_17_zaplata_przed_poczatkiem_reguly() -> None:
     with pytest.raises(Odmowa) as blad:
         _policz("10000", date(2024, 12, 1), date(2024, 12, 16))
     assert blad.value.kod == "przepisy.brak_reguly"
+
+
+def test_podzial_okresu_na_stawki_pokazuje_art_56c_przy_odcinku_po_zmianie() -> None:
+    # Stopa zmieniła się 5.03.2026, więc okres od 2.03 dzieli się na dwa odcinki.
+    # Art. 56c ma być tylko przy odcinku po zmianie, a nie przy pierwszym odcinku.
+    o = _policz("100000", date(2026, 3, 2), date(2026, 3, 10))
+    assert _OP_56C in o.kwota("licznik@2026-03-05").przepisy
+    assert _OP_56C not in o.kwota("licznik@2026-03-02").przepisy

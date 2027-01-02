@@ -3,7 +3,8 @@ dzien = "dzien_zdarzenia"
 
 [pola]
 podatek_vat = "czy zaległość dotyczy podatku od towarów i usług"
-ujawnienie = "sposób ujawnienia: korekta własna, korekta po czynnościach organu, ujawnienie w kontroli albo brak deklaracji"
+podatek_akcyzowy = "czy zaległość dotyczy podatku akcyzowego, a nie VAT"
+ujawnienie = "sposob ujawnienia: korekta własna, korekta po czynnościach organu, ujawnienie w kontroli albo brak deklaracji i brak zapłaty podatku w chwili ujawnienia"
 termin_deklaracji = "termin złożenia deklaracji, albo brak, gdy nie dotyczy"
 korekta = "dzień korekty deklaracji, albo brak, gdy korekty nie było"
 zaplata = "dzień zapłaty zaległości"

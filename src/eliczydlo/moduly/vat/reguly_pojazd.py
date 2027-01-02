@@ -31,6 +31,11 @@ from eliczydlo.silnik.wybor import Brak, Gdy, Stan, Wiersz, Wybor
 OD_POJAZDU = date(2025, 1, 1)
 KLUCZ_VAT26 = "vat.pojazd_vat26"
 KLUCZ_PROG_SRODKA = "vat.korekta_prog_srodka"
+# Podstawy art. 90b, z których korekta korzysta, a które nie były w śladzie: ust. 1 pkt 1 i 2 oraz ust. 5.
+VAT_90B_1_PKT_1 = Podstawa("DU/2004/535", "art. 90b ust. 1 pkt 1")
+VAT_90B_1_PKT_2 = Podstawa("DU/2004/535", "art. 90b ust. 1 pkt 2")
+VAT_90B_2 = Podstawa("DU/2004/535", "art. 90b ust. 2")
+VAT_90B_5 = Podstawa("DU/2004/535", "art. 90b ust. 5")
 
 KODY_ODMOW: tuple[str, ...] = (
     "vat.pierwszy_wydatek_nieznany",
@@ -136,20 +141,27 @@ def korekta_pojazd(r: Rachunek, d: DaneKorektyPojazdu) -> Obliczenie:
             numer,
             r.zero("korekta", "Korekta podatku", "Zmiana jest po końcu okresu korekty, więc korekty nie ma.", (VAT_90B_1,)),
         )
-    zwieksza = d.zmiana is not Zmiana.NA_MIESZANE
-    # Przy zwiększeniu odliczenia i małej wartości mianownik to okres krótki, a przy powrocie do mieszanego użytku zostaje 60.
-    okres = r.przepis(
-        "vat.pojazd_korekta_miesiace_tani" if zwieksza and ponizej else "vat.pojazd_korekta_miesiace",
-        jako="okres_rozliczenia",
-    )
+    # Mianownik to zawsze okres korekty z art. 90b ust. 1 (60 miesięcy). Ust. 6 ogranicza tylko okno do 12 miesięcy.
+    okres = r.przepis("vat.pojazd_korekta_miesiace", jako="okres_rozliczenia")
     przed_zmiana = r.dana("miesiace_przed_zmiana", "Miesiące przed zmianą", Decimal(numer_int - 1), Jednostka.MIESIACE)
     pozostale = r.roznica("pozostale", "Pozostałe miesiące okresu", okres, przed_zmiana, przepisy=(VAT_90B_4,))
     udzial_przed = r.dana("udzial_przed", "Udział przed zmianą", d.udzial_przed, Jednostka.ULAMEK)
     udzial_po = r.dana("udzial_po", "Udział po zmianie", udzial_po_zmianie(d.zmiana), Jednostka.ULAMEK)
-    roznica = r.roznica("roznica_udzialow", "Zmiana udziału", udzial_po, udzial_przed, przepisy=(VAT_90B_1,))
+    # Powrót do mieszanego użytku to ust. 1 pkt 1 (obowiązany). Zwiększenie z 50 % to pkt 2 (uprawniony), a sprzedaż
+    # dodatkowo ust. 2 (uznaje się wyłączne użycie w działalności do końca okresu korekty).
+    if d.zmiana is Zmiana.NA_MIESZANE:
+        podstawy_zmiany: tuple[Podstawa, ...] = (VAT_90B_1_PKT_1,)
+    elif d.zmiana is Zmiana.SPRZEDAZ:
+        podstawy_zmiany = (VAT_90B_1_PKT_2, VAT_90B_2)
+    else:
+        podstawy_zmiany = (VAT_90B_1_PKT_2,)
+    roznica = r.roznica("roznica_udzialow", "Zmiana udziału", udzial_po, udzial_przed, przepisy=podstawy_zmiany)
     proporcja = r.dana("proporcja", "Proporcja z odliczenia", d.proporcja, Jednostka.ULAMEK)
     podatek = r.dana("podatek", "Podatek naliczony z zakupu", d.podatek, Jednostka.ZL)
-    iloczyn = r.iloczyn("podatek_zmiany", "Podatek razem ze zmianą udziału", podatek, roznica, proporcja)
+    # Kwota korekty uwzględnia proporcję z art. 90 zastosowaną przy odliczeniu (ust. 5).
+    iloczyn = r.iloczyn(
+        "podatek_zmiany", "Podatek razem ze zmianą udziału", podatek, roznica, proporcja, przepisy=(VAT_90B_5,),
+    )
     surowa = r.proporcja("korekta_surowa", "Korekta przed zaokrągleniem", iloczyn, pozostale, okres, (VAT_90B_1,))
     korekta = r.zaokraglij("korekta", "Korekta podatku", surowa, Zaokraglenie.GROSZ_OD_POLOWY, (VAT_90B_1,))
     return r.wynik(numer, pozostale, korekta)

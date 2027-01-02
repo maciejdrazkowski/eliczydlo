@@ -144,3 +144,30 @@ pakiet = true
 [autor]
 sesja = "331-E40-PitWaluty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B37"
+dzien = 2027-01-02
+skrot = "acc8d670d486a7e2fcedbca206ce2b10a7bfba9ad0a2a49f6d0455437168df97"
+podstawy = ["DU/1991/350 art. 24e ust. 1, 2, 3, 4"]
+rachunek = "cena pozostala = 10000.00 - 0.00 = 10000.00; koszt = min(przychod 4000.00; 10000.00) = 4000.00; dochod = 4000.00 - 4000.00 = 0.00; oplaty 0.00 poza rozliczeniem"
+
+[sprawdzenie.wynik]
+"cena" = "10000.00"
+"potracone_wczesniej" = "0.00"
+"przychod" = "4000.00"
+"oplaty_i_odsetki" = "0.00"
+"cena_pozostala" = "10000.00"
+"koszt" = "4000.00"
+"dochod" = "0.00"
+"poza_rozliczeniem" = "0.00"
+"liczba" = "100"
+
+[sprawdzenie.ustalenia]
+"nabycie" = "pakiet"
+"potracono_za_duzo" = false
+"pakiet" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 24e ust. 1; DU/1991/350 art. 24e ust. 2; DU/1991/350 art. 24e ust. 4. Tylko drugi rachunek podaje: DU/1991/350 art. 24e ust. 1, 2, 3, 4."

@@ -20,7 +20,7 @@ from eliczydlo.moduly.pit.podstawy import (
 )
 from eliczydlo.moduly.pit.reguly_wspolne import brak_kosztow_ryczalt, brak_nie_osoba
 from eliczydlo.silnik.firma import Ksiega, Opodatkowanie
-from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie
+from eliczydlo.silnik.kwoty import Jednostka
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.rachunek import Relacja, Rachunek
@@ -62,10 +62,8 @@ def platnosc_poza_rachunkiem(r: Rachunek, d: DanePlatnosci) -> Obliczenie:
     _dzien_korekty(r, d)
     udzial = r.iloraz("udzial", "Udział płatności w wartości transakcji", platnosc, wartosc, (PIT_22P_1,))
     koszt = r.dana("koszt_transakcji", "Koszt albo odpisy od środka trwałego", d.koszt_transakcji, Jednostka.ZL)
-    czesc = r.iloczyn("czesc_kosztu", "Część kosztu przed zaokrągleniem", koszt, udzial, przepisy=(PIT_22P_1,))
-    wylaczona = r.zaokraglij(
-        "kwota_wylaczona", "Kwota wyłączona z kosztów", czesc, Zaokraglenie.GROSZ_OD_POLOWY, (PIT_22P_1,),
-    )
+    # Art. 22p ust. 1 nie zaokrągla części kosztu, więc kwota idzie bez zaokrąglenia.
+    wylaczona = r.iloczyn("kwota_wylaczona", "Kwota wyłączona z kosztów", koszt, udzial, przepisy=(PIT_22P_1,))
     if not d.zaliczono_do_kosztow:
         # Koszt nie wszedł do księgi, więc nie ma czego zmniejszać ani doliczać. Kwota wyłączona mówi, czego nie księgować.
         zmniejszenie = r.zero(
@@ -182,9 +180,10 @@ def _naruszenie(r: Rachunek, d: DanePlatnosci, wartosc: Kwota) -> Naruszenie:
 
 
 def _dzien_prawa(r: Rachunek, d: DanePlatnosci) -> date:
-    # Stare brzmienie dotyczy płatności wynikającej z faktury wystawionej przed 1.01.2027 (art. 3 ust. 2 ustawy zmieniającej),
-    # więc liczy się data faktury, a nie wcześniejsza z dat. Bez faktury dzień płatności.
-    return r.dzien if d.data_faktury is None else d.data_faktury
+    # Decyduje wcześniejsza z dat: płatności (dzień rachunku) i faktury. Faktura sprzed 1.01.2027 r. zostawia dawne brzmienie
+    # (art. 3 ust. 2 ustawy zmieniającej), a płatność sprzed tej daty też, bo nowe brzmienie jeszcze nie obowiązywało.
+    # Bez faktury liczy się dzień płatności.
+    return r.dzien if d.data_faktury is None else min(r.dzien, d.data_faktury)
 
 
 def _dzien_korekty(r: Rachunek, d: DanePlatnosci) -> date:

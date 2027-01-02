@@ -58,3 +58,18 @@ eli = "DU/1998/930"
 jednostka = "art. 8 ust. 3"
 cytat = "Jeżeli podatnik w roku poprzedzającym rok podatkowy nie uzyskał przychodu z działalności, o której mowa w ust. 1 pkt 3 i 4, traci w roku podatkowym prawo do opodatkowania w formie ryczałtu od przychodów ewidencjonowanych z dniem uzyskania przychodów z tych rodzajów działalności"
 
+[sprawdzenie]
+sesja = "B47"
+dzien = 2027-01-02
+skrot = "51ae32cc6e14034125767da42203c6f0c07cf3b98c2a0261a740382e7de4d729"
+podstawy = ["DU/1998/930 art. 8 ust. 1 pkt 3 lit. a", "DU/1998/930 art. 8 ust. 3", "DU/1998/930 art. 22 ust. 2"]
+rachunek = "Prowadzenie aptek (art. 8 ust. 1 pkt 3 lit. a); w roku poprzednim brak takiego przychodu (art. 8 ust. 3), więc ryczałt przestaje przysługiwać z dniem 2027-03-03 i od tego dnia obowiązuje skala do końca roku 2027-12-31."
+
+[sprawdzenie.ustalenia]
+"przysluguje" = false
+"ogolne_od" = 2027-03-03
+"ogolne_do" = 2027-12-31
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 22 ust. 2."

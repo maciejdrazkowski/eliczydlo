@@ -46,3 +46,14 @@ podstawy = [1]
 [autor]
 sesja = "206-V2-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B55"
+dzien = 2027-01-02
+skrot = "34ad10407e0d2b67394b1e8cc9c71b611eea038a3e0b4cf906c2ee645bd53c35"
+podstawy = ["DU/2004/535 art. 20 ust. 1"]
+rachunek = "faktura 2026-12-28 wystawiona przed dostawą 2027-01-05"
+
+[sprawdzenie.odmowa]
+kod = "vat.wdt_faktura_przed_dostawa"
+pole = "faktura"

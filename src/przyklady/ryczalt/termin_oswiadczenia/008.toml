@@ -81,3 +81,17 @@ skutek = "bez_zmiany"
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B46"
+dzien = 2027-01-02
+skrot = "137277acec1ee2b0bb056349a3f9a53083fa01d00d95bc24d70f71f1fe24a020"
+podstawy = ["DU/1998/930 art. 9 ust. 1a i 1b", "DU/1997/926 art. 12 § 5"]
+rachunek = "Rezygnacja złożona 23.02.2027, po terminie 22.02.2027; wybór formy trwa w latach następnych, więc rezygnacja nie wchodzi."
+
+[sprawdzenie.ustalenia]
+"skutek" = "bez_zmiany"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 9 ust. 1. Tylko drugi rachunek podaje: DU/1998/930 art. 9 ust. 1a i 1b."

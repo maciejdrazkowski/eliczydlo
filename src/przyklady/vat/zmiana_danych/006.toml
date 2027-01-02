@@ -35,3 +35,13 @@ obowiazek = false
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B56"
+dzien = 2027-01-02
+skrot = "9353a48954658d8b1babc92d8186c508223f2c82ac60ed11db4d6ecfc8ff6ee4"
+podstawy = ["DU/2004/535 art. 96 ust. 12"]
+rachunek = "Brak zgłoszenia rejestracyjnego, więc nie ma czego zmieniać: obowiązku nie ma."
+
+[sprawdzenie.ustalenia]
+"obowiazek" = false

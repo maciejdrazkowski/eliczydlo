@@ -22,6 +22,7 @@ podpisali_wszyscy = true
 wpis = 2026-03-12
 wklady_wniesione = 2026-03-18
 oswiadczenie = 2026-03-18
+oswiadczenie_dolaczono = false
 
 [[fakt]]
 id = "liczba"
@@ -42,7 +43,7 @@ id = "liczba_osw"
 klucz = "rdzen.termin_oswiadczenia_wkladow"
 czesc = "liczba"
 wartosc = "7"
-podstawy = [10]
+podstawy = [9]
 
 [[rachunek]]
 krok = "kapital"
@@ -130,8 +131,8 @@ podstawy = [8]
 
 [[rachunek]]
 krok = "oswiadczenie_przy_zgloszeniu"
-dzialanie = "porownaj_dni:NIE_WIEKSZE"
-z = ["dane.wklady_wniesione", "dane.zgloszono"]
+dzialanie = "przyjmij"
+z = ["dane.oswiadczenie_dolaczono"]
 wynik = false
 podstawy = [9]
 
@@ -140,14 +141,14 @@ krok = "termin_oswiadczenia"
 dzialanie = "przesun:DNI"
 z = ["dane.wpis", "fakt.liczba_osw"]
 wynik = 2026-03-19
-podstawy = [10]
+podstawy = [9]
 
 [[rachunek]]
 krok = "oswiadczenie_w_terminie"
 dzialanie = "porownaj_dni:NIE_WIEKSZE"
 z = ["dane.oswiadczenie", "krok.termin_oswiadczenia"]
 wynik = true
-podstawy = [10]
+podstawy = [9]
 
 [[podstawa]]
 eli = "DU/2000/1037"
@@ -188,11 +189,6 @@ cytat = "Do powstania spółki z ograniczoną odpowiedzialnością wymaga się:"
 eli = "DU/2000/1037"
 jednostka = "art. 158 § 1(1)"
 cytat = "Pokrycie kapitału zakładowego powinno nastąpić nie później niż w terminie siedmiu dni od dnia jej wpisu do rejestru."
-
-[[podstawa]]
-eli = "DU/2000/1037"
-jednostka = "art. 167 § 4 pkt 3"
-cytat = "jeżeli wkłady zostały wniesione najpóźniej w chwili zgłoszenia spółki."
 
 [[podstawa]]
 eli = "DU/2000/1037"

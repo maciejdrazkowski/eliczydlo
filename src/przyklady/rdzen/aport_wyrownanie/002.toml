@@ -40,3 +40,16 @@ zawyzony = false
 [autor]
 sesja = "133-P5-PrzykladyRdzen"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B38"
+dzien = 2027-01-02
+skrot = "78464bfb9e98ec957ac49cefd59659e3634f0212dda88dd1bb30378f193096b2"
+podstawy = ["DU/2000/1037 art. 175 § 1"]
+rachunek = "wkład 50000.00 - wartość zbywcza 50000.00 = 0.00: nie zawyżony; brakuje 0.00"
+
+[sprawdzenie.wynik]
+"brakuje" = "0.00"
+
+[sprawdzenie.ustalenia]
+"zawyzony" = false

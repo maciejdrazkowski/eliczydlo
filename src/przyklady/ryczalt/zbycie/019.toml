@@ -83,3 +83,23 @@ niskocenny_wylaczony = false
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B50"
+dzien = 2027-01-02
+skrot = "257a465a7c6871e67b916cd08e54b035632d8ad06e44cd151fcb27594f7a809e"
+podstawy = ["DU/1998/930 art. 12 ust. 10 pkt 2"]
+rachunek = "1000.00 x 0.10; wartość początkowa 1501.00 przekracza 1500 zł"
+
+[sprawdzenie.wynik]
+"przychod_zbycia" = "1000.00"
+"stawka" = "0.10"
+
+[sprawdzenie.ustalenia]
+"punkt" = "ZBYCIE_PRAW"
+"sposob" = "ryczalt"
+"niskocenny_wylaczony" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 12 ust. 10."

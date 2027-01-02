@@ -12,8 +12,8 @@ numer_ex = "numer EX nabywcy, BRAK gdy nabywca go nie ma"
 
 [ustalenia]
 sa_adnotacje = "faktura wymaga adnotacji"
-metoda_kasowa = "adnotacja o metodzie kasowej"
-podstawa_zwolnienia = "podstawa zwolnienia wpisana na fakturze"
+metoda_kasowa = "adnotacja o metodzie kasowej; występuje tylko przy metodzie kasowej i ma wartość „metoda kasowa”."
+podstawa_zwolnienia = "podstawa zwolnienia wpisana na fakturze; przy ART_113 brzmi „art. 113 ust. 1 i 9 ustawy o VAT”."
 numer_ex_nabywcy = "numer EX nabywcy wpisany na fakturze"
 
 [odmowy]

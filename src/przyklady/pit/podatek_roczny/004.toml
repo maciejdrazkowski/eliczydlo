@@ -124,3 +124,22 @@ podatek = "2400"
 [autor]
 sesja = "95-W6-PrzykladyB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B35"
+dzien = 2027-01-02
+skrot = "7183356c9dcc67ccbe1ac0080007a6f2ddd993475a6ee6419302f6542133b2cc"
+podstawy = ["DU/1991/350 art. 27 ust. 1", "DU/1991/350 art. 26 ust. 1", "DU/1997/926 art. 63 § 1"]
+rachunek = "Suma 50000.50, po odliczeniach 50000.50, podstawa 50001. Skala: 12 % × 50001 − 3600 = 2400.12; podatek 2400."
+
+[sprawdzenie.wynik]
+"suma_dochodow" = "50000.50"
+"po_odliczeniach" = "50000.50"
+"dochod_do_opodatkowania" = "50000.50"
+"podstawa" = "50001"
+"podatek_przed_zaokragleniem" = "2400.12"
+"podatek" = "2400"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 26 ust. 1."

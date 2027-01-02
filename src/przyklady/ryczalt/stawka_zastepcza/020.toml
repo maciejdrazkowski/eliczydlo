@@ -1,4 +1,4 @@
-opis = "Bez ewidencji każdego rodzaju przychodu jedna stawka 8,5 % bez podziału na punkty."
+opis = "Bez ewidencji każdego rodzaju przychodu: punkt 2 w 2026 r. podnosi 8,5 % do 15 %, a punkt 4 do 12,5 %, więc wygrywa 15 %."
 
 na_dzien = 2026-06-15
 
@@ -28,6 +28,18 @@ klucz = "ryczalt.stawka_zastepcza/bez_ewidencji/stawka"
 wartosc = "0.085"
 podstawy = [1]
 
+[[fakt]]
+id = "k_2"
+klucz = "ryczalt.stawka_zastepcza/2/stawka"
+wartosc = "0.15"
+podstawy = [1]
+
+[[fakt]]
+id = "k_4"
+klucz = "ryczalt.stawka_zastepcza/4/stawka"
+wartosc = "0.125"
+podstawy = [1]
+
 [[rachunek]]
 krok = "bez_ewidencji"
 dzialanie = "ustal"
@@ -37,13 +49,13 @@ podstawy = [1]
 
 [[rachunek]]
 krok = "stawka"
-dzialanie = "przyjmij"
-z = ["fakt.bez"]
-wynik = "0.085"
+dzialanie = "wieksza"
+z = ["fakt.bez", "fakt.k_2", "fakt.k_4"]
+wynik = "0.15"
 podstawy = [1]
 
 [wynik]
-stawka = "0.085"
+stawka = "0.15"
 
 [ustalenia]
 bez_ewidencji = true

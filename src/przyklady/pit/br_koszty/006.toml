@@ -45,3 +45,18 @@ podstawy = [1]
 [autor]
 sesja = "95-W6-PrzykladyB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B68"
+dzien = 2027-01-02
+skrot = "157f84f908684b93dd60c49262ac25dcafe34e56a59503421f9a6516af345c22"
+podstawy = ["DU/1991/350 art. 26e ust. 3a pkt 1"]
+rachunek = "BUDYNKI_CBR 1000 poniesione poza statusem centrum (w_statusie_cbr = false); koszt z art. 26e ust. 3a nie przysługuje; odmowa."
+
+[sprawdzenie.odmowa]
+kod = "pit.br_koszt_tylko_cbr"
+pole = "koszty.0.rodzaj"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 26e ust. 3a. Tylko drugi rachunek podaje: DU/1991/350 art. 26e ust. 3a pkt 1."

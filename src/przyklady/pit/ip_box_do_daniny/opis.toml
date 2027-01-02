@@ -5,7 +5,7 @@ dzien = "koniec_roku_podatkowego"
 podstawa = "podstawa z IP Box za rok, w pełnych złotych"
 
 [kwoty]
-ip_box_danina = "Podstawa daniny z IP Box"
+ip_box_danina = "Dochód z IP Box wliczany do sumy dla daniny"
 
 [ustalenia]
 

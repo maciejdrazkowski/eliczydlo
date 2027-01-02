@@ -126,12 +126,12 @@ def test_piate_dziecko_w_miesiacu_dostaje_kod_czwarty(przepisy: Przepisy) -> Non
 
 def test_miesiac_dzielony_liczy_dni_przez_30(przepisy: Przepisy) -> None:
     # 11 pełnych miesięcy po 92,67 zł i czerwiec z 15 dniami: 92,67 × 15 ÷ 30 = 46,335 zł.
-    # Razem 1 019,37 + 46,335 = 1 065,705, po zaokrągleniu do groszy 1 065,71 zł.
+    # Razem 1 019,37 + 46,335 = 1 065,705 zł. Art. 27f ust. 3 nie przewiduje zaokrąglenia do groszy.
     dziecko = _dziecko(
         miesiace=tuple(m for m in WSZYSTKIE_MIESIACE if m != 6), dni=(DniMiesiaca(miesiac=6, dni=15),)
     )
     wynik = _policz(przepisy, _dane(dziecko))
-    assert wynik.kwota("dziecko.1").wartosc == Decimal("1065.71")
+    assert wynik.kwota("dziecko.1").wartosc == Decimal("1065.705")
 
 
 def test_udzial_mnozy_miesiace_a_nie_dni(przepisy: Przepisy) -> None:
@@ -149,6 +149,63 @@ def test_udzial_mnozy_miesiace_a_nie_dni(przepisy: Przepisy) -> None:
 def test_udzial_bez_dni_dzieli_cala_kwote(przepisy: Przepisy) -> None:
     wynik = _policz(przepisy, _dane(_dziecko(udzial="0.5")))
     assert wynik.kwota("przysluguje").wartosc == Decimal("556.02")
+
+
+# Dni w maju bez pełnych miesięcy: 92,67 × dni ÷ 30, bez zaokrąglenia do grosza (art. 27f ust. 3).
+@pytest.mark.parametrize(("dni", "kwota"), [(6, "18.534"), (5, "15.445")])
+def test_dni_pieczy_nie_zaokragla_do_grosza(przepisy: Przepisy, dni: int, kwota: str) -> None:
+    wynik = _policz(przepisy, _dane(_dziecko(miesiace=(), dni=(DniMiesiaca(miesiac=5, dni=dni),))))
+    assert wynik.kwota("przysluguje").wartosc == Decimal(kwota)
+    assert wynik.kwota("odliczenie").wartosc == Decimal(kwota)
+
+
+# Dwoje dzieci bez wspólnego dnia: pierwsze ma tylko styczeń do marca, drugie cały kwiecień do grudnia.
+# Ulga jest w pkt 1, więc próg 56 000 zł ma zastosowanie. Bez orzeczenia przy żadnym dziecku
+# dochodu 60 000 zł nie przechodzi.
+@pytest.mark.parametrize(
+    ("orzeczenie_pierwszego", "przysluguje"),
+    [
+        (False, "0"),
+        # Orzeczenie przy jednym dziecku znosi próg (art. 27f ust. 2e): 278,01 + 834,03 = 1 112,04 zł.
+        (True, "1112.04"),
+    ],
+)
+def test_dwoje_dzieci_bez_wspolnego_dnia_podlega_progowi(
+    przepisy: Przepisy, orzeczenie_pierwszego: bool, przysluguje: str
+) -> None:
+    pierwsze = _dziecko(miesiace=(1, 2, 3), orzeczenie=orzeczenie_pierwszego)
+    drugie = _dziecko(miesiace=tuple(range(4, 13)), orzeczenie=False)
+    wynik = _policz(przepisy, _dane(pierwsze, drugie, dochod="60000"))
+    assert wynik.kwota("przysluguje").wartosc == Decimal(przysluguje)
+
+
+# Wspólny dzień w listopadzie i grudniu daje kwoty z pkt 2 bez progu:
+# 12 × 92,67 + 3 × 92,67 = 1 390,05 zł.
+def test_dwoje_dzieci_ze_wspolnym_dniem_nie_ma_progu(przepisy: Przepisy) -> None:
+    starsze = _dziecko()
+    mlodsze = _dziecko(miesiace=(10, 11, 12))
+    wynik = _policz(przepisy, _dane(starsze, mlodsze, dochod="60000"))
+    assert wynik.kwota("przysluguje").wartosc == Decimal("1390.05")
+
+
+# Dwoje dzieci z dniami w tym samym miesiącu: dni nie mówią, czy wypadają tego samego dnia,
+# więc próg nie ma rozstrzygnięcia.
+def test_dni_dwojga_dzieci_w_tym_samym_miesiacu_odmawia_gdy_prog_odbiera_ulge(przepisy: Przepisy) -> None:
+    pierwsze = _dziecko(miesiace=(), dni=(DniMiesiaca(miesiac=6, dni=15),), orzeczenie=False)
+    drugie = _dziecko(miesiace=(), dni=(DniMiesiaca(miesiac=6, dni=10),), orzeczenie=False)
+    with pytest.raises(Odmowa) as blad:
+        _policz(przepisy, _dane(pierwsze, drugie, dochod="60000"))
+    assert blad.value.kod == "pit.dzieci_brak_dnia_wspolnego"
+    assert blad.value.pole == "dzieci.0.dni"
+
+
+# Ten sam układ przy dochodzie w progu: 92,67 × 15 ÷ 30 = 46,335 zł i 92,67 × 10 ÷ 30 = 30,89 zł,
+# razem 77,225 zł.
+def test_dni_dwojga_dzieci_w_tym_samym_miesiacu_w_progu_liczy_kwoty(przepisy: Przepisy) -> None:
+    pierwsze = _dziecko(miesiace=(), dni=(DniMiesiaca(miesiac=6, dni=15),), orzeczenie=False)
+    drugie = _dziecko(miesiace=(), dni=(DniMiesiaca(miesiac=6, dni=10),), orzeczenie=False)
+    wynik = _policz(przepisy, _dane(pierwsze, drugie, dochod="50000"))
+    assert wynik.kwota("przysluguje").wartosc == Decimal("77.225")
 
 
 @pytest.mark.parametrize(

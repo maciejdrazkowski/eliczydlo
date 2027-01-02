@@ -13,7 +13,7 @@ dzien = "dzien_zdarzenia"
 
 [ustalenia]
 "przysluguje" = "Ryczałt nadal przysługuje"
-"ogolne_od" = "Skala podatkowa od dnia"
+"ogolne_od" = "Skala podatkowa od dnia. Przy wyłączeniu z art. 8 ust. 1 pkt 1, 2 i 5 od pierwszego dnia roku, bo ryczałtu w tym roku nie było. Przy utracie z ust. 2 i 3 od dnia uzyskania przychodu"
 "ogolne_do" = "Skala podatkowa do dnia"
 
 [odmowy]

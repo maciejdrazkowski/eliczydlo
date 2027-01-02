@@ -136,11 +136,19 @@ def _okno(r: Rachunek, d: DaneInwentaryzacji, dzien: date) -> None:
         rozpocznij, zakoncz = termin.najwczesniej, termin.dzien
         opis_poczatku = "Rozpoczęto niewcześniej niż 3 miesiące przed końcem roku obrotowego."
         opis_konca = "Zakończono do 15 dnia następnego roku."
+        przepis = (UOR_26_3_1,)
     else:
         rozpocznij = zakoncz = dzien
-        opis_poczatku = opis_konca = "Bez okna: stan ustala się na dzień inwentaryzacji."
-    r.ustal("rozpocznij_od", "Inwentaryzację wolno rozpocząć od dnia", rozpocznij, opis_poczatku, (UOR_26_3_1,))
-    r.ustal("zakoncz_do", "Inwentaryzację trzeba zakończyć do dnia", zakoncz, opis_konca, (UOR_26_3_1,))
+        if d.powod is PowodInwentaryzacji.KONIEC_ROKU:
+            # Dzień to ostatni dzień roku z ust. 1, a brak okna wynika z ust. 3 pkt 1, który wyłącza aktywa pieniężne i papiery.
+            opis_poczatku = opis_konca = "Ostatni dzień roku z ust. 1, bez okna: ust. 3 pkt 1 wyłącza aktywa pieniężne i papiery."
+            przepis = (UOR_26_1, UOR_26_3_1)
+        else:
+            opis_poczatku = opis_konca = "Bez okna: stan ustala się na dzień inwentaryzacji."
+            # Zakończenie działalności, likwidacja i upadłość nie mają okna z ust. 3, a ich dzień wynika z ust. 4.
+            przepis = (UOR_26_4,)
+    r.ustal("rozpocznij_od", "Inwentaryzację wolno rozpocząć od dnia", rozpocznij, opis_poczatku, przepis)
+    r.ustal("zakoncz_do", "Inwentaryzację trzeba zakończyć do dnia", zakoncz, opis_konca, przepis)
 
 
 def inwentaryzacja(r: Rachunek, d: DaneInwentaryzacji) -> Obliczenie:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from typing import assert_never
 
 from eliczydlo.moduly.vat.dane_przeliczenie import DanePrzeliczenia, DaneWdt, Przeznaczenie, ZrodloKursu
@@ -27,7 +28,28 @@ def _data(dzien: date) -> str:
     return dzien.strftime("%d.%m.%Y")
 
 
-def _dzien_kursu(r: Rachunek, d: DanePrzeliczenia) -> None:
+def _brak_kursu_ebc(pole: str) -> Odmowa:
+    return Odmowa(
+        kod="vat.brak_kursu_ebc_przeliczenia",
+        komunikat="Nie podano kursu Europejskiego Banku Centralnego.",
+        co_dalej="Wpisz kurs i jego dzień albo wybierz NBP.",
+        pole=pole,
+        przepisy=(VAT_31A_1,),
+    )
+
+
+def _kurs(d: DanePrzeliczenia) -> tuple[Decimal, date]:
+    # Kurs NBP daje usługa z rdzenia razem z dniem, więc brak tam to błąd programu. Kurs EBC podaje użytkownik.
+    if d.zrodlo is ZrodloKursu.NBP and (d.kurs is None or d.dzien_kursu is None):
+        raise ValueError("Kurs NBP z rdzenia przychodzi razem z dniem kursu.")
+    if d.kurs is None:
+        raise _brak_kursu_ebc("kurs")
+    if d.dzien_kursu is None:
+        raise _brak_kursu_ebc("dzien_kursu")
+    return d.kurs, d.dzien_kursu
+
+
+def _dzien_kursu(r: Rachunek, d: DanePrzeliczenia, dzien_kursu: date) -> None:
     # Kurs NBP jest z ostatniego dnia roboczego przed dniem obowiązku, a kurs EBC z dnia przed nim (art. 31a ust. 1).
     match d.zrodlo:
         case ZrodloKursu.NBP:
@@ -38,7 +60,7 @@ def _dzien_kursu(r: Rachunek, d: DanePrzeliczenia) -> None:
             oczekiwany = d.ostatni_dzien_ebc
         case _:
             assert_never(d.zrodlo)
-    if d.dzien_kursu != oczekiwany:
+    if dzien_kursu != oczekiwany:
         raise Odmowa(
             kod="vat.kurs_zly_dzien",
             komunikat=f"Kurs ma być z {_data(oczekiwany)}.",
@@ -49,8 +71,8 @@ def _dzien_kursu(r: Rachunek, d: DanePrzeliczenia) -> None:
     r.ustal(
         "dzien_kursu",
         "Dzień kursu",
-        d.dzien_kursu,
-        f"Kurs z dnia {_data(d.dzien_kursu)} to dzień wskazany w przepisie.",
+        dzien_kursu,
+        f"Kurs z dnia {_data(dzien_kursu)} to dzień wskazany w przepisie.",
         (VAT_31A_1,),
     )
 
@@ -58,8 +80,9 @@ def _dzien_kursu(r: Rachunek, d: DanePrzeliczenia) -> None:
 def przeliczenie_waluty(r: Rachunek, d: DanePrzeliczenia) -> Obliczenie:
     # Kod waluty nie zmienia wyniku, bo kurs jest już wybrany dla tej waluty, także dla euro.
     kwota = r.dana("kwota", "Kwota w walucie", d.kwota, Jednostka.WALUTA)
-    kurs = r.dana("kurs", "Kurs w złotych za jednostkę waluty", d.kurs, Jednostka.ZL_ZA_WALUTE)
-    _dzien_kursu(r, d)
+    wartosc_kursu, dzien_kursu = _kurs(d)
+    kurs = r.dana("kurs", "Kurs w złotych za jednostkę waluty", wartosc_kursu, Jednostka.ZL_ZA_WALUTE)
+    _dzien_kursu(r, d, dzien_kursu)
     surowa = r.przelicz("kwota_przeliczona", "Kwota w złotych przed zaokrągleniem", kwota, kurs, (VAT_31A_1,))
     match d.przeznaczenie:
         case Przeznaczenie.PODATEK_FAKTURY:

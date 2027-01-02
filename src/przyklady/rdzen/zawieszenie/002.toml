@@ -72,3 +72,18 @@ podstawy = [2]
 [autor]
 sesja = "308-E28-RdzenB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B42"
+dzien = 2027-01-02
+skrot = "4fc8aa1455053a3f372b8bf30062eb51a8046659b5cbbbb253e039aab701b137"
+podstawy = ["DU/2018/646 art. 23 ust. 1", "DU/2018/646 art. 23 ust. 3"]
+rachunek = "Zawieszenie trwa 29 dni, najkrótszy okres 30 dni; okres nie obejmuje wyłącznie pełnego lutego."
+
+[sprawdzenie.odmowa]
+kod = "rdzen.zawieszenie_za_krotkie"
+pole = "dzien_wznowienia"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2018/646 art. 24 ust. 7. Tylko drugi rachunek podaje: DU/2018/646 art. 23 ust. 3."

@@ -341,6 +341,8 @@ def _zaokraglij(parametr: str, kwota: Decimal) -> Decimal:
         case "GROSZ_W_GORE" | "PROCENT_W_GORE":
             # Procent zapisany jako ułamek zaokrągla się do pełnego procentu, czyli do 0,01 ułamka.
             return kwota.quantize(Decimal("0.01"), rounding=ROUND_CEILING)
+        case "GROSZ_W_DOL":
+            return kwota.quantize(Decimal("0.01"), rounding=ROUND_FLOOR)
         case "DZIESIEC_GROSZY_W_DOL":
             krok = Decimal("0.10")
             return (kwota / krok).to_integral_value(rounding=ROUND_FLOOR) * krok

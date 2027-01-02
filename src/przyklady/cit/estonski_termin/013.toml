@@ -1,4 +1,4 @@
-opis = "Rozdysponowanie z 31.12.2027 i zdarzenie przyspieszające 31.03.2028 w dniu terminu: zdarzenie nie jest przed terminem, termin zostaje 31.03.2028."
+opis = "Rozdysponowanie z 31.12.2027 i zdarzenie przyspieszające 31.03.2028, czyli w ostatnim dniu terminu: zdarzenie nie jest po terminie, więc termin upływa dzień wcześniej, 30.03.2028 (odczyt ostrożniejszy, patrz wątpliwość w opis.toml)."
 na_dzien = 2027-12-31
 
 [cechy]
@@ -44,6 +44,13 @@ czesc = "dzien"
 wartosc = "31"
 podstawy = [1]
 
+[[fakt]]
+id = "przyspieszony"
+klucz = "cit.estonski_termin_przyspieszony"
+czesc = "liczba"
+wartosc = "1"
+podstawy = [3]
+
 [[rachunek]]
 krok = "rodzaj"
 dzialanie = "przyjmij"
@@ -67,20 +74,41 @@ podstawy = [2]
 
 [[rachunek]]
 krok = "przed_terminem"
-dzialanie = "porownaj_dni:MNIEJSZE"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
 z = ["dane.zdarzenie_przyspieszajace", "krok.termin_ustawowy"]
-wynik = false
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.zdarzenie_przyspieszajace"]
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "roznica"
+dzialanie = "roznica"
+z = ["krok.zero", "fakt.przyspieszony"]
+wynik = "-1"
+podstawy = [3]
+
+[[rachunek]]
+krok = "termin_przyspieszony"
+dzialanie = "przesun:DNI"
+z = ["dane.zdarzenie_przyspieszajace", "krok.roznica"]
+wynik = 2028-03-30
 podstawy = [3]
 
 [[rachunek]]
 krok = "termin"
 dzialanie = "ustal"
-z = ["krok.przed_terminem", "krok.termin_nastepny"]
-wynik = 2028-03-31
-podstawy = [1, 2]
+z = ["krok.przed_terminem", "krok.termin_przyspieszony", "krok.termin_nastepny"]
+wynik = 2028-03-30
+podstawy = [3]
 
 [ustalenia]
-termin = 2028-03-31
+termin = 2028-03-30
 
 [autor]
 sesja = "300-E20-CitEst1"

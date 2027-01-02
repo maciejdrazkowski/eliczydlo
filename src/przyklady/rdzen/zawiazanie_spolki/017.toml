@@ -1,6 +1,6 @@
 opis = "Umowa notarialna 2.03.2026, zgłoszona 3.09.2026 i wpis 10.09.2026: odmowa, wpis po rozwiązaniu."
 na_dzien = 2026-03-02
-brak = ["czas_trwania", "odmowa_prawomocna", "wklady_wniesione", "oswiadczenie"]
+brak = ["czas_trwania", "odmowa_prawomocna", "wklady_wniesione", "oswiadczenie", "oswiadczenie_dolaczono"]
 
 [cechy]
 forma = "SPOLKA_ZOO"

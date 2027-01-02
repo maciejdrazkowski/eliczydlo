@@ -54,7 +54,11 @@ KODY_ODMOW: tuple[str, ...] = (
     "rdzen.zgloszenie_przed_umowa",
     "rdzen.zgloszenie_bez_podpisow",
     "rdzen.wpis_po_rozwiazaniu",
+    "rdzen.oswiadczenie_brak_odpowiedzi",
 )
+
+_OPIS_DOLACZONO = "Oświadczenie dołączono do zgłoszenia, więc nie ma dla niego osobnego terminu."
+_OPIS_NIE_DOLACZONO = "Oświadczenia nie dołączono do zgłoszenia, więc składa się je w 7 dni od wpisu."
 
 
 def zawiazanie_spolki(r: Rachunek, d: DaneZawiazania) -> Obliczenie:
@@ -235,6 +239,15 @@ def _stan(rozwiazana: bool, wpisana: bool) -> StanSpolki:
 
 
 def _wklady_i_oswiadczenie(r: Rachunek, d: DaneZawiazania, wpis: date) -> None:
+    # Od odpowiedzi zależy, czy oświadczenie ma termin, więc bez niej nie da się policzyć.
+    if d.oswiadczenie_dolaczono is None:
+        raise Odmowa(
+            "rdzen.oswiadczenie_brak_odpowiedzi",
+            "Nie wiadomo, czy oświadczenie o wkładach dołączono do zgłoszenia.",
+            "Zaznacz, czy je dołączono.",
+            pole="oswiadczenie_dolaczono",
+            przepisy=(KSH_167_4_3, KSH_167_5_1),
+        )
     wklady_termin = r.termin("rdzen.termin_wkladow_s24", wpis, jako="termin_wkladow")
     if d.wklady_wniesione is not None:
         r.porownaj_dni(
@@ -245,19 +258,22 @@ def _wklady_i_oswiadczenie(r: Rachunek, d: DaneZawiazania, wpis: date) -> None:
             wklady_termin.dzien,
             (KSH_158_1_1,),
         )
-    przy_zgloszeniu = False
-    if d.wklady_wniesione is not None and d.zgloszono is not None:
-        # Oświadczenie złożone razem ze zgłoszeniem nie ma osobnego terminu, art. 167 § 4 pkt 3.
-        przy_zgloszeniu = r.porownaj_dni(
+    if d.oswiadczenie_dolaczono:
+        r.ustal(
             "oswiadczenie_przy_zgloszeniu",
-            "Wkłady wniesione najpóźniej przy zgłoszeniu",
-            d.wklady_wniesione,
-            Relacja.NIE_WIEKSZE,
-            d.zgloszono,
+            "Oświadczenie dołączono do zgłoszenia",
+            True,
+            _OPIS_DOLACZONO,
             (KSH_167_4_3,),
         )
-    if przy_zgloszeniu:
         return
+    r.ustal(
+        "oswiadczenie_przy_zgloszeniu",
+        "Oświadczenie dołączono do zgłoszenia",
+        False,
+        _OPIS_NIE_DOLACZONO,
+        (KSH_167_5_1,),
+    )
     oswiadczenie_termin = r.termin("rdzen.termin_oswiadczenia_wkladow", wpis, jako="termin_oswiadczenia")
     if d.oswiadczenie is not None:
         r.porownaj_dni(

@@ -29,3 +29,13 @@ podstawy = []
 [autor]
 sesja = "308-E28-RdzenB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B43"
+dzien = 2027-01-02
+skrot = "e96a6669a57dc28af2d5bd5621e3d8b9a01befc6d040e54dc32e220243ce992c"
+podstawy = []
+rachunek = "JDG: zasada dotyczy tylko spolki z o.o."
+
+[sprawdzenie.odmowa]
+kod = "rdzen.tylko_spolka_zoo"

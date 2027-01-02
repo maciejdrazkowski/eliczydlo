@@ -65,6 +65,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "ryczalt.brak_daty_nabycia",
     "ryczalt.brak_wartosci_poczatkowej",
     "ryczalt.wykaz_brak_danych",
+    "ryczalt.wykaz_niskocenny_ponad_prog",
     "ryczalt.brak_odpowiedzi",
     "ryczalt.jedna_stawka",
     "ryczalt.punkt8_poza_ewidencja",

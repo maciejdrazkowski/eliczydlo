@@ -36,3 +36,18 @@ cytat = "w przypadku zmiany danych, o których mowa w art. 5 ust. 2 pkt 1 i 3–
 [autor]
 sesja = "308-E28-RdzenB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B43"
+dzien = 2027-01-02
+skrot = "9fe306187770749bceef4a9c74113bd1dfe01d502513950ebf0afeec68249259"
+podstawy = ["DU/2018/647 art. 6 ust. 2"]
+rachunek = "CEIDG: zmiana wpisu na wniosek, bez terminu w tekscie (art. 6 ust. 2)."
+
+[sprawdzenie.ustalenia]
+"gdzie" = "CEIDG"
+"bez_terminu" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2018/647 art. 15 ust. 1 pkt 1 lit. b. Tylko drugi rachunek podaje: DU/2018/647 art. 6 ust. 2."

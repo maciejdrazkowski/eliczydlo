@@ -18,7 +18,17 @@ zabezpieczona = true
 [[pominiete]]
 pole = "dzien_odniesienia"
 powod = "Należność zabezpieczona nie przedawnia się, więc termin płatności nie wchodzi do rachunku."
-podstawy = [2]
+podstawy = [1]
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Należność zabezpieczona nie przedawnia się, więc rodzaj należności nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "na_dzien"
+powod = "Należność zabezpieczona nie przedawnia się, więc dzień sprawdzenia nie wchodzi do porównania z terminem."
+podstawy = [1]
 
 [[pominiete]]
 pole = "zawieszenia"
@@ -26,23 +36,11 @@ powod = "Bez okresów zawieszenia lista jest pusta, więc bieg nie ma dni do odj
 podstawy = []
 
 [[rachunek]]
-krok = "skladki"
-dzialanie = "ustal"
-z = ["dane.rodzaj"]
-wynik = true
-podstawy = [1]
-
-[[rachunek]]
 krok = "nie_przedawnia_sie"
 dzialanie = "ustal"
 z = ["dane.zabezpieczona"]
 wynik = true
-podstawy = [2]
-
-[[podstawa]]
-eli = "DU/1998/887"
-jednostka = "art. 24 ust. 4"
-cytat = "Należności z tytułu składek ulegają przedawnieniu po upływie 5 lat, licząc od dnia, w którym stały się wymagalne"
+podstawy = [1]
 
 [[podstawa]]
 eli = "DU/1998/887"
