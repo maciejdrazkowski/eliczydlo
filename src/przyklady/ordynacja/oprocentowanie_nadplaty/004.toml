@@ -1,0 +1,250 @@
+opis = "PIT elektronicznie 1.04.2026, zwrot 19.05.2026: 49 dni, 141 zł (plan 4-03)."
+na_dzien = 2026-05-19
+brak = ["wniosek", "decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+zrodlo = "ZEZNANIE_ELEKTRONICZNE_PIT"
+kwota = "10000"
+powstanie = 2026-04-01
+podatek_dochodowy = false
+zeznanie = 2026-04-01
+zeznanie_elektroniczne_pit = true
+zwrot = 2026-05-19
+opoznil_podatnik = false
+przyczynil_sie_organ = false
+
+[[fakt]]
+id = "liczba_termin_zwrotu"
+klucz = "ordynacja.zwrot_pit_elektroniczny"
+wartosc = "45"
+dzien = 2026-04-01
+czesc = "liczba"
+podstawy = [1, 2, 3]
+
+[[fakt]]
+id = "koszty_upomnienia"
+klucz = "rdzen.koszty_upomnienia"
+wartosc = "16"
+podstawy = [7, 8]
+
+[[fakt]]
+id = "krotnosc"
+klucz = "ordynacja.nadplata_krotnosc"
+wartosc = "2"
+podstawy = [8]
+
+[[fakt]]
+id = "dni_roku"
+klucz = "rdzen.dni_roku_odsetek"
+wartosc = "365"
+podstawy = [9]
+
+[[fakt]]
+id = "w2026_03"
+klucz = "rdzen.stawka_odsetek_zwloki"
+wartosc = "0.105"
+dzien = 2026-03-05
+podstawy = [10, 11]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 77 § 1 pkt 5a"
+cytat = "45 dni od dnia złożenia za pomocą środków komunikacji elektronicznej zeznania, o którym mowa w art. 73 § 2 pkt 1"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 1"
+cytat = "Jeżeli początkiem terminu określonego w dniach jest pewne zdarzenie, przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 78 § 3 pkt 4a"
+cytat = "w przypadkach przewidzianych w art. 77 § 1 pkt 5a i § 2 pkt 1 – od dnia powstania nadpłaty"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 78 § 4"
+cytat = "Oprocentowanie z tytułu nadpłaty przysługuje do dnia zwrotu nadpłaty"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 78 § 3 pkt 1"
+cytat = "w przypadkach przewidzianych w art. 77 § 1 pkt 1 i 3 – od dnia powstania nadpłaty"
+
+[[podstawa]]
+eli = "DU/2021/67"
+jednostka = "§ 1"
+cytat = "Wysokość kosztów upomnienia, o którym mowa w art. 15 § 1 ustawy z dnia 17 czerwca 1966 r. o postępowaniu egzekucyjnym w administracji, wynosi 16 zł."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 78 § 2"
+cytat = "Nadpłaty, których wysokość nie przekracza dwukrotności kosztów upomnienia w postępowaniu egzekucyjnym, nie podlegają oprocentowaniu"
+
+[[podstawa]]
+eli = "DU/2005/1373"
+jednostka = "§ 2 ust. 1"
+cytat = "Odsetki za zwłokę są naliczane według wzoru"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56 § 1"
+cytat = "Stawka odsetek za zwłokę jest równa sumie 200 % podstawowej stopy oprocentowania kredytu lombardowego"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56c"
+cytat = "ulegają obniżeniu lub podwyższeniu w stopniu odpowiadającym obniżeniu lub podwyższeniu podstawowej stopy oprocentowania kredytu lombardowego, począwszy od dnia, w którym stopa ta uległa zmianie"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 78 § 1"
+cytat = "Nadpłaty podlegają oprocentowaniu w wysokości równej wysokości odsetek za zwłokę, o których mowa w art. 56 § 1"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+
+[[rachunek]]
+krok = "klucz_terminu"
+dzialanie = "ustal"
+z = ["dane.zeznanie_elektroniczne_pit"]
+wynik = "ordynacja.zwrot_pit_elektroniczny"
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin_zwrotu.ustawowy"
+dzialanie = "przesun:DNI"
+z = ["dane.zeznanie", "fakt.liczba_termin_zwrotu"]
+wynik = 2026-05-16
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "termin_zwrotu"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_zwrotu.ustawowy"]
+wynik = 2026-05-18
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "zwrot_po_terminie"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["dane.zwrot", "krok.termin_zwrotu"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "przysluguje"
+dzialanie = "ustal"
+z = ["krok.zwrot_po_terminie"]
+wynik = true
+podstawy = [4, 5]
+
+[[rachunek]]
+krok = "od_dnia"
+dzialanie = "ustal"
+z = ["dane.powstanie"]
+wynik = 2026-04-01
+podstawy = [6]
+
+[[rachunek]]
+krok = "prog"
+dzialanie = "iloczyn"
+z = ["fakt.koszty_upomnienia", "fakt.krotnosc"]
+wynik = "32"
+podstawy = [8]
+
+[[rachunek]]
+krok = "ponizej_progu"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.kwota", "krok.prog"]
+wynik = false
+podstawy = [8]
+
+[[rachunek]]
+krok = "dni_0"
+dzialanie = "dni"
+z = ["krok.od_dnia", "dane.zwrot"]
+wynik = "49"
+podstawy = [2]
+
+[[rachunek]]
+krok = "licznik_0"
+dzialanie = "iloczyn"
+z = ["dane.kwota", "fakt.w2026_03", "krok.dni_0"]
+wynik = "51450.000"
+podstawy = [9]
+
+[[rachunek]]
+krok = "licznik"
+dzialanie = "suma"
+z = ["krok.licznik_0"]
+wynik = "51450.000"
+podstawy = [9]
+
+[[rachunek]]
+krok = "odsetki_okresu"
+dzialanie = "iloraz"
+z = ["krok.licznik", "fakt.dni_roku"]
+wynik = "140.9589041095890410958904110"
+podstawy = [9]
+
+[[rachunek]]
+krok = "oprocentowanie_surowe"
+dzialanie = "suma"
+z = ["krok.odsetki_okresu"]
+wynik = "140.9589041095890410958904110"
+podstawy = [12]
+
+[[rachunek]]
+krok = "oprocentowanie"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.oprocentowanie_surowe"]
+wynik = "141"
+podstawy = [13]
+
+[[pominiete]]
+pole = "zrodlo"
+powod = "wybiera gałąź rachunku, sama nie wchodzi do kwoty ani terminu"
+podstawy = []
+
+[[pominiete]]
+pole = "podatek_dochodowy"
+powod = "w tym źródle nie zmienia terminu, bo nie dotyczy zeznania rocznego"
+podstawy = []
+
+[[pominiete]]
+pole = "opoznil_podatnik"
+powod = "wpływa tylko na przysługiwanie, gdy zwrot jest w tym źródle po terminie"
+podstawy = []
+
+[[pominiete]]
+pole = "przyczynil_sie_organ"
+powod = "wybiera start oprocentowania tylko przy uchyleniu decyzji"
+podstawy = []
+
+[wynik]
+oprocentowanie_surowe = "140.9589041095890410958904110"
+oprocentowanie = "141"
+
+[ustalenia]
+przysluguje = true
+termin_zwrotu = 2026-05-18
+od_dnia = 2026-04-01
+ponizej_progu = false
+
+[autor]
+sesja = "E54-Nadplata"
+dzien = 2027-01-02

@@ -123,3 +123,20 @@ darowizny_odrebne = "0.00"
 [autor]
 sesja = "264-E12-Pit-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B33"
+dzien = 2027-01-02
+skrot = "c44d090c20f52c95b311a0e52087ccd2ade750730b94aed8be22177cffea0b25"
+podstawy = ["DU/1998/930 art. 11 ust. 1", "DU/1991/350 art. 26 ust. 1 pkt 2c"]
+rachunek = "zwiazki: min(800; 840) = 800.00 (ryczałt)"
+
+[sprawdzenie.wynik]
+"zwiazki" = "800.00"
+"internet" = "0.00"
+"darowizny" = "0.00"
+"darowizny_odrebne" = "0.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 26 ust. 5; DU/1998/930 art. 11 ust. 2."

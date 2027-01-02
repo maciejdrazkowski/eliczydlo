@@ -1,0 +1,63 @@
+opis = "Zwrot VAT ma własne terminy i oprocentowanie (ustawa o VAT): odmowa (plan 4-15)."
+na_dzien = 2026-04-01
+brak = ["wniosek", "zeznanie", "decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "zwrot"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+zrodlo = "ZWROT_VAT"
+kwota = "10000"
+powstanie = 2026-04-01
+podatek_dochodowy = false
+zeznanie_elektroniczne_pit = false
+opoznil_podatnik = false
+przyczynil_sie_organ = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 87 ust. 2"
+cytat = "Zwrot różnicy podatku, z zastrzeżeniem ust. 5b, 6, 6a i 6d, następuje w terminie 60 dni od dnia złożenia rozliczenia"
+
+[[pominiete]]
+pole = "kwota"
+powod = "w tym źródle nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "powstanie"
+powod = "w tym źródle start oprocentowania wynika z innej daty albo nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "podatek_dochodowy"
+powod = "w tym źródle nie zmienia terminu, bo nie dotyczy zeznania rocznego"
+podstawy = []
+
+[[pominiete]]
+pole = "zeznanie_elektroniczne_pit"
+powod = "w tym źródle nie wybiera klucza terminu"
+podstawy = []
+
+[[pominiete]]
+pole = "opoznil_podatnik"
+powod = "wpływa tylko na przysługiwanie, gdy zwrot jest w tym źródle po terminie"
+podstawy = []
+
+[[pominiete]]
+pole = "przyczynil_sie_organ"
+powod = "wybiera start oprocentowania tylko przy uchyleniu decyzji"
+podstawy = []
+
+[odmowa]
+kod = "ordynacja.zwrot_vat"
+pole = "zrodlo"
+z = ["dane.zrodlo"]
+podstawy = [1]
+
+[autor]
+sesja = "E54-Nadplata"
+dzien = 2027-01-02

@@ -38,3 +38,14 @@ podstawy = []
 [autor]
 sesja = "264-E12-Pit-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B33"
+dzien = 2027-01-02
+skrot = "270c5262285dbeea44704278c540d3772b2abcc79ce05b0ccc90321b0be58b6b"
+podstawy = []
+rachunek = "zwiazki = -1: kwota ujemna, brak wyniku"
+
+[sprawdzenie.odmowa]
+kod = "pit.kwota_ujemna"
+pole = "zwiazki"

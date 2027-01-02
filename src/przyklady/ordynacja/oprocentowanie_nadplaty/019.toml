@@ -1,0 +1,106 @@
+opis = "Stwierdzenie bez daty wniosku: nie da się ustalić startu oprocentowania, odmowa (plan 4-16)."
+na_dzien = 2026-06-01
+brak = ["wniosek", "zeznanie", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "zwrot"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+zrodlo = "STWIERDZENIE"
+kwota = "10000"
+powstanie = 2026-04-01
+podatek_dochodowy = false
+zeznanie_elektroniczne_pit = false
+decyzja = 2026-06-01
+opoznil_podatnik = false
+przyczynil_sie_organ = false
+
+[[fakt]]
+id = "liczba_termin_zwrotu"
+klucz = "ordynacja.zwrot_po_decyzji"
+wartosc = "30"
+dzien = 2026-06-01
+czesc = "liczba"
+podstawy = [1, 2, 3]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 77 § 1 pkt 2"
+cytat = "30 dni od dnia wydania decyzji stwierdzającej nadpłatę lub określającej wysokość nadpłaty"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 1"
+cytat = "Jeżeli początkiem terminu określonego w dniach jest pewne zdarzenie, przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 78 § 3 pkt 3 lit. a"
+cytat = "od dnia złożenia wniosku o stwierdzenie nadpłaty albo skorygowanej deklaracji, o której mowa w art. 165 § 8a:"
+
+[[rachunek]]
+krok = "termin_zwrotu.ustawowy"
+dzialanie = "przesun:DNI"
+z = ["dane.decyzja", "fakt.liczba_termin_zwrotu"]
+wynik = 2026-07-01
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "termin_zwrotu"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_zwrotu.ustawowy"]
+wynik = 2026-07-01
+podstawy = [1, 2, 3]
+
+[[pominiete]]
+pole = "zrodlo"
+powod = "wybiera gałąź rachunku, sama nie wchodzi do kwoty ani terminu"
+podstawy = []
+
+[[pominiete]]
+pole = "kwota"
+powod = "w tym źródle nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "powstanie"
+powod = "w tym źródle start oprocentowania wynika z innej daty albo nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "podatek_dochodowy"
+powod = "w tym źródle nie zmienia terminu, bo nie dotyczy zeznania rocznego"
+podstawy = []
+
+[[pominiete]]
+pole = "zeznanie_elektroniczne_pit"
+powod = "w tym źródle nie wybiera klucza terminu"
+podstawy = []
+
+[[pominiete]]
+pole = "opoznil_podatnik"
+powod = "wpływa tylko na przysługiwanie, gdy zwrot jest w tym źródle po terminie"
+podstawy = []
+
+[[pominiete]]
+pole = "przyczynil_sie_organ"
+powod = "wybiera start oprocentowania tylko przy uchyleniu decyzji"
+podstawy = []
+
+[odmowa]
+kod = "ordynacja.brak_daty_nadplaty"
+pole = "wniosek"
+z = ["dane.decyzja"]
+podstawy = [4]
+
+[autor]
+sesja = "E54-Nadplata"
+dzien = 2027-01-02

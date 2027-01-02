@@ -145,3 +145,22 @@ cytat = "w miesiącu, w którym odpowiednio została dokonana płatność bez po
 [autor]
 sesja = "263-E11-Pit-ZleDlugi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B34"
+dzien = 2027-01-02
+skrot = "790e1c817dbc405ffff55e3475b23fee3b912185ba5ca6130f78977e6b594d49"
+podstawy = ["DU/1991/350 art. 22p ust. 1", "DU/2018/646 art. 19 pkt 1–2"]
+rachunek = "druga strona nie jest przedsiębiorcą, więc art. 19 pkt 1 PP nie dotyczy transakcji; brak naruszenia."
+
+[sprawdzenie.wynik]
+"kwota_wylaczona" = "0"
+"zmniejszenie_kosztow" = "0"
+"zwiekszenie_przychodu" = "0"
+
+[sprawdzenie.ustalenia]
+"naruszenie" = "BRAK"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 22p ust. 2; DU/2018/646 art. 19 pkt 2. Tylko drugi rachunek podaje: DU/2018/646 art. 19 pkt 1–2."

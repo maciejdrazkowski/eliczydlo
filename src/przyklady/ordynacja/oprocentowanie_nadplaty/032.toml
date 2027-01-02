@@ -1,0 +1,101 @@
+opis = "Jak 4-26, ale podatek dochodowy bez daty zeznania: odmowa brak_daty_nadplaty (plan 4-27)."
+na_dzien = 2026-04-01
+brak = ["zeznanie", "decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "zwrot"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+zrodlo = "KOREKTA_BEZ_DECYZJI"
+kwota = "10000"
+powstanie = 2026-04-01
+wniosek = 2026-04-01
+podatek_dochodowy = true
+zeznanie_elektroniczne_pit = false
+opoznil_podatnik = false
+przyczynil_sie_organ = false
+
+[[fakt]]
+id = "liczba_termin_od_korekty"
+klucz = "ordynacja.decyzja_nadplaty"
+wartosc = "2"
+dzien = 2026-04-01
+czesc = "liczba"
+podstawy = [1, 2, 3]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 77 § 1 pkt 6"
+cytat = "2 miesięcy od dnia złożenia:"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 3"
+cytat = "Terminy określone w miesiącach kończą się z upływem tego dnia w ostatnim miesiącu, który odpowiada początkowemu dniowi terminu"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 77 § 1 pkt 6"
+cytat = "lecz niewcześniej niż w terminie 3 miesięcy od dnia złożenia zeznania lub deklaracji, o których mowa w art. 73 § 2"
+
+[[rachunek]]
+krok = "termin_od_korekty.ustawowy"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.wniosek", "fakt.liczba_termin_od_korekty"]
+wynik = 2026-06-01
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "termin_od_korekty"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_od_korekty.ustawowy"]
+wynik = 2026-06-01
+podstawy = [1, 2, 3]
+
+[[pominiete]]
+pole = "zrodlo"
+powod = "wybiera gałąź rachunku, sama nie wchodzi do kwoty ani terminu"
+podstawy = []
+
+[[pominiete]]
+pole = "kwota"
+powod = "w tym źródle nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "powstanie"
+powod = "w tym źródle start oprocentowania wynika z innej daty albo nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "zeznanie_elektroniczne_pit"
+powod = "w tym źródle nie wybiera klucza terminu"
+podstawy = []
+
+[[pominiete]]
+pole = "opoznil_podatnik"
+powod = "wpływa tylko na przysługiwanie, gdy zwrot jest w tym źródle po terminie"
+podstawy = []
+
+[[pominiete]]
+pole = "przyczynil_sie_organ"
+powod = "wybiera start oprocentowania tylko przy uchyleniu decyzji"
+podstawy = []
+
+[odmowa]
+kod = "ordynacja.brak_daty_nadplaty"
+pole = "zeznanie"
+z = ["dane.podatek_dochodowy"]
+podstawy = [4]
+
+[autor]
+sesja = "E54-Nadplata"
+dzien = 2027-01-02

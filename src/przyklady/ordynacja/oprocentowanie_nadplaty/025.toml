@@ -1,0 +1,108 @@
+opis = "Wniosek przed publikacją 20.10.2026: 30 dni od publikacji, termin 19.11.2026 (plan 4-22)."
+na_dzien = 2026-11-19
+brak = ["zeznanie", "decyzja", "uchylenie", "poczatek_terminu", "zwrot"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+zrodlo = "ORZECZENIE_TK_TSUE"
+kwota = "10000"
+powstanie = 2026-10-01
+wniosek = 2026-10-05
+podatek_dochodowy = false
+zeznanie_elektroniczne_pit = false
+publikacja_orzeczenia = 2026-10-20
+opoznil_podatnik = false
+przyczynil_sie_organ = false
+
+[[fakt]]
+id = "liczba_termin_zwrotu"
+klucz = "ordynacja.zwrot_po_decyzji"
+wartosc = "30"
+dzien = 2026-10-20
+czesc = "liczba"
+podstawy = [1, 2, 3]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 77 § 1 pkt 4a"
+cytat = "30 dni od dnia wejścia w życie orzeczenia Trybunału Konstytucyjnego lub publikacji sentencji orzeczenia Trybunału Sprawiedliwości Unii Europejskiej"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 1"
+cytat = "Jeżeli początkiem terminu określonego w dniach jest pewne zdarzenie, przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[rachunek]]
+krok = "termin_od_zdarzenia"
+dzialanie = "ustal"
+z = ["dane.wniosek", "dane.publikacja_orzeczenia"]
+wynik = 2026-10-20
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin_zwrotu.ustawowy"
+dzialanie = "przesun:DNI"
+z = ["krok.termin_od_zdarzenia", "fakt.liczba_termin_zwrotu"]
+wynik = 2026-11-19
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "termin_zwrotu"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_zwrotu.ustawowy"]
+wynik = 2026-11-19
+podstawy = [1, 2, 3]
+
+[[pominiete]]
+pole = "zrodlo"
+powod = "wybiera gałąź rachunku, sama nie wchodzi do kwoty ani terminu"
+podstawy = []
+
+[[pominiete]]
+pole = "kwota"
+powod = "w tym źródle nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "powstanie"
+powod = "w tym źródle start oprocentowania wynika z innej daty albo nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "podatek_dochodowy"
+powod = "w tym źródle nie zmienia terminu, bo nie dotyczy zeznania rocznego"
+podstawy = []
+
+[[pominiete]]
+pole = "zeznanie_elektroniczne_pit"
+powod = "w tym źródle nie wybiera klucza terminu"
+podstawy = []
+
+[[pominiete]]
+pole = "opoznil_podatnik"
+powod = "wpływa tylko na przysługiwanie, gdy zwrot jest w tym źródle po terminie"
+podstawy = []
+
+[[pominiete]]
+pole = "przyczynil_sie_organ"
+powod = "wybiera start oprocentowania tylko przy uchyleniu decyzji"
+podstawy = []
+
+[wynik]
+
+[ustalenia]
+termin_zwrotu = 2026-11-19
+
+[autor]
+sesja = "E54-Nadplata"
+dzien = 2027-01-02

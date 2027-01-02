@@ -26,3 +26,17 @@ podstawy = []
 [autor]
 sesja = "330-E39-PitBR"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B31"
+dzien = 2027-01-02
+skrot = "c5b00cade721a38faa367222f6840ab27c5f82d7a3ebd51e912fbcceb14506d7"
+podstawy = ["DU/1991/350 art. 1 i art. 3 ust. 1"]
+rachunek = "Spółka z o.o. rozlicza utratę w CIT."
+
+[sprawdzenie.odmowa]
+kod = "pit.ip_box_utrata_spolka"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 1 i art. 3 ust. 1."

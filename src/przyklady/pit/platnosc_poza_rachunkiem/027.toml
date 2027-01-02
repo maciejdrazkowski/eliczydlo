@@ -109,3 +109,18 @@ cytat = "została dokonana bez pośrednictwa rachunku płatniczego"
 [autor]
 sesja = "263-E11-Pit-ZleDlugi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B34"
+dzien = 2027-01-02
+skrot = "4548116a5adfdc5618af2d52a2e4c594129d98d8d8f95a982716a4130e81204b"
+podstawy = ["DU/1991/350 art. 22p ust. 1", "DU/2018/646 art. 19 pkt 1–2"]
+rachunek = "nie wiadomo, czy druga strona jest przedsiębiorcą; wartość 24600.00 przekracza 15 000 zł, więc od statusu zależy art. 19 pkt 1 PP."
+
+[sprawdzenie.odmowa]
+kod = "pit.platnosc_brak_statusu_strony"
+pole = "przedsiebiorca"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2018/646 art. 19 pkt 2. Tylko drugi rachunek podaje: DU/2018/646 art. 19 pkt 1–2."

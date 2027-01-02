@@ -31,3 +31,17 @@ podstawy = []
 [autor]
 sesja = "322-E33-OrdB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B28"
+dzien = 2027-01-02
+skrot = "5b3bee65e5c8663340b3eae93c2573c64cc452d6cc7cc90d619b2eeec13f284e"
+podstawy = ["DU/2013/403 art. 168 § 1"]
+rachunek = "Brak obowiązku konta i zgody na doręczenia na konto: pisma nie składa się w e-US."
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.e_us_brak_zgody"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2013/403 art. 168 § 1."

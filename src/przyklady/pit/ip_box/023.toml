@@ -25,3 +25,17 @@ podstawy = []
 [autor]
 sesja = "330-E39-PitBR"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B31"
+dzien = 2027-01-02
+skrot = "5d7eaf990dd95e8fe5245cb19a7230b15c3e45a6aed791082902b2129c1c7bd0"
+podstawy = ["DU/1991/350 art. 1 i art. 3 ust. 1"]
+rachunek = "Spółka z o.o. rozlicza dochód w CIT; PIT IP Box jej nie dotyczy."
+
+[sprawdzenie.odmowa]
+kod = "pit.ip_box_spolka"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 1 i art. 3 ust. 1."

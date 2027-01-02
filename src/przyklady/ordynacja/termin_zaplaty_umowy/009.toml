@@ -126,3 +126,21 @@ podstawy = []
 [autor]
 sesja = "94-W5-PrzykladyA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B28"
+dzien = 2027-01-02
+skrot = "2edc118ba6bf3f742b3c34c36d69ab3de40a1876a34accf8c8263c4eecb01558"
+podstawy = ["DU/2013/403 art. 8 ust. 2", "DU/2013/403 art. 8 ust. 4"]
+rachunek = "Początek 2027-03-08; T − początek = 31 dni; limit 30 dni; przekracza=true, ponad 120=false, można odstąpić=false."
+
+[sprawdzenie.ustalenia]
+"faktura_przed_dostawa" = false
+"poczatek" = 2027-03-08
+"przekracza_limit" = true
+"termin_ustawowy" = true
+"mozna_odstapic" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1964/93 art. 115; DU/2013/403 art. 13 ust. 2; DU/2013/403 art. 8 ust. 5. Tylko drugi rachunek podaje: DU/2013/403 art. 8 ust. 4."

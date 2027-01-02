@@ -123,3 +123,20 @@ darowizny_odrebne = "0.00"
 [autor]
 sesja = "264-E12-Pit-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B33"
+dzien = 2027-01-02
+skrot = "96c7198ec18f6b7a7b6f4736e6f5d369e6b9883baa3029f6474f490a6831581d"
+podstawy = ["DU/1991/350 art. 26 ust. 1 pkt 2c", "DU/1991/350 art. 26 ust. 1 pkt 6a i ust. 6h"]
+rachunek = "zwiazki: min(840; 840) = 840.00; internet 0.00; darowizny 0.00"
+
+[sprawdzenie.wynik]
+"zwiazki" = "840.00"
+"internet" = "0.00"
+"darowizny" = "0.00"
+"darowizny_odrebne" = "0.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 26 ust. 1 pkt 6a; DU/1991/350 art. 26 ust. 5; DU/1991/350 art. 26 ust. 6b. Tylko drugi rachunek podaje: DU/1991/350 art. 26 ust. 1 pkt 6a i ust. 6h."

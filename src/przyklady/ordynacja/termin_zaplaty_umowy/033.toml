@@ -69,3 +69,14 @@ podstawy = []
 [autor]
 sesja = "94-W5-PrzykladyA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B28"
+dzien = 2027-01-02
+skrot = "cf5d81ad879b2bc2006ed078c06a2c3bae6cca1e63053b2ff5ab79377ee98909"
+podstawy = ["DU/2013/403 art. 9 ust. 1"]
+rachunek = "Badanie 2027-03-11–2027-04-11 trwa 31 dni > 30."
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.badanie_za_dlugie"
+pole = "badanie_zakonczone"

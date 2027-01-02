@@ -40,3 +40,18 @@ podstawy = []
 [autor]
 sesja = "94-W5-PrzykladyA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B28"
+dzien = 2027-01-02
+skrot = "ce90c50135132f7315732d7d6523a35185a7b9dc085a085706ac706c19d472df"
+podstawy = ["DU/2013/403 art. 4 pkt 2", "DU/2013/403 art. 4 pkt 6"]
+rachunek = "Dłużnik publiczny i oznaczony jako duży wobec mniejszego."
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.sprzeczny_dluznik"
+pole = "duzy_wobec_mniejszego"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2013/403 art. 4 pkt 2; DU/2013/403 art. 4 pkt 6."

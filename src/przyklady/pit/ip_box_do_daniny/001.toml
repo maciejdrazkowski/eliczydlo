@@ -28,3 +28,13 @@ ip_box_danina = "0.00"
 [autor]
 sesja = "330-E39-PitBR"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B31"
+dzien = 2027-01-02
+skrot = "cf2e0134e99c4285b1e007b863491e9d6197ec2a03e00ade701dda5e5c38f316"
+podstawy = ["DU/1991/350 art. 30h ust. 2"]
+rachunek = "Podstawa z IP Box 39000.00 zł; nadwyżka ponad 1 000 000 zł = 0.00; w podstawie daniny z IP Box 0.00."
+
+[sprawdzenie.wynik]
+"ip_box_danina" = "0.00"

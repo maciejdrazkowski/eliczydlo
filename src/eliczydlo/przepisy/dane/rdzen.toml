@@ -979,7 +979,7 @@ wzor = { typ = "data_roku", lat_po = 10, miesiac = 12, dzien = 31 }
 przesuniecie = "BRAK"
 podstawy = [{ eli = "DU/2025/469", jednostka = "art. 19" }, { eli = "DU/2025/469", jednostka = "art. 18 ust. 5" }]
 
-# Zawiadomienie o rachunku spoza wykazu składa się w 7 dni od zlecenia pierwszego przelewu. Okres liczony od zdarzenia nie przesuwa się na dzień roboczy.
+# Zawiadomienie o rachunku spoza wykazu składa się w 7 dni od zlecenia pierwszego przelewu. Gdy ostatni dzień wypada w sobotę albo dzień ustawowo wolny, termin przechodzi na następny dzień, bo art. 12 § 5 Ordynacji tego nie wyłącza dla art. 117ba § 3 pkt 2 ani dla art. 22p ust. 4 pkt 1 PIT.
 [[termin]]
 klucz = "rdzen.termin_zawiadomienia_o_rachunku"
 nazwa = "Zawiadomienie o rachunku spoza wykazu przy pierwszej zapłacie"
@@ -990,8 +990,8 @@ od = 2024-12-17
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2025/111"
 wzor = { typ = "po_dniach", liczba = 7 }
-przesuniecie = "BRAK"
-podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22p ust. 4 pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 117ba § 3 pkt 2" }]
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22p ust. 4 pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 117ba § 3 pkt 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
 # Kody tytułu ubezpieczenia: do 29.04.2026 wykaz z załącznika nr 25 do DU/2020/2366 (tekst jednolity DU/2025/1036), od 30.04.2026 załącznik nr 24 do DU/2026/518.
 [[tabela]]

@@ -30,3 +30,17 @@ podstawy = [1]
 [autor]
 sesja = "330-E39-PitBR"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B31"
+dzien = 2027-01-02
+skrot = "c5262cac968e7aac3e05d7575187e37942d53691da013be15c19a430713906d6"
+podstawy = ["DU/1991/350 art. 30ca ust. 7 (dochód z art. 9 ust. 2)"]
+rachunek = "Opodatkowanie ryczałtem: dochód z praw nie jest liczony wg art. 9 ust. 2."
+
+[sprawdzenie.odmowa]
+kod = "pit.ip_box_ryczalt"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 30cb ust. 3. Tylko drugi rachunek podaje: DU/1991/350 art. 30ca ust. 7 (dochód z art. 9 ust. 2)."

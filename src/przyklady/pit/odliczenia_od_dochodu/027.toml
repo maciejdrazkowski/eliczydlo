@@ -42,3 +42,13 @@ podstawy = []
 [autor]
 sesja = "264-E12-Pit-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B33"
+dzien = 2027-01-02
+skrot = "d9550bb46196f59885045b408427f74bf848f6301f3017ccd6561c8ccd1ce308"
+podstawy = []
+rachunek = "na_dzien 2026-03-31, przed 1.04.2026: brak wyniku"
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"

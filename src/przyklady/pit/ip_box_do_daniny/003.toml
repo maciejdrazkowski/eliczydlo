@@ -28,3 +28,13 @@ podstawy = [1]
 [autor]
 sesja = "330-E39-PitBR"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B31"
+dzien = 2027-01-02
+skrot = "69d62d432cce3725bfd1be656faa6b6066f2df918d376fc55ac3a116c9a70e07"
+podstawy = ["DU/1991/350 art. 30h ust. 2"]
+rachunek = "Ryczałt: dochody z art. 27, 9 i 30c do podstawy daniny nie należą."
+
+[sprawdzenie.odmowa]
+kod = "pit.ip_box_do_daniny_ryczalt"

@@ -73,3 +73,18 @@ podatek_do_odliczenia = "50.00"
 [autor]
 sesja = "330-E39-PitBR"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B31"
+dzien = 2027-01-02
+skrot = "7348a2f9ceb51ed686a2d8c0ea25bfd97b8b641c2cce9cfc186d0ccb939b0b8b"
+podstawy = ["DU/1991/350 art. 30ca ust. 13 (w zw. z ust. 12)"]
+rachunek = "Lata od zgłoszenia: 2025: kwalifikowany 1000.00, podatek 50.00. Do doliczenia w roku utraty = suma kwalifikowanych 1000.00; odlicza się podatek zapłacony 50.00."
+
+[sprawdzenie.wynik]
+"dochod_do_doliczenia" = "1000.00"
+"podatek_do_odliczenia" = "50.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 30ca ust. 13. Tylko drugi rachunek podaje: DU/1991/350 art. 30ca ust. 13 (w zw. z ust. 12)."

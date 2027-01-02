@@ -42,3 +42,17 @@ podstawy = []
 [autor]
 sesja = "264-E12-Pit-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B33"
+dzien = 2027-01-02
+skrot = "0101137a4ad549ca7e965baed035158733a75c25d211cd62649996344050f9f4"
+podstawy = ["DU/1991/350 art. 3 ust. 1"]
+rachunek = "SPOLKA_ZOO, CIT: podatnik nie jest osobą fizyczną"
+
+[sprawdzenie.odmowa]
+kod = "pit.podatnik_nie_osoba"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 3 ust. 1."

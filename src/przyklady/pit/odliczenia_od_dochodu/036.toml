@@ -58,3 +58,18 @@ podstawy = []
 [autor]
 sesja = "326-E37-PitUlgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B33"
+dzien = 2027-01-02
+skrot = "cd688f863827595378d33b976b9eb571b91a75011762e58782ae8cc4cf2142ef"
+podstawy = ["DU/1991/350 art. 26 ust. 5 i 6f"]
+rachunek = "darowizna 500.00: brak odpowiedzi o obdarowanym i o kosztach"
+
+[sprawdzenie.odmowa]
+kod = "pit.darowizna_brak_odpowiedzi"
+pole = "darowizny.0.obdarowany_wylaczony"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 26 ust. 1 pkt 2c; DU/1991/350 art. 26 ust. 1 pkt 6a. Tylko drugi rachunek podaje: DU/1991/350 art. 26 ust. 5 i 6f."

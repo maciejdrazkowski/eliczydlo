@@ -166,3 +166,22 @@ cytat = "w miesiącu, w którym odpowiednio została dokonana płatność bez po
 [autor]
 sesja = "263-E11-Pit-ZleDlugi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B34"
+dzien = 2027-01-02
+skrot = "6a20353ed73db7354aa0aacee66aad6b578d60115fd9e00d9c9b076a93ecbada"
+podstawy = ["DU/1991/350 art. 22p ust. 1", "DU/2018/646 art. 19 pkt 1–2"]
+rachunek = "płatność w mechanizmie podzielonej płatności – ust. 4 pkt 3 wyłącza pkt 2 niezależnie od wykazu, a pkt 3 nie zachodzi; brak naruszenia."
+
+[sprawdzenie.wynik]
+"kwota_wylaczona" = "0"
+"zmniejszenie_kosztow" = "0"
+"zwiekszenie_przychodu" = "0"
+
+[sprawdzenie.ustalenia]
+"naruszenie" = "BRAK"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 22p ust. 2; DU/2018/646 art. 19 pkt 2; DU/2026/1371 art. 3 ust. 2. Tylko drugi rachunek podaje: DU/2018/646 art. 19 pkt 1–2."

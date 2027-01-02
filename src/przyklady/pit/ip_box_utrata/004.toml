@@ -31,3 +31,17 @@ podstawy = [1]
 [autor]
 sesja = "330-E39-PitBR"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B31"
+dzien = 2027-01-02
+skrot = "231820ae5d8d4b55e3e2b9be2a7507c6a4f2b78e1d0804a498e65dc3a166980d"
+podstawy = ["DU/1991/350 art. 8 ust. 1"]
+rachunek = "Spółka cywilna nie rozlicza utraty sama."
+
+[sprawdzenie.odmowa]
+kod = "pit.ip_box_utrata_u_wspolnika"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 8 ust. 2 pkt 2. Tylko drugi rachunek podaje: DU/1991/350 art. 8 ust. 1."

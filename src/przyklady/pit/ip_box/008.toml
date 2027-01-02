@@ -64,3 +64,18 @@ podstawy = [1]
 [autor]
 sesja = "330-E39-PitBR"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B31"
+dzien = 2027-01-02
+skrot = "fc1863dc0e9b38239a1d731d188e73735dce516a6cf626e76711e99d16881cd1"
+podstawy = ["DU/1991/350 art. 30ca ust. 4 i 6"]
+rachunek = "Prawo 1: dochód 60000.00 przy zerowej sumie kosztów nexus — wskaźnik nieokreślony."
+
+[sprawdzenie.odmowa]
+kod = "pit.ip_box_bez_kosztow"
+pole = "prawa.0.nexus_a"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 30ca ust. 4; DU/1991/350 art. 30ca ust. 6. Tylko drugi rachunek podaje: DU/1991/350 art. 30ca ust. 4 i 6."

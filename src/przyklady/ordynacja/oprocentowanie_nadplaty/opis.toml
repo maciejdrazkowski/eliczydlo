@@ -1,0 +1,42 @@
+pytanie = "Ile wynosi oprocentowanie nadpłaty i od kiedy się liczy, albo jaki jest termin jej zwrotu, według źródła nadpłaty? Stan liczy się na dzień zwrotu, a gdy go nie podano, na dzień terminu."
+dzien = "dzien_zdarzenia"
+
+[pola]
+zrodlo = "źródło nadpłaty: wybiera gałąź rachunku, sama nie wchodzi do kwoty ani terminu"
+kwota = "nadpłata w złotych bez oprocentowania"
+powstanie = "dzień powstania nadpłaty (art. 73 Ordynacji)"
+wniosek = "dzień wniosku, korekty albo deklaracji ze zwrotem; przy zwrocie podatku to dzień złożenia deklaracji, nie wniosku o zwrot"
+podatek_dochodowy = "czy korekta dotyczy podatku dochodowego, wtedy termin nie może wypaść przed terminem od zeznania"
+zeznanie = "dzień złożenia zeznania rocznego"
+zeznanie_elektroniczne_pit = "czy zeznanie albo korekta PIT złożona elektronicznie"
+decyzja = "dzień wydania decyzji stwierdzającej nadpłatę"
+uchylenie = "dzień decyzji o zmianie albo uchyleniu"
+poczatek_terminu = "dzień nowej decyzji albo decyzji uchylającej, od którego liczy się termin"
+publikacja_orzeczenia = "dzień wejścia w życie orzeczenia TK albo publikacji sentencji TSUE"
+zwrot = "dzień zwrotu nadpłaty; brak oznacza, że podaje się tylko termin"
+opoznil_podatnik = "czy podatnik opóźnił wydanie decyzji albo zwrot"
+przyczynil_sie_organ = "czy organ przyczynił się do przesłanki zmiany albo uchylenia decyzji"
+
+[kwoty]
+oprocentowanie_surowe = "oprocentowanie przed zaokrągleniem do złotych"
+oprocentowanie = "oprocentowanie do zwrotu, zaokrąglone do złotych od 50 groszy"
+
+[ustalenia]
+termin_zwrotu = "ostatni dzień terminu zwrotu nadpłaty po przesunięciu na dzień roboczy"
+przysluguje = "czy oprocentowanie przysługuje"
+od_dnia = "pierwszy dzień liczenia oprocentowania, włącznie"
+ponizej_progu = "czy nadpłata nie przekracza dwukrotności kosztów upomnienia (art. 78 § 2)"
+
+[odmowy]
+"ordynacja.zwrot_vat" = "zwrot VAT ma własne terminy i oprocentowanie (ustawa o VAT, art. 87)"
+"ordynacja.brak_daty_nadplaty" = "brakuje daty, bez której nie da się ustalić terminu albo startu oprocentowania"
+
+[[watpliwosc]]
+pole = "wniosek"
+jednostka = "art. 76b § 1a pkt 1"
+opis = "Dla zwrotu podatku reguła liczy 30 dni od wniosek (deklaracji). Ustawa daje też termin od decyzji określającej wysokość zwrotu (pkt 1), której reguła nie czyta."
+
+[[watpliwosc]]
+pole = "zrodlo"
+jednostka = "DU/2026/846 art. 22"
+opis = "Reguła odmawia oprocentowania dawnego dla wniosków sprzed 1.10.2026 w źródłach TSUE, interpretacji i zwrotu podatku. Art. 22 obejmuje tylko nadpłatę ze skorygowanej deklaracji, więc przykład 17 liczy według ustawy."

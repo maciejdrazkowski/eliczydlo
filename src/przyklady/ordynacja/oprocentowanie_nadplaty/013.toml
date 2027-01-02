@@ -1,0 +1,147 @@
+opis = "Deklaracja zwrotu 1.10.2026: 30 dni wypada w sobotę 31.10, termin 2.11.2026; zwrot 2.11: zero (plan 4-11)."
+na_dzien = 2026-11-02
+brak = ["zeznanie", "decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+zrodlo = "ZWROT_PODATKU"
+kwota = "10000"
+powstanie = 2026-10-01
+wniosek = 2026-10-01
+podatek_dochodowy = false
+zeznanie_elektroniczne_pit = false
+zwrot = 2026-11-02
+opoznil_podatnik = false
+przyczynil_sie_organ = false
+
+[[fakt]]
+id = "liczba_termin_zwrotu"
+klucz = "ordynacja.zwrot_podatku"
+wartosc = "30"
+dzien = 2026-10-01
+czesc = "liczba"
+podstawy = [1, 2, 3]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 76b § 1a pkt 2"
+cytat = "30 dni od dnia złożenia deklaracji wykazującej zwrot podatku lub korekty takiej deklaracji"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 1"
+cytat = "Jeżeli początkiem terminu określonego w dniach jest pewne zdarzenie, przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 76b § 1c pkt 2"
+cytat = "deklaracji wykazującej zwrot podatku lub korekty takiej deklaracji, jeżeli podatek nie został zwrócony w terminie 30 dni od dnia jej złożenia"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 76b § 1d"
+cytat = "Jeżeli odrębne przepisy nie stanowią inaczej, do oprocentowania zwrotu podatku stosuje się odpowiednio przepisy art. 78 § 1 i 2."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 78 § 3 pkt 3 lit. a"
+cytat = "jeżeli nadpłata nie została zwrócona w terminie 30 dni od dnia wydania decyzji stwierdzającej nadpłatę"
+
+[[rachunek]]
+krok = "termin_zwrotu.ustawowy"
+dzialanie = "przesun:DNI"
+z = ["dane.wniosek", "fakt.liczba_termin_zwrotu"]
+wynik = 2026-10-31
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "termin_zwrotu"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_zwrotu.ustawowy"]
+wynik = 2026-11-02
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "zwrot_po_terminie"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["dane.zwrot", "krok.termin_zwrotu"]
+wynik = false
+podstawy = [4]
+
+[[rachunek]]
+krok = "przysluguje"
+dzialanie = "ustal"
+z = ["krok.zwrot_po_terminie"]
+wynik = false
+podstawy = [4, 5]
+
+[[rachunek]]
+krok = "oprocentowanie_surowe"
+dzialanie = "zero"
+z = ["krok.przysluguje"]
+wynik = "0"
+podstawy = [6]
+
+[[rachunek]]
+krok = "oprocentowanie"
+dzialanie = "zero"
+z = ["krok.przysluguje"]
+wynik = "0"
+podstawy = [6]
+
+[[pominiete]]
+pole = "zrodlo"
+powod = "wybiera gałąź rachunku, sama nie wchodzi do kwoty ani terminu"
+podstawy = []
+
+[[pominiete]]
+pole = "kwota"
+powod = "w tym źródle nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "powstanie"
+powod = "w tym źródle start oprocentowania wynika z innej daty albo nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "podatek_dochodowy"
+powod = "w tym źródle nie zmienia terminu, bo nie dotyczy zeznania rocznego"
+podstawy = []
+
+[[pominiete]]
+pole = "zeznanie_elektroniczne_pit"
+powod = "w tym źródle nie wybiera klucza terminu"
+podstawy = []
+
+[[pominiete]]
+pole = "opoznil_podatnik"
+powod = "wpływa tylko na przysługiwanie, gdy zwrot jest w tym źródle po terminie"
+podstawy = []
+
+[[pominiete]]
+pole = "przyczynil_sie_organ"
+powod = "wybiera start oprocentowania tylko przy uchyleniu decyzji"
+podstawy = []
+
+[wynik]
+oprocentowanie_surowe = "0"
+oprocentowanie = "0"
+
+[ustalenia]
+przysluguje = false
+termin_zwrotu = 2026-11-02
+
+[autor]
+sesja = "E54-Nadplata"
+dzien = 2027-01-02

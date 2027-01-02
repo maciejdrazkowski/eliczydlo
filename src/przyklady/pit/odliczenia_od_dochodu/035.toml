@@ -163,3 +163,23 @@ internet_prawo = true
 [autor]
 sesja = "326-E37-PitUlgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B33"
+dzien = 2027-01-02
+skrot = "7e6218c1255b5eee634d5667f0228162d74330fcbb1c3d4306ddb4e22b8b18ba"
+podstawy = ["DU/1991/350 art. 26 ust. 1 pkt 6a i ust. 6h", "DU/2026/1541 art. 5 ust. 1"]
+rachunek = "internet: min(800; 760) = 760.00"
+
+[sprawdzenie.wynik]
+"zwiazki" = "0.00"
+"internet" = "760.00"
+"darowizny" = "0.00"
+"darowizny_odrebne" = "0.00"
+
+[sprawdzenie.ustalenia]
+"internet_prawo" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 26 ust. 1 pkt 2c; DU/1991/350 art. 26 ust. 1 pkt 6a; DU/1991/350 art. 26 ust. 5; DU/1991/350 art. 26 ust. 6b; DU/2026/1541 art. 1 pkt 1 lit. a. Tylko drugi rachunek podaje: DU/1991/350 art. 26 ust. 1 pkt 6a i ust. 6h."

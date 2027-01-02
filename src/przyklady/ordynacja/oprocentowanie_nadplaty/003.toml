@@ -1,0 +1,149 @@
+opis = "PIT elektronicznie 1.04.2026: termin 45 dni wypada w sobotę 16.05, więc 18.05.2026; zwrot 18.05: zero (plan 4-03)."
+na_dzien = 2026-05-18
+brak = ["wniosek", "decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+zrodlo = "ZEZNANIE_ELEKTRONICZNE_PIT"
+kwota = "10000"
+powstanie = 2026-04-01
+podatek_dochodowy = false
+zeznanie = 2026-04-01
+zeznanie_elektroniczne_pit = true
+zwrot = 2026-05-18
+opoznil_podatnik = false
+przyczynil_sie_organ = false
+
+[[fakt]]
+id = "liczba_termin_zwrotu"
+klucz = "ordynacja.zwrot_pit_elektroniczny"
+wartosc = "45"
+dzien = 2026-04-01
+czesc = "liczba"
+podstawy = [1, 2, 3]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 77 § 1 pkt 5a"
+cytat = "45 dni od dnia złożenia za pomocą środków komunikacji elektronicznej zeznania, o którym mowa w art. 73 § 2 pkt 1"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 1"
+cytat = "Jeżeli początkiem terminu określonego w dniach jest pewne zdarzenie, przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 78 § 3 pkt 4a"
+cytat = "w przypadkach przewidzianych w art. 77 § 1 pkt 5a i § 2 pkt 1 – od dnia powstania nadpłaty"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 78 § 4"
+cytat = "Oprocentowanie z tytułu nadpłaty przysługuje do dnia zwrotu nadpłaty"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 78 § 3 pkt 3 lit. a"
+cytat = "jeżeli nadpłata nie została zwrócona w terminie 30 dni od dnia wydania decyzji stwierdzającej nadpłatę"
+
+[[rachunek]]
+krok = "klucz_terminu"
+dzialanie = "ustal"
+z = ["dane.zeznanie_elektroniczne_pit"]
+wynik = "ordynacja.zwrot_pit_elektroniczny"
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin_zwrotu.ustawowy"
+dzialanie = "przesun:DNI"
+z = ["dane.zeznanie", "fakt.liczba_termin_zwrotu"]
+wynik = 2026-05-16
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "termin_zwrotu"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_zwrotu.ustawowy"]
+wynik = 2026-05-18
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "zwrot_po_terminie"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["dane.zwrot", "krok.termin_zwrotu"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "przysluguje"
+dzialanie = "ustal"
+z = ["krok.zwrot_po_terminie"]
+wynik = false
+podstawy = [4, 5]
+
+[[rachunek]]
+krok = "oprocentowanie_surowe"
+dzialanie = "zero"
+z = ["krok.przysluguje"]
+wynik = "0"
+podstawy = [6]
+
+[[rachunek]]
+krok = "oprocentowanie"
+dzialanie = "zero"
+z = ["krok.przysluguje"]
+wynik = "0"
+podstawy = [6]
+
+[[pominiete]]
+pole = "zrodlo"
+powod = "wybiera gałąź rachunku, sama nie wchodzi do kwoty ani terminu"
+podstawy = []
+
+[[pominiete]]
+pole = "kwota"
+powod = "w tym źródle nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "powstanie"
+powod = "w tym źródle start oprocentowania wynika z innej daty albo nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "podatek_dochodowy"
+powod = "w tym źródle nie zmienia terminu, bo nie dotyczy zeznania rocznego"
+podstawy = []
+
+[[pominiete]]
+pole = "opoznil_podatnik"
+powod = "wpływa tylko na przysługiwanie, gdy zwrot jest w tym źródle po terminie"
+podstawy = []
+
+[[pominiete]]
+pole = "przyczynil_sie_organ"
+powod = "wybiera start oprocentowania tylko przy uchyleniu decyzji"
+podstawy = []
+
+[wynik]
+oprocentowanie_surowe = "0"
+oprocentowanie = "0"
+
+[ustalenia]
+przysluguje = false
+termin_zwrotu = 2026-05-18
+
+[autor]
+sesja = "E54-Nadplata"
+dzien = 2027-01-02

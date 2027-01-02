@@ -36,3 +36,17 @@ w_terminie = true
 [autor]
 sesja = "322-E33-OrdB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B28"
+dzien = 2027-01-02
+skrot = "f19c12b1f5afd49c571dc9c444a5c9421fff5c8c57ba979286248019cd333e9d"
+podstawy = ["DU/2013/403 art. 168 § 1"]
+rachunek = "Zarejestrowano 2027-01-03, termin 2027-01-04: w_terminie=true (zgoda BRAK, obowiązek konta true)."
+
+[sprawdzenie.ustalenia]
+"w_terminie" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2013/403 art. 168 § 1."

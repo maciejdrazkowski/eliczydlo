@@ -119,3 +119,18 @@ cytat = "została dokonana bez pośrednictwa rachunku płatniczego"
 [autor]
 sesja = "263-E11-Pit-ZleDlugi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B34"
+dzien = 2027-01-02
+skrot = "58760feff3fff587c98a3676575b35fe68a61b6f05ff4594ea4dd44db257e323"
+podstawy = ["DU/1991/350 art. 22p ust. 1", "DU/2018/646 art. 19 pkt 1–2"]
+rachunek = "po_platnosci=LIKWIDACJA bez dnia likwidacji – nie wiadomo, za który rok stosować zmniejszenie (ust. 3)."
+
+[sprawdzenie.odmowa]
+kod = "pit.platnosc_brak_dnia_zdarzenia"
+pole = "dzien_zdarzenia"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2018/646 art. 19 pkt 2. Tylko drugi rachunek podaje: DU/2018/646 art. 19 pkt 1–2."

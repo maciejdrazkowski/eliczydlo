@@ -49,3 +49,17 @@ podstawy = []
 [autor]
 sesja = "94-W5-PrzykladyA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B28"
+dzien = 2027-01-02
+skrot = "177c3cf686c98310479db3a2896164f4f210d218de98b262677a3569698d223b"
+podstawy = ["DU/2019/1649 art. 20 ust. 1", "DU/2019/1649 art. 22"]
+rachunek = "Dzień zawarcia 2019-12-31 przed 2020-01-01: brak obowiązującej reguły (granica programu)."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2019/1649 art. 20 ust. 1; DU/2019/1649 art. 22."

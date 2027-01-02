@@ -165,3 +165,22 @@ cytat = "w miesiącu, w którym odpowiednio została dokonana płatność bez po
 [autor]
 sesja = "263-E11-Pit-ZleDlugi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B34"
+dzien = 2027-01-02
+skrot = "0f41b3426492319f6e4ae9c75c20e603570e4bc3168b8a900f1471f9188b314e"
+podstawy = ["DU/1991/350 art. 22p ust. 1", "DU/2018/646 art. 19 pkt 1–2"]
+rachunek = "brak faktury (data_faktury nieobecna): pkt 2 dotyczy dostawy potwierdzonej fakturą, więc nie zachodzi; brak wyrazów MPP, pkt 3 nie zachodzi; brak naruszenia."
+
+[sprawdzenie.wynik]
+"kwota_wylaczona" = "0"
+"zmniejszenie_kosztow" = "0"
+"zwiekszenie_przychodu" = "0"
+
+[sprawdzenie.ustalenia]
+"naruszenie" = "BRAK"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 22p ust. 2; DU/2018/646 art. 19 pkt 2; DU/2026/1371 art. 3 ust. 2. Tylko drugi rachunek podaje: DU/2018/646 art. 19 pkt 1–2."

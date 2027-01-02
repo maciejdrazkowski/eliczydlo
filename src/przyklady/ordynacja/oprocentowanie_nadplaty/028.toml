@@ -1,0 +1,291 @@
+opis = "Jak 4-24, zwrot 11.06.2026: 3 dni po 11 % i 99 dni po 10,5 % (zmiana stopy 5.03.2026), 294 zł; plan 4-24 podaje 293 bez zmiany stopy."
+na_dzien = 2026-06-11
+brak = ["decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+zrodlo = "KOREKTA_W_TERMINIE"
+kwota = "10000"
+powstanie = 2026-03-02
+wniosek = 2026-03-10
+podatek_dochodowy = false
+zeznanie = 2026-03-02
+zeznanie_elektroniczne_pit = false
+zwrot = 2026-06-11
+opoznil_podatnik = false
+przyczynil_sie_organ = false
+
+[[fakt]]
+id = "liczba_termin_zwrotu"
+klucz = "ordynacja.zwrot_korekty"
+wartosc = "3"
+dzien = 2026-03-10
+czesc = "liczba"
+podstawy = [1, 2, 3]
+
+[[fakt]]
+id = "koszty_upomnienia"
+klucz = "rdzen.koszty_upomnienia"
+wartosc = "16"
+podstawy = [7, 8]
+
+[[fakt]]
+id = "krotnosc"
+klucz = "ordynacja.nadplata_krotnosc"
+wartosc = "2"
+podstawy = [8]
+
+[[fakt]]
+id = "dni_roku"
+klucz = "rdzen.dni_roku_odsetek"
+wartosc = "365"
+podstawy = [9]
+
+[[fakt]]
+id = "w2025_12"
+klucz = "rdzen.stawka_odsetek_zwloki"
+wartosc = "0.11"
+dzien = 2025-12-04
+podstawy = [10, 11]
+
+[[fakt]]
+id = "w2026_03"
+klucz = "rdzen.stawka_odsetek_zwloki"
+wartosc = "0.105"
+dzien = 2026-03-05
+podstawy = [10, 11]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 77 § 2 pkt 3"
+cytat = "3 miesięcy od dnia jej skorygowania – w innych przypadkach niż określone w pkt 1 i 2"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 3"
+cytat = "Terminy określone w miesiącach kończą się z upływem tego dnia w ostatnim miesiącu, który odpowiada początkowemu dniowi terminu"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 78 § 3 pkt 4"
+cytat = "w przypadku przewidzianym w art. 77 § 1 pkt 5 i § 2 pkt 2 i 3 – od dnia powstania nadpłaty"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 78 § 4"
+cytat = "Oprocentowanie z tytułu nadpłaty przysługuje do dnia zwrotu nadpłaty"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 78 § 3 pkt 1"
+cytat = "w przypadkach przewidzianych w art. 77 § 1 pkt 1 i 3 – od dnia powstania nadpłaty"
+
+[[podstawa]]
+eli = "DU/2021/67"
+jednostka = "§ 1"
+cytat = "Wysokość kosztów upomnienia, o którym mowa w art. 15 § 1 ustawy z dnia 17 czerwca 1966 r. o postępowaniu egzekucyjnym w administracji, wynosi 16 zł."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 78 § 2"
+cytat = "Nadpłaty, których wysokość nie przekracza dwukrotności kosztów upomnienia w postępowaniu egzekucyjnym, nie podlegają oprocentowaniu"
+
+[[podstawa]]
+eli = "DU/2005/1373"
+jednostka = "§ 2 ust. 1"
+cytat = "Odsetki za zwłokę są naliczane według wzoru"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56 § 1"
+cytat = "Stawka odsetek za zwłokę jest równa sumie 200 % podstawowej stopy oprocentowania kredytu lombardowego"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56c"
+cytat = "ulegają obniżeniu lub podwyższeniu w stopniu odpowiadającym obniżeniu lub podwyższeniu podstawowej stopy oprocentowania kredytu lombardowego, począwszy od dnia, w którym stopa ta uległa zmianie"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 1"
+cytat = "Jeżeli początkiem terminu określonego w dniach jest pewne zdarzenie, przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 78 § 1"
+cytat = "Nadpłaty podlegają oprocentowaniu w wysokości równej wysokości odsetek za zwłokę, o których mowa w art. 56 § 1"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+
+[[rachunek]]
+krok = "klucz_terminu"
+dzialanie = "ustal"
+z = ["dane.zrodlo", "dane.zeznanie_elektroniczne_pit"]
+wynik = "ordynacja.zwrot_korekty"
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin_zwrotu.ustawowy"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.wniosek", "fakt.liczba_termin_zwrotu"]
+wynik = 2026-06-10
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "termin_zwrotu"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_zwrotu.ustawowy"]
+wynik = 2026-06-10
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "zwrot_po_terminie"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["dane.zwrot", "krok.termin_zwrotu"]
+wynik = true
+podstawy = [1, 4]
+
+[[rachunek]]
+krok = "przysluguje"
+dzialanie = "ustal"
+z = ["krok.zwrot_po_terminie"]
+wynik = true
+podstawy = [1, 4, 5]
+
+[[rachunek]]
+krok = "od_dnia"
+dzialanie = "ustal"
+z = ["dane.powstanie"]
+wynik = 2026-03-02
+podstawy = [6]
+
+[[rachunek]]
+krok = "prog"
+dzialanie = "iloczyn"
+z = ["fakt.koszty_upomnienia", "fakt.krotnosc"]
+wynik = "32"
+podstawy = [8]
+
+[[rachunek]]
+krok = "ponizej_progu"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.kwota", "krok.prog"]
+wynik = false
+podstawy = [8]
+
+[[rachunek]]
+krok = "od_zmiany_stopy"
+dzialanie = "ustal"
+z = ["fakt.w2026_03"]
+wynik = 2026-03-05
+podstawy = [11]
+
+[[rachunek]]
+krok = "koniec_przed_zmiana"
+dzialanie = "ustal"
+z = ["krok.od_zmiany_stopy"]
+wynik = 2026-03-04
+podstawy = [11]
+
+[[rachunek]]
+krok = "dni_0"
+dzialanie = "dni"
+z = ["krok.od_dnia", "krok.koniec_przed_zmiana"]
+wynik = "3"
+podstawy = [12]
+
+[[rachunek]]
+krok = "licznik_0"
+dzialanie = "iloczyn"
+z = ["dane.kwota", "fakt.w2025_12", "krok.dni_0"]
+wynik = "3300.00"
+podstawy = [9]
+
+[[rachunek]]
+krok = "dni_1"
+dzialanie = "dni"
+z = ["krok.od_zmiany_stopy", "dane.zwrot"]
+wynik = "99"
+podstawy = [12]
+
+[[rachunek]]
+krok = "licznik_1"
+dzialanie = "iloczyn"
+z = ["dane.kwota", "fakt.w2026_03", "krok.dni_1"]
+wynik = "103950.000"
+podstawy = [9]
+
+[[rachunek]]
+krok = "licznik"
+dzialanie = "suma"
+z = ["krok.licznik_0", "krok.licznik_1"]
+wynik = "107250.000"
+podstawy = [9]
+
+[[rachunek]]
+krok = "odsetki_okresu"
+dzialanie = "iloraz"
+z = ["krok.licznik", "fakt.dni_roku"]
+wynik = "293.8356164383561643835616438"
+podstawy = [9]
+
+[[rachunek]]
+krok = "oprocentowanie_surowe"
+dzialanie = "suma"
+z = ["krok.odsetki_okresu"]
+wynik = "293.8356164383561643835616438"
+podstawy = [13]
+
+[[rachunek]]
+krok = "oprocentowanie"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.oprocentowanie_surowe"]
+wynik = "294"
+podstawy = [14]
+
+[[pominiete]]
+pole = "podatek_dochodowy"
+powod = "w tym źródle nie zmienia terminu, bo nie dotyczy zeznania rocznego"
+podstawy = []
+
+[[pominiete]]
+pole = "zeznanie"
+powod = "w tym źródle termin liczy się od innej daty"
+podstawy = []
+
+[[pominiete]]
+pole = "opoznil_podatnik"
+powod = "wpływa tylko na przysługiwanie, gdy zwrot jest w tym źródle po terminie"
+podstawy = []
+
+[[pominiete]]
+pole = "przyczynil_sie_organ"
+powod = "wybiera start oprocentowania tylko przy uchyleniu decyzji"
+podstawy = []
+
+[wynik]
+oprocentowanie_surowe = "293.8356164383561643835616438"
+oprocentowanie = "294"
+
+[ustalenia]
+przysluguje = true
+termin_zwrotu = 2026-06-10
+od_dnia = 2026-03-02
+ponizej_progu = false
+
+[autor]
+sesja = "E54-Nadplata"
+dzien = 2027-01-02
