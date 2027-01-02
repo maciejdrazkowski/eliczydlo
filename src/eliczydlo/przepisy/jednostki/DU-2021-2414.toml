@@ -12,6 +12,86 @@ sha256 = "3c1a59a5125b986dc481ee0a9e415224147b6f22fa28743bc7d7ce32dd93a0b7"
 tresc = "1)\n\nniewpisane lub błędnie wpisane kwoty przychodów łącznie nie przekraczają 0,5% przychodu wykazanego w ewidencji za dany rok podatkowy lub przychodu wykazanego w roku podatkowym do dnia, w którym organ podatkowy\nstwierdził te błędy, lub"
 
 [[jednostka]]
+jednostka = "§ 12 ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2021-12-27
+eli_tekstu = "DU/2021/2414"
+stan_prawny = 2021-12-27
+sha256 = "5bce797b4cec68a674e7bb062d81fc5ff925eb5209371eb20d2dcc092db24491"
+tresc = "2)\n\ndatę nabycia;"
+
+[[jednostka]]
+jednostka = "§ 12 ust. 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2021-12-27
+eli_tekstu = "DU/2021/2414"
+stan_prawny = 2021-12-27
+sha256 = "febd533429853e26acda50301c5a9763d16bd361e0025f0b603e98aae224e531"
+tresc = "4)\n\nokreślenie dokumentu stwierdzającego nabycie;"
+
+[[jednostka]]
+jednostka = "§ 12 ust. 1 pkt 5"
+
+[[jednostka.wersja]]
+od = 2021-12-27
+eli_tekstu = "DU/2021/2414"
+stan_prawny = 2021-12-27
+sha256 = "b720d4b5238078ae4de042f279d170d66d436c942058caba8e6dbd236b4b20b5"
+tresc = "5)\n\nokreślenie środka trwałego lub wartości niematerialnej i prawnej;"
+
+[[jednostka]]
+jednostka = "§ 12 ust. 1 pkt 6"
+
+[[jednostka.wersja]]
+od = 2021-12-27
+eli_tekstu = "DU/2021/2414"
+stan_prawny = 2021-12-27
+sha256 = "a39c37964e2d107b85ef7e27cac804174dbd7d5e7b46851d1eed25386f902e53"
+tresc = "6)\n\nsymbol Klasyfikacji Środków Trwałych (KŚT) wydanej na podstawie odrębnych przepisów;"
+
+[[jednostka]]
+jednostka = "§ 12 ust. 1 pkt 7"
+
+[[jednostka.wersja]]
+od = 2021-12-27
+eli_tekstu = "DU/2021/2414"
+stan_prawny = 2021-12-27
+sha256 = "9d15c1ce25ad5b72c880ce8cd779ecefc9ec96a6de867a99966f9aba2204f9bb"
+tresc = "7)\n\nwartość początkową;"
+
+[[jednostka]]
+jednostka = "§ 12 ust. 1 pkt 8"
+
+[[jednostka.wersja]]
+od = 2021-12-27
+eli_tekstu = "DU/2021/2414"
+stan_prawny = 2021-12-27
+sha256 = "04961272ed3ffed463d179bea1c5638a47a44ff2508a06d9574ae0e6498f2f50"
+tresc = "8)\n\nstawkę amortyzacyjną;"
+
+[[jednostka]]
+jednostka = "§ 12 ust. 2"
+
+[[jednostka.wersja]]
+od = 2021-12-27
+eli_tekstu = "DU/2021/2414"
+stan_prawny = 2021-12-27
+sha256 = "7e3449398c0ef8e448e971553b789a6a60a56571f1303f8f7926bb94de838164"
+tresc = "2. Za środki trwałe oraz wartości niematerialne i prawne uznaje się składniki majątkowe, o których mowa w art. 22a–22o\nustawy o podatku dochodowym.\n4)\n\nZmiany tekstu jednolitego wymienionej ustawy zostały ogłoszone w Dz. U. z 2021 r. poz. 464, 694, 802, 815, 954, 1003, 1005, 1718,\n2076 i 2105.\n\n\nDziennik Ustaw\n\n–4–\n\nPoz. 2414"
+
+[[jednostka]]
+jednostka = "§ 12 ust. 5 pkt 2"
+
+[[jednostka.wersja]]
+od = 2021-12-27
+eli_tekstu = "DU/2021/2414"
+stan_prawny = 2021-12-27
+sha256 = "5767e5eb71fbc170fab25e1d45c54e7561b450167f270f2add130bce6d39f086"
+tresc = "2)\n\nspółdzielcze prawo do lokalu użytkowego, którego wartość początkową ustala się zgodnie z art. 22g ust. 10 ustawy\no podatku dochodowym."
+
+[[jednostka]]
 jednostka = "§ 16"
 
 [[jednostka.wersja]]

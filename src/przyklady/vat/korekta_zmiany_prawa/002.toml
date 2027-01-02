@@ -114,9 +114,16 @@ wynik = true
 podstawy = [1]
 
 [[rachunek]]
+krok = "poczatek_okresu_korekty"
+dzialanie = "wieksza"
+z = ["krok.rok_zmiany", "krok.rok_oddania"]
+wynik = "2027"
+podstawy = [1]
+
+[[rachunek]]
 krok = "lata_pozostale"
 dzialanie = "roznica"
-z = ["krok.rok_konca", "krok.rok_zmiany"]
+z = ["krok.rok_konca", "krok.poczatek_okresu_korekty"]
 wynik = "4"
 podstawy = [1]
 
@@ -172,7 +179,7 @@ podstawy = [3]
 [[rachunek]]
 krok = "pierwszy_dzien_ujecia"
 dzialanie = "ustal"
-z = ["dane.rok_pierwszej_korekty", "dane.jednorazowo"]
+z = ["krok.poczatek_okresu_korekty", "dane.jednorazowo"]
 wynik = 2028-01-01
 podstawy = [2]
 

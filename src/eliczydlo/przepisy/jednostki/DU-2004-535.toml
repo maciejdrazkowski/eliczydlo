@@ -2,6 +2,88 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 100 ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "d0b3b05955c8de02cc3ffe33956e44143cd5c257bf324f636dde8bf1f2da35aa"
+tresc = "1. Podatnicy, o których mowa w art. 15, zarejestrowani jako podatnicy VAT UE, są obowiązani składać\nw urzędzie skarbowym zbiorcze informacje o dokonanych:\n1)   wewnątrzwspólnotowych dostawach towarów w rozumieniu art. 13 ust. 1 i 3, do których ma zastosowanie art. 42 ust. 1,\nna rzecz podatników podatku od wartości dodanej lub osób prawnych niebędących takimi podatnikami, zidentyfikowanych na potrzeby podatku od wartości dodanej,\n2)   wewnątrzwspólnotowych nabyciach towarów, o których mowa w art. 9 ust. 1 lub art. 11 ust. 1, od podatników podatku\nod wartości dodanej, zidentyfikowanych na potrzeby podatku od wartości dodanej,\n3)   dostawach towarów zgodnie z art. 136 ust. 1 lub 2, na rzecz podatników podatku od wartości dodanej lub osób prawnych niebędących takimi podatnikami, zidentyfikowanych na potrzeby podatku od wartości dodanej,\n4)   usługach, do których stosuje się art. 28b, na rzecz podatników podatku od wartości dodanej lub osób prawnych niebędących takimi podatnikami, zidentyfikowanych na potrzeby podatku od wartości dodanej, świadczonych na terytorium\npaństwa członkowskiego innym niż terytorium kraju, innych niż zwolnionych od podatku od wartości dodanej lub\nopodatkowanych stawką 0 %, dla których zobowiązanym do zapłaty podatku od wartości dodanej jest usługobiorca,\n5)   przemieszczeniach towarów w procedurze magazynu typu call-off stock, o której mowa w dziale II rozdziale 3b, oraz\no zmianach w zakresie tej procedury zawartych w informacjach\n– zwane dalej „informacjami podsumowującymi”."
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "6dd5cd7a5f129cc5db7bccafd7b6d0b88446fdbc483f40e4f1c0e0e3918d77ee"
+tresc = "1. Podatnicy, o których mowa w art. 15, zarejestrowani jako podatnicy VAT UE, są obowiązani składać\nw urzędzie skarbowym zbiorcze informacje o dokonanych:\n1)   wewnątrzwspólnotowych dostawach towarów w rozumieniu art. 13 ust. 1 i 3, do których ma zastosowanie art. 42 ust. 1,\nna rzecz podatników podatku od wartości dodanej lub osób prawnych niebędących takimi podatnikami, zidentyfikowanych na potrzeby podatku od wartości dodanej,\n2)   wewnątrzwspólnotowych nabyciach towarów, o których mowa w art. 9 ust. 1 lub art. 11 ust. 1, od podatników podatku\nod wartości dodanej, zidentyfikowanych na potrzeby podatku od wartości dodanej,\n3)   dostawach towarów zgodnie z art. 136 ust. 1 lub 2, na rzecz podatników podatku od wartości dodanej lub osób prawnych niebędących takimi podatnikami, zidentyfikowanych na potrzeby podatku od wartości dodanej,\n4)   usługach, do których stosuje się art. 28b, na rzecz podatników podatku od wartości dodanej lub osób prawnych niebędących\ntakimi podatnikami, zidentyfikowanych na potrzeby podatku od wartości dodanej, świadczonych na terytorium państwa\nczłonkowskiego innym niż terytorium kraju, innych niż zwolnionych od podatku od wartości dodanej lub opodatkowanych stawką 0 %, dla których zobowiązanym do zapłaty podatku od wartości dodanej jest usługobiorca,\n5)   przemieszczeniach towarów w procedurze magazynu typu call-off stock, o której mowa w dziale II rozdziale 3b, oraz\no zmianach w zakresie tej procedury zawartych w informacjach\n– zwane dalej „informacjami podsumowującymi”.\nDziennik Ustaw                                           – 119 –                                                 Poz. 775"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+do = 2028-06-30
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "6fa79ac38ac06817f741cd24bfc95cc0616bd6197ae9a8ea7690aa625962c0cf"
+tresc = "1. Podatnicy, o których mowa w art. 15, zarejestrowani jako podatnicy VAT UE, są obowiązani składać w urzędzie skarbowym zbiorcze informacje o dokonanych:\n1) wewnątrzwspólnotowych dostawach towarów w rozumieniu art. 13 ust. 1 i 3, do których ma zastosowanie art. 42 ust. 1, na rzecz podatników podatku od wartości dodanej lub osób prawnych niebędących takimi podatnikami, zidentyfikowanych na potrzeby podatku od wartości dodanej,\n2) wewnątrzwspólnotowych nabyciach towarów, o których mowa w art. 9 ust. 1 lub art. 11 ust. 1, od podatników podatku od wartości dodanej, zidentyfikowanych na potrzeby podatku od wartości dodanej,\n3) dostawach towarów zgodnie z art. 136 ust. 1 lub 2, na rzecz podatników podatku od wartości dodanej lub osób prawnych niebędących takimi podatnikami, zidentyfikowanych na potrzeby podatku od wartości dodanej,\n4) usługach, do których stosuje się art. 28b, na rzecz podatników podatku od wartości dodanej lub osób prawnych niebędących takimi podatnikami, zidentyfikowanych na potrzeby podatku od wartości dodanej, świadczonych na terytorium państwa członkowskiego innym niż terytorium kraju, innych niż zwolnionych od podatku od wartości dodanej lub opodatkowanych stawką 0 %, dla których zobowiązanym do zapłaty podatku od wartości dodanej jest usługobiorca\n5) przemieszczeniach towarów w procedurze magazynu typu call-off stock, o której mowa w dziale II rozdziale 3b, oraz o zmianach w zakresie tej procedury zawartych w informacjach\n– zwane dalej „informacjami podsumowującymi”."
+
+[[jednostka.wersja]]
+od = 2028-07-01
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "4bb2aa99998c7ed73a433d443dffd32775416be602b69d1b0cd1beee8455fcf7"
+tresc = "1. Podatnicy, o których mowa w art. 15, zarejestrowani jako podatnicy VAT UE, są obowiązani składać w urzędzie skarbowym zbiorcze informacje o dokonanych:\n1) wewnątrzwspólnotowych dostawach towarów w rozumieniu art. 13 ust. 1 i 3, do których ma zastosowanie art. 42 ust. 1, na rzecz podatników podatku od wartości dodanej lub osób prawnych niebędących takimi podatnikami, zidentyfikowanych na potrzeby podatku od wartości dodanej,\n2) wewnątrzwspólnotowych nabyciach towarów, o których mowa w art. 9 ust. 1 lub art. 11 ust. 1, od podatników podatku od wartości dodanej, zidentyfikowanych na potrzeby podatku od wartości dodanej,\n3) dostawach towarów zgodnie z art. 136 ust. 1 lub 2, na rzecz podatników podatku od wartości dodanej lub osób prawnych niebędących takimi podatnikami, zidentyfikowanych na potrzeby podatku od wartości dodanej,\n4) usługach, do których stosuje się art. 28b, na rzecz podatników podatku od wartości dodanej lub osób prawnych niebędących takimi podatnikami, zidentyfikowanych na potrzeby podatku od wartości dodanej, świadczonych na terytorium państwa członkowskiego innym niż terytorium kraju, innych niż zwolnionych od podatku od wartości dodanej lub opodatkowanych stawką 0 %, dla których zobowiązanym do zapłaty podatku od wartości dodanej jest usługobiorca\n– zwane dalej „informacjami podsumowującymi”."
+
+[[jednostka]]
+jednostka = "art. 100 ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "ecda3f29215b53e95ca21b52199bf773058157619fc9a49050d9b2da68fbe72d"
+tresc = "1)   wewnątrzwspólnotowych dostawach towarów w rozumieniu art. 13 ust. 1 i 3, do których ma zastosowanie art. 42 ust. 1,\nna rzecz podatników podatku od wartości dodanej lub osób prawnych niebędących takimi podatnikami, zidentyfikowanych na potrzeby podatku od wartości dodanej,"
+
+[[jednostka]]
+jednostka = "art. 100 ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "c93a9fbd5cd6c36001367dd59b7411ce66f99b0985a51f60a30e9e2af640b02f"
+tresc = "2)   wewnątrzwspólnotowych nabyciach towarów, o których mowa w art. 9 ust. 1 lub art. 11 ust. 1, od podatników podatku\nod wartości dodanej, zidentyfikowanych na potrzeby podatku od wartości dodanej,"
+
+[[jednostka]]
+jednostka = "art. 100 ust. 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+do = 2026-08-25
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "2ded7d3bb3b75492efa03cfc05ef1a06c3fc759dddfae2e8703af830e0ce3ad8"
+tresc = "4)   usługach, do których stosuje się art. 28b, na rzecz podatników podatku od wartości dodanej lub osób prawnych niebędących takimi podatnikami, zidentyfikowanych na potrzeby podatku od wartości dodanej, świadczonych na terytorium\npaństwa członkowskiego innym niż terytorium kraju, innych niż zwolnionych od podatku od wartości dodanej lub\nopodatkowanych stawką 0 %, dla których zobowiązanym do zapłaty podatku od wartości dodanej jest usługobiorca,"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "54c7b659e716a797b2158188056c8ac92ec7163b1ae6b391c73ed9e6eddfd493"
+tresc = "4) usługach, do których stosuje się art. 28b, na rzecz podatników podatku od wartości dodanej lub osób prawnych niebędących takimi podatnikami, zidentyfikowanych na potrzeby podatku od wartości dodanej, świadczonych na terytorium państwa członkowskiego innym niż terytorium kraju, innych niż zwolnionych od podatku od wartości dodanej lub opodatkowanych stawką 0 %, dla których zobowiązanym do zapłaty podatku od wartości dodanej jest usługobiorca"
+
+[[jednostka]]
+jednostka = "art. 100 ust. 10"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "e38dc2aaba76d760117d90828027e3df50a3392b33f15e6c9db39db6953c735b"
+tresc = "10. Na potrzeby ust. 1 pkt 4 zobowiązanym do zapłaty podatku od wartości dodanej na terytorium państwa członkowskiego, na którym, zgodnie z art. 28b, ma miejsce świadczenie usług, jest usługobiorca, jeżeli podatnik, o którym mowa\nw art. 15, będący usługodawcą nie posiada na terytorium tego państwa członkowskiego:\n1)   siedziby działalności gospodarczej lub stałego miejsca prowadzenia działalności gospodarczej;\n2)   siedziby działalności gospodarczej, posiada natomiast na tym terytorium stałe miejsce prowadzenia działalności gospodarczej, przy czym to stałe miejsce prowadzenia działalności gospodarczej lub inne miejsce prowadzenia działalności\ngospodarczej usługodawcy, jeżeli usługodawca posiada takie inne miejsce prowadzenia działalności gospodarczej na\ntym terytorium, nie uczestniczy w tych transakcjach."
+
+[[jednostka]]
 jednostka = "art. 100 ust. 3"
 
 [[jednostka.wersja]]
@@ -18,6 +100,16 @@ eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
 sha256 = "91f16914e35889dd1378c0a66b7a80a93cbb093293d3311e18b33875c8df4348"
 tresc = "3. Informacje podsumowujące składa się za okresy miesięczne, za pomocą środków komunikacji elektronicznej, w terminie do 25. dnia miesiąca następującego po miesiącu, w którym powstał obowiązek podatkowy z tytułu dokonania transakcji, o których mowa w ust. 1."
+
+[[jednostka]]
+jednostka = "art. 100 ust. 8 pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "b08bdca5cd250052f5fef9b9dc91c9cc939b3b57ee43f1e9d983faffa5de5925"
+tresc = "2)   właściwy i ważny numer identyfikacyjny dla transakcji wewnątrzwspólnotowych nadany przez państwo członkowskie\nwłaściwe dla podatnika podatku od wartości dodanej lub osoby prawnej niebędącej takim podatnikiem, nabywających\ntowary lub usługi, zawierający dwuliterowy kod stosowany dla podatku od wartości dodanej;"
 
 [[jednostka]]
 jednostka = "art. 103 ust. 1"
@@ -77,6 +169,14 @@ tresc = "16) w przypadku dostawy towarów lub świadczenia usług, w odniesieniu
 
 [[jednostka]]
 jednostka = "art. 106e ust. 1 pkt 19"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "066f0ae7c06bc5a58bb6d3c993b847089dc68009a1f1af11e79cfe77e31825f6"
+tresc = "19) w przypadku dostawy towarów lub świadczenia usług zwolnionych od podatku na podstawie art. 43 ust. 1, art. 113\nust. 1 i 9 albo przepisów wydanych na podstawie art. 82 ust. 3 – wskazanie:\na)   przepisu ustawy albo aktu wydanego na podstawie ustawy, na podstawie którego podatnik stosuje zwolnienie od\npodatku,\nb) przepisu dyrektywy 2006/112/WE, który zwalnia od podatku taką dostawę towarów lub takie świadczenie usług,\nlub\nc)   innej podstawy prawnej wskazującej na to, że dostawa towarów lub świadczenie usług korzysta ze zwolnienia;"
 
 [[jednostka.wersja]]
 od = 2025-05-16
@@ -175,6 +275,14 @@ tresc = "6) przez podatnika korzystającego ze zwolnienia, o którym mowa w art.
 
 [[jednostka]]
 jednostka = "art. 106ga ust. 4"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "376ced6d26107a23614bb20d83c78aaace8a70852c72a9f641a0ef234a3e3a06"
+tresc = "4. W przypadku, o którym mowa w ust. 2 pkt 1 i 2, podatnicy mogą wystawiać faktury ustrukturyzowane.\n\n\n66) W brzmieniu ustalonym przez art. 1 pkt 10 lit. b ustawy, o której mowa w odnośniku 6; weszła w życie z dniem 1 września 2023 r.\n67) Obowiązuje do wejścia w życie zmiany, o której mowa w odnośniku 68.\n68) Przez art. 1 pkt 11 ustawy, o której mowa w odnośniku 6.\n69) Dodany przez art. 1 pkt 12 ustawy, o której mowa w odnośniku 6.\nDziennik Ustaw                                         – 126 –                                              Poz. 361"
 
 [[jednostka.wersja]]
 od = 2025-05-16
@@ -295,6 +403,14 @@ tresc = "4. W terminie 7 dni roboczych od dnia zakończenia awarii Krajowego Sys
 jednostka = "art. 106nf ust. 5"
 
 [[jednostka.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "037b45b13ef77b251c2d702c1615485a700e5c45f5d14ca3e09ea20f957b31a0"
+tresc = "5. W przypadku gdy w terminie, o którym mowa w ust. 4, zostanie zamieszczony kolejny komunikat o wystąpieniu awarii, o którym mowa w art. 106ne ust. 1, termin, o którym mowa w ust. 4, liczy się od dnia zakończenia tej\nkolejnej awarii wskazanego w komunikacie o zakończeniu tej kolejnej awarii."
+
+[[jednostka.wersja]]
 od = 2025-05-16
 do = 2026-08-25
 eli_tekstu = "DU/2025/775"
@@ -343,6 +459,14 @@ tresc = "W przypadku, o którym mowa w art. 106ne ust. 3, podatnik w okresie trw
 jednostka = "art. 106nh ust. 1"
 
 [[jednostka.wersja]]
+od = 2024-02-07
+do = 2026-08-25
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "8f3aec8fe9ccf516b59ae808a22aa6342c7b401d19d9cce9cce48d25e1bec745"
+tresc = "1. W okresie trwania niedostępności Krajowego Systemu e-Faktur, o której mowa w art. 106ne\nust. 4, oraz w przypadku gdy podatnik nie ma możliwości wystawienia faktury ustrukturyzowanej z innego powodu\nniż awaria Krajowego Systemu e-Faktur, o której mowa w art. 106ne ust. 1 i 3, podatnik wystawia faktury w postaci\nelektronicznej zgodnie z wzorem udostępnionym na podstawie art. 106gb ust. 8."
+
+[[jednostka.wersja]]
 od = 2026-08-26
 eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
@@ -381,6 +505,14 @@ tresc = "2)   art. 106ne ust. 3 – przepisu ust. 2 nie stosuje się."
 jednostka = "art. 106nh ust. 4"
 
 [[jednostka.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "3bb58cd69552fa92da30ffbe477095ccbbab1ce321c3788094071bdd4a3c0177"
+tresc = "4. Do faktur, o których mowa w ust. 1, przepisy art. 106nf ust. 2, 3, 8–11, 13 i 14 stosuje się odpowiednio."
+
+[[jednostka.wersja]]
 od = 2025-05-16
 do = 2026-08-25
 eli_tekstu = "DU/2025/775"
@@ -394,6 +526,24 @@ eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
 sha256 = "fbea49f059d91f764f14fb872c35a1a6ea8cf1a219543d580642c5b71962f18f"
 tresc = "4. Do faktur, o których mowa w ust. 1, przepisy art. 106nda ust. 4–15 stosuje się odpowiednio."
+
+[[jednostka]]
+jednostka = "art. 106ni ust. 4"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+do = 2026-08-25
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "eb364726c28f8d35e940cf6e19ecd92cd5f886aab2d608a96e99735e41377ea5"
+tresc = "4. W przypadku niedopełnienia przez podatnika obowiązku, o którym mowa w art. 106ga ust. 1, art. 106nf\nust. 1 lub art. 106nh ust. 1, nie wszczyna się postępowania w sprawach o przestępstwa skarbowe lub wykroczenia\nskarbowe."
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "ad250a4b6942e325518f94a3559fc145107e5c9ba72b59f13a91e38c04d5d69c"
+tresc = "4. W przypadku niedopełnienia przez podatnika obowiązku, o którym mowa w art. 106ga ust. 1, art. 106nda ust. 2, art. 106nf ust. 4 lub art. 106nh ust. 2, nie wszczyna się postępowania w sprawach o przestępstwa skarbowe lub wykroczenia skarbowe."
 
 [[jednostka]]
 jednostka = "art. 108a ust. 1a"
@@ -439,6 +589,14 @@ tresc = "8. Przepisu ust. 7 nie stosuje się, jeżeli dostawca lub usługodawca 
 jednostka = "art. 108b ust. 3"
 
 [[jednostka.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "eb4c7065547f97d96951baf6b4d3739927444d75c266d725be21c12d5d73d22b"
+tresc = "3. Naczelnik urzędu skarbowego wydaje postanowienie w terminie 60 dni od dnia otrzymania wniosku. W postanowieniu\nnaczelnik urzędu skarbowego określa wysokość środków, jaka ma zostać przekazana."
+
+[[jednostka.wersja]]
 od = 2025-05-16
 do = 2026-08-25
 eli_tekstu = "DU/2025/775"
@@ -482,6 +640,34 @@ sha256 = "92be61e7aeb2bf3637ba469f4656ae1f2719e421a4208fa8cc87088f2c8ab599"
 tresc = "1. Jeżeli zapłata zobowiązania podatkowego z tytułu podatku następuje w całości z rachunku VAT w terminie wcześniejszym niż termin zapłaty podatku, kwotę zobowiązania podatkowego z tytułu podatku można obniżyć o kwotę wyliczoną według wzoru:\n\nn\n\nS = Z ×r×\n\n360\nw którym poszczególne symbole oznaczają: S – kwotę, o którą obniża się kwotę zobowiązania podatkowego\n\nz tytułu podatku,\nZ – kwotę zobowiązania podatkowego z tytułu podatku wynikającą\n\nz deklaracji podatkowej przed obniżeniem tego zobowiązania,\nr – stopę referencyjną Narodowego Banku Polskiego obowiązującą\n\nna dwa dni robocze przed dniem zapłaty podatku,\nn – liczbę dni od dnia, w którym obciążono rachunek bankowy albo\n\nrachunek w spółdzielczej kasie oszczędnościowo-kredytowej, dla\n\nktórych jest prowadzony rachunek VAT, z wyłączeniem tego dnia,\n\ndo dnia, w którym upływa termin zapłaty podatku, włącznie z tym\n\ndniem."
 
 [[jednostka]]
+jednostka = "art. 109 ust. 3"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "7d8ee57d7ee9cdd056de7eb1cc629cc9cf732afbc7e8ae009130a7cc5d595652"
+tresc = "3. Podatnicy, z wyjątkiem podatników wykonujących wyłącznie czynności zwolnione od podatku na podstawie art. 43\nust. 1 lub przepisów wydanych na podstawie art. 82 ust. 3 oraz podatników, u których sprzedaż jest zwolniona od podatku\nna podstawie art. 113 ust. 1 lub 9, są obowiązani prowadzić ewidencję zawierającą dane pozwalające na prawidłowe rozliczenie\npodatku i sporządzenie informacji podsumowującej, w szczególności dane dotyczące:\n1)   rodzaju sprzedaży i podstawy opodatkowania, wysokości kwoty podatku należnego, w tym korekty podatku należnego,\nz podziałem na stawki podatku;\n2)   kwoty podatku naliczonego obniżającego kwotę podatku należnego, w tym korekty podatku naliczonego;\n3)   kontrahentów;\n4)   dowodów sprzedaży i zakupów."
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "529530cf09db6987fd633ec23e13b23bff9cec90767eab9cbff2637b35d00899"
+tresc = "3. Podatnicy, z wyjątkiem podatników wykonujących wyłącznie czynności zwolnione od podatku na podstawie art. 43\nust. 1 lub przepisów wydanych na podstawie art. 82 ust. 3 oraz podatników, u których sprzedaż jest zwolniona od podatku\nna podstawie art. 113 ust. 1 i 9 albo art. 113a ust. 1, są obowiązani prowadzić ewidencję zawierającą dane pozwalające na\nprawidłowe rozliczenie podatku i sporządzenie informacji podsumowującej, w szczególności dane dotyczące:\n1)   rodzaju sprzedaży i podstawy opodatkowania, wysokości kwoty podatku należnego, w tym korekty podatku należnego,\nz podziałem na stawki podatku;\n2)   kwoty podatku naliczonego obniżającego kwotę podatku należnego, w tym korekty podatku naliczonego;\n3)   kontrahentów;\n4)   dowodów sprzedaży i zakupów."
+
+[[jednostka]]
+jednostka = "art. 109 ust. 3b"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "732c630b2b8fd08ce9468099d890ab063624f038ff0c5e16f39f9e38e2e0ed56"
+tresc = "3b. Podatnicy, o których mowa w art. 99 ust. 1, są obowiązani przesyłać, na zasadach określonych w art. 99 ust. 11c,\nza każdy miesiąc do urzędu skarbowego, za pomocą środków komunikacji elektronicznej, ewidencję, o której mowa w ust. 3,\nłącznie z deklaracją podatkową, w terminie do złożenia tej deklaracji."
+
+[[jednostka]]
 jednostka = "art. 109 ust. 3c pkt 1"
 
 [[jednostka.wersja]]
@@ -502,7 +688,55 @@ sha256 = "7c798c7737ce23fba2175ea6285bdc65460f1dd36ad8c901eb99571412b0ab8b"
 tresc = "2) za ostatni miesiąc danego kwartału, łącznie z deklaracją – w terminie do złożenia tej deklaracji."
 
 [[jednostka]]
+jednostka = "art. 109a"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "7ef550fa20dcf0b1088bf624d0e2278bb2bda5ed692b83798d5b301e3a49b822"
+tresc = "Art. 109a. W przypadku ujęcia w ewidencji przez podatnika, o którym mowa w art. 109 ust. 3, wystawionej dla niego\nfaktury dotyczącej sprzedaży potwierdzonej paragonem, który nie zawiera numeru, za pomocą którego jest on zidentyfikowany na potrzeby podatku, organ podatkowy ustala temu podatnikowi dodatkowe zobowiązanie podatkowe w wysokości\nodpowiadającej 100 % kwoty podatku wykazanego na tej fakturze. W stosunku do osób fizycznych, które za ten sam czyn\nponoszą odpowiedzialność za wykroczenie skarbowe albo za przestępstwo skarbowe, dodatkowego zobowiązania podatkowego nie ustala się."
+
+[[jednostka]]
+jednostka = "art. 112b ust. 2 pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "5aa324e4d27ffcf3b84794fde05c29a3bc862e934f820556f6c801fe4266c4aa"
+tresc = "2)   ust. 1 pkt 2, podatnik złożył deklarację podatkową i najpóźniej w dniu złożenia tej deklaracji wpłacił kwotę zobowiązania podatkowego\n– naczelnik urzędu skarbowego lub naczelnik urzędu celno-skarbowego ustala dodatkowe zobowiązanie podatkowe w wysokości do 20 % kwoty zaniżenia zobowiązania podatkowego, kwoty zawyżenia zwrotu różnicy podatku, zwrotu podatku\nnaliczonego lub różnicy podatku do obniżenia podatku należnego za następne okresy rozliczeniowe."
+
+[[jednostka]]
+jednostka = "art. 112b ust. 3 pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "443d62328de33e82f7f6cf858cb7b6d20319f0b30fa1faa10d079a6027e464d0"
+tresc = "1)   jeżeli przed dniem wszczęcia kontroli podatkowej lub kontroli celno-skarbowej podatnik:\na)   złożył odpowiednią korektę deklaracji podatkowej albo\nb) złożył deklarację podatkową z wykazanymi kwotami podatku\n– oraz wpłacił na rachunek urzędu skarbowego kwotę wynikającą ze złożonej deklaracji albo korekty deklaracji podatkowej wraz z odsetkami za zwłokę;"
+
+[[jednostka]]
+jednostka = "art. 112b ust. 3 pkt 3"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "15172831f8ba0fb104857aa9928c1b476f287a67e11a660d1ed082d752de6e42"
+tresc = "3)   w zakresie ustalenia dodatkowego zobowiązania podatkowego w stosunku do osób fizycznych, które za ten sam czyn\nponoszą odpowiedzialność za wykroczenie skarbowe albo za przestępstwo skarbowe."
+
+[[jednostka]]
 jednostka = "art. 113 ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "e7527f3524ff158dfd202e26c55ecf1822f032de33e75818b47d9c8dc26667cb"
+tresc = "1. Zwalnia się od podatku sprzedaż dokonywaną przez podatników, u których wartość sprzedaży nie przekroczyła łącznie w poprzednim roku podatkowym kwoty 200 000 zł. Do wartości sprzedaży nie wlicza się kwoty podatku."
 
 [[jednostka.wersja]]
 od = 2025-05-16
@@ -571,6 +805,14 @@ tresc = "12. W przypadku gdy między podatnikiem, o którym mowa w ust. 1 lub 9,
 jednostka = "art. 113 ust. 13"
 
 [[jednostka.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "2aae638b85b567e3d5ae2e87eaea2a16b20f3e56a4e4b0c3ac69c9b2d7c50a75"
+tresc = "13. Zwolnień, o których mowa w ust. 1 i 9, nie stosuje się do podatników:\n1)   dokonujących dostaw:\na)   towarów wymienionych w załączniku nr 12 do ustawy,\nb) towarów opodatkowanych podatkiem akcyzowym, w rozumieniu przepisów o podatku akcyzowym, z wyjątkiem:\n– energii elektrycznej (CN 2716 00 00),\n– wyrobów tytoniowych,\n– samochodów osobowych, innych niż wymienione w lit. e, zaliczanych przez podatnika, na podstawie przepisów\no podatku dochodowym, do środków trwałych podlegających amortyzacji,\nc)   budynków, budowli lub ich części, w przypadkach, o których mowa w art. 43 ust. 1 pkt 10 lit. a i b,\nd) terenów budowlanych,\ne)   nowych środków transportu,\nf)   następujących towarów, w związku z zawarciem umowy w ramach zorganizowanego systemu zawierania umów\nna odległość, bez jednoczesnej fizycznej obecności stron, z wyłącznym wykorzystaniem jednego lub większej\nliczby środków porozumiewania się na odległość do chwili zawarcia umowy włącznie:\n– preparatów kosmetycznych i toaletowych (PKWiU 20.42.1),\n– komputerów, wyrobów elektronicznych i optycznych (PKWiU 26),\n– urządzeń elektrycznych (PKWiU 27),\n– maszyn i urządzeń, gdzie indziej niesklasyfikowanych (PKWiU 28),\ng) hurtowych i detalicznych części i akcesoriów do:\n– pojazdów samochodowych, z wyłączeniem motocykli (PKWiU 45.3),\n– motocykli (PKWiU ex 45.4);\n2)   świadczących usługi:\na)   prawnicze,\nb) w zakresie doradztwa, z wyjątkiem doradztwa rolniczego związanego z uprawą i hodowlą roślin oraz chowem\ni hodowlą zwierząt, a także związanego ze sporządzaniem planu zagospodarowania i modernizacji gospodarstwa\nrolnego,\nc)   jubilerskie,\nd) ściągania długów, w tym factoringu;\n3)   nieposiadających siedziby działalności gospodarczej na terytorium kraju."
+
+[[jednostka.wersja]]
 od = 2025-05-16
 do = 2026-08-25
 eli_tekstu = "DU/2025/775"
@@ -587,6 +829,14 @@ tresc = "13. Zwolnień, o których mowa w ust. 1 i 9, nie stosuje się do podatn
 
 [[jednostka]]
 jednostka = "art. 113 ust. 13 pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "791b80f8cd3998737f77637db60f71498679037b9089067e93c762a932243d27"
+tresc = "1)   dokonujących dostaw:\na)   towarów wymienionych w załączniku nr 12 do ustawy,\nb) towarów opodatkowanych podatkiem akcyzowym, w rozumieniu przepisów o podatku akcyzowym, z wyjątkiem:\n– energii elektrycznej (CN 2716 00 00),\n– wyrobów tytoniowych,\n– samochodów osobowych, innych niż wymienione w lit. e, zaliczanych przez podatnika, na podstawie przepisów\no podatku dochodowym, do środków trwałych podlegających amortyzacji,\nc)   budynków, budowli lub ich części, w przypadkach, o których mowa w art. 43 ust. 1 pkt 10 lit. a i b,\nd) terenów budowlanych,\ne)   nowych środków transportu,\nf)   następujących towarów, w związku z zawarciem umowy w ramach zorganizowanego systemu zawierania umów\nna odległość, bez jednoczesnej fizycznej obecności stron, z wyłącznym wykorzystaniem jednego lub większej\nliczby środków porozumiewania się na odległość do chwili zawarcia umowy włącznie:\n– preparatów kosmetycznych i toaletowych (PKWiU 20.42.1),\n– komputerów, wyrobów elektronicznych i optycznych (PKWiU 26),\n– urządzeń elektrycznych (PKWiU 27),\n– maszyn i urządzeń, gdzie indziej niesklasyfikowanych (PKWiU 28),\ng) hurtowych i detalicznych części i akcesoriów do:\n– pojazdów samochodowych, z wyłączeniem motocykli (PKWiU 45.3),\n– motocykli (PKWiU ex 45.4);"
 
 [[jednostka.wersja]]
 od = 2025-05-16
@@ -630,6 +880,16 @@ eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
 sha256 = "7b62bea263feb8e993fa00cf1b72d7f0b2362a61185a7ec13e71b98ab98421e4"
 tresc = "1a. Do wartości sprzedaży, o której mowa w ust. 1, wlicza się również czynności, o których mowa w art. 13 ust. 3, dokonywane przez podatnika, u którego sprzedaż jest zwolniona od podatku na podstawie ust. 1 lub 9."
+
+[[jednostka]]
+jednostka = "art. 113 ust. 4"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "2932f7b24b6a75b31340baaa121f4efc091e4a9aeecc81c0cfd805d2211acd92"
+tresc = "4. Podatnicy, o których mowa w ust. 1 i 9, mogą zrezygnować ze zwolnienia określonego w ust. 1 i 9 pod warunkiem\nzawiadomienia na piśmie o tym zamiarze naczelnika urzędu skarbowego przed początkiem miesiąca, w którym rezygnują\nze zwolnienia, a w przypadku podatników rozpoczynających w trakcie roku podatkowego wykonywanie czynności\nokreślonych w art. 5, którzy chcą zrezygnować ze zwolnienia od pierwszej wykonanej czynności – przed dniem wykonania\ntej czynności."
 
 [[jednostka]]
 jednostka = "art. 113 ust. 5"
@@ -805,6 +1065,14 @@ tresc = "2) stawka podatku, o której mowa w art. 41 ust. 2, art. 120 ust. 2 i 3
 jednostka = "art. 146ef ust. 1"
 
 [[jednostka.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "d1115b217c3892faa43c8b70942441bce8e674dd8eabeea91607c0d180326ace"
+tresc = "1. W okresie od dnia 1 stycznia 2024 r. do końca roku, w którym suma wydatków wymienionych w art. 40\nust. 1 pkt 2 ustawy z dnia 11 marca 2022 r. o obronie Ojczyzny (Dz. U. poz. 2305 oraz z 2023 r. poz. 347, 641, 1615, 1834\ni 1872) określonych na ten rok w ustawie budżetowej, w brzmieniu obowiązującym na dzień 31 lipca tego roku, oraz planie\nfinansowym Funduszu Wsparcia Sił Zbrojnych przedłożonym zgodnie z art. 42 ust. 4 ustawy z dnia 11 marca 2022 r.\no obronie Ojczyzny albo projekcie tego planu przedstawionym do zatwierdzenia Ministrowi Obrony Narodowej zgodnie\nz art. 42 ust. 2 i 3 tej ustawy, jeżeli plan ten nie został przedłożony zgodnie z art. 42 ust. 4 tej ustawy, po wyłączeniu planowanych przepływów finansowych w ramach tej sumy wydatków, jest wyższa niż 3 % wartości produktu krajowego brutto\nokreślonego zgodnie z art. 40 ust. 2 tej ustawy:\n1)   stawka podatku, o której mowa w art. 41 ust. 1 i 13, art. 109 ust. 2, art. 110 i art. 138i ust. 4, wynosi 23 %;\n2)   stawka podatku, o której mowa w art. 41 ust. 2, art. 120 ust. 2 i 3 oraz tytule załącznika nr 3 do ustawy, wynosi 8 %;\n3)   stawka zryczałtowanego zwrotu podatku, o której mowa w art. 115 ust. 2, wynosi 7 %;\n4)   stawka ryczałtu, o której mowa w art. 114 ust. 1, wynosi 4 %."
+
+[[jednostka.wersja]]
 od = 2025-05-16
 do = 2026-08-25
 eli_tekstu = "DU/2025/775"
@@ -879,6 +1147,14 @@ tresc = "1. Obowiązek podatkowy powstaje z chwilą dokonania dostawy towarów l
 jednostka = "art. 19a ust. 5"
 
 [[jednostka.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "cd4a06c371f74f4e5c108afebb2bb9f44bd00780ba24f0dbee908a811aa442fe"
+tresc = "5. Obowiązek podatkowy powstaje z chwilą:\n1)   otrzymania całości lub części zapłaty z tytułu:\na)   wydania towarów przez komitenta komisantowi na podstawie umowy komisu,\nb) przeniesienia z nakazu organu władzy publicznej lub podmiotu działającego w imieniu takiego organu lub przeniesienia z mocy prawa prawa własności towarów w zamian za odszkodowanie,\nc)   dokonywanej w trybie egzekucji dostawy towarów, o której mowa w art. 18,\nd) świadczenia, na podstawie odrębnych przepisów, na zlecenie sądów powszechnych, administracyjnych, wojskowych\nlub prokuratury usług związanych z postępowaniem sądowym lub przygotowawczym, z wyjątkiem usług, do których\nstosuje się art. 28b, stanowiących import usług,\ne)   świadczenia usług zwolnionych od podatku zgodnie z art. 43 ust. 1 pkt 37–41;\nDziennik Ustaw                                                – 28 –                                             Poz. 361\n\n2)    otrzymania całości lub części dotacji, subwencji i innych dopłat o podobnym charakterze, o których mowa w art. 29a\nust. 1;\n3)    wystawienia faktury w przypadkach, o których mowa w art. 106b ust. 1, z tytułu:\na)   świadczenia usług budowlanych lub budowlano-montażowych,\nb) dostawy książek drukowanych (CN ex 4901 10 00, 4901 91 00, ex 4901 99 00 i 4903 00 00) – z wyłączeniem map\ni ulotek – oraz gazet, czasopism i magazynów, drukowanych (CN 4902), z wyjątkiem dostaw towarów, o których mowa\nw art. 7a ust. 1 i 2, dokonywanych na rzecz podatnika ułatwiającego dostawy towarów oraz przez tego podatnika,\nc)   czynności polegających na drukowaniu książek (CN ex 4901 10 00, 4901 91 00, ex 4901 99 00 i 4903 00 00) –\nz wyłączeniem map i ulotek – oraz gazet, czasopism i magazynów (CN 4902), z wyjątkiem usług, do których\nstosuje się art. 28b, stanowiących import usług;\n4)    wystawienia faktury z tytułu:\na)   dostaw energii elektrycznej, cieplnej lub chłodniczej oraz gazu przewodowego,\nb) świadczenia usług:\n– telekomunikacyjnych,\n– wymienionych w poz. 24–37, 50 i 51 załącznika nr 3 do ustawy,\n– najmu, dzierżawy, leasingu lub usług o podobnym charakterze,\n– ochrony osób oraz usług ochrony, dozoru i przechowywania mienia,\n– stałej obsługi prawnej i biurowej,\n– dystrybucji energii elektrycznej, cieplnej lub chłodniczej oraz gazu przewodowego\n– z wyjątkiem usług, do których stosuje się art. 28b, stanowiących import usług."
+
+[[jednostka.wersja]]
 od = 2025-05-16
 do = 2026-08-25
 eli_tekstu = "DU/2025/775"
@@ -915,6 +1191,14 @@ tresc = "3) wystawienia faktury w przypadkach, o których mowa w art. 106b ust. 
 jednostka = "art. 19a ust. 5 pkt 4"
 
 [[jednostka.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "fd135a99f0887a16a3b5b23a293e1e1b789f8fde9074a072d0fe7ab7219369a2"
+tresc = "4)    wystawienia faktury z tytułu:\na)   dostaw energii elektrycznej, cieplnej lub chłodniczej oraz gazu przewodowego,\nb) świadczenia usług:\n– telekomunikacyjnych,\n– wymienionych w poz. 24–37, 50 i 51 załącznika nr 3 do ustawy,\n– najmu, dzierżawy, leasingu lub usług o podobnym charakterze,\n– ochrony osób oraz usług ochrony, dozoru i przechowywania mienia,\n– stałej obsługi prawnej i biurowej,\n– dystrybucji energii elektrycznej, cieplnej lub chłodniczej oraz gazu przewodowego\n– z wyjątkiem usług, do których stosuje się art. 28b, stanowiących import usług."
+
+[[jednostka.wersja]]
 od = 2025-05-16
 do = 2026-08-25
 eli_tekstu = "DU/2025/775"
@@ -940,6 +1224,16 @@ sha256 = "dfee47acdf6fd6c30fd75ca7699620b8d2282d1aaebb05cb57e35a98ddd97f53"
 tresc = "5a. Przepisu ust. 5 nie stosuje się do:\n1) dostaw towarów i świadczenia usług objętych procedurą szczególną, o której mowa w dziale XII w rozdziale 6a, dokonywanych przez podatnika zidentyfikowanego na potrzeby tej procedury;\n2) usług objętych procedurą szczególną, o której mowa w dziale XII w rozdziale 7, świadczonych przez podmiot zagraniczny zidentyfikowany na potrzeby tej procedury."
 
 [[jednostka]]
+jednostka = "art. 19a ust. 5a pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "6512a1d3fad62d9946f992aa304c7255e4413881f98a9383313f354c720dba46"
+tresc = "1) dostaw towarów i świadczenia usług objętych procedurą szczególną, o której mowa w dziale XII w rozdziale 6a, dokonywanych przez podatnika zidentyfikowanego na potrzeby tej procedury;"
+
+[[jednostka]]
 jednostka = "art. 19a ust. 7"
 
 [[jednostka.wersja]]
@@ -958,6 +1252,16 @@ eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
 sha256 = "6d755dbe7e528b3d382b15c4a8169224a85f52f993fff0cb9dbb5a9bb14d7297"
 tresc = "8. Jeżeli przed dokonaniem dostawy towaru lub wykonaniem usługi otrzymano całość lub część zapłaty, w szczególności przedpłatę, zaliczkę, zadatek, ratę, wkład budowlany lub mieszkaniowy przed ustanowieniem spółdzielczego prawa do lokalu mieszkalnego lub lokalu o innym przeznaczeniu, obowiązek podatkowy powstaje z chwilą jej otrzymania w odniesieniu do otrzymanej kwoty, z wyjątkiem:\n1) dostaw towarów, w stosunku do których obowiązek podatkowy powstaje w sposób, o którym mowa w ust. 1b;\n2) dostaw towarów i świadczenia usług, w stosunku do których obowiązek podatkowy powstaje w sposób, o którym mowa w ust. 5 pkt 4."
+
+[[jednostka]]
+jednostka = "art. 2 pkt 22"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "c20759100f82cb07571ed9d2ee706ec3c2dc79a2867b16aca36c74138faa5f3c"
+tresc = "22) sprzedaży – rozumie się przez to odpłatną dostawę towarów i odpłatne świadczenie usług na terytorium kraju, eksport\ntowarów oraz wewnątrzwspólnotową dostawę towarów;"
 
 [[jednostka]]
 jednostka = "art. 2 pkt 25"
@@ -1052,6 +1356,42 @@ sha256 = "7f3e92cb0e9464d74fea514dfb4517d22397e26216f281f68cbb2f069acc9dc1"
 tresc = "17. W przypadku gdy podstawa opodatkowania uległa zwiększeniu, korekty tej podstawy dokonuje się w rozliczeniu za okres rozliczeniowy, w którym zaistniała przyczyna zwiększenia podstawy opodatkowania."
 
 [[jednostka]]
+jednostka = "art. 29a ust. 2"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "1c284b4469a115f38865e73259f35843e48eaeb4ab027f9a4250ae5f43352570"
+tresc = "2. W przypadku dostawy towarów, o której mowa w art. 7 ust. 2, podstawą opodatkowania jest cena nabycia towarów lub\ntowarów podobnych, a gdy nie ma ceny nabycia – koszt wytworzenia, określone w momencie tej dostawy towarów."
+
+[[jednostka]]
+jednostka = "art. 29a ust. 5"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "a09bd5954f1a9d0cac75840e0bd5cd50fb98b68d95c726c9b6dab6bc036e4ed1"
+tresc = "5. W przypadku świadczenia usług, o którym mowa w art. 8 ust. 2, podstawą opodatkowania jest koszt świadczenia\ntych usług poniesiony przez podatnika."
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "eeb703a36d35f24f79fc60273fd9ca06634b984c65bfe66d556756ad2c96b877"
+tresc = "5. W przypadku świadczenia usług, o którym mowa w art. 8 ust. 2, podstawą opodatkowania jest koszt świadczenia\ntych usług poniesiony przez podatnika.\nDziennik Ustaw                                                 – 40 –                                         Poz. 775"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "ec8a38b99e39e617bd688763bc06dc0fcc762e6108c2c23e778e0089f904fb61"
+tresc = "5. W przypadku świadczenia usług, o którym mowa w art. 8 ust. 2, podstawą opodatkowania jest koszt świadczenia tych usług poniesiony przez podatnika."
+
+[[jednostka]]
 jednostka = "art. 31a ust. 1"
 
 [[jednostka.wersja]]
@@ -1065,6 +1405,14 @@ tresc = "1. W przypadku gdy kwoty stosowane do określenia podstawy opodatkowani
 jednostka = "art. 31a ust. 2a"
 
 [[jednostka.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "cc7dc2318167f12073fae48032a0ad16b975c0b40e0caab1ee53daafec4534fc"
+tresc = "2a. Kwoty stosowane do określenia podstawy opodatkowania określone w walucie obcej mogą być przeliczane przez\npodatnika na złote zgodnie z zasadami przeliczania przychodu określonego w walucie obcej wynikającymi z przepisów\no podatku dochodowym, obowiązującymi tego podatnika na potrzeby rozliczania danej transakcji.\n\n\n23) Dodany przez art. 1 pkt 3 lit. a ustawy, o której mowa w odnośniku 6.\n24) W tym brzmieniu obowiązuje do wejścia w życie zmiany, o której mowa w odnośniku 25.\n25) W brzmieniu ustalonym przez art. 1 pkt 3 lit. b ustawy, o której mowa w odnośniku 6.\nDziennik Ustaw                                                    – 42 –                                                         Poz. 361"
+
+[[jednostka.wersja]]
 od = 2025-05-16
 eli_tekstu = "DU/2025/775"
 stan_prawny = 2025-05-16
@@ -1073,6 +1421,14 @@ tresc = "2a. Kwoty stosowane do określenia podstawy opodatkowania określone w 
 
 [[jednostka]]
 jednostka = "art. 31a ust. 2b"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "dbb2569c6d1c72fc76663f628f5cbcfbd26afd01497362b04c8f10cc68afcc2f"
+tresc = "2b. Podatnik, który wybrał zasady przeliczania, o których mowa w ust. 2a, jest obowiązany do ich stosowania przez\nco najmniej 12 kolejnych miesięcy, licząc od miesiąca, w którym je wybrał."
 
 [[jednostka.wersja]]
 od = 2025-05-16
@@ -1149,6 +1505,14 @@ tresc = "3. W przypadku gdy udzielono opustu lub obniżki ceny w odniesieniu do 
 
 [[jednostka]]
 jednostka = "art. 31b ust. 4"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "1628a026b486410c24f794461b0b7a9faa50e518a939b9726885aa3458bd0d86"
+tresc = "4. Przepisów ust. 1 i 2 nie stosuje się, jeżeli do przeliczenia kwot stosowanych do określenia podstawy opodatkowania\nwyrażonych w walucie obcej podatnik wybrał zasady przeliczenia, o których mowa w art. 31a ust. 2a. W przypadku gdy\nw okresie stosowania zasad przeliczania, o których mowa w art. 31a ust. 2a, podatnik dokona transakcji niepodlegającej\nprzeliczeniu zgodnie z tymi zasadami, jest on obowiązany do zastosowania dla tej transakcji zasad przeliczania, o których\nmowa w ust. 1 lub 2.\n\n\n26) W tym brzmieniu obowiązuje do wejścia w życie zmiany, o której mowa w odnośniku 27.\n27) Ze zmianą wprowadzoną przez art. 1 pkt 3 lit. c ustawy, o której mowa w odnośniku 6.\n28) W tym brzmieniu obowiązuje do wejścia w życie zmiany, o której mowa w odnośniku 29.\n29) Ze zmianą wprowadzoną przez art. 1 pkt 3 lit. d ustawy, o której mowa w odnośniku 6.\nDziennik Ustaw                                                    – 43 –                                                       Poz. 361"
 
 [[jednostka.wersja]]
 od = 2025-05-16
@@ -1306,6 +1670,24 @@ sha256 = "475ee55977c299172eaa33b99b4c5d654bfb7113f73f3b3cfab17511029079dc"
 tresc = "38) usługi udzielania kredytów lub pożyczek pieniężnych oraz usługi pośrednictwa w świadczeniu usług udzielania kredytów lub pożyczek pieniężnych, a także zarządzanie kredytami lub pożyczkami pieniężnymi przez kredytodawcę lub pożyczkodawcę;"
 
 [[jednostka]]
+jednostka = "art. 7 ust. 2"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "74ed3f44d4074c90c23bb6d1e49983077ad476d28f284ae70cd0b9ea98c592a0"
+tresc = "2. Przez dostawę towarów, o której mowa w art. 5 ust. 1 pkt 1, rozumie się również przekazanie nieodpłatnie przez\npodatnika towarów należących do jego przedsiębiorstwa, w szczególności:\n1)   przekazanie lub zużycie towarów na cele osobiste podatnika lub jego pracowników, w tym byłych pracowników,\nwspólników, udziałowców, akcjonariuszy, członków spółdzielni i ich domowników, członków organów stanowiących\nosób prawnych, członków stowarzyszenia,\n2)   wszelkie inne darowizny\n– jeżeli podatnikowi przysługiwało, w całości lub w części, prawo do obniżenia kwoty podatku należnego o kwotę podatku\nnaliczonego z tytułu nabycia, importu lub wytworzenia tych towarów lub ich części składowych.\nDziennik Ustaw                                              – 11 –                                                Poz. 361"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "a949a96512798ae4c31a041e5f2d9b65852d27293869b48deb1ded9a6ff299f6"
+tresc = "2. Przez dostawę towarów, o której mowa w art. 5 ust. 1 pkt 1, rozumie się również przekazanie nieodpłatnie przez\npodatnika towarów należących do jego przedsiębiorstwa, w szczególności:\n1)   przekazanie lub zużycie towarów na cele osobiste podatnika lub jego pracowników, w tym byłych pracowników,\nwspólników, udziałowców, akcjonariuszy, członków spółdzielni i ich domowników, członków organów stanowiących\nosób prawnych, członków stowarzyszenia,\n2)   wszelkie inne darowizny\n– jeżeli podatnikowi przysługiwało, w całości lub w części, prawo do obniżenia kwoty podatku należnego o kwotę podatku\nnaliczonego z tytułu nabycia, importu lub wytworzenia tych towarów lub ich części składowych."
+
+[[jednostka]]
 jednostka = "art. 7 ust. 4 pkt 1"
 
 [[jednostka.wersja]]
@@ -1326,7 +1708,53 @@ sha256 = "8480e8c950e78f8ae1c502bc1b86d3fb2345a4ee4c0d2a1cfe0af80862db21a6"
 tresc = "2) których przekazania nie ujęto w ewidencji, o której mowa w pkt 1, jeżeli jednostkowa cena nabycia towaru (bez podatku), a gdy nie ma ceny nabycia, jednostkowy koszt wytworzenia, określone w momencie przekazywania towaru, nie przekraczają 20 zł."
 
 [[jednostka]]
+jednostka = "art. 7 ust. 7"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "96fabe5d95c7922efa244744d2c16a484d960eb2b032bb897ded91e3ac711606"
+tresc = "7. Przez próbkę, o której mowa w ust. 3, rozumie się identyfikowalne jako próbka egzemplarz towaru lub jego niewielką ilość, które pozwalają na ocenę cech i właściwości towaru w jego końcowej postaci, przy czym ich przekazanie\n(wręczenie) przez podatnika:\n1)   ma na celu promocję tego towaru oraz\n2)   nie służy zasadniczo zaspokojeniu potrzeb odbiorcy końcowego w zakresie danego towaru, chyba że zaspokojenie\npotrzeb tego odbiorcy jest nieodłącznym elementem promocji tego towaru i ma skłaniać tego odbiorcę do zakupu promowanego towaru."
+
+[[jednostka]]
+jednostka = "art. 8 ust. 2"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "8a3cd44781b402e12e7054e32a491f0f523d80c95e6c8ba2715cac0227f3d978"
+tresc = "2. Za odpłatne świadczenie usług uznaje się również:\n1)   użycie towarów stanowiących część przedsiębiorstwa podatnika do celów innych niż działalność gospodarcza podatnika, w tym w szczególności do celów osobistych podatnika lub jego pracowników, w tym byłych pracowników,\nwspólników, udziałowców, akcjonariuszy, członków spółdzielni i ich domowników, członków organów stanowiących\nosób prawnych, członków stowarzyszenia, jeżeli podatnikowi przysługiwało, w całości lub w części, prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego z tytułu nabycia, importu lub wytworzenia tych towarów\nlub ich części składowych;\nDziennik Ustaw                                             – 12 –                                                   Poz. 361\n\n2)   nieodpłatne świadczenie usług na cele osobiste podatnika lub jego pracowników, w tym byłych pracowników, wspólników, udziałowców, akcjonariuszy, członków spółdzielni i ich domowników, członków organów stanowiących osób\nprawnych, członków stowarzyszenia, oraz wszelkie inne nieodpłatne świadczenie usług do celów innych niż działalność\ngospodarcza podatnika."
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "c3158a2474ade485902c55d5f3554cc38b26bf67eecce115bc07ceb074407084"
+tresc = "2. Za odpłatne świadczenie usług uznaje się również:\n1)   użycie towarów stanowiących część przedsiębiorstwa podatnika do celów innych niż działalność gospodarcza podatnika, w tym w szczególności do celów osobistych podatnika lub jego pracowników, w tym byłych pracowników,\nwspólników, udziałowców, akcjonariuszy, członków spółdzielni i ich domowników, członków organów stanowiących\nosób prawnych, członków stowarzyszenia, jeżeli podatnikowi przysługiwało, w całości lub w części, prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego z tytułu nabycia, importu lub wytworzenia tych towarów\nlub ich części składowych;\n2)   nieodpłatne świadczenie usług na cele osobiste podatnika lub jego pracowników, w tym byłych pracowników, wspólników, udziałowców, akcjonariuszy, członków spółdzielni i ich domowników, członków organów stanowiących osób\nprawnych, członków stowarzyszenia, oraz wszelkie inne nieodpłatne świadczenie usług do celów innych niż działalność\ngospodarcza podatnika."
+
+[[jednostka]]
+jednostka = "art. 8 ust. 5"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "e97baf4911f7420cbcca70d3e811f5bde279dcd4acb476b491959c335ba79d0f"
+tresc = "5. Przepis ust. 2 pkt 1 nie ma zastosowania w przypadku użycia pojazdów samochodowych do celów innych niż\ndziałalność gospodarcza podatnika, jeżeli podatnikowi przysługiwało, w całości lub w części, prawo do obniżenia kwoty\npodatku należnego o kwotę podatku naliczonego, obliczoną zgodnie z art. 86a ust. 1, z tytułu:\n1)   nabycia, importu lub wytworzenia tych pojazdów lub\n2)   nabycia, importu lub wytworzenia części składowych do tych pojazdów, jeżeli z tytułu nabycia, importu lub wytworzenia tych pojazdów podatnikowi nie przysługiwało prawo do obniżenia kwoty podatku należnego o kwotę podatku\nnaliczonego."
+
+[[jednostka]]
 jednostka = "art. 86 ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "0fe986e241e31272eeae01aada3ae5109639a45f4d6a3560240272122ee24d6e"
+tresc = "1. W zakresie, w jakim towary i usługi są wykorzystywane do wykonywania czynności opodatkowanych,\npodatnikowi, o którym mowa w art. 15, przysługuje prawo do obniżenia kwoty podatku należnego o kwotę podatku\nnaliczonego, z zastrzeżeniem art. 114, art. 119 ust. 4, art. 120 ust. 17 i 19 oraz art. 124.\nDziennik Ustaw                                             – 83 –                                                    Poz. 361"
 
 [[jednostka.wersja]]
 od = 2025-05-16
@@ -1345,6 +1773,14 @@ tresc = "1. W zakresie, w jakim towary i usługi są wykorzystywane do wykonywan
 
 [[jednostka]]
 jednostka = "art. 86 ust. 10"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "d91ee05f1997d225132af81bef95c31a2cc91bc03d3d6fac374ea2e8d277eba7"
+tresc = "10. Prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego powstaje w rozliczeniu za okres,\nw którym w odniesieniu do nabytych lub importowanych przez podatnika towarów i usług powstał obowiązek podatkowy."
 
 [[jednostka.wersja]]
 od = 2025-05-16
@@ -1474,6 +1910,36 @@ sha256 = "97c81fcb877aa9798a19b363b225370071f9c02dc46c55f5e81186606bd7af3d"
 tresc = "13. W przypadku niezłożenia w terminie informacji, o której mowa w ust. 12, uznaje się, że pojazd samochodowy jest\nwykorzystywany wyłącznie do działalności gospodarczej podatnika dopiero od pierwszego dnia miesiąca, w którym podatnik złoży tę informację."
 
 [[jednostka]]
+jednostka = "art. 86a ust. 3 pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "4a028e7e9d8121328b1220e3aeaaba7e86938bd5a58fdfde332544b9fceed9f1"
+tresc = "1)     w przypadku gdy pojazdy samochodowe są:\na)   wykorzystywane wyłącznie do działalności gospodarczej podatnika lub\nb) konstrukcyjnie przeznaczone do przewozu co najmniej 10 osób łącznie z kierowcą, jeżeli z dokumentów wydanych na podstawie przepisów o ruchu drogowym wynika takie przeznaczenie;"
+
+[[jednostka]]
+jednostka = "art. 86a ust. 4 pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "e9e20892eaa261e07b2f890ff6d5ce92211f0b040368e11b40e314414a2f7bbb"
+tresc = "1)     sposób wykorzystywania tych pojazdów przez podatnika, zwłaszcza określony w ustalonych przez niego zasadach ich\nużywania, dodatkowo potwierdzony prowadzoną przez podatnika dla tych pojazdów ewidencją przebiegu pojazdu,\nwyklucza ich użycie do celów niezwiązanych z działalnością gospodarczą lub"
+
+[[jednostka]]
+jednostka = "art. 86a ust. 4 pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "7826de0df4da3de7fe68e64cd0200475dd3eee90d6e8c9d4e150520861de41b8"
+tresc = "2)     konstrukcja tych pojazdów wyklucza ich użycie do celów niezwiązanych z działalnością gospodarczą lub powoduje,\nże ich użycie do celów niezwiązanych z działalnością gospodarczą jest nieistotne."
+
+[[jednostka]]
 jednostka = "art. 86a ust. 5 pkt 1"
 
 [[jednostka.wersja]]
@@ -1494,7 +1960,41 @@ sha256 = "bad100f3e3c877b615cc4b2be781cffd190d0c8fb67182c561984e6f59638ea7"
 tresc = "2)   w odniesieniu do których:\na)   kwotę podatku naliczonego od wydatków z nimi związanych podatnik oblicza zgodnie z ust. 1 lub\nb) podatnikowi nie przysługuje prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego od wydatków z nimi związanych."
 
 [[jednostka]]
+jednostka = "art. 87"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "a8991e0d5417d77736d30b23f1e2cf87e6b8a9e3ba0d8bf7f8e8b1d2b1e0acc5"
+tresc = "Art. 87. 1. W przypadku gdy kwota podatku naliczonego, o której mowa w art. 86 ust. 2, jest w okresie rozliczeniowym wyższa od kwoty podatku należnego, podatnik ma prawo do obniżenia o tę różnicę kwoty podatku należnego za następne okresy lub do zwrotu różnicy na rachunek bankowy.\n2. Zwrot różnicy podatku, z zastrzeżeniem ust. 5b, 6, 6a i 6d, następuje w terminie 60 dni od dnia złożenia rozliczenia\nprzez podatnika na rachunek bankowy podatnika w banku mającym siedzibę na terytorium kraju albo na rachunek podatnika\nw spółdzielczej kasie oszczędnościowo-kredytowej, której jest członkiem, wskazany w zgłoszeniu identyfikacyjnym, o którym\nmowa w odrębnych przepisach, lub na wskazany przez podatnika rachunek banku mającego siedzibę na terytorium kraju\nlub na rachunek spółdzielczej kasy oszczędnościowo-kredytowej, jako zabezpieczenie udzielanego przez ten bank lub przez\ntę kasę kredytu, na podstawie złożonego przez podatnika do naczelnika urzędu skarbowego, w terminie do złożenia deklaracji podatkowej, sporządzonego na piśmie, nieodwołalnego upoważnienia organu podatkowego, potwierdzonego przez\nbank lub spółdzielczą kasę oszczędnościowo-kredytową udzielających kredytu, do przekazania tego zwrotu. Jeżeli zasadność zwrotu wymaga dodatkowego zweryfikowania, naczelnik urzędu skarbowego może przedłużyć ten termin do czasu\nzakończenia weryfikacji rozliczenia podatnika dokonywanej w ramach czynności sprawdzających, kontroli podatkowej,\nkontroli celno-skarbowej lub postępowania podatkowego. Jeżeli przeprowadzone przez organ czynności wykażą zasadność\nzwrotu, o którym mowa w zdaniu poprzednim, urząd skarbowy wypłaca należną kwotę wraz z odsetkami w wysokości\nodpowiadającej opłacie prolongacyjnej stosowanej w przypadku odroczenia płatności podatku lub jego rozłożenia na raty.\n2. Zwrot różnicy podatku, z zastrzeżeniem ust. 6, 6a i 6d, następuje w terminie 40 dni od dnia złożenia rozliczenia przez podatnika na rachunek bankowy podatnika w banku mającym siedzibę na terytorium kraju albo na\nrachunek podatnika w spółdzielczej kasie oszczędnościowo-kredytowej, której jest członkiem, wskazany w zgłoszeniu\nidentyfikacyjnym, o którym mowa w odrębnych przepisach, lub na wskazany przez podatnika rachunek banku mającego siedzibę na terytorium kraju lub na rachunek spółdzielczej kasy oszczędnościowo-kredytowej, jako zabezpieczenie udzielanego przez ten bank lub przez tę kasę kredytu, na podstawie złożonego przez podatnika do naczelnika\nurzędu skarbowego, w terminie do złożenia deklaracji podatkowej, sporządzonego na piśmie, nieodwołalnego upoważnienia organu podatkowego, potwierdzonego przez bank lub spółdzielczą kasę oszczędnościowo-kredytową\nudzielających kredytu, do przekazania tego zwrotu. Jeżeli zasadność zwrotu wymaga dodatkowego zweryfikowania,\nnaczelnik urzędu skarbowego może przedłużyć ten termin do czasu zakończenia weryfikacji rozliczenia podatnika\ndokonywanej w ramach czynności sprawdzających, kontroli podatkowej, kontroli celno-skarbowej lub postępowania\npodatkowego. Jeżeli przeprowadzone przez organ czynności wykażą zasadność zwrotu, o którym mowa w zdaniu\npoprzednim, urząd skarbowy wypłaca należną kwotę wraz z odsetkami w wysokości odpowiadającej opłacie prolongacyjnej stosowanej w przypadku odroczenia płatności podatku lub jego rozłożenia na raty.\n2a. W przypadku wydłużenia terminu na podstawie ust. 2 zdanie drugie, urząd skarbowy na wniosek podatnika dokonuje zwrotu różnicy podatku w terminie wymienionym w ust. 2 zdanie pierwsze, jeżeli podatnik wraz z wnioskiem złoży\nw urzędzie skarbowym zabezpieczenie majątkowe w kwocie odpowiadającej kwocie wnioskowanego zwrotu podatku. Jeżeli\nwniosek wraz z zabezpieczeniem został złożony na 13 dni przed upływem terminu, o którym mowa w ust. 2, lub później,\nzwrotu dokonuje się w terminie 14 dni od dnia złożenia tego zabezpieczenia.\n2b. Weryfikacja zasadności zwrotu różnicy podatku może obejmować sprawdzenie rozliczenia podatnika, rozliczeń\ninnych podmiotów biorących udział w obrocie towarami lub usługami, będącymi przedmiotem rozliczenia podatnika, oraz\nsprawdzenie zgodności tych rozliczeń z faktycznym przebiegiem transakcji.\n2c. Naczelnik urzędu skarbowego przedłuża podatnikowi termin zwrotu różnicy podatku, o którym mowa w ust. 2,\n5a, 5b, 6 i 6d, na podstawie żądania zgłoszonego przez Komendanta Głównego Policji, Szefa Centralnego Biura Antykorupcyjnego,\nSzefa Agencji Bezpieczeństwa Wewnętrznego lub Prokuratora Generalnego w związku z prowadzonym postępowaniem\nna okres wskazany w żądaniu, nie dłuższy niż 3 miesiące. Żądanie zawiera uzasadnienie. Przepis ust. 2 zdanie trzecie stosuje\nsię odpowiednio.\n2c. Naczelnik urzędu skarbowego przedłuża podatnikowi termin zwrotu różnicy podatku, o którym mowa\nw ust. 2, 5a, 6 i 6d, na podstawie żądania zgłoszonego przez Komendanta Głównego Policji, Szefa Centralnego Biura\nAntykorupcyjnego, Szefa Agencji Bezpieczeństwa Wewnętrznego lub Prokuratora Generalnego w związku z prowadzonym postępowaniem na okres wskazany w żądaniu, nie dłuższy niż 3 miesiące. Żądanie zawiera uzasadnienie.\nPrzepis ust. 2 zdanie trzecie stosuje się odpowiednio.\n3. (uchylony)\n3a. (uchylony)\n4. (uchylony)\n\n\n\n47) W tym brzmieniu obowiązuje do wejścia w życie zmiany, o której mowa w odnośniku 48.\n48) Ze zmianą wprowadzoną przez art. 1 pkt 7 lit. a ustawy, o której mowa w odnośniku 6.\n49) W tym brzmieniu obowiązuje do wejścia w życie zmiany, o której mowa w odnośniku 50.\n50) Ze zmianą wprowadzoną przez art. 1 pkt 7 lit. b ustawy, o której mowa w odnośniku 6.\nDziennik Ustaw                                                 – 91 –                                                Poz. 361\n\n4a. Zabezpieczenie majątkowe, o którym mowa w ust. 2a, może być złożone w formie:\n1)     gwarancji bankowej lub ubezpieczeniowej;\n2)     poręczenia banku;\n3)     weksla z poręczeniem wekslowym banku;\n4)     czeku potwierdzonego przez krajowy bank wystawcy czeku;\n5)     papierów wartościowych na okaziciela o określonym terminie wykupu wyemitowanych przez Skarb Państwa lub\nNarodowy Bank Polski, bankowych papierów wartościowych i listów zastawnych o określonym terminie wykupu,\nwyemitowanych we własnym imieniu i na własny rachunek przez podmiot mogący być gwarantem lub poręczycielem\nzgodnie z przepisami Ordynacji podatkowej.\n4b. Zabezpieczenie majątkowe, o którym mowa w ust. 2a, dotyczące zwrotu podatku w wysokości nie większej niż\nwyrażonej w złotych kwocie odpowiadającej równowartości 1000 euro, może być złożone w formie weksla. Przeliczenia\nkwoty wyrażonej w euro dokonuje się według średniego kursu euro ogłaszanego przez Narodowy Bank Polski na ostatni\ndzień roboczy okresu rozliczeniowego, którego dotyczy zwrot podatku, w zaokrągleniu do pełnych złotych.\n4c. Do zabezpieczeń majątkowych, o których mowa w ust. 2a, przepisy art. 33e–33g Ordynacji podatkowej stosuje się\nodpowiednio.\n4d. Naczelnik urzędu skarbowego odmawia przyjęcia zabezpieczenia, jeżeli stwierdzi, że złożone zabezpieczenie:\n1)     nie zapewni pokrycia w całości wypłacanej kwoty zwrotu, o której mowa w ust. 2a, lub\n2)     nie zapewni w sposób pełny pokrycia w terminie wypłacanej kwoty zwrotu – w przypadku zabezpieczenia z określonym\nterminem ważności.\n4e. Zabezpieczenie majątkowe zostaje zwolnione w dniu następującym po dniu:\n1)     zakończenia przez organ podatkowy weryfikacji, o której mowa w ust. 2 – w przypadku zabezpieczenia, o którym\nmowa w ust. 2a;\n2)     w którym upłynęło 180 dni od dnia złożenia deklaracji podatkowej, w której była wykazana kwota zwrotu podatku –\nw przypadku, o którym mowa w ust. 5a.\n4f. Zwolnienia zabezpieczenia nie dokonuje się:\n1)     w przypadku wszczęcia, zgodnie z przepisami Ordynacji podatkowej:\na)   postępowania podatkowego w zakresie rozliczenia, którego dotyczy zabezpieczenie – do czasu zakończenia tego\npostępowania, lub\nb) kontroli podatkowej w zakresie rozliczenia, którego dotyczy zabezpieczenie – do upływu terminu 3 miesięcy od\ndnia zakończenia kontroli, jeżeli w tym terminie nie wszczęto postępowania podatkowego;\n2)     w przypadku wszczęcia kontroli celno-skarbowej w zakresie rozliczenia, którego dotyczy zabezpieczenie – do upływu\nterminu 3 miesięcy od dnia zakończenia tej kontroli, a jeżeli w tym terminie doszło do przekształcenia kontroli\ncelno-skarbowej w postępowanie podatkowe w zakresie rozliczenia, którego dotyczy zabezpieczenie – do zakończenia\ntego postępowania;\n3)     w przypadku stwierdzenia, że podatnik w złożonej deklaracji podatkowej wykazał kwotę zwrotu różnicy podatku lub\nzwrotu podatku naliczonego nienależną lub wyższą od kwoty należnej i ją otrzymał – do czasu uregulowania powstałej\nzaległości podatkowej.\n5. Podatnikom dokonującym dostawy towarów lub świadczenia usług poza terytorium kraju i niedokonującym sprzedaży opodatkowanej przysługuje zwrot kwoty podatku naliczonego, o której mowa w art. 86 ust. 8 pkt 1, w terminie określonym w ust. 2 zdanie pierwsze. Przepisy ust. 2 zdanie drugie i trzecie, ust. 2a–2c oraz ust. 4a–4f stosuje się odpowiednio.51)\nPrzepisy ust. 2 zdanie drugie i trzecie, ust. 2a–2c, 4a–4f oraz 6j–6m stosuje się odpowiednio.52)\n5a. W przypadku gdy podatnik nie wykonał w okresie rozliczeniowym czynności opodatkowanych na terytorium kraju\noraz czynności wymienionych w art. 86 ust. 8 pkt 1, podatnikowi przysługuje zwrot kwoty podatku naliczonego,\npodlegającego odliczeniu od podatku należnego w związku z prowadzoną działalnością gospodarczą na terytorium kraju lub\npoza tym terytorium, w terminie 180 dni od dnia złożenia rozliczenia, z zastrzeżeniem art. 86 ust. 19. Na sporządzony na\npiśmie wniosek podatnika urząd skarbowy dokonuje zwrotu, o którym mowa w zdaniu pierwszym, w terminie 60 dni, jeżeli\npodatnik złoży w urzędzie skarbowym zabezpieczenie majątkowe. Przepisy ust. 2 zdanie drugie i trzecie, ust. 2a–2c oraz\nust. 4a–4f stosuje się odpowiednio.\n\n\n\n51)   Zdanie drugie w tym brzmieniu obowiązuje do wejścia w życie zmiany, o której mowa w odnośniku 52.\n52)   Zdanie drugie ze zmianą wprowadzoną przez art. 1 pkt 7 lit. c ustawy, o której mowa w odnośniku 6.\nDziennik Ustaw                                                – 92 –                                                Poz. 361\n\n5b. Urząd skarbowy jest obowiązany dokonać zwrotu różnicy podatku, o której mowa w ust. 2, w terminie 40 dni,\nlicząc od dnia złożenia rozliczenia, w przypadku gdy łącznie są spełnione następujące warunki:\n1)     w związku z wykonywaniem czynności, dla których występował obowiązek wystawienia faktur na podstawie art. 106b\nust. 1:\na)   pkt 1 lub\nb) pkt 3, lub\nc)   pkt 4 – w zakresie, w jakim dotyczy otrzymania całości lub części zapłaty przed dokonaniem czynności, o których\nmowa w art. 106b ust. 1 pkt 1, uwzględnionych w rozliczeniu podatnika za dany okres rozliczeniowy\n– podatnik wystawiał wyłącznie faktury ustrukturyzowane,\n2)     kwota podatku naliczonego lub różnicy podatku, o której mowa w ust. 1, nierozliczona w poprzednich okresach rozliczeniowych i wykazana w deklaracji, nie przekracza 3000 zł,\n3)     podatnik przez kolejne 12 miesięcy poprzedzających bezpośrednio okres, w rozliczeniu za który występuje z wnioskiem\no zwrot:\na)   był zarejestrowany jako podatnik VAT czynny,\nb) składał za każdy okres rozliczeniowy deklaracje, o których mowa w art. 99 ust. 1–3,\nc)   posiadał rachunek rozliczeniowy lub imienny rachunek w spółdzielczej kasie oszczędnościowo-kredytowej, zawarty\nw wykazie, o którym mowa w art. 96b ust. 1\n– przy czym przepisy ust. 2 zdanie drugie i trzecie, ust. 2a–2c oraz ust. 4a–4f stosuje się odpowiednio.\n5b. (uchylony)54)\n5c. Przepis ust. 5b stosuje się również w przypadku, gdy w danym okresie rozliczeniowym podatnik oprócz faktur\nustrukturyzowanych wystawiał faktury:\n1)     których nie wystawia się w postaci faktury ustrukturyzowanej z powodu braku zgodności z wzorem faktury ustrukturyzowanej, udostępnionym na elektronicznej platformie usług administracji publicznej zgodnie z art. 106nc ust. 3, lub\n2)     o których mowa w art. 106e ust. 5 pkt 3 – w przypadku sprzedaży zaewidencjonowanej przy zastosowaniu kasy rejestrującej.\n5c. (uchylony)54)\n5d. Spełnienie warunków, o których mowa w ust. 5b, jest weryfikowane z wykorzystaniem zasobów teleinformatycznych Szefa Krajowej Administracji Skarbowej.\n5d. (uchylony)54)\n6. Urząd skarbowy jest obowiązany dokonać zwrotu różnicy podatku, o której mowa w ust. 2, w terminie 25 dni, licząc\nod dnia złożenia rozliczenia, w przypadku gdy łącznie spełnione są następujące warunki:\n1)     kwoty podatku naliczonego, wykazane w deklaracji podatkowej, z wyłączeniem kwoty podatku naliczonego lub różnicy podatku, o której mowa w ust. 1, nierozliczonej w poprzednich okresach rozliczeniowych i wykazanej w deklaracji, wynikają z:\na)   faktur dokumentujących kwoty należności, które zostały w całości zapłacone za pośrednictwem rachunku bankowego podatnika w banku mającym siedzibę na terytorium kraju albo rachunku podatnika w spółdzielczej kasie\noszczędnościowo-kredytowej, której jest członkiem, wskazanego w zgłoszeniu identyfikacyjnym, o którym mowa\nw odrębnych przepisach,\nb) faktur, innych niż wymienione w lit. a, dokumentujących należności, jeżeli łączna kwota tych należności nie przekracza 15 000 zł,\nc)   dokumentów celnych, deklaracji importowej oraz decyzji, o których mowa w art. 33 ust. 2–3 oraz art. 34, i zostały\nprzez podatnika zapłacone,\nd) importu towarów rozliczanego zgodnie z art. 33a, wewnątrzwspólnotowego nabycia towarów, świadczenia usług,\ndla którego podatnikiem jest ich usługobiorca, lub dostawy towarów, dla której podatnikiem jest ich nabywca,\njeżeli w deklaracji podatkowej została wykazana kwota podatku należnego od tych transakcji,\n\n\n53)   Obowiązuje do wejścia w życie zmiany, o której mowa w odnośniku 54.\n54)   Przez art. 1 pkt 7 lit. d ustawy, o której mowa w odnośniku 6.\nDziennik Ustaw                                             – 93 –                                                 Poz. 361\n\n2)   kwota podatku naliczonego lub różnicy podatku, o której mowa w ust. 1, nierozliczona w poprzednich okresach rozliczeniowych i wykazana w deklaracji nie przekracza 3000 zł,\n3)   podatnik złoży w urzędzie skarbowym, nie później niż w dniu złożenia deklaracji, potwierdzenie zapłaty należności,\no których mowa w pkt 1 lit. a,\n4)   podatnik przez kolejne 12 miesięcy poprzedzających bezpośrednio okres, w rozliczeniu za który występuje z wnioskiem o zwrot w terminie 25 dni:\na)   był zarejestrowany jako podatnik VAT czynny,\nb) składał za każdy okres rozliczeniowy deklaracje, o których mowa w art. 99 ust. 1–3\n– przy czym przepisy ust. 2 zdanie drugie i trzecie, ust. 2a–2c oraz ust. 4a–4f stosuje się odpowiednio.\n6a. Na wniosek podatnika, zawarty w złożonej deklaracji podatkowej, urząd skarbowy jest obowiązany dokonać zwrotu\nróżnicy podatku, o której mowa w ust. 2, na rachunek VAT podatnika w terminie 25 dni, licząc od dnia złożenia rozliczenia.\n6b. Zwrot różnicy podatku, o którym mowa w ust. 6a, jest dokonywany przez urząd skarbowy przy użyciu komunikatu\nprzelewu, o którym mowa w art. 108a ust. 3, w którym urząd skarbowy wskazuje w miejsce informacji, o których mowa\nw art. 108a ust. 3:\n1)   pkt 1 i 2 – kwotę odpowiadającą zwracanej kwocie różnicy podatku;\n2)   pkt 3 – okres rozliczeniowy, którego dotyczy wniosek o zwrot;\n3)   pkt 4 – numer, za pomocą którego podatnik jest zidentyfikowany na potrzeby podatku.\n6c. Podatnikowi, w przypadku którego stwierdzono, że wbrew obowiązkowi, o którym mowa w art. 19a ustawy z dnia\n6 marca 2018 r. – Prawo przedsiębiorców (Dz. U. z 2023 r. poz. 221, 641, 803, 1414 i 2029), nie zapewniał możliwości\ndokonywania zapłaty przy użyciu instrumentu płatniczego w rozumieniu ustawy z dnia 19 sierpnia 2011 r. o usługach płatniczych (Dz. U. z 2024 r. poz. 30) w każdym miejscu, w którym działalność gospodarcza jest faktycznie wykonywana,\nw szczególności w lokalu, poza lokalem przedsiębiorstwa lub w pojeździe wykorzystywanym do świadczenia usług transportu\npasażerskiego, nie przysługuje zwrot różnicy podatku, o której mowa w ust. 2, w terminie, o którym mowa w ust. 6, za okres\nrozliczeniowy:\n1)   w którym naruszenie tego obowiązku zostało stwierdzone oraz za 6 kolejnych okresów rozliczeniowych następujących\npo tym okresie rozliczeniowym;\n2)   za który podatnik wykazał zwrot różnicy podatku.\n6d. Urząd skarbowy jest obowiązany dokonać zwrotu różnicy podatku, o której mowa w ust. 2, w terminie 15 dni, licząc\nod dnia:\n1)   w którym upłynął termin do złożenia deklaracji, o której mowa w art. 99 ust. 1–3, w przypadku złożenia:\na)   deklaracji, w której podatnik wykazał zwrot różnicy podatku,\nb) korekty deklaracji, w której podatnik wykazał zwrot różnicy podatku, jeżeli jej złożenie nastąpiło przed upływem\nterminu do złożenia deklaracji;\n2)   złożenia korekty deklaracji, w której podatnik wykazał zwrot różnicy podatku, jeżeli jej złożenie nastąpiło po upływie\nterminu do złożenia deklaracji.\n6e. Przepis ust. 6d stosuje się w przypadku, gdy łącznie spełnione są następujące warunki:\n1)   za trzy kolejne okresy rozliczeniowe, a w przypadku podatnika, o którym mowa w art. 99 ust. 2 i 3, za jeden okres\nrozliczeniowy, poprzedzające bezpośrednio okres, w rozliczeniu za który podatnik występuje z wnioskiem o zwrot,\nudział procentowy:\na)   łącznej wartości sprzedaży wraz z podatkiem zaewidencjonowanej przy zastosowaniu kas rejestrujących, o których\nmowa w pkt 4 lit. c, w danym okresie rozliczeniowym w całkowitej wartości sprzedaży wraz z podatkiem dokonanej przez podatnika w danym okresie rozliczeniowym, był nie niższy niż 80 %,\nb) otrzymanych płatności zrealizowanych z wykorzystaniem instrumentów płatniczych, w tym również przy użyciu\nusługi polecenia przelewu w rozumieniu ustawy z dnia 19 sierpnia 2011 r. o usługach płatniczych z tytułu sprzedaży wraz z podatkiem, zaewidencjonowanej przy zastosowaniu kas rejestrujących, o których mowa w pkt 4 lit. c,\ndokumentowanej paragonami z oznaczeniem, z którego wynika, że płatność została dokonana przy użyciu karty\npłatniczej, przez wykonanie płatności mobilnej lub polecenia przelewu, zgodnym z formą otrzymanej płatności,\nw stosunku do łącznej wartości sprzedaży wraz z podatkiem zaewidencjonowanej przy zastosowaniu tych kas\nw danym okresie rozliczeniowym, był nie niższy niż 80 %;\nDziennik Ustaw                                                    – 94 –                                                         Poz. 361\n\n2)    przez kolejne 6 miesięcy poprzedzających bezpośrednio okres, w rozliczeniu za który podatnik występuje z wnioskiem\no zwrot, łączna wartość sprzedaży wraz z podatkiem, zaewidencjonowanej przez tego podatnika przy zastosowaniu kas\nrejestrujących, o których mowa w pkt 4 lit. c, za każdy okres rozliczeniowy była nie niższa niż 40 tys. zł;\n3)    za okres, w rozliczeniu za który podatnik występuje z wnioskiem o zwrot:\na)   kwota różnicy podatku, o której mowa w ust. 2, wykazana przez podatnika nie przekracza dwukrotnej wysokości\npodatku wynikającego u tego podatnika ze sprzedaży zaewidencjonowanej w okresie rozliczeniowym przy zastosowaniu kas rejestrujących, o których mowa w pkt 4 lit. c,\nb) kwota podatku naliczonego lub różnicy podatku, o której mowa w ust. 1, nierozliczona w poprzednich okresach\nrozliczeniowych i wykazana w deklaracji nie przekracza 3000 zł,\nc)   w przypadku, o którym mowa w ust. 6d pkt 1 lit. a, podatnik złożył deklarację przed upływem terminu do jej\nzłożenia;\n4)    podatnik przez kolejne:\na)   12 miesięcy poprzedzających bezpośrednio okres, w rozliczeniu za który występuje z wnioskiem o zwrot:\n– był zarejestrowany jako podatnik VAT czynny,\n– składał za każdy okres rozliczeniowy deklaracje, o których mowa w art. 99 ust. 1–3,\n– (uchylone)\nb) 3 miesiące poprzedzające bezpośrednio okres, w rozliczeniu za który występuje z wnioskiem o zwrot, posiadał\nrachunek rozliczeniowy lub imienny rachunek w spółdzielczej kasie oszczędnościowo-kredytowej, zawarty w wykazie, o którym mowa w art. 96b ust. 1,\nc)   6 miesięcy poprzedzających bezpośrednio okres, w rozliczeniu za który występuje z wnioskiem o zwrot, prowadził ewidencję sprzedaży przy zastosowaniu wyłącznie kas rejestrujących, które umożliwiają połączenie i przesyłanie danych między kasą rejestrującą a Centralnym Repozytorium Kas, określone w art. 111a ust. 3.\n6f. Łączną wartość sprzedaży wraz z podatkiem, o której mowa w ust. 6e pkt 1 i 2, ustala się w oparciu o dane gromadzone w Centralnym Repozytorium Kas. Do wartości tej nie wlicza się wartości sprzedaży dokumentowanej fakturami,\no których mowa w art. 106h ust. 2.55)\n6g. Całkowitą wartość sprzedaży wraz z podatkiem, o której mowa w ust. 6e pkt 1 lit. a, ustala się w oparciu o dane\nzawarte w ewidencji, o której mowa w art. 109 ust. 3.\n6h. Do zwrotu różnicy podatku, o którym mowa w ust. 6d, przepisy ust. 2 zdanie drugie i trzecie, ust. 2a–2c oraz\nust. 4a–4f stosuje się odpowiednio.\n6i. Spełnienie warunków, o których mowa w ust. 6e, jest weryfikowane z wykorzystaniem zasobów teleinformatycznych Szefa Krajowej Administracji Skarbowej.\n6j. Jeżeli postanowienie o przedłużeniu terminu, o którym mowa w ust. 6d, albo decyzja o odmowie dokonania zwrotu\nróżnicy podatku w tym terminie, nie zostaną podjęte albo odebrane w terminie 4 dni od dnia:56) Jeżeli postanowienie o przedłużeniu terminu, o którym mowa w ust. 2 albo 6d, albo decyzja o odmowie dokonania zwrotu różnicy podatku w terminie, o którym mowa w ust. 6d, nie zostaną podjęte albo odebrane w terminie 4 dni od dnia:57)\n1)    rozpoczęcia przechowywania pisma w placówce pocztowej – w przypadku, o którym mowa w art. 150 § 1 pkt 1 Ordynacji podatkowej,\n2)    złożenia pisma w urzędzie gminy (miasta) – w przypadku, o którym mowa w art. 150 § 1 pkt 2 Ordynacji podatkowej,\n3)    wpłynięcia tego postanowienia albo tej decyzji na adres do doręczeń elektronicznych – w przypadku, o którym mowa\nw art. 41 ust. 1 pkt 1 i 2 ustawy z dnia 18 listopada 2020 r. o doręczeniach elektronicznych (Dz. U. z 2023 r. poz. 285,\n1860 i 2699),\n4)    umieszczenia tego postanowienia albo tej decyzji na koncie w e-Urzędzie Skarbowym – w przypadku, o którym mowa\nw art. 35e ust. 10 ustawy z dnia 16 listopada 2016 r. o Krajowej Administracji Skarbowej (Dz. U. z 2023 r. poz. 615,\nz późn. zm.58))\n– doręczenie uważa się za dokonane z upływem terminu tych 4 dni.\n\n55) Zdanie drugie uchylone przez art. 1 pkt 7 lit. e ustawy, o której mowa w odnośniku 6, która wejdzie w życie z dniem 1 stycznia 2025 r.;\nobowiązuje do dnia 31 grudnia 2024 r.\n56) Wprowadzenie do wyliczenia w tym brzmieniu obowiązuje do wejścia w życie zmiany, o której mowa w odnośniku 57.\n57) Wprowadzenie do wyliczenia w brzmieniu ustalonym przez art. 1 pkt 7 lit. f ustawy, o której mowa w odnośniku 6.\n58) Zmiany tekstu jednolitego wymienionej ustawy zostały ogłoszone w Dz. U. z 2023 r. poz. 556, 588, 641, 658, 760, 996, 1059, 1193,\n\n1195, 1234, 1598, 1723 i 1860.\nDziennik Ustaw                                               – 95 –                                                  Poz. 361\n\n6k. Przepis ust. 6j pkt 1 stosuje się odpowiednio w przypadku, o którym mowa w art. 150a Ordynacji podatkowej.\n6l. Przepisy ust. 6j pkt 1 i 2 stosuje się odpowiednio w przypadku, o którym mowa w art. 151 Ordynacji podatkowej.\n6m. Zażalenie na postanowienie o przedłużeniu terminu, o którym mowa w ust. 6d, doręczone w sposób, o którym\nmowa w ust. 6j–6l, wnosi się w terminie 17 dni od dnia, w którym doręczenie uważa się za dokonane zgodnie z ust. 6j.\n6m. W przypadkach, o których mowa w ust. 6j–6l:\n1)    zażalenie na postanowienie o przedłużeniu terminu wnosi się w terminie 17 dni,\n2)    odwołanie od decyzji o odmowie dokonania zwrotu różnicy podatku wnosi się w terminie 24 dni\n– od dnia, w którym doręczenie uważa się za dokonane zgodnie z ust. 6j.\n6n. Odwołanie od decyzji o odmowie dokonania zwrotu różnicy podatku w terminie, o którym mowa w ust. 6d,\ndoręczonej w sposób, o którym mowa w ust. 6j–6l, wnosi się w terminie 24 dni od dnia, w którym doręczenie uważa się\nza dokonane zgodnie z ust. 6j.\n6n. (uchylony)62)\n7. Różnicę podatku niezwróconą przez urząd skarbowy w terminach, o których mowa w ust. 2 zdanie pierwsze\ni ust. 5a, traktuje się jako nadpłatę podatku podlegającą oprocentowaniu w rozumieniu przepisów Ordynacji podatkowej.\n8. (uchylony)\n9. (uchylony)\n10. Do zwrotu różnicy podatku podatnikowi, o którym mowa w art. 16, stosuje się odpowiednio przepisy ust. 2–2c, 6 i 7.\n10a. Upoważnienie, o którym mowa w ust. 2, powinno zawierać co najmniej:\n1)    datę wystawienia;\n2)    imię i nazwisko lub nazwę podatnika, nazwę banku lub spółdzielczej kasy oszczędnościowo-kredytowej udzielających\nkredytu oraz ich adresy;\n3)    numery identyfikacji podatkowej podatnika i banku lub spółdzielczej kasy oszczędnościowo-kredytowej;\n4)    rachunek banku lub spółdzielczej kasy oszczędnościowo-kredytowej, na który ma być przekazany zwrot;\n5)    wskazanie deklaracji podatkowej, której dotyczy upoważnienie;\n6)    wskazanie kwoty zwrotu podatku, która ma być przekazana jako zabezpieczenie kredytu;\n7)    podpis podatnika.\n11. (uchylony)\n12. (uchylony)\n13. Minister właściwy do spraw finansów publicznych może określić, w drodze rozporządzenia:\n1)    szczegółowy sposób przyjmowania zabezpieczeń, o których mowa w ust. 2a,\n2)    inne niż wymienione w ust. 4a formy zabezpieczeń oraz sposób ich przyjmowania\n– uwzględniając konieczność zabezpieczenia zwracanej kwoty podatku."
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "94111e9c30ba183e251f2aba0ebd677bc42dbf7dc67d7363186a11d87e70e033"
+tresc = "Art. 87. 1. W przypadku gdy kwota podatku naliczonego, o której mowa w art. 86 ust. 2, jest w okresie rozliczeniowym wyższa od kwoty podatku należnego, podatnik ma prawo do obniżenia o tę różnicę kwoty podatku należnego za następne okresy lub do zwrotu różnicy na rachunek bankowy.\n2. Zwrot różnicy podatku, z zastrzeżeniem ust. 5b, 6, 6a i 6d, następuje w terminie 60 dni od dnia złożenia rozliczenia\nprzez podatnika na rachunek bankowy podatnika w banku mającym siedzibę na terytorium kraju albo na rachunek podatnika\nw spółdzielczej kasie oszczędnościowo-kredytowej, której jest członkiem, wskazany w zgłoszeniu identyfikacyjnym, o którym\nmowa w odrębnych przepisach, lub na wskazany przez podatnika rachunek banku mającego siedzibę na terytorium kraju\nlub na rachunek spółdzielczej kasy oszczędnościowo-kredytowej, jako zabezpieczenie udzielanego przez ten bank lub przez\ntę kasę kredytu, na podstawie złożonego przez podatnika do naczelnika urzędu skarbowego, w terminie do złożenia deklaracji podatkowej, sporządzonego na piśmie, nieodwołalnego upoważnienia organu podatkowego, potwierdzonego przez\nbank lub spółdzielczą kasę oszczędnościowo-kredytową udzielających kredytu, do przekazania tego zwrotu. Jeżeli zasadność zwrotu wymaga dodatkowego zweryfikowania, naczelnik urzędu skarbowego może przedłużyć ten termin do czasu\nzakończenia weryfikacji rozliczenia podatnika dokonywanej w ramach czynności sprawdzających, kontroli podatkowej,\nkontroli celno-skarbowej lub postępowania podatkowego. Jeżeli przeprowadzone przez organ czynności wykażą zasadność\nzwrotu, o którym mowa w zdaniu poprzednim, urząd skarbowy wypłaca należną kwotę wraz z odsetkami w wysokości\nodpowiadającej opłacie prolongacyjnej stosowanej w przypadku odroczenia płatności podatku lub jego rozłożenia na raty.\n2. Zwrot różnicy podatku, z zastrzeżeniem ust. 6, 6a i 6d, następuje w terminie 40 dni od dnia złożenia rozliczenia\nprzez podatnika na rachunek bankowy podatnika w banku mającym siedzibę na terytorium kraju albo na rachunek\npodatnika w spółdzielczej kasie oszczędnościowo-kredytowej, której jest członkiem, wskazany w zgłoszeniu identyfikacyjnym, o którym mowa w odrębnych przepisach, lub na wskazany przez podatnika rachunek banku mającego siedzibę na terytorium kraju lub na rachunek spółdzielczej kasy oszczędnościowo-kredytowej, jako zabezpieczenie\nudzielanego przez ten bank lub przez tę kasę kredytu, na podstawie złożonego przez podatnika do naczelnika urzędu\nskarbowego, w terminie do złożenia deklaracji podatkowej, sporządzonego na piśmie, nieodwołalnego upoważnienia\norganu podatkowego, potwierdzonego przez bank lub spółdzielczą kasę oszczędnościowo-kredytową udzielających\nkredytu, do przekazania tego zwrotu. Jeżeli zasadność zwrotu wymaga dodatkowego zweryfikowania, naczelnik\nurzędu skarbowego może przedłużyć ten termin do czasu zakończenia weryfikacji rozliczenia podatnika dokonywanej\nw ramach czynności sprawdzających, kontroli podatkowej, kontroli celno-skarbowej lub postępowania podatkowego.\nJeżeli przeprowadzone przez organ czynności wykażą zasadność zwrotu, o którym mowa w zdaniu poprzednim,\nurząd skarbowy wypłaca należną kwotę wraz z odsetkami w wysokości odpowiadającej opłacie prolongacyjnej stosowanej w przypadku odroczenia płatności podatku lub jego rozłożenia na raty.\n2a. W przypadku wydłużenia terminu na podstawie ust. 2 zdanie drugie, urząd skarbowy na wniosek podatnika dokonuje zwrotu różnicy podatku w terminie wymienionym w ust. 2 zdanie pierwsze, jeżeli podatnik wraz z wnioskiem złoży\nw urzędzie skarbowym zabezpieczenie majątkowe w kwocie odpowiadającej kwocie wnioskowanego zwrotu podatku. Jeżeli\nwniosek wraz z zabezpieczeniem został złożony na 13 dni przed upływem terminu, o którym mowa w ust. 2, lub później,\nzwrotu dokonuje się w terminie 14 dni od dnia złożenia tego zabezpieczenia.\n2b. Weryfikacja zasadności zwrotu różnicy podatku może obejmować sprawdzenie rozliczenia podatnika, rozliczeń\ninnych podmiotów biorących udział w obrocie towarami lub usługami, będącymi przedmiotem rozliczenia podatnika, oraz\nsprawdzenie zgodności tych rozliczeń z faktycznym przebiegiem transakcji.\n2c. Naczelnik urzędu skarbowego przedłuża podatnikowi termin zwrotu różnicy podatku, o którym mowa w ust. 2, 5a,\n5b, 6 i 6d, na podstawie żądania zgłoszonego przez Komendanta Głównego Policji, Szefa Centralnego Biura Antykorupcyjnego, Szefa Agencji Bezpieczeństwa Wewnętrznego lub Prokuratora Generalnego w związku z prowadzonym postępowaniem na okres wskazany w żądaniu, nie dłuższy niż 3 miesiące. Żądanie zawiera uzasadnienie. Przepis ust. 2 zdanie trzecie\nstosuje się odpowiednio.\n2c. Naczelnik urzędu skarbowego przedłuża podatnikowi termin zwrotu różnicy podatku, o którym mowa\nw ust. 2, 5a, 6 i 6d, na podstawie żądania zgłoszonego przez Komendanta Głównego Policji, Szefa Centralnego Biura\nAntykorupcyjnego, Szefa Agencji Bezpieczeństwa Wewnętrznego lub Prokuratora Generalnego w związku z prowadzonym postępowaniem na okres wskazany w żądaniu, nie dłuższy niż 3 miesiące. Żądanie zawiera uzasadnienie.\nPrzepis ust. 2 zdanie trzecie stosuje się odpowiednio.\n3. (uchylony)\n3a. (uchylony)\n4. (uchylony)\n\n49) W tym brzmieniu obowiązuje do wejścia w życie zmiany, o której mowa w odnośniku 50.\n50) Ze zmianą wprowadzoną przez art. 1 pkt 7 lit. a ustawy, o której mowa w odnośniku 4.\n51) W tym brzmieniu obowiązuje do wejścia w życie zmiany, o której mowa w odnośniku 52.\n52) Ze zmianą wprowadzoną przez art. 1 pkt 7 lit. b ustawy, o której mowa w odnośniku 4.\nDziennik Ustaw                                                 – 93 –                                                Poz. 775\n\n4a. Zabezpieczenie majątkowe, o którym mowa w ust. 2a, może być złożone w formie:\n1)     gwarancji bankowej lub ubezpieczeniowej;\n2)     poręczenia banku;\n3)     weksla z poręczeniem wekslowym banku;\n4)     czeku potwierdzonego przez krajowy bank wystawcy czeku;\n5)     papierów wartościowych na okaziciela o określonym terminie wykupu wyemitowanych przez Skarb Państwa lub\nNarodowy Bank Polski, bankowych papierów wartościowych i listów zastawnych o określonym terminie wykupu,\nwyemitowanych we własnym imieniu i na własny rachunek przez podmiot mogący być gwarantem lub poręczycielem\nzgodnie z przepisami Ordynacji podatkowej.\n4b. Zabezpieczenie majątkowe, o którym mowa w ust. 2a, dotyczące zwrotu podatku w wysokości nie większej niż\nwyrażonej w złotych kwocie odpowiadającej równowartości 1000 euro, może być złożone w formie weksla. Przeliczenia\nkwoty wyrażonej w euro dokonuje się według średniego kursu euro ogłaszanego przez Narodowy Bank Polski na ostatni\ndzień roboczy okresu rozliczeniowego, którego dotyczy zwrot podatku, w zaokrągleniu do pełnych złotych.\n4c. Do zabezpieczeń majątkowych, o których mowa w ust. 2a, przepisy art. 33e–33g Ordynacji podatkowej stosuje się\nodpowiednio.\n4d. Naczelnik urzędu skarbowego odmawia przyjęcia zabezpieczenia, jeżeli stwierdzi, że złożone zabezpieczenie:\n1)     nie zapewni pokrycia w całości wypłacanej kwoty zwrotu, o której mowa w ust. 2a, lub\n2)     nie zapewni w sposób pełny pokrycia w terminie wypłacanej kwoty zwrotu – w przypadku zabezpieczenia z określonym\nterminem ważności.\n4e. Zabezpieczenie majątkowe zostaje zwolnione w dniu następującym po dniu:\n1)     zakończenia przez organ podatkowy weryfikacji, o której mowa w ust. 2 – w przypadku zabezpieczenia, o którym mowa\nw ust. 2a;\n2)     w którym upłynęło 180 dni od dnia złożenia deklaracji podatkowej, w której była wykazana kwota zwrotu podatku –\nw przypadku, o którym mowa w ust. 5a.\n4f. Zwolnienia zabezpieczenia nie dokonuje się:\n1)     w przypadku wszczęcia, zgodnie z przepisami Ordynacji podatkowej:\na)   postępowania podatkowego w zakresie rozliczenia, którego dotyczy zabezpieczenie – do czasu zakończenia tego\npostępowania, lub\nb) kontroli podatkowej w zakresie rozliczenia, którego dotyczy zabezpieczenie – do upływu terminu 3 miesięcy od\ndnia zakończenia kontroli, jeżeli w tym terminie nie wszczęto postępowania podatkowego;\n2)     w przypadku wszczęcia kontroli celno-skarbowej w zakresie rozliczenia, którego dotyczy zabezpieczenie – do upływu\nterminu 3 miesięcy od dnia zakończenia tej kontroli, a jeżeli w tym terminie doszło do przekształcenia kontroli\ncelno-skarbowej w postępowanie podatkowe w zakresie rozliczenia, którego dotyczy zabezpieczenie – do zakończenia\ntego postępowania;\n3)     w przypadku stwierdzenia, że podatnik w złożonej deklaracji podatkowej wykazał kwotę zwrotu różnicy podatku lub\nzwrotu podatku naliczonego nienależną lub wyższą od kwoty należnej i ją otrzymał – do czasu uregulowania powstałej\nzaległości podatkowej.\n5. Podatnikom dokonującym dostawy towarów lub świadczenia usług poza terytorium kraju i niedokonującym sprzedaży opodatkowanej przysługuje zwrot kwoty podatku naliczonego, o której mowa w art. 86 ust. 8 pkt 1, w terminie określonym w ust. 2 zdanie pierwsze. Przepisy ust. 2 zdanie drugie i trzecie, ust. 2a–2c oraz ust. 4a–4f stosuje się odpowiednio.53)\nPrzepisy ust. 2 zdanie drugie i trzecie, ust. 2a–2c, 4a–4f oraz 6j–6m stosuje się odpowiednio.54)\n5a. W przypadku gdy podatnik nie wykonał w okresie rozliczeniowym czynności opodatkowanych na terytorium kraju\noraz czynności wymienionych w art. 86 ust. 8 pkt 1, podatnikowi przysługuje zwrot kwoty podatku naliczonego,\npodlegającego odliczeniu od podatku należnego w związku z prowadzoną działalnością gospodarczą na terytorium kraju lub\npoza tym terytorium, w terminie 180 dni od dnia złożenia rozliczenia, z zastrzeżeniem art. 86 ust. 19. Na sporządzony na\npiśmie wniosek podatnika urząd skarbowy dokonuje zwrotu, o którym mowa w zdaniu pierwszym, w terminie 60 dni, jeżeli\npodatnik złoży w urzędzie skarbowym zabezpieczenie majątkowe. Przepisy ust. 2 zdanie drugie i trzecie, ust. 2a–2c oraz\nust. 4a–4f stosuje się odpowiednio.\n\n\n\n53)   Zdanie drugie w tym brzmieniu obowiązuje do wejścia w życie zmiany, o której mowa w odnośniku 54.\n54)   Zdanie drugie ze zmianą wprowadzoną przez art. 1 pkt 7 lit. c ustawy, o której mowa w odnośniku 4.\nDziennik Ustaw                                                – 94 –                                                Poz. 775\n\n5b. Urząd skarbowy jest obowiązany dokonać zwrotu różnicy podatku, o której mowa w ust. 2, w terminie 40 dni,\nlicząc od dnia złożenia rozliczenia, w przypadku gdy łącznie są spełnione następujące warunki:\n1)     w związku z wykonywaniem czynności, dla których występował obowiązek wystawienia faktur na podstawie art. 106b\nust. 1:\na)   pkt 1 lub\nb) pkt 3, lub\nc)   pkt 4 – w zakresie, w jakim dotyczy otrzymania całości lub części zapłaty przed dokonaniem czynności, o których\nmowa w art. 106b ust. 1 pkt 1, uwzględnionych w rozliczeniu podatnika za dany okres rozliczeniowy\n– podatnik wystawiał wyłącznie faktury ustrukturyzowane,\n2)     kwota podatku naliczonego lub różnicy podatku, o której mowa w ust. 1, nierozliczona w poprzednich okresach rozliczeniowych i wykazana w deklaracji, nie przekracza 3000 zł,\n3)     podatnik przez kolejne 12 miesięcy poprzedzających bezpośrednio okres, w rozliczeniu za który występuje z wnioskiem\no zwrot:\na)   był zarejestrowany jako podatnik VAT czynny,\nb) składał za każdy okres rozliczeniowy deklaracje, o których mowa w art. 99 ust. 1–3,\nc)   posiadał rachunek rozliczeniowy lub imienny rachunek w spółdzielczej kasie oszczędnościowo-kredytowej, zawarty\nw wykazie, o którym mowa w art. 96b ust. 1\n– przy czym przepisy ust. 2 zdanie drugie i trzecie, ust. 2a–2c oraz ust. 4a–4f stosuje się odpowiednio.\n5b. (uchylony)56)\n5c. Przepis ust. 5b stosuje się również w przypadku, gdy w danym okresie rozliczeniowym podatnik oprócz faktur\nustrukturyzowanych wystawiał faktury:\n1)     których nie wystawia się w postaci faktury ustrukturyzowanej z powodu braku zgodności z wzorem faktury ustrukturyzowanej, udostępnionym na elektronicznej platformie usług administracji publicznej zgodnie z art. 106nc ust. 3, lub\n2)     o których mowa w art. 106e ust. 5 pkt 3 – w przypadku sprzedaży zaewidencjonowanej przy zastosowaniu kasy rejestrującej.\n5c. (uchylony)56)\n5d. Spełnienie warunków, o których mowa w ust. 5b, jest weryfikowane z wykorzystaniem zasobów teleinformatycznych Szefa Krajowej Administracji Skarbowej.\n5d. (uchylony)56)\n6. Urząd skarbowy jest obowiązany dokonać zwrotu różnicy podatku, o której mowa w ust. 2, w terminie 25 dni, licząc\nod dnia złożenia rozliczenia, w przypadku gdy łącznie spełnione są następujące warunki:\n1)     kwoty podatku naliczonego, wykazane w deklaracji podatkowej, z wyłączeniem kwoty podatku naliczonego lub różnicy podatku, o której mowa w ust. 1, nierozliczonej w poprzednich okresach rozliczeniowych i wykazanej w deklaracji, wynikają z:\na)   faktur dokumentujących kwoty należności, które zostały w całości zapłacone za pośrednictwem rachunku bankowego podatnika w banku mającym siedzibę na terytorium kraju albo rachunku podatnika w spółdzielczej kasie\noszczędnościowo-kredytowej, której jest członkiem, wskazanego w zgłoszeniu identyfikacyjnym, o którym mowa\nw odrębnych przepisach,\nb) faktur, innych niż wymienione w lit. a, dokumentujących należności, jeżeli łączna kwota tych należności nie przekracza 15 000 zł,\nc)   dokumentów celnych, deklaracji importowej oraz decyzji, o których mowa w art. 33 ust. 2–3 oraz art. 34, i zostały\nprzez podatnika zapłacone,\nd) importu towarów rozliczanego zgodnie z art. 33a, wewnątrzwspólnotowego nabycia towarów, świadczenia usług,\ndla którego podatnikiem jest ich usługobiorca, lub dostawy towarów, dla której podatnikiem jest ich nabywca,\njeżeli w deklaracji podatkowej została wykazana kwota podatku należnego od tych transakcji,\n\n\n55)   Obowiązuje do wejścia w życie zmiany, o której mowa w odnośniku 56.\n56)   Przez art. 1 pkt 7 lit. d ustawy, o której mowa w odnośniku 4.\nDziennik Ustaw                                             – 95 –                                                 Poz. 775\n\n2)   kwota podatku naliczonego lub różnicy podatku, o której mowa w ust. 1, nierozliczona w poprzednich okresach rozliczeniowych i wykazana w deklaracji nie przekracza 3000 zł,\n3)   podatnik złoży w urzędzie skarbowym, nie później niż w dniu złożenia deklaracji, potwierdzenie zapłaty należności,\no których mowa w pkt 1 lit. a,\n4)   podatnik przez kolejne 12 miesięcy poprzedzających bezpośrednio okres, w rozliczeniu za który występuje z wnioskiem o zwrot w terminie 25 dni:\na)   był zarejestrowany jako podatnik VAT czynny,\nb) składał za każdy okres rozliczeniowy deklaracje, o których mowa w art. 99 ust. 1–3\n– przy czym przepisy ust. 2 zdanie drugie i trzecie, ust. 2a–2c oraz ust. 4a–4f stosuje się odpowiednio.\n6a. Na wniosek podatnika, zawarty w złożonej deklaracji podatkowej, urząd skarbowy jest obowiązany dokonać zwrotu\nróżnicy podatku, o której mowa w ust. 2, na rachunek VAT podatnika w terminie 25 dni, licząc od dnia złożenia rozliczenia.\n6b. Zwrot różnicy podatku, o którym mowa w ust. 6a, jest dokonywany przez urząd skarbowy przy użyciu komunikatu\nprzelewu, o którym mowa w art. 108a ust. 3, w którym urząd skarbowy wskazuje w miejsce informacji, o których mowa\nw art. 108a ust. 3:\n1)   pkt 1 i 2 – kwotę odpowiadającą zwracanej kwocie różnicy podatku;\n2)   pkt 3 – okres rozliczeniowy, którego dotyczy wniosek o zwrot;\n3)   pkt 4 – numer, za pomocą którego podatnik jest zidentyfikowany na potrzeby podatku.\n6c. Podatnikowi, w przypadku którego stwierdzono, że wbrew obowiązkowi, o którym mowa w art. 19a ustawy z dnia\n6 marca 2018 r. – Prawo przedsiębiorców (Dz. U. z 2024 r. poz. 236, 1222 i 1871 oraz z 2025 r. poz. 222, 621 i 622), nie\nzapewniał możliwości dokonywania zapłaty przy użyciu instrumentu płatniczego w rozumieniu ustawy z dnia 19 sierpnia\n2011 r. o usługach płatniczych (Dz. U. z 2025 r. poz. 611) w każdym miejscu, w którym działalność gospodarcza jest faktycznie wykonywana, w szczególności w lokalu, poza lokalem przedsiębiorstwa lub w pojeździe wykorzystywanym do świadczenia usług transportu pasażerskiego, nie przysługuje zwrot różnicy podatku, o której mowa w ust. 2, w terminie, o którym\nmowa w ust. 6, za okres rozliczeniowy:\n1)   w którym naruszenie tego obowiązku zostało stwierdzone oraz za 6 kolejnych okresów rozliczeniowych następujących\npo tym okresie rozliczeniowym;\n2)   za który podatnik wykazał zwrot różnicy podatku.\n6d. Urząd skarbowy jest obowiązany dokonać zwrotu różnicy podatku, o której mowa w ust. 2, w terminie 15 dni, licząc\nod dnia:\n1)   w którym upłynął termin do złożenia deklaracji, o której mowa w art. 99 ust. 1–3, w przypadku złożenia:\na)   deklaracji, w której podatnik wykazał zwrot różnicy podatku,\nb) korekty deklaracji, w której podatnik wykazał zwrot różnicy podatku, jeżeli jej złożenie nastąpiło przed upływem\nterminu do złożenia deklaracji;\n2)   złożenia korekty deklaracji, w której podatnik wykazał zwrot różnicy podatku, jeżeli jej złożenie nastąpiło po upływie\nterminu do złożenia deklaracji.\n6e. Przepis ust. 6d stosuje się w przypadku, gdy łącznie spełnione są następujące warunki:\n1)   za trzy kolejne okresy rozliczeniowe, a w przypadku podatnika, o którym mowa w art. 99 ust. 2 i 3, za jeden okres\nrozliczeniowy, poprzedzające bezpośrednio okres, w rozliczeniu za który podatnik występuje z wnioskiem o zwrot,\nudział procentowy:\na)   łącznej wartości sprzedaży wraz z podatkiem zaewidencjonowanej przy zastosowaniu kas rejestrujących, o których\nmowa w pkt 4 lit. c, w danym okresie rozliczeniowym w całkowitej wartości sprzedaży wraz z podatkiem dokonanej przez podatnika w danym okresie rozliczeniowym, był nie niższy niż 80 %,\nb) otrzymanych płatności zrealizowanych z wykorzystaniem instrumentów płatniczych, w tym również przy użyciu\nusługi polecenia przelewu w rozumieniu ustawy z dnia 19 sierpnia 2011 r. o usługach płatniczych z tytułu sprzedaży wraz z podatkiem, zaewidencjonowanej przy zastosowaniu kas rejestrujących, o których mowa w pkt 4 lit. c,\ndokumentowanej paragonami z oznaczeniem, z którego wynika, że płatność została dokonana przy użyciu karty\npłatniczej, przez wykonanie płatności mobilnej lub polecenia przelewu, zgodnym z formą otrzymanej płatności,\nw stosunku do łącznej wartości sprzedaży wraz z podatkiem zaewidencjonowanej przy zastosowaniu tych kas\nw danym okresie rozliczeniowym, był nie niższy niż 80 %;\nDziennik Ustaw                                                    – 96 –                                                         Poz. 775\n\n2)    przez kolejne 6 miesięcy poprzedzających bezpośrednio okres, w rozliczeniu za który podatnik występuje z wnioskiem\no zwrot, łączna wartość sprzedaży wraz z podatkiem, zaewidencjonowanej przez tego podatnika przy zastosowaniu kas\nrejestrujących, o których mowa w pkt 4 lit. c, za każdy okres rozliczeniowy była nie niższa niż 40 tys. zł;\n3)    za okres, w rozliczeniu za który podatnik występuje z wnioskiem o zwrot:\na)   kwota różnicy podatku, o której mowa w ust. 2, wykazana przez podatnika nie przekracza dwukrotnej wysokości\npodatku wynikającego u tego podatnika ze sprzedaży zaewidencjonowanej w okresie rozliczeniowym przy zastosowaniu kas rejestrujących, o których mowa w pkt 4 lit. c,\nb) kwota podatku naliczonego lub różnicy podatku, o której mowa w ust. 1, nierozliczona w poprzednich okresach\nrozliczeniowych i wykazana w deklaracji nie przekracza 3000 zł,\nc)   w przypadku, o którym mowa w ust. 6d pkt 1 lit. a, podatnik złożył deklarację przed upływem terminu do jej\nzłożenia;\n4)    podatnik przez kolejne:\na)   12 miesięcy poprzedzających bezpośrednio okres, w rozliczeniu za który występuje z wnioskiem o zwrot:\n– był zarejestrowany jako podatnik VAT czynny,\n– składał za każdy okres rozliczeniowy deklaracje, o których mowa w art. 99 ust. 1–3,\n– (uchylone)\nb) 3 miesiące poprzedzające bezpośrednio okres, w rozliczeniu za który występuje z wnioskiem o zwrot, posiadał\nrachunek rozliczeniowy lub imienny rachunek w spółdzielczej kasie oszczędnościowo-kredytowej, zawarty w wykazie, o którym mowa w art. 96b ust. 1,\nc)   6 miesięcy poprzedzających bezpośrednio okres, w rozliczeniu za który występuje z wnioskiem o zwrot, prowadził ewidencję sprzedaży przy zastosowaniu wyłącznie kas rejestrujących, które umożliwiają połączenie i przesyłanie danych między kasą rejestrującą a Centralnym Repozytorium Kas, określone w art. 111a ust. 3.\n6f. Łączną wartość sprzedaży wraz z podatkiem, o której mowa w ust. 6e pkt 1 i 2, ustala się w oparciu o dane gromadzone w Centralnym Repozytorium Kas. Do wartości tej nie wlicza się wartości sprzedaży dokumentowanej fakturami,\no których mowa w art. 106h ust. 2.57)\n6g. Całkowitą wartość sprzedaży wraz z podatkiem, o której mowa w ust. 6e pkt 1 lit. a, ustala się w oparciu o dane\nzawarte w ewidencji, o której mowa w art. 109 ust. 3.\n6h. Do zwrotu różnicy podatku, o którym mowa w ust. 6d, przepisy ust. 2 zdanie drugie i trzecie, ust. 2a–2c oraz ust. 4a–4f\nstosuje się odpowiednio.\n6i. Spełnienie warunków, o których mowa w ust. 6e, jest weryfikowane z wykorzystaniem zasobów teleinformatycznych Szefa Krajowej Administracji Skarbowej.\n6j. Jeżeli postanowienie o przedłużeniu terminu, o którym mowa w ust. 6d, albo decyzja o odmowie dokonania zwrotu\nróżnicy podatku w tym terminie, nie zostaną podjęte albo odebrane w terminie 4 dni od dnia:58) Jeżeli postanowienie o przedłużeniu terminu, o którym mowa w ust. 2 albo 6d, albo decyzja o odmowie dokonania zwrotu różnicy podatku w terminie, o którym mowa w ust. 6d, nie zostaną podjęte albo odebrane w terminie 4 dni od dnia:59)\n1)    rozpoczęcia przechowywania pisma w placówce pocztowej – w przypadku, o którym mowa w art. 150 § 1 pkt 1 Ordynacji podatkowej,\n2)    złożenia pisma w urzędzie gminy (miasta) – w przypadku, o którym mowa w art. 150 § 1 pkt 2 Ordynacji podatkowej,\n3)    wpłynięcia tego postanowienia albo tej decyzji na adres do doręczeń elektronicznych – w przypadku, o którym mowa\nw art. 41 ust. 1 pkt 1 i 2 ustawy z dnia 18 listopada 2020 r. o doręczeniach elektronicznych (Dz. U. z 2024 r. poz. 1045\ni 1841),\n4)    umieszczenia tego postanowienia albo tej decyzji na koncie w e-Urzędzie Skarbowym – w przypadku, o którym mowa\nw art. 35e ust. 10 ustawy z dnia 16 listopada 2016 r. o Krajowej Administracji Skarbowej\n– doręczenie uważa się za dokonane z upływem terminu tych 4 dni.\n6k. Przepis ust. 6j pkt 1 stosuje się odpowiednio w przypadku, o którym mowa w art. 150a Ordynacji podatkowej.\n6l. Przepisy ust. 6j pkt 1 i 2 stosuje się odpowiednio w przypadku, o którym mowa w art. 151 Ordynacji podatkowej.\n\n57) Zdanie drugie uchylone przez art. 1 pkt 7 lit. e ustawy, o której mowa w odnośniku 4, która wejdzie w życie z dniem 1 sierpnia 2026 r.;\nobowiązuje do dnia 31 lipca 2026 r.\n58) Wprowadzenie do wyliczenia w tym brzmieniu obowiązuje do wejścia w życie zmiany, o której mowa w odnośniku 59.\n59) Wprowadzenie do wyliczenia w brzmieniu ustalonym przez art. 1 pkt 7 lit. f ustawy, o której mowa w odnośniku 4.\nDziennik Ustaw                                               – 97 –                                                  Poz. 775\n\n6m. Zażalenie na postanowienie o przedłużeniu terminu, o którym mowa w ust. 6d, doręczone w sposób, o którym\nmowa w ust. 6j–6l, wnosi się w terminie 17 dni od dnia, w którym doręczenie uważa się za dokonane zgodnie z ust. 6j.\n6m. W przypadkach, o których mowa w ust. 6j–6l:\n1)    zażalenie na postanowienie o przedłużeniu terminu wnosi się w terminie 17 dni,\n2)    odwołanie od decyzji o odmowie dokonania zwrotu różnicy podatku wnosi się w terminie 24 dni\n– od dnia, w którym doręczenie uważa się za dokonane zgodnie z ust. 6j.\n6n. Odwołanie od decyzji o odmowie dokonania zwrotu różnicy podatku w terminie, o którym mowa w ust. 6d,\ndoręczonej w sposób, o którym mowa w ust. 6j–6l, wnosi się w terminie 24 dni od dnia, w którym doręczenie uważa się\nza dokonane zgodnie z ust. 6j.\n6n. (uchylony)63)\n7. Różnicę podatku niezwróconą przez urząd skarbowy w terminach, o których mowa w ust. 2 zdanie pierwsze i ust. 5a,\ntraktuje się jako nadpłatę podatku podlegającą oprocentowaniu w rozumieniu przepisów Ordynacji podatkowej.\n8. (uchylony)\n9. (uchylony)\n10. Do zwrotu różnicy podatku podatnikowi, o którym mowa w art. 16, stosuje się odpowiednio przepisy ust. 2–2c, 6 i 7.\n10a. Upoważnienie, o którym mowa w ust. 2, powinno zawierać co najmniej:\n1)    datę wystawienia;\n2)    imię i nazwisko lub nazwę podatnika, nazwę banku lub spółdzielczej kasy oszczędnościowo-kredytowej udzielających\nkredytu oraz ich adresy;\n3)    numery identyfikacji podatkowej podatnika i banku lub spółdzielczej kasy oszczędnościowo-kredytowej;\n4)    rachunek banku lub spółdzielczej kasy oszczędnościowo-kredytowej, na który ma być przekazany zwrot;\n5)    wskazanie deklaracji podatkowej, której dotyczy upoważnienie;\n6)    wskazanie kwoty zwrotu podatku, która ma być przekazana jako zabezpieczenie kredytu;\n7)    podpis podatnika.\n11. (uchylony)\n12. (uchylony)\n13. Minister właściwy do spraw finansów publicznych może określić, w drodze rozporządzenia:\n1)    szczegółowy sposób przyjmowania zabezpieczeń, o których mowa w ust. 2a,\n2)    inne niż wymienione w ust. 4a formy zabezpieczeń oraz sposób ich przyjmowania\n– uwzględniając konieczność zabezpieczenia zwracanej kwoty podatku."
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "3851821028ae94787cd4fd95451950627f464bce85d6cba60a1a6965704b3ca4"
+tresc = "Art. 87. 1. W przypadku gdy kwota podatku naliczonego, o której mowa w art. 86 ust. 2, jest w okresie rozliczeniowym wyższa od kwoty podatku należnego, podatnik ma prawo do obniżenia o tę różnicę kwoty podatku należnego za następne okresy lub do zwrotu różnicy na rachunek bankowy.\n2. Zwrot różnicy podatku, z zastrzeżeniem ust. 6, 6a i 6d, następuje w terminie 40 dni od dnia złożenia rozliczenia przez podatnika na rachunek bankowy podatnika w banku mającym siedzibę na terytorium kraju albo na rachunek podatnika w spółdzielczej kasie oszczędnościowo-kredytowej, której jest członkiem, wskazany w zgłoszeniu identyfikacyjnym, o którym mowa w odrębnych przepisach, lub na wskazany przez podatnika rachunek banku mającego siedzibę na terytorium kraju lub na rachunek spółdzielczej kasy oszczędnościowo-kredytowej, jako zabezpieczenie udzielanego przez ten bank lub przez tę kasę kredytu, na podstawie złożonego przez podatnika do naczelnika urzędu skarbowego, w terminie do złożenia deklaracji podatkowej, sporządzonego na piśmie, nieodwołalnego upoważnienia organu podatkowego, potwierdzonego przez bank lub spółdzielczą kasę oszczędnościowokredytową udzielających kredytu, do przekazania tego zwrotu. Jeżeli zasadność zwrotu wymaga dodatkowego zweryfikowania, naczelnik urzędu skarbowego może przedłużyć ten termin do czasu zakończenia weryfikacji rozliczenia podatnika dokonywanej w ramach czynności sprawdzających, kontroli podatkowej, kontroli celno-skarbowej lub postępowania podatkowego. Jeżeli przeprowadzone przez organ czynności wykażą zasadność zwrotu, o którym mowa w zdaniu poprzednim, urząd skarbowy wypłaca należną kwotę wraz z odsetkami w wysokości odpowiadającej opłacie prolongacyjnej stosowanej w przypadku odroczenia płatności podatku lub jego rozłożenia na raty.\n2a. W przypadku wydłużenia terminu na podstawie ust. 2 zdanie drugie, urząd skarbowy na wniosek podatnika dokonuje zwrotu różnicy podatku w terminie wymienionym w ust. 2 zdanie pierwsze, jeżeli podatnik wraz z wnioskiem złoży w urzędzie skarbowym zabezpieczenie majątkowe w kwocie odpowiadającej kwocie wnioskowanego zwrotu podatku. Jeżeli wniosek wraz z zabezpieczeniem został złożony na 13 dni przed upływem terminu, o którym mowa w ust. 2, lub później, zwrotu dokonuje się w terminie 14 dni od dnia złożenia tego zabezpieczenia.\n2b. Weryfikacja zasadności zwrotu różnicy podatku może obejmować sprawdzenie rozliczenia podatnika, rozliczeń innych podmiotów biorących udział w obrocie towarami lub usługami, będącymi przedmiotem rozliczenia podatnika, oraz sprawdzenie zgodności tych rozliczeń z faktycznym przebiegiem transakcji.\n2c. Naczelnik urzędu skarbowego przedłuża podatnikowi termin zwrotu różnicy podatku, o którym mowa w ust. 2, 5a, 6 i 6d, na podstawie żądania zgłoszonego przez Komendanta Głównego Policji, Szefa Centralnego Biura Antykorupcyjnego, Szefa Agencji Bezpieczeństwa Wewnętrznego lub Prokuratora Generalnego w związku z prowadzonym postępowaniem na okres wskazany w żądaniu, niedłuższy niż 3 miesiące. Żądanie zawiera uzasadnienie. Przepis ust. 2 zdanie trzecie stosuje się odpowiednio.\n3. (uchylony)\n3a. (uchylony)\n4. (uchylony)\n4a. Zabezpieczenie majątkowe, o którym mowa w ust. 2a, może być złożone w formie:\n1) gwarancji bankowej lub ubezpieczeniowej;\n2) poręczenia banku;\n3) weksla z poręczeniem wekslowym banku;\n4) czeku potwierdzonego przez krajowy bank wystawcy czeku;\n5) papierów wartościowych na okaziciela o określonym terminie wykupu wyemitowanych przez Skarb Państwa lub Narodowy Bank Polski, bankowych papierów wartościowych i listów zastawnych o określonym terminie wykupu, wyemitowanych we własnym imieniu i na własny rachunek przez podmiot mogący być gwarantem lub poręczycielem zgodnie z przepisami Ordynacji podatkowej.\n4b. Zabezpieczenie majątkowe, o którym mowa w ust. 2a, dotyczące zwrotu podatku w wysokości niewiększej niż wyrażonej w złotych kwocie odpowiadającej równowartości 1000 euro, może być złożone w formie weksla. Przeliczenia kwoty wyrażonej w euro dokonuje się według średniego kursu euro ogłaszanego przez Narodowy Bank Polski na ostatni dzień roboczy okresu rozliczeniowego, którego dotyczy zwrot podatku, w zaokrągleniu do pełnych złotych.\n4c. Do zabezpieczeń majątkowych, o których mowa w ust. 2a, przepisy art. 33e– 33g Ordynacji podatkowej stosuje się odpowiednio.\n4d. Naczelnik urzędu skarbowego odmawia przyjęcia zabezpieczenia, jeżeli stwierdzi, że złożone zabezpieczenie:\n1) nie zapewni pokrycia w całości wypłacanej kwoty zwrotu, o której mowa w ust. 2a, lub\n2) nie zapewni w sposób pełny pokrycia w terminie wypłacanej kwoty zwrotu – w przypadku zabezpieczenia z określonym terminem ważności.\n4e. Zabezpieczenie majątkowe zostaje zwolnione w dniu następującym po dniu:\n1) zakończenia przez organ podatkowy weryfikacji, o której mowa w ust. 2 – w przypadku zabezpieczenia, o którym mowa w ust. 2a;\n2) w którym upłynęło 180 dni od dnia złożenia deklaracji podatkowej, w której była wykazana kwota zwrotu podatku – w przypadku, o którym mowa w ust. 5a.\n4f. Zwolnienia zabezpieczenia nie dokonuje się:\n1) w przypadku wszczęcia, zgodnie z przepisami Ordynacji podatkowej:\na) postępowania podatkowego w zakresie rozliczenia, którego dotyczy zabezpieczenie – do czasu zakończenia tego postępowania, lub\nb) kontroli podatkowej w zakresie rozliczenia, którego dotyczy zabezpieczenie\n– do upływu terminu 3 miesięcy od dnia zakończenia kontroli, jeżeli w tym terminie nie wszczęto postępowania podatkowego;\n2) w przypadku wszczęcia kontroli celno-skarbowej w zakresie rozliczenia, którego dotyczy zabezpieczenie – do upływu terminu 3 miesięcy od dnia zakończenia tej kontroli, a jeżeli w tym terminie doszło do przekształcenia kontroli celno-skarbowej w postępowanie podatkowe w zakresie rozliczenia, którego dotyczy zabezpieczenie – do zakończenia tego postępowania;\n3) w przypadku stwierdzenia, że podatnik w złożonej deklaracji podatkowej wykazał kwotę zwrotu różnicy podatku lub zwrotu podatku naliczonego nienależną lub wyższą od kwoty należnej i ją otrzymał – do czasu uregulowania powstałej zaległości podatkowej.\n5. Podatnikom dokonującym dostawy towarów lub świadczenia usług poza terytorium kraju i niedokonującym sprzedaży opodatkowanej przysługuje zwrot kwoty podatku naliczonego, o której mowa w art. 86 ust. 8 pkt 1, w terminie określonym w ust. 2 zdanie pierwsze. Przepisy ust. 2 zdanie drugie i trzecie, ust. 2a–2c, 4a– 4f oraz 6j–6m stosuje się odpowiednio.\n5a. W przypadku gdy podatnik nie wykonał w okresie rozliczeniowym czynności opodatkowanych na terytorium kraju oraz czynności wymienionych w art. 86 ust. 8 pkt 1, podatnikowi przysługuje zwrot kwoty podatku naliczonego, podlegającego odliczeniu od podatku należnego w związku z prowadzoną działalnością gospodarczą na terytorium kraju lub poza tym terytorium, w terminie 180 dni od dnia złożenia rozliczenia, z zastrzeżeniem art. 86 ust. 19. Na sporządzony na piśmie wniosek podatnika urząd skarbowy dokonuje zwrotu, o którym mowa w zdaniu pierwszym, w terminie 60 dni, jeżeli podatnik złoży w urzędzie skarbowym zabezpieczenie majątkowe. Przepisy ust. 2 zdanie drugie i trzecie, ust. 2a–2c oraz ust. 4a–4f stosuje się odpowiednio.\n5b. (uchylony)\n5c. (uchylony)\n5d. (uchylony)\n6. Urząd skarbowy jest obowiązany dokonać zwrotu różnicy podatku, o której mowa w ust. 2, w terminie 25 dni, licząc od dnia złożenia rozliczenia, w przypadku gdy łącznie spełnione są następujące warunki:\n1) kwoty podatku naliczonego, wykazane w deklaracji podatkowej, z wyłączeniem kwoty podatku naliczonego lub różnicy podatku, o której mowa w ust. 1, nierozliczonej w poprzednich okresach rozliczeniowych i wykazanej w deklaracji, wynikają z:\na) faktur dokumentujących kwoty należności, które zostały w całości zapłacone za pośrednictwem rachunku bankowego podatnika w banku mającym siedzibę na terytorium kraju albo rachunku podatnika w spółdzielczej kasie oszczędnościowo-kredytowej, której jest członkiem, wskazanego w zgłoszeniu identyfikacyjnym, o którym mowa w odrębnych przepisach,\nb) faktur, innych niż wymienione w lit. a, dokumentujących należności, jeżeli łączna kwota tych należności nie przekracza 15 000 zł,\nc) dokumentów celnych, deklaracji importowej oraz decyzji, o których mowa w art. 33 ust. 2–3 oraz art. 34, i zostały przez podatnika zapłacone,\nd) importu towarów rozliczanego zgodnie z art. 33a, wewnątrzwspólnotowego nabycia towarów, świadczenia usług, dla którego podatnikiem jest ich usługobiorca, lub dostawy towarów, dla której podatnikiem jest ich nabywca, jeżeli w deklaracji podatkowej została wykazana kwota podatku należnego od tych transakcji,\n2) kwota podatku naliczonego lub różnicy podatku, o której mowa w ust. 1, nierozliczona w poprzednich okresach rozliczeniowych i wykazana w deklaracji nie przekracza 3000 zł,\n3) podatnik złoży w urzędzie skarbowym, niepóźniej niż w dniu złożenia deklaracji, potwierdzenie zapłaty należności, o których mowa w pkt 1 lit. a,\n4) podatnik przez kolejne 12 miesięcy poprzedzających bezpośrednio okres, w rozliczeniu za który występuje z wnioskiem o zwrot w terminie 25 dni:\na) był zarejestrowany jako podatnik VAT czynny,\nb) składał za każdy okres rozliczeniowy deklaracje, o których mowa w art. 99 ust. 1–3\n– przy czym przepisy ust. 2 zdanie drugie i trzecie, ust. 2a–2c oraz ust. 4a–4f stosuje się odpowiednio.\n6a. Na wniosek podatnika, zawarty w złożonej deklaracji podatkowej, urząd skarbowy jest obowiązany dokonać zwrotu różnicy podatku, o której mowa w ust. 2, na rachunek VAT podatnika w terminie 25 dni, licząc od dnia złożenia rozliczenia.\n6b. Zwrot różnicy podatku, o którym mowa w ust. 6a, jest dokonywany przez urząd skarbowy przy użyciu komunikatu przelewu, o którym mowa w art. 108a ust. 3, w którym urząd skarbowy wskazuje w miejsce informacji, o których mowa w art. 108a ust. 3:\n1) pkt 1 i 2 – kwotę odpowiadającą zwracanej kwocie różnicy podatku;\n2) pkt 3 – okres rozliczeniowy, którego dotyczy wniosek o zwrot;\n3) pkt 4 – numer, za pomocą którego podatnik jest zidentyfikowany na potrzeby podatku.\n6c. Podatnikowi, w przypadku którego stwierdzono, że wbrew obowiązkowi, o którym mowa w art. 19a ustawy z dnia 6 marca 2018 r. – Prawo przedsiębiorców (Dz. U. z 2025 r. poz. 1480, 1795 i 1826 oraz z 2026 r. poz. 507), nie zapewniał możliwości dokonywania zapłaty przy użyciu instrumentu płatniczego w rozumieniu ustawy z dnia 19 sierpnia 2011 r. o usługach płatniczych (Dz. U. z 2026 r. poz. 623, 875 i 1074) w każdym miejscu, w którym działalność gospodarcza jest faktycznie wykonywana, w szczególności w lokalu, poza lokalem przedsiębiorstwa lub w pojeździe wykorzystywanym do świadczenia usług transportu pasażerskiego, nie przysługuje zwrot różnicy podatku, o której mowa w ust. 2, w terminie, o którym mowa w ust. 6, za okres rozliczeniowy:\n1) w którym naruszenie tego obowiązku zostało stwierdzone oraz za 6 kolejnych okresów rozliczeniowych następujących po tym okresie rozliczeniowym;\n2) za który podatnik wykazał zwrot różnicy podatku.\n6d. Urząd skarbowy jest obowiązany dokonać zwrotu różnicy podatku, o której mowa w ust. 2, w terminie 15 dni, licząc od dnia:\n1) w którym upłynął termin do złożenia deklaracji, o której mowa w art. 99 ust. 1– 3, w przypadku złożenia:\na) deklaracji, w której podatnik wykazał zwrot różnicy podatku,\nb) korekty deklaracji, w której podatnik wykazał zwrot różnicy podatku, jeżeli jej złożenie nastąpiło przed upływem terminu do złożenia deklaracji;\n2) złożenia korekty deklaracji, w której podatnik wykazał zwrot różnicy podatku, jeżeli jej złożenie nastąpiło po upływie terminu do złożenia deklaracji.\n6e. Przepis ust. 6d stosuje się w przypadku, gdy łącznie spełnione są następujące warunki:\n1) za trzy kolejne okresy rozliczeniowe, a w przypadku podatnika, o którym mowa w art. 99 ust. 2 i 3, za jeden okres rozliczeniowy, poprzedzające bezpośrednio okres, w rozliczeniu za który podatnik występuje z wnioskiem o zwrot, udział procentowy:\na) łącznej wartości sprzedaży wraz z podatkiem zaewidencjonowanej przy zastosowaniu kas rejestrujących, o których mowa w pkt 4 lit. c, w danym okresie rozliczeniowym w całkowitej wartości sprzedaży wraz z podatkiem dokonanej przez podatnika w danym okresie rozliczeniowym, był nieniższy niż 80 %,\nb) otrzymanych płatności zrealizowanych z wykorzystaniem instrumentów płatniczych, w tym również przy użyciu usługi polecenia przelewu w rozumieniu ustawy z dnia 19 sierpnia 2011 r. o usługach płatniczych z tytułu sprzedaży wraz z podatkiem, zaewidencjonowanej przy zastosowaniu kas rejestrujących, o których mowa w pkt 4 lit. c, dokumentowanej paragonami z oznaczeniem, z którego wynika, że płatność została dokonana przy użyciu karty płatniczej, przez wykonanie płatności mobilnej lub polecenia przelewu, zgodnym z formą otrzymanej płatności, w stosunku do łącznej wartości sprzedaży wraz z podatkiem zaewidencjonowanej przy zastosowaniu tych kas w danym okresie rozliczeniowym, był nieniższy niż 80 %;\n2) przez kolejne 6 miesięcy poprzedzających bezpośrednio okres, w rozliczeniu za który podatnik występuje z wnioskiem o zwrot, łączna wartość sprzedaży wraz z podatkiem, zaewidencjonowanej przez tego podatnika przy zastosowaniu kas rejestrujących, o których mowa w pkt 4 lit. c, za każdy okres rozliczeniowy była nieniższa niż 40 tys. zł;\n3) za okres, w rozliczeniu za który podatnik występuje z wnioskiem o zwrot:\na) kwota różnicy podatku, o której mowa w ust. 2, wykazana przez podatnika nie przekracza dwukrotnej wysokości podatku wynikającego u tego podatnika ze sprzedaży zaewidencjonowanej w okresie rozliczeniowym przy zastosowaniu kas rejestrujących, o których mowa w pkt 4 lit. c,\nb) kwota podatku naliczonego lub różnicy podatku, o której mowa w ust. 1, nierozliczona w poprzednich okresach rozliczeniowych i wykazana w deklaracji nie przekracza 3000 zł,\nc) w przypadku, o którym mowa w ust. 6d pkt 1 lit. a, podatnik złożył deklarację przed upływem terminu do jej złożenia;\n4) podatnik przez kolejne:\na) 12 miesięcy poprzedzających bezpośrednio okres, w rozliczeniu za który występuje z wnioskiem o zwrot:\n– był zarejestrowany jako podatnik VAT czynny,\n– składał za każdy okres rozliczeniowy deklaracje, o których mowa\n\nw art. 99 ust. 1–3,\n– (uchylone)\nb) 3 miesiące poprzedzające bezpośrednio okres, w rozliczeniu za który występuje z wnioskiem o zwrot, posiadał rachunek rozliczeniowy lub imienny rachunek w spółdzielczej kasie oszczędnościowo-kredytowej, zawarty w wykazie, o którym mowa w art. 96b ust. 1,\nc) 6 miesięcy poprzedzających bezpośrednio okres, w rozliczeniu za który występuje z wnioskiem o zwrot, prowadził ewidencję sprzedaży przy zastosowaniu wyłącznie kas rejestrujących, które umożliwiają połączenie i przesyłanie danych między kasą rejestrującą a Centralnym Repozytorium Kas, określone w art. 111a ust. 3.\n6f. Łączną wartość sprzedaży wraz z podatkiem, o której mowa w ust. 6e pkt 1 i 2, ustala się w oparciu o dane gromadzone w Centralnym Repozytorium Kas.\n6g. Całkowitą wartość sprzedaży wraz z podatkiem, o której mowa w ust. 6e pkt 1 lit. a, ustala się w oparciu o dane zawarte w ewidencji, o której mowa w art. 109 ust. 3.\n6h. Do zwrotu różnicy podatku, o którym mowa w ust. 6d, przepisy ust. 2 zdanie drugie i trzecie, ust. 2a–2c oraz ust. 4a–4f stosuje się odpowiednio.\n6i. Spełnienie warunków, o których mowa w ust. 6e, jest weryfikowane z wykorzystaniem zasobów teleinformatycznych Szefa Krajowej Administracji Skarbowej.\n6j. Jeżeli postanowienie o przedłużeniu terminu, o którym mowa w ust. 2 albo 6d, albo decyzja o odmowie dokonania zwrotu różnicy podatku w terminie, o którym mowa w ust. 6d, nie zostaną podjęte albo odebrane w terminie 4 dni od dnia:\n1) rozpoczęcia przechowywania pisma w placówce pocztowej – w przypadku, o którym mowa w art. 150 § 1 pkt 1 Ordynacji podatkowej,\n2) złożenia pisma w urzędzie gminy (miasta) – w przypadku, o którym mowa w art. 150 § 1 pkt 2 Ordynacji podatkowej,\n3) wpłynięcia tego postanowienia albo tej decyzji na adres do doręczeń elektronicznych – w przypadku, o którym mowa w art. 41 ust. 1 pkt 1 i 2 ustawy z dnia 18 listopada 2020 r. o doręczeniach elektronicznych (Dz. U. z 2026 r. poz. 3 i 507),\n4) umieszczenia tego postanowienia albo tej decyzji na koncie w e-Urzędzie Skarbowym – w przypadku, o którym mowa w art. 35e ust. 10 ustawy z dnia 16 listopada 2016 r. o Krajowej Administracji Skarbowej\n– doręczenie uważa się za dokonane z upływem terminu tych 4 dni.\n6k. Przepis ust. 6j pkt 1 stosuje się odpowiednio w przypadku, o którym mowa w art. 150a Ordynacji podatkowej.\n6l. Przepisy ust. 6j pkt 1 i 2 stosuje się odpowiednio w przypadku, o którym mowa w art. 151 Ordynacji podatkowej.\n6m. W przypadkach, o których mowa w ust. 6j–6l:\n1) zażalenie na postanowienie o przedłużeniu terminu wnosi się w terminie 17 dni,\n2) odwołanie od decyzji o odmowie dokonania zwrotu różnicy podatku wnosi się w terminie 24 dni\n– od dnia, w którym doręczenie uważa się za dokonane zgodnie z ust. 6j.\n6n. (uchylony)\n7. Różnicę podatku niezwróconą przez urząd skarbowy w terminach, o których mowa w ust. 2 zdanie pierwsze i ust. 5a, traktuje się jako nadpłatę podatku podlegającą oprocentowaniu w rozumieniu przepisów Ordynacji podatkowej.\n8. (uchylony)\n9. (uchylony)\n10. Do zwrotu różnicy podatku podatnikowi, o którym mowa w art. 16, stosuje się odpowiednio przepisy ust. 2–2c, 6 i 7.\n10a. Upoważnienie, o którym mowa w ust. 2, powinno zawierać co najmniej:\n1) datę wystawienia;\n2) imię i nazwisko lub nazwę podatnika, nazwę banku lub spółdzielczej kasy oszczędnościowo-kredytowej udzielających kredytu oraz ich adresy;\n3) numery identyfikacji podatkowej podatnika i banku lub spółdzielczej kasy oszczędnościowo-kredytowej;\n4) rachunek banku lub spółdzielczej kasy oszczędnościowo-kredytowej, na który ma być przekazany zwrot;\n5) wskazanie deklaracji podatkowej, której dotyczy upoważnienie;\n6) wskazanie kwoty zwrotu podatku, która ma być przekazana jako zabezpieczenie kredytu;\n7) podpis podatnika.\n11. (uchylony)\n12. (uchylony)\n13. Minister właściwy do spraw finansów publicznych może określić, w drodze rozporządzenia:\n1) szczegółowy sposób przyjmowania zabezpieczeń, o których mowa w ust. 2a,\n2) inne niż wymienione w ust. 4a formy zabezpieczeń oraz sposób ich przyjmowania\n– uwzględniając konieczność zabezpieczenia zwracanej kwoty podatku."
+
+[[jednostka]]
 jednostka = "art. 88 ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "6da542e12b0b2efa6aeeac0836f178ceabdd4456e41f6ea591f96c7311c0a566"
+tresc = "1. Obniżenia kwoty lub zwrotu różnicy podatku należnego nie stosuje się do nabywanych przez podatnika:\n1)    (uchylony)\n2)    (uchylony)\n3)    (uchylony)\n\n\n\n59) W tym brzmieniu obowiązuje do wejścia w życie zmiany, o której mowa w odnośniku 60.\n60) W brzmieniu ustalonym przez art. 1 pkt 7 lit. g ustawy, o której mowa w odnośniku 6.\n61) Obowiązuje do wejścia w życie zmiany, o której mowa w odnośniku 62.\n62) Przez art. 1 pkt 7 lit. h ustawy, o której mowa w odnośniku 6.\nDziennik Ustaw                                            – 96 –                                                 Poz. 361\n\n4)   usług noclegowych i gastronomicznych, z wyjątkiem:\na)   (uchylona)\nb) nabycia gotowych posiłków przeznaczonych dla pasażerów przez podatników świadczących usługi przewozu osób,\nc)   usług noclegowych nabywanych w celu ich odprzedaży, opodatkowanych u tego podatnika na podstawie art. 8 ust. 2a.\n5)   (uchylony)"
 
 [[jednostka.wersja]]
 od = 2025-05-16
@@ -1600,6 +2100,36 @@ sha256 = "e32bca699c805721e02d17fd2397b5312048883b6772824353748dd8afa791f4"
 tresc = "1. W przypadku gdy w ciągu 60 miesięcy, licząc od miesiąca, w którym odpowiednio nabyto, dokonano importu lub oddano do używania pojazd samochodowy:\n1) o którym mowa w art. 86a ust. 3 pkt 1 lit. a, nastąpi zmiana jego wykorzystywania na wykorzystywanie do celów działalności gospodarczej i do celów innych niż działalność gospodarcza, podatnik jest obowiązany do dokonania korekty kwoty podatku naliczonego odliczonej przy nabyciu, imporcie lub wytworzeniu tego pojazdu;\n2) w odniesieniu do którego kwotę podatku naliczonego stanowiła kwota, o której mowa w art. 86a ust. 1, nastąpi zmiana jego wykorzystywania na wykorzystywanie wyłącznie do działalności gospodarczej, podatnik jest uprawniony do dokonania korekty kwoty podatku naliczonego odliczonej przy nabyciu, imporcie lub wytworzeniu tego pojazdu."
 
 [[jednostka]]
+jednostka = "art. 90b ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "9d617a536f923672efd8f102a20545df23f8fe01c854ad9e669ae9953517cd2f"
+tresc = "1)   o którym mowa w art. 86a ust. 3 pkt 1 lit. a, nastąpi zmiana jego wykorzystywania na wykorzystywanie do celów działalności gospodarczej i do celów innych niż działalność gospodarcza, podatnik jest obowiązany do dokonania korekty\nkwoty podatku naliczonego odliczonej przy nabyciu, imporcie lub wytworzeniu tego pojazdu;"
+
+[[jednostka]]
+jednostka = "art. 90b ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "3f041354342d89d46288226aefadd898c7ee2278961e5a8bfaf2650f81e8618b"
+tresc = "2)   w odniesieniu do którego kwotę podatku naliczonego stanowiła kwota, o której mowa w art. 86a ust. 1, nastąpi zmiana\njego wykorzystywania na wykorzystywanie wyłącznie do działalności gospodarczej, podatnik jest uprawniony do dokonania korekty kwoty podatku naliczonego odliczonej przy nabyciu, imporcie lub wytworzeniu tego pojazdu."
+
+[[jednostka]]
+jednostka = "art. 90b ust. 2"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "f3f3367ba3ab8b943a48e556c50547c01d761682d41dbcc16809a1c31d77a3bf"
+tresc = "2. W przypadku gdy w okresie korekty, o której mowa w ust. 1, nastąpi sprzedaż pojazdu samochodowego, uznaje się, że\nwykorzystanie tego pojazdu zostało zmienione na wykorzystanie wyłącznie do działalności gospodarczej, aż do końca\nokresu korekty."
+
+[[jednostka]]
 jednostka = "art. 90b ust. 4"
 
 [[jednostka.wersja]]
@@ -1608,6 +2138,32 @@ eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
 sha256 = "698702a8c61375dca8d1257da3ccf0f30ad22643823d4ac8875ae62a5b449f36"
 tresc = "4. Na potrzeby korekty, o której mowa w ust. 1, uznaje się, że pojazd samochodowy odpowiednio nie jest już wykorzystywany wyłącznie do działalności gospodarczej albo jest wykorzystywany wyłącznie do takiej działalności począwszy od miesiąca, w którym nastąpiła zmiana jego wykorzystywania. Korekty tej dokonuje się w deklaracji za okres rozliczeniowy, w którym nastąpiła zmiana, w kwocie proporcjonalnej do pozostałego okresu korekty."
+
+[[jednostka]]
+jednostka = "art. 90b ust. 5"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "f6c8d64fa48ac1bb92d9a846389df38abb4651d505c759c159bbcc8ef0004c47"
+tresc = "5. W przypadku gdy podatnik wykorzystuje pojazd samochodowy w działalności gospodarczej również do czynności\nzwolnionych od podatku bez prawa do odliczeń, kwota korekty, o której mowa w ust. 1, powinna uwzględniać proporcję\nokreśloną w art. 90, zastosowaną przy odliczeniu."
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "b84e385b7fc8789a1ecf378e213987df3f2d82dad571d5a76cd13a48bcff1341"
+tresc = "5. W przypadku gdy podatnik wykorzystuje pojazd samochodowy w działalności gospodarczej również do czynności\nzwolnionych od podatku bez prawa do odliczeń, kwota korekty, o której mowa w ust. 1, powinna uwzględniać proporcję\nokreśloną w art. 90, zastosowaną przy odliczeniu.\nDziennik Ustaw                                            – 105 –                                                  Poz. 775"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "a4d26942e2daee3d01c6849d010ff865ce7b2c0fd6fdcbf846cf7daeaa7034a2"
+tresc = "5. W przypadku gdy podatnik wykorzystuje pojazd samochodowy w działalności gospodarczej również do czynności zwolnionych od podatku bez prawa do odliczeń, kwota korekty, o której mowa w ust. 1, powinna uwzględniać proporcję określoną w art. 90, zastosowaną przy odliczeniu."
 
 [[jednostka]]
 jednostka = "art. 90b ust. 6"
@@ -1628,6 +2184,24 @@ eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
 sha256 = "3c5450c6e8d09bd783331cd41784b392b2edb3b3d774edf042d6d61622f9d96b"
 tresc = "2. W przypadku towarów i usług, które na podstawie przepisów o podatku dochodowym są zaliczane przez podatnika do środków trwałych oraz wartości niematerialnych i prawnych podlegających amortyzacji, a także gruntów i praw wieczystego użytkowania gruntów, jeżeli zostały zaliczone do środków trwałych lub wartości niematerialnych i prawnych nabywcy, z wyłączeniem tych, których wartość początkowa nie przekracza 15 000 zł, korekty, o której mowa w ust. 1, podatnik dokonuje w ciągu 5 kolejnych lat, a w przypadku nieruchomości i praw wieczystego użytkowania gruntów – w ciągu 10 lat, licząc od roku, w którym zostały oddane do użytkowania. Roczna korekta w przypadku, o którym mowa w zdaniu pierwszym, dotyczy jednej piątej, a w przypadku nieruchomości i praw wieczystego użytkowania gruntów – jednej dziesiątej kwoty podatku naliczonego przy ich nabyciu lub wytworzeniu. W przypadku środków trwałych oraz wartości niematerialnych i prawnych, których wartość początkowa nie przekracza 15 000 zł, przepis ust. 1 stosuje się odpowiednio, z tym że korekty dokonuje się po zakończeniu roku, w którym zostały oddane do użytkowania."
+
+[[jednostka]]
+jednostka = "art. 91 ust. 3"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "d9c840ac28f0afe227b67d325c3f7eab7eec0557f627f6cbf487bbd708d0231d"
+tresc = "3. Korekty, o której mowa w ust. 1 i 2, dokonuje się w deklaracji podatkowej składanej za pierwszy okres rozliczeniowy roku następującego po roku podatkowym, za który dokonuje się korekty, a w przypadku zakończenia działalności\ngospodarczej – w deklaracji podatkowej za ostatni okres rozliczeniowy.\nDziennik Ustaw                                             – 104 –                                                   Poz. 361"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "f32f2059ad909bb6344416658e871ad8d9111539761e24cd50ca3f1c6dc6015e"
+tresc = "3. Korekty, o której mowa w ust. 1 i 2, dokonuje się w deklaracji podatkowej składanej za pierwszy okres rozliczeniowy roku następującego po roku podatkowym, za który dokonuje się korekty, a w przypadku zakończenia działalności\ngospodarczej – w deklaracji podatkowej za ostatni okres rozliczeniowy."
 
 [[jednostka]]
 jednostka = "art. 91 ust. 7"
@@ -1678,6 +2252,124 @@ eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
 sha256 = "0180237da322a94d18cc33860773086fbad289062f730bc481f375f9dabf561a"
 tresc = "7e. Podatnik, który skorzysta ze zwolnień, o których mowa w art. 43 ust. 1 pkt 3, art. 113 ust. 1 albo art. 113a ust. 1, może dokonać korekty podatku naliczonego za pozostający okres korekty w deklaracji podatkowej składanej za ostatni okres rozliczeniowy, w którym podatnik był podatnikiem VAT czynnym."
+
+[[jednostka]]
+jednostka = "art. 96 ust. 12"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+do = 2026-12-31
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "9a650e99a116de51ec941d36540f826e171b521f9025bf0ddf6a1a4ef874c71b"
+tresc = "12. Jeżeli dane zawarte w zgłoszeniu rejestracyjnym ulegną zmianie, podatnik jest obowiązany zgłosić zmianę do\nnaczelnika urzędu skarbowego w terminie 7 dni, licząc od dnia, w którym nastąpiła zmiana. Obowiązek ten nie dotyczy\nprzypadków, gdy następuje wyłącznie zmiana danych objętych obowiązkiem aktualizacji na podstawie ustawy z dnia\n13 października 1995 r. o zasadach ewidencji i identyfikacji podatników i płatników. Zdanie drugie nie ma zastosowania\nw przypadku, gdy zgłaszana zmiana powoduje zmianę właściwości organu podatkowego."
+
+[[jednostka.wersja]]
+od = 2027-01-01
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "fadb8dd6939ae41c457475838cdbbac3b34f102f1d6f89d3fe5b3521923eb118"
+tresc = "12. Jeżeli dane zawarte w zgłoszeniu rejestracyjnym ulegną zmianie, podatnik jest obowiązany zgłosić zmianę do naczelnika urzędu skarbowego w terminie 7 dni, licząc od dnia, w którym nastąpiła zmiana. Obowiązek ten nie dotyczy przypadków, gdy następuje wyłącznie zmiana danych objętych obowiązkiem aktualizacji na podstawie ustawy z dnia 13 października 1995 r. o zasadach ewidencji i identyfikacji podatników i płatników."
+
+[[jednostka]]
+jednostka = "art. 96 ust. 3"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "784caf1be6fbe2b20cc95809ed8872eb3ca11e1b696ca933903bf2ae4bff5717"
+tresc = "3. Podmioty wymienione w art. 15, u których sprzedaż jest zwolniona od podatku na podstawie art. 113 ust. 1 i 9 lub\nwykonujące wyłącznie czynności zwolnione od podatku na podstawie art. 43 ust. 1 lub przepisów wydanych na podstawie\nart. 82 ust. 3, mogą złożyć zgłoszenie rejestracyjne."
+
+[[jednostka]]
+jednostka = "art. 96 ust. 3c"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "d1191469b2e1cc9bb6bf3f166f38af780d1cffaa4ed117fef79deb66fc8307ff"
+tresc = "3c. W przypadku gdy podmioty, o których mowa w ust. 3, zamierzają skorzystać ze zwolnienia, o którym mowa\nw art. 113b ust. 1, i dotychczas nie zostały zarejestrowane jako „podatnik VAT zwolniony”, są obowiązane złożyć zgłoszenie\nrejestracyjne przed złożeniem powiadomienia, o którym mowa w art. 113b ust. 2."
+
+[[jednostka]]
+jednostka = "art. 96 ust. 5"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "d45c5dc1d7524e8f3623b8fc9b4bfcda17740e5297afb957ba31c2dab27566ee"
+tresc = "5. Jeżeli podmioty, o których mowa w ust. 3, rozpoczną dokonywanie sprzedaży opodatkowanej, utracą zwolnienie od\npodatku lub zrezygnują z tego zwolnienia, obowiązane są do złożenia zgłoszenia rejestracyjnego, o którym mowa w ust. 1,\na w przypadku podatników zarejestrowanych jako podatnicy VAT zwolnieni – do aktualizacji tego zgłoszenia, w terminach:\n1)   przed dniem dokonania pierwszej sprzedaży towaru lub usługi, innych niż zwolnione od podatku na podstawie art. 43\nust. 1 pkt 2, 2a i 4–41 lub przepisów wydanych na podstawie art. 82 ust. 3, w przypadku rozpoczęcia dokonywania tej\nsprzedaży;\n2)   przed dniem, w którym podatnik traci prawo do zwolnienia, o którym mowa w art. 113 ust. 1 i 9, w przypadku utraty\ntego prawa;\n3)   przed początkiem miesiąca, w którym podatnik rezygnuje ze zwolnienia, o którym mowa w art. 43 ust. 1 pkt 3 oraz\nart. 113 ust. 1 i 9, w przypadku rezygnacji z tego zwolnienia, z zastrzeżeniem pkt 4;\n4)   przed dniem wykonania pierwszej czynności określonej w art. 5, w przypadku rezygnacji ze zwolnienia, o którym mowa\nw art. 113 ust. 9, od pierwszej wykonanej czynności.\nPrzepis ust. 4 stosuje się odpowiednio."
+
+[[jednostka]]
+jednostka = "art. 96 ust. 5 pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "d55bdddda70a829bb538a080dcef99897762bd3792e846e12c9c859b1b51fa16"
+tresc = "1)   przed dniem dokonania pierwszej sprzedaży towaru lub usługi, innych niż zwolnione od podatku na podstawie art. 43\nust. 1 pkt 2, 2a i 4–41 lub przepisów wydanych na podstawie art. 82 ust. 3, w przypadku rozpoczęcia dokonywania tej\nsprzedaży;"
+
+[[jednostka]]
+jednostka = "art. 96 ust. 5 pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "3c2b998fb6b025277d7159f1a8ef92a0a4742cc881b3dfde3a0da5472ba29cd9"
+tresc = "2)   przed dniem, w którym podatnik traci prawo do zwolnienia, o którym mowa w art. 113 ust. 1 i 9, w przypadku utraty\ntego prawa;"
+
+[[jednostka]]
+jednostka = "art. 96 ust. 5 pkt 3"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "a17954f1050eb619d958a63ed338921cf05bf2a79440bc1fd41bbf655285aa1f"
+tresc = "3)   przed początkiem miesiąca, w którym podatnik rezygnuje ze zwolnienia, o którym mowa w art. 43 ust. 1 pkt 3 oraz\nart. 113 ust. 1 i 9, w przypadku rezygnacji z tego zwolnienia, z zastrzeżeniem pkt 4;"
+
+[[jednostka]]
+jednostka = "art. 96 ust. 5 pkt 4"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "f0cc00b7b1fbc2a34a46fa62db338098825dba2b6a6756b9f6a77f404243b3f8"
+tresc = "4)   przed dniem wykonania pierwszej czynności określonej w art. 5, w przypadku rezygnacji ze zwolnienia, o którym mowa\nw art. 113 ust. 9, od pierwszej wykonanej czynności.\nPrzepis ust. 4 stosuje się odpowiednio."
+
+[[jednostka]]
+jednostka = "art. 96 ust. 9a pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "7f6a3e2daa5c098bbac26796da490b3b9874f8711a388aa04c6fb7c39a94b346"
+tresc = "2)   będąc obowiązanym do złożenia deklaracji, o której mowa w art. 99 ust. 1, 2 lub 3, nie złożył takich deklaracji za\n3 kolejne miesiące lub takiej deklaracji za kwartał, lub"
+
+[[jednostka]]
+jednostka = "art. 96 ust. 9d"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "3c3128bb915918555a1aab3e2109fdb54c8ab30e2751997d58e8ef312b3caf14"
+tresc = "9d. Przepis ust. 9a pkt 2 nie ma zastosowania, w przypadku gdy w wyniku wezwania przez właściwego dla podatnika\nnaczelnika urzędu skarbowego podatnik udowodni, że prowadzi opodatkowaną działalność gospodarczą oraz złoży niezwłocznie brakujące deklaracje."
+
+[[jednostka]]
+jednostka = "art. 96 ust. 9h"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "8a77a6c28d0f4b18bfe79ab5204138bbac535f893875458e9dba0ec20367e3c5"
+tresc = "9h. Naczelnik urzędu skarbowego, na wniosek podmiotu, o którym mowa w ust. 9 pkt 1–4 i ust. 9a pkt 2, złożony\nw terminie 2 miesięcy od dnia wykreślenia z rejestru jako podatnika VAT, przywraca zarejestrowanie podmiotu jako podatnika VAT czynnego bez konieczności składania zgłoszenia rejestracyjnego, jeżeli podatnik udowodni, że prowadzi opodatkowaną działalność gospodarczą, a w przypadku nieskładania deklaracji pomimo takiego obowiązku – jeżeli najpóźniej\nwraz ze złożeniem wniosku o przywrócenie zarejestrowania złoży brakujące deklaracje."
 
 [[jednostka]]
 jednostka = "art. 96b ust. 2"
@@ -1737,6 +2429,14 @@ tresc = "2. Mali podatnicy, którzy wybrali metodę kasową, składają w urzęd
 jednostka = "art. 99 ust. 3"
 
 [[jednostka.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "9f149efc290da85f59e46d91a10dd92576d4f8e76a3ff9cb437ecea1aef89891"
+tresc = "3. Deklaracje podatkowe, o których mowa w ust. 2, mogą, po uprzednim zawiadomieniu na piśmie naczelnika urzędu\nskarbowego, najpóźniej do 25. dnia drugiego miesiąca kwartału, za który będzie po raz pierwszy złożona kwartalna deklaracja podatkowa, składać również:\n1)   mali podatnicy, którzy nie wybrali metody kasowej;\n2)   podatnicy podlegający opodatkowaniu ryczałtem od dochodów spółek, o którym mowa w art. 28j ustawy z dnia 15 lutego\n1992 r. o podatku dochodowym od osób prawnych (Dz. U. z 2023 r. poz. 2805), jeżeli wartość sprzedaży (wraz z kwotą\npodatku) u tych podatników nie przekroczyła w poprzednim roku podatkowym wyrażonej w złotych kwoty odpowiadającej równowartości 4 000 000 euro, przy czym przeliczenia kwoty wyrażonej w euro dokonuje się według średniego\nkursu euro ogłaszanego przez Narodowy Bank Polski na pierwszy dzień roboczy października poprzedniego roku podatkowego, w zaokrągleniu do 1000 zł.\nDziennik Ustaw                                            – 113 –                                                 Poz. 361"
+
+[[jednostka.wersja]]
 od = 2025-05-16
 do = 2026-08-25
 eli_tekstu = "DU/2025/775"
@@ -1755,6 +2455,14 @@ tresc = "3. Deklaracje podatkowe, o których mowa w ust. 2, mogą, po uprzednim 
 jednostka = "art. 99 ust. 3 pkt 2"
 
 [[jednostka.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "28c0adb78fba2cd23dc2fab14d5713aa907d2cda9d8dd415ea80e1a3347bdcc8"
+tresc = "2)   podatnicy podlegający opodatkowaniu ryczałtem od dochodów spółek, o którym mowa w art. 28j ustawy z dnia 15 lutego\n1992 r. o podatku dochodowym od osób prawnych (Dz. U. z 2023 r. poz. 2805), jeżeli wartość sprzedaży (wraz z kwotą\npodatku) u tych podatników nie przekroczyła w poprzednim roku podatkowym wyrażonej w złotych kwoty odpowiadającej równowartości 4 000 000 euro, przy czym przeliczenia kwoty wyrażonej w euro dokonuje się według średniego\nkursu euro ogłaszanego przez Narodowy Bank Polski na pierwszy dzień roboczy października poprzedniego roku podatkowego, w zaokrągleniu do 1000 zł.\nDziennik Ustaw                                            – 113 –                                                 Poz. 361"
+
+[[jednostka.wersja]]
 od = 2025-05-16
 do = 2026-08-25
 eli_tekstu = "DU/2025/775"
@@ -1768,3 +2476,23 @@ eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
 sha256 = "fb34962b6975c3342aa7206e0b54b1ebcf52be775d146644c78bcf507331cd2e"
 tresc = "2) podatnicy podlegający opodatkowaniu ryczałtem od dochodów spółek, o którym mowa w art. 28j ustawy z dnia 15 lutego 1992 r. o podatku dochodowym od osób prawnych (Dz. U. z 2026 r. poz. 554, 779, 846, 912 i 1123), jeżeli wartość sprzedaży (wraz z kwotą podatku) u tych podatników nie przekroczyła w poprzednim roku podatkowym wyrażonej w złotych kwoty odpowiadającej równowartości 4 000 000 euro, przy czym przeliczenia kwoty wyrażonej w euro dokonuje się według średniego kursu euro ogłaszanego przez Narodowy Bank Polski na pierwszy dzień roboczy października poprzedniego roku podatkowego, w zaokrągleniu do 1000 zł."
+
+[[jednostka]]
+jednostka = "art. 99 ust. 7a"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "2f9677468fc3e1cb776589c5ba66ff92ea137754bdeaa42b6fe32779308c2d90"
+tresc = "7a. W przypadku zawieszenia wykonywania działalności gospodarczej na podstawie przepisów dotyczących zawieszenia\nwykonywania działalności gospodarczej podatnicy nie mają obowiązku składania deklaracji, o których mowa w ust. 1 i 2,\nza okresy rozliczeniowe, których to zawieszenie dotyczy."
+
+[[jednostka]]
+jednostka = "art. 99 ust. 7b pkt 4"
+
+[[jednostka.wersja]]
+od = 2024-02-07
+eli_tekstu = "DU/2024/361"
+stan_prawny = 2024-02-07
+sha256 = "2f0084470c249ea6c5f9af2034f454c3bd038129fe41cbaa5fd2fa9275608c48"
+tresc = "4)   okresów rozliczeniowych, w których zawieszenie wykonywania działalności gospodarczej nie dotyczyło pełnego\nokresu rozliczeniowego;"

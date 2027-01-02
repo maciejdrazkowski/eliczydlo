@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-06-07
+eli_tekstu = "DU/2023/1077"
+stan_prawny = 2023-06-07
+sha256 = "30c663c98667a9147d4dba2e8d3a60157001ec6f6cb8cf630294afdb4f6f344f"
+tresc = "Komunikat Ministra Cyfryzacjiz dnia 29 maja 2023 r.w sprawie określenia terminu wdrożenia rozwiązań technicznych niezbędnych do doręczania\nkorespondencji z wykorzystaniem publicznej usługi rejestrowanego doręczenia elektronicznego\nlub publicznej usługi hybrydowej oraz udostępnienia w systemie teleinformatycznym\npunktu dostępu do usług rejestrowanego doręczenia elektronicznego w ruchu transgranicznym 1)Minister Cyfryzacji kieruje działem administracji rządowej - informatyzacja, na podstawie\n§ 1 ust. 2 rozporządzenia Prezesa Rady Ministrów z dnia 26 kwietnia 2023 r. w sprawie\nszczegółowego zakresu działania Ministra Cyfryzacji (Dz. U. poz. 792).\nTreść komunikatu\nNa podstawie art. 155 ust. 10 ustawy z dnia 18 listopada 2020 r. o doręczeniach elektronicznych\n(Dz. U. z 2023 r. poz. 285) ogłasza się, co następuje:\nTermin wdrożenia rozwiązań technicznych niezbędnych do doręczania korespondencji z\nwykorzystaniem publicznej usługi rejestrowanego doręczenia elektronicznego lub publicznej\nusługi hybrydowej oraz udostępnienia w systemie teleinformatycznym punktu dostępu\ndo usług rejestrowanego doręczenia elektronicznego w ruchu transgranicznym:\n1)\ndla podmiotów, o których mowa w:\na)\nart. 155 ust. 1-5 oraz w art. 9 ust. 1 pkt 1-8 ustawy z dnia 18 listopada 2020 r.\no doręczeniach elektronicznych, w zakresie powszechnego doręczania i odbierania korespondencji z wykorzystaniem\npublicznej usługi rejestrowanego doręczenia elektronicznego lub publicznej usługi\nhybrydowej,\nb)\nart. 155 ust. 6 ustawy z dnia 18 listopada 2020 r. o doręczeniach elektronicznych, w zakresie powszechnego doręczania i odbierania korespondencji z wykorzystaniem\npublicznej usługi rejestrowanego doręczenia elektronicznego,\n2)\nw zakresie dostępu do usług rejestrowanego doręczenia elektronicznego w ruchu transgranicznym\n- określa się na dzień 10 grudnia 2023 r.\n1)\nMinister Cyfryzacji kieruje działem administracji rządowej - informatyzacja, na podstawie\n§ 1 ust. 2 rozporządzenia Prezesa Rady Ministrów z dnia 26 kwietnia 2023 r. w sprawie\nszczegółowego zakresu działania Ministra Cyfryzacji (Dz. U. poz. 792).\nPokaż całość"

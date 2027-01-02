@@ -2,6 +2,16 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 1 pkt 11"
+
+[[jednostka.wersja]]
+od = 2026-09-29
+eli_tekstu = "DU/2026/1270"
+stan_prawny = 2026-09-29
+sha256 = "96e5d594d9b82429ce4d13de2d98a9bdfa2b1939eb5a3cd63258b99cae226776"
+tresc = "11) w art. 33a:\na) w ust. 2 w pkt 3 po wyrazach „zgłoszeń celnych” dodaje się wyrazy „lub zgłoszeń uzupełniających lub przedstawiania rozliczeń zamknięcia”,\nb) ust. 5 otrzymuje brzmienie:\n„5. W przypadku gdy zgłoszenie celne albo zgłoszenie uzupełniające, dotyczące towarów, o których mowa w ust. 1, jest dokonywane przez przedstawiciela pośredniego w rozumieniu przepisów celnych, uprawnienie, o którym mowa w ust. 1, przysługuje podatnikowi, na rzecz którego jest składane zgłoszenie celne albo zgłoszenie uzupełniające. Przepisy ust. 2–3 stosuje się odpowiednio.”,\nc) w ust. 7 w zdaniu pierwszym po wyrazach „w zgłoszeniu celnym” dodaje się wyrazy „ , rozliczeniu zamknięcia albo zgłoszeniu uzupełniającym”,\nd) w ust. 8 po wyrazach „zgłoszenie celne” dodaje się wyrazy „ , rozliczenie zamknięcia albo zgłoszenie uzupełniające”;"
+
+[[jednostka]]
 jednostka = "art. 5"
 
 [[jednostka.wersja]]

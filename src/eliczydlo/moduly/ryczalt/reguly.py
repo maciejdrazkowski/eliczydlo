@@ -51,6 +51,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "ryczalt.kwota_ujemna",
     "ryczalt.zmniejszenie_inna_stawka",
     "ryczalt.najem_zly_punkt",
+    "ryczalt.najem_powiazany_punkt_1b",
     "ryczalt.limit_malzonkow_nie_dotyczy",
     "ryczalt.pkwiu_wygasla",
     "ryczalt.brak_sumy_punktu4",

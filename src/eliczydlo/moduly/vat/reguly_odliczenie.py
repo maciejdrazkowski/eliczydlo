@@ -62,7 +62,6 @@ KODY_ODMOW: tuple[str, ...] = (
     "vat.brak_prawa_z_oryginalu",
     "vat.brak_warunkow_korekty",
     "vat.brak_przyczyny_zwiekszenia",
-    "vat.korekta_zmiana_przed_oddaniem",
 )
 
 _NAZWA_KOREKTY = "Trzeba skorygować VAT z zakupu"
@@ -236,23 +235,15 @@ def _ponad_prog(r: Rachunek, d: DaneKorekty, podatek: Kwota, nabycie: bool) -> O
     lata = r.przepis(_KLUCZE_LAT[d.rodzaj])
     rok_konca = r.suma("rok_konca", "Ostatni rok korekty", rok_oddania, lata, przepisy=(VAT_91_2,))
     rok_zmiany = r.dana("rok_pierwszej_korekty", "Rok zmiany prawa", d.rok_pierwszej_korekty, Jednostka.LATA)
-    if r.porownaj(
-        "zmiana_przed_oddaniem", "Zmiana prawa przed rokiem oddania", rok_zmiany, Relacja.MNIEJSZE, rok_oddania,
-        (VAT_91_2,),
-    ):
-        # Okres korekty liczy się od roku oddania, więc zmiana przed tym rokiem nie daje lat z tej samej arytmetyki.
-        raise _odmowa(
-            "vat.korekta_zmiana_przed_oddaniem",
-            "Zmiana prawa była przed rokiem oddania do używania, a program nie liczy takiej korekty.",
-            "Zmiana przed oddaniem wymaga rozstrzygnięcia poza programem, na przykład z doradcą podatkowym.",
-            "rok_pierwszej_korekty",
-            (VAT_91_2,),
-        )
+    # Okres korekty liczy się od roku oddania (art. 91 ust. 2), więc zmiana przed tym rokiem zaczyna korektę od roku oddania.
+    poczatek = r.wieksza(
+        "poczatek_okresu_korekty", "Pierwszy rok okresu korekty", rok_zmiany, rok_oddania, przepisy=(VAT_91_2,),
+    )
     if not r.porownaj(
         "okres_korekty_trwa", "Okres korekty jeszcze trwa", rok_zmiany, Relacja.MNIEJSZE, rok_konca, (VAT_91_2,)
     ):
         return _bez_korekty_zmiany(r, "Okres korekty już minął, więc korekty nie ma.", (VAT_91_2,))
-    lata_pozostale = r.roznica("lata_pozostale", "Pozostałe lata korekty", rok_konca, rok_zmiany, przepisy=(VAT_91_2,))
+    lata_pozostale = r.roznica("lata_pozostale", "Pozostałe lata korekty", rok_konca, poczatek, przepisy=(VAT_91_2,))
     dokladna = r.iloraz("kwota_roczna_dokladna", "Korekta za jeden rok, dokładnie", podatek, lata, przepisy=(VAT_91_2,))
     kwota_roczna = r.zaokraglij(
         "kwota_roczna", "Korekta za jeden pełny rok", dokladna, Zaokraglenie.GROSZ_OD_POLOWY, (VAT_91_2,)
@@ -267,8 +258,9 @@ def _ponad_prog(r: Rachunek, d: DaneKorekty, podatek: Kwota, nabycie: bool) -> O
         razem = r.suma("kwota_razem", "Korekta razem", kwota_pelna, przepisy=(VAT_91_7E,))
         return r.wynik(razem, kwota_roczna, lata_pozostale)
     # Korekty roku zmiany nie ujmuje się w roku zmiany, tylko od 1 stycznia następnego roku.
-    _ustal_pierwszy_dzien(r, date(int(d.rok_pierwszej_korekty) + 1, 1, 1), (VAT_91_3,))
-    if _pelny_rok(r, nabycie):
+    _ustal_pierwszy_dzien(r, date(int(poczatek.wartosc) + 1, 1, 1), (VAT_91_3,))
+    # Zmiana przed rokiem oddania przypada poza rokiem korekt, więc jej rok nie ma części za proporcją.
+    if _pelny_rok(r, nabycie) or poczatek.wartosc > rok_zmiany.wartosc:
         razem = r.suma("kwota_razem", "Korekta razem", kwota_pelna, przepisy=(VAT_91_2,))
         return r.wynik(razem, kwota_roczna, lata_pozostale)
     if d.proporcja_roku_zmiany is None:

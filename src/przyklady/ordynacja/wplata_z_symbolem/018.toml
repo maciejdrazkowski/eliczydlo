@@ -60,7 +60,7 @@ cytat = "numer porządkowy rachunku bankowego, w skład którego wchodzi identyf
 
 [[podstawa]]
 eli = "DU/2026/537"
-jednostka = "objaśnienie pola 09"
+jednostka = "zał. 2"
 cytat = "numer PESEL, to należy wpisać P"
 
 [[rachunek]]
@@ -108,3 +108,21 @@ numer = "77101000712222213456789000"
 [autor]
 sesja = "349-E49-Wplaty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B161"
+dzien = 2027-01-02
+skrot = "b73a41224470bf405d24af6d9d526d4450774014a4eef53988a9860bb4293c8b"
+podstawy = ["DU/1997/926 art. 61b § 1–2", "DU/2026/1510 § 1 i załącznik, II poz. 2", "DU/2026/537 objaśnienia pola 09 (identyfikator), 10 (typ), 11 (okres)"]
+rachunek = "Tytuł PIT-4R → symbol PIT-4R (II poz. 2); okres 2027-01-01..2027-01-31 = 27M01 (objaśn. pola 11); identyfikator NIP 2134567890, kontrola poprawna."
+
+[sprawdzenie.ustalenia]
+"symbol" = "PIT-4R"
+"okres" = "27M01"
+"typ_identyfikatora" = "N"
+"identyfikator" = "2134567890"
+"numer" = "77101000712222213456789000"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 61b § 1; DU/1997/926 art. 61b § 2; DU/1997/926 art. 61b § 2 pkt 3; DU/2026/1510 zał. 1; DU/2026/537 zał. 2. Tylko drugi rachunek podaje: DU/1997/926 art. 61b § 1–2; DU/2026/1510 § 1 i załącznik, II poz. 2; DU/2026/537 objaśnienia pola 09 (identyfikator), 10 (typ), 11 (okres)."

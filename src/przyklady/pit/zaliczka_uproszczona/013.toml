@@ -107,7 +107,7 @@ cytat = "Zaliczkę obliczoną zgodnie z ust. 6h podatnik może obniżyć o kwot�
 
 [[podstawa]]
 eli = "MP/2025/1274"
-jednostka = "obwieszczenie na 2026 r."
+jednostka = "poz. 1274"
 cytat = "w roku 2026 nie może przekroczyć 14 100 zł"
 
 [[rachunek]]
@@ -216,17 +216,6 @@ zaliczka = "477"
 sesja = "557-G3-PitB"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B144"
-dzien = 2027-01-02
-skrot = "7fe84cfdc0ad0a3b677197ef1167aefaee751ea11152cff74db325179525664c"
-podstawy = ["DU/1991/350 art. 44 ust. 6b", "DU/1991/350 art. 44 ust. 6h", "DU/1997/926 art. 63 § 1"]
-rachunek = "19 % x 30097 = 5718,43 -> 5718; zaliczka = 5718 / 12 = 476,50 -> 477 (art. 63 § 1)"
-
-[sprawdzenie.wynik]
-"podstawa" = "30097"
-"zaliczka" = "477"
-
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 27 ust. 1; DU/1991/350 art. 44 ust. 6e; DU/1991/350 art. 44 ust. 6j; MP/2025/1274 obwieszczenie na 2026 r.."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 27 ust. 1; DU/1991/350 art. 44 ust. 6e; DU/1991/350 art. 44 ust. 6j; MP/2025/1274 poz. 1274."

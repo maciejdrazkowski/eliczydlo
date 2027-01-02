@@ -8,31 +8,30 @@ podatek = "VAT z faktury zakupu"
 odliczono_przed_zmiana = "czy VAT był odliczony tuż przed tą zmianą, po wcześniejszych korektach (przy pierwszej zmianie: stan z zakupu); brak, gdy nie wiadomo"
 wartosc_poczatkowa = "wartość początkowa środka trwałego; brak dla towaru i rzeczy używanych"
 rok_oddania = "rok oddania środka do używania; brak, gdy nie dotyczy"
-rok_pierwszej_korekty = "rok zmiany prawa, od którego liczy się okres korekty"
-proporcja_roku_zmiany = "proporcja sprzedaży za rok zmiany; brak, gdy zmiana przypada na cały rok albo korekta jest jednorazowa"
-koniec_okresu_oddania = "ostatni dzień okresu rozliczeniowego, w którym wydano rzecz do używania (art. 91 ust. 7c). Dwanaście miesięcy liczy się według art. 12 § 3 Ordynacji, czyli mija z końcem ostatniego dnia, a nie z jego początkiem. Brak dla środków z rokiem oddania"
+rok_pierwszej_korekty = "rok zmiany prawa; okres korekty liczy się od roku oddania (art. 91 ust. 2), więc zmiana przed tym rokiem zaczyna korektę od roku oddania"
+proporcja_roku_zmiany = "proporcja sprzedaży za rok zmiany; brak, gdy zmiana przypada na cały rok, gdy korekta zaczyna się od roku oddania albo gdy korekta jest jednorazowa"
+koniec_okresu_oddania = "ostatni dzień okresu rozliczeniowego, w którym wydano rzecz do używania (art. 91 ust. 7c). Dwanaście miesięcy liczy się według art. 12 § 3 Ordynacji, czyli mija z końcem ostatniego dnia, a nie z jego początkiem. Brak dla środków z rokiem oddania. Nie dotyczy towarów i materiałów (ust. 7d), bo tam liczy się tylko to, czy były niewykorzystane w dniu zmiany"
 niewykorzystany = "czy towar był niewykorzystany w dniu zmiany"
 jednorazowo = "czy podatnik wybrał korektę jednorazową z art. 91 ust. 7e; liczy się wtedy pełne lata pozostałe razem z rokiem zmiany, bez proporcji"
 
 [kwoty]
 kwota_razem = "Korekta razem; sumuje kwoty zaokrąglone. Przy korekcie całej kwoty (ust. 7c, 7d) wynikiem jest tylko kwota_razem. Gdy korekty nie ma, kwota_razem wynosi 0.00, a kierunku i dnia ujęcia się nie podaje."
 kwota_roczna = "Korekta za jeden pełny rok; kwota roczna i część są zaokrąglane do grosza (połówka w górę)."
-lata_pozostale = "Liczba lat (nie kwota) od roku zmiany włącznie do końca okresu korekty."
+lata_pozostale = "Liczba lat (nie kwota) od początku okresu korekty, czyli roku zmiany albo, gdy zmiana jest przed rokiem oddania, roku oddania, do końca okresu korekty."
 czesc_roku_zmiany = "Część korekty za rok zmiany: kwota_roczna × proporcja (przy utracie prawa: część, do której prawo zostaje); zaokrąglana do grosza (połówka w górę)."
 rata_roku_zmiany = "Korekta za rok zmiany: przy nabyciu równa czesc_roku_zmiany, przy utracie kwota_roczna − czesc_roku_zmiany; oba pola są tylko przy niepełnym roku."
 
 [ustalenia]
 korekta = "Zmiana prawa wymaga korekty"
 kierunek = "Korekta zwiększa albo zmniejsza odliczenie"
-pierwszy_dzien_ujecia = "Przy korekcie rocznej 1 stycznia następnego roku, przy ust. 7c, 7d i 7e sam dzień zdarzenia."
+pierwszy_dzien_ujecia = "Przy ust. 7c i 7d (rzeczy używane, towary) dzień zmiany: przy nabyciu na_dzien, a przy utracie dzień następny po na_dzien, czyli pierwszy dzień bez prawa. Przy ust. 7e (jednorazowo) na_dzien, czyli ostatni okres rozliczeniowy, w którym podatnik był czynny. Przy korekcie rocznej 1 stycznia roku następującego po roku, od którego liczy się okres korekty."
 
 [odmowy]
 "vat.brak_dnia_oddania" = "brak roku albo dnia oddania do używania"
-"vat.brak_odpowiedzi_o_odliczeniu" = "nie wiadomo, czy VAT przy zakupie odliczono"
+"vat.brak_odpowiedzi_o_odliczeniu" = "nie wiadomo, czy VAT przed tą zmianą był odliczony"
 "vat.brak_odpowiedzi_o_wykorzystaniu" = "nie wiadomo, czy towar był niewykorzystany"
 "vat.brak_proporcji_roku" = "zmiana nie przypada na cały rok, a brak proporcji sprzedaży za rok zmiany, a korekta nie jest jednorazowa"
 "vat.brak_wartosci_poczatkowej" = "brak wartości początkowej środka trwałego"
-"vat.korekta_zmiana_przed_oddaniem" = "zmiana prawa przypada przed rokiem oddania do używania; program nie liczy takiej korekty"
 "vat.jednorazowo_tylko_utrata" = "korekta jednorazowa przy nabyciu prawa"
 "vat.tylko_czynny" = "firma jest zwolniona z VAT, a reguła dotyczy czynnego podatnika"
 
@@ -45,3 +44,8 @@ opis = "Ustawa nie reguluje zaokrąglenia do grosza; przyjęto grosz od każdej 
 pole = "kwota_razem"
 jednostka = "art. 91 ust. 7e"
 opis = "Przy korekcie jednorazowej w środku roku przepis nie mówi, czy rok zmiany liczy się w całości. Program liczy cały rok, co nie zaniża podatku."
+
+[[watpliwosc]]
+pole = "lata_pozostale"
+jednostka = "art. 91 ust. 2 i 7a"
+opis = "Ustawa nie mówi wprost, jak liczyć korektę, gdy prawo zmieniło się przed rokiem oddania. Ust. 2 wiąże pięć lat z rokiem oddania, więc program przyjmuje pięć lat od tego roku i cały VAT, a nie więcej. Drugie zdanie ust. 7a (kolejne zmiany w okresie korekty) czytamy jako dotyczące późniejszych zmian."

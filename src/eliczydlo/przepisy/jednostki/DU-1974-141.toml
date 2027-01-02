@@ -5,6 +5,14 @@
 jednostka = "art. 85 § 2"
 
 [[jednostka.wersja]]
+od = 2023-06-13
+do = 2026-08-26
+eli_tekstu = "DU/2023/1465"
+stan_prawny = 2023-06-13
+sha256 = "17949e793f57dd1d60b5742d4e01c6a232ebd04f80ff8ad0706134ded2e33db1"
+tresc = "§ 2.\nWynagrodzenie za pracę płatne raz w miesiącu wypłaca się z dołu, niezwłocznie po ustaleniu\njego pełnej wysokości, nie później jednak niż w ciągu pierwszych 10 dni następnego\nmiesiąca kalendarzowego."
+
+[[jednostka.wersja]]
 od = 2026-08-27
 eli_tekstu = "DU/2026/1245"
 stan_prawny = 2026-08-27
@@ -23,6 +31,14 @@ tresc = "§ 3. Jeżeli ustalony dzień wypłaty wynagrodzenia za pracę jest dni
 
 [[jednostka]]
 jednostka = "art. 92 § 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-06-13
+do = 2026-08-26
+eli_tekstu = "DU/2023/1465"
+stan_prawny = 2023-06-13
+sha256 = "e6ffee73a67cd8c8092feb67e083cd1a72b3b73cc4c6107d1a282bf53c1032da"
+tresc = "1)\nchoroby lub odosobnienia w związku z chorobą zakaźną - trwającej łącznie do 33 dni\nw ciągu roku kalendarzowego, a w przypadku pracownika, który ukończył 50 rok życia\n- trwającej łącznie do 14 dni w ciągu roku kalendarzowego - pracownik zachowuje prawo\ndo 80% wynagrodzenia, chyba że obowiązujące u danego pracodawcy przepisy prawa pracy\nprzewidują wyższe wynagrodzenie z tego tytułu;"
 
 [[jednostka.wersja]]
 od = 2026-08-27

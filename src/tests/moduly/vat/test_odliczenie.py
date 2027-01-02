@@ -303,16 +303,18 @@ def test_korekta_zmiany_prawa_027_zwolniony_tylko_czynny() -> None:
 # Faktury po utracie zwolnienia, dzień utraty 14.06.2027, kolejność utraty 3, CZYNNY (art. 106j ust. 1 pkt 1).
 
 
-def test_korekta_zmiany_prawa_w1_zmiana_przed_rokiem_oddania_odmawia() -> None:
+def test_korekta_zmiany_prawa_w1_zmiana_przed_rokiem_oddania_liczy_od_roku_oddania() -> None:
     # Środek za 100 000 zł kupiony bez odliczenia, oddany w 2027 r., prawo od 1.12.2026 r. Bez odmowy wychodziło
     # 6 lat po 4 600 zł, czyli 27 600 zł ponad VAT 23 000 zł z faktury, a ustawa daje 5 lat od roku oddania.
-    with pytest.raises(Odmowa) as blad:
-        _zmiana(
-            _dane(N, wartosc="100000", podatek="23000", rok_oddania="2027", rok_zmiany="2026", odliczono=False),
-            date(2026, 12, 1),
-        )
-    assert _kod(blad.value) == "vat.korekta_zmiana_przed_oddaniem"
-    assert blad.value.pole == "rok_pierwszej_korekty"
+    # Okres korekty liczy się od roku oddania (art. 91 ust. 2), więc to 5 rocznych części po 4 600 zł, razem 23 000 zł.
+    obliczenie = _zmiana(
+        _dane(N, wartosc="100000", podatek="23000", rok_oddania="2027", rok_zmiany="2026", odliczono=False),
+        date(2026, 12, 1),
+    )
+    assert obliczenie.kwota("lata_pozostale").wartosc == Decimal("5")
+    assert obliczenie.kwota("kwota_roczna").wartosc == Decimal("4600.00")
+    assert obliczenie.kwota("kwota_razem").wartosc == Decimal("23000.00")
+    assert obliczenie.ustalenie("pierwszy_dzien_ujecia").wartosc == date(2028, 1, 1)
 
 
 def test_korekta_zmiany_prawa_w2_druga_zmiana_liczy_od_stanu_po_pierwszej() -> None:
@@ -336,6 +338,22 @@ def test_korekta_zmiany_prawa_w2_utrata_po_nabyciu_nie_daje_zera() -> None:
     )
     assert obliczenie.ustalenie("korekta").wartosc is True
     assert obliczenie.ustalenie("kierunek").wartosc == "zmniejsza"
+
+
+def test_korekta_zmiany_prawa_utrata_7d_dzien_pierwszy_bez_prawa() -> None:
+    # Towar niewykorzystany, prawo utracone po ostatnim dniu z prawem 31.12.2028: zmiana przypada na 1.01.2029 (ust. 7d).
+    obliczenie = _zmiana(
+        _dane(U, rodzaj=TOWAR, odliczono=True, niewykorzystany=True, rok_zmiany="2029"), date(2028, 12, 31),
+    )
+    assert obliczenie.ustalenie("pierwszy_dzien_ujecia").wartosc == date(2029, 1, 1)
+
+
+def test_korekta_zmiany_prawa_nabycie_7d_dzien_pierwszy_z_prawem() -> None:
+    # Przy nabyciu pierwszy dzień z prawem jest dniem zmiany (ust. 7d).
+    obliczenie = _zmiana(
+        _dane(N, rodzaj=TOWAR, odliczono=False, niewykorzystany=True, rok_zmiany="2027"), date(2027, 3, 1),
+    )
+    assert obliczenie.ustalenie("pierwszy_dzien_ujecia").wartosc == date(2027, 3, 1)
 
 
 def _faktury(kolejnosc_utraty: str, *faktury: FakturaPoUtracie) -> DaneFaktur:

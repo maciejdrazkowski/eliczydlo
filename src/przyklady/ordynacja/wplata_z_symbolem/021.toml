@@ -32,7 +32,7 @@ cytat = "Struktura mikrorachunku podatkowego jest zgodna z formatem Numeru Rachu
 
 [[podstawa]]
 eli = "DU/2026/537"
-jednostka = "objaśnienie pola 09"
+jednostka = "zał. 2"
 cytat = "NIP, to należy wpisać N"
 
 [odmowa]
@@ -75,17 +75,17 @@ podstawy = []
 sesja = "556-G2-OrdB"
 dzien = 2027-01-02
 
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 61b § 1; DU/1997/926 art. 61b § 2; DU/2026/537 objaśnienie pola 09. Tylko drugi rachunek podaje: DU/1997/926 art. 61b § 1 i § 2; DU/2026/1510 § 1 i załącznik, II poz. 2; DU/2026/537 objaśnienia pola 09 (identyfikator), 10 (typ), 11 (okres)."
+
 [sprawdzenie]
 sesja = "B161"
 dzien = 2027-01-02
 skrot = "6dfdbb23cd986cffcf8912e55ab51789d468efffbb50191c1c1f085f80fd31f0"
-podstawy = ["DU/1997/926 art. 61b § 1 i § 2", "DU/2026/1510 § 1 i załącznik, II poz. 2", "DU/2026/537 objaśnienia pola 09 (identyfikator), 10 (typ), 11 (okres)"]
-rachunek = "NIP 12345: zła długość albo cyfra kontrolna (suma ważona mod 11)."
+podstawy = ["DU/1997/926 art. 61b § 1–2", "DU/2026/1510 § 1 i załącznik, II poz. 2", "DU/2026/537 objaśnienia pola 09 (identyfikator), 10 (typ), 11 (okres)"]
+rachunek = "NIP 12345: zła długość albo cyfra kontrolna (wagi 6,5,7,2,3,4,5,6,7; mod 11)."
 
 [sprawdzenie.odmowa]
 kod = "ordynacja.zly_identyfikator"
 pole = "nip"
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 61b § 1; DU/1997/926 art. 61b § 2; DU/2026/537 objaśnienie pola 09. Tylko drugi rachunek podaje: DU/1997/926 art. 61b § 1 i § 2; DU/2026/1510 § 1 i załącznik, II poz. 2; DU/2026/537 objaśnienia pola 09 (identyfikator), 10 (typ), 11 (okres)."

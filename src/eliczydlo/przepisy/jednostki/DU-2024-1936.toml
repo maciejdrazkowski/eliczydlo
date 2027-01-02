@@ -1,0 +1,42 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 2 ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-12-27
+eli_tekstu = "DU/2024/1936"
+stan_prawny = 2024-12-27
+sha256 = "c7b37bdbe189329f2fa13cf419c4df62abcf273c5bc4ef8be37d3fbe0dafdcde"
+tresc = "1.\n\nRównocześnie ze stosowaniem klasyfikacji PKD 2025 w statystyce, ewidencji i dokumentacji\noraz rachunkowości, a także w urzędowych rejestrach i systemach informacyjnych administracji\npublicznej można stosować klasyfikację PKD 2007 do działalności oznaczonej zgodnie\nz tą klasyfikacją przed dniem wejścia w życie niniejszego rozporządzenia, jednak nie\ndłużej niż do dnia 31 grudnia 2026 r."
+
+[[jednostka]]
+jednostka = "§ 2 ust. 2"
+
+[[jednostka.wersja]]
+od = 2024-12-27
+eli_tekstu = "DU/2024/1936"
+stan_prawny = 2024-12-27
+sha256 = "5516aa7ec00786ab064733dd239855272cd83a119cdcf3fee7782bc342c8790e"
+tresc = "2.\n\nPodmioty wykonujące działalność, które po dniu wejścia w życie niniejszego rozporządzenia\nzłożyły wniosek o zmianę wpisu w Centralnej Ewidencji i Informacji o Działalności\nGospodarczej, równocześnie ze stosowaniem klasyfikacji PKD 2025 mogą stosować klasyfikację\nPKD 2007 do działalności oznaczonej zgodnie z tą klasyfikacją przed dniem wejścia\nw życie niniejszego rozporządzenia, jednak nie dłużej niż do dnia dokonania zmiany\nw tej ewidencji."
+
+[[jednostka]]
+jednostka = "§ 2 ust. 3"
+
+[[jednostka.wersja]]
+od = 2024-12-27
+eli_tekstu = "DU/2024/1936"
+stan_prawny = 2024-12-27
+sha256 = "8b6ace71faabe696839ab6d16a1a02f93e5a6291ffe212e68d34b5ccb6469282"
+tresc = "3.\n\nPodmioty wpisane do Krajowego Rejestru Sądowego lub krajowego rejestru urzędowego\npodmiotów gospodarki narodowej, które po dniu wejścia w życie niniejszego rozporządzenia,\na przed upływem terminu, o którym mowa w ust. 1, złożyły wniosek o zmianę wpisu w\nzakresie dotyczącym zmiany przedmiotu działalności według Polskiej Klasyfikacji Działalności,\nstosują klasyfikację PKD 2025."
+
+[[jednostka]]
+jednostka = "§ 6"
+
+[[jednostka.wersja]]
+od = 2024-12-27
+eli_tekstu = "DU/2024/1936"
+stan_prawny = 2024-12-27
+sha256 = "17922786f9a1da46cf45b3a933898148434ed3ac227caedc4872cc0f3535ebc3"
+tresc = "§ 6.\n\nRozporządzenie wchodzi w życie z dniem 1 stycznia 2025 r."

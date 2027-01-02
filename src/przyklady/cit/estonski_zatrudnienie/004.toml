@@ -296,7 +296,7 @@ cytat = "a w przypadku gdy rokiem podatkowym nie jest okres kolejnych dwunastu m
 
 [[podstawa]]
 eli = "MP/2026/1032"
-jednostka = "obwieszczenie o przeciętnym wynagrodzeniu"
+jednostka = "poz. 1032"
 cytat = "przeciętne miesięczne wynagrodzenie w sektorze przedsiębiorstw, włącznie z wypłatami z zysku, w trzecim kwartale w 2026 r. wyniosło 9386,28 zł."
 
 [[podstawa]]
@@ -319,22 +319,6 @@ eli = "DU/2026/1585"
 jednostka = "art. 2 pkt 15 lit. a"
 cytat = "ponosi miesięcznie wydatki w kwocie stanowiącej co najmniej trzykrotność przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw z tytułu wypłaty wynagrodzeń wynikających z umowy o pracę lub umowy innej niż umowa o pracę, zawartych z co najmniej 3 osobami fizycznymi"
 
-[sprawdzenie]
-sesja = "B03"
-dzien = 2027-01-02
-skrot = "9533793a7ab4bcfcd26028926603a81bd13e289a9bf150b5475c622e9792051c"
-podstawy = ["DU/1992/86 art. 28j ust. 1 pkt 3 lit. a (82 % dni)", "DU/1992/86 art. 28j ust. 1 pkt 3 lit. b", "DU/1992/86 art. 28c pkt 2a", "MP/2026/1032 przeciętne miesięczne wynagrodzenie 9386.28 zł", "DU/2026/1585 art. 2 pkt 15 lit. a; art. 4 ust. 2"]
-rachunek = "dni z 3 etatami 122 wobec 82 % z 150 dni = 123.00 → nie; wydatki praca+inne min 0.00 wobec 3 × 9386.28 = 28158.84, osoby razem min 0 wobec 3 → nie; rok działalności brak (ponad 3 lata): start nie dotyczy. Wynik: niespełniony (brak)."
-
-[sprawdzenie.ustalenia]
-"start_dzialalnosci" = false
-"dwanascie_miesiecy" = false
-"dni_etatow" = false
-"wydatki_wystarczaja" = false
-"osoby_wystarczaja" = false
-"spelniony" = false
-"sposob" = "brak"
-
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 28j ust. 1 pkt 3 lit. a; DU/1992/86 art. 28j ust. 2 pkt 2; DU/2026/1585 art. 2 pkt 15 lit. a; DU/2026/1585 art. 4 ust. 2; MP/2026/1032 obwieszczenie o przeciętnym wynagrodzeniu. Tylko drugi rachunek podaje: DU/1992/86 art. 28c pkt 2a; DU/1992/86 art. 28j ust. 1 pkt 3 lit. a (82 % dni); DU/2026/1585 art. 2 pkt 15 lit. a; art. 4 ust. 2; MP/2026/1032 przeciętne miesięczne wynagrodzenie 9386.28 zł."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 28j ust. 1 pkt 3 lit. a; DU/1992/86 art. 28j ust. 2 pkt 2; DU/2026/1585 art. 2 pkt 15 lit. a; DU/2026/1585 art. 4 ust. 2; MP/2026/1032 poz. 1032. Tylko drugi rachunek podaje: DU/1992/86 art. 28c pkt 2a; DU/1992/86 art. 28j ust. 1 pkt 3 lit. a (82 % dni); DU/2026/1585 art. 2 pkt 15 lit. a; art. 4 ust. 2; MP/2026/1032 przeciętne miesięczne wynagrodzenie 9386.28 zł."

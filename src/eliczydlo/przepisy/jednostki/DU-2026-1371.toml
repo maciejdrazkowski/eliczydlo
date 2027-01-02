@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 3 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-10-21
+eli_tekstu = "DU/2026/1371"
+stan_prawny = 2026-10-21
+sha256 = "9b9044a57ea200ad95fd99fda65505d7ac7b34b2ac5dc122c062261e934fcc1c"
+tresc = "2. Do płatności wynikającej z faktury wystawionej przed dniem 1 stycznia 2027 r. mają zastosowanie przepisy art. 22p ustawy zmienianej w art. 1, w brzmieniu dotychczasowym, oraz art. 15d ustawy zmienianej w art. 2, w brzmieniu dotychczasowym."

@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "poz. 1118"
+
+[[jednostka.wersja]]
+od = 2025-10-23
+eli_tekstu = "MP/2025/1118"
+stan_prawny = 2025-10-23
+sha256 = "a5e5fcae6617fe9b6a3081ef8cce5ba3eaeea00784779199a24f3379395841a1"
+tresc = "MONITOR POLSKI\n\nDZIENNIK URZĘDOWY RZECZYPOSPOLITEJ POLSKIEJ\n\nWarszawa, dnia 23 października 2025 r.\n\nPoz. 1118\n\nOBWIESZCZENIE\n\nPREZESA GŁÓWNEGO URZĘDU STATYSTYCZNEGO\n\nz dnia 20 października 2025 r.\nw sprawie przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw, włącznie z wypłatami z zysku,\n\nw trzecim kwartale 2025 r.\nW związku z art. 5 pkt 31 ustawy z dnia 27 sierpnia 2004 r. o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych (Dz. U. z 2024 r. poz. 146, z późn. zm.) ogłasza się, że przeciętne miesięczne wynagrodzenie w sektorze przedsiębiorstw, włącznie z wypłatami z zysku, w trzecim kwartale w 2025 r. wyniosło 8854,61 zł.\n\nPrezes Głównego Urzędu Statystycznego: M. Cierpiał-Wolan"

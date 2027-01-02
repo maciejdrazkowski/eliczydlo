@@ -1,0 +1,32 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 11 ust. 3"
+
+[[jednostka.wersja]]
+od = 2026-12-14
+eli_tekstu = "DU/2026/1676"
+stan_prawny = 2026-12-14
+sha256 = "1efdc5f4507bf04eb756f3ac0b862dd79653a529dcbd9d3ae12e31ab72c5c00f"
+tresc = "3. Numer identyfikacyjny REGON podmiotu gospodarki narodowej składa się z dziewięciu cyfr, które nie mogą mieć\nukrytego lub jawnego charakteru znaczącego, określającego pewne cechy podmiotu, przy czym osiem pierwszych cyfr stanowi liczbę porządkową, a dziewiąta – cyfrę kontrolną.\n\nDziennik Ustaw                                            –7–                                                 Poz. 1676"
+
+[[jednostka]]
+jednostka = "§ 11 ust. 7"
+
+[[jednostka.wersja]]
+od = 2026-12-14
+eli_tekstu = "DU/2026/1676"
+stan_prawny = 2026-12-14
+sha256 = "3cdbbc2fc3989cda8f032df7e346e40e2ac7e65837cec9873afbdbca06dec6c1"
+tresc = "7. Numer identyfikacyjny REGON jednostki lokalnej składa się z czternastu cyfr, przy czym pierwszych dziewięć cyfr\njest tożsame z numerem identyfikacyjnym REGON osoby prawnej, jednostki organizacyjnej niemającej osobowości prawnej lub osoby fizycznej prowadzącej działalność gospodarczą, cztery kolejne cyfry są liczbą porządkową przypisaną jednostce lokalnej, a czternasta cyfra – cyfrą kontrolną."
+
+[[jednostka]]
+jednostka = "§ 18"
+
+[[jednostka.wersja]]
+od = 2026-12-14
+eli_tekstu = "DU/2026/1676"
+stan_prawny = 2026-12-14
+sha256 = "6c4cfa42d0f16982ef4434e96d99270b96185613e5269c352d63ee3a94dcb3f4"
+tresc = "§ 18. Rozporządzenie wchodzi w życie z dniem 17 grudnia 2026 r., z wyjątkiem przepisów § 7 pkt 2 lit. zq i zr, które\nwchodzą w życie z dniem 1 kwietnia 2027 r.2)\n\nPrezes Rady Ministrów: D. Tusk\n\n\n\n\n2)\nNiniejsze rozporządzenie było poprzedzone rozporządzeniem Rady Ministrów z dnia 30 listopada 2015 r. w sprawie sposobu i metodologii prowadzenia i aktualizacji krajowego rejestru urzędowego podmiotów gospodarki narodowej, wzorów wniosków, ankiet\ni zaświadczeń (Dz. U. poz. 2009, z 2016 r. poz. 1821, z 2017 r. poz. 1100, z 2019 r. poz. 1110, z 2020 r. poz. 560, z 2023 r. poz. 964\noraz z 2024 r. poz. 1941), które traci moc z dniem wejścia w życie niniejszego rozporządzenia zgodnie z art. 18 ustawy z dnia\n21 listopada 2025 r. o zmianie ustawy o statystyce publicznej oraz niektórych innych ustaw (Dz. U. poz. 1792).\n\nDziennik Ustaw                                                                            –9–                                                                                   Poz. 1676"

@@ -22,6 +22,16 @@ sha256 = "53341618fca1c2a416d61cb91ac0bffdbfedbe7465694a28ea7a476b06713da8"
 tresc = "1. Przepisy art. 21 ust. 1 pkt 63b, ust. 5a, 5aa, 5caa i 5cb ustawy zmienianej w art. 4, w brzmieniu nadanym niniejszą ustawą, stosuje się do dochodów uzyskanych z działalności gospodarczej określonej w decyzji o wsparciu wydanej po dniu 31 grudnia 2026 r."
 
 [[jednostka]]
+jednostka = "art. 26 ust. 3"
+
+[[jednostka.wersja]]
+od = 2026-11-23
+eli_tekstu = "DU/2026/1542"
+stan_prawny = 2026-11-23
+sha256 = "333c0bf665248166f1a8df607c9d984d8f71374291840e87de140edc52b551f8"
+tresc = "3. Do dochodów uzyskanych z działalności gospodarczej określonej w decyzji o wsparciu, w sprawie wydania której wszczęto postępowanie, i nie zakończono go przed dniem wejścia w życie niniejszej ustawy, stosuje się przepisy art. 21 ust. 1 pkt 63b, ust. 5a, 5caa i 5cb ustawy zmienianej w art. 4, w brzmieniu dotychczasowym, oraz przepisy art. 17 ust. 1 pkt 34a, ust. 4, 6aa i 6b ustawy zmienianej w art. 6, w brzmieniu dotychczasowym."
+
+[[jednostka]]
 jednostka = "art. 4 pkt 1"
 
 [[jednostka.wersja]]

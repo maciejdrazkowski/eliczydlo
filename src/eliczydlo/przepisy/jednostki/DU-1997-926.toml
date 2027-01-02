@@ -12,6 +12,62 @@ sha256 = "6c645064da6c5bd367cb0df078f5a343b0595168f07e2c233f7b36533e932607"
 tresc = "Art. 11. Rokiem podatkowym jest rok kalendarzowy, chyba że ustawa\npodatkowa stanowi inaczej."
 
 [[jednostka]]
+jednostka = "art. 116 § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2024-12-16
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "7fefaff670f40fc0b6b5e92cc68361b34d9b12bbf63d42949b5c17699b60ead8"
+tresc = "§ 1.\n\nZa\n\nzaległości\n\npodatkowe\n\nspółki\n\nz ograniczoną\n\nodpowiedzialnością, spółki z ograniczoną odpowiedzialnością w organizacji,\nprostej spółki akcyjnej, prostej spółki akcyjnej w organizacji, spółki akcyjnej lub\nspółki akcyjnej w organizacji odpowiadają solidarnie całym swoim majątkiem\nczłonkowie jej zarządu, jeżeli egzekucja z majątku spółki okazała się w całości lub\nw części bezskuteczna, a członek zarządu:\n1)\n\nnie wykazał, że:\na)\n\nwe właściwym czasie zgłoszono wniosek o ogłoszenie upadłości lub\nw tym\n\nczasie\n\nzostało\n\notwarte\n\npostępowanie\n\nrestrukturyzacyjne\n\nw rozumieniu ustawy z dnia 15 maja 2015 r. – Prawo restrukturyzacyjne\n(Dz. U. z 2022 r. poz. 2309 oraz z 2023 r. poz. 1723 i 1860) albo\nzatwierdzono układ w postępowaniu o zatwierdzenie układu, o którym\nmowa w ustawie z dnia 15 maja 2015 r. – Prawo restrukturyzacyjne, albo\nb)\n2)\n\nniezgłoszenie wniosku o ogłoszenie upadłości nastąpiło bez jego winy;\n\nnie wskazuje mienia spółki, z którego egzekucja umożliwi zaspokojenie\nzaległości podatkowych spółki w znacznej części."
+
+[[jednostka.wersja]]
+od = 2024-12-17
+do = 2026-04-20
+eli_tekstu = "DU/2025/111"
+stan_prawny = 2024-12-17
+sha256 = "0b1f32cceaf161acff8de8522ccb927af16ef18c913653c614f07828d0e4aad4"
+tresc = "§ 1.\n\nZa\n\nzaległości\n\npodatkowe\n\nspółki\n\nz ograniczoną\n\nodpowiedzialnością, spółki z ograniczoną odpowiedzialnością w organizacji, prostej spółki akcyjnej, prostej spółki akcyjnej w organizacji, spółki akcyjnej lub spółki akcyjnej w organizacji odpowiadają solidarnie całym swoim majątkiem członkowie jej zarządu, jeżeli egzekucja z majątku spółki okazała się w całości lub w części bezskuteczna, a członek zarządu:\n1)\n\nnie wykazał, że:\na)\n\nwe właściwym czasie zgłoszono wniosek o ogłoszenie upadłości lub w tym czasie zostało otwarte postępowanie restrukturyzacyjne w rozumieniu ustawy z dnia 15 maja 2015 r. – Prawo restrukturyzacyjne (Dz. U. z 2024 r.\npoz. 1428) albo zatwierdzono układ w postępowaniu o zatwierdzenie układu, o którym mowa w ustawie z dnia 15 maja 2015 r. – Prawo restrukturyzacyjne, albo\n\nb)\n2)\n\nniezgłoszenie wniosku o ogłoszenie upadłości nastąpiło bez jego winy;\n\nnie wskazuje mienia spółki, z którego egzekucja umożliwi zaspokojenie zaległości podatkowych spółki w znacznej części."
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "41e08231e79a8776c690c2be68151224ed18245f986512473caa03a619d0d2b1"
+tresc = "§ 1. Za zaległości podatkowe spółki z ograniczoną odpowiedzialnością, spółki z ograniczoną odpowiedzialnością w organizacji, prostej spółki akcyjnej, prostej spółki akcyjnej w organizacji, spółki akcyjnej lub spółki akcyjnej w organizacji odpowiadają solidarnie całym swoim majątkiem członkowie jej zarządu, jeżeli egzekucja z majątku spółki okazała się w całości lub w części bezskuteczna, a członek zarządu:\n1) nie wykazał, że:\na) we właściwym czasie zgłoszono wniosek o ogłoszenie upadłości lub w tym czasie zostało otwarte postępowanie restrukturyzacyjne w rozumieniu ustawy z dnia 15 maja 2015 r. – Prawo restrukturyzacyjne (Dz. U. z 2026 r. poz. 533) albo zatwierdzono układ w postępowaniu o zatwierdzenie układu, o którym mowa w ustawie z dnia 15 maja 2015 r. – Prawo restrukturyzacyjne, albo\nb) niezgłoszenie wniosku o ogłoszenie upadłości nastąpiło bez jego winy;\n2) nie wskazuje mienia spółki, z którego egzekucja umożliwi zaspokojenie zaległości podatkowych spółki w znacznej części."
+
+[[jednostka]]
+jednostka = "art. 116 § 1a"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "20bd7d921d5afac65efcc348b499d0d3a195a0d320eb3e1a37127439b039ed33"
+tresc = "§ 1a. Jeżeli obowiązek zgłoszenia wniosku o ogłoszenie upadłości powstał\n\ni istniał wyłącznie w czasie, gdy prowadzona była egzekucja przez zarząd\nprzymusowy albo przez sprzedaż przedsiębiorstwa na podstawie przepisów\n\nKodeksu postępowania cywilnego, uznaje się, że niezgłoszenie wniosku\no ogłoszenie upadłości nastąpiło bez winy członka zarządu, o którym mowa w § 1."
+
+[[jednostka]]
+jednostka = "art. 116 § 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "49b4c468d58c623a9cc2c3e438f5f52807d43851ac3d51e3b20f0ad7bb4acdf1"
+tresc = "§ 2. Odpowiedzialność członków zarządu obejmuje zaległości podatkowe\nz tytułu zobowiązań, których termin płatności upływał w czasie pełnienia przez\nnich obowiązków członka zarządu, oraz zaległości wymienione w art. 52 oraz\nart. 52a powstałe w czasie pełnienia obowiązków członka zarządu."
+
+[[jednostka]]
+jednostka = "art. 116 § 4"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "9eddccf164217f14d5c62de95c2ed5afe9214e1cf19e6440f8c4b895fab32ec4"
+tresc = "§ 4. Przepisy § 1–3 stosuje się również do byłego członka zarządu oraz byłego\npełnomocnika lub wspólnika spółki w organizacji."
+
+[[jednostka]]
 jednostka = "art. 116b § 1"
 
 [[jednostka.wersja]]
@@ -80,6 +136,16 @@ eli_tekstu = "DU/2023/2383"
 stan_prawny = 2023-11-06
 sha256 = "8d93ddbce494bf3527dae17574705dd91b77e2be3e61254600b506000bc05a17"
 tresc = "5)\n\nwynika\n\nz\n\nfaktury\n\ndokumentującej\n\nczynności\n\nz\n\ntytułu\n\nwewnątrzwspólnotowego nabycia towarów, importu towarów, importu usług\nlub dostawy towarów rozliczanej przez nabywcę."
+
+[[jednostka]]
+jednostka = "art. 118 § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "c26125affcbf3784ef6b105017607066822cab4449424b772380ad0558d99d56"
+tresc = "§ 1. Nie można wydać decyzji o odpowiedzialności podatkowej\nosoby trzeciej, jeżeli od końca roku kalendarzowego, w którym powstała zaległość\npodatkowa, upłynęło 5 lat, a w przypadku, o którym mowa:\n1)\n\nw art. 117b § 1 – jeżeli od końca roku kalendarzowego, w którym miała\nmiejsce dostawa towarów, upłynęły 3 lata;\n\n2)\n\nw art. 117c – jeżeli od końca roku kalendarzowego, w którym upływa\n6-miesięczny okres od dnia zarejestrowania podatnika jako podatnika VAT\nczynnego, upłynęły 3 lata."
 
 [[jednostka]]
 jednostka = "art. 12 § 1"
@@ -208,6 +274,122 @@ sha256 = "0a262008f6e1fbdf4f585a3b1bbda49d3d349b8ac968fed93722a37c20b4a8c0"
 tresc = "2) nadane w polskiej placówce pocztowej operatora wyznaczonego w rozumieniu ustawy z dnia 23 listopada 2012 r. – Prawo pocztowe (Dz. U. z 2025 r. poz. 366, 820 i 1456) lub w placówce pocztowej operatora świadczącego pocztowe usługi powszechne w innym państwie członkowskim Unii Europejskiej lub otrzymane przez polską placówkę pocztową operatora wyznaczonego po nadaniu w państwie spoza Unii Europejskiej albo złożone w polskim urzędzie konsularnym;"
 
 [[jednostka]]
+jednostka = "art. 139 § 4"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "4db7ed1903b6c9a63c31d78b1eb4f6d9cca7520d9e9b8c15714e755c7ca8a610"
+tresc = "§ 4. Do\n\nterminów\n\nokreślonych\n\nw § 1–3 nie\n\nwlicza\n\nsię\n\nterminów\n\nprzewidzianych w przepisach prawa podatkowego dla dokonania określonych\nczynności,\n\nokresów\n\nzawieszenia\n\npostępowania\n\noraz\n\nokresów\n\nopóźnień\n\nspowodowanych z winy strony albo z przyczyn niezależnych od organu."
+
+[[jednostka]]
+jednostka = "art. 148 § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2026-04-20
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "79471ff550fd43df08c37f8e1be464e068f44ae24c363b2a8a482b05e2e21403"
+tresc = "§ 1. Pisma doręcza się osobom fizycznym pod adresem miejsca ich\nzamieszkania albo pod adresem do doręczeń w kraju."
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "52ed7d37662675ce8eddfe0338f817d47e7e6eadd07af9017d4919d06b701fcd"
+tresc = "§ 1. W przypadku doręczania w sposób określony w art. 144 § 1b i 1c osobom fizycznym pisma doręcza się pod adresem miejsca ich zamieszkania albo pod adresem do doręczeń w kraju."
+
+[[jednostka]]
+jednostka = "art. 14d § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2026-04-20
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "b2fb73ea1ecea1783a09d5a07c020fbe65a035f23e9abf0e60f78f0633f37a04"
+tresc = "§ 1. Interpretację indywidualną przepisów prawa podatkowego\nwydaje się bez zbędnej zwłoki, jednak nie później niż w terminie 3 miesięcy od\ndnia otrzymania wniosku. Do tego terminu nie wlicza się terminów i okresów,\no których mowa w art. 139 § 4."
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "209d012b105bcbe16ac1b6206c4348aacd5c54ae95741048dc888bbcddc012ca"
+tresc = "§ 1. Interpretację indywidualną przepisów prawa podatkowego wydaje się bez zbędnej zwłoki, jednak niepóźniej niż w terminie 3 miesięcy od dnia otrzymania wniosku. Do tego terminu nie wlicza się terminów i okresów, o których mowa w art. 139 § 4."
+
+[[jednostka]]
+jednostka = "art. 14f § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "7864f1af644f3bd63b62b26fdce877e0eb17c510d7bbd9b5e35dbea3e1da708d"
+tresc = "§ 1. Wniosek o wydanie interpretacji indywidualnej podlega opłacie\nw wysokości 40 zł, którą należy wpłacić w terminie 7 dni od dnia złożenia\nwniosku."
+
+[[jednostka]]
+jednostka = "art. 14f § 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "438e86351eef8fc6c6572d6259302930950b65e9260c38b26a5dab8efa9cb28b"
+tresc = "§ 2. W przypadku wystąpienia w jednym wniosku o wydanie interpretacji\nindywidualnej odrębnych stanów faktycznych lub zdarzeń przyszłych pobiera się\nopłatę od każdego przedstawionego we wniosku odrębnego stanu faktycznego lub\nzdarzenia przyszłego."
+
+[[jednostka]]
+jednostka = "art. 14m § 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "c7faf71f377e549ad13491d34e49c36b49fb6ef335605d36d94939a84eba62ce"
+tresc = "§ 2. Zwolnienie, o którym mowa w § 1, obejmuje:\n\n1)\n\nw przypadku rocznego rozliczenia podatków – okres do końca roku\npodatkowego, w którym opublikowano zmienioną interpretację ogólną,\ndoręczono zmienioną interpretację indywidualną lub stwierdzono jej\nwygaśnięcie albo doręczono organowi podatkowemu odpis orzeczenia sądu\nadministracyjnego uchylającego interpretację indywidualną ze stwierdzeniem\njego prawomocności;\n\n2)\n\nw przypadku kwartalnego rozliczenia podatków – okres do końca kwartału,\nw którym\n\nopublikowano\n\nzmienioną\n\ninterpretację\n\nogólną,\n\ndoręczono\n\nzmienioną interpretację indywidualną lub stwierdzono jej wygaśnięcie albo\ndoręczono organowi podatkowemu odpis orzeczenia sądu administracyjnego\n\nuchylającego\n\ninterpretację\n\nindywidualną\n\nze\n\nstwierdzeniem\n\njego\n\nprawomocności, oraz kwartał następny;\n3)\n\nw przypadku miesięcznego rozliczenia podatków – okres do końca miesiąca,\nw którym\n\nopublikowano\n\nzmienioną\n\ninterpretację\n\nogólną,\n\ndoręczono\n\nzmienioną interpretację indywidualną lub stwierdzono jej wygaśnięcie albo\ndoręczono organowi podatkowemu odpis orzeczenia sądu administracyjnego\nuchylającego\n\ninterpretację\n\nindywidualną\n\nze\n\nstwierdzeniem\n\njego\n\nprawomocności, oraz miesiąc następny."
+
+[[jednostka]]
+jednostka = "art. 14o § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "5d85dd764a1603ca0ff505d23be30b64b75e33e528c992ae0f277945d11bab89"
+tresc = "§ 1. W razie niewydania interpretacji indywidualnej w terminie\nokreślonym w art. 14d uznaje się, że w dniu następującym po dniu, w którym\nupłynął termin wydania interpretacji, została wydana interpretacja stwierdzająca\nprawidłowość stanowiska wnioskodawcy w pełnym zakresie."
+
+[[jednostka]]
+jednostka = "art. 150 § 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "22aa5ade6a45baab34cda46efc5fe70190354e97b896256fc82749e199775b67"
+tresc = "1)\n\noperator pocztowy w rozumieniu ustawy z dnia 23 listopada 2012 r. – Prawo\npocztowe przechowuje pismo przez okres 14 dni w swojej placówce\npocztowej – w przypadku doręczania pisma przez operatora pocztowego;"
+
+[[jednostka]]
+jednostka = "art. 150 § 4"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "096c158bcd756cdbdc28a86c911289df94d13360b55e8420f67a3567535c2677"
+tresc = "§ 4. W przypadku niepodjęcia pisma, doręczenie uważa się za dokonane\nz upływem ostatniego dnia okresu, o którym mowa w § 1, a pismo pozostawia się\nw aktach sprawy."
+
+[[jednostka]]
+jednostka = "art. 153 § 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "74d11926e89f3bbd74b8471c8b0ee354e77b368a44ffcdab2c360a2ec755bcfa"
+tresc = "§ 2. W przypadkach, o których mowa w § 1, uznaje się, że pismo doręczone\nzostało w dniu odmowy jego przyjęcia przez adresata."
+
+[[jednostka]]
 jednostka = "art. 165b § 1"
 
 [[jednostka.wersja]]
@@ -266,6 +448,82 @@ sha256 = "cd2f485cb1f9115e26548980ea56822d8506e149561628db1dd1655379cbdc71"
 tresc = "§ 1. Organy podatkowe właściwe w dniu wszczęcia postępowania\npodatkowego lub kontroli podatkowej do określenia lub ustalenia wysokości\nzobowiązania podatkowego pozostają właściwe we wszystkich sprawach\nzwiązanych ze zobowiązaniem podatkowym, które jest przedmiotem postępowania\nlub kontroli, chociażby w trakcie postępowania lub kontroli nastąpiło zdarzenie\npowodujące zmianę właściwości."
 
 [[jednostka]]
+jednostka = "art. 193a § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "69270eb7a6ad59da50977ffa570442865891ce22610c0819d2cf7788ef4ff38a"
+tresc = "§ 1. W przypadku prowadzenia ksiąg podatkowych przy użyciu\nprogramów komputerowych, organ podatkowy może żądać przekazania całości lub\nczęści tych ksiąg oraz dowodów księgowych za pomocą środków komunikacji\nelektronicznej lub na informatycznych nośnikach danych, w postaci elektronicznej\nodpowiadającej strukturze logicznej, o której mowa w § 2, wskazując rodzaj ksiąg\npodatkowych oraz okres, którego dotyczą."
+
+[[jednostka]]
+jednostka = "art. 223 § 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "5ea9c3342b4f91d105ee66281688b039eea1c8c248801e4b0842f1b3cfad5a9a"
+tresc = "§ 2. Odwołanie wnosi się w terminie 14 dni od dnia doręczenia:\n1)\n\ndecyzji stronie;\n\n2)\n\nzawiadomienia, o którym mowa w art. 103 § 1."
+
+[[jednostka]]
+jednostka = "art. 236 § 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "b36d4eaa68cb554b377af749e9d7420b0ffa4039cc85d00563fa6ef5eaa39232"
+tresc = "§ 2. Zażalenie wnosi się w terminie 7 dni od dnia doręczenia:\n1)\n\npostanowienia stronie;\n\n2)\n\nzawiadomienia, o którym mowa w art. 103 § 1."
+
+[[jednostka]]
+jednostka = "art. 274 § 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2026-04-20
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "c8d990a348d9b184664c32be89e422d318449d0f6b2b32408d59a86d7f4b8ed2"
+tresc = "§ 2. Organ podatkowy:\n\n1)\n\nuwierzytelnia kopię skorygowanej deklaracji, o której mowa w § 1 pkt 1;\n\n2)\n\ndoręcza podatnikowi uwierzytelnioną kopię skorygowanej deklaracji wraz\nz informacją\n\no związanej\n\nz korektą\n\ndeklaracji\n\nzmianie\n\nwysokości\n\nzobowiązania podatkowego, kwoty nadpłaty lub zwrotu podatku albo kwoty\nnadwyżki podatku do przeniesienia lub wysokości straty, albo informacją\no braku takich zmian, oraz pouczeniem o prawie wniesienia sprzeciwu."
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "682c20d794e49bdbbaf64889ba63c5c24af74d7435787f3ca581c922860c2154"
+tresc = "§ 2. W przypadku, o którym mowa w § 1 pkt 1, organ podatkowy doręcza podatnikowi informację o przyczynie korekty oraz związanej z korektą deklaracji zmianie wysokości zobowiązania podatkowego, nadpłaty, zwrotu podatku, podatku naliczonego albo nadwyżki podatku naliczonego nad należnym w rozumieniu przepisów o podatku od towarów i usług do odliczenia w następnych okresach rozliczeniowych, wysokości straty lub podatku do zapłaty, albo informację o braku takich zmian. Informacja ta zawiera pouczenie o prawie wniesienia sprzeciwu."
+
+[[jednostka]]
+jednostka = "art. 274 § 3"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2026-04-20
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "a5d0b972ef7cc849ba0bda1d1e34506f79b982b2dae8a4cafa6d47cc26b2fbad"
+tresc = "§ 3. Na korektę, o której mowa w § 1 pkt 1, podatnik może wnieść sprzeciw\ndo organu, który dokonuje korekty, w terminie 14 dni od dnia doręczenia\nuwierzytelnionej kopii skorygowanej deklaracji. Wniesienie sprzeciwu anuluje\nkorektę."
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "2caaaf07b95a636a870788af2aa0f949507c0345d2cde43504f19fee2903e9b6"
+tresc = "§ 3. Na korektę deklaracji, o której mowa w § 1 pkt 1, podatnik może wnieść sprzeciw do organu, który dokonuje korekty, w terminie 14 dni od dnia doręczenia informacji, o której mowa w § 2. Wniesienie sprzeciwu anuluje korektę."
+
+[[jednostka]]
+jednostka = "art. 274a § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "c38c17ec525c8038499078b97698d3d01d6adba64ad4291c2b75b9fc54510e39"
+tresc = "§ 1. Organ podatkowy może zażądać złożenia wyjaśnień w sprawie\nprzyczyn niezłożenia deklaracji lub sprawozdania finansowego lub wezwać do ich\nzłożenia, jeżeli nie zostały złożone mimo takiego obowiązku."
+
+[[jednostka]]
 jednostka = "art. 282b § 2"
 
 [[jednostka.wersja]]
@@ -302,6 +560,16 @@ eli_tekstu = "DU/2025/111"
 stan_prawny = 2024-12-17
 sha256 = "f6b21b813c69311ba1d93c0ec7c1e9d268fe1bcb66b8476f8f65515dec1793bc"
 tresc = "§ 1. Termin płatności podatku wynosi 14 dni od dnia doręczenia decyzji\n\nustalającej wysokość zobowiązania podatkowego."
+
+[[jednostka]]
+jednostka = "art. 49 § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "c3163100f52c9fdf53983172eba3721cb938135a04845d87c12eedaa4a57796c"
+tresc = "§ 1. W razie wydania decyzji na podstawie art. 67a § 1 pkt 1 lub\npkt 2 nowym terminem płatności jest dzień, w którym, zgodnie z decyzją, powinna\nnastąpić zapłata odroczonego podatku lub zaległości podatkowej wraz z odsetkami\nza zwłokę albo poszczególnych rat, na jakie został rozłożony podatek lub zaległość\npodatkowa wraz z odsetkami za zwłokę."
 
 [[jednostka]]
 jednostka = "art. 53 § 1"
@@ -444,6 +712,16 @@ sha256 = "d469dfc5aed5c1175e508a527295a19161d522bbaa63f04841637dc739c151bc"
 tresc = "Art. 56b. Podwyższoną stawkę odsetek za zwłokę w wysokości 150 % stawki\n\nodsetek za zwłokę stosuje się do zaległości w podatku od towarów i usług oraz w podatku akcyzowym w przypadku:\n1)\n\nzaniżenia zobowiązania podatkowego, zawyżenia kwoty nadpłaty lub zwrotu podatku ujawnionych przez organ podatkowy w toku kontroli podatkowej, kontroli celno-skarbowej lub postępowania podatkowego,\n\n2)\n\nkorekty deklaracji:\na)\n\nzłożonej po doręczeniu zawiadomienia o zamiarze wszczęcia kontroli podatkowej, a w przypadkach gdy nie stosuje się zawiadomienia – po zakończeniu kontroli podatkowej,\n\nb)\n\ndokonanej w wyniku czynności sprawdzających,\n\nc)\n\nzłożonej po doręczeniu upoważnienia do przeprowadzenia kontroli celno-skarbowej\n\n– jeżeli kwota zaniżenia zobowiązania podatkowego, zawyżenia kwoty nadpłaty lub zwrotu podatku przekracza 25 % kwoty należnej i jest wyższa niż pięciokrotna wysokość minimalnego wynagrodzenia w rozumieniu ustawy z dnia 10 października\n2002 r. o minimalnym wynagrodzeniu za pracę (Dz. U. z 2024 r. poz. 1773), obowiązującego w dniu następującym po dniu upływu terminu płatności zobowiązania lub terminu zwrotu;\n3)\n\nujawnienia przez organ podatkowy w toku czynności sprawdzających, kontroli podatkowej,\n\nkontroli\n\ncelno-skarbowej\n\nlub\n\npostępowania\n\npodatkowego\n\nniezłożenia deklaracji, mimo ciążącego obowiązku oraz braku zapłaty podatku."
 
 [[jednostka]]
+jednostka = "art. 56b pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "f6ab0bf3079db7f241806aa91b6065e61cd9e10f5afa91810baae4ac795aaef3"
+tresc = "1)\n\nzaniżenia zobowiązania podatkowego, zawyżenia kwoty nadpłaty lub zwrotu\npodatku ujawnionych przez organ podatkowy w toku kontroli podatkowej,\nkontroli celno-skarbowej lub postępowania podatkowego,"
+
+[[jednostka]]
 jednostka = "art. 56b pkt 2"
 
 [[jednostka.wersja]]
@@ -580,6 +858,36 @@ sha256 = "6613b2deb6dd04e41fad79e62c1f69e617758e444ba03410ac1251b0e43a6c88"
 tresc = "1)\n\ndo\n\nzapłaty\n\npodatków\n\nniezwiązanych\n\nz prowadzoną\n\ndziałalnością\n\ngospodarczą;"
 
 [[jednostka]]
+jednostka = "art. 61b § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "c5b8ca40b748893749f0204fee871a1ff1fa21243b5a4d0724f8120cc26989b3"
+tresc = "§ 1. Wpłata podatków, opłat oraz niepodatkowych należności\nbudżetowych dokonywana na rachunek urzędu skarbowego jest realizowana przy\nużyciu rachunku bankowego urzędu skarbowego albo identyfikującego podatnika,\npłatnika\n\nlub\n\nurząd\n\nskarbowy\n\nindywidualnego\n\nrachunku\n\npodatkowego\n\n(mikrorachunek podatkowy)."
+
+[[jednostka]]
+jednostka = "art. 61b § 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "befc6eef0f0b043dffd17e5c03fb5c6a11adc67ae30b99310270406590506cae"
+tresc = "§ 2. Struktura mikrorachunku podatkowego jest zgodna z formatem Numeru\nRachunku Bankowego i zawiera:\n1)\n\nliczbę kontrolną;\n\n2)\n\nnumer rozliczeniowy jednostki organizacyjnej banku;\n\n3)\n\nnumer porządkowy rachunku bankowego, w skład którego wchodzi\nidentyfikator podatkowy podatnika lub płatnika albo kod urzędu skarbowego."
+
+[[jednostka]]
+jednostka = "art. 61b § 2 pkt 3"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "4a8ee1d5ee06383853913313f915a928eabeea4e209fb81e3430da808857d6af"
+tresc = "3)\n\nnumer porządkowy rachunku bankowego, w skład którego wchodzi\nidentyfikator podatkowy podatnika lub płatnika albo kod urzędu skarbowego."
+
+[[jednostka]]
 jednostka = "art. 62 § 1a"
 
 [[jednostka.wersja]]
@@ -636,6 +944,34 @@ sha256 = "c083381f360cfebcc85416b9fab084c9e7bb2eb43815d404f34f0d842ba8df6b"
 tresc = "§ 3. W przypadku zaliczenia wpłaty, zaliczenia nadpłaty lub zaliczenia zwrotu podatku na poczet zaległości podatkowej, niepokrywających w całości zaległości podatkowej wraz z odsetkami za zwłokę, przepisu § 1 nie stosuje się do części podatku i odsetek za zwłokę, pokrywanych zgodnie z art. 55 § 2 z zaliczanej wpłaty, zaliczanej nadpłaty lub zaliczanego zwrotu podatku."
 
 [[jednostka]]
+jednostka = "art. 67a § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2026-04-20
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "271bdf5debb1fcf3a816152f0659e963eeb11613d93e398da8cfdd9a0fbab49b"
+tresc = "§ 1. Organ podatkowy, na wniosek podatnika, z zastrzeżeniem\nart. 67b, w przypadkach uzasadnionych ważnym interesem podatnika lub interesem\npublicznym, może:\n1)\n\nodroczyć termin płatności podatku lub rozłożyć zapłatę podatku na raty;\n\n2)\n\nodroczyć lub rozłożyć na raty zapłatę zaległości podatkowej wraz z odsetkami\nza zwłokę lub odsetki od nieuregulowanych w terminie zaliczek na podatek;\n\n3)\n\numorzyć w całości lub w części zaległości podatkowe, odsetki za zwłokę lub\nopłatę prolongacyjną."
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "fb24fb68711119310298fbd21cd88b8290e58f9172659106bcd022593f0be9f1"
+tresc = "§ 1. Organ podatkowy, na wniosek podatnika, z zastrzeżeniem art. 67b, w przypadkach uzasadnionych ważnym interesem podatnika lub interesem publicznym, może:\n1) odroczyć termin płatności podatku lub rozłożyć zapłatę podatku na raty;\n2) odroczyć lub rozłożyć na raty zapłatę zaległości podatkowej wraz z odsetkami za zwłokę lub odsetki od nieuregulowanych w terminie zaliczek na podatek;\n3) umorzyć w całości albo w części podatek, zaległość podatkową, odsetki za zwłokę lub opłatę prolongacyjną."
+
+[[jednostka]]
+jednostka = "art. 67a § 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "d922fa6b0682194313d51cc08b4793e521406d23797edc42b0a4caf114699e89"
+tresc = "2)\n\nodroczyć lub rozłożyć na raty zapłatę zaległości podatkowej wraz z odsetkami\nza zwłokę lub odsetki od nieuregulowanych w terminie zaliczek na podatek;"
+
+[[jednostka]]
 jednostka = "art. 67a § 13"
 
 [[jednostka.wersja]]
@@ -686,6 +1022,46 @@ sha256 = "b9dec88d33a1646e04a33dad0dbe965e64ee931150aafc8525f366c709ce7092"
 tresc = "§ 1. Zobowiązanie podatkowe przedawnia się z upływem 5 lat, licząc od końca roku kalendarzowego, w którym upłynął termin płatności podatku."
 
 [[jednostka]]
+jednostka = "art. 73 § 2 pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "dd749dbbd59c467a2951b122ec6c1c79568716b36f46d374cb07af7baaf4286c"
+tresc = "1)\n\nzeznania rocznego – dla podatników podatku dochodowego;"
+
+[[jednostka]]
+jednostka = "art. 76b § 1a pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "76c030aefca2136166485f45a0f2cf0a3453559e5ba07eaa3769fb2461ef0669"
+tresc = "2) 30 dni od dnia złożenia deklaracji wykazującej zwrot podatku lub korekty takiej deklaracji."
+
+[[jednostka]]
+jednostka = "art. 76b § 1c pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "2b91055d7478d85a579d7c39be7a6b171b82c3fcd0589caafe223bf5b46341f6"
+tresc = "2) deklaracji wykazującej zwrot podatku lub korekty takiej deklaracji, jeżeli podatek nie został zwrócony w terminie 30 dni od dnia jej złożenia;"
+
+[[jednostka]]
+jednostka = "art. 76b § 1d"
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "b6ce436f5a1c9d24ad41f7edf9680acc3ddc0a05ac683f698ddeb85dc016a4a6"
+tresc = "§ 1d. Jeżeli odrębne przepisy nie stanowią inaczej, do oprocentowania zwrotu podatku stosuje się odpowiednio przepisy art. 78 § 1 i 2."
+
+[[jednostka]]
 jednostka = "art. 77 § 1"
 
 [[jednostka.wersja]]
@@ -710,6 +1086,72 @@ eli_tekstu = "DU/2026/622"
 stan_prawny = 2026-04-21
 sha256 = "4bd9b4ef0cd15eb3d6d4a07ff1590472bf36b327f8503848f56b6793c927e6b5"
 tresc = "§ 1. Nadpłata podlega zwrotowi w terminie:\n1) 30 dni od dnia wydania nowej decyzji – jeżeli nadpłata powstała w związku z uchyleniem albo stwierdzeniem nieważności decyzji;\n2) 30 dni od dnia wydania decyzji stwierdzającej nadpłatę lub określającej wysokość nadpłaty;\n3) 30 dni od dnia wydania decyzji o zmianie, uchyleniu albo stwierdzeniu nieważności decyzji albo od dnia doręczenia organowi podatkowemu odpisu orzeczenia sądu administracyjnego ze stwierdzeniem jego prawomocności, uchylającego decyzję albo stwierdzającego jej nieważność – jeżeli w związku z uchyleniem albo stwierdzeniem nieważności decyzji nie wystąpi obowiązek wydania nowej decyzji;\n4) 30 dni od dnia złożenia wniosku, o którym mowa w art. 74;\n4a) 30 dni od dnia wejścia w życie orzeczenia Trybunału Konstytucyjnego lub publikacji sentencji orzeczenia Trybunału Sprawiedliwości Unii Europejskiej w Dzienniku Urzędowym Unii Europejskiej lub od dnia, w którym uchylono lub zmieniono w całości lub w części akt normatywny, jeżeli wniosek, o którym mowa w art. 74, został złożony przed terminem wejścia w życie orzeczenia Trybunału Konstytucyjnego lub publikacji sentencji orzeczenia Trybunału Sprawiedliwości Unii Europejskiej w Dzienniku Urzędowym Unii Europejskiej;\n5) 3 miesięcy od dnia złożenia zeznania lub deklaracji, o których mowa w art. 73 § 2 pkt 1–3, z zastrzeżeniem pkt 5a i § 2;\n5a) 45 dni od dnia złożenia za pomocą środków komunikacji elektronicznej zeznania, o którym mowa w art. 73 § 2 pkt 1, przez podatników podatku dochodowego od osób fizycznych, z zastrzeżeniem § 2;\n6) 2 miesięcy od dnia złożenia:\na) skorygowanej deklaracji, o której mowa w art. 165 § 8a,\nb) skorygowanej deklaracji wraz z umową spółki – w przypadku, o którym mowa w art. 81 § 1a\n– lecz niewcześniej niż w terminie 3 miesięcy od dnia złożenia zeznania lub deklaracji, o których mowa w art. 73 § 2, albo 45 dni od dnia złożenia za pomocą środków komunikacji elektronicznej zeznania, o którym mowa w art. 73 § 2 pkt 1, przez podatników podatku dochodowego od osób fizycznych;\n7) (uchylony)"
+
+[[jednostka]]
+jednostka = "art. 77 § 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "f40e33326cb1d1b2aefe0e73f5a1aab027c2e5e51db08108c00d2860d3bd320c"
+tresc = "1)\n\n30 dni od dnia wydania nowej decyzji – jeżeli nadpłata powstała w związku\nz uchyleniem albo stwierdzeniem nieważności decyzji;"
+
+[[jednostka]]
+jednostka = "art. 77 § 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2024-12-16
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "8b7527080a0f46406a893cededd7eb44f006fabbced158f6e9a5658e57679d5a"
+tresc = "2)\n\n30 dni od dnia wydania decyzji stwierdzającej nadpłatę lub określającej\nwysokość nadpłaty;\n\n30 dni od dnia wydania decyzji o zmianie, uchyleniu albo stwierdzeniu\nnieważności decyzji – jeżeli w związku z uchyleniem albo stwierdzeniem\nnieważności decyzji nie wystąpi obowiązek wydania nowej decyzji;"
+
+[[jednostka.wersja]]
+od = 2024-12-17
+eli_tekstu = "DU/2025/111"
+stan_prawny = 2024-12-17
+sha256 = "1e15fe664cee56b467dd3a92c775eeb5edaad59c2df19a04df2d27b25d24026b"
+tresc = "2)\n\n30 dni od dnia wydania decyzji stwierdzającej nadpłatę lub określającej wysokość nadpłaty;"
+
+[[jednostka]]
+jednostka = "art. 77 § 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2024-12-17
+do = 2026-04-20
+eli_tekstu = "DU/2025/111"
+stan_prawny = 2024-12-17
+sha256 = "88751e73c7ea01964dd1062ec45876b56a464928ffd65a499437c328d6a408d5"
+tresc = "3)\n\n30 dni od dnia wydania decyzji o zmianie, uchyleniu albo stwierdzeniu nieważności decyzji – jeżeli w związku z uchyleniem albo stwierdzeniem nieważności decyzji nie wystąpi obowiązek wydania nowej decyzji;"
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "d17437e17c997e9b2eba6aa3fb5f4d3fe3f49f77c1844e7972eeb47b621e4976"
+tresc = "3) 30 dni od dnia wydania decyzji o zmianie, uchyleniu albo stwierdzeniu nieważności decyzji albo od dnia doręczenia organowi podatkowemu odpisu orzeczenia sądu administracyjnego ze stwierdzeniem jego prawomocności, uchylającego decyzję albo stwierdzającego jej nieważność – jeżeli w związku z uchyleniem albo stwierdzeniem nieważności decyzji nie wystąpi obowiązek wydania nowej decyzji;"
+
+[[jednostka]]
+jednostka = "art. 77 § 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "0a4ae92c6e717eec0b92434650df10447954e644a0c32570b5010f04eeb38160"
+tresc = "4)\n\n30 dni od dnia złożenia wniosku, o którym mowa w art. 74;"
+
+[[jednostka]]
+jednostka = "art. 77 § 1 pkt 4a"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "d9757399c68621a619442b0c8fc62d1580073435706bdd708073f8ab174d6b06"
+tresc = "4a) 30 dni od dnia wejścia w życie orzeczenia Trybunału Konstytucyjnego lub\npublikacji sentencji orzeczenia Trybunału Sprawiedliwości Unii Europejskiej\nw Dzienniku Urzędowym Unii Europejskiej lub od dnia, w którym uchylono\nlub zmieniono w całości lub w części akt normatywny, jeżeli wniosek,\no którym mowa w art. 74, został złożony przed terminem wejścia w życie\norzeczenia Trybunału Konstytucyjnego lub publikacji sentencji orzeczenia\nTrybunału Sprawiedliwości Unii Europejskiej w Dzienniku Urzędowym Unii\nEuropejskiej;"
 
 [[jednostka]]
 jednostka = "art. 77 § 1 pkt 5"
@@ -738,6 +1180,24 @@ eli_tekstu = "DU/2025/111"
 stan_prawny = 2024-12-17
 sha256 = "310512f9c557c9eea2aff1688041ec2c2b737919ce95c8e6800e8423ce5da92c"
 tresc = "5a) 45 dni od dnia złożenia za pomocą środków komunikacji elektronicznej zeznania, o którym mowa w art. 73 § 2 pkt 1, przez podatników podatku dochodowego od osób fizycznych, z zastrzeżeniem § 2;"
+
+[[jednostka]]
+jednostka = "art. 77 § 1 pkt 6"
+
+[[jednostka.wersja]]
+od = 2024-12-17
+do = 2026-04-20
+eli_tekstu = "DU/2025/111"
+stan_prawny = 2024-12-17
+sha256 = "a6450b8c946bfe7b975c85c83a85157b308e8d48bbf359cf62e6e4d933346572"
+tresc = "6)\n\n2 miesięcy od dnia złożenia wniosku o stwierdzenie nadpłaty wraz ze:\na)\n\nskorygowanym zeznaniem (deklaracją) – w przypadkach, o których mowa w art. 75 § 3,\n\nb)\n\nskorygowanym zeznaniem (deklaracją) i z umową spółki aktualną na dzień rozwiązania spółki – w przypadku, o którym mowa w art. 75 § 3a\n\n– lecz nie wcześniej niż w terminie 3 miesięcy od dnia złożenia zeznania lub deklaracji, o których mowa w art. 73 § 2, albo 45 dni od dnia złożenia za pomocą środków komunikacji elektronicznej zeznania, o którym mowa w art. 73 § 2 pkt\n1, przez podatników podatku dochodowego od osób fizycznych."
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "df9b6f7ff77a62259528597a82d4dec14e44c48846b7cc90d3c517d20da2cf20"
+tresc = "6) 2 miesięcy od dnia złożenia:\na) skorygowanej deklaracji, o której mowa w art. 165 § 8a,\nb) skorygowanej deklaracji wraz z umową spółki – w przypadku, o którym mowa w art. 81 § 1a\n– lecz niewcześniej niż w terminie 3 miesięcy od dnia złożenia zeznania lub deklaracji, o których mowa w art. 73 § 2, albo 45 dni od dnia złożenia za pomocą środków komunikacji elektronicznej zeznania, o którym mowa w art. 73 § 2 pkt 1, przez podatników podatku dochodowego od osób fizycznych;"
 
 [[jednostka]]
 jednostka = "art. 77 § 2"
@@ -774,6 +1234,120 @@ eli_tekstu = "DU/2023/2383"
 stan_prawny = 2023-11-06
 sha256 = "f9a9db967bdb0a13d0941ba135a4397467010ea91cd4bc4e50c6ca025e6d5a07"
 tresc = "3)\n\n3 miesięcy od dnia jej skorygowania – w innych przypadkach niż określone w\npkt 1 i 2."
+
+[[jednostka]]
+jednostka = "art. 78 § 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "169ff8f251457f976dc6583aefce37a0837a1e84facc21805bc79a4e2c687e1b"
+tresc = "§ 1. Nadpłaty podlegają oprocentowaniu w wysokości równej\n\nwysokości odsetek za zwłokę, o których mowa w art. 56 § 1, pobieranych od\nzaległości podatkowych."
+
+[[jednostka]]
+jednostka = "art. 78 § 2"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "245ebc77d3cde5a6d36d79b60143d87c5b21600eb93113c950381d624ece6994"
+tresc = "§ 2. Nadpłaty, których wysokość nie przekracza dwukrotności kosztów\nupomnienia w postępowaniu egzekucyjnym, nie podlegają oprocentowaniu."
+
+[[jednostka]]
+jednostka = "art. 78 § 3 pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2026-04-20
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "e9f8b488eef7db0b4c2c2e199a857b5ea2c53304a5be994e6882e19c5ed66144"
+tresc = "1)\n\nw przypadkach przewidzianych w art. 77 § 1 pkt 1 i 3 – od dnia powstania\nnadpłaty, a jeżeli organ podatkowy nie przyczynił się do powstania przesłanki\nzmiany lub uchylenia decyzji, a nadpłata nie została zwrócona w terminie –\nod dnia wydania decyzji o zmianie lub uchyleniu decyzji;"
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "09b40fc2b940b69413cfd467a07967d49bf82ffe63546969671c3fa1450b0235"
+tresc = "1) w przypadkach przewidzianych w art. 77 § 1 pkt 1 i 3 – od dnia powstania nadpłaty, a jeżeli organ podatkowy nie przyczynił się do powstania przesłanki zmiany albo uchylenia decyzji, a nadpłata nie została zwrócona w terminie – odpowiednio od dnia wydania decyzji o zmianie albo uchyleniu decyzji albo od dnia wydania orzeczenia sądu administracyjnego o uchyleniu decyzji albo stwierdzeniu jej nieważności;"
+
+[[jednostka]]
+jednostka = "art. 78 § 3 pkt 3"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2026-04-20
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "8acc52678b9334ff18d9b18da43b7efb9f17c0d631e3582868d9e203bc051dcf"
+tresc = "3)\n\nw przypadkach przewidzianych w art. 77 § 1 pkt 2 i pkt 6 – od dnia złożenia\nwniosku o stwierdzenie nadpłaty wraz ze skorygowanym zeznaniem\n(deklaracją):\na)\n\njeżeli nadpłata nie została zwrócona w terminie 30 dni od dnia wydania\ndecyzji stwierdzającej nadpłatę,\n\nb)\n\njeżeli decyzja stwierdzająca nadpłatę nie została wydana w terminie\n2 miesięcy od dnia złożenia wniosku o stwierdzenie nadpłaty, chyba że\ndo opóźnienia w wydaniu decyzji przyczynił się podatnik, płatnik lub\ninkasent,\n\nc)\n\njeżeli nadpłata nie została zwrócona w terminie, o którym mowa\nw art. 77 § 1 pkt 6, chyba że do opóźnienia w zwrocie nadpłaty\nprzyczynił się podatnik, płatnik lub inkasent;"
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "2aa96fd9c3e472c6072764431e9f988cb671dc2cc3dc6bf8d820f29ab9601329"
+tresc = "3) w przypadkach przewidzianych w art. 77 § 1 pkt 2:\na) od dnia złożenia wniosku o stwierdzenie nadpłaty albo skorygowanej deklaracji, o której mowa w art. 165 § 8a:\n– jeżeli nadpłata nie została zwrócona w terminie 30 dni od dnia wydania\n\ndecyzji stwierdzającej nadpłatę,\n– jeżeli decyzja stwierdzająca nadpłatę nie została wydana w terminie\n\n2 miesięcy od dnia złożenia wniosku o stwierdzenie nadpłaty albo\n\nskorygowanej deklaracji, o której mowa w art. 165 § 8a, chyba że do\n\nopóźnienia w wydaniu decyzji przyczynił się podatnik, płatnik lub\n\ninkasent,\nb) od dnia powstania nadpłaty, jeżeli nadpłata powstała w wyniku zastosowania się do interpretacji indywidualnej, która następnie została zmieniona, której wygaśnięcie stwierdzono albo która została uchylona prawomocnym orzeczeniem sądu administracyjnego;"
+
+[[jednostka]]
+jednostka = "art. 78 § 3 pkt 3a"
+
+[[jednostka.wersja]]
+od = 2024-12-17
+eli_tekstu = "DU/2025/111"
+stan_prawny = 2024-12-17
+sha256 = "4604b24e220eeb54198be7cccea3a1bf6a65b940ab15fb1a8481a0d9215fa664"
+tresc = "3a) w przypadkach przewidzianych w art. 77 § 1 pkt 4 i 4a – od dnia powstania nadpłaty;"
+
+[[jednostka]]
+jednostka = "art. 78 § 3 pkt 3b"
+
+[[jednostka.wersja]]
+od = 2026-04-21
+eli_tekstu = "DU/2026/622"
+stan_prawny = 2026-04-21
+sha256 = "e95aeb15d3f91b9dbf5497f25635f10de8f7c66ee3c459d5ff983ed3501d5d10"
+tresc = "3b) w przypadkach przewidzianych w art. 77 § 1 pkt 6:\na) od dnia złożenia skorygowanej deklaracji, jeżeli nadpłata nie została zwrócona w terminie, o którym mowa w tym przepisie, chyba że do opóźnienia w zwrocie nadpłaty przyczynił się podatnik, płatnik lub inkasent,\nb) od dnia powstania nadpłaty, jeżeli nadpłata powstała w wyniku zastosowania się do interpretacji indywidualnej, która następnie została zmieniona, której wygaśnięcie stwierdzono albo która została uchylona prawomocnym orzeczeniem sądu administracyjnego;"
+
+[[jednostka]]
+jednostka = "art. 78 § 3 pkt 4"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "e58747b52617892df385531c282f30147a68c2dcdb3b9ac674f798af8b04049d"
+tresc = "4)\n\nw przypadku przewidzianym w art. 77 § 1 pkt 5 i § 2 pkt 2 i 3 – od dnia\npowstania nadpłaty, jeżeli nadpłata nie została zwrócona w terminie\n3 miesięcy od dnia złożenia zeznania lub deklaracji, o których mowa\n\nw art. 73 § 2 pkt 1–3, lub od dnia skorygowania zeznania lub deklaracji\nw trybie art. 274 lub art. 274a;"
+
+[[jednostka]]
+jednostka = "art. 78 § 3 pkt 4a"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "57f0460ef47eacc735beec47aa17fccac3a399f4e27db2290a75e5a310bcd6dc"
+tresc = "4a) w przypadkach przewidzianych w art. 77 § 1 pkt 5a i § 2 pkt 1 – od dnia\npowstania nadpłaty, jeżeli nadpłata nie została zwrócona w terminie 45 dni od\ndnia złożenia zeznania, o którym mowa w art. 73 § 2 pkt 1, lub od dnia\nskorygowania zeznania w trybie art. 274 lub art. 274a;"
+
+[[jednostka]]
+jednostka = "art. 78 § 4"
+
+[[jednostka.wersja]]
+od = 2023-11-06
+do = 2024-12-16
+eli_tekstu = "DU/2023/2383"
+stan_prawny = 2023-11-06
+sha256 = "2b57c032fa0f41212476ef2ac72615547ec240886caa809dc5be3b4ef17535ca"
+tresc = "§ 4. Oprocentowanie z tytułu nadpłaty przysługuje do dnia zwrotu nadpłaty,\n\nzaliczenia jej na poczet zaległych lub bieżących zobowiązań podatkowych lub dnia\nzłożenia wniosku o zaliczenie nadpłaty na poczet przyszłych zobowiązań\npodatkowych, z zastrzeżeniem § 5 pkt 2."
+
+[[jednostka.wersja]]
+od = 2024-12-17
+eli_tekstu = "DU/2025/111"
+stan_prawny = 2024-12-17
+sha256 = "4beb3912e6de104c6829e60e8e302de1b156415b346809831da3af83f1d031d5"
+tresc = "§ 4. Oprocentowanie z tytułu nadpłaty przysługuje do dnia zwrotu nadpłaty,\n\nzaliczenia jej na poczet zaległych lub bieżących zobowiązań podatkowych lub dnia złożenia wniosku o zaliczenie nadpłaty na poczet przyszłych zobowiązań podatkowych."
 
 [[jednostka]]
 jednostka = "art. 81 § 2b"

@@ -1,0 +1,51 @@
+opis = "Najem prywatny od podmiotu powiązanego 15.06.2027 w punkcie 4: odmowa, bo od 2027 r. taki najem jest w punkcie 1b po 17 %, a nie w punkcie 4."
+na_dzien = 2027-06-15
+brak = ["wczesniej_punkt4"]
+
+[[pominiete]]
+pole = "przychod"
+powod = "Odmowa przychodzi przed liczeniem kwoty, więc przychód nie wchodzi do wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "limit_malzonkow"
+powod = "Oswiadczenie małżonków nie zmienia odmowy."
+podstawy = []
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+punkt = "P4"
+zrodlo = "NAJEM_PRYWATNY"
+przychod = "50000.00"
+powiazany = true
+limit_malzonkow = false
+
+[odmowa]
+kod = "ryczalt.najem_powiazany_punkt_1b"
+pole = "punkt"
+z = ["dane.punkt", "dane.zrodlo", "dane.powiazany"]
+podstawy = [1]
+
+[autor]
+sesja = "148-U1-Ryczalt"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 1 pkt 1 lit. b"
+cytat = "z tytułu umowy najmu, dzierżawy lub umowy o podobnym charakterze, własności intelektualnej i podobnych produktów, z wyłączeniem prac chronionych prawem autorskim, zawartej z podmiotem powiązanym, niezależnie od tego, czy przychody te są kwalifikowane do przychodów, o których mowa w art. 6 ust. 1a"
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 3 pkt 3 lit. a"
+cytat = "w art. 12 ust. 1 pkt 1 otrzymuje brzmienie: 1) 17 % przychodów"
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 4 ust. 1"
+cytat = "stosuje się do dochodów (przychodów) uzyskanych od dnia 1 stycznia 2027 r."

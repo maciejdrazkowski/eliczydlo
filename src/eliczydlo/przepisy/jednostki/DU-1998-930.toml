@@ -2,6 +2,16 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 10"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "0743e073244d4a61cd2fdf4bbd6b3b676132f3d777d104e0bb01130caa0fde6e"
+tresc = "Art. 10. Zwolnienia\n\nod\n\npodatku\n\ndochodowego,\n\no których\n\nmowa\n\nw art. 21 ust. 1 pkt 28a, 29, 29aa, 29b, 43, 46, 46c, 47a, 71a, 102a, 111, 114, 121, 121a,\n122, 125, 125a, 129, 131a, 136, 137, 155 i 160 ustawy o podatku dochodowym, stosuje\nsię\n\nodpowiednio\n\ndo\n\npodatników\n\nopłacających\n\nryczałt\n\nod\n\nprzychodów\n\newidencjonowanych."
+
+[[jednostka]]
 jednostka = "art. 11 ust. 1"
 
 [[jednostka.wersja]]
@@ -462,6 +472,24 @@ sha256 = "6182199a2e2f8a487e7b0a221d76ac0b6a6d8dc5ce404cd7a40ca50794efe3fd"
 tresc = "13. W przypadku małżonków, którzy złożyli oświadczenie określone w ust. 6,\nkwota przychodów, o której mowa w ust. 1 pkt 4, wynosi 200 000 zł."
 
 [[jednostka]]
+jednostka = "art. 12 ust. 3"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+do = 2025-06-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "3199e451d73893cc153b885438e03ba0afdeeb5206f864ae0ee32adeae20f337"
+tresc = "3. Jeżeli podatnik obowiązany do prowadzenia ewidencji przychodów prowadzi\ndziałalność, z której przychody są opodatkowane różnymi stawkami określonymi\nw ust. 1, ryczałt od przychodów ewidencjonowanych ustala się według stawki\nwłaściwej dla przychodów z każdego rodzaju działalności, pod warunkiem, że\newidencja przychodów jest prowadzona w sposób umożliwiający określenie\nprzychodów z każdego rodzaju działalności. W przypadku gdy podatnik, o którym\nmowa w zdaniu poprzednim, nie prowadzi ewidencji w sposób zapewniający ustalenie\nprzychodów\n\ndla\n\nkażdego\n\nrodzaju\n\ndziałalności,\n\nryczałt\n\nod\n\nprzychodów\n\newidencjonowanych wynosi 8,5 % przychodów, z tym że w przypadku osiągania\nrównież przychodów, o których mowa w:\n1)\n\nust. 1 pkt 1, ryczałt wynosi 17 %;\nust. 1 pkt 2, ryczałt wynosi 15 %;\n\n2a) ust. 1 pkt 2a, ryczałt wynosi 14 %;\n2b) ust. 1 pkt 2b, ryczałt wynosi 12 %;\n3)\n\nust. 1 pkt 3, ryczałt wynosi 10 %;\n\n4)\n\nust. 1 pkt 4, ryczałt wynosi 12,5 %."
+
+[[jednostka.wersja]]
+od = 2025-06-12
+eli_tekstu = "DU/2025/843"
+stan_prawny = 2025-06-12
+sha256 = "c062501389a9667101e0f86392b384235b6f199eb3bd1871b1183ec8c7236000"
+tresc = "3. Jeżeli podatnik obowiązany do prowadzenia ewidencji przychodów prowadzi działalność, z której przychody są opodatkowane różnymi stawkami określonymi w ust. 1, ryczałt od przychodów ewidencjonowanych ustala się według stawki właściwej dla przychodów z każdego rodzaju działalności, pod warunkiem, że ewidencja przychodów jest prowadzona w sposób umożliwiający określenie przychodów z każdego rodzaju działalności. W przypadku gdy podatnik, o którym mowa w zdaniu poprzednim, nie prowadzi ewidencji w sposób zapewniający ustalenie przychodów dla każdego rodzaju działalności, ryczałt od przychodów ewidencjonowanych wynosi 8,5 % przychodów, z tym że w przypadku osiągania również przychodów, o których mowa w:\n1) ust. 1 pkt 1, ryczałt wynosi 17 %;\n2) ust. 1 pkt 2, ryczałt wynosi 15 %;\n2a) ust. 1 pkt 2a, ryczałt wynosi 14 %;\n2b) ust. 1 pkt 2b, ryczałt wynosi 12 %;\n3) ust. 1 pkt 3, ryczałt wynosi 10 %;\n4) ust. 1 pkt 4, ryczałt wynosi 12,5 %."
+
+[[jednostka]]
 jednostka = "art. 12 ust. 5"
 
 [[jednostka.wersja]]
@@ -490,6 +518,16 @@ eli_tekstu = "DU/2024/776"
 stan_prawny = 2024-04-11
 sha256 = "1762e77f3ecdbdd74fb1a674214c2565398f82cda7eef0f0723fc091bdd9bf47"
 tresc = "8a. Wybór zasady opodatkowania całości przychodu przez jednego z\nmałżonków, wyrażony w oświadczeniu, o którym mowa w ust. 6, dotyczy również lat\nnastępnych, chyba że w terminie do 20. dnia miesiąca następującego po miesiącu,\nw którym został otrzymany pierwszy w roku podatkowym przychód, albo do końca\nroku podatkowego, jeżeli pierwszy taki przychód otrzymany został w grudniu roku\npodatkowego, małżonkowie zawiadomią na piśmie właściwego naczelnika urzędu\nskarbowego o rezygnacji z opodatkowania całości przychodu przez jednego z\nmałżonków."
+
+[[jednostka]]
+jednostka = "art. 15 ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "82dcc0ae528ca4ff283a97973e7cd9944432e91e82e8796a6b441850fe432536"
+tresc = "1. Podatnicy oraz spółki, których wspólnicy są opodatkowani w formie\nryczałtu\n\nod\n\nprzychodów\n\newidencjonowanych,\n\nsą\n\nobowiązani\n\nposiadać\n\ni\n\nprzechowywać dowody zakupu towarów, prowadzić wykaz środków trwałych oraz\nwartości niematerialnych i prawnych oraz, odrębnie za każdy rok podatkowy,\newidencję przychodów, zwaną dalej „ewidencją”, z zastrzeżeniem ust. 3."
 
 [[jednostka]]
 jednostka = "art. 15 ust. 12"
@@ -542,6 +580,26 @@ sha256 = "28cf6678a7198f8cdee9a02ba8e5db104b785590f41887985508e4ed258a6ee4"
 tresc = "3f. Przy\n\nobliczaniu\n\nryczałtu\n\nod\n\nprzychodów\n\newidencjonowanych\n\nza\n\nposzczególne miesiące albo kwartały podatnicy dokonują zwiększenia albo\nzmniejszenia, o którym mowa w art. 11 ust. 4–17 i 19–21."
 
 [[jednostka]]
+jednostka = "art. 22 ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "30062224f6ba78a2bfe78c17e69731615600b61a058dcaa0a8e1795ee468bced"
+tresc = "1. W razie utraty warunków do opodatkowania ryczałtem od\nprzychodów ewidencjonowanych podatnik jest obowiązany, poczynając od dnia,\nw którym nastąpiła utrata tych warunków, zaprowadzić właściwe księgi – chyba, że\njest zwolniony z tego obowiązku – i opłacać podatek dochodowy na ogólnych\nzasadach."
+
+[[jednostka]]
+jednostka = "art. 22 ust. 3"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "90066c6550416ba0ead0e124dafde7f85d09bd49e4d6575e61667026f3ad61a5"
+tresc = "3. Za utratę warunków do opodatkowania ryczałtem od przychodów\newidencjonowanych, o której mowa w ust. 1, uważa się również niespełnienie, w\ntrakcie roku podatkowego, warunków określonych w art. 20 ust. 1c ustawy o podatku\ndochodowym. W przypadku gdy podatnik prowadzi równocześnie pozarolniczą\n\ndziałalność gospodarczą samodzielnie, utrata warunków dotyczy również przychodów\nosiąganych z działalności gospodarczej prowadzonej samodzielnie."
+
+[[jednostka]]
 jednostka = "art. 4 ust. 1 pkt 1"
 
 [[jednostka.wersja]]
@@ -552,6 +610,16 @@ sha256 = "eea833161af9be4ddf2e7163208fe8cd949e76b54a667bda26e9e927c85a384b"
 tresc = "1)\n\ndziałalność\n\nusługowa\n\n–\n\npozarolniczą\n\ndziałalność\n\ngospodarczą,\n\nktórej\n\nprzedmiotem są czynności zaliczone do usług zgodnie z Polską Klasyfikacją\nWyrobów i Usług (PKWiU) wprowadzoną rozporządzeniem Rady Ministrów\nz dnia 4 września 2015 r. w sprawie Polskiej Klasyfikacji Wyrobów i Usług\n(PKWiU) (Dz. U. poz. 1676, z 2017 r. poz. 2453, z 2018 r. poz. 2440, z 2019 r.\npoz. 2554 oraz z 2020 r. poz. 556), z zastrzeżeniem pkt 2 i 3;"
 
 [[jednostka]]
+jednostka = "art. 4 ust. 1 pkt 11"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "ab07f02919008deed2da432a718e0ceaed38365247788e8ba7c9339ad9e573e6"
+tresc = "11) wolny zawód – pozarolniczą działalność gospodarczą wykonywaną osobiście\nprzez\n\ntłumaczy,\n\nadwokatów,\n\nnotariuszy,\n\nradców\n\nprawnych,\n\nbiegłych\n\nrewidentów, księgowych, agentów ubezpieczeniowych, agentów oferujących\nubezpieczenia\n\nuzupełniające,\n\nbrokerów\n\nreasekuracyjnych,\n\nbrokerów\n\nubezpieczeniowych, doradców podatkowych, doradców restrukturyzacyjnych,\nmaklerów papierów wartościowych, doradców inwestycyjnych, agentów firm\ninwestycyjnych oraz rzeczników patentowych, z tym że za osobiste\nwykonywanie wolnego zawodu uważa się wykonywanie działalności bez\nzatrudniania na podstawie umów o pracę, umów zlecenia, umów o dzieło oraz\ninnych umów o podobnym charakterze osób, które wykonują czynności\nzwiązane z istotą danego zawodu;"
+
+[[jednostka]]
 jednostka = "art. 4 ust. 2"
 
 [[jednostka.wersja]]
@@ -560,6 +628,16 @@ eli_tekstu = "DU/2024/776"
 stan_prawny = 2024-04-11
 sha256 = "984d846faaeac3685387ca72a86fb9c259798afc8a5b4a4c5daaf381af5aa8cc"
 tresc = "2. Kwoty wyrażone w euro przelicza się na walutę polską według średniego\nkursu euro ogłaszanego przez Narodowy Bank Polski na pierwszy dzień roboczy\npaździernika roku poprzedzającego rok podatkowy."
+
+[[jednostka]]
+jednostka = "art. 6 ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "092374d011ced4d207ad044976353b7e1ab2040dec445ea4dba8ab9aa841942a"
+tresc = "1. Opodatkowaniu ryczałtem od przychodów ewidencjonowanych\npodlegają przychody osób fizycznych lub przedsiębiorstw w spadku z pozarolniczej\ndziałalności gospodarczej, o których mowa w art. 7a ust. 4 lub art. 14 ustawy\no podatku dochodowym, z zastrzeżeniem ust. 1e–1g, w tym również gdy działalność\nta jest prowadzona w formie spółki cywilnej osób fizycznych, spółki cywilnej osób\nfizycznych i przedsiębiorstwa w spadku lub spółki jawnej osób fizycznych, zwanych\ndalej „spółką”. Do przychodów przedsiębiorstwa w spadku nie stosuje się przepisu\nart. 12 ust. 10a."
 
 [[jednostka]]
 jednostka = "art. 6 ust. 1c"
@@ -580,6 +658,24 @@ eli_tekstu = "DU/2024/776"
 stan_prawny = 2024-04-11
 sha256 = "b6092d5b6963c917745db2f744f336d79ec2cad7a6aeacad9da8d9f4ee2d999d"
 tresc = "1e. Jeżeli w okresie rozliczeniowym, w którym podatnik ma obowiązek dokonać\nzmniejszenia przychodów na podstawie art. 14 ust. 1m ustawy o podatku\ndochodowym, podatnik nie osiągnął przychodów lub osiągnięte przychody są niższe\nod kwoty zmniejszenia, podatnik dokonuje zmniejszenia w kolejnych okresach\nrozliczeniowych."
+
+[[jednostka]]
+jednostka = "art. 6 ust. 1g"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+do = 2025-06-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "2ebda6486d19b0b80ea46b996159eb1a9e727d2518b0a080350a82d3970deed5"
+tresc = "1g. W przypadku\nz pozarolniczej\n\nopodatkowania\n\ndziałalności\n\nna\n\npodstawie\n\nust. 1 przychodów\n\ngospodarczej\n\nryczałtem\n\nod\n\nprzychodów\n\newidencjonowanych podatnik może wybrać metodę kasową rozliczania przychodów\nzgodnie z art. 14c ust. 1 ustawy o podatku dochodowym. W przypadku wyboru\nmetody kasowej rozliczania przychodów przepisy art. 14c ustawy o podatku\ndochodowym stosuje się odpowiednio."
+
+[[jednostka.wersja]]
+od = 2025-06-12
+eli_tekstu = "DU/2025/843"
+stan_prawny = 2025-06-12
+sha256 = "ce603e1e141ff01c7553adde857c3c1f1a305c8aacfaf302ffbb8a92ae639819"
+tresc = "1g. W przypadku opodatkowania na podstawie ust. 1 przychodów z pozarolniczej działalności gospodarczej ryczałtem od przychodów ewidencjonowanych podatnik może wybrać metodę kasową rozliczania przychodów zgodnie z art. 14c ust. 1 ustawy o podatku dochodowym. W przypadku wyboru metody kasowej rozliczania przychodów przepisy art. 14c ustawy o podatku dochodowym stosuje się odpowiednio."
 
 [[jednostka]]
 jednostka = "art. 6 ust. 4 pkt 1"
@@ -640,6 +736,66 @@ eli_tekstu = "DU/2025/843"
 stan_prawny = 2025-06-12
 sha256 = "cffa4e250b2cf92e08fc275c143e0ee0da7ed3cb740266acfdfacd5cc8c067c1"
 tresc = "1) opłacających podatek w formie karty podatkowej na zasadach określonych w rozdziale 3;"
+
+[[jednostka]]
+jednostka = "art. 8 ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "77f2d76a878cb9c61a46aecf5c8add3914a06aa0c8ac9e9c8387990d13542612"
+tresc = "2)\n\nkorzystających, na podstawie odrębnych przepisów, z okresowego zwolnienia od\npodatku dochodowego;"
+
+[[jednostka]]
+jednostka = "art. 8 ust. 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "ae4c69e9ca5cadfb0323d291f39bbb1d27170da31e3fef23afe183c8eb28ef83"
+tresc = "3)\n\nosiągających w całości lub w części przychody z tytułu:\na)\n\nprowadzenia aptek,\n\nb)\n\n(uchylona)\n\nc)\n\ndziałalności w zakresie kupna i sprzedaży wartości dewizowych,\n\nd)\n\n(uchylona)\n\ne)\n\n(uchylona)\n\nf)\n\ndziałalności w zakresie handlu częściami i akcesoriami do pojazdów\nmechanicznych;"
+
+[[jednostka]]
+jednostka = "art. 8 ust. 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "d86a2c2a90fc584724e1c02be2c9987da8dc4df9462da567c50eabd4df1c1b21"
+tresc = "4)\n\nwytwarzających wyroby opodatkowane podatkiem akcyzowym, na podstawie\nodrębnych\n\nprzepisów,\n\nz wyjątkiem\n\nwytwarzania\n\nenergii\n\nelektrycznej\n\nz odnawialnych źródeł energii;"
+
+[[jednostka]]
+jednostka = "art. 8 ust. 1 pkt 5"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "a736ac635307f988c295f00753e0c5c9d3cb56e4cb15420832b619555bfb9ac3"
+tresc = "5)\n\npodejmujących wykonywanie działalności w roku podatkowym po zmianie\ndziałalności wykonywanej:\na)\n\nsamodzielnie na działalność prowadzoną w formie spółki z małżonkiem,\n\nb)\n\nw formie spółki z małżonkiem na działalność prowadzoną samodzielnie\nprzez jednego lub każdego z małżonków,\n\nc)\n\nsamodzielnie przez małżonka na działalność prowadzoną samodzielnie\nprzez drugiego małżonka\n\n– jeżeli małżonek lub małżonkowie przed zmianą opłacali z tytułu prowadzenia\ntej działalności podatek dochodowy na ogólnych zasadach."
+
+[[jednostka]]
+jednostka = "art. 8 ust. 2"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "86caa4dcb8e486bf49de264c9b500df84654e395a01f81e6e0852437b0d3f602"
+tresc = "2. Jeżeli podatnik prowadzący działalność samodzielnie lub w formie spółki,\n\nktóry wybrał opodatkowanie w formie ryczałtu od przychodów ewidencjonowanych,\nuzyska z tej działalności przychody ze sprzedaży towarów handlowych lub wyrobów\nlub ze świadczenia usług na rzecz byłego lub obecnego pracodawcy, odpowiadających\nczynnościom, które podatnik lub co najmniej jeden ze wspólników:\n1)\n\nwykonywał w roku poprzedzającym rok podatkowy lub\n\n2)\n\nwykonywał lub wykonuje w roku podatkowym\n\n– w ramach stosunku pracy lub spółdzielczego stosunku pracy, podatnik ten traci\nw roku podatkowym prawo do opodatkowania w formie ryczałtu od przychodów\newidencjonowanych i, poczynając od dnia uzyskania tego przychodu do końca roku\npodatkowego, opłaca podatek dochodowy na ogólnych zasadach."
+
+[[jednostka]]
+jednostka = "art. 8 ust. 3"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "4a0cbf2aa364661623e9c2bb13988c1257b175e6b1dc2063cf18e445ce676f6e"
+tresc = "3. Jeżeli podatnik w roku poprzedzającym rok podatkowy nie uzyskał przychodu\nz działalności, o której mowa w ust. 1 pkt 3 i 4, traci w roku podatkowym prawo do\nopodatkowania w formie ryczałtu od przychodów ewidencjonowanych z dniem\nuzyskania przychodów z tych rodzajów działalności i od tego dnia opłaca podatek\ndochodowy na ogólnych zasadach."
 
 [[jednostka]]
 jednostka = "art. 9 ust. 1"

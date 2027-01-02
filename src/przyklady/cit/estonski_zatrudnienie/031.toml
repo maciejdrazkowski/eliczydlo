@@ -392,7 +392,7 @@ cytat = "zatrudnia na podstawie umowy o pracę co najmniej 3 osoby w przeliczeni
 
 [[podstawa]]
 eli = "MP/2026/1032"
-jednostka = "obwieszczenie o przeciętnym wynagrodzeniu"
+jednostka = "poz. 1032"
 cytat = "przeciętne miesięczne wynagrodzenie w sektorze przedsiębiorstw, włącznie z wypłatami z zysku, w trzecim kwartale w 2026 r. wyniosło 9386,28 zł."
 
 [[podstawa]]
@@ -415,20 +415,6 @@ eli = "DU/1992/86"
 jednostka = "art. 28j ust. 3 pkt 1"
 cytat = "uznaje się za spełniony, jeżeli mały podatnik zatrudnia na podstawie umowy o pracę co najmniej 1 osobę w przeliczeniu na pełne etaty"
 
-[sprawdzenie]
-sesja = "B03"
-dzien = 2027-01-02
-skrot = "f2f76b357222955caf20fda463433a7e693b73796b69d7c2652187cca10cb226"
-podstawy = ["DU/1992/86 art. 28j ust. 1 pkt 3 lit. a", "DU/1992/86 art. 28j ust. 1 pkt 3 lit. b", "DU/1992/86 art. 28c pkt 2a", "MP/2026/1032 przeciętne miesięczne wynagrodzenie 9386.28 zł", "DU/2026/1585 art. 2 pkt 15 lit. a; art. 4 ust. 2", "DU/1992/86 art. 28j ust. 3 pkt 1 i 2"]
-rachunek = "mały w 1. roku: dni z 1 etatem 0 wobec 300 → nie; wydatki inne min 9386.28 wobec 1 × 9386.28, osoby inne min 2 wobec 1 → tak; rok działalności brak (ponad 3 lata): start nie dotyczy. Wynik: spełniony (wynagrodzenia)."
-
-[sprawdzenie.ustalenia]
-"start_dzialalnosci" = false
-"dwanascie_miesiecy" = true
-"dni_etatow" = false
-"spelniony" = true
-"sposob" = "wynagrodzenia"
-
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 28j ust. 2 pkt 2; DU/1992/86 art. 28j ust. 3 pkt 1; DU/1992/86 art. 28j ust. 3 pkt 2; MP/2026/1032 obwieszczenie o przeciętnym wynagrodzeniu. Tylko drugi rachunek podaje: DU/1992/86 art. 28c pkt 2a; DU/1992/86 art. 28j ust. 1 pkt 3 lit. b; DU/1992/86 art. 28j ust. 3 pkt 1 i 2; DU/2026/1585 art. 2 pkt 15 lit. a; art. 4 ust. 2; MP/2026/1032 przeciętne miesięczne wynagrodzenie 9386.28 zł."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 28j ust. 2 pkt 2; DU/1992/86 art. 28j ust. 3 pkt 1; DU/1992/86 art. 28j ust. 3 pkt 2; MP/2026/1032 poz. 1032. Tylko drugi rachunek podaje: DU/1992/86 art. 28c pkt 2a; DU/1992/86 art. 28j ust. 1 pkt 3 lit. b; DU/1992/86 art. 28j ust. 3 pkt 1 i 2; DU/2026/1585 art. 2 pkt 15 lit. a; art. 4 ust. 2; MP/2026/1032 przeciętne miesięczne wynagrodzenie 9386.28 zł."

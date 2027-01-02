@@ -15,6 +15,14 @@ tresc = "2) uzupełniające: skróconą nazwę (firmę), wykaz rachunków bankow
 jednostka = "art. 5 ust. 3"
 
 [[jednostka.wersja]]
+od = 2024-03-14
+do = 2026-02-02
+eli_tekstu = "DU/2024/375"
+stan_prawny = 2024-03-14
+sha256 = "d13d130314d7b1f55fdfb0d43d59367cd3ec8cf477b3898a024414c51d60b689"
+tresc = "3. Zgłoszenie identyfikacyjne podatników niebędących osobami fizycznymi zawiera: pełną i skróconą nazwę (firmę),\nformę organizacyjno-prawną, adres siedziby, numer identyfikacyjny REGON, organ rejestrowy lub ewidencyjny i numer\nnadany przez ten organ, wykaz rachunków bankowych lub imiennych rachunków w spółdzielczej kasie oszczędnościowo-\n-kredytowej, z wyjątkiem rachunku VAT w rozumieniu art. 2 pkt 37 ustawy z dnia 11 marca 2004 r. o podatku od towarów\ni usług, adresy miejsc prowadzenia działalności, dane prowadzącego dokumentację rachunkową, w tym jego NIP, adres\nmiejsca przechowywania dokumentacji rachunkowej oraz przedmiot wykonywanej działalności określony według obowiązujących standardów klasyfikacyjnych, a ponadto:\n1)   w przypadku zakładów (oddziałów) osób prawnych oraz innych wyodrębnionych jednostek wewnętrznych będących\npodatnikami – NIP oraz inne dane dotyczące jednostki macierzystej;\n2)   w przypadku spółek cywilnych, osobowych spółek handlowych i podmiotów podlegających wpisowi do rejestru przedsiębiorców na zasadach określonych dla spółek osobowych – dane dotyczące wspólników, w tym również identyfikator\npodatkowy poszczególnych wspólników;\n3)   w przypadku podatkowych grup kapitałowych – dane dotyczące spółek wchodzących w skład grupy, w tym również\nNIP nadane tym spółkom;\n4)   w przypadku grup VAT w rozumieniu przepisów o podatku od towarów i usług – dane dotyczące członków tej grupy."
+
+[[jednostka.wersja]]
 od = 2026-02-03
 do = 2028-10-31
 eli_tekstu = "DU/2026/151"
@@ -41,6 +49,14 @@ tresc = "4. Zgłoszenie identyfikacyjne podatników będących osobami fizycznym
 
 [[jednostka]]
 jednostka = "art. 9 ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-03-14
+do = 2026-02-02
+eli_tekstu = "DU/2024/375"
+stan_prawny = 2024-03-14
+sha256 = "dfae88aa6d15fa3da102982dc9ea79fd304c2970faa37bb956d87acde9608b05"
+tresc = "1. Podmioty, o których mowa w art. 6 ust. 1, 1a i 10, oraz zarządca sukcesyjny mają obowiązek aktualizowania\ndanych objętych zgłoszeniem identyfikacyjnym przez dokonanie zgłoszenia aktualizacyjnego do naczelnika urzędu skarbowego,\nnie później niż w terminie 7 dni od dnia, w którym nastąpiła zmiana danych. W okresie od dnia śmierci przedsiębiorcy\ndo dnia ustanowienia zarządu sukcesyjnego albo wygaśnięcia uprawnienia do powołania zarządcy sukcesyjnego, a także\nw okresie od dnia, w którym zarządca sukcesyjny przestał pełnić tę funkcję, do dnia powołania kolejnego zarządcy sukcesyjnego albo wygaśnięcia zarządu sukcesyjnego obowiązek aktualizowania danych za przedsiębiorstwo w spadku wykonują\nosoby, o których mowa w art. 14 ustawy z dnia 5 lipca 2018 r. o zarządzie sukcesyjnym przedsiębiorstwem osoby fizycznej\ni innych ułatwieniach związanych z sukcesją przedsiębiorstw (Dz. U. z 2021 r. poz. 170), dokonujące czynności, o których\nmowa w art. 13 tej ustawy. Podmioty wpisane do Krajowego Rejestru Sądowego dokonują zgłoszenia aktualizacyjnego\nwyłącznie w zakresie danych uzupełniających wskazanych w art. 5 ust. 2b pkt 2.\n\n2024-03-15\nDziennik Ustaw                                             –7–                                                     Poz. 375"
 
 [[jednostka.wersja]]
 od = 2026-02-03

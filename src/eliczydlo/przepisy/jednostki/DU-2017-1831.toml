@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 5 ust. 2"
+
+[[jednostka.wersja]]
+od = 2022-08-24
+eli_tekstu = "DU/2022/1771"
+stan_prawny = 2022-08-24
+sha256 = "a8a9ffe2352b15e70b8a8811a67d28ad52ffffed08e17b6ecbe698d690c1adec"
+tresc = "2.\n\nKwoty należnych składek na ubezpieczenia społeczne oraz na ubezpieczenie zdrowotne\npodlegają zaokrągleniu do pełnych groszy w górę, jeżeli końcówka jest równa lub wyższa\nod 0,50 grosza, lub w dół, jeżeli jest niższa od 0,50 grosza."

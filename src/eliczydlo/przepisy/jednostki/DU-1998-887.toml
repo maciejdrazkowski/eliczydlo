@@ -2,6 +2,34 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 11 ust. 2"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "549200f18d6b7fce76f2365b675fa8b5af2e6ebbd8eddb96021799ae878767d0"
+tresc = "2. Dobrowolnie ubezpieczeniu chorobowemu podlegają na swój wniosek osoby objęte obowiązkowo ubezpieczeniami emerytalnym i rentowymi, wymienione w art. 6 ust. 1 pkt 2, 4, 5, 7b, 8 i 10."
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "c5f7b42af6d10686d87f8b5a7d758bd2348f37c4dd15fa715e6ed5b73b5b6d7c"
+tresc = "2. Dobrowolnie ubezpieczeniu chorobowemu podlegają na swój wniosek osoby\nobjęte obowiązkowo ubezpieczeniami emerytalnym i rentowymi, wymienione\nw art. 6 ust. 1 pkt 2, 4–5a, 7b, 8 i 10."
+
+[[jednostka]]
+jednostka = "art. 12 ust. 1"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "79b5103b7094a2ad6e60b267bd529f5518f1e76064df9c5acae20e0ad77989ae"
+tresc = "1. Obowiązkowo ubezpieczeniu wypadkowemu podlegają osoby podlegające ubezpieczeniom emerytalnemu\ni rentowym."
+
+[[jednostka]]
 jednostka = "art. 123"
 
 [[jednostka.wersja]]
@@ -12,7 +40,41 @@ sha256 = "68ec740143f076025344aad19ecab355766901eb65b953c93a6e24ea68da0281"
 tresc = "Art. 123. W sprawach uregulowanych ustawą stosuje się przepisy Kodeksu\n\npostępowania administracyjnego, chyba że ustawa stanowi inaczej."
 
 [[jednostka]]
+jednostka = "art. 14 ust. 1"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "27881bee08255f11426afb65342365e0809da58c93f035d345c6f3cbd38ef00a"
+tresc = "1. Objęcie dobrowolnie ubezpieczeniami emerytalnym, rentowymi i chorobowym następuje od dnia wskazanego we wniosku o objęcie tymi ubezpieczeniami, nie wcześniej jednak niż od dnia, w którym wniosek został zgłoszony,\nz zastrzeżeniem ust. 1a."
+
+[[jednostka.wersja]]
+od = 2024-04-03
+do = 2026-10-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "948038d939d667e97ef4019ce65ea6cc27fdfd1b3eecef07c01f0eb718381a12"
+tresc = "1. Objęcie dobrowolnie ubezpieczeniami emerytalnym i rentowymi\nalbo chorobowym następuje od dnia wskazanego odpowiednio w zgłoszeniu, o którym\nmowa w art. 36 ust. 10 albo 14, nie wcześniej jednak niż od dnia, w którym zgłoszenie\nzostało złożone w Zakładzie, z zastrzeżeniem ust. 1a."
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "537acd36d1e1c4e96ab774511ffcaa7d40ec9013a46ef048c9a2ed75da9046b6"
+tresc = "1. Objęcie dobrowolnie ubezpieczeniami emerytalnym i rentowymi albo chorobowym następuje od dnia wskazanego odpowiednio w zgłoszeniu, o którym mowa w art. 36 ust. 10 albo 14, niewcześniej jednak niż od dnia, w którym zgłoszenie zostało złożone w Zakładzie, z zastrzeżeniem ust. 1a."
+
+[[jednostka]]
 jednostka = "art. 14 ust. 1a"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "249b08a153b629af19ecc347a25f7a5c45863c60a2311b804b1b7cb09472edc3"
+tresc = "1a. Objęcie dobrowolnie ubezpieczeniem chorobowym następuje od dnia wskazanego we wniosku tylko wówczas,\ngdy zgłoszenie do ubezpieczeń emerytalnego i rentowych zostanie dokonane zgodnie z art. 36 ust. 4 albo 4b."
 
 [[jednostka.wersja]]
 od = 2024-04-03
@@ -40,6 +102,32 @@ eli_tekstu = "DU/2026/1474"
 stan_prawny = 2026-10-04
 sha256 = "cd9550b59ff5b84831263b0e8c11b6b19fd1c8587bf5233dd1e821627e53cfa2"
 tresc = "1b. Składki na ubezpieczenia rentowe osób, o których mowa w ust. 1 i 1a, finansują z własnych środków, w wysokości 1,5 % podstawy wymiaru ubezpieczeni i w wysokości 6,5 % podstawy wymiaru płatnicy składek."
+
+[[jednostka]]
+jednostka = "art. 16 ust. 3"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "a498f436d1e81bccfb36fe5311d606e9acbe351e886225eac3e9d1cba0af6342"
+tresc = "3. Składki na ubezpieczenie wypadkowe osób wymienionych w ust. 1 pkt 1 i 3–10, osób współpracujących z osobami\nprowadzącymi pozarolniczą działalność, bezrobotnych pobierających stypendium oraz osób pobierających stypendium\nfinansują w całości, z własnych środków, płatnicy składek."
+
+[[jednostka.wersja]]
+od = 2024-04-03
+do = 2026-10-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "b74e8ddd2ee3e81ecc492f8d31eb9d128ee707a6c6044ec17dd886ec42fae95d"
+tresc = "3. Składki na ubezpieczenie wypadkowe osób wymienionych w ust. 1 pkt 1 i 3–\n10, osób współpracujących z osobami prowadzącymi pozarolniczą działalność,\nbezrobotnych pobierających stypendium oraz osób pobierających stypendium\nfinansują w całości, z własnych środków, płatnicy składek."
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "bcb6ebe536614ba69698a9d27063dc5838ebd30269845ece62d7fffc75ed4892"
+tresc = "3. Składki na ubezpieczenie wypadkowe osób wymienionych w ust. 1 pkt 1 i 3–104), osób współpracujących z osobami prowadzącymi pozarolniczą działalność, bezrobotnych pobierających stypendium oraz osób pobierających stypendium finansują w całości, z własnych środków, płatnicy składek."
 
 [[jednostka]]
 jednostka = "art. 17a ust. 1 pkt 1"
@@ -73,6 +161,14 @@ tresc = "2)\n\nw ostatnich 2 latach kalendarzowych poprzedzających rok złożen
 jednostka = "art. 18 ust. 8"
 
 [[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "1c09379e7b86a56abdda2f72547b149055760232022ff16a3bdcfc14fe5e19ef"
+tresc = "8. Podstawę wymiaru składek na ubezpieczenia emerytalne i rentowe ubezpieczonych, o których mowa w art. 6\nust. 1 pkt 5 i 5a, stanowi zadeklarowana kwota, nie niższa jednak niż 60% prognozowanego przeciętnego wynagrodzenia\nmiesięcznego przyjętego do ustalenia kwoty ograniczenia rocznej podstawy wymiaru składek, ogłoszonego w trybie\nart. 19 ust. 10 na dany rok kalendarzowy. Składka w nowej wysokości obowiązuje od dnia 1 stycznia do dnia 31 grudnia\ndanego roku."
+
+[[jednostka.wersja]]
 od = 2024-04-03
 do = 2026-10-03
 eli_tekstu = "DU/2024/497"
@@ -88,7 +184,25 @@ sha256 = "1d35b940a536b874a4f4b1e42c275e7fe5894c43dfd32027759bd8a14649ad7f"
 tresc = "8. Podstawę wymiaru składek na ubezpieczenia emerytalne i rentowe ubezpieczonych, o których mowa w art. 6 ust. 1 pkt 5 i 5a, stanowi zadeklarowana kwota, nieniższa jednak niż 60 % prognozowanego przeciętnego wynagrodzenia miesięcznego przyjętego do ustalenia kwoty ograniczenia rocznej podstawy wymiaru składek, ogłoszonego w trybie art. 19 ust. 10 na dany rok kalendarzowy. Składka w nowej wysokości obowiązuje od dnia 1 stycznia do dnia 31 grudnia danego roku."
 
 [[jednostka]]
+jednostka = "art. 18 ust. 8a"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "1f31aef509b62f23763164606b2a5ac516ade1907d7cf478a3448212b03bedec"
+tresc = "8a. W przypadku gdy podstawę wymiaru składek na ubezpieczenia emerytalne i rentowe stanowi zadeklarowana kwota, zadeklarowanie przez ubezpieczonego kwoty wyższej niż obowiązująca go najniższa podstawa wymiaru składek oznacza rezygnację z ustalenia podstawy wymiaru składek w kwocie najniższej i nie podlega korekcie przez ubezpieczonego za\nmiesiąc, w którym zadeklarował wyższą kwotę podstawy wymiaru składek."
+
+[[jednostka]]
 jednostka = "art. 18a ust. 1"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "38da0436a13072a370593525c07f33f6d39914d0baab3a162270c0250a5dbee9"
+tresc = "1. Podstawę wymiaru składek na ubezpieczenia emerytalne i rentowe ubezpieczonych, o których mowa\nw art. 8 ust. 6 pkt 1, w okresie pierwszych 24 miesięcy kalendarzowych od dnia rozpoczęcia wykonywania działalności\ngospodarczej stanowi zadeklarowana kwota, nie niższa jednak niż 30% kwoty minimalnego wynagrodzenia."
 
 [[jednostka.wersja]]
 od = 2024-04-03
@@ -114,6 +228,24 @@ eli_tekstu = "DU/2024/497"
 stan_prawny = 2024-04-03
 sha256 = "9d76c7d847836c77fddc717f2d1c315a98c19cae85c5d090135c0bbd4fc444af"
 tresc = "1)\n\nprowadzą lub w okresie ostatnich 60 miesięcy kalendarzowych przed dniem\nrozpoczęcia wykonywania działalności gospodarczej prowadziły pozarolniczą\ndziałalność;"
+
+[[jednostka]]
+jednostka = "art. 18aa ust. 2"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+do = 2026-10-03
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "d013226f1198c207d137b1993e1145c0697a2aeecd6575a3554134d56d5d39b8"
+tresc = "2. W przypadku wskazanym w ust. 1 objęcie ubezpieczeniami następuje od dnia wskazanego we wniosku o objęcie\ntymi ubezpieczeniami, nie wcześniej jednak niż od dnia, w którym wniosek został zgłoszony."
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "1d388b05600731899800cdea284be3d963d8027c8eb8fa10272cb6e6c4100b9c"
+tresc = "2. W przypadku wskazanym w ust. 1 objęcie ubezpieczeniami następuje od dnia wskazanego we wniosku o objęcie tymi ubezpieczeniami, niewcześniej jednak niż od dnia, w którym wniosek został zgłoszony."
 
 [[jednostka]]
 jednostka = "art. 18c ust. 1"
@@ -167,6 +299,14 @@ tresc = "11a. Ubezpieczony, o którym mowa w ust. 1, może korzystać z uprawnie
 jednostka = "art. 18c ust. 12"
 
 [[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "d4836b208d938b0974f276c4762c26403110699fa73ae7e51de718fe114c7067"
+tresc = "12. W przypadku osób, do których w poprzednim roku kalendarzowym miały zastosowanie przepisy dotyczące zryczałtowanego podatku dochodowego w formie:\n1)    karty podatkowej, i które nie korzystały ze zwolnienia sprzedaży od podatku od towarów i usług na podstawie\nart. 113 ust. 1 i 9 ustawy z dnia 11 marca 2004 r. o podatku od towarów i usług, przez:\na)   roczny przychód z pozarolniczej działalności gospodarczej uzyskany w poprzednim roku kalendarzowym,\no którym mowa w ust. 1, należy rozumieć wartość sprzedaży, o której mowa w art. 2 pkt 22 ustawy z dnia\n11 marca 2004 r. o podatku od towarów i usług, podlegającej opodatkowaniu tym podatkiem, bez kwoty tego podatku,\nb) roczny dochód z pozarolniczej działalności gospodarczej uzyskany w poprzednim roku kalendarzowym,\no którym mowa w ust. 4, należy rozumieć roczny przychód z pozarolniczej działalności gospodarczej, w rozumieniu lit. a, pomnożony przez współczynnik 0,5;\n2)    ryczałtu od przychodów ewidencjonowanych, przez roczny dochód z pozarolniczej działalności gospodarczej uzyskany w poprzednim roku kalendarzowym, o którym mowa w ust. 4, należy rozumieć roczny przychód z pozarolniczej\ndziałalności gospodarczej, o którym mowa w ust. 1, pomnożony przez współczynnik 0,5.\n\n16)\nZe zmianą wprowadzoną przez art. 1 pkt 4 ustawy, o której mowa w odnośniku 3.\n17)\nWprowadzenie do wyliczenia w brzmieniu ustalonym przez art. 1 pkt 3 lit. e ustawy, o której mowa w odnośniku 3.\n18)\nW brzmieniu ustalonym przez art. 1 pkt 3 lit. f ustawy, o której mowa w odnośniku 3.\nDziennik Ustaw                                                    – 24 –                                           Poz. 266"
+
+[[jednostka.wersja]]
 od = 2024-04-03
 eli_tekstu = "DU/2024/497"
 stan_prawny = 2024-04-03
@@ -175,6 +315,14 @@ tresc = "12. W przypadku osób, do których w poprzednim roku kalendarzowym mia�
 
 [[jednostka]]
 jednostka = "art. 18c ust. 2"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "d0a793f33f22f8488100ca2b16499a3bce28c46de87a3b4bf9e626c089f0ba00"
+tresc = "2. Podstawa wymiaru składek, o której mowa w ust. 1, nie może przekroczyć 60% prognozowanego przeciętnego\nwynagrodzenia ogłoszonego w trybie art. 19 ust. 10 na dany rok kalendarzowy i nie może być niższa niż 30% kwoty\nminimalnego wynagrodzenia obowiązującego w styczniu danego roku."
 
 [[jednostka.wersja]]
 od = 2024-04-03
@@ -197,6 +345,14 @@ tresc = "3. Podstawę wymiaru składek, o której mowa w ust. 1, ubezpieczony us
 jednostka = "art. 18c ust. 4"
 
 [[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "240371694e2c2cea7a09119604bc09b1a115a63419759b498da1d014b8935a6a"
+tresc = "4. Przeciętny miesięczny dochód z pozarolniczej działalności gospodarczej uzyskany w poprzednim roku kalendarzowym jest obliczany według następującego wzoru:\n\nroczny dochód z pozarolniczej działalności gospodarczej uzyskany\nw poprzednim roku kalendarzowym\n× 30\nliczba dni kalendarzowych prowadzenia pozarolniczej działalności gospodarczej\nw poprzednim roku kalendarzowym\n\n\n\ni jest zaokrąglany do pełnych groszy w górę, jeśli końcówka jest równa lub wyższa niż 0,5 grosza, lub w dół, jeśli jest\nniższa."
+
+[[jednostka.wersja]]
 od = 2024-04-03
 do = 2026-10-03
 eli_tekstu = "DU/2024/497"
@@ -213,6 +369,14 @@ tresc = "4. Przeciętny miesięczny dochód z pozarolniczej działalności gospo
 
 [[jednostka]]
 jednostka = "art. 18c ust. 7"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "0444b2f8f7a78ad094618c1b926404910c0965c791ae763f109793c4dc90ff5e"
+tresc = "7. Roczny limit przychodu z pozarolniczej działalności gospodarczej, o którym mowa w ust. 1, w przypadku\nrozpoczęcia, zakończenia lub zawieszenia prowadzenia działalności w ciągu poprzedniego roku kalendarzowego zmniejsza\nsię proporcjonalnie, dzieląc kwotę 120 000 złotych przez liczbę dni kalendarzowych w poprzednim roku kalendarzowym\ni mnożąc przez liczbę dni kalendarzowych prowadzenia pozarolniczej działalności gospodarczej w poprzednim roku\nkalendarzowym. Otrzymany wynik jest zaokrąglany do pełnych groszy w górę, jeśli końcówka jest równa lub wyższa niż\n0,5 grosza, lub w dół, jeśli jest niższa.\n\n\n12)\nW brzmieniu ustalonym przez art. 1 pkt 3 lit. a ustawy, o której mowa w odnośniku 3.\n13)\nDodany przez art. 1 pkt 3 lit. b ustawy, o której mowa w odnośniku 3.\n14)\nPrzez art. 1 pkt 3 lit. c ustawy, o której mowa w odnośniku 3.\n15)\nW brzmieniu ustalonym przez art. 1 pkt 3 lit. d ustawy, o której mowa w odnośniku 3.\nDziennik Ustaw                                                – 23 –                                                  Poz. 266"
 
 [[jednostka.wersja]]
 od = 2024-04-03
@@ -250,7 +414,35 @@ sha256 = "c60d920ebd711a3e0b7aeb14c7299e825382d64c53d41acb067e166069823d97"
 tresc = "10. Minister właściwy do spraw zabezpieczenia społecznego ogłasza w Dzienniku Urzędowym Rzeczypospolitej Polskiej „Monitor Polski” do końca poprzedniego roku kalendarzowego, w drodze obwieszczenia, kwotę ograniczenia rocznej podstawy wymiaru składki, o której mowa w ust. 1, oraz przyjętą do jej ustalenia kwotę prognozowanego przeciętnego wynagrodzenia."
 
 [[jednostka]]
+jednostka = "art. 19 ust. 5"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "28597a0766185486eb6c276cb4b1bb2d92f2adcbb25077412f3df6223f57ebb3"
+tresc = "5. Płatnik składek jest zobowiązany zaprzestać obliczać i przekazywać składki na ubezpieczenia emerytalne i rentowe po\nprzekroczeniu przez ubezpieczonego kwoty rocznej podstawy wymiaru składek, o której mowa w ust. 1, z zastrzeżeniem\nust. 6."
+
+[[jednostka]]
+jednostka = "art. 20 ust. 2"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "365e32af8628a9742d4ac874a78f4f6648d6ba1e3ba71ccf29117487be426368"
+tresc = "2. Przy ustalaniu podstawy wymiaru składek na ubezpieczenie chorobowe oraz ubezpieczenie wypadkowe nie stosuje się\nograniczenia, o którym mowa w art. 19 ust. 1."
+
+[[jednostka]]
 jednostka = "art. 20 ust. 3"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "162b87da1b1d172471b58fe90af4b300cb99f0207f97aefa97204f170cb14138"
+tresc = "3. Podstawa wymiaru składek na ubezpieczenie chorobowe osób, które ubezpieczeniu chorobowemu podlegają\ndobrowolnie, nie może przekraczać miesięcznie 250% prognozowanego przeciętnego wynagrodzenia, o którym mowa\nw art. 19 ust. 10."
 
 [[jednostka.wersja]]
 od = 2024-04-03
@@ -303,6 +495,14 @@ tresc = "4) od 0,40 % do 8,12 % podstawy wymiaru – na ubezpieczenie wypadkowe.
 jednostka = "art. 23 ust. 1a"
 
 [[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "667357f51006d7fb3648528cec58567aa84ae9a1bb0a908d6b980868c378800e"
+tresc = "1a. Odsetek za zwłokę nie nalicza się, jeżeli ich wysokość nie przekraczałaby 6,60 zł."
+
+[[jednostka.wersja]]
 od = 2024-04-03
 eli_tekstu = "DU/2024/497"
 stan_prawny = 2024-04-03
@@ -330,6 +530,54 @@ sha256 = "745ebd506328cdc2d4260efa24af760a361a2dea38300b0752576ec8430b0b0c"
 tresc = "4. Należności z tytułu składek ulegają przedawnieniu po upływie 5 lat, licząc od dnia, w którym stały się wymagalne, z zastrzeżeniem ust. 5–6."
 
 [[jednostka]]
+jednostka = "art. 24 ust. 5"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "fae140a9f7635020376ada9dbf27c6d57e82c4c239dd12fcbfab77290f1f96bd"
+tresc = "5. Nie ulegają przedawnieniu należności z tytułu składek zabezpieczone hipoteką lub zastawem, jednakże po upływie\nterminu przedawnienia należności te mogą być egzekwowane tylko z przedmiotu hipoteki lub zastawu do wysokości zaległych\nskładek i odsetek za zwłokę liczonych do dnia przedawnienia."
+
+[[jednostka]]
+jednostka = "art. 24 ust. 5a"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "6aeb0872241a142f827a93100f0f2aedb5e213b9a33a1e14a650932296e7f19d"
+tresc = "5a. Bieg terminu przedawnienia nie rozpoczyna się, a rozpoczęty ulega zawieszeniu od dnia zawarcia umowy, o której\nmowa w art. 29 ust. 1a, do dnia terminu płatności odroczonej należności z tytułu składek lub ostatniej raty."
+
+[[jednostka]]
+jednostka = "art. 24 ust. 5b"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "3c99afffe89870a83a05bc5eb59698a9fd6147c0277567256b13b7796f14751f"
+tresc = "5b. Bieg terminu przedawnienia zostaje zawieszony od dnia podjęcia pierwszej czynności zmierzającej do wyegzekwowania należności z tytułu składek, o której dłużnik został zawiadomiony, do dnia zakończenia postępowania egzekucyjnego.\n\n\n\n\n20)\nZmiany tekstu jednolitego wymienionej ustawy zostały ogłoszone w Dz. U. z 2019 r. poz. 924, 1018, 1495, 1520, 1553, 1556, 1649,\n1655, 1667, 1751, 1818, 1978, 2020 i 2200.\n21)\nZ dniem 31 maja 2012 r. na podstawie wyroku Trybunału Konstytucyjnego z dnia 18 listopada 2010 r. sygn. akt P 29/09 (Dz. U.\npoz. 1474).\n22)\nDodany przez art. 3 pkt 1 ustawy z dnia 4 lipca 2019 r. o zmianie ustawy o postępowaniu egzekucyjnym w administracji oraz niektórych innych ustaw (Dz. U. poz. 1553), która wejdzie w życie z dniem 20 lutego 2021 r.\nDziennik Ustaw                                               – 27 –                                                   Poz. 266"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "c6646637f1915a2afd4ed62bfd576c6d6a0bf6fd0fd2e3d31a35d31b7c6224d2"
+tresc = "5b. Bieg terminu przedawnienia zostaje zawieszony od pierwszego dnia\nmiesiąca, w którym nastąpiło rozpoczęcie potrąceń ze świadczeń z ubezpieczeń\nspołecznych wypłacanych przez Zakład lub podjęcie pierwszej czynności zmierzającej\ndo\n\nwyegzekwowania\n\nnależności\n\nz tytułu\n\nskładek,\n\no której\n\ndłużnik\n\nzostał\n\nzawiadomiony, do ostatniego dnia miesiąca, w którym zakończono potrącenia, lub do\ndnia zakończenia postępowania egzekucyjnego."
+
+[[jednostka]]
+jednostka = "art. 24 ust. 5c"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "1f27b154bfa0ab2710c8bb134fb9f84aabadd22477a2c7d6a2ec1cdd57dd99af"
+tresc = "5c. Bieg terminu przedawnienia przerywa ogłoszenie upadłości. Po przerwaniu bieg terminu przedawnienia rozpoczyna się na nowo od dnia następującego po dniu uprawomocnienia się postanowienia o ukończeniu postępowania upadłościowego lub jego umorzeniu."
+
+[[jednostka]]
 jednostka = "art. 24 ust. 5d"
 
 [[jednostka.wersja]]
@@ -340,7 +588,107 @@ sha256 = "430cc1d73ed5c174509851a5475a942320fd90871ab95d79e27a8370c48061ac"
 tresc = "5d. Przedawnienie\n\nnależności\n\nz tytułu\n\nskładek\n\nwynikających\n\nz decyzji\n\no odpowiedzialności osoby trzeciej lub następcy prawnego następuje po upływie 5 lat,\nlicząc od końca roku kalendarzowego, w którym decyzja została wydana."
 
 [[jednostka]]
+jednostka = "art. 24 ust. 5e"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+do = 2026-10-03
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "de3937f68e961ce6af9f2f6421d862043d9f729ed3409cb929b14cbcf67347c9"
+tresc = "5e. Bieg terminu przedawnienia zawiesza się, jeżeli wydanie decyzji jest uzależnione od rozstrzygnięcia zagadnienia\nwstępnego przez inny organ lub sąd. Zawieszenie biegu terminu przedawnienia trwa do dnia, w którym decyzja innego\norganu stała się ostateczna lub orzeczenie sądu uprawomocniło się, nie dłużej jednak niż przez 2 lata."
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "9e42b2f50b1e3d7f19d39a2d4ffc3b25ad925a6daccb36798c56167fe491f177"
+tresc = "5e. Bieg terminu przedawnienia zawiesza się, jeżeli wydanie decyzji jest uzależnione od rozstrzygnięcia zagadnienia wstępnego przez inny organ lub sąd. Zawieszenie biegu terminu przedawnienia trwa do dnia, w którym decyzja innego organu stała się ostateczna lub orzeczenie sądu uprawomocniło się, niedłużej jednak niż przez 2 lata."
+
+[[jednostka]]
+jednostka = "art. 24 ust. 5f"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "681e405fa227e255ab1d0a82df69e3d8060c6c3337d28c27805753b29ed4254e"
+tresc = "5f. W przypadku wydania przez Zakład decyzji ustalającej obowiązek podlegania ubezpieczeniom społecznym, podstawę wymiaru składek lub obowiązek opłacania składek na te ubezpieczenia, bieg terminu przedawnienia ulega zawieszeniu od dnia wszczęcia postępowania do dnia, w którym decyzja stała się prawomocna."
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "77cde315c3708a94bd3c5a3004eb55407929ab6328792091ec933ba3f6d08d20"
+tresc = "5f. Bieg terminu przedawnienia ulega zawieszeniu od dnia wszczęcia przez\nZakład postępowania w sprawie wydania decyzji ustalającej obowiązek podlegania\nubezpieczeniom społecznym, podstawę wymiaru składek lub obowiązek opłacania\nskładek na te ubezpieczenia do dnia, w którym decyzja stała się prawomocna."
+
+[[jednostka]]
+jednostka = "art. 24 ust. 5g"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+do = 2026-10-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "91db8b1190c963d92a2ea3c2303671002a551ee49e6e65d926e09a67a9368274"
+tresc = "5g. Bieg terminu przedawnienia nie rozpoczyna się, a rozpoczęty ulega\nzawieszeniu od dnia objęcia restrukturyzacją należności z tytułu składek, o których\nmowa w art. 160 ustawy z dnia 15 maja 2015 r. – Prawo restrukturyzacyjne (Dz. U.\nz 2022 r. poz. 2309 oraz z 2023 r. poz. 1723 i 1860), do dnia zapłaty ostatniej raty\nw przypadku rozłożenia na raty lub do dnia zapłaty w przypadku odroczenia terminu\npłatności."
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "87d999762b2be1c6a045b01f47b41f5125fbf491d4c205bac6d73b915be764e1"
+tresc = "5g. Bieg terminu przedawnienia nie rozpoczyna się, a rozpoczęty ulega zawieszeniu od dnia objęcia restrukturyzacją należności z tytułu składek, o których mowa w art. 160 ustawy z dnia 15 maja 2015 r. – Prawo restrukturyzacyjne (Dz. U. z 2026 r. poz. 533 i 1206), do dnia zapłaty ostatniej raty w przypadku rozłożenia na raty lub do dnia zapłaty w przypadku odroczenia terminu płatności."
+
+[[jednostka]]
+jednostka = "art. 24 ust. 5h"
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "12ba25357baf505715ecc5dd2cddba0dac17dbfe01d4ad3778dac30bfc31e6df"
+tresc = "5h. Bieg terminu przedawnienia należności z tytułu składek ulega zawieszeniu od dnia wniesienia odwołania od decyzji w sprawie stwierdzenia istnienia stosunku pracy, o której mowa w art. 11 ust. 1 pkt 7a ustawy z dnia 13 kwietnia 2007 r. o Państwowej Inspekcji Pracy, do dnia, w którym decyzja ta stała się ostateczna, a w przypadku wniesienia odwołania do sądu – do dnia, w którym orzeczenie sądu stało się prawomocne."
+
+[[jednostka]]
+jednostka = "art. 24 ust. 6"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+do = 2026-10-03
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "3ae3dd935f1b87f0449b7af167b76ad019fa139f75afd0e7ad2b3892c3062038"
+tresc = "6. Bieg terminu przedawnienia, o którym mowa w ust. 4, ulega zawieszeniu od dnia śmierci spadkodawcy do dnia\nuprawomocnienia się postanowienia sądu o stwierdzeniu nabycia spadku albo zarejestrowania aktu poświadczenia dziedziczenia, nie dłużej jednak niż do dnia, w którym upłynęły 2 lata od śmierci spadkodawcy."
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "2f7aa07cf935493d314d42bf6824c3dca3e0a297fee8ecddaa051fa56e204631"
+tresc = "6. Bieg terminu przedawnienia, o którym mowa w ust. 4, ulega zawieszeniu od dnia śmierci spadkodawcy do dnia uprawomocnienia się postanowienia sądu o stwierdzeniu nabycia spadku albo zarejestrowania aktu poświadczenia dziedziczenia, niedłużej jednak niż do dnia, w którym upłynęły 2 lata od śmierci spadkodawcy."
+
+[[jednostka]]
+jednostka = "art. 24 ust. 6a"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "8243f22526c82cfe276b0286a454a80e845817172e5020a233f40947affc098f"
+tresc = "6a. Nienależnie opłacone składki podlegają zaliczeniu przez Zakład z urzędu na poczet zaległych lub bieżących składek, a w razie ich braku – na poczet przyszłych składek, chyba że płatnik składek złoży wniosek o zwrot składek, z zastrzeżeniem ust. 6c, 8 i 8d."
+
+[[jednostka]]
 jednostka = "art. 24 ust. 6d"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "88d8d16c6850f2ef341b4514e0357e4d0e7a3e79656a9fcfe523a025c215efab"
+tresc = "6d. Nienależnie opłacone składki podlegają zwrotowi w terminie 30 dni od dnia wpływu wniosku, o którym mowa\nw ust. 6c."
 
 [[jednostka.wersja]]
 od = 2024-04-03
@@ -348,6 +696,16 @@ eli_tekstu = "DU/2024/497"
 stan_prawny = 2024-04-03
 sha256 = "9a97b779e018ecf63eb8e4b8563f202840e40fd4f8b327931706bdf9a37157db"
 tresc = "6d. Nienależnie opłacone składki podlegają zwrotowi w terminie 30 dni od dnia\nwpływu\n\nwniosku,\n\no którym\n\nmowa\n\nw ust. 6c.\n\nZwrot\n\nnastępuje\n\nw formie\n\nbezgotówkowej na rachunek bankowy płatnika składek zewidencjonowany na koncie\npłatnika składek. W przypadku braku płatnika składek nienależnie opłacone składki\npodlegają zwrotowi następcy prawnemu w terminie i na zasadach określonych dla\npłatnika składek."
+
+[[jednostka]]
+jednostka = "art. 24 ust. 6e"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "ce1521610cdbf5b0f1490ec8bbfbb75fb8de76dedbb4b1527753d109be8e54f6"
+tresc = "6e. Jeżeli nienależnie opłacone składki nie zostaną zwrócone w terminie określonym w ust. 6d, podlegają oprocentowaniu w wysokości równej odsetkom za zwłokę pobieranym od zaległości podatkowych, od dnia złożenia wniosku,\no którym mowa w ust. 6c."
 
 [[jednostka]]
 jednostka = "art. 24 ust. 6g"
@@ -358,6 +716,42 @@ eli_tekstu = "DU/2024/497"
 stan_prawny = 2024-04-03
 sha256 = "b379dd59382711f44193bdcfa459538b517c3c7fc889d3a7ca82c347110757ef"
 tresc = "6g. Nienależnie opłacone składki ulegają przedawnieniu po upływie 5 lat, licząc\nod dnia:\n1)\n\notrzymania zawiadomienia, o którym mowa w ust. 6b;\n\n2)\n\nopłacenia składek, w przypadku braku zawiadomienia, o którym mowa\nw ust. 6b."
+
+[[jednostka]]
+jednostka = "art. 24 ust. 6h"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+do = 2026-10-03
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "376f1172bf4441858a5d1fc0d59f1bab37db4ac4c2ce1ae4dde1723d27e907a0"
+tresc = "6h. Bieg terminu przedawnienia, o którym mowa w ust. 6g, ulega zawieszeniu:\n1)     w przypadku wydania przez Zakład decyzji w sprawie nienależnie opłaconych składek – od dnia wszczęcia postępowania do dnia, w którym decyzja stała się prawomocna;\n2)     jeżeli wydanie decyzji w sprawie nienależnie opłaconych składek jest uzależnione od rozstrzygnięcia zagadnienia\nwstępnego przez inny organ lub sąd – do dnia, w którym decyzja innego organu stała się ostateczna lub orzeczenie\nsądu uprawomocniło się, nie dłużej jednak niż na okres 2 lat;\n3)     od dnia śmierci spadkodawcy do dnia uprawomocnienia się postanowienia sądu o stwierdzeniu nabycia spadku albo\nzarejestrowania aktu poświadczenia dziedziczenia, nie dłużej jednak niż do dnia, w którym upłynęły 2 lata od śmierci\nspadkodawcy;\n4)     w przypadku wydania przez Zakład decyzji stwierdzającej brak obowiązku podlegania ubezpieczeniom społecznym\nlub obniżającej podstawę wymiaru składek na te ubezpieczenia – od dnia wszczęcia postępowania do dnia, w którym\ndecyzja stała się prawomocna."
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "a10ec8a1d23b0361d54997aa1276829dc7bef476a366a69d0fe7691b0a120998"
+tresc = "6h. Bieg terminu przedawnienia, o którym mowa w ust. 6g, ulega zawieszeniu:\n1) w przypadku wydania przez Zakład decyzji w sprawie nienależnie opłaconych składek – od dnia wszczęcia postępowania do dnia, w którym decyzja stała się prawomocna;\n2) jeżeli wydanie decyzji w sprawie nienależnie opłaconych składek jest uzależnione od rozstrzygnięcia zagadnienia wstępnego przez inny organ lub sąd – do dnia, w którym decyzja innego organu stała się ostateczna lub orzeczenie sądu uprawomocniło się, niedłużej jednak niż na okres 2 lat;\n3) od dnia śmierci spadkodawcy do dnia uprawomocnienia się postanowienia sądu o stwierdzeniu nabycia spadku albo zarejestrowania aktu poświadczenia dziedziczenia, niedłużej jednak niż do dnia, w którym upłynęły 2 lata od śmierci spadkodawcy;\n4) w przypadku wydania przez Zakład decyzji stwierdzającej brak obowiązku podlegania ubezpieczeniom społecznym lub obniżającej podstawę wymiaru składek na te ubezpieczenia – od dnia wszczęcia postępowania do dnia, w którym decyzja stała się prawomocna."
+
+[[jednostka]]
+jednostka = "art. 31"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "1acedf3a8364f648dc2351445555fc14e90ef21a6c463687a4550dcec7331a2b"
+tresc = "Art. 31. Do należności z tytułu składek stosuje się odpowiednio: art. 7a, art. 12, art. 26, art. 29 § 1 i 2, art. 33–33b,\nart. 38a, art. 51 § 1, art. 55, art. 59 § 1 pkt 1, 3, 4, 8 i 9, art. 60 § 1, art. 61 § 1, art. 62 § 1, 3 i 5, art. 62b § 1 pkt 2 i § 3,\nart. 72 § 1 pkt 1 i 4 i § 2, art. 73 § 1 pkt 1 i 5, art. 77b § 1 i 2, art. 91, art. 93, art. 93a–93c, art. 93e, art. 94, art. 97 § 1 i 1a,\nart. 97a § 1–3, art. 98 § 1 i § 2 pkt 1, 2, 5 i 7, art. 100, art. 101, art. 105 § 1 i 2, art. 106 § 1–3, art. 107 § 1, 1a, § 2 pkt 2 i 4\ni § 3, art. 108 § 1, 3 i 4, art. 109 § 1 w zakresie art. 29, art. 109 § 2 pkt 1, art. 110 § 1, § 2 pkt 2 i § 3, art. 111 § 1–4 i § 5\npkt 1, art. 112 § 1–5, art. 112b–114, art. 115–117, art. 117d, art. 118 § 1 oraz art. 119 ustawy z dnia 29 sierpnia 1997 r. –\nOrdynacja podatkowa."
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "decd6302e3e7380cfdf8b58b848cf64701ce83f59f79f4b981cf95e09f03cc02"
+tresc = "Art. 31. Do należności z tytułu składek stosuje się odpowiednio: art. 7a, art. 12,\nart. 26, art. 29 § 1 i 2, art. 33–33b, art. 38a, art. 51 § 1, art. 55, art. 59 § 1 pkt 1, 3, 4, 8\ni 9, art. 60 § 1, art. 61 § 1, art. 62 § 3 i 5, art. 62b § 1 pkt 2 i § 3, art. 72 § 1 pkt 1 i 4\ni § 2, art. 73 § 1 pkt 1 i 5, art. 77b § 1 i 2, art. 91, art. 93, art. 93a–93c, art. 93e, art. 94,\nart. 97 § 1 i 1a, art. 97a § 1–3, art. 98 § 1 i § 2 pkt 1, 2, 5 i 7, art. 100, art. 101,\nart. 105 § 1 i 2, art. 106 § 1–3, art. 107 § 1, 1a, § 2 pkt 2 i 4 i § 3, art. 108 § 1, 3 i 4,\nart. 109 § 1 w zakresie art. 29, art. 109 § 2 pkt 1, art. 110 § 1, § 2 pkt 2 i § 3,\nart. 111 § 1–4 i § 5 pkt 1, art. 112 § 1–5, art. 112b–114, art. 115–117, art. 117d, art.\n117e, art. 118 § 1 oraz art. 119 ustawy z dnia 29 sierpnia 1997 r. – Ordynacja\npodatkowa."
 
 [[jednostka]]
 jednostka = "art. 36 ust. 11"
@@ -381,6 +775,14 @@ tresc = "13. O wszelkich zmianach w stosunku do danych wykazanych w zgłoszeniac
 
 [[jednostka]]
 jednostka = "art. 36 ust. 14"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "a553d3886586b8f18fb6af5cb3ff72af39b57dcc369b16942d624e6551551968"
+tresc = "14. O zmianach w stosunku do danych wykazanych w zgłoszeniu, o którym mowa w ust. 10, dotyczących tytułu ubezpieczenia oraz rodzajów ubezpieczeń i terminów ich powstania, płatnik składek zawiadamia Zakład poprzez złożenie zgłoszenia wyrejestrowania i ponownego zgłoszenia do ubezpieczeń społecznych zawierającego prawidłowe dane."
 
 [[jednostka.wersja]]
 od = 2024-04-03
@@ -441,6 +843,14 @@ tresc = "4b. Ubezpieczony, o którym mowa w art. 18c ust. 1, który rozpoczął 
 jednostka = "art. 36aa ust. 1"
 
 [[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "a7bc05418f914d68ed546cf2f31053abcc92d4d2f6529af459db2a905be72a96"
+tresc = "1. Osoba sprawująca osobistą opiekę nad dzieckiem, która prowadziła pozarolniczą działalność\ngospodarczą przez okres co najmniej 6 miesięcy, może zawiesić wykonywanie działalności gospodarczej na okres do 3 lat\nw celu sprawowania osobistej opieki nad dzieckiem, nie dłużej jednak niż do zakończenia roku kalendarzowego, w którym\ndziecko kończy 6. rok życia, a w przypadku dziecka, które z powodu stanu zdrowia potwierdzonego orzeczeniem\no niepełnosprawności lub stopniu niepełnosprawności wymaga osobistej opieki osoby prowadzącej działalność gospodarczą, na okres do 6 lat, nie dłużej jednak niż do ukończenia przez dziecko 18. roku życia. Przepis art. 6a ust. 2 stosuje\nsię odpowiednio."
+
+[[jednostka.wersja]]
 od = 2024-04-03
 do = 2026-10-03
 eli_tekstu = "DU/2024/497"
@@ -492,6 +902,50 @@ sha256 = "2799edf81c399e961bcf8faac9e51c24074a9d140fc287f38cb889ae9a1fe21e"
 tresc = "Art. 36b. 1. Osoby, o których mowa w art. 6 ust. 1 pkt 5, będące przedsiębiorcami w rozumieniu ustawy z dnia 6 marca 2018 r. – Prawo przedsiębiorców, mogą dokonywać zgłoszeń, o których mowa w art. 36 ust. 1 i 11, lub zmiany danych wykazanych w tych zgłoszeniach, z zastrzeżeniem art. 36 ust. 14, na podstawie ustawy z dnia 6 marca 2018 r. o Centralnej Ewidencji i Informacji o Działalności Gospodarczej i Punkcie Informacji dla Przedsiębiorcy. 2. Za dzień dokonania zgłoszeń, o których mowa w art. 36 ust. 1 i 11, lub zmiany danych wykazanych w tych zgłoszeniach uważa się dzień złożenia wniosku o wpis do Centralnej Ewidencji i Informacji o Działalności Gospodarczej wraz z żądaniem dokonania tych zgłoszeń lub zmiany danych wykazanych w tych zgłoszeniach. 2. Za dzień dokonania zgłoszeń, o których mowa w art. 36 ust. 1 i 11, lub zmiany danych wykazanych w tych zgłoszeniach uważa się dzień złożenia wniosku o wpis do Centralnej Ewidencji i Informacji o Działalności Gospodarczej lub wniosku o publikację informacji o spółce cywilnej w tej ewidencji wraz z żądaniem dokonania tych zgłoszeń lub zmiany danych wykazanych w tych zgłoszeniach."
 
 [[jednostka]]
+jednostka = "art. 36b ust. 1"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "86c5585e7345c2084d31f74f60a2edcf4c9aba366f65562d6041f30d615f46cc"
+tresc = "1. Osoby, o których mowa w art. 6 ust. 1 pkt 5, będące przedsiębiorcami w rozumieniu przepisów ustawy\nz dnia 6 marca 2018 r. – Prawo przedsiębiorców, mogą dokonywać zgłoszeń, o których mowa w art. 36 ust. 1 i 11, lub\nzmiany danych wykazanych w tych zgłoszeniach, z wyjątkiem zmiany danych, o których mowa w art. 36 ust. 14, na podstawie przepisów ustawy z dnia 6 marca 2018 r. o Centralnej Ewidencji i Informacji o Działalności Gospodarczej i Punkcie\nInformacji dla Przedsiębiorcy (Dz. U. z 2019 r. poz. 1291, 1495 i 1649)."
+
+[[jednostka.wersja]]
+od = 2024-04-03
+do = 2026-10-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "134c720e8d8168fca1d7b2909982cd357540963cbaf33f1af24e4789162e1ffc"
+tresc = "1.\nprzedsiębiorcami\n\nOsoby,\n\no których\n\nw rozumieniu\n\nustawy\n\nmowa\n\nw art. 6 ust. 1 pkt 5,\n\nz dnia\n\n6 marca\n\n2018 r.\n\nbędące\n–\n\nPrawo\n\nprzedsiębiorców, mogą dokonywać zgłoszeń, o których mowa w art. 36 ust. 1 i 11, lub\nzmiany danych wykazanych w tych zgłoszeniach, z zastrzeżeniem art. 36 ust. 14, na\npodstawie ustawy z dnia 6 marca 2018 r. o Centralnej Ewidencji i Informacji\no Działalności Gospodarczej i Punkcie Informacji dla Przedsiębiorcy."
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "e6141537f55fe511d0a1b750af94d5db6545c88a8c442b4eb525938565d564c5"
+tresc = "1. Osoby, o których mowa w art. 6 ust. 1 pkt 5, będące przedsiębiorcami w rozumieniu ustawy z dnia 6 marca 2018 r. – Prawo przedsiębiorców, mogą dokonywać zgłoszeń, o których mowa w art. 36 ust. 1 i 11, lub zmiany danych wykazanych w tych zgłoszeniach, z zastrzeżeniem art. 36 ust. 14, na podstawie ustawy z dnia 6 marca 2018 r. o Centralnej Ewidencji i Informacji o Działalności Gospodarczej i Punkcie Informacji dla Przedsiębiorcy. 2. Za dzień dokonania zgłoszeń, o których mowa w art. 36 ust. 1 i 11, lub zmiany danych wykazanych w tych zgłoszeniach uważa się dzień złożenia wniosku o wpis do Centralnej Ewidencji i Informacji o Działalności Gospodarczej wraz z żądaniem dokonania tych zgłoszeń lub zmiany danych wykazanych w tych zgłoszeniach. 2. Za dzień dokonania zgłoszeń, o których mowa w art. 36 ust. 1 i 11, lub zmiany danych wykazanych w tych zgłoszeniach uważa się dzień złożenia wniosku o wpis do Centralnej Ewidencji i Informacji o Działalności Gospodarczej lub wniosku o publikację informacji o spółce cywilnej w tej ewidencji wraz z żądaniem dokonania tych zgłoszeń lub zmiany danych wykazanych w tych zgłoszeniach."
+
+[[jednostka]]
+jednostka = "art. 41 ust. 6"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "b9538301773bc5fbdd1aa4b797b54ab89c390adb5108e807dd1fa7ab48f00d08"
+tresc = "6. Płatnik składek jest zobowiązany złożyć imienny raport miesięczny korygujący w formie nowego dokumentu zawierającego wszystkie prawidłowe informacje określone w ust. 3–5, jeżeli zachodzi konieczność korekty danych podanych\nw imiennym raporcie miesięcznym w przypadku stwierdzenia nieprawidłowości:\n1)    przez płatnika składek we własnym zakresie;\n2)    przez Zakład.\n\n\n33)\nUstawa utraciła moc z dniem 1 czerwca 2004 r. na podstawie art. 61 ustawy z dnia 20 kwietnia 2004 r. o pracowniczych programach\nemerytalnych (Dz. U. poz. 1207), która weszła w życie z dniem 1 czerwca 2004 r.\n34)\nW brzmieniu ustalonym przez art. 1 pkt 6 ustawy, o której mowa w odnośniku 3.\nDziennik Ustaw                                             – 42 –                                                  Poz. 266"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "011fa76b3a785dca7d3c040c65ba6821160619990ef6a76426cefb9594e3e355"
+tresc = "6. Płatnik składek jest zobowiązany złożyć imienny raport miesięczny\nkorygujący w formie nowego dokumentu zawierającego wszystkie prawidłowe\ninformacje określone w ust. 3–5, jeżeli zachodzi konieczność korekty danych\npodanych\n\nw imiennym\n\nraporcie\n\nmiesięcznym\n\nw przypadku\n\nstwierdzenia\n\nnieprawidłowości:\n1)\n\nprzez płatnika składek we własnym zakresie;\n\n2)\n\nprzez Zakład."
+
+[[jednostka]]
 jednostka = "art. 41 ust. 6a"
 
 [[jednostka.wersja]]
@@ -502,7 +956,25 @@ sha256 = "b4b3da1991fe0efecbb95c315fae0e0302ecc0c0eefffecc5a97e2e4243d7b1e"
 tresc = "6a. Nie koryguje się danych podanych w imiennym raporcie miesięcznym\nw przypadku stwierdzenia przez płatnika składek we własnym zakresie lub przez\nZakład różnicy w podstawie wymiaru składek w wysokości nieprzekraczającej\n2,20 zł, z zastrzeżeniem ust. 6b."
 
 [[jednostka]]
+jednostka = "art. 41 ust. 6b"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "1d4bcf5839a3762671578fb6c7448931041dff7cee1aafa9baccf3cad2f26732"
+tresc = "6b. Przepisu ust. 6a nie stosuje się w przypadku, gdy podstawę wymiaru składek stanowi zadeklarowana kwota."
+
+[[jednostka]]
 jednostka = "art. 41 ust. 7a"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "79aae84bb8e456e3290aa85c0d6ff7362688b1cc7bb4b4ab8941590c59ec3933"
+tresc = "7a. Płatnik składek jest zobowiązany złożyć imienny raport miesięczny korygujący, o którym mowa w ust. 6,\nw terminie 7 dni od stwierdzenia nieprawidłowości we własnym zakresie lub otrzymania zawiadomienia o stwierdzeniu\nnieprawidłowości przez Zakład, z zastrzeżeniem ust. 7b."
 
 [[jednostka.wersja]]
 od = 2024-04-03
@@ -531,6 +1003,14 @@ tresc = "1) decyzji – imienny raport miesięczny korygujący powinien być zł
 
 [[jednostka]]
 jednostka = "art. 41 ust. 7b pkt 2"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "a55f78ad882e54f43a27d26d0e6417075a8aef38cbc5d1ecb707ff47f7d27142"
+tresc = "2)   kontroli – imienny raport miesięczny korygujący powinien być złożony nie później niż w terminie 30 dni od dnia\notrzymania protokołu kontroli."
 
 [[jednostka.wersja]]
 od = 2024-04-03
@@ -581,6 +1061,14 @@ tresc = "1. O zmianach danych wykazanych w zgłoszeniu, o którym mowa\nw art. 4
 jednostka = "art. 47 ust. 1"
 
 [[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "04232b5cbd45850895326a93f12bb18ef44c6657018fa15678878884fe039303"
+tresc = "1. Płatnik składek przesyła w tym samym terminie deklarację rozliczeniową, imienne raporty miesięczne oraz\nopłaca składki za dany miesiąc, z zastrzeżeniem ust. 1a, 2a i 2b, nie później niż:\n1)     do 10 dnia następnego miesiąca – dla osób fizycznych opłacających składkę wyłącznie za siebie;\n2)     do 5 dnia następnego miesiąca – dla jednostek budżetowych i samorządowych zakładów budżetowych;\n3)     do 15 dnia następnego miesiąca – dla pozostałych płatników."
+
+[[jednostka.wersja]]
 od = 2024-04-03
 do = 2026-10-03
 eli_tekstu = "DU/2024/497"
@@ -616,7 +1104,43 @@ sha256 = "a2a3c117aa5fdc6f1b06b058bcd5a753f90fb9d493d0d66b9466776d63b1c0ba"
 tresc = "4) do 20 dnia następnego miesiąca – dla pozostałych płatników składek."
 
 [[jednostka]]
+jednostka = "art. 47 ust. 3"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "6a0950feb649fe41b3dc0686c8acf939499b5b729c4221e6f15ef419a57dda03"
+tresc = "3. Płatnik składek jest zobowiązany złożyć, z zastrzeżeniem ust. 3a, deklarację rozliczeniową korygującą w formie\nnowego dokumentu zawierającego wszystkie prawidłowe dane określone w art. 46 ust. 4 w każdym przypadku, o którym\nmowa w art. 41 ust. 6, łącznie z raportem miesięcznym korygującym."
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "b01d815eb3fde716bbee6e710bdb365d121867d135ef27b1e3bf96f654eba16a"
+tresc = "3. Płatnik składek jest obowiązany złożyć, z zastrzeżeniem ust. 3a, deklarację\nrozliczeniową korygującą w formie nowego dokumentu zawierającego wszystkie\nprawidłowe dane określone w art. 46 ust. 4 w każdym przypadku, o którym mowa\nw art. 41 ust. 6, łącznie z raportem miesięcznym korygującym, z zastrzeżeniem\nart. 48d."
+
+[[jednostka]]
+jednostka = "art. 47 ust. 3a"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "ac2956f0443aaa292b72d56bae7e546abc2e6a5807645d1d1d5026f2e56550cc"
+tresc = "3a. Imiennych raportów miesięcznych nie składa się w przypadku, gdy korekta dotyczy wyłącznie danych wykazanych w deklaracji rozliczeniowej."
+
+[[jednostka]]
 jednostka = "art. 47 ust. 3c"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "c18467f94688b369c37e4b210cdb9b1304057e038c7d08dde4cf5f509298a90b"
+tresc = "3c. Kopie deklaracji rozliczeniowych i imiennych raportów miesięcznych oraz dokumentów korygujących te dokumenty płatnik składek jest zobowiązany przechowywać przez okres 5 lat od dnia ich przekazania do wskazanej przez Zakład jednostki organizacyjnej Zakładu, w formie dokumentu pisemnego lub elektronicznego."
 
 [[jednostka.wersja]]
 od = 2024-04-03
@@ -635,6 +1159,14 @@ tresc = "3c. Kopie deklaracji rozliczeniowych i imiennych raportów miesięcznyc
 
 [[jednostka]]
 jednostka = "art. 47a ust. 2"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "564ba982248f6e0dccdb92904581a9db6fac8b4564f15cd2e5f3f49c8501ebae"
+tresc = "2. Płatnicy składek rozliczający składki nie więcej niż za 5 osób mogą przekazywać dokumenty, o których mowa\nw ust. 1, w formie dokumentu pisemnego według ustalonego wzoru albo w formie wydruku z oprogramowania, o którym\nmowa w ust. 1.\n\n41)\nW brzmieniu ustalonym przez art. 1 pkt 8 lit. b ustawy, o której mowa w odnośniku 3.\n42)\nW brzmieniu ustalonym przez art. 5 pkt 4 lit. b ustawy, o której mowa w odnośniku 25.\nDziennik Ustaw                                                  – 50 –                                         Poz. 266"
 
 [[jednostka.wersja]]
 od = 2024-04-03
@@ -660,3 +1192,135 @@ eli_tekstu = "DU/2026/1474"
 stan_prawny = 2026-10-04
 sha256 = "f7c2989e2b5be51c311233d506c2d9e76f56361431a10735905cfcf0c988b518"
 tresc = "4. Osoby określone w ust. 1 pkt 4 nie podlegają obowiązkowo ubezpieczeniom emerytalnemu i rentowym, jeżeli są uczniami szkół ponadpodstawowych lub studentami, do ukończenia 26 lat."
+
+[[jednostka]]
+jednostka = "art. 8 ust. 2a"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "2562b1ad67799f618223197374f52fb650f18e7c9bf25aaa77bf2bab6b6e0bf2"
+tresc = "2a. Za pracownika, w rozumieniu ustawy, uważa się także osobę wykonującą pracę na podstawie umowy agencyjnej,\numowy zlecenia lub innej umowy o świadczenie usług, do której zgodnie z Kodeksem cywilnym stosuje się przepisy dotyczące zlecenia, albo umowy o dzieło, jeżeli umowę taką zawarła z pracodawcą, z którym pozostaje w stosunku pracy, lub\njeżeli w ramach takiej umowy wykonuje pracę na rzecz pracodawcy, z którym pozostaje w stosunku pracy."
+
+[[jednostka]]
+jednostka = "art. 9 ust. 1"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "60dcb32b580b585cb572a921fc1e508c8f543af9773ab35aca39c79385ba3199"
+tresc = "1. Osoby, o których mowa w art. 6 ust. 1 pkt 1, 3, 7b, 10, 20 i 21, spełniające jednocześnie warunki do objęcia ich obowiązkowo ubezpieczeniami emerytalnym i rentowymi z innych tytułów, są obejmowane ubezpieczeniami tylko\nz tytułu stosunku pracy, umowy agencyjnej, umowy zlecenia lub innej umowy o świadczenie usług, do której zgodnie\nz Kodeksem cywilnym stosuje się przepisy dotyczące zlecenia, albo umowy o dzieło, jeżeli umowę taką zawarły z pracodawcą, z którym pozostają w stosunku pracy, lub jeżeli w ramach takiej umowy wykonują pracę na rzecz pracodawcy,\nz którym pozostają w stosunku pracy, członkostwa w spółdzielni, otrzymywania stypendium doktoranckiego, służby, pobierania świadczenia szkoleniowego, świadczenia socjalnego, zasiłku socjalnego albo wynagrodzenia przysługującego\nw okresie korzystania ze świadczenia górniczego lub w okresie korzystania ze stypendium na przekwalifikowanie.\nMogą one dobrowolnie, na swój wniosek, być objęte ubezpieczeniami emerytalnym i rentowymi również z innych tytułów,\nz zastrzeżeniem ust. 1a."
+
+[[jednostka]]
+jednostka = "art. 9 ust. 1a"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "a9000c4fb09718d451ab0c0c7f4cc388cf152e0e2fd704f69c1f06367ff95599"
+tresc = "1a. Ubezpieczeni wymienieni w ust. 1, których podstawa wymiaru składek na ubezpieczenia emerytalne i rentowe\nz tytułu stosunku pracy, członkostwa w spółdzielni, służby, pobierania świadczenia szkoleniowego, świadczenia socjalnego, zasiłku socjalnego lub wynagrodzenia przysługującego w okresie korzystania ze świadczenia górniczego lub w okresie\nkorzystania ze stypendium na przekwalifikowanie w przeliczeniu na okres miesiąca jest niższa od określonej w art. 18\nust. 4 pkt 5a, podlegają również obowiązkowo ubezpieczeniom emerytalnemu i rentowym z innych tytułów, z zastrzeżeniem ust. 1b i art. 16 ust. 10a."
+
+[[jednostka.wersja]]
+od = 2024-04-03
+do = 2026-10-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "bf86515f9bd942d4fed7ea8bb531eab737f38469628c38f589b4ef92c8b02304"
+tresc = "1a. Ubezpieczeni wymienieni w ust. 1, których podstawa wymiaru składek na\nubezpieczenia\n\nemerytalne\n\nw spółdzielni,\n\nsłużby,\n\ni rentowe\n\npobierania\n\nz tytułu\nświadczenia\n\nstosunku\n\npracy,\n\nczłonkostwa\n\nszkoleniowego,\n\nświadczenia\n\nsocjalnego, zasiłku socjalnego lub wynagrodzenia przysługującego w okresie\nkorzystania ze świadczenia górniczego lub w okresie korzystania ze stypendium na\nprzekwalifikowanie w przeliczeniu na okres miesiąca jest niższa od określonej\nw art. 18\n\nust. 4\n\npkt 5a,\n\npodlegają\n\nrównież\n\nobowiązkowo\n\nubezpieczeniom\n\nemerytalnemu i rentowym z innych tytułów, z zastrzeżeniem ust. 1b i art. 16 ust. 10a."
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "7d90a108fecdc2a5beb9a773d8758307c36d91de228b74601b923f3c6e81ee99"
+tresc = "1a. Ubezpieczeni wymienieni w ust. 1, których podstawa wymiaru składek na ubezpieczenia emerytalne i rentowe z tytułu stosunku pracy, członkostwa w spółdzielni, służby, pobierania świadczenia szkoleniowego, świadczenia socjalnego, zasiłku socjalnego lub wynagrodzenia przysługującego w okresie korzystania ze świadczenia górniczego lub w okresie korzystania ze stypendium na przekwalifikowanie w przeliczeniu na okres miesiąca jest niższa od określonej w art. 18 ust. 4 pkt 5a, podlegają również obowiązkowo ubezpieczeniom emerytalnemu i rentowym z innych tytułów, z zastrzeżeniem ust. 1b i art. 16 ust. 10a."
+
+[[jednostka]]
+jednostka = "art. 9 ust. 1c"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+do = 2026-10-03
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "8a9044624e7d34bcfebcce2cc54f924d625fdf4af31e5b243db44e54ba6abc5d"
+tresc = "1c. Osoby, o których mowa w art. 6 ust. 1 pkt 2, 4–5a, 8 i 10, spełniające jednocześnie warunki do objęcia ich obowiązkowo ubezpieczeniami emerytalnym i rentowymi z tytułu pobierania zasiłku macierzyńskiego lub zasiłku w wysokości\nzasiłku macierzyńskiego, podlegają obowiązkowo ubezpieczeniom emerytalnemu i rentowym z tytułu pobierania zasiłku\nmacierzyńskiego lub zasiłku w wysokości zasiłku macierzyńskiego. Mogą one jednak dobrowolnie, na swój wniosek, być\nobjęte ubezpieczeniami emerytalnym i rentowymi także z pozostałych, wszystkich lub wybranych, tytułów."
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "d8c163ad32d40cc69f97cab35bc9ab11dd525ef2dd268463063c707d56c46d99"
+tresc = "1c. Osoby, o których mowa w art. 6 ust. 1 pkt 2, 4–5a, 8, 10 i 24, spełniające jednocześnie warunki do objęcia ich obowiązkowo ubezpieczeniami emerytalnym i rentowymi z tytułu pobierania zasiłku macierzyńskiego lub zasiłku w wysokości zasiłku macierzyńskiego, podlegają obowiązkowo ubezpieczeniom emerytalnemu i rentowym z tytułu pobierania zasiłku macierzyńskiego lub zasiłku w wysokości zasiłku macierzyńskiego. Mogą one jednak dobrowolnie, na swój wniosek, być objęte ubezpieczeniami emerytalnym i rentowymi także z pozostałych, wszystkich lub wybranych, tytułów."
+
+[[jednostka]]
+jednostka = "art. 9 ust. 2"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "afd4f8483aaaac9bcc45103342e82e186e29af95037dcf08e382c6dc052695b2"
+tresc = "2. Osoba spełniająca warunki do objęcia obowiązkowo ubezpieczeniami emerytalnym i rentowymi z kilku tytułów,\no których mowa w art. 6 ust. 1 pkt 2, 4–6 i 10, jest objęta obowiązkowo ubezpieczeniami z tego tytułu, który powstał najwcześniej. Może ona jednak dobrowolnie, na swój wniosek, być objęta ubezpieczeniami emerytalnym i rentowymi także\nz pozostałych, wszystkich lub wybranych, tytułów lub zmienić tytuł ubezpieczeń, z zastrzeżeniem ust. 2c i 7."
+
+[[jednostka]]
+jednostka = "art. 9 ust. 2a"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+do = 2024-04-02
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "8a375fc850dfc67f5803f10de1b8e33a350c06071d983436f9e0047ddacbb8bb"
+tresc = "2a. Osoba, o której mowa w art. 6 ust. 1 pkt 4, prowadząca jednocześnie pozarolniczą działalność, podlega obowiązkowo ubezpieczeniom emerytalnemu i rentowym z tytułu tej działalności, jeżeli z tytułu wykonywania umowy agencyjnej\nlub umowy zlecenia albo innej umowy o świadczenie usług, do której zgodnie z Kodeksem cywilnym stosuje się przepisy\ndotyczące zlecenia, oraz współpracy przy wykonywaniu tych umów podstawa wymiaru składek na ubezpieczenia emerytalne i rentowe jest niższa od najniższej podstawy wymiaru składek dla osób prowadzących pozarolniczą działalność, o której\nDziennik Ustaw                                            – 15 –                                                  Poz. 266\n\nmowa w art. 18 ust. 8. Może ona dobrowolnie, na swój wniosek, być objęta ubezpieczeniami emerytalnym i rentowymi\nrównież z tytułu, o którym mowa w art. 6 ust. 1 pkt 4. Osoba, o której mowa w art. 6 ust. 1 pkt 4, prowadząca jednocześnie\npozarolniczą działalność, dla której właściwa jest podstawa wymiaru składek na ubezpieczenia emerytalne i rentowe,\no której mowa w art. 18a albo art. 18c, podlega obowiązkowo ubezpieczeniom emerytalnemu i rentowym z obu tytułów,\nz zastrzeżeniem ust. 2c."
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "892d0fc766ab4f063f0835a4a37522c3ef358236af7fbf8a48cd6f5e35bdf038"
+tresc = "2a. Osoba, o której mowa w art. 6 ust. 1 pkt 4, prowadząca jednocześnie\npozarolniczą działalność, podlega obowiązkowo ubezpieczeniom emerytalnemu\ni rentowym z tytułu tej działalności, jeżeli z tytułu wykonywania umowy agencyjnej\nlub umowy zlecenia albo innej umowy o świadczenie usług, do której zgodnie\nz Kodeksem cywilnym stosuje się przepisy dotyczące zlecenia, oraz współpracy przy\nwykonywaniu tych umów podstawa wymiaru składek na ubezpieczenia emerytalne\ni rentowe jest niższa od najniższej podstawy wymiaru składek dla osób prowadzących\npozarolniczą działalność, o której mowa w art. 18 ust. 8. Może ona dobrowolnie, na\nswój wniosek, być objęta ubezpieczeniami emerytalnym i rentowymi również z tytułu,\no którym mowa w art. 6 ust. 1 pkt 4. Osoba, o której mowa w art. 6 ust. 1 pkt 4,\nprowadząca jednocześnie pozarolniczą działalność, dla której właściwa jest podstawa\nwymiaru składek na ubezpieczenia emerytalne i rentowe, o której mowa w art. 18a\nalbo art. 18c, podlega obowiązkowo ubezpieczeniom emerytalnemu i rentowym z obu\ntytułów, z zastrzeżeniem ust. 2c."
+
+[[jednostka]]
+jednostka = "art. 9 ust. 2c"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "25cdc47fa7298d1d4cbe582c2df649453b8ce6b709e2c98bca19d031d5ae276e"
+tresc = "2c. Osoba, o której mowa w art. 6 ust. 1 pkt 4, której podstawa wymiaru składek na ubezpieczenia emerytalne\ni rentowe w danym miesiącu jest niższa od określonej w art. 18 ust. 4 pkt 5a, spełniająca warunki do objęcia obowiązkowo\nubezpieczeniami emerytalnym i rentowymi z innych tytułów podlega obowiązkowo ubezpieczeniom emerytalnemu\ni rentowym również z innych tytułów. Zasady tej nie stosuje się, jeżeli łączna podstawa wymiaru składek z tytułu wykonywania pracy na podstawie umowy, o której mowa w art. 6 ust. 1 pkt 4, lub z innych tytułów osiąga kwotę określoną\nw art. 18 ust. 4 pkt 5a."
+
+[[jednostka]]
+jednostka = "art. 9 ust. 4"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "09651a1c867163415dfad190e30d6306565fd68968539b7ad628bce9d60f643b"
+tresc = "4. Osoby, o których mowa w art. 6 ust. 1 pkt 1, 3 i 22, mające ustalone prawo do emerytury lub renty podlegają obowiązkowo ubezpieczeniom emerytalnemu i rentowym."
+
+[[jednostka]]
+jednostka = "art. 9 ust. 4a"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "726d69590ea35622f9a2b7d905c79e27c989e76f0cfaf400726be17d63b30047"
+tresc = "4a. Osoby, o których mowa w art. 6 ust. 1 pkt 4, mające ustalone prawo do emerytury lub renty podlegają obowiązkowo ubezpieczeniom emerytalnemu i rentowym, jeżeli równocześnie nie pozostają w stosunku pracy, z zastrzeżeniem\nust. 2c i 4b."
+
+[[jednostka]]
+jednostka = "art. 9 ust. 4b"
+
+[[jednostka.wersja]]
+od = 2020-02-06
+eli_tekstu = "DU/2020/266"
+stan_prawny = 2020-02-06
+sha256 = "bfd7ccd7bf9617bb482c85dabc28f8b6b48ff59ac55ab7e722e8f185a2ac47ac"
+tresc = "4b. Osoby, o których mowa w ust. 4a, podlegają obowiązkowo ubezpieczeniom emerytalnemu i rentowym, jeżeli\numowa agencyjna, umowa zlecenia lub inna umowa o świadczenie usług, do której zgodnie z Kodeksem cywilnym stosuje\nsię przepisy dotyczące zlecenia, albo umowa o dzieło, została zawarta z pracodawcą, z którym pozostają równocześnie\nw stosunku pracy, lub jeżeli w ramach takiej umowy wykonują pracę na rzecz pracodawcy, z którym pozostają w stosunku\npracy."

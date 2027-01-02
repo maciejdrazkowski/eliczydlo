@@ -2,6 +2,16 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 10"
+
+[[jednostka.wersja]]
+od = 2026-02-12
+eli_tekstu = "DU/2026/186"
+stan_prawny = 2026-02-12
+sha256 = "6459aa5bf9817b60059eb8ddb0ca99d505d5b458edd86d022bfb20d35319eec9"
+tresc = "Art. 10. Pracownikiem, o którym mowa w art. 9, jest osoba fizyczna, która zgodnie z przepisami polskiego prawa pozostaje z pracodawcą w stosunku pracy lub jest zatrudniona na podstawie umowy o pracę nakładczą albo wykonuje pracę na podstawie umowy agencyjnej lub umowy zlecenia albo innej umowy o świadczenie usług, do której, zgodnie z ustawą z dnia 23 kwietnia 1964 r. – Kodeks cywilny (Dz. U. z 2025 r. poz. 1071, 1172 i 1508), stosuje się przepisy dotyczące zlecenia, albo wykonuje pracę zarobkową na podstawie innej niż stosunek pracy na rzecz pracodawcy będącego rolniczą spółdzielnią produkcyjną, spółdzielnią kółek rolniczych lub inną spółdzielnią zajmującą się produkcją rolną – jeżeli z tego tytułu podlega obowiązkowi ubezpieczeń emerytalnego i rentowych, z wyjątkiem pomocy domowej zatrudnionej przez osobę fizyczną."
+
+[[jednostka]]
 jednostka = "art. 29 ust. 2"
 
 [[jednostka.wersja]]

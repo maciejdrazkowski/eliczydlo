@@ -57,23 +57,22 @@ DOZWOLONE_OKRESY: dict[TytulWplaty, frozenset[RodzajOkresu]] = {
 _OKRESY_Z_SYMBOLEM = frozenset(RodzajOkresu)
 
 
-def _lp_zalacznika(czesc: str, lp: int) -> Podstawa:
-    return Podstawa("DU/2026/1510", f"załącznik, część {czesc} lp. {lp}")
-
-
-# Miejsce symbolu formularza w załączniku do DU/2026/1510 wg tytułu: cz. I osoby prawne, II osoby fizyczne.
+# Symbol formularza jest w załączniku do DU/2026/1510. Gramatyka zna tylko cały załącznik, więc jednostką jest "zał. 1".
+# Miejsce w załączniku wg tytułu (część, lp.): CIT zaliczka 1 i CIT-8 4 z cz. I, PIT skala 1, PIT liniowy 22, PIT-36 7, PIT-36L 8,
+# PIT-28 5 i ryczałt 21 z cz. II, danina 1 z cz. XI, JPK_V7K 1 i JPK_V7M 2 z cz. IV.
+ZALACZNIK_1_DU_2026_1510 = Podstawa("DU/2026/1510", "zał. 1")
 _LP_SYMBOLU: dict[TytulWplaty, Podstawa] = {
-    TytulWplaty.CIT_ZALICZKA: _lp_zalacznika("I", 1),
-    TytulWplaty.CIT_8: _lp_zalacznika("I", 4),
-    TytulWplaty.PIT_ZALICZKA_SKALA: _lp_zalacznika("II", 1),
-    TytulWplaty.PIT_ZALICZKA_LINIOWY: _lp_zalacznika("II", 22),
-    TytulWplaty.PIT_36: _lp_zalacznika("II", 7),
-    TytulWplaty.PIT_36L: _lp_zalacznika("II", 8),
-    TytulWplaty.PIT_28: _lp_zalacznika("II", 5),
-    TytulWplaty.RYCZALT: _lp_zalacznika("II", 21),
-    TytulWplaty.DANINA: _lp_zalacznika("XI", 1),
-    TytulWplaty.JPK_V7K: _lp_zalacznika("IV", 1),
-    TytulWplaty.JPK_V7M: _lp_zalacznika("IV", 2),
+    TytulWplaty.CIT_ZALICZKA: ZALACZNIK_1_DU_2026_1510,
+    TytulWplaty.CIT_8: ZALACZNIK_1_DU_2026_1510,
+    TytulWplaty.PIT_ZALICZKA_SKALA: ZALACZNIK_1_DU_2026_1510,
+    TytulWplaty.PIT_ZALICZKA_LINIOWY: ZALACZNIK_1_DU_2026_1510,
+    TytulWplaty.PIT_36: ZALACZNIK_1_DU_2026_1510,
+    TytulWplaty.PIT_36L: ZALACZNIK_1_DU_2026_1510,
+    TytulWplaty.PIT_28: ZALACZNIK_1_DU_2026_1510,
+    TytulWplaty.RYCZALT: ZALACZNIK_1_DU_2026_1510,
+    TytulWplaty.DANINA: ZALACZNIK_1_DU_2026_1510,
+    TytulWplaty.JPK_V7K: ZALACZNIK_1_DU_2026_1510,
+    TytulWplaty.JPK_V7M: ZALACZNIK_1_DU_2026_1510,
 }
 
 _NIP = re.compile(r"[0-9]{10}")

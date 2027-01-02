@@ -32,6 +32,36 @@ sha256 = "ebefb1d671ad4681322c9085e4e73591a3599bea811b607065a14704b15dc262"
 tresc = "2) jednorazowa wartość transakcji, bez względu na liczbę wynikających z niej płatności, przekracza 15 000 zł lub równowartość tej kwoty, przy czym transakcje w walutach obcych przelicza się na złote według średniego kursu walut obcych ogłaszanego przez Narodowy Bank Polski z ostatniego dnia roboczego poprzedzającego dzień dokonania transakcji."
 
 [[jednostka]]
+jednostka = "art. 22 ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-02-21
+eli_tekstu = "DU/2024/236"
+stan_prawny = 2024-02-21
+sha256 = "3678be2651a1d44d8b5730a872dfdc41a46daca061f23a88a08916a0dab68b8d"
+tresc = "1. Przedsiębiorca\n\nniezatrudniający\n\npracowników\n\nmoże\n\nzawiesić\n\nwykonywanie działalności gospodarczej na zasadach określonych w niniejszej\nustawie, z uwzględnieniem przepisów dotyczących ubezpieczeń społecznych."
+
+[[jednostka]]
+jednostka = "art. 22 ust. 2"
+
+[[jednostka.wersja]]
+od = 2024-02-21
+eli_tekstu = "DU/2024/236"
+stan_prawny = 2024-02-21
+sha256 = "8f14b0b4c083010a61424bbbfcb63f524c033ee57d45ffd85da313b902f3ba49"
+tresc = "2. Z uprawnienia, o którym mowa w ust. 1, może skorzystać również\nprzedsiębiorca zatrudniający wyłącznie pracowników przebywających na urlopie\nmacierzyńskim, urlopie na warunkach urlopu macierzyńskiego, uzupełniającym\nurlopie macierzyńskim, urlopie wychowawczym, urlopie opiekuńczym lub urlopie\nrodzicielskim, którzy nie łączą korzystania z urlopu rodzicielskiego z wykonywaniem\npracy u pracodawcy udzielającego tego urlopu. W przypadku zakończenia korzystania\nz urlopów lub złożenia przez pracownika wniosku dotyczącego łączenia korzystania\nz urlopu rodzicielskiego z wykonywaniem pracy u pracodawcy udzielającego tego\nurlopu, pracownik ma prawo do wynagrodzenia jak za przestój, określonego\nprzepisami prawa pracy, do zakończenia okresu zawieszenia wykonywania\ndziałalności gospodarczej."
+
+[[jednostka]]
+jednostka = "art. 22 ust. 5"
+
+[[jednostka.wersja]]
+od = 2024-02-21
+eli_tekstu = "DU/2024/236"
+stan_prawny = 2024-02-21
+sha256 = "d03096f42ec7502854e64d0c9af44b1ae3843105fb52457183150d206dde3beb"
+tresc = "5. W przypadku wykonywania działalności gospodarczej w spółce cywilnej\nzawieszenie wykonywania działalności gospodarczej jest skuteczne pod warunkiem\njej zawieszenia przez wszystkich wspólników."
+
+[[jednostka]]
 jednostka = "art. 23 ust. 1"
 
 [[jednostka.wersja]]
@@ -68,6 +98,70 @@ eli_tekstu = "DU/2026/1484"
 stan_prawny = 2026-10-28
 sha256 = "4398478b7d432f9da0c3365701de40f458b6fe8c8df167680894cfdc702a596c"
 tresc = "3. Jeżeli okres zawieszenia wykonywania działalności gospodarczej obejmuje wyłącznie pełny miesiąc luty danego roku kalendarzowego, za minimalny okres zawieszenia wykonywania działalności gospodarczej przyjmuje się liczbę dni miesiąca lutego przypadającą w danym roku kalendarzowym."
+
+[[jednostka]]
+jednostka = "art. 23 ust. 4"
+
+[[jednostka.wersja]]
+od = 2024-02-21
+do = 2026-10-27
+eli_tekstu = "DU/2024/236"
+stan_prawny = 2024-02-21
+sha256 = "cd88a22a497b127697a6d67bb2343355c9fd2c298f636c1752b043aa7f35a181"
+tresc = "4. Do obliczania okresu zawieszenia wykonywania działalności gospodarczej\nstosuje się przepisy ustawy z dnia 14 czerwca 1960 r. – Kodeks postępowania\nadministracyjnego (Dz. U. z 2023 r. poz. 775 i 803), zwanej dalej „Kodeksem\npostępowania administracyjnego”."
+
+[[jednostka.wersja]]
+od = 2026-10-28
+eli_tekstu = "DU/2026/1484"
+stan_prawny = 2026-10-28
+sha256 = "70469e965220815338de211a8793ccbb7bf7e71c6fd1e710eade7474584b0b9b"
+tresc = "4. Do obliczania okresu zawieszenia wykonywania działalności gospodarczej stosuje się przepisy ustawy z dnia 14 czerwca 1960 r. – Kodeks postępowania administracyjnego (Dz. U. z 2025 r. poz. 1691), zwanej dalej „Kodeksem postępowania administracyjnego”."
+
+[[jednostka]]
+jednostka = "art. 24 ust. 3"
+
+[[jednostka.wersja]]
+od = 2024-02-21
+do = 2026-10-27
+eli_tekstu = "DU/2024/236"
+stan_prawny = 2024-02-21
+sha256 = "66cc203beedefd5d2bf888ddce8b09a058e02e23b392c9da75d0c814e7355c54"
+tresc = "3. W przypadku przedsiębiorcy wpisanego do rejestru przedsiębiorców\nKrajowego Rejestru Sądowego okres zawieszenia wykonywania działalności\ngospodarczej rozpoczyna się od dnia wskazanego we wniosku o wpis informacji\no zawieszeniu wykonywania działalności gospodarczej, nie wcześniej niż w dniu\nzłożenia wniosku, i trwa do dnia wskazanego we wniosku o wpis informacji\no wznowieniu wykonywania działalności gospodarczej, który nie może być wcześniejszy niż dzień złożenia wniosku."
+
+[[jednostka.wersja]]
+od = 2026-10-28
+eli_tekstu = "DU/2026/1484"
+stan_prawny = 2026-10-28
+sha256 = "b319b69cf16ad5287d81a6ac42afb8542cf0af4d4b4a1ce2634611b83c30aeed"
+tresc = "3. W przypadku przedsiębiorcy wpisanego do rejestru przedsiębiorców Krajowego Rejestru Sądowego okres zawieszenia wykonywania działalności gospodarczej rozpoczyna się od dnia wskazanego we wniosku o wpis informacji o zawieszeniu wykonywania działalności gospodarczej, niewcześniej niż w dniu złożenia wniosku, i trwa do dnia wskazanego we wniosku o wpis informacji o wznowieniu wykonywania działalności gospodarczej, który nie może być wcześniejszy niż dzień złożenia wniosku."
+
+[[jednostka]]
+jednostka = "art. 24 ust. 6"
+
+[[jednostka.wersja]]
+od = 2024-02-21
+do = 2026-10-27
+eli_tekstu = "DU/2024/236"
+stan_prawny = 2024-02-21
+sha256 = "8a0a38c7aa8a5069ad9c6fb17fe0e58061252c10ee295f4066562219662d8df0"
+tresc = "6. W przypadku przedsiębiorcy wpisanego do rejestru przedsiębiorców\nKrajowego Rejestru Sądowego okres zawieszenia wykonywania działalności\ngospodarczej trwa nie dłużej niż do dnia poprzedzającego dzień automatycznego\nwpisu informacji o wznowieniu wykonywania działalności gospodarczej na zasadach\nokreślonych w ustawie z dnia 20 sierpnia 1997 r. o Krajowym Rejestrze Sądowym\n(Dz. U. z 2023 r. poz. 685, 825 i 1705)."
+
+[[jednostka.wersja]]
+od = 2026-10-28
+eli_tekstu = "DU/2026/1484"
+stan_prawny = 2026-10-28
+sha256 = "705bad0870beb051596c8e4973890efa2916a0412029e432bc387ac1c1e9e9b4"
+tresc = "6. W przypadku przedsiębiorcy wpisanego do rejestru przedsiębiorców Krajowego Rejestru Sądowego okres zawieszenia wykonywania działalności gospodarczej trwa niedłużej niż do dnia poprzedzającego dzień automatycznego wpisu informacji o wznowieniu wykonywania działalności gospodarczej na zasadach określonych w ustawie z dnia 20 sierpnia 1997 r. o Krajowym Rejestrze Sądowym (Dz. U. z 2025 r. poz. 869, z późn. zm.)."
+
+[[jednostka]]
+jednostka = "art. 24 ust. 7"
+
+[[jednostka.wersja]]
+od = 2024-02-21
+eli_tekstu = "DU/2024/236"
+stan_prawny = 2024-02-21
+sha256 = "b86360195446485aaf385ed3289ba62fe71b4848f8a2d4901a2f5310fb0d92e7"
+tresc = "7. W przypadku zobowiązań o charakterze publicznoprawnym zawieszenie\nwykonywania działalności gospodarczej wywiera skutki prawne od dnia, w którym\nrozpoczyna się zawieszenie wykonywania działalności gospodarczej, do dnia\npoprzedzającego dzień wznowienia wykonywania działalności gospodarczej."
 
 [[jednostka]]
 jednostka = "art. 59 ust. 4"

@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "poz. 1032"
+
+[[jednostka.wersja]]
+od = 2026-10-22
+eli_tekstu = "MP/2026/1032"
+stan_prawny = 2026-10-22
+sha256 = "b9c5e93ef740eba12b3db986a22550f4984b293e1af59b777e2e98f8244f47e0"
+tresc = "MONITOR POLSKI\n\nDZIENNIK URZĘDOWY RZECZYPOSPOLITEJ POLSKIEJ\n\nWarszawa, dnia 22 października 2026 r.\n\nPoz. 1032\n\nOBWIESZCZENIE\n\nPREZESA GŁÓWNEGO URZĘDU STATYSTYCZNEGO\n\nz dnia 20 października 2026 r.\nw sprawie przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw, włącznie z wypłatami z zysku,\n\nw trzecim kwartale 2026 r.\nW związku z art. 5 pkt 31 ustawy z dnia 27 sierpnia 2004 r. o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych (Dz. U. z 2025 r. poz. 1461, z późn. zm.) ogłasza się, że przeciętne miesięczne wynagrodzenie w sektorze przedsiębiorstw, włącznie z wypłatami z zysku, w trzecim kwartale w 2026 r. wyniosło 9386,28 zł.\n\nPrezes Głównego Urzędu Statystycznego: wz. H. Strzelecka"

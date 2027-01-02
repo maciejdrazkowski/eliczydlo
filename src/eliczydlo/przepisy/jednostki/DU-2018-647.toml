@@ -5,6 +5,14 @@
 jednostka = "art. 15 ust. 1 pkt 1"
 
 [[jednostka.wersja]]
+od = 2018-03-30
+do = 2025-12-30
+eli_tekstu = "DU/2018/647"
+stan_prawny = 2018-03-30
+sha256 = "9d3dd38f5de8b9237ff18c50079ba237e116b23f94ea6176b8e9f9331746e2ec"
+tresc = "1)   zmianę wpisu w CEIDG:\na)   w terminie 7 dni od dnia zmiany danych, o których mowa w art. 5 ust. 1 pkt 1, z wyjątkiem danych w zakresie\nnumeru PESEL, pkt 2, 5–8, lub\n\n\n03.04.2018\n©Kancelaria Sejmu                                                                                              s. 6/16\nb) w przypadku zmiany danych, o których mowa w art. 5 ust. 2 pkt 1, 3–5 i 16\n– powstałą po dniu jego dokonania;"
+
+[[jednostka.wersja]]
 od = 2025-12-31
 eli_tekstu = "DU/2026/30"
 stan_prawny = 2025-12-31

@@ -23,7 +23,7 @@ bez_limitu = "Limit nie obowiązuje"
 ryczalt_od = "Ryczałt od dnia"
 
 [odmowy]
-"ryczalt.brak_kursu" = "brakuje kursu euro albo dnia kursu"
+"ryczalt.brak_kursu" = "kurs euro i dzień kursu są wymagane zawsze, także gdy przychód mieści się w limicie przy każdym kursie, bo limit w złotych liczy się tylko z kursu z właściwego dnia (art. 4 ust. 2)"
 "ryczalt.brak_pierwszego_przychodu" = "działalność się rozpoczyna, a nie podano dnia pierwszego przychodu"
 "ryczalt.brak_przychodu_roku" = "nie podano przychodu z poprzedniego roku ani z działalności samodzielnej, ani ze spółki"
 "ryczalt.kurs_z_innego_dnia" = "kurs euro pochodzi z dnia innego niż wymagany przepisami"

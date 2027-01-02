@@ -46,7 +46,7 @@ podstawy = [5]
 
 [[podstawa]]
 eli = "DU/2026/1510"
-jednostka = "załącznik, część II lp. 22"
+jednostka = "zał. 1"
 cytat = "wynikający z obowiązku zapłaty podatku dochodowego według stawki 19 %"
 
 [[podstawa]]
@@ -66,7 +66,7 @@ cytat = "numer porządkowy rachunku bankowego, w skład którego wchodzi identyf
 
 [[podstawa]]
 eli = "DU/2026/537"
-jednostka = "objaśnienie pola 09"
+jednostka = "zał. 2"
 cytat = "numer PESEL, to należy wpisać P"
 
 [[rachunek]]
@@ -115,6 +115,10 @@ numer = "74101000712222111111111100"
 sesja = "349-E49-Wplaty"
 dzien = 2027-01-02
 
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 61b § 1; DU/1997/926 art. 61b § 2; DU/1997/926 art. 61b § 2 pkt 3; DU/2026/1510 załącznik, część II lp. 22; DU/2026/537 objaśnienie pola 09. Tylko drugi rachunek podaje: DU/1997/926 art. 61b § 1–2; DU/2026/1510 § 1 i załącznik, II poz. 22; DU/2026/537 objaśnienia pola 09 (identyfikator), 10 (typ), 11 (okres)."
+
 [sprawdzenie]
 sesja = "B161"
 dzien = 2027-01-02
@@ -128,7 +132,3 @@ rachunek = "Tytuł PIT_ZALICZKA_LINIOWY → symbol PPL (II poz. 22); okres 2026-
 "typ_identyfikatora" = "N"
 "identyfikator" = "1111111111"
 "numer" = "74101000712222111111111100"
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 61b § 1; DU/1997/926 art. 61b § 2; DU/1997/926 art. 61b § 2 pkt 3; DU/2026/1510 załącznik, część II lp. 22; DU/2026/537 objaśnienie pola 09. Tylko drugi rachunek podaje: DU/1997/926 art. 61b § 1–2; DU/2026/1510 § 1 i załącznik, II poz. 22; DU/2026/537 objaśnienia pola 09 (identyfikator), 10 (typ), 11 (okres)."

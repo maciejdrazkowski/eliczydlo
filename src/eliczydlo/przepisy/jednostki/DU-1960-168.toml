@@ -2,6 +2,16 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 57 § 3"
+
+[[jednostka.wersja]]
+od = 2025-11-03
+eli_tekstu = "DU/2025/1691"
+stan_prawny = 2025-11-03
+sha256 = "1269d8bd42086198e2e8d80ede7bb225dfe745e40e9eb6d11bd87ca7dd1dc418"
+tresc = "§ 3. Terminy określone w miesiącach kończą się z upływem tego dnia w ostatnim miesiącu, który odpowiada początkowemu dniowi terminu, a gdyby takiego dnia w ostatnim miesiącu nie było – w ostatnim dniu tego miesiąca."
+
+[[jednostka]]
 jednostka = "art. 57 § 4"
 
 [[jednostka.wersja]]

@@ -42,6 +42,56 @@ sha256 = "733edbffb4825be01bc0be1bc7034dc82fa6a563fdb0aa9ec618c7685983cbca"
 tresc = "§ 6. Zapisy w ewidencji są dokonywane na podstawie dowodów, o których mowa w § 4 i § 5, najpóźniej do 20. dnia każdego miesiąca za miesiąc poprzedni."
 
 [[jednostka]]
+jednostka = "§ 8 ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2025-09-26
+eli_tekstu = "DU/2025/1294"
+stan_prawny = 2025-09-26
+sha256 = "9ac9d3901cfbdf41325668dd123a4b558deaae389db3687e556b24dfd31f1d26"
+tresc = "2) dane dotyczące nabycia, wytworzenia, przyjęcia do używania lub wykreślenia z wykazu środka trwałego lub wartości niematerialnej i prawnej:\na) numer identyfikujący fakturę w Krajowym Systemie e-Faktur, jeżeli jest to faktura wystawiona przy użyciu Krajowego Systemu e-Faktur – w przypadku faktury dotyczącej zbycia środka trwałego lub wartości niematerialnej i prawnej,\u0003\nb) numer dokumentu, na podstawie którego przyjęto do używania lub wykreślono z wykazu środek trwały lub wartość niematerialną i prawną,\u0003\nc) rodzaj dokumentu stwierdzającego nabycie lub wytworzenie środka trwałego lub wartości niematerialnej i prawnej,\u0003\nd) datę nabycia albo datę wytworzenia,\ne) datę przyjęcia do używania;"
+
+[[jednostka]]
+jednostka = "§ 8 ust. 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2025-09-26
+eli_tekstu = "DU/2025/1294"
+stan_prawny = 2025-09-26
+sha256 = "6dff3831b7bf2bb439c2efd56bc1a3a8348a9857e0bba9163c554fd2bbd455a8"
+tresc = "3) określenie środka trwałego lub wartości niematerialnej i prawnej;  Dziennik Ustaw –3– Poz. 1294"
+
+[[jednostka]]
+jednostka = "§ 8 ust. 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2025-09-26
+eli_tekstu = "DU/2025/1294"
+stan_prawny = 2025-09-26
+sha256 = "a5c0847854de8659da4bfc7501fd5aca073f619c9b2dfd34a68ea3a291836e38"
+tresc = "4) symbol Klasyfikacji Środków Trwałych (KŚT) wydanej na podstawie odrębnych przepisów;"
+
+[[jednostka]]
+jednostka = "§ 8 ust. 1 pkt 5"
+
+[[jednostka.wersja]]
+od = 2025-09-26
+eli_tekstu = "DU/2025/1294"
+stan_prawny = 2025-09-26
+sha256 = "713314a49263b4acf97e80856a7f3cfb17a7bcbdd88763bb1753aece9857a797"
+tresc = "5) wartość początkową;"
+
+[[jednostka]]
+jednostka = "§ 8 ust. 1 pkt 6"
+
+[[jednostka.wersja]]
+od = 2025-09-26
+eli_tekstu = "DU/2025/1294"
+stan_prawny = 2025-09-26
+sha256 = "a2908b0ad26582c36e069549297b68671c8b107c633d32e6cd1e0ab7af06e92d"
+tresc = "6) stawkę amortyzacyjną;"
+
+[[jednostka]]
 jednostka = "§ 8 ust. 2"
 
 [[jednostka.wersja]]

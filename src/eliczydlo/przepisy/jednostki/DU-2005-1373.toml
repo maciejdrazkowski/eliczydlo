@@ -80,3 +80,13 @@ eli_tekstu = "DU/2021/703"
 stan_prawny = 2021-04-15
 sha256 = "2fbe9780c2d1b828f027597a53d4bdc4b02aac97519704be177a7ce03515e944"
 tresc = "§ 3.\n\n\nOpłata prolongacyjna jest naliczana według wzoru:\n\n\\(\n{{Kz \\times L \\times S } \\over {365}} = OP = OPpz\n\\)\n\ngdzie poszczególne symbole i liczby oznaczają:\n\nK - kwotę odroczonego lub rozłożonego na raty podatku, odroczonej lub rozłożonej na\nraty zaległości podatkowej,\n\nL - liczbę dni, na które odroczono termin płatności podatku lub zapłatę zaległości\npodatkowej bądź rozłożono na raty zapłatę podatku lub zaległości podatkowej,\n\nS - stawkę opłaty prolongacyjnej,\n\n365 - liczbę dni w roku,\n\nOP - kwotę opłaty prolongacyjnej,\n\nOPpz - kwotę opłaty prolongacyjnej po zaokrągleniu."
+
+[[jednostka]]
+jednostka = "§ 9"
+
+[[jednostka.wersja]]
+od = 2021-04-15
+eli_tekstu = "DU/2021/703"
+stan_prawny = 2021-04-15
+sha256 = "d445f154ca0cc2a1cff241c47924be1857c49a1f9d43f52d9efbf9ddc543509f"
+tresc = "§ 9.\n\nOd zaległości podatkowych, których zapłata została odroczona lub rozłożona na raty,\nodsetki za zwłokę są naliczane do dnia wniesienia podania o odroczenie lub rozłożenie\nna raty zapłaty zaległości podatkowej, włącznie z tym dniem, z zastrzeżeniem § 10."

@@ -2,6 +2,26 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 155 ust. 1"
+
+[[jednostka.wersja]]
+od = 2025-12-19
+eli_tekstu = "DU/2026/3"
+stan_prawny = 2025-12-19
+sha256 = "687a5685b8e3fa294aa27702ef0aec59547d8e165e53eba562d2ccd1759b1593"
+tresc = "1. Organy administracji rządowej oraz jednostki budżetowe obsługujące te organy są obowiązane stosować przepisy ustawy w zakresie doręczania korespondencji z wykorzystaniem publicznej usługi rejestrowanego doręczenia elektronicznego lub publicznej usługi hybrydowej od dnia określonego w komunikacie wydanym na podstawie ust. 10."
+
+[[jednostka]]
+jednostka = "art. 155 ust. 3"
+
+[[jednostka.wersja]]
+od = 2025-12-19
+eli_tekstu = "DU/2026/3"
+stan_prawny = 2025-12-19
+sha256 = "22b346d1eacd5781df33515fca09291a522613eb3cf8240e74a6963326f4a0be"
+tresc = "3. Zakład Ubezpieczeń Społecznych i zarządzane przez niego fundusze oraz Kasa Rolniczego Ubezpieczenia Społecznego i fundusze zarządzane przez Prezesa Kasy Rolniczego Ubezpieczenia Społecznego są obowiązane stosować przepisy ustawy w zakresie doręczania korespondencji z wykorzystaniem publicznej usługi rejestrowanego doręczenia elektronicznego lub publicznej usługi hybrydowej od dnia określonego w komunikacie wydanym na podstawie ust. 10."
+
+[[jednostka]]
 jednostka = "art. 41"
 
 [[jednostka.wersja]]
@@ -10,3 +30,23 @@ eli_tekstu = "DU/2026/3"
 stan_prawny = 2025-12-19
 sha256 = "37532527a20716e653eb638ace0bfab919909e5c02c2ceb553ade3de16ea08af"
 tresc = "Art. 41. 1. Dowód otrzymania jest wystawiany po:\n1) odebraniu korespondencji przekazanej na adres do doręczeń elektronicznych podmiotu niepublicznego;\n2) wpłynięciu korespondencji na adres do doręczeń elektronicznych podmiotu publicznego;\n3) upływie 14 dni od dnia wpłynięcia korespondencji przesłanej przez podmiot publiczny na adres do doręczeń elektronicznych podmiotu niepublicznego, jeżeli adresat nie odebrał go przed upływem tego terminu.\n2. Przez odebranie dokumentu elektronicznego rozumie się każde działanie adresata posiadającego adres do doręczeń elektronicznych, powodujące, że adresat dysponuje dokumentem, który wpłynął na ten adres, i może zapoznać się z treścią odebranego dokumentu.\n3. Przez wpłynięcie dokumentu elektronicznego na adres do doręczeń elektronicznych rozumie się zaistnienie warunków technicznych umożliwiających adresatowi odebranie doręczanego dokumentu."
+
+[[jednostka]]
+jednostka = "art. 41 ust. 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2025-12-19
+eli_tekstu = "DU/2026/3"
+stan_prawny = 2025-12-19
+sha256 = "a3be10f00ce086e6096597a0df67761cb25af26af3d80c6c71862efffaf2be01"
+tresc = "3) upływie 14 dni od dnia wpłynięcia korespondencji przesłanej przez podmiot publiczny na adres do doręczeń elektronicznych podmiotu niepublicznego, jeżeli adresat nie odebrał go przed upływem tego terminu."
+
+[[jednostka]]
+jednostka = "art. 42 ust. 2"
+
+[[jednostka.wersja]]
+od = 2025-12-19
+eli_tekstu = "DU/2026/3"
+stan_prawny = 2025-12-19
+sha256 = "695289a35d9d866e315fa5dadd85bb7370e83cb1c25b81a597740f1b73a9aae7"
+tresc = "2. W przypadku, o którym mowa w art. 41 ust. 1 pkt 3, korespondencję uznaje się za doręczoną w dniu następującym po upływie 14 dni od wskazanego w dowodzie otrzymania dnia wpłynięcia korespondencji na adres do doręczeń elektronicznych podmiotu niepublicznego."

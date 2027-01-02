@@ -2,6 +2,26 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 12 ust. 3b"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "08d06c311e6d920557bccc2b1c90caf27709c647eb27783ae77fc92fe00e10f7"
+tresc = "3b. Można nie zamykać ksiąg rachunkowych za rok obrotowy, w którym działalność jednostki przez cały czas\npozostawała zawieszona, chyba że jednostka dokonuje odpisów amortyzacyjnych lub umorzeniowych lub występują inne\nzdarzenia wywołujące skutki o charakterze majątkowym lub finansowym."
+
+[[jednostka]]
+jednostka = "art. 15 ust. 1"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "d09a4e1875657682f2c59c77cfd81b2ba1c1b7150727097e77c696c1c4020476"
+tresc = "1. Konta księgi głównej zawierają zapisy o zdarzeniach w ujęciu systematycznym. Na kontach księgi głównej\nobowiązuje ujęcie zarejestrowanych uprzednio lub równocześnie w dzienniku zdarzeń, zgodnie z zasadą podwójnego zapisu."
+
+[[jednostka]]
 jednostka = "art. 2 ust. 2"
 
 [[jednostka.wersja]]
@@ -18,6 +38,132 @@ eli_tekstu = "DU/2026/522"
 stan_prawny = 2026-03-26
 sha256 = "6ec3ae1200ed0d346d5b2a217867137e9dc0da1f84cac8142e6e7d02a7ed38f0"
 tresc = "2. Osoby fizyczne, spółki cywilne osób fizycznych, spółki cywilne osób fizycznych i przedsiębiorstwa w spadku, spółki jawne osób fizycznych, spółki partnerskie oraz przedsiębiorstwa w spadku działające zgodnie z ustawą z dnia 5 lipca 2018 r. o zarządzie sukcesyjnym przedsiębiorstwem osoby fizycznej i innych ułatwieniach związanych z sukcesją przedsiębiorstw mogą stosować zasady rachunkowości określone ustawą również od początku następnego roku obrotowego, jeżeli ich przychody netto ze sprzedaży towarów i produktów za poprzedni rok obrotowy są niższe niż równowartość w walucie polskiej 2 500 000 euro. W tym przypadku osoby te lub wspólnicy przed rozpoczęciem roku obrotowego są obowiązani, o ile odrębne przepisy nie stanowią inaczej, do zawiadomienia o tym urzędu skarbowego, właściwego w sprawach opodatkowania podatkiem dochodowym. Osoby fizyczne lub wspólnicy spółek cywilnych osób fizycznych mogą złożyć zawiadomienie na podstawie ustawy z dnia 6 marca 2018 r. o Centralnej Ewidencji i Informacji o Działalności Gospodarczej i Punkcie Informacji dla Przedsiębiorcy (Dz. U. z 2026 r. poz. 30)."
+
+[[jednostka]]
+jednostka = "art. 20 ust. 1"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "a3456d4d34bb2673ce85496fe5e12d3ff6ebfc44ede32a76afebfc60694d1abd"
+tresc = "1. Do ksiąg rachunkowych okresu sprawozdawczego należy wprowadzić, w postaci zapisu, każde zdarzenie,\nktóre nastąpiło w tym okresie sprawozdawczym."
+
+[[jednostka]]
+jednostka = "art. 20 ust. 3 pkt 1"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "18b7a9df6cd7240475426516b3f10c11f059c0971e3365d53dc5405d2a5becff"
+tresc = "1)   zbiorcze – służące do dokonania łącznych zapisów zbioru dowodów źródłowych, które muszą być w dowodzie zbiorczym pojedynczo wymienione;"
+
+[[jednostka]]
+jednostka = "art. 20 ust. 3 pkt 2"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "d49c622f09e3931a3768f760f23b0c5f7484ded50d61ae23f85726cf3fef6ee5"
+tresc = "2)   korygujące poprzednie zapisy;"
+
+[[jednostka]]
+jednostka = "art. 20 ust. 4"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "1412a2d8ad091b5139e80c4a07399fb2a14ca4ac6a7b3ecc0945ff3671088ee6"
+tresc = "4. W przypadku uzasadnionego braku możliwości uzyskania zewnętrznych obcych dowodów źródłowych, kierownik\njednostki może zezwolić na udokumentowanie operacji gospodarczej za pomocą księgowych dowodów zastępczych, sporządzonych przez osoby dokonujące tych operacji. Nie może to jednak dotyczyć operacji gospodarczych, których przedmiotem są zakupy opodatkowane podatkiem od towarów i usług oraz skup metali nieżelaznych od ludności."
+
+[[jednostka]]
+jednostka = "art. 21 ust. 1 pkt 6"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "732f8bf1a63fa35c480aabb6caf0186507aa19e75d0bba3f53bde0458ecca171"
+tresc = "6)   stwierdzenie sprawdzenia i zakwalifikowania dowodu do ujęcia w księgach rachunkowych przez wskazanie miesiąca\noraz sposobu ujęcia dowodu w księgach rachunkowych (dekretacja), podpis osoby odpowiedzialnej za te wskazania."
+
+[[jednostka]]
+jednostka = "art. 21 ust. 3"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "35c1f9c1ffcebfd6cddf7ebbc5c61a06d3b8c590ef46c518768f26cc5beeda25"
+tresc = "3. Dowód księgowy opiewający na waluty obce powinien zawierać przeliczenie ich wartości na walutę polską według\nkursu obowiązującego w dniu przeprowadzenia operacji gospodarczej. Wynik przeliczenia zamieszcza się bezpośrednio na\ndowodzie, chyba że system przetwarzania danych zapewnia automatyczne przeliczenie walut obcych na walutę polską,\na wykonanie tego przeliczenia potwierdza odpowiedni wydruk."
+
+[[jednostka]]
+jednostka = "art. 23 ust. 2"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "f6c66d6dc71936e854cc819a85c4f8c5741cea11568f29cbe6e0591a67bf9452"
+tresc = "2. Zapis księgowy powinien zawierać co najmniej:\n1)   datę dokonania operacji gospodarczej;\n2)   określenie rodzaju i numer identyfikacyjny dowodu księgowego stanowiącego podstawę zapisu oraz jego datę, jeżeli\nróżni się ona od daty dokonania operacji;\n3)   zrozumiały tekst, skrót lub kod opisu operacji, z tym że należy posiadać pisemne objaśnienia treści skrótów lub kodów;\n4)   kwotę i datę zapisu;\n5)   oznaczenie kont, których dotyczy."
+
+[[jednostka]]
+jednostka = "art. 23 ust. 3"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "ecc09c48a09401e90aa45027f97d36d53c6db2aafcca9cdfabcf8b1e57d0b982"
+tresc = "3. Zapisów dotyczących operacji wyrażonych w walutach obcych dokonuje się w sposób umożliwiający ustalenie\nkwoty operacji w walucie polskiej i obcej."
+
+[[jednostka]]
+jednostka = "art. 24 ust. 5 pkt 1"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "8f7b5ca13070bb4db3987dd71d4fcbf0fa27e8b9c3201dc3198093b057bff7d0"
+tresc = "1)   pochodzące z nich informacje umożliwiają sporządzenie w terminie obowiązujących jednostkę sprawozdań finansowych i innych, sprawozdań, w tym deklaracji podatkowych oraz dokonanie rozliczeń finansowych;"
+
+[[jednostka]]
+jednostka = "art. 24 ust. 5 pkt 2"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+do = 2026-03-25
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "ada8c605671a24d6ed53b88d6e173f3570fe041a8d5215067aa8626175c5b153"
+tresc = "2)   zestawienia obrotów i sald kont księgi głównej są sporządzane przynajmniej za poszczególne okresy sprawozdawcze,\nnie rzadziej niż na koniec miesiąca, w terminie, o którym mowa w pkt 1, a za rok obrotowy – nie później niż do 85 dnia\npo dniu bilansowym;"
+
+[[jednostka.wersja]]
+od = 2026-03-26
+eli_tekstu = "DU/2026/522"
+stan_prawny = 2026-03-26
+sha256 = "bae8a5820794ea30456be79ccfc28b5d3f4fcc61a9364f81ddfdcea26a887223"
+tresc = "2) zestawienia obrotów i sald kont księgi głównej są sporządzane przynajmniej za poszczególne okresy sprawozdawcze, nierzadziej niż na koniec miesiąca, w terminie, o którym mowa w pkt 1, a za rok obrotowy – niepóźniej niż do 85 dnia po dniu bilansowym;"
+
+[[jednostka]]
+jednostka = "art. 24 ust. 5 pkt 3"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+do = 2026-03-25
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "f762d3b6d33163ec5b363d9fad9174098c8ad73a53c870d81e58a20704f822d0"
+tresc = "3)   ujęcie wpłat i wypłat gotówką, czekami i wekslami obcymi oraz obrotu detalicznego i gastronomii następuje w tym\nsamym dniu, w którym zostały dokonane.\nDziennik Ustaw                                            – 20 –                                                 Poz. 120"
+
+[[jednostka.wersja]]
+od = 2026-03-26
+eli_tekstu = "DU/2026/522"
+stan_prawny = 2026-03-26
+sha256 = "33d65734c9a1c48802d288042bd32e90d2513a6c6c324c1502f587bc35438839"
+tresc = "3) ujęcie wpłat i wypłat gotówką, czekami i wekslami obcymi oraz obrotu detalicznego i gastronomii następuje w tym samym dniu, w którym zostały dokonane."
 
 [[jednostka]]
 jednostka = "art. 25 ust. 1 pkt 2"
@@ -38,6 +184,122 @@ eli_tekstu = "DU/2023/120"
 stan_prawny = 2022-11-02
 sha256 = "d24a4d1102eb5de9c0926f4d68022fabfaf149ca14e5aa9b8001bf6d09fd874a"
 tresc = "2. W razie ujawnienia błędów po zamknięciu miesiąca lub prowadzenia ksiąg rachunkowych przy użyciu komputera,\ndozwolone są tylko korekty dokonane w sposób określony w ust. 1 pkt 2."
+
+[[jednostka]]
+jednostka = "art. 26 ust. 1"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "b04e81fe5080899d58b13958ba025564756e8b503479aa1edd4e62b22b5383f3"
+tresc = "1. Jednostki przeprowadzają na ostatni dzień każdego roku obrotowego inwentaryzację:\n1)   aktywów pieniężnych (z wyjątkiem zgromadzonych na rachunkach bankowych), papierów wartościowych w postaci\nmaterialnej, rzeczowych składników aktywów obrotowych, środków trwałych oraz nieruchomości zaliczonych do\ninwestycji, z zastrzeżeniem pkt 3, a także maszyn i urządzeń wchodzących w skład środków trwałych w budowie –\ndrogą spisu ich ilości z natury, wyceny tych ilości, porównania wartości z danymi ksiąg rachunkowych oraz wyjaśnienia i rozliczenia ewentualnych różnic;\n2)   aktywów finansowych zgromadzonych na rachunkach bankowych lub przechowywanych przez inne jednostki, w tym\npapierów wartościowych w formie zdematerializowanej, należności, w tym udzielonych pożyczek, z zastrzeżeniem\npkt 3, oraz powierzonych kontrahentom własnych składników aktywów – drogą otrzymania od banków i uzyskania od\nkontrahentów potwierdzeń prawidłowości wykazanego w księgach rachunkowych jednostki stanu tych aktywów oraz\nwyjaśnienia i rozliczenia ewentualnych różnic;\n3)   środków trwałych, do których dostęp jest znacznie utrudniony, gruntów oraz praw zakwalifikowanych do nieruchomości, należności spornych i wątpliwych, a w bankach również należności zagrożonych, należności i zobowiązań\nwobec osób nieprowadzących ksiąg rachunkowych, z tytułów publicznoprawnych, a także aktywów i pasywów niewymienionych w pkt 1 i 2 oraz wymienionych w pkt 1 i 2, jeżeli przeprowadzenie ich spisu z natury lub uzgodnienie\nz przyczyn uzasadnionych nie było możliwe – drogą porównania danych ksiąg rachunkowych z odpowiednimi dokumentami i weryfikacji wartości tych składników."
+
+[[jednostka]]
+jednostka = "art. 26 ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "bfacab8ef0080b09e2683b4d5153caeedaf089b94cb3f48ec16cb59b064b7e71"
+tresc = "1)   aktywów pieniężnych (z wyjątkiem zgromadzonych na rachunkach bankowych), papierów wartościowych w postaci\nmaterialnej, rzeczowych składników aktywów obrotowych, środków trwałych oraz nieruchomości zaliczonych do\ninwestycji, z zastrzeżeniem pkt 3, a także maszyn i urządzeń wchodzących w skład środków trwałych w budowie –\ndrogą spisu ich ilości z natury, wyceny tych ilości, porównania wartości z danymi ksiąg rachunkowych oraz wyjaśnienia i rozliczenia ewentualnych różnic;"
+
+[[jednostka]]
+jednostka = "art. 26 ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "50eee0e15a571783ac24fe19f4e1e21cf10fb49313f45b5d2836ea791153243b"
+tresc = "2)   aktywów finansowych zgromadzonych na rachunkach bankowych lub przechowywanych przez inne jednostki, w tym\npapierów wartościowych w formie zdematerializowanej, należności, w tym udzielonych pożyczek, z zastrzeżeniem\npkt 3, oraz powierzonych kontrahentom własnych składników aktywów – drogą otrzymania od banków i uzyskania od\nkontrahentów potwierdzeń prawidłowości wykazanego w księgach rachunkowych jednostki stanu tych aktywów oraz\nwyjaśnienia i rozliczenia ewentualnych różnic;"
+
+[[jednostka]]
+jednostka = "art. 26 ust. 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "c1ebe89beee31c9409acf6f431ae9b70aca5fdd50b3612006cac9b14de3d7c88"
+tresc = "3)   środków trwałych, do których dostęp jest znacznie utrudniony, gruntów oraz praw zakwalifikowanych do nieruchomości, należności spornych i wątpliwych, a w bankach również należności zagrożonych, należności i zobowiązań\nwobec osób nieprowadzących ksiąg rachunkowych, z tytułów publicznoprawnych, a także aktywów i pasywów niewymienionych w pkt 1 i 2 oraz wymienionych w pkt 1 i 2, jeżeli przeprowadzenie ich spisu z natury lub uzgodnienie\nz przyczyn uzasadnionych nie było możliwe – drogą porównania danych ksiąg rachunkowych z odpowiednimi dokumentami i weryfikacji wartości tych składników."
+
+[[jednostka]]
+jednostka = "art. 26 ust. 3 pkt 1"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+do = 2026-03-25
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "5563697d2e689472e8a58199791d4c2fde36d64665f95c84c235c62c71fefe5e"
+tresc = "1)   składników aktywów – z wyłączeniem aktywów pieniężnych, papierów wartościowych, produktów w toku produkcji\noraz materiałów, towarów i produktów gotowych, określonych w art. 17 ust. 2 pkt 4 – rozpoczęto nie wcześniej niż\n3 miesiące przed końcem roku obrotowego, a zakończono do 15 dnia następnego roku, ustalenie zaś stanu nastąpiło\nprzez dopisanie lub odpisanie od stanu stwierdzonego drogą spisu z natury lub potwierdzenia salda – przychodów\ni rozchodów (zwiększeń i zmniejszeń), jakie nastąpiły między datą spisu lub potwierdzenia a dniem ustalenia stanu\nwynikającego z ksiąg rachunkowych, przy czym stan wynikający z ksiąg rachunkowych nie może być ustalony po dniu\nbilansowym;"
+
+[[jednostka.wersja]]
+od = 2026-03-26
+eli_tekstu = "DU/2026/522"
+stan_prawny = 2026-03-26
+sha256 = "1fe53b19f7a28c889682682e9b59bbdca3913d2c256a72af16381097288f8c14"
+tresc = "1) składników aktywów – z wyłączeniem aktywów pieniężnych, papierów wartościowych, produktów w toku produkcji oraz materiałów, towarów i produktów gotowych, określonych w art. 17 ust. 2 pkt 4 – rozpoczęto niewcześniej niż 3 miesiące przed końcem roku obrotowego, a zakończono do 15 dnia następnego roku, ustalenie zaś stanu nastąpiło przez dopisanie lub odpisanie od stanu stwierdzonego drogą spisu z natury lub potwierdzenia salda – przychodów i rozchodów (zwiększeń i zmniejszeń), jakie nastąpiły między datą spisu lub potwierdzenia a dniem ustalenia stanu wynikającego z ksiąg rachunkowych, przy czym stan wynikający z ksiąg rachunkowych nie może być ustalony po dniu bilansowym;"
+
+[[jednostka]]
+jednostka = "art. 26 ust. 3 pkt 2"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "1fbed0f7d19b9225c4f53b996764e1c8d6c8534ad0f99b95a714f0851e6a76f4"
+tresc = "2)   zapasów materiałów, towarów, produktów gotowych i półproduktów znajdujących się w strzeżonych składowiskach\ni objętych ewidencją ilościowo-wartościową – przeprowadzono raz w ciągu 2 lat;"
+
+[[jednostka]]
+jednostka = "art. 26 ust. 3 pkt 3"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "1e488364987e686316da1685e2a29b39fc40377f78a479ae889699ca3b7881f4"
+tresc = "3)   nieruchomości zaliczonych do środków trwałych oraz inwestycji, jak też znajdujących się na terenie strzeżonym\ninnych środków trwałych oraz maszyn i urządzeń wchodzących w skład środków trwałych w budowie – przeprowadzono raz w ciągu 4 lat;"
+
+[[jednostka]]
+jednostka = "art. 26 ust. 4"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+do = 2026-03-25
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "2fe65e250adc3b6c424550dc19c502d975a2df14f5362054f4feef01cba52022"
+tresc = "4. Inwentaryzację, o której mowa w ust. 1, przeprowadza się również na dzień zakończenia działalności przez jednostkę oraz na dzień poprzedzający postawienie jej w stan likwidacji lub ogłoszenia upadłości.\nDziennik Ustaw                                             – 21 –                                                  Poz. 120"
+
+[[jednostka.wersja]]
+od = 2026-03-26
+eli_tekstu = "DU/2026/522"
+stan_prawny = 2026-03-26
+sha256 = "90f320da3ba4b89516bb4ec6c8d004386a7d5677d052e334e31b622ccd4b75fd"
+tresc = "4. Inwentaryzację, o której mowa w ust. 1, przeprowadza się również na dzień zakończenia działalności przez jednostkę oraz na dzień poprzedzający postawienie jej w stan likwidacji lub ogłoszenia upadłości."
+
+[[jednostka]]
+jednostka = "art. 26 ust. 5 pkt 2"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "94f4ac6883eb73ff81da64601026fdea1ba0ec17134cca9b5d5929f18cb163cc"
+tresc = "2)   w przypadku połączenia lub podziału jednostek, z wyjątkiem spółek kapitałowych, jeżeli strony w drodze umowy\npisemnej odstąpią od przeprowadzenia inwentaryzacji;"
+
+[[jednostka]]
+jednostka = "art. 26 ust. 5 pkt 3"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "2b0ac44c4a9a8b34d0fd4869547c52185434d7e87b716e133670c9ab89c89f64"
+tresc = "3)   w przypadku zawieszenia działalności, jeżeli zgodnie z art. 12 ust. 3b jednostka nie zamyka ksiąg rachunkowych."
 
 [[jednostka]]
 jednostka = "art. 29 ust. 1"
@@ -108,6 +370,24 @@ sha256 = "486fe5d8ea8299a0d0f591dc7f385eb9cd040ddc8614c42ea57257e5560afd76"
 tresc = "9) roku obrotowym – rozumie się przez to rok kalendarzowy lub inny okres trwający 12 kolejnych pełnych miesięcy kalendarzowych, stosowany również do celów podatkowych. Rok obrotowy lub jego zmiany określa statut lub umowa, na podstawie której utworzono jednostkę. Jeżeli jednostka rozpoczęła działalność w drugiej połowie przyjętego roku obrotowego, to można księgi rachunkowe i sprawozdanie finansowe za ten okres połączyć z księgami rachunkowymi i sprawozdaniem finansowym za rok następny. W przypadku zmiany roku obrotowego pierwszy po zmianie rok obrotowy powinien być dłuższy niż 12 kolejnych miesięcy;"
 
 [[jednostka]]
+jednostka = "art. 3 ust. 3"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+do = 2026-03-25
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "af098b5ed71a2bebf4534d45bf47342a66d142e23611d7405d91ef792ef74703"
+tresc = "3. Wyrażone w euro wielkości, o których mowa w ust. 1a pkt 3 oraz w art. 2 ust. 1 pkt 2 i ust. 2, przelicza się na walutę\npolską po średnim kursie ogłoszonym przez Narodowy Bank Polski, na pierwszy dzień roboczy października roku poprzedzającego rok obrotowy."
+
+[[jednostka.wersja]]
+od = 2026-03-26
+eli_tekstu = "DU/2026/522"
+stan_prawny = 2026-03-26
+sha256 = "6dea262420541582466138bfc4ff3e089dec511b1ac52337c165c1462addb3e0"
+tresc = "3. Wyrażone w euro wielkości, o których mowa w art. 2 ust. 1 pkt 2 i ust. 2, przelicza się na walutę polską po średnim kursie ogłoszonym przez Narodowy Bank Polski, na pierwszy dzień roboczy października roku poprzedzającego rok obrotowy."
+
+[[jednostka]]
 jednostka = "art. 32 ust. 7"
 
 [[jednostka.wersja]]
@@ -164,6 +444,16 @@ sha256 = "cc270534875fc8eb4886da73fb9fa346578adcb158d6c583af80a608a811f0aa"
 tresc = "2) spółek kapitałowych;"
 
 [[jednostka]]
+jednostka = "art. 4 ust. 3 pkt 2"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "3a76af2d3abaeb9d0221a4844f8c813f229fe3f4d72fe914db12b9354a16c30c"
+tresc = "2)   prowadzenie, na podstawie dowodów księgowych, ksiąg rachunkowych, ujmujących zapisy zdarzeń w porządku chronologicznym i systematycznym;"
+
+[[jednostka]]
 jednostka = "art. 64 ust. 1 pkt 4"
 
 [[jednostka.wersja]]
@@ -180,3 +470,49 @@ eli_tekstu = "DU/2026/522"
 stan_prawny = 2026-03-26
 sha256 = "b2d72f906a29594ff48e199e27b30add2b11268d797e09256caf734d23fb3820"
 tresc = "4) pozostałych jednostek, które w poprzedzającym roku obrotowym, za który sporządzono sprawozdania finansowe, spełniły co najmniej dwa z następujących warunków:\na) średnioroczne zatrudnienie w przeliczeniu na pełne etaty wyniosło co najmniej 50 osób,\nb) suma aktywów bilansu na koniec roku obrotowego stanowiła równowartość w walucie polskiej co najmniej 3 125 000 euro,\nc) przychody netto ze sprzedaży towarów i produktów za rok obrotowy stanowiły równowartość w walucie polskiej co najmniej 6 250 000 euro."
+
+[[jednostka]]
+jednostka = "art. 7 ust. 2b"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+do = 2026-03-25
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "b42443ed8cdd9518907391628b73d4d15f518eaa163ee972b61bb5246639ae8a"
+tresc = "2b. Jednostka mikro, o której mowa w art. 3 ust. 1a pkt 1, 2a, 4 i 5 oraz ust. 1b, jednostka mała oraz jednostka, o której\nmowa w art. 3 ust. 2 i ust. 3 pkt 1 i 2 ustawy z dnia 24 kwietnia 2003 r. o działalności pożytku publicznego i o wolontariacie,\nktóra spełnia warunki określone w art. 3 ust. 1c pkt 1 albo ust. 1d, może zrezygnować z zachowania zasady ostrożności przy\nwycenie poszczególnych składników aktywów i pasywów w zakresie tworzenia odpisów aktualizujących wartość aktywów\noraz rezerw na znane jednostce ryzyko, grożące straty oraz skutki innych zdarzeń."
+
+[[jednostka.wersja]]
+od = 2026-03-26
+eli_tekstu = "DU/2026/522"
+stan_prawny = 2026-03-26
+sha256 = "a47e548bbc68d9343b56c6ac121173a9f2b6a7caa45d4dc99ec58512fe3b264c"
+tresc = "2b. Jednostka mikro i jednostka mała mogą zrezygnować z zachowania zasady ostrożności przy wycenie poszczególnych składników aktywów i pasywów w zakresie tworzenia odpisów aktualizujących wartość aktywów oraz rezerw na znane tym jednostkom ryzyko, grożące straty oraz skutki innych zdarzeń."
+
+[[jednostka]]
+jednostka = "art. 7 ust. 2c pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-03-26
+eli_tekstu = "DU/2026/522"
+stan_prawny = 2026-03-26
+sha256 = "cc270534875fc8eb4886da73fb9fa346578adcb158d6c583af80a608a811f0aa"
+tresc = "2) spółek kapitałowych;"
+
+[[jednostka]]
+jednostka = "art. 8 ust. 2"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+do = 2026-03-25
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "16ae8acc0aded17d0815c31308065036597613938c8b67e32fd794c4fdc524af"
+tresc = "2. W celu rzetelnego i jasnego przedstawienia sytuacji jednostka może, ze skutkiem od pierwszego dnia roku obrotowego, bez względu na datę podjęcia decyzji, zmienić dotychczas stosowane rozwiązania na inne, przewidziane ustawą.\nZmiana dotychczas stosowanych rozwiązań wymaga również określenia w informacji dodatkowej wpływu tych zmian na\nsprawozdania finansowe wymagane innymi przepisami prawa, jeżeli zostały one sporządzone za okres, w którym powyższe\nrozwiązania uległy zmianie. W przypadku takim należy w sprawozdaniu finansowym jednostki za rok obrotowy, w którym\nzmiany te nastąpiły, podać przyczyny tych zmian, określić liczbowo ich wpływ na wynik finansowy oraz zapewnić porównywalność danych sprawozdania finansowego dotyczących roku poprzedzającego rok obrotowy, w którym dokonano zmian.\nSkutki zmiany przyjętych zasad (polityki) rachunkowości odnosi się na kapitał (fundusz) własny i wykazuje jako zysk\n(stratę) z lat ubiegłych.\nDziennik Ustaw                                            – 14 –                                                  Poz. 120"
+
+[[jednostka.wersja]]
+od = 2026-03-26
+eli_tekstu = "DU/2026/522"
+stan_prawny = 2026-03-26
+sha256 = "54621d00809d75bcc1360958f59895c43fcf7e5fd67d8c0d7d70532ebc78e7c0"
+tresc = "2. W celu rzetelnego i jasnego przedstawienia sytuacji jednostka może, ze skutkiem od pierwszego dnia roku obrotowego, bez względu na datę podjęcia decyzji, zmienić dotychczas stosowane rozwiązania na inne, przewidziane ustawą. Zmiana dotychczas stosowanych rozwiązań wymaga również określenia w informacji dodatkowej wpływu tych zmian na sprawozdania finansowe wymagane innymi przepisami prawa, jeżeli zostały one sporządzone za okres, w którym powyższe rozwiązania uległy zmianie. W przypadku takim należy w sprawozdaniu finansowym jednostki za rok obrotowy, w którym zmiany te nastąpiły, podać przyczyny tych zmian, określić liczbowo ich wpływ na wynik finansowy oraz zapewnić porównywalność danych sprawozdania finansowego dotyczących roku poprzedzającego rok obrotowy, w którym dokonano zmian. Skutki zmiany przyjętych zasad (polityki) rachunkowości odnosi się na kapitał (fundusz) własny i wykazuje jako zysk (stratę) z lat ubiegłych."

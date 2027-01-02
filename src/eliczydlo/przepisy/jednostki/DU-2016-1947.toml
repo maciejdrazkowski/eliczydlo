@@ -1,0 +1,188 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 35d ust. 1"
+
+[[jednostka.wersja]]
+od = 2023-03-31
+eli_tekstu = "DU/2023/615"
+stan_prawny = 2023-03-31
+sha256 = "697a79eb6d9df33ee225ae7d2364cd4fdadcdea07cf6ba5097bf806bd1712033"
+tresc = "1. Użytkownik konta w e-Urzędzie Skarbowym jest uprawniony do składania pism w e-Urzędzie Skarbowym\nw zakresie określonym w art. 35b ust. 1 pkt 2 pod warunkiem wyrażenia zgody na doręczanie pism na konto w e-Urzędzie\nSkarbowym, chyba że przepisy odrębne stanowią inaczej lub obowiązek doręczania pism na to konto wynika z odrębnych\nprzepisów."
+
+[[jednostka]]
+jednostka = "art. 35d ust. 4"
+
+[[jednostka.wersja]]
+od = 2023-03-31
+eli_tekstu = "DU/2023/615"
+stan_prawny = 2023-03-31
+sha256 = "d1c36e5144c3a12a8fab2dd48261b6ed3cd80ae3f51c8c48947e522aae43c08e"
+tresc = "4. Złożenie pisma przez użytkownika konta w e-Urzędzie Skarbowym następuje w chwili zarejestrowania w e-Urzędzie\nSkarbowym pisma wysłanego z tego konta."
+
+[[jednostka]]
+jednostka = "art. 35e ust. 10 pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-03-31
+do = 2026-10-20
+eli_tekstu = "DU/2023/615"
+stan_prawny = 2023-03-31
+sha256 = "cd23e45b8a4d4ef5d766c79c0b257c0d91ae5624aafa62b0f7427054f652b4b7"
+tresc = "1)\n\nw chwili odebrania pisma przez użytkownika konta w e-Urzędzie Skarbowym – w przypadku gdy odebranie pisma\nnastąpiło w okresie od umieszczenia pisma na tym koncie do końca 14 dnia, licząc od dnia następującego po umieszczeniu tego pisma na koncie w e-Urzędzie Skarbowym, albo\n2023-04-03\n\n– 33 –\n\nDziennik Ustaw"
+
+[[jednostka.wersja]]
+od = 2026-10-21
+eli_tekstu = "DU/2026/1492"
+stan_prawny = 2026-10-21
+sha256 = "9705a6aa90df66989636b1c0be2ad4fac5daf6a9cf87846e8442ce12259966b4"
+tresc = "1) w chwili odebrania pisma przez użytkownika konta w e-Urzędzie Skarbowym – w przypadku gdy odebranie pisma nastąpiło w okresie od umieszczenia pisma na tym koncie do końca 14 dnia, licząc od dnia następującego po umieszczeniu tego pisma na koncie w e-Urzędzie Skarbowym, albo"
+
+[[jednostka]]
+jednostka = "art. 35e ust. 10 pkt 2"
+
+[[jednostka.wersja]]
+od = 2023-03-31
+do = 2026-10-20
+eli_tekstu = "DU/2023/615"
+stan_prawny = 2023-03-31
+sha256 = "288222e1453986714846b94b73d333b16e4c3cf26b5bf7bb64e77cc862934fd3"
+tresc = "2)\n\nPoz. 615\n\nz upływem ostatniego dnia okresu, o którym mowa w pkt 1 – w przypadku nieodebrania przez użytkownika konta\nw e-Urzędzie Skarbowym pisma w tym okresie."
+
+[[jednostka.wersja]]
+od = 2026-10-21
+eli_tekstu = "DU/2026/1492"
+stan_prawny = 2026-10-21
+sha256 = "ab8cf88b608f1ea5772257a7d068451a2b022abd1f11eff8a0f2df6cfad1cc2b"
+tresc = "2) z upływem ostatniego dnia okresu, o którym mowa w pkt 1 – w przypadku nieodebrania przez użytkownika konta w e-Urzędzie Skarbowym pisma w tym okresie."
+
+[[jednostka]]
+jednostka = "art. 35e ust. 4 pkt 2"
+
+[[jednostka.wersja]]
+od = 2023-03-31
+eli_tekstu = "DU/2023/615"
+stan_prawny = 2023-03-31
+sha256 = "22ced43f05e9faa6a8c30b8a341669c388caf9047a4df664297ca7e8a646c2bd"
+tresc = "2)\n\nod dnia następującego po dniu, w którym użytkownik wyraził zgodę – w przypadku pism innych niż określone w pkt 1."
+
+[[jednostka]]
+jednostka = "art. 62 ust. 4"
+
+[[jednostka.wersja]]
+od = 2023-03-31
+do = 2026-10-20
+eli_tekstu = "DU/2023/615"
+stan_prawny = 2023-03-31
+sha256 = "c4fe59f3ce0b4af28ca74be24fc03737dd20912bef010190c8a32dbace39dd42"
+tresc = "4. W zakresie kontroli, o której mowa w art. 54 ust. 1 pkt 1, kontrolowanemu przysługuje w terminie 14 dni od dnia\ndoręczenia upoważnienia do przeprowadzenia kontroli celno-skarbowej uprawnienie do skorygowania deklaracji w zakresie\nobjętym tą kontrolą. Korekta deklaracji złożona po upływie tego terminu, a przed zakończeniem kontroli celno-skarbowej nie\nwywołuje skutków prawnych."
+
+[[jednostka.wersja]]
+od = 2026-10-21
+eli_tekstu = "DU/2026/1492"
+stan_prawny = 2026-10-21
+sha256 = "b6c7337811c38d86fad02669415431345a1c4de5ad252d672605afcf4b45798e"
+tresc = "4. W zakresie kontroli, o której mowa w art. 54 ust. 1 pkt 1, kontrolowanemu przysługuje uprawnienie do złożenia deklaracji lub korekty deklaracji w zakresie objętym tą kontrolą w terminie 14 dni od dnia doręczenia upoważnienia do przeprowadzenia kontroli celno-skarbowej. Deklaracja i korekta deklaracji złożone po upływie tego terminu, a przed zakończeniem kontroli celno-skarbowej nie wywołują skutków prawnych."
+
+[[jednostka]]
+jednostka = "art. 62 ust. 4c"
+
+[[jednostka.wersja]]
+od = 2023-03-31
+do = 2026-10-20
+eli_tekstu = "DU/2023/615"
+stan_prawny = 2023-03-31
+sha256 = "1d1bf9afa2db0ceb24ddef6345db46dcb464d8533b54160ba36962d06926edbc"
+tresc = "4c. Doręczenie kontrolowanemu zawiadomienia o uwzględnieniu korekty deklaracji kończy kontrolę celno-skarbową.\nW tym przypadku przepisów art. 82 ust. 1–5 nie stosuje się."
+
+[[jednostka.wersja]]
+od = 2026-10-21
+eli_tekstu = "DU/2026/1492"
+stan_prawny = 2026-10-21
+sha256 = "f181bc869e8a11e5fb20a73b3c65af173984b4973bf46f16b35dc3f9e4a49852"
+tresc = "4c. Doręczenie kontrolowanemu zawiadomienia o uwzględnieniu deklaracji lub korekty deklaracji kończy kontrolę celno-skarbową. W tym przypadku przepisów art. 82 ust. 1–5 nie stosuje się."
+
+[[jednostka]]
+jednostka = "art. 82 ust. 3"
+
+[[jednostka.wersja]]
+od = 2023-03-31
+do = 2026-10-20
+eli_tekstu = "DU/2023/615"
+stan_prawny = 2023-03-31
+sha256 = "0acf17426b19baad75d25a73d21223ffec6e7bbc7065cd0f9bdb08affb10783f"
+tresc = "3. W terminie 14 dni od dnia doręczenia wyniku kontroli kontrolowany może skorygować w zakresie objętym kontrolą\ncelno-skarbową uprzednio złożoną deklarację podatkową. Korekta deklaracji złożona po upływie tego terminu, a przed doręczeniem postanowienia, o którym mowa w art. 83 ust. 3, nie wywołuje skutków prawnych."
+
+[[jednostka.wersja]]
+od = 2026-10-21
+eli_tekstu = "DU/2026/1492"
+stan_prawny = 2026-10-21
+sha256 = "526d86c195f1c6b3a8503594bb44fe795ed2a48e780e84428dbf81c6d5085c72"
+tresc = "3. W terminie 14 dni od dnia doręczenia wyniku kontroli kontrolowany może złożyć deklarację lub korektę deklaracji, jeżeli zgadza się w całości albo w części z nieprawidłowościami stwierdzonymi w wyniku kontroli. Deklaracja i korekta deklaracji złożone po upływie tego terminu, a przed doręczeniem postanowienia, o którym mowa w art. 83 ust. 3, nie wywołują skutków prawnych."
+
+[[jednostka]]
+jednostka = "art. 82 ust. 4"
+
+[[jednostka.wersja]]
+od = 2023-03-31
+do = 2026-10-20
+eli_tekstu = "DU/2023/615"
+stan_prawny = 2023-03-31
+sha256 = "cf142c57c64c71a206fdff0861842ae70ba8acce2fd0d453334eb6d947605d59"
+tresc = "4. Uprawnienie do skorygowania deklaracji przysługuje nadal po zakończeniu kontroli celno-skarbowej, jeżeli w wyniku tej kontroli nie stwierdzono nieprawidłowości albo organ uwzględnił złożoną korektę, o której mowa w ust. 3."
+
+[[jednostka.wersja]]
+od = 2026-10-21
+eli_tekstu = "DU/2026/1492"
+stan_prawny = 2026-10-21
+sha256 = "62b44d5c0c7db89afff47546333d0d81376d3d3448214c93da9fda7ff566c6ee"
+tresc = "4. Uprawnienie do korekty deklaracji przysługuje nadal po zakończeniu kontroli celno-skarbowej, jeżeli w wyniku tej kontroli nie stwierdzono nieprawidłowości albo organ uwzględnił złożoną deklarację lub korektę deklaracji, o których mowa w ust. 3."
+
+[[jednostka]]
+jednostka = "art. 83 ust. 1a"
+
+[[jednostka.wersja]]
+od = 2023-03-31
+eli_tekstu = "DU/2023/615"
+stan_prawny = 2023-03-31
+sha256 = "76bb2d37c1f5be3dd1eb08b7f8e7a78d28370ced23f523cf33f02c8225649302"
+tresc = "1a. Do postępowania podatkowego, o którym mowa w ust. 1, przepisy art. 81b § 1 pkt 1 oraz pkt 2 lit. b Ordynacji\npodatkowej stosuje się odpowiednio."
+
+[[jednostka]]
+jednostka = "art. 83 ust. 1c"
+
+[[jednostka.wersja]]
+od = 2023-03-31
+do = 2026-10-20
+eli_tekstu = "DU/2023/615"
+stan_prawny = 2023-03-31
+sha256 = "e627d97e6d1073364556dbaea3e917d8bf13d5116b5cdbec7e311ebb7de738ad"
+tresc = "1c. Ponowne skorygowanie deklaracji po zakończeniu kontroli celno-skarbowej nie wywołuje skutków prawnych\nw zakresie, w jakim dokonana korekta przewiduje cofnięcie ustaleń kontroli celno-skarbowej. Organ zawiadamia na piśmie\nskładającego korektę o jej bezskuteczności."
+
+[[jednostka.wersja]]
+od = 2026-10-21
+eli_tekstu = "DU/2026/1492"
+stan_prawny = 2026-10-21
+sha256 = "9c671fe99119235ae5588018961af4f713f978d3ec5163b31f9727223eac0bb2"
+tresc = "1c. Skorygowanie deklaracji ani ponowne skorygowanie deklaracji po zakończeniu kontroli celno-skarbowej nie wywołują skutków prawnych w zakresie, w jakim dokonana korekta przewiduje cofnięcie ustaleń kontroli celno-skarbowej. Organ zawiadamia na piśmie składającego korektę o jej bezskuteczności."
+
+[[jednostka]]
+jednostka = "art. 83 ust. 3"
+
+[[jednostka.wersja]]
+od = 2023-03-31
+eli_tekstu = "DU/2023/615"
+stan_prawny = 2023-03-31
+sha256 = "a561331ce06f626236be272e6ba4c15397b553ae82f113c432156e6bb361b713"
+tresc = "3. Przekształcenie, o którym mowa w ust. 1, następuje z dniem doręczenia kontrolowanemu postanowienia o przekształceniu, na które nie służy zażalenie."
+
+[[jednostka]]
+jednostka = "art. 94 ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-03-31
+eli_tekstu = "DU/2023/615"
+stan_prawny = 2023-03-31
+sha256 = "9cf4b24f3462b3757a6af25fe7743b6e58145e6d3443f2cdf03291a6e7ef8982"
+tresc = "1)\n\nart. 3e, art. 12, art. 102 § 3, art. 135, art. 138, art. 139 § 4, art. 140 § 2, art. 141–143, art. 165b, art. 165c, art. 175–177,"

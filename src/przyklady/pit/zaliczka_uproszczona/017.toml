@@ -107,7 +107,7 @@ cytat = "Zaliczkę obliczoną zgodnie z ust. 6h podatnik może obniżyć o kwot�
 
 [[podstawa]]
 eli = "MP/2026/1163"
-jednostka = "obwieszczenie na 2027 r."
+jednostka = "poz. 1163"
 cytat = "w roku 2027 nie może przekroczyć 15 100 zł"
 
 [[rachunek]]
@@ -216,17 +216,6 @@ zaliczka = "1805"
 sesja = "557-G3-PitB"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B144"
-dzien = 2027-01-02
-skrot = "468f07f22158879161059c1e6a49f2aa71712fccc89efa66ec7e684567e00d32"
-podstawy = ["DU/1991/350 art. 44 ust. 6b", "DU/1991/350 art. 44 ust. 6h", "DU/1991/350 art. 44 ust. 6j", "DU/1991/350 art. 30c ust. 2b", "MP/2026/1163 kwota składki zdrowotnej 2027: 15 100 zł", "DU/1997/926 art. 63 § 1"]
-rachunek = "zeznanie za 2025 złożone 2026-04-20 (rok poprzedzający 2027); 19 % x 120000 / 12 = 1900; obniżka 19 % x 500 = 95 (13900 + 500 = 14400 <= 15100); 1900 - 95 = 1805"
-
-[sprawdzenie.wynik]
-"podstawa" = "120000"
-"zaliczka" = "1805"
-
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 27 ust. 1; DU/1991/350 art. 44 ust. 6e; MP/2026/1163 obwieszczenie na 2027 r.. Tylko drugi rachunek podaje: DU/1991/350 art. 30c ust. 2b; MP/2026/1163 kwota składki zdrowotnej 2027: 15 100 zł."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 27 ust. 1; DU/1991/350 art. 44 ust. 6e; MP/2026/1163 poz. 1163. Tylko drugi rachunek podaje: DU/1991/350 art. 30c ust. 2b; MP/2026/1163 kwota składki zdrowotnej 2027: 15 100 zł."

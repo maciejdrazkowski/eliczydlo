@@ -22,6 +22,26 @@ sha256 = "d5795daaa9ead0d903317d6916f31323f44deb0cc6cfbd5a31293fe55efacc2c"
 tresc = "9) w art. 22i dodaje się ust. 9 w brzmieniu:\n„9. Podatnicy mogą podwyższać lub obniżać stawki amortyzacyjne, na podstawie ust. 2–5, w odniesieniu do danego roku podatkowego, niepóźniej niż do dnia upływu terminu określonego do złożenia zeznania za ten rok podatkowy.”;"
 
 [[jednostka]]
+jednostka = "art. 2 pkt 15"
+
+[[jednostka.wersja]]
+od = 2026-11-30
+eli_tekstu = "DU/2026/1585"
+stan_prawny = 2026-11-30
+sha256 = "21539a303a52434dd662c2ccdb85b87a6f7386273ab96d39f8a8a68c9b777475"
+tresc = "15) w art. 28j:\na) w ust. 1 w pkt 3 lit. b otrzymuje brzmienie:\n„b) ponosi miesięcznie wydatki w kwocie stanowiącej co najmniej trzykrotność przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw z tytułu wypłaty wynagrodzeń wynikających z umowy o pracę lub umowy innej niż umowa o pracę, zawartych z co najmniej 3 osobami fizycznymi, niebędącymi udziałowcami, akcjonariuszami ani wspólnikami tego podatnika, jeżeli w związku z wypłatą tych wynagrodzeń podatnik jest płatnikiem podatku dochodowego od osób fizycznych lub płatnikiem składek określonych w ustawie z dnia 13 października 1998 r. o systemie ubezpieczeń społecznych lub ustawie z dnia 27 sierpnia 2004 r. o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych;”,\nb) uchyla się ust. 5;"
+
+[[jednostka]]
+jednostka = "art. 2 pkt 16"
+
+[[jednostka.wersja]]
+od = 2026-11-30
+eli_tekstu = "DU/2026/1585"
+stan_prawny = 2026-11-30
+sha256 = "45905df77bfa46a632a69c1b423d3ab0c4583ff27d1b01e22452df9f75a09332"
+tresc = "16) w art. 28m:\na) w ust. 3 wprowadzenie do wyliczenia otrzymuje brzmienie: „Przez ukryte zyski, o których mowa w ust. 1 pkt 2, rozumie się świadczenia pieniężne, niepieniężne, odpłatne, nieodpłatne lub częściowo odpłatne, bez względu na źródło ich finansowania, w tym również świadczenia pokrywane z zysków wypracowanych przed rozpoczęciem opodatkowania ryczałtem, wykonane w związku z prawem do udziału w zysku, inne niż dochód z tytułu podzielonego zysku oraz inne niż wypłaty z tytułu podziału zysku, jeżeli ich beneficjentem, bezpośrednio lub pośrednio, jest udziałowiec, akcjonariusz albo wspólnik lub podmiot powiązany z podatnikiem lub z tym udziałowcem, akcjonariuszem albo wspólnikiem, w szczególności:”,\nb) po ust. 3 dodaje się ust. 3a w brzmieniu:\n„3a. Przez wydatki niezwiązane z działalnością gospodarczą, o których mowa w ust. 1 pkt 3, rozumie się:\n1) wydatki poniesione w innym celu niż osiągnięcie przychodów lub zachowanie albo zabezpieczenie źródła\n\nprzychodów lub\n2) opłaty i należności publicznoprawne o charakterze sankcyjnym.”."
+
+[[jednostka]]
 jednostka = "art. 2 pkt 5"
 
 [[jednostka.wersja]]
@@ -72,6 +92,16 @@ sha256 = "f4316fd28f5dd97213884bf0ff81369a4d9c0e59ce831060b4daf009be688dec"
 tresc = "2) art. 23 ust. 1 pkt 4 lit. b i c ustawy zmienianej w art. 1, w brzmieniu nadanym niniejszą ustawą, które stosuje się do dochodów (przychodów) uzyskanych od dnia 1 stycznia 2026 r.;"
 
 [[jednostka]]
+jednostka = "art. 4 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-11-30
+eli_tekstu = "DU/2026/1585"
+stan_prawny = 2026-11-30
+sha256 = "fa68418d72abb61ca9e12a44180fde3f14b2ea95afe69fc03de839f249d10e8d"
+tresc = "2. Przepisy ustawy zmienianej w art. 2, w brzmieniu nadanym niniejszą ustawą, stosuje się do dochodów (przychodów) uzyskanych w roku podatkowym rozpoczynającym się po dniu 31 grudnia 2026 r., z wyjątkiem:\n1) art. 11g ust. 1 pkt 1 ustawy zmienianej w art. 2, w brzmieniu nadanym niniejszą ustawą, który stosuje się do transakcji kontrolowanych dokonywanych w roku podatkowym rozpoczynającym się po dniu 31 grudnia 2026 r.;\n2) art. 16 ust. 1 pkt 4 lit. b i c ustawy zmienianej w art. 2, w brzmieniu nadanym niniejszą ustawą, które stosuje się do dochodów (przychodów) uzyskanych od dnia 1 stycznia 2026 r.;\n3) art. 17 ust. 1 pkt 37 lit. b ustawy zmienianej w art. 2, w brzmieniu nadanym niniejszą ustawą, który stosuje się również do dochodu uzyskanego przed dniem wejścia w życie niniejszej ustawy;\n4) art. 24ca ust. 14 pkt 5 lit. f ustawy zmienianej w art. 2, który stosuje się do dochodów (przychodów) uzyskanych począwszy od roku podatkowego rozpoczynającego się po dniu 31 grudnia 2025 r."
+
+[[jednostka]]
 jednostka = "art. 4 ust. 2 pkt 1"
 
 [[jednostka.wersja]]
@@ -90,3 +120,23 @@ eli_tekstu = "DU/2026/1585"
 stan_prawny = 2026-11-30
 sha256 = "557f8adcfb884856fdb422545d1fd85887198da2780a8f0de083ebe76cb4564e"
 tresc = "2) art. 16 ust. 1 pkt 4 lit. b i c ustawy zmienianej w art. 2, w brzmieniu nadanym niniejszą ustawą, które stosuje się do dochodów (przychodów) uzyskanych od dnia 1 stycznia 2026 r.;"
+
+[[jednostka]]
+jednostka = "art. 5 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-11-30
+eli_tekstu = "DU/2026/1585"
+stan_prawny = 2026-11-30
+sha256 = "7c5cb4dfde801f3c6b467e2c4121ac7de1e76c364bd64993b031b834f382b027"
+tresc = "1. W przypadku podatnika, który przed dniem wejścia w życie niniejszej ustawy dokonał wyboru opodatkowania ryczałtem od dochodów spółek na podstawie art. 28j ust. 5 ustawy zmienianej w art. 2, warunek sporządzenia sprawozdania finansowego zgodnie z przepisami o rachunkowości, o którym mowa w tym przepisie, uznaje się również za spełniony, jeżeli w terminie do dnia 31 stycznia 2027 r. podatnik sporządzi takie sprawozdanie zgodnie z przepisami o rachunkowości i przekaże je za pomocą środków komunikacji elektronicznej Szefowi Krajowej Administracji Skarbowej."
+
+[[jednostka]]
+jednostka = "art. 6"
+
+[[jednostka.wersja]]
+od = 2026-11-30
+eli_tekstu = "DU/2026/1585"
+stan_prawny = 2026-11-30
+sha256 = "2f2d3dc1554eea741be0d418aa28ebdfd9288193d0e46fd1832f69575452fc21"
+tresc = "Art. 6. Ustawa wchodzi w życie z dniem 1 stycznia 2027 r., z wyjątkiem art. 1 pkt 3 lit. a tiret drugie i pkt 5, 10, 15 i 16, art. 2 pkt 5 lit. a i pkt 11 w zakresie dodawanego art. 24ca ust. 14 pkt 5 lit. f, art. 4 ust. 1 pkt 1 i 2 oraz ust. 2 pkt 2 i 4, które wchodzą w życie z dniem ogłoszenia.\n\nPrezydent Rzeczypospolitej Polskiej: K. Nawrocki"

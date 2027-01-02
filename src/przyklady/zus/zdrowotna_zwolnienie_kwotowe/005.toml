@@ -16,6 +16,13 @@ zasilek = "900.00"
 od = 2025-01-01
 do = 2025-01-31
 
+[[fakt]]
+id = "swiadczenie"
+klucz = "rdzen.swiadczenie_rodzicielskie"
+wartosc = "1000.00"
+dzien = 2025-01-01
+podstawy = [1]
+
 [[pominiete]]
 pole = "miesiac"
 powod = "Miesiąc wyznacza dzień odczytu świadczenia, nie wchodzi do porównania."
@@ -35,6 +42,27 @@ cytat = "Świadczenie rodzicielskie przysługuje w wysokości 1000,00 zł miesi�
 eli = "DU/2004/2135"
 jednostka = "art. 82 ust. 9a"
 cytat = "Składka na ubezpieczenie zdrowotne nie jest opłacana przez osobę, której zasiłek macierzyński nie przekracza miesięcznie kwoty świadczenia rodzicielskiego, o którym mowa w przepisach o świadczeniach rodzinnych, od tytułu do objęcia obowiązkiem ubezpieczenia zdrowotnego, o którym mowa w art. 66 ust. 1 pkt 1 lit. c, lub tytułu, o którym mowa w art. 66 ust. 1 pkt 1a."
+
+[[rachunek]]
+krok = "zasilek_w_limicie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.zasilek", "fakt.swiadczenie"]
+wynik = true
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "zwolnienie"
+dzialanie = "ustal"
+z = ["krok.zasilek_w_limicie"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "zwolnienie_przepis"
+dzialanie = "ustal"
+z = ["krok.zasilek_w_limicie"]
+wynik = "art. 82 ust. 9a"
+podstawy = [2]
 
 [ustalenia]
 zwolnienie = true

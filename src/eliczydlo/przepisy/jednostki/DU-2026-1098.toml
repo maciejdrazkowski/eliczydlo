@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 46"
+
+[[jednostka.wersja]]
+od = 2026-08-18
+eli_tekstu = "DU/2026/1098"
+stan_prawny = 2026-08-18
+sha256 = "d4c634fbe2698f5b9476bdcd586b2934dc97e6720628a38b65c534e2365609eb"
+tresc = "Art. 46. Ustawa wchodzi w życie z dniem 1 stycznia 2027 r. Prezydent Rzeczypospolitej Polskiej: K. Nawrocki"

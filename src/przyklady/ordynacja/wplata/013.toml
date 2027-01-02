@@ -22,7 +22,7 @@ do = 2026-12-31
 
 [[podstawa]]
 eli = "DU/2026/1510"
-jednostka = "załącznik, część II lp. 22"
+jednostka = "zał. 1"
 cytat = "wynikający z obowiązku zapłaty podatku dochodowego według stawki 19 %"
 
 [[podstawa]]
@@ -42,7 +42,7 @@ cytat = "numer porządkowy rachunku bankowego, w skład którego wchodzi identyf
 
 [[podstawa]]
 eli = "DU/2026/537"
-jednostka = "objaśnienie pola 09"
+jednostka = "zał. 2"
 cytat = "numer PESEL, to należy wpisać P"
 
 [[pominiete]]
@@ -85,17 +85,17 @@ podstawy = [2, 5]
 sesja = "349-E49-Wplaty"
 dzien = 2027-01-02
 
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 61b § 1; DU/1997/926 art. 61b § 2; DU/1997/926 art. 61b § 2 pkt 3; DU/2026/1510 załącznik, część II lp. 22; DU/2026/537 objaśnienie pola 09. Tylko drugi rachunek podaje: DU/1997/926 art. 61b § 1 i § 2; DU/2026/1510 § 1 i załącznik, II poz. 1; DU/2026/537 objaśnienia pola 09 (identyfikator), 10 (typ), 11 (okres)."
+
 [sprawdzenie]
 sesja = "B161"
 dzien = 2027-01-02
 skrot = "656cba0a30613ba3ce71144072186a0d9731fc3777d636cfd12913330c034f28"
-podstawy = ["DU/1997/926 art. 61b § 1 i § 2", "DU/2026/1510 § 1 i załącznik, II poz. 1", "DU/2026/537 objaśnienia pola 09 (identyfikator), 10 (typ), 11 (okres)"]
+podstawy = ["DU/1997/926 art. 61b § 1–2", "DU/2026/1510 § 1 i załącznik, II poz. 22", "DU/2026/537 objaśnienia pola 09 (identyfikator), 10 (typ), 11 (okres)"]
 rachunek = "PESEL 44051401358: zła cyfra kontrolna (wagi 1,3,7,9; mod 10)."
 
 [sprawdzenie.odmowa]
 kod = "ordynacja.zly_identyfikator"
 pole = "pesel"
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 61b § 1; DU/1997/926 art. 61b § 2; DU/1997/926 art. 61b § 2 pkt 3; DU/2026/1510 załącznik, część II lp. 22; DU/2026/537 objaśnienie pola 09. Tylko drugi rachunek podaje: DU/1997/926 art. 61b § 1 i § 2; DU/2026/1510 § 1 i załącznik, II poz. 1; DU/2026/537 objaśnienia pola 09 (identyfikator), 10 (typ), 11 (okres)."

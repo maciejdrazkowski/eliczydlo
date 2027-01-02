@@ -90,6 +90,8 @@ U_12_10A = Podstawa("DU/1998/930", "art. 12 ust. 10a")
 
 # Art. 12 ust. 1 pkt 4 ustala limit przychodu i stawki punktu 4, a przychód porównuje się z tym limitem.
 U_12_1_4 = Podstawa("DU/1998/930", "art. 12 ust. 1 pkt 4")
+# Od 2027 r. najem prywatny i licencje od podmiotu powiązanego są w punkcie 1 lit. b po 17 % (DU/2026/1585 art. 3 pkt 3 lit. a).
+U_12_1_1B = Podstawa("DU/1998/930", "art. 12 ust. 1 pkt 1 lit. b")
 OP_12_4 = Podstawa("DU/1997/926", "art. 12 § 4")
 PIT_10_2_4 = Podstawa("DU/1991/350", "art. 10 ust. 2 pkt 4")
 PIT_14_2_19 = Podstawa("DU/1991/350", "art. 14 ust. 2 pkt 19")

@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "poz. 84"
+
+[[jednostka.wersja]]
+od = 2025-01-24
+eli_tekstu = "MP/2025/84"
+stan_prawny = 2025-01-24
+sha256 = "cf61ae045719b5d7b76cff6f58775c705a340540451b4916d740ebaad102c19f"
+tresc = "MONITOR POLSKI\nDZIENNIK URZĘDOWY RZECZYPOSPOLITEJ POLSKIEJ\n\nWarszawa, dnia 24 stycznia 2025 r.\n\nPoz. 84\n\n\nO BW I ES ZC ZENI E\nPR EZESA G ŁÓ WN EGO UR Z ĘDU S TATY S TYC ZN EGO\nz dnia 22 stycznia 2025 r.\n\nw sprawie przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw, włącznie z wypłatami z zysku,\nw czwartym kwartale 2024 r.\n\nW związku z art. 5 pkt 31 ustawy z dnia 27 sierpnia 2004 r. o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych (Dz. U. z 2024 r. poz. 146, 858, 1222, 1593, 1615 i 1915) ogłasza się, że przeciętne miesięczne wynagrodzenie w sektorze przedsiębiorstw, włącznie z wypłatami z zysku, w czwartym kwartale w 2024 r. wyniosło 8549,18 zł.\n\n\nPrezes Głównego Urzędu Statystycznego: M. Cierpiał-Wolan"

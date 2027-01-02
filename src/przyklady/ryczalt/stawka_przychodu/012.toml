@@ -1,5 +1,5 @@
-opis = "Najem prywatny podmiotu powiązanego z 15.06.2027 przy wyczerpanym limicie: 50 000 zł ponad limit idzie po 15 %, nie po 17 %."
-na_dzien = 2027-06-15
+opis = "Najem prywatny podmiotu powiązanego 31.12.2026 ponad limitem: 50 000 zł idzie po 12,5 %, bo od 2027 r. nowa stawka jeszcze nie obowiązuje."
+na_dzien = 2026-12-31
 
 [[pominiete]]
 pole = "punkt"
@@ -18,8 +18,8 @@ podstawy = [1]
 
 [[pominiete]]
 pole = "powiazany"
-powod = "Czy płaci podmiot powiązany wpływa tylko na stawkę nadwyżki, a nie wchodzi do kwoty."
-podstawy = [1]
+powod = "Przed 2027 r. powiązanie nie zmienia stawki nadwyżki, więc pole nie wchodzi do kwoty."
+podstawy = [2]
 
 [[pominiete]]
 pole = "limit_malzonkow"
@@ -58,14 +58,14 @@ podstawy = [1]
 
 [[fakt]]
 id = "stawka_nadwyzki"
-klucz = "ryczalt.punkt4_stawka_powiazany"
-wartosc = "0.15"
+klucz = "ryczalt.punkt4_stawka_nadwyzki"
+wartosc = "0.125"
 podstawy = [1]
 
 [[okres]]
 id = "powiazany"
 klucz = "ryczalt.punkt4_powiazany"
-wartosc = true
+wartosc = false
 podstawy = [2]
 
 [[rachunek]]
@@ -86,13 +86,13 @@ podstawy = [1]
 krok = "stawka_nadwyzki"
 dzialanie = "przyjmij"
 z = ["fakt.stawka_nadwyzki"]
-wynik = "0.15"
+wynik = "0.125"
 podstawy = [1]
 
 [wynik]
 przychod_podstawowy = "0.00"
 przychod_nadwyzka = "50000.00"
-stawka_nadwyzki = "0.15"
+stawka_nadwyzki = "0.125"
 
 [autor]
 sesja = "208-R1-PrzykladyRyczalt"

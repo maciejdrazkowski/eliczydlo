@@ -1,0 +1,22 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 1"
+
+[[jednostka.wersja]]
+od = 2021-01-12
+eli_tekstu = "DU/2021/67"
+stan_prawny = 2021-01-12
+sha256 = "263cc05de68584c6371dac31733743f91aa5a78cdbe2aaa725bf61f434661594"
+tresc = "§ 1.\nWysokość kosztów upomnienia, o którym mowa w art. 15 § 1 ustawy z dnia 17 czerwca 1966 r. o postępowaniu egzekucyjnym w administracji, wynosi 16 zł."
+
+[[jednostka]]
+jednostka = "§ 4"
+
+[[jednostka.wersja]]
+od = 2021-01-12
+eli_tekstu = "DU/2021/67"
+stan_prawny = 2021-01-12
+sha256 = "01fd32b29bb99fd3c7221304c975ddaae8a30634e99877abd1121c30b44a6ad4"
+tresc = "§ 4.\nRozporządzenie wchodzi w życie po upływie 9 miesięcy od dnia ogłoszenia.\n1)\nMinister Finansów, Funduszy i Polityki Regionalnej kieruje działem administracji rządowej\n- finanse publiczne, na podstawie § 1 ust. 2 pkt 2 rozporządzenia Prezesa Rady Ministrów\nz dnia 6 października 2020 r. w sprawie szczegółowego zakresu działania Ministra Finansów,\nFunduszy i Polityki Regionalnej (Dz. U. poz. 1719).\nPokaż całość"

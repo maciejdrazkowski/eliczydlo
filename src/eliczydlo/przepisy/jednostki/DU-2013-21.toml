@@ -72,6 +72,16 @@ sha256 = "014b89dc3cf4bd91c5385ce1dd4f251f97d23adfb16d4c0746e2afa9dc5e0e73"
 tresc = "1) wytwórców:\na) odpadów komunalnych,\nb) odpadów w postaci pojazdów wycofanych z eksploatacji, jeżeli pojazdy te zostały przekazane do przedsiębiorcy prowadzącego stację demontażu lub przedsiębiorcy prowadzącego punkt zbierania pojazdów,\nc) będących rolnikami gospodarującymi na powierzchni użytków rolnych poniżej 75 ha, o ile nie podlegają wpisowi do rejestru na podstawie art. 51 ust. 1,\nd) odpadów budowlanych i rozbiórkowych pochodzących z robót budowlanych prowadzonych przez osoby fizyczne niebędące przedsiębiorcami;"
 
 [[jednostka]]
+jednostka = "art. 66 ust. 4 pkt 4"
+
+[[jednostka.wersja]]
+od = 2026-08-24
+eli_tekstu = "DU/2026/1328"
+stan_prawny = 2026-08-24
+sha256 = "28483c24336ae6b9d35da79b3120d0767f6264f8bc79f527bf75d7a9d213f7a4"
+tresc = "4) rodzajów odpadów lub ilości odpadów określonych w przepisach wydanych na podstawie ust. 5."
+
+[[jednostka]]
 jednostka = "art. 71 pkt 1"
 
 [[jednostka.wersja]]

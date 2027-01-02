@@ -1,0 +1,42 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 5a ust. 1"
+
+[[jednostka.wersja]]
+od = 2025-11-20
+eli_tekstu = "DU/2025/1770"
+stan_prawny = 2025-11-20
+sha256 = "799207bdda8958901e80a96c913cf96836d750017bc8bbf929db4aa31cea0efe"
+tresc = "1. Rolnik lub domownik, który podlegając ubezpieczeniu w pełnym zakresie z mocy ustawy nieprzerwanie przez co najmniej 3 lata, rozpocznie prowadzenie pozarolniczej działalności gospodarczej lub rozpocznie współpracę przy prowadzeniu tej działalności, podlega nadal temu ubezpieczeniu w okresie prowadzenia pozarolniczej działalności gospodarczej lub współpracy przy prowadzeniu tej działalności, jeżeli spełnia jednocześnie następujące warunki:\n1) złoży w Kasie oświadczenie o kontynuowaniu tego ubezpieczenia w terminie 14 dni od dnia rozpoczęcia wykonywania pozarolniczej działalności gospodarczej lub współpracy przy tej działalności;\n2) jednocześnie nadal prowadzi działalność rolniczą lub stale pracuje w gospodarstwie rolnym, obejmującym obszar użytków rolnych powyżej 1 ha przeliczeniowego, lub w dziale specjalnym;\n3) nie jest pracownikiem i nie pozostaje w stosunku służbowym;\n4) nie ma ustalonego prawa do emerytury lub renty albo do świadczeń z ubezpieczeń społecznych;\n5) kwota należnego podatku dochodowego za poprzedni rok podatkowy od przychodów z pozarolniczej działalności gospodarczej nie przekracza kwoty 2528 zł."
+
+[[jednostka]]
+jednostka = "art. 5a ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2025-11-20
+eli_tekstu = "DU/2025/1770"
+stan_prawny = 2025-11-20
+sha256 = "6e94ecd1464c3f7c3e2cb809a2a678e63e530521f7a8cc352ccf10d75a669432"
+tresc = "1) złoży w Kasie oświadczenie o kontynuowaniu tego ubezpieczenia w terminie 14 dni od dnia rozpoczęcia wykonywania pozarolniczej działalności gospodarczej lub współpracy przy tej działalności;"
+
+[[jednostka]]
+jednostka = "art. 5a ust. 4"
+
+[[jednostka.wersja]]
+od = 2025-11-20
+eli_tekstu = "DU/2025/1770"
+stan_prawny = 2025-11-20
+sha256 = "69622530508aa7ad2103a3b6120e182ddc76d5f72b70aa9b0181d86ef1babb3f"
+tresc = "4. Zaświadczenie albo oświadczenie, że nie została przekroczona kwota podatku dochodowego, o której mowa w ust. 1 pkt 5, rolnik lub domownik prowadzący pozarolniczą działalność gospodarczą, podlegający ubezpieczeniu, obowiązany jest także złożyć w Kasie do dnia 31 maja każdego roku podatkowego."
+
+[[jednostka]]
+jednostka = "art. 5a ust. 9"
+
+[[jednostka.wersja]]
+od = 2025-11-20
+eli_tekstu = "DU/2025/1770"
+stan_prawny = 2025-11-20
+sha256 = "51180afea5b9e70cc7ca8862e1dbc8a5885018628c410ed9727dfdb88daf5d64"
+tresc = "9. Minister właściwy do spraw rozwoju wsi ogłasza w Dzienniku Urzędowym Rzeczypospolitej Polskiej „Monitor Polski”, w drodze obwieszczenia, roczną kwotę graniczną, o której mowa w ust. 8."

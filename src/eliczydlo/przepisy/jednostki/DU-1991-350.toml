@@ -568,6 +568,16 @@ sha256 = "f23eea7b5b829b84b39f8a5a39cdbe9274fb39a3207fef2868470c22ec087fd5"
 tresc = "63b) dochody podatników, z zastrzeżeniem ust. 5a–5cd, z działalności gospodarczej osiągnięte z realizacji nowej inwestycji określonej w decyzji o wsparciu, o której mowa w ustawie z dnia 10 maja 2018 r. o wspieraniu nowych inwestycji (Dz. U. z 2025 r. poz. 469), i uzyskane na terenie określonym w tej decyzji o wsparciu, przy czym wielkość pomocy publicznej udzielanej w formie tego zwolnienia nie może przekroczyć wielkości pomocy publicznej dla przedsiębiorcy, dopuszczalnej dla obszarów kwalifikujących się do uzyskania pomocy w największej wysokości, zgodnie z odrębnymi przepisami;"
 
 [[jednostka]]
+jednostka = "art. 21 ust. 43"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "269432f961f17e9b1444d99a4ffc44cf169e77bdf3f198fff139137071bbe65c"
+tresc = "43. Zwolnienie, o którym mowa w ust. 1 pkt 152, przysługuje pod warunkiem, że:\n1)     w wyniku przeniesienia miejsca zamieszkania na terytorium Rzeczypospolitej Polskiej podatnik podlega nieograniczonemu obowiązkowi podatkowemu oraz\n2)     podatnik nie miał miejsca zamieszkania na terytorium Rzeczypospolitej Polskiej w okresie obejmującym:\na)   trzy lata kalendarzowe poprzedzające bezpośrednio rok, w którym zmienił miejsce zamieszkania na terytorium\nRzeczypospolitej Polskiej, oraz\nb) okres od początku roku, w którym zmienił miejsce zamieszkania na terytorium Rzeczypospolitej Polskiej, do dnia\npoprzedzającego dzień, w którym zmienił miejsce zamieszkania na terytorium Rzeczypospolitej Polskiej, oraz\n3)     podatnik:\na)   posiada obywatelstwo polskie, Kartę Polaka lub obywatelstwo innego niż Rzeczpospolita Polska państwa członkowskiego Unii Europejskiej lub państwa należącego do Europejskiego Obszaru Gospodarczego albo Konfederacji\nSzwajcarskiej lub\nb) miał miejsce zamieszkania:\n– nieprzerwanie co najmniej przez okres, o którym mowa w pkt 2, w państwie członkowskim Unii Europejskiej\nlub państwie należącym do Europejskiego Obszaru Gospodarczego, Konfederacji Szwajcarskiej, Australii,\nRepublice Chile, Państwie Izrael, Japonii, Kanadzie, Meksykańskich Stanach Zjednoczonych, Nowej Zelandii,\nRepublice Korei, Zjednoczonym Królestwie Wielkiej Brytanii i Irlandii Północnej lub Stanach Zjednoczonych\nAmeryki, lub\n– na terytorium Rzeczypospolitej Polskiej nieprzerwanie przez co najmniej 5 lat kalendarzowych poprzedzających okres, o którym mowa w pkt 2, oraz\n4)     posiada certyfikat rezydencji lub inny dowód dokumentujący miejsce zamieszkania dla celów podatkowych w okresie\nniezbędnym do ustalenia prawa do tego zwolnienia, oraz\n5)     nie korzystał uprzednio, w całości lub w części, z tego zwolnienia – w przypadku podatników, którzy ponownie przeniosą\nmiejsce zamieszkania na terytorium Rzeczypospolitej Polskiej."
+
+[[jednostka]]
 jednostka = "art. 21 ust. 44"
 
 [[jednostka.wersja]]
@@ -726,6 +736,16 @@ sha256 = "639f80d6b5dafdc93fdc8750f0c2ed7fb6dd15995c69eb4b8e532afa66d38204"
 tresc = "4)   nie mogą przekroczyć łącznie 5400 zł za rok podatkowy – w przypadku gdy podatnik uzyskuje przychody równocześnie\nz tytułu więcej niż jednego stosunku służbowego, stosunku pracy, spółdzielczego stosunku pracy oraz pracy nakładczej,\nmiejsce stałego lub czasowego zamieszkania podatnika jest położone poza miejscowością, w której znajduje się zakład\npracy, i podatnik nie uzyskuje dodatku za rozłąkę."
 
 [[jednostka]]
+jednostka = "art. 22 ust. 3b"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "56cfbd5bc437c109756c43d67849d552144a8049d6949802e41c4f3103fcde3e"
+tresc = "3b. W przypadku zastosowania zwolnienia, o którym mowa w art. 21 ust. 1 pkt 148 i 152–154, koszty uzyskania przychodów z tytułu stosunku służbowego, stosunku pracy, pracy nakładczej, spółdzielczego stosunku pracy oraz z umów zlecenia, o których mowa w art. 13 pkt 8, stosuje się w wysokości nieprzekraczającej tej części przychodów z danego źródła,\nktóra podlega opodatkowaniu."
+
+[[jednostka]]
 jednostka = "art. 22 ust. 4"
 
 [[jednostka.wersja]]
@@ -828,6 +848,52 @@ sha256 = "2d31b8daff9d72343d2534af935de19164470a27c476b4a93c0330346f24d465"
 tresc = "6. Zasady określone w ust. 5–5c, z zastrzeżeniem ust. 6b, mają zastosowanie również do podatników prowadzących\npodatkowe księgi przychodów i rozchodów, pod warunkiem że stale w każdym roku podatkowym księgi te będą prowadzone w sposób umożliwiający wyodrębnienie kosztów uzyskania przychodów odnoszących się tylko do tego roku podatkowego."
 
 [[jednostka]]
+jednostka = "art. 22 ust. 7b pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+do = 2026-03-31
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "be7cc7369d063626ff8d563b97feb2e321a844914b863b7f754941dde421c597"
+tresc = "1)   w miesiącu, w którym zostały poniesione albo począwszy od tego miesiąca w równych częściach w okresie nie dłuższym niż 12 miesięcy, albo"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "7a5be56fd5df042f24765f0308cfed6e30f134690aa98838ccc30051cdf582c8"
+tresc = "1) w miesiącu, w którym zostały poniesione albo począwszy od tego miesiąca w równych częściach w okresie niedłuższym niż 12 miesięcy, albo"
+
+[[jednostka]]
+jednostka = "art. 22 ust. 7b pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "84d34a4df98329dbc8dae27b9fc67f8bae132a96cc593d38cc17f83df051bb5c"
+tresc = "2)   jednorazowo w roku podatkowym, w którym zostały zakończone, albo"
+
+[[jednostka]]
+jednostka = "art. 22 ust. 7b pkt 3"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+do = 2025-01-08
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "a81fcfad8e5aae03d4b84fe82332be91dd80ecdf9605ff573a29ad577910fc26"
+tresc = "3)   poprzez odpisy amortyzacyjne dokonywane zgodnie z art. 22m ust. 1 pkt 3 od wartości niematerialnych i prawnych,\no których mowa w art. 22b ust. 2 pkt 2.\nDziennik Ustaw                                             – 68 –                                                   Poz. 226"
+
+[[jednostka.wersja]]
+od = 2025-01-09
+eli_tekstu = "DU/2025/163"
+stan_prawny = 2025-01-09
+sha256 = "6b466a69ffd5bb2ddaf05a94e1c0ba014010dca639ae5cca24652a601db1cb88"
+tresc = "3)   poprzez odpisy amortyzacyjne dokonywane zgodnie z art. 22m ust. 1 pkt 3 od wartości niematerialnych i prawnych,\no których mowa w art. 22b ust. 2 pkt 2."
+
+[[jednostka]]
 jednostka = "art. 22 ust. 9 pkt 3"
 
 [[jednostka.wersja]]
@@ -888,6 +954,16 @@ eli_tekstu = "DU/2026/592"
 stan_prawny = 2026-04-01
 sha256 = "5aabd8fb514a2cda70bb1d2f0dc32c5d2b9c928963a1af6d9c1da700f63e2a48"
 tresc = "9b. Przepis ust. 9 pkt 3 stosuje się do przychodów uzyskiwanych z tytułu:\n1) działalności twórczej w zakresie architektury, architektury wnętrz, architektury krajobrazu, inżynierii budowlanej, urbanistyki, literatury, sztuk plastycznych, wzornictwa przemysłowego, muzyki, fotografiki, twórczości audialnej i audiowizualnej, programów komputerowych, gier komputerowych, teatru, kostiumografii, scenografii, reżyserii, choreografii, lutnictwa artystycznego, sztuki ludowej oraz dziennikarstwa;\n2) działalności artystycznej w dziedzinie sztuki aktorskiej, estradowej, tanecznej i cyrkowej oraz w dziedzinie dyrygentury, wokalistyki i instrumentalistyki;\n3) produkcji audialnej i audiowizualnej;\n4) działalności publicystycznej;\n5) działalności muzealniczej w dziedzinie wystawienniczej, naukowej, popularyzatorskiej, edukacyjnej oraz wydawniczej;\n6) działalności konserwatorskiej;\n7) prawa zależnego, o którym mowa w art. 2 ust. 2 ustawy z dnia 4 lutego 1994 r. o prawie autorskim i prawach pokrewnych (Dz. U. z 2025 r. poz. 24), do opracowania cudzego utworu w postaci tłumaczenia;\n8) działalności badawczo-rozwojowej, naukowej, naukowo-dydaktycznej, badawczej, badawczo-dydaktycznej oraz prowadzonej w uczelni działalności dydaktycznej."
+
+[[jednostka]]
+jednostka = "art. 22c pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "c5ea82243d45d178d249fa503e466f7d2f5212f52d936937780347ea86e9b295"
+tresc = "1)   grunty i prawa wieczystego użytkowania gruntów,"
 
 [[jednostka]]
 jednostka = "art. 22d ust. 1"
@@ -1004,6 +1080,16 @@ eli_tekstu = "DU/2026/592"
 stan_prawny = 2026-04-01
 sha256 = "c67553c075c63cd67d57d85ebcdcd5cccbe4f3e728e500365534d0b810789c99"
 tresc = "1. Odpisów amortyzacyjnych można dokonywać od wartości początkowej maszyn i urządzeń zaliczonych do grupy 3–6 i 8 Klasyfikacji oraz środków transportu, z wyłączeniem samochodów osobowych, w pierwszym podatkowym roku ich używania przy zastosowaniu stawek podanych w Wykazie stawek amortyzacyjnych podwyższonych, z zastrzeżeniem ust. 2, o współczynnik niewyższy niż 2,0, a w następnych latach podatkowych od ich wartości początkowej pomniejszonej o dotychczasowe odpisy amortyzacyjne, ustalonej na początek kolejnych lat ich używania. Począwszy od roku podatkowego, w którym tak określona roczna kwota amortyzacji miałaby być niższa od rocznej kwoty amortyzacji obliczonej przy zastosowaniu metody określonej w art. 22i ust. 1, podatnicy dokonują dalszych odpisów amortyzacyjnych zgodnie z art. 22i."
+
+[[jednostka]]
+jednostka = "art. 22k ust. 11"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "d1d7b49666a5c960af8dcc969de787fe9927c8fbd066879ccaeb34542268854a"
+tresc = "11. Przepis ust. 7 nie ma zastosowania do podatnika rozpoczynającego prowadzenie działalności gospodarczej, który\nw roku rozpoczęcia tej działalności, a także w okresie dwóch lat, licząc od końca roku poprzedzającego rok jej rozpoczęcia,\nprowadził działalność gospodarczą samodzielnie lub jako wspólnik spółki niebędącej osobą prawną lub działalność taką\nprowadził małżonek tej osoby, jeżeli między małżonkami istniała w tym czasie wspólność majątkowa."
 
 [[jednostka]]
 jednostka = "art. 22k ust. 7"
@@ -1158,6 +1244,44 @@ sha256 = "f912ccf7557fe9c712a56e3f095fb2eb6fed2bf365e9ee2b91e1e63cadc04058"
 tresc = "1)   została dokonana przelewem na rachunek inny niż zawarty na dzień zlecenia przelewu w wykazie podmiotów, o którym\nmowa w art. 96b ust. 1 ustawy o podatku od towarów i usług, a podatnik złożył przy pierwszej zapłacie należności\nprzelewem na ten rachunek zawiadomienie, o którym mowa w art. 117ba § 3 pkt 2 Ordynacji podatkowej, do naczelnika urzędu skarbowego właściwego dla podatnika, który dokonał zapłaty należności, w terminie 7 dni od dnia zlecenia\nprzelewu lub"
 
 [[jednostka]]
+jednostka = "art. 22p ust. 4 pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "83daad7f8c0531842ef0f34fa762916e362d5d83945156b6894bb24383ee3d29"
+tresc = "2)   została dokonana przelewem na rachunek banku lub rachunek spółdzielczej kasy oszczędnościowo-kredytowej:\na)   służący do dokonywania rozliczeń z tytułu nabywanych przez ten bank lub tę kasę wierzytelności pieniężnych lub\nb) wykorzystywany przez ten bank lub tę kasę do pobrania należności od nabywcy towarów lub usługobiorcy za\ndostawę towarów lub świadczenie usług, potwierdzone fakturą, i przekazania jej w całości albo części dostawcy\ntowarów lub usługodawcy, lub\nc)   prowadzony przez ten bank lub tę kasę w ramach gospodarki własnej, niebędący rachunkiem rozliczeniowym\n– jeżeli odpowiednio bank, spółdzielcza kasa oszczędnościowo-kredytowa lub podmiot będący wystawcą faktury, wraz\nz informacją o numerze rachunku do zapłaty, przekazali podatnikowi informację, że rachunek wskazany do zapłaty jest\nrachunkiem, o którym mowa w lit. a, b lub c, lub"
+
+[[jednostka]]
+jednostka = "art. 22p ust. 4 pkt 3"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "af48784623a7ba6e1d66e4a576bcb9659756336b222641a17f92cdbf9f014c9d"
+tresc = "3)   została dokonana z zastosowaniem mechanizmu podzielonej płatności, o którym mowa w art. 108a ustawy o podatku\nod towarów i usług, lub"
+
+[[jednostka]]
+jednostka = "art. 22p ust. 4 pkt 4"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+do = 2025-01-08
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "1850ae295cf38cbb8d96194097ad2ddf594abdc24101c5ad82f8b7403649dba0"
+tresc = "4)   wynika z faktury dokumentującej czynności z tytułu wewnątrzwspólnotowego nabycia towarów, importu towarów,\nimportu usług lub dostawy towarów rozliczanej przez nabywcę.\nDziennik Ustaw                                                   – 83 –                                                         Poz. 226"
+
+[[jednostka.wersja]]
+od = 2025-01-09
+eli_tekstu = "DU/2025/163"
+stan_prawny = 2025-01-09
+sha256 = "bdde73f886a3737d285e71a0fcafdb1527cde78e01012d00151e6073269da899"
+tresc = "4)   wynika z faktury dokumentującej czynności z tytułu wewnątrzwspólnotowego nabycia towarów, importu towarów,\nimportu usług lub dostawy towarów rozliczanej przez nabywcę."
+
+[[jednostka]]
 jednostka = "art. 23 ust. 1 pkt 15"
 
 [[jednostka.wersja]]
@@ -1186,6 +1310,16 @@ eli_tekstu = "DU/2025/163"
 stan_prawny = 2025-01-09
 sha256 = "30314bf36613fe59cb6195ed7cdf6385dcca8c0cfad9d0f0f59233c1a6b6f620"
 tresc = "23) kosztów reprezentacji, w szczególności poniesionych na usługi gastronomiczne, zakup żywności oraz napojów, w tym\nalkoholowych;"
+
+[[jednostka]]
+jednostka = "art. 23 ust. 1 pkt 31"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "c804e90d1da281745e15e9756de85489268a7f2bab2b7a31729ebf0b8a76f084"
+tresc = "31) kosztów uzyskania przychodów ze źródeł przychodów znajdujących się na obszarze Rzeczypospolitej Polskiej lub za\ngranicą, jeżeli dochody z tych źródeł w ogóle nie podlegają opodatkowaniu albo są zwolnione od podatku dochodowego;"
 
 [[jednostka]]
 jednostka = "art. 23 ust. 1 pkt 33"
@@ -1316,6 +1450,294 @@ sha256 = "78f464f62f126033ff6cb6fce2095010c15b28a4d5fb26bbf1878f167d25bcc6"
 tresc = "47) składek na ubezpieczenie samochodu osobowego, innego niż określony w pkt 46, w wysokości przekraczającej ich część ustaloną w takiej proporcji, w jakiej kwota 150 000 zł pozostaje do wartości samochodu przyjętej dla celów ubezpieczenia;"
 
 [[jednostka]]
+jednostka = "art. 23 ust. 10"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+do = 2025-01-08
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "3afb125d287a71ee468fcdb381807390f1bc3446f7af6882f597cc57a98188e1"
+tresc = "10. Przepisu ust. 1 pkt 31 nie stosuje się do kosztów uzyskania przychodów poniesionych w celu uzyskania przychodów\nzwolnionych na podstawie art. 21 ust. 1 pkt 152–154."
+
+[[jednostka.wersja]]
+od = 2025-01-09
+do = 2026-03-31
+eli_tekstu = "DU/2025/163"
+stan_prawny = 2025-01-09
+sha256 = "c5cf860145c0c140b0af0f77e2a29895bca63a5dc112a00ba7a8cc0eb4a72052"
+tresc = "10. Przepisu ust. 1 pkt 31 nie stosuje się do kosztów uzyskania przychodów poniesionych w celu uzyskania przychodów\nzwolnionych na podstawie art. 21 ust. 1 pkt 152–154.\nDziennik Ustaw                                             – 91 –                                                 Poz. 163"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "2eb46dc5c71b0fa0f0e27eb8c793b2aeaf28b91f618c60e68c5f64fdb01bbf92"
+tresc = "10. Przepisu ust. 1 pkt 31 nie stosuje się do kosztów uzyskania przychodów poniesionych w celu uzyskania przychodów zwolnionych na podstawie art. 21 ust. 1 pkt 152–154."
+
+[[jednostka]]
+jednostka = "art. 23w ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "112556cc6e17d8f65ffdae9cf28c7bb99f98ad270d0727d6442acdc73b3d66c8"
+tresc = "1. Podmioty powiązane są obowiązane do sporządzania w postaci elektronicznej lokalnej dokumentacji cen\ntransferowych, za rok podatkowy, w terminie do końca dziesiątego miesiąca po zakończeniu roku podatkowego, w celu\nwykazania, że ceny transferowe zostały ustalone na warunkach, które ustaliłyby między sobą podmioty niepowiązane."
+
+[[jednostka]]
+jednostka = "art. 23w ust. 2"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "94e0c425be8cfb556430e9c2a9290caeac0879501b416368ce9d22cb99da3f9f"
+tresc = "2. Lokalna dokumentacja cen transferowych jest sporządzana dla transakcji kontrolowanej o charakterze jednorodnym,\nktórej wartość przekracza w roku podatkowym następujące progi dokumentacyjne:\n1)   10 000 000 zł – w przypadku transakcji towarowej;\n2)   10 000 000 zł – w przypadku transakcji finansowej;\n3)   2 000 000 zł – w przypadku transakcji usługowej;\n4)   2 000 000 zł – w przypadku innej transakcji niż określona w pkt 1–3."
+
+[[jednostka]]
+jednostka = "art. 23w ust. 2 pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "5a4d4efa6263d6de872a47adce498083f33030672caccb70a794820cc7b2a369"
+tresc = "1)   10 000 000 zł – w przypadku transakcji towarowej;"
+
+[[jednostka]]
+jednostka = "art. 23w ust. 2 pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "ce5eb0f4362d990eb03198eea8202d3b7f9d1d0fe197847c5f982ba0f148df02"
+tresc = "2)   10 000 000 zł – w przypadku transakcji finansowej;"
+
+[[jednostka]]
+jednostka = "art. 23w ust. 2 pkt 3"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "2857625240208d050785ae76496ff95d8de315e62db9f0637d97332864042d26"
+tresc = "3)   2 000 000 zł – w przypadku transakcji usługowej;"
+
+[[jednostka]]
+jednostka = "art. 23w ust. 2 pkt 4"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "32e94208b4467bebdcbc9d7bf08ef19ad3ca7ddefce01363e6b657cd945c514e"
+tresc = "4)   2 000 000 zł – w przypadku innej transakcji niż określona w pkt 1–3."
+
+[[jednostka]]
+jednostka = "art. 23w ust. 2a"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "dbaea69d31d7a04c8c0ca81acfed594839f6a02a3a3d833e8e2b7de3d0706edf"
+tresc = "2a. W przypadku transakcji kontrolowanych z podmiotem mającym miejsce zamieszkania, siedzibę lub zarząd na terytorium lub w kraju stosującym szkodliwą konkurencję podatkową lub zagranicznym zakładem położonym na terytorium lub\nw kraju stosującym szkodliwą konkurencję podatkową, próg dokumentacyjny wynosi:\n1)   2 500 000 zł – w przypadku transakcji finansowej;\n2)   500 000 zł – w przypadku transakcji innej niż transakcja finansowa."
+
+[[jednostka]]
+jednostka = "art. 23w ust. 2a pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "fa60ef053b1d1e0e5d1d7deb6c5ff91ce46b417ce4dfb5a52182090c9dcfc01b"
+tresc = "1)   2 500 000 zł – w przypadku transakcji finansowej;"
+
+[[jednostka]]
+jednostka = "art. 23w ust. 2a pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "c87152332828e53961a59e1f24e92e872e25273124406428434559830917714a"
+tresc = "2)   500 000 zł – w przypadku transakcji innej niż transakcja finansowa."
+
+[[jednostka]]
+jednostka = "art. 23z"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+do = 2025-01-08
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "d649443c8e29ff7e371642d6458d06e64b0cc2ec10c983bcbc016f23e70f9421"
+tresc = "Art. 23z. Obowiązek sporządzenia lokalnej dokumentacji cen transferowych, o którym mowa w art. 23w ust. 1, nie ma\nzastosowania do transakcji kontrolowanych:\n1)   zawieranych wyłącznie przez podmioty powiązane mające miejsce zamieszkania, siedzibę lub zarząd na terytorium\nRzeczypospolitej Polskiej w roku podatkowym, w którym każdy z tych podmiotów powiązanych spełnia łącznie\nnastępujące warunki:\na)   nie korzysta ze zwolnienia, o którym mowa w art. 21 ust. 1 pkt 63a i 63b,\nb) nie poniósł straty podatkowej;\n1a) zawieranych wyłącznie:\na)   pomiędzy położonymi na terytorium Rzeczypospolitej Polskiej zagranicznymi zakładami podmiotów powiązanych mających miejsce zamieszkania, siedzibę lub zarząd na terytorium innego niż Rzeczpospolita Polska państwa\nczłonkowskiego Unii Europejskiej lub innego państwa należącego do Europejskiego Obszaru Gospodarczego,\nb) przez położony na terytorium Rzeczypospolitej Polskiej zagraniczny zakład podmiotu mającego miejsce zamieszkania, siedzibę lub zarząd na terytorium innego niż Rzeczpospolita Polska państwa członkowskiego Unii Europejskiej lub innego państwa należącego do Europejskiego Obszaru Gospodarczego z podmiotem powiązanym mającym miejsce zamieszkania, siedzibę lub zarząd na terytorium Rzeczypospolitej Polskiej\n– w roku podatkowym, w którym przychody lub koszty uzyskania przychodów powstałe w wyniku takich transakcji\nkontrolowanych zostały przypisane do zagranicznego zakładu pod warunkiem, że żaden z podmiotów powiązanych\nw zakresie tych przychodów lub kosztów przypisanych do zagranicznego zakładu nie korzysta ze zwolnień, o których\nmowa w art. 21 ust. 1 pkt 63a i 63b, i nie poniósł straty podatkowej;\n2)   objętych uprzednim porozumieniem cenowym, porozumieniem inwestycyjnym, o którym mowa w art. 20zs § 1 Ordynacji podatkowej, albo porozumieniem podatkowym, o którym mowa w art. 20zb pkt 2 Ordynacji podatkowej, za okres,\nktórego takie porozumienie dotyczy;\n3)   których wartość w całości trwale nie stanowi przychodu albo kosztu uzyskania przychodu, z wyłączeniem transakcji\nfinansowych, transakcji kapitałowych oraz transakcji dotyczących inwestycji, środków trwałych lub wartości niematerialnych i prawnych;\n4)   w przypadku gdy powiązania wynikają wyłącznie z powiązania ze Skarbem Państwa lub jednostkami samorządu terytorialnego lub ich związkami;\n5)   w których cena została ustalona w trybie przetargu nieograniczonego na podstawie ustawy z dnia 11 września 2019 r. –\nPrawo zamówień publicznych (Dz. U. z 2023 r. poz. 1605 i 1720);\n6)   realizowanych między grupą producentów rolnych wpisaną do rejestru, o którym mowa w art. 9 ust. 1 ustawy z dnia\n15 września 2000 r. o grupach producentów rolnych i ich związkach oraz o zmianie innych ustaw (Dz. U. z 2023 r.\npoz. 1145), a jej członkami, dotyczących odpłatnego zbycia:\na)   na rzecz grupy producentów rolnych produktów lub grup produktów wyprodukowanych w gospodarstwach członków takiej grupy,\nb) przez grupę producentów rolnych na rzecz jej członków towarów wykorzystywanych przez członka do produkcji\nproduktów lub grup produktów, o których mowa w lit. a, oraz świadczenia usług związanych z tą produkcją;\nDziennik Ustaw                                                – 100 –                                                     Poz. 226\n\n7)   realizowanych między wstępnie uznaną grupą producentów owoców i warzyw lub uznaną organizacją producentów\nowoców i warzyw, działających na podstawie ustawy z dnia 19 grudnia 2003 r. o organizacji rynków owoców i warzyw\noraz rynku chmielu (Dz. U. z 2023 r. poz. 1318), a jej członkami, dotyczących odpłatnego zbycia:\na)   na rzecz takiej grupy lub organizacji produktów lub grup produktów wyprodukowanych w gospodarstwach członków takiej grupy lub organizacji,\nb) przez taką grupę lub organizację na rzecz jej członków towarów wykorzystywanych przez członka do produkcji\nproduktów lub grup produktów, o których mowa w lit. a, oraz świadczenia usług związanych z tą produkcją;\n8)   polegających na przypisaniu dochodu do zagranicznego zakładu położonego na terytorium Rzeczypospolitej Polskiej\nprzez podatników, o których mowa w art. 3 ust. 2a, jeżeli przepisy właściwych umów międzynarodowych, których\nstroną jest Rzeczpospolita Polska, przewidują, że dochody te mogą być opodatkowane tylko w państwie innym niż\nRzeczpospolita Polska;\n9)   polegających wyłącznie na dokonaniu rozliczenia pomiędzy podmiotami powiązanymi wydatków poniesionych na\nrzecz podmiotu niepowiązanego, jeżeli łącznie są spełnione następujące warunki:\na)   nie powstaje wartość dodana i rozliczenie następuje bez uwzględniania marży lub narzutu zysku,\nb) rozliczenie nie jest związane bezpośrednio z inną transakcją kontrolowaną,\nc)   rozliczenie nastąpiło niezwłocznie po dokonaniu zapłaty na rzecz podmiotu niepowiązanego,\nd) podmiot powiązany nie jest podmiotem mającym miejsce zamieszkania, siedzibę lub zarząd na terytorium lub\nw kraju stosującym szkodliwą konkurencję podatkową\n– przy czym w przypadku zastosowania klucza alokacji przepis art. 23r ust. 1 pkt 3 stosuje się odpowiednio;\n10) stanowiących usługi o niskiej wartości dodanej – w przypadku spełnienia warunków określonych w art. 23r;\n11) dotyczących pożyczki, kredytu lub emisji obligacji – w przypadku spełnienia warunków określonych w art. 23s."
+
+[[jednostka.wersja]]
+od = 2025-01-09
+do = 2026-03-31
+eli_tekstu = "DU/2025/163"
+stan_prawny = 2025-01-09
+sha256 = "4dc36f6e095950a8048e56cbe2937f33b4bbcf5cb0382c79814c514cc086e992"
+tresc = "Art. 23z. Obowiązek sporządzenia lokalnej dokumentacji cen transferowych, o którym mowa w art. 23w ust. 1, nie ma\nzastosowania do transakcji kontrolowanych:\n1)   zawieranych wyłącznie przez podmioty powiązane mające miejsce zamieszkania, siedzibę lub zarząd na terytorium\nRzeczypospolitej Polskiej w roku podatkowym, w którym każdy z tych podmiotów powiązanych spełnia łącznie\nnastępujące warunki:\na)   nie korzysta ze zwolnienia, o którym mowa w art. 21 ust. 1 pkt 63a i 63b,\nb) nie poniósł straty podatkowej;\n1a) zawieranych wyłącznie:\na)   pomiędzy położonymi na terytorium Rzeczypospolitej Polskiej zagranicznymi zakładami podmiotów powiązanych mających miejsce zamieszkania, siedzibę lub zarząd na terytorium innego niż Rzeczpospolita Polska państwa\nczłonkowskiego Unii Europejskiej lub innego państwa należącego do Europejskiego Obszaru Gospodarczego,\nb) przez położony na terytorium Rzeczypospolitej Polskiej zagraniczny zakład podmiotu mającego miejsce zamieszkania, siedzibę lub zarząd na terytorium innego niż Rzeczpospolita Polska państwa członkowskiego Unii Europejskiej lub innego państwa należącego do Europejskiego Obszaru Gospodarczego z podmiotem powiązanym mającym miejsce zamieszkania, siedzibę lub zarząd na terytorium Rzeczypospolitej Polskiej\n– w roku podatkowym, w którym przychody lub koszty uzyskania przychodów powstałe w wyniku takich transakcji\nkontrolowanych zostały przypisane do zagranicznego zakładu pod warunkiem, że żaden z podmiotów powiązanych\nw zakresie tych przychodów lub kosztów przypisanych do zagranicznego zakładu nie korzysta ze zwolnień, o których\nmowa w art. 21 ust. 1 pkt 63a i 63b, i nie poniósł straty podatkowej;\n2)   objętych uprzednim porozumieniem cenowym, porozumieniem inwestycyjnym, o którym mowa w art. 20zs § 1 Ordynacji podatkowej, albo porozumieniem podatkowym, o którym mowa w art. 20zb pkt 2 Ordynacji podatkowej, za okres,\nktórego takie porozumienie dotyczy;\n3)   których wartość w całości trwale nie stanowi przychodu albo kosztu uzyskania przychodu, z wyłączeniem transakcji\nfinansowych, transakcji kapitałowych oraz transakcji dotyczących inwestycji, środków trwałych lub wartości niematerialnych i prawnych;\n4)   w przypadku gdy powiązania wynikają wyłącznie z powiązania ze Skarbem Państwa lub jednostkami samorządu terytorialnego lub ich związkami;\n5)   w których cena została ustalona w trybie przetargu nieograniczonego na podstawie ustawy z dnia 11 września 2019 r. –\nPrawo zamówień publicznych (Dz. U. z 2024 r. poz. 1320);\nDziennik Ustaw                                                – 100 –                                                     Poz. 163\n\n6)   realizowanych między grupą producentów rolnych wpisaną do rejestru, o którym mowa w art. 9 ust. 1 ustawy z dnia\n15 września 2000 r. o grupach producentów rolnych i ich związkach oraz o zmianie innych ustaw (Dz. U. z 2023 r.\npoz. 1145), a jej członkami, dotyczących odpłatnego zbycia:\na)   na rzecz grupy producentów rolnych produktów lub grup produktów wyprodukowanych w gospodarstwach członków takiej grupy,\nb) przez grupę producentów rolnych na rzecz jej członków towarów wykorzystywanych przez członka do produkcji\nproduktów lub grup produktów, o których mowa w lit. a, oraz świadczenia usług związanych z tą produkcją;\n7)   realizowanych między wstępnie uznaną grupą producentów owoców i warzyw lub uznaną organizacją producentów\nowoców i warzyw, działających na podstawie ustawy z dnia 19 grudnia 2003 r. o organizacji rynków owoców i warzyw\noraz rynku chmielu (Dz. U. z 2023 r. poz. 1318), a jej członkami, dotyczących odpłatnego zbycia:\na)   na rzecz takiej grupy lub organizacji produktów lub grup produktów wyprodukowanych w gospodarstwach członków takiej grupy lub organizacji,\nb) przez taką grupę lub organizację na rzecz jej członków towarów wykorzystywanych przez członka do produkcji\nproduktów lub grup produktów, o których mowa w lit. a, oraz świadczenia usług związanych z tą produkcją;\n8)   polegających na przypisaniu dochodu do zagranicznego zakładu położonego na terytorium Rzeczypospolitej Polskiej\nprzez podatników, o których mowa w art. 3 ust. 2a, jeżeli przepisy właściwych umów międzynarodowych, których\nstroną jest Rzeczpospolita Polska, przewidują, że dochody te mogą być opodatkowane tylko w państwie innym niż\nRzeczpospolita Polska;\n9)   polegających wyłącznie na dokonaniu rozliczenia pomiędzy podmiotami powiązanymi wydatków poniesionych na\nrzecz podmiotu niepowiązanego, jeżeli łącznie są spełnione następujące warunki:\na)   nie powstaje wartość dodana i rozliczenie następuje bez uwzględniania marży lub narzutu zysku,\nb) rozliczenie nie jest związane bezpośrednio z inną transakcją kontrolowaną,\nc)   rozliczenie nastąpiło niezwłocznie po dokonaniu zapłaty na rzecz podmiotu niepowiązanego,\nd) podmiot powiązany nie jest podmiotem mającym miejsce zamieszkania, siedzibę lub zarząd na terytorium lub\nw kraju stosującym szkodliwą konkurencję podatkową\n– przy czym w przypadku zastosowania klucza alokacji przepis art. 23r ust. 1 pkt 3 stosuje się odpowiednio;\n10) stanowiących usługi o niskiej wartości dodanej – w przypadku spełnienia warunków określonych w art. 23r;\n11) dotyczących pożyczki, kredytu lub emisji obligacji – w przypadku spełnienia warunków określonych w art. 23s."
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "f38f08a2a40528872b0a8be758ea5e9b0aa0a99ea986b5f10eed045362eae6ae"
+tresc = "Art. 23z. Obowiązek sporządzenia lokalnej dokumentacji cen transferowych, o którym mowa w art. 23w ust. 1, nie ma zastosowania do transakcji kontrolowanych:\n1) zawieranych wyłącznie przez podmioty powiązane mające miejsce zamieszkania, siedzibę lub zarząd na terytorium Rzeczypospolitej Polskiej w roku podatkowym, w którym każdy z tych podmiotów powiązanych spełnia łącznie następujące warunki:\na) nie korzysta ze zwolnienia, o którym mowa w art. 21 ust. 1 pkt 63a i 63b,\nb) nie poniósł straty podatkowej;\n1a) zawieranych wyłącznie:\na) pomiędzy położonymi na terytorium Rzeczypospolitej Polskiej zagranicznymi zakładami podmiotów powiązanych mających miejsce zamieszkania, siedzibę lub zarząd na terytorium innego niż Rzeczpospolita Polska państwa członkowskiego Unii Europejskiej lub innego państwa należącego do Europejskiego Obszaru Gospodarczego,\nb) przez położony na terytorium Rzeczypospolitej Polskiej zagraniczny zakład podmiotu mającego miejsce zamieszkania, siedzibę lub zarząd na terytorium innego niż Rzeczpospolita Polska państwa członkowskiego Unii Europejskiej lub innego państwa należącego do Europejskiego Obszaru Gospodarczego z podmiotem powiązanym mającym miejsce zamieszkania, siedzibę lub zarząd na terytorium Rzeczypospolitej Polskiej\n– w roku podatkowym, w którym przychody lub koszty uzyskania przychodów powstałe w wyniku takich transakcji kontrolowanych zostały przypisane do zagranicznego zakładu pod warunkiem, że żaden z podmiotów powiązanych w zakresie tych przychodów lub kosztów przypisanych do zagranicznego zakładu nie korzysta ze zwolnień, o których mowa w art. 21 ust. 1 pkt 63a i 63b, i nie poniósł straty podatkowej;\n2) objętych uprzednim porozumieniem cenowym, porozumieniem inwestycyjnym, o którym mowa w art. 20zs § 1 Ordynacji podatkowej, albo porozumieniem podatkowym, o którym mowa w art. 20zb pkt 2 Ordynacji podatkowej, za okres, którego takie porozumienie dotyczy;\n3) których wartość w całości trwale nie stanowi przychodu albo kosztu uzyskania przychodu, z wyłączeniem transakcji finansowych, transakcji kapitałowych oraz transakcji dotyczących inwestycji, środków trwałych lub wartości niematerialnych i prawnych;\n4) w przypadku gdy powiązania wynikają wyłącznie z powiązania ze Skarbem Państwa lub jednostkami samorządu terytorialnego lub ich związkami;\n5) w których cena została ustalona w trybie przetargu nieograniczonego na podstawie ustawy z dnia 11 września 2019 r. – Prawo zamówień publicznych (Dz. U. z 2024 r. poz. 1320, z późn. zm.);\n6) realizowanych między grupą producentów rolnych wpisaną do rejestru, o którym mowa w art. 9 ust. 1 ustawy z dnia 15 września 2000 r. o grupach producentów rolnych i ich związkach oraz o zmianie innych ustaw (Dz. U. z 2023 r. poz. 1145), a jej członkami, dotyczących odpłatnego zbycia:\na) na rzecz grupy producentów rolnych produktów lub grup produktów wyprodukowanych w gospodarstwach członków takiej grupy,\nb) przez grupę producentów rolnych na rzecz jej członków towarów wykorzystywanych przez członka do produkcji produktów lub grup produktów, o których mowa w lit. a, oraz świadczenia usług związanych z tą produkcją;\n7) realizowanych między wstępnie uznaną grupą producentów owoców i warzyw lub uznaną organizacją producentów owoców i warzyw, działających na podstawie ustawy z dnia 19 grudnia 2003 r. o organizacji rynków owoców i warzyw oraz rynku chmielu (Dz. U. z 2023 r. poz. 1318), a jej członkami, dotyczących odpłatnego zbycia:\na) na rzecz takiej grupy lub organizacji produktów lub grup produktów wyprodukowanych w gospodarstwach członków takiej grupy lub organizacji,\nb) przez taką grupę lub organizację na rzecz jej członków towarów wykorzystywanych przez członka do produkcji produktów lub grup produktów, o których mowa w lit. a, oraz świadczenia usług związanych z tą produkcją;\n8) polegających na przypisaniu dochodu do zagranicznego zakładu położonego na terytorium Rzeczypospolitej Polskiej przez podatników, o których mowa w art. 3 ust. 2a, jeżeli przepisy właściwych umów międzynarodowych, których stroną jest Rzeczpospolita Polska, przewidują, że dochody te mogą być opodatkowane tylko w państwie innym niż Rzeczpospolita Polska;\n9) polegających wyłącznie na dokonaniu rozliczenia pomiędzy podmiotami powiązanymi wydatków poniesionych na rzecz podmiotu niepowiązanego, jeżeli łącznie są spełnione następujące warunki:\na) nie powstaje wartość dodana i rozliczenie następuje bez uwzględniania marży lub narzutu zysku,\nb) rozliczenie nie jest związane bezpośrednio z inną transakcją kontrolowaną,\nc) rozliczenie nastąpiło niezwłocznie po dokonaniu zapłaty na rzecz podmiotu niepowiązanego,\nd) podmiot powiązany nie jest podmiotem mającym miejsce zamieszkania, siedzibę lub zarząd na terytorium lub w kraju stosującym szkodliwą konkurencję podatkową\n– przy czym w przypadku zastosowania klucza alokacji przepis art. 23r ust. 1 pkt 3 stosuje się odpowiednio;\n10) stanowiących usługi o niskiej wartości dodanej – w przypadku spełnienia warunków określonych w art. 23r;\n11) dotyczących pożyczki, kredytu lub emisji obligacji – w przypadku spełnienia warunków określonych w art. 23s."
+
+[[jednostka]]
+jednostka = "art. 23za ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+do = 2026-03-31
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "7dadb11ada8b416a18f4c72cbcfcb9dba81bd4a05afd1d1db12ae46e0120b9c2"
+tresc = "1. Do sporządzenia lokalnej dokumentacji cen transferowych są obowiązani także podatnicy i spółki niebędące osobami prawnymi dokonujący transakcji, innej niż transakcja kontrolowana, z podmiotem mającym miejsce zamieszkania, siedzibę lub zarząd na terytorium lub w kraju stosującym szkodliwą konkurencję podatkową lub zagranicznym\nzakładem położonym na terytorium lub w kraju stosującym szkodliwą konkurencję podatkową, jeżeli wartość tej transakcji\nza rok podatkowy, a w przypadku spółek niebędących osobami prawnymi – za rok obrotowy, przekracza:\n1)   2 500 000 zł – w przypadku transakcji finansowej,\n2)   500 000 zł – w przypadku transakcji innej niż transakcja finansowa\n– przy czym przepisy art. 23w ust. 1 i 3–5, art. 23x, art. 23z pkt 3 i 5–7, art. 23zc ust. 1 oraz art. 23zd stosuje się odpowiednio."
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "ad34bff3c8de17eb8032298d452996da65d9ec2979346ad319a978cf8e28ae2d"
+tresc = "1. Do sporządzenia lokalnej dokumentacji cen transferowych są obowiązani także podatnicy i spółki nie-będące osobami prawnymi dokonujący transakcji, innej niż transakcja kontrolowana, z podmiotem mającym miejsce zamieszkania, siedzibę lub zarząd na terytorium lub w kraju stosującym szkodliwą konkurencję podatkową lub zagranicznym zakładem położonym na terytorium lub w kraju stosującym szkodliwą konkurencję podatkową, jeżeli wartość tej transakcji za rok podatkowy, a w przypadku spółek niebędących osobami prawnymi – za rok obrotowy, przekracza:\n1) 2 500 000 zł – w przypadku transakcji finansowej,\n2) 500 000 zł – w przypadku transakcji innej niż transakcja finansowa\n– przy czym przepisy art. 23w ust. 1 i 3–5, art. 23x, art. 23z pkt 3 i 5–7, art. 23zc ust. 1 oraz art. 23zd stosuje się odpowiednio."
+
+[[jednostka]]
+jednostka = "art. 23zb ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+do = 2025-01-08
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "ca915ce28d8ae6278a64d4b06f099ddb8dbdd475d1579e137fdce17ed26d9cfb"
+tresc = "1. Podmioty powiązane, których sprawozdania finansowe są konsolidowane metodą pełną lub proporcjonalną, obowiązane do sporządzenia lokalnej dokumentacji cen transferowych dołączają do tej dokumentacji grupową dokumentację cen transferowych, sporządzoną za rok obrotowy, w terminie do końca dwunastego miesiąca po zakończeniu roku\npodatkowego, jeżeli należą do grupy podmiotów powiązanych:\n1)   dla której jest sporządzane skonsolidowane sprawozdanie finansowe;\n2)   której skonsolidowane przychody przekroczyły w poprzednim roku obrotowym kwotę 200 000 000 zł lub jej równowartość."
+
+[[jednostka.wersja]]
+od = 2025-01-09
+do = 2026-03-31
+eli_tekstu = "DU/2025/163"
+stan_prawny = 2025-01-09
+sha256 = "e3451114a12d1c8e9584bddb2c0d11847babb19b4576f1534c77cc44f892be66"
+tresc = "1. Podmioty powiązane, których sprawozdania finansowe są konsolidowane metodą pełną lub proporcjonalną, obowiązane do sporządzenia lokalnej dokumentacji cen transferowych dołączają do tej dokumentacji grupową dokumentację cen transferowych, sporządzoną za rok obrotowy, w terminie do końca dwunastego miesiąca po zakończeniu roku\npodatkowego, jeżeli należą do grupy podmiotów powiązanych:\n1)   dla której jest sporządzane skonsolidowane sprawozdanie finansowe;\n2)   której skonsolidowane przychody przekroczyły w poprzednim roku obrotowym kwotę 200 000 000 zł lub jej równowartość.\nDziennik Ustaw                                           – 101 –                                               Poz. 163"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "62185ce219b3e0f4582de3035d3bafd8d9837a579f64d49166a53d150f1968a7"
+tresc = "1. Podmioty powiązane, których sprawozdania finansowe są konsolidowane metodą pełną lub proporcjonalną, obowiązane do sporządzenia lokalnej dokumentacji cen transferowych dołączają do tej dokumentacji grupową dokumentację cen transferowych, sporządzoną za rok obrotowy, w terminie do końca dwunastego miesiąca po zakończeniu roku podatkowego, jeżeli należą do grupy podmiotów powiązanych:\n1) dla której jest sporządzane skonsolidowane sprawozdanie finansowe;\n2) której skonsolidowane przychody przekroczyły w poprzednim roku obrotowym kwotę 200 000 000 zł lub jej równowartość."
+
+[[jednostka]]
+jednostka = "art. 23zb ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+do = 2025-01-08
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "5b55d850a09f535dca1a78eac76a780c08b1d065f7a0ebe81e32570853a8c90e"
+tresc = "2)   której skonsolidowane przychody przekroczyły w poprzednim roku obrotowym kwotę 200 000 000 zł lub jej równowartość."
+
+[[jednostka.wersja]]
+od = 2025-01-09
+do = 2026-03-31
+eli_tekstu = "DU/2025/163"
+stan_prawny = 2025-01-09
+sha256 = "80a4f6426a8872d897c7fa25c52fc1feef2734394909879d7fdf3141ff9db700"
+tresc = "2)   której skonsolidowane przychody przekroczyły w poprzednim roku obrotowym kwotę 200 000 000 zł lub jej równowartość.\nDziennik Ustaw                                           – 101 –                                               Poz. 163"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "d174e511a506413e28753efa0a963623892e4bf98062fe710847dcfd9a85b8c8"
+tresc = "2) której skonsolidowane przychody przekroczyły w poprzednim roku obrotowym kwotę 200 000 000 zł lub jej równowartość."
+
+[[jednostka]]
+jednostka = "art. 23zc ust. 3a pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "43688725101d5e140c9726312fbb90326b787ef4f78755cee84afcde98ebb5a6"
+tresc = "1)   transakcji kontrolowanych zawieranych przez podmioty powiązane będące mikroprzedsiębiorcą lub małym przedsiębiorcą w rozumieniu odpowiednio art. 7 ust. 1 pkt 1 i 2 ustawy z dnia 6 marca 2018 r. – Prawo przedsiębiorców,"
+
+[[jednostka]]
+jednostka = "art. 23zc ust. 3a pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "6c9ba709482a703ac08dc593e8fef89c67b561f12c60a843e10d5de3360c06c2"
+tresc = "2)   transakcji innych niż transakcje kontrolowane, o których mowa w art. 23za ust. 1\n– lokalna dokumentacja cen transferowych może nie zawierać analizy porównawczej lub analizy zgodności."
+
+[[jednostka]]
+jednostka = "art. 23zc ust. 3b"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "1fd1f625b6ddf999a8aff2d06aca89e217032a6964c1553289297c892a1bbd27"
+tresc = "3b. Przepis ust. 3a pkt 1 ma zastosowanie w przypadku przedsiębiorcy, który w ostatnim roku podatkowym spełnił\nwarunki określone w art. 7 ust. 1 pkt 1 albo 2 ustawy z dnia 6 marca 2018 r. – Prawo przedsiębiorców."
+
+[[jednostka]]
+jednostka = "art. 23zd"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+do = 2025-01-08
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "edab0037aa2a1b5ec0985fee2baabeed4149d0e56892bf370ff1c8db51c764fb"
+tresc = "Art. 23zd. Analiza porównawcza oraz analiza zgodności podlegają aktualizacji nie rzadziej niż co 3 lata, chyba że\nzmiana otoczenia ekonomicznego w stopniu znacznie wpływającym na sporządzoną analizę uzasadnia dokonanie aktualizacji w roku zaistnienia tej zmiany."
+
+[[jednostka.wersja]]
+od = 2025-01-09
+do = 2026-03-31
+eli_tekstu = "DU/2025/163"
+stan_prawny = 2025-01-09
+sha256 = "e3aaef8741e58bf5458941d6249235eed735684a22f818addbd22cbb1508df07"
+tresc = "Art. 23zd. Analiza porównawcza oraz analiza zgodności podlegają aktualizacji nie rzadziej niż co 3 lata, chyba że\nzmiana otoczenia ekonomicznego w stopniu znacznie wpływającym na sporządzoną analizę uzasadnia dokonanie aktualizacji w roku zaistnienia tej zmiany.\nDziennik Ustaw                                             – 102 –                                                Poz. 163"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "562bdd828b4a0b42bb1526e9f674ba8ea88bd2a94050fce0037f754ce32b12b1"
+tresc = "Art. 23zd. Analiza porównawcza oraz analiza zgodności podlegają aktualizacji nierzadziej niż co 3 lata, chyba że zmiana otoczenia ekonomicznego w stopniu znacznie wpływającym na sporządzoną analizę uzasadnia dokonanie aktualizacji w roku zaistnienia tej zmiany."
+
+[[jednostka]]
+jednostka = "art. 23ze ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "552c7f378c7f447f25c87abb766f073b4fa89fed215c32fc4d9b9d3fbf94d626"
+tresc = "1. Podmioty powiązane, które są obowiązane do sporządzania lokalnej dokumentacji cen transferowych lub\ngrupowej dokumentacji cen transferowych, przedkładają, na żądanie organów podatkowych, tę dokumentację, w terminie\n14 dni od dnia doręczenia tego żądania."
+
+[[jednostka]]
+jednostka = "art. 23ze ust. 3"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "ac2a41a6758108e154d0b14f0c934e5a02bb0be4dd44ebdb07fbf45bff67edc9"
+tresc = "3. Organ podatkowy może wystąpić z żądaniem, o którym mowa w ust. 1, po upływie terminu, o którym mowa w art. 23w\nust. 1, a w przypadku grupowej dokumentacji cen transferowych – po upływie terminu, o którym mowa w art. 23zb ust. 1."
+
+[[jednostka]]
 jednostka = "art. 24 ust. 19"
 
 [[jednostka.wersja]]
@@ -1374,6 +1796,36 @@ sha256 = "ce9addebb34665f6d4f750d9cab824ce751703362f3e4c1114e0eec069a05602"
 tresc = "1e. Podmioty, o których mowa w ust. 1 i ust. 2 pkt 2 oraz art. 15 ust. 2, prowadzące podatkową księgę przychodów i rozchodów, księgi rachunkowe lub ewidencję środków trwałych oraz wartości niematerialnych i prawnych są obowiązane prowadzić te księgi i tę ewidencję przy użyciu programów komputerowych oraz przesyłać je właściwemu naczelnikowi urzędu skarbowego po zakończeniu roku podatkowego w terminie:\n1) do dnia upływu terminu złożenia zeznania, o którym mowa w art. 45 ust. 1 – w przypadku podatkowej księgi przychodów i rozchodów oraz ewidencji środków trwałych oraz wartości niematerialnych i prawnych,\n2) do dnia 31 lipca – w przypadku ksiąg rachunkowych\n– za pomocą środków komunikacji elektronicznej, w postaci elektronicznej odpowiadającej strukturze logicznej, o której mowa w art. 193a § 2 Ordynacji podatkowej, na zasadach dotyczących przesyłania ksiąg podatkowych lub ich części określonych w przepisach wydanych na podstawie art. 193a § 3 Ordynacji podatkowej."
 
 [[jednostka]]
+jednostka = "art. 24a ust. 4"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "d4cb486362e0d82dfb6dee226fe4e35ae258a9df8509d8afc7b108773e06e613"
+tresc = "4. Obowiązek prowadzenia ksiąg rachunkowych dotyczy osób fizycznych, spółek cywilnych osób fizycznych, spółek\njawnych osób fizycznych oraz spółek partnerskich, jeżeli ich przychody, w rozumieniu art. 14, za poprzedni rok podatkowy\nwyniosły w walucie polskiej co najmniej równowartość kwoty określonej w euro w przepisach o rachunkowości."
+
+[[jednostka]]
+jednostka = "art. 24a ust. 5"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "c08248146451a0dd4c780a5501b9814ba68f278642f13d83531c773c08010ce9"
+tresc = "5. Osoba fizyczna, spółka cywilna osób fizycznych, spółka jawna osób fizycznych lub spółka partnerska może prowadzić księgi rachunkowe również od początku następnego roku podatkowego, jeżeli przychody, w rozumieniu art. 14, za\npoprzedni rok podatkowy są niższe niż równowartość w walucie polskiej kwoty określonej w euro w przepisach o rachunkowości. W tym przypadku podatnik informuje o prowadzeniu ksiąg rachunkowych w zeznaniu, o którym mowa w art. 45\nust. 1 lub ust. 1a pkt 2, składanym za rok podatkowy, w którym były prowadzone. Jeżeli księgi prowadziła spółka cywilna\nosób fizycznych, spółka jawna osób fizycznych lub spółka partnerska, informację składają wszyscy wspólnicy."
+
+[[jednostka]]
+jednostka = "art. 24a ust. 6"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "5c8be4df817bd7a3fd04ed4daa9a6a15839ef518c9dac574a7cecfdb1d377d26"
+tresc = "6. Wyrażone w euro wielkości, o których mowa w ust. 4, 4b, 4c, 4e, 4f i 5, przelicza się na walutę polską według średniego\nkursu euro ogłaszanego przez Narodowy Bank Polski na pierwszy dzień roboczy października roku poprzedzającego rok\npodatkowy."
+
+[[jednostka]]
 jednostka = "art. 24c ust. 1"
 
 [[jednostka.wersja]]
@@ -1392,6 +1844,158 @@ eli_tekstu = "DU/2025/163"
 stan_prawny = 2025-01-09
 sha256 = "2b45a0c1149c533074320a55f6c2407c23ff2af42e27e3ebd5fe55030335d42b"
 tresc = "10. Zasady ustalania różnic kursowych określone w ust. 1–9 stosują podatnicy prowadzący działalność gospodarczą\nlub działy specjalne produkcji rolnej."
+
+[[jednostka]]
+jednostka = "art. 24c ust. 2"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+do = 2025-01-08
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "c852a80a612ef2447c6959ab415fdf58dd30d9d0e6af6fe5ae5072916d903b8f"
+tresc = "2. Dodatnie różnice kursowe powstają, jeżeli wartość:\n1)   przychodu należnego wyrażonego w walucie obcej po przeliczeniu na złote według kursu średniego ogłaszanego przez\nNarodowy Bank Polski jest niższa od wartości tego przychodu w dniu jego otrzymania, przeliczonej według faktycznie\nzastosowanego kursu waluty z tego dnia;\n2)   poniesionego kosztu wyrażonego w walucie obcej po przeliczeniu na złote według kursu średniego ogłaszanego przez\nNarodowy Bank Polski jest wyższa od wartości tego kosztu w dniu zapłaty, przeliczonej według faktycznie zastosowanego kursu waluty z tego dnia;\n3)   otrzymanych lub nabytych środków lub wartości pieniężnych w walucie obcej w dniu ich wpływu jest niższa od\nwartości tych środków lub wartości pieniężnych w dniu zapłaty lub innej formy wypływu tych środków lub wartości\npieniężnych, według faktycznie zastosowanego kursu waluty z tych dni, z zastrzeżeniem pkt 4 i 5;\n4)   kredytu (pożyczki) w walucie obcej w dniu jego udzielenia jest niższa od wartości tego kredytu (pożyczki) w dniu jego\nzwrotu, przeliczonej według faktycznie zastosowanego kursu waluty z tych dni;\n5)   kredytu (pożyczki) w walucie obcej w dniu jego otrzymania jest wyższa od wartości tego kredytu (pożyczki) w dniu\njego spłaty, przeliczonej według faktycznie zastosowanego kursu waluty z tych dni."
+
+[[jednostka.wersja]]
+od = 2025-01-09
+do = 2026-03-31
+eli_tekstu = "DU/2025/163"
+stan_prawny = 2025-01-09
+sha256 = "56d8a8c422fdf7d7d14e4a82cd855a0c22c5ca80327ff0984a85eedc99e84e47"
+tresc = "2. Dodatnie różnice kursowe powstają, jeżeli wartość:\n1)    przychodu należnego wyrażonego w walucie obcej po przeliczeniu na złote według kursu średniego ogłaszanego przez\nNarodowy Bank Polski jest niższa od wartości tego przychodu w dniu jego otrzymania, przeliczonej według faktycznie\nzastosowanego kursu waluty z tego dnia;\n\n30) W tym brzmieniu obowiązuje do wejścia w życie zmiany, o której mowa w odnośniku 31.\n31) W brzmieniu ustalonym przez art. 1 pkt 39 lit. c ustawy, o której mowa w odnośniku 29; wejdzie w życie z dniem 1 stycznia 2026 r.\n32) Dodany przez art. 1 pkt 39 lit. d ustawy, o której mowa w odnośniku 29; wejdzie w życie z dniem 1 stycznia 2026 r.\nDziennik Ustaw                                             – 113 –                                                 Poz. 163\n\n2)   poniesionego kosztu wyrażonego w walucie obcej po przeliczeniu na złote według kursu średniego ogłaszanego przez\nNarodowy Bank Polski jest wyższa od wartości tego kosztu w dniu zapłaty, przeliczonej według faktycznie zastosowanego kursu waluty z tego dnia;\n3)   otrzymanych lub nabytych środków lub wartości pieniężnych w walucie obcej w dniu ich wpływu jest niższa od\nwartości tych środków lub wartości pieniężnych w dniu zapłaty lub innej formy wypływu tych środków lub wartości\npieniężnych, według faktycznie zastosowanego kursu waluty z tych dni, z zastrzeżeniem pkt 4 i 5;\n4)   kredytu (pożyczki) w walucie obcej w dniu jego udzielenia jest niższa od wartości tego kredytu (pożyczki) w dniu jego\nzwrotu, przeliczonej według faktycznie zastosowanego kursu waluty z tych dni;\n5)   kredytu (pożyczki) w walucie obcej w dniu jego otrzymania jest wyższa od wartości tego kredytu (pożyczki) w dniu\njego spłaty, przeliczonej według faktycznie zastosowanego kursu waluty z tych dni."
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "28f38104b7cd39407de7945a5fc887a17bb141d14aebea21ad2b4164b564e987"
+tresc = "2. Dodatnie różnice kursowe powstają, jeżeli wartość:\n1) przychodu należnego wyrażonego w walucie obcej po przeliczeniu na złote według kursu średniego ogłaszanego przez Narodowy Bank Polski jest niższa od wartości tego przychodu w dniu jego otrzymania, przeliczonej według faktycznie zastosowanego kursu waluty z tego dnia;\n2) poniesionego kosztu wyrażonego w walucie obcej po przeliczeniu na złote według kursu średniego ogłaszanego przez Narodowy Bank Polski jest wyższa od wartości tego kosztu w dniu zapłaty, przeliczonej według faktycznie zastosowanego kursu waluty z tego dnia;\n3) otrzymanych lub nabytych środków lub wartości pieniężnych w walucie obcej w dniu ich wpływu jest niższa od wartości tych środków lub wartości pieniężnych w dniu zapłaty lub innej formy wypływu tych środków lub wartości pieniężnych, według faktycznie zastosowanego kursu waluty z tych dni, z zastrzeżeniem pkt 4 i 5;\n4) kredytu (pożyczki) w walucie obcej w dniu jego udzielenia jest niższa od wartości tego kredytu (pożyczki) w dniu jego zwrotu, przeliczonej według faktycznie zastosowanego kursu waluty z tych dni;\n5) kredytu (pożyczki) w walucie obcej w dniu jego otrzymania jest wyższa od wartości tego kredytu (pożyczki) w dniu jego spłaty, przeliczonej według faktycznie zastosowanego kursu waluty z tych dni."
+
+[[jednostka]]
+jednostka = "art. 24c ust. 2 pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "7084752329418b4287e5f27077e892dba5e21d21cec116f6491c4c1e7237c2bd"
+tresc = "1)   przychodu należnego wyrażonego w walucie obcej po przeliczeniu na złote według kursu średniego ogłaszanego przez\nNarodowy Bank Polski jest niższa od wartości tego przychodu w dniu jego otrzymania, przeliczonej według faktycznie\nzastosowanego kursu waluty z tego dnia;"
+
+[[jednostka]]
+jednostka = "art. 24c ust. 2 pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "1accbec4eb08765cef6774f78aac81c5facfafa3e1757db8d41a6f6c96ecbfec"
+tresc = "2)   poniesionego kosztu wyrażonego w walucie obcej po przeliczeniu na złote według kursu średniego ogłaszanego przez\nNarodowy Bank Polski jest wyższa od wartości tego kosztu w dniu zapłaty, przeliczonej według faktycznie zastosowanego kursu waluty z tego dnia;"
+
+[[jednostka]]
+jednostka = "art. 24c ust. 2 pkt 3"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "1670e25b4c6d6fcf9721b9e791c842e4d941b886cf6e3979d7b14baead14812b"
+tresc = "3)   otrzymanych lub nabytych środków lub wartości pieniężnych w walucie obcej w dniu ich wpływu jest niższa od\nwartości tych środków lub wartości pieniężnych w dniu zapłaty lub innej formy wypływu tych środków lub wartości\npieniężnych, według faktycznie zastosowanego kursu waluty z tych dni, z zastrzeżeniem pkt 4 i 5;"
+
+[[jednostka]]
+jednostka = "art. 24c ust. 2 pkt 4"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "dd687a186857b225819857b29f72ee6a093eb1c869d37516bd7dd65653ab0367"
+tresc = "4)   kredytu (pożyczki) w walucie obcej w dniu jego udzielenia jest niższa od wartości tego kredytu (pożyczki) w dniu jego\nzwrotu, przeliczonej według faktycznie zastosowanego kursu waluty z tych dni;"
+
+[[jednostka]]
+jednostka = "art. 24c ust. 2 pkt 5"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "285bf113f9b2436fc52f037a6adb63de28c1ea0366e313caa92a1167d91f8bcd"
+tresc = "5)   kredytu (pożyczki) w walucie obcej w dniu jego otrzymania jest wyższa od wartości tego kredytu (pożyczki) w dniu\njego spłaty, przeliczonej według faktycznie zastosowanego kursu waluty z tych dni."
+
+[[jednostka]]
+jednostka = "art. 24c ust. 3"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+do = 2025-01-08
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "becfdb37eaca45dd005dd8f52c77571b4f7d1fc5fed88ef36162c8411ea51bdc"
+tresc = "3. Ujemne różnice kursowe powstają, jeżeli wartość:\n1)   przychodu należnego wyrażonego w walucie obcej po przeliczeniu na złote według kursu średniego ogłaszanego przez\nNarodowy Bank Polski jest wyższa od wartości tego przychodu w dniu jego otrzymania, przeliczonej według faktycznie zastosowanego kursu waluty z tego dnia;\n2)   poniesionego kosztu wyrażonego w walucie obcej po przeliczeniu na złote według kursu średniego ogłaszanego przez\nNarodowy Bank Polski jest niższa od wartości tego kosztu w dniu zapłaty, przeliczonej według faktycznie zastosowanego kursu waluty z tego dnia;\n3)   otrzymanych lub nabytych środków lub wartości pieniężnych w walucie obcej w dniu ich wpływu jest wyższa od wartości\ntych środków lub wartości pieniężnych w dniu zapłaty lub innej formy wypływu tych środków lub wartości pieniężnych, według faktycznie zastosowanego kursu waluty z tych dni, z zastrzeżeniem pkt 4 i 5;\nDziennik Ustaw                                            – 113 –                                                  Poz. 226\n\n4)   kredytu (pożyczki) w walucie obcej w dniu jego udzielenia jest wyższa od wartości tego kredytu (pożyczki) w dniu\njego zwrotu, przeliczonej według faktycznie zastosowanego kursu waluty z tych dni;\n5)   kredytu (pożyczki) w walucie obcej w dniu jego otrzymania jest niższa od wartości tego kredytu (pożyczki) w dniu\njego spłaty, przeliczonej według faktycznie zastosowanego kursu waluty z tych dni."
+
+[[jednostka.wersja]]
+od = 2025-01-09
+eli_tekstu = "DU/2025/163"
+stan_prawny = 2025-01-09
+sha256 = "12b3fcc44dd3abfe8d28bbc6dcf1b22f23c5ed790a52ba8d79ab64bb6040ffab"
+tresc = "3. Ujemne różnice kursowe powstają, jeżeli wartość:\n1)   przychodu należnego wyrażonego w walucie obcej po przeliczeniu na złote według kursu średniego ogłaszanego przez\nNarodowy Bank Polski jest wyższa od wartości tego przychodu w dniu jego otrzymania, przeliczonej według faktycznie zastosowanego kursu waluty z tego dnia;\n2)   poniesionego kosztu wyrażonego w walucie obcej po przeliczeniu na złote według kursu średniego ogłaszanego przez\nNarodowy Bank Polski jest niższa od wartości tego kosztu w dniu zapłaty, przeliczonej według faktycznie zastosowanego kursu waluty z tego dnia;\n3)   otrzymanych lub nabytych środków lub wartości pieniężnych w walucie obcej w dniu ich wpływu jest wyższa od wartości\ntych środków lub wartości pieniężnych w dniu zapłaty lub innej formy wypływu tych środków lub wartości pieniężnych, według faktycznie zastosowanego kursu waluty z tych dni, z zastrzeżeniem pkt 4 i 5;\n4)   kredytu (pożyczki) w walucie obcej w dniu jego udzielenia jest wyższa od wartości tego kredytu (pożyczki) w dniu\njego zwrotu, przeliczonej według faktycznie zastosowanego kursu waluty z tych dni;\n5)   kredytu (pożyczki) w walucie obcej w dniu jego otrzymania jest niższa od wartości tego kredytu (pożyczki) w dniu\njego spłaty, przeliczonej według faktycznie zastosowanego kursu waluty z tych dni."
+
+[[jednostka]]
+jednostka = "art. 24c ust. 3 pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "afc5d0438a9e6197aeeccc4a18da748f7b122aac0fac0c6bbb5256f2abdb8c50"
+tresc = "1)   przychodu należnego wyrażonego w walucie obcej po przeliczeniu na złote według kursu średniego ogłaszanego przez\nNarodowy Bank Polski jest wyższa od wartości tego przychodu w dniu jego otrzymania, przeliczonej według faktycznie zastosowanego kursu waluty z tego dnia;"
+
+[[jednostka]]
+jednostka = "art. 24c ust. 3 pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "bdacb483ea76663971acb9b7aeb6e4dabd233ae803edf5b0ff133e52d9d51eda"
+tresc = "2)   poniesionego kosztu wyrażonego w walucie obcej po przeliczeniu na złote według kursu średniego ogłaszanego przez\nNarodowy Bank Polski jest niższa od wartości tego kosztu w dniu zapłaty, przeliczonej według faktycznie zastosowanego kursu waluty z tego dnia;"
+
+[[jednostka]]
+jednostka = "art. 24c ust. 3 pkt 3"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+do = 2025-01-08
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "fc752fbe5befb5092ba71df0f7d35eed7868c0bed8253c9c4a23e580dfc63269"
+tresc = "3)   otrzymanych lub nabytych środków lub wartości pieniężnych w walucie obcej w dniu ich wpływu jest wyższa od wartości\ntych środków lub wartości pieniężnych w dniu zapłaty lub innej formy wypływu tych środków lub wartości pieniężnych, według faktycznie zastosowanego kursu waluty z tych dni, z zastrzeżeniem pkt 4 i 5;\nDziennik Ustaw                                            – 113 –                                                  Poz. 226"
+
+[[jednostka.wersja]]
+od = 2025-01-09
+eli_tekstu = "DU/2025/163"
+stan_prawny = 2025-01-09
+sha256 = "26a6b5ec251c0d439d7bcb0ef17c97e25d85532b29b4a4122c8f70a8b2117246"
+tresc = "3)   otrzymanych lub nabytych środków lub wartości pieniężnych w walucie obcej w dniu ich wpływu jest wyższa od wartości\ntych środków lub wartości pieniężnych w dniu zapłaty lub innej formy wypływu tych środków lub wartości pieniężnych, według faktycznie zastosowanego kursu waluty z tych dni, z zastrzeżeniem pkt 4 i 5;"
+
+[[jednostka]]
+jednostka = "art. 24c ust. 3 pkt 4"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "4548491a10472021f67c29fdbe6b9d0138581881c80fb3b45bbf2575f4740579"
+tresc = "4)   kredytu (pożyczki) w walucie obcej w dniu jego udzielenia jest wyższa od wartości tego kredytu (pożyczki) w dniu\njego zwrotu, przeliczonej według faktycznie zastosowanego kursu waluty z tych dni;"
+
+[[jednostka]]
+jednostka = "art. 24c ust. 3 pkt 5"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "549b2fcc1cc011161df74c41637072fdcab0b9e5844da44f36fc2d83a3ea9518"
+tresc = "5)   kredytu (pożyczki) w walucie obcej w dniu jego otrzymania jest niższa od wartości tego kredytu (pożyczki) w dniu\njego spłaty, przeliczonej według faktycznie zastosowanego kursu waluty z tych dni."
 
 [[jednostka]]
 jednostka = "art. 24c ust. 4"
@@ -1430,6 +2034,62 @@ eli_tekstu = "DU/2025/163"
 stan_prawny = 2025-01-09
 sha256 = "3d1f0993942a5eae498d75b81da807f2b9e9f2a82d19736563e125d1def9270f"
 tresc = "6. Przez średni kurs ogłaszany przez Narodowy Bank Polski, o którym mowa w ust. 2 i 3, rozumie się kurs z ostatniego\ndnia roboczego poprzedzającego dzień uzyskania przychodu lub poniesienia kosztu."
+
+[[jednostka]]
+jednostka = "art. 24e ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+do = 2025-01-08
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "b3c09b98c88dcd53b950f72fc6e79b1ce202445b5a5ae2eb11e2041b06cb15d7"
+tresc = "1. W przypadku nabycia w ramach jednej transakcji co najmniej 100 wierzytelności bez wyodrębniania ceny\nnabycia poszczególnych wierzytelności (pakiet wierzytelności) dochód z pakietu wierzytelności stanowi nadwyżka przychodów\nuzyskanych z wierzytelności wchodzących w skład pakietu wierzytelności nad kosztem nabycia pakietu wierzytelności."
+
+[[jednostka.wersja]]
+od = 2025-01-09
+do = 2026-03-31
+eli_tekstu = "DU/2025/163"
+stan_prawny = 2025-01-09
+sha256 = "3810e825de1a580664a93f58e07dade00831091fa2bf8d8cd22305c3b7bb767c"
+tresc = "1. W przypadku nabycia w ramach jednej transakcji co najmniej 100 wierzytelności bez wyodrębniania ceny\nnabycia poszczególnych wierzytelności (pakiet wierzytelności) dochód z pakietu wierzytelności stanowi nadwyżka przychodów\nuzyskanych z wierzytelności wchodzących w skład pakietu wierzytelności nad kosztem nabycia pakietu wierzytelności.\nDziennik Ustaw                                           – 114 –                                               Poz. 163"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "1f2c9ebe529695a945efb4af46f4fde3fa2bea71bf3ae323a039700181657211"
+tresc = "1. W przypadku nabycia w ramach jednej transakcji co najmniej 100 wierzytelności bez wyodrębniania ceny nabycia poszczególnych wierzytelności (pakiet wierzytelności) dochód z pakietu wierzytelności stanowi nadwyżka przychodów uzyskanych z wierzytelności wchodzących w skład pakietu wierzytelności nad kosztem nabycia pakietu wierzytelności."
+
+[[jednostka]]
+jednostka = "art. 24e ust. 2"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "0c5ff88987277077a7562f9c4796da5b43c54d3da1e355a8586eef6e9392c252"
+tresc = "2. Przez przychody uzyskane z wierzytelności wchodzących w skład pakietu wierzytelności rozumie się środki lub\nwartości otrzymane w wyniku uregulowania tych wierzytelności lub środki lub wartości ze zbycia całości albo części\nwierzytelności wchodzących w skład danego pakietu wierzytelności, z wyjątkiem opłat, odsetek, odsetek za opóźnienie\nw zapłacie zobowiązań i kar, naliczonych po dniu nabycia pakietu wierzytelności."
+
+[[jednostka]]
+jednostka = "art. 24e ust. 4"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "6cf371cb4a3e5e52cef093bd3d1ec0c5cd1a38940c6d0b9dd3f2acba33d64766"
+tresc = "4. Koszty nabycia pakietu wierzytelności potrąca się w okresie rozliczeniowym, w którym osiągnięty został przychód\nz wierzytelności wchodzących w skład pakietu wierzytelności, do wysokości odpowiadającej temu przychodowi."
+
+[[jednostka]]
+jednostka = "art. 24e ust. 5"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "277658d334ecd318c56d55dd361024225c4125a73e4b4daf13ea0f9008099567"
+tresc = "5. Przepisy ust. 1–4 stosuje się odpowiednio do nabycia pojedynczej wierzytelności."
 
 [[jednostka]]
 jednostka = "art. 26 ust. 1 pkt 2b"
@@ -1552,6 +2212,16 @@ eli_tekstu = "DU/2024/226"
 stan_prawny = 2024-02-06
 sha256 = "c119738c59751bc4ef35bcfc4d165acdcd58f343bed3f0f56cff503affcd048b"
 tresc = "6f. Odliczenia darowizn, o którym mowa w ust. 1 pkt 9, nie stosuje się w przypadku, gdy podatnik zaliczył wartość\nprzekazanej darowizny do kosztów uzyskania przychodów na podstawie art. 23 ust. 1 pkt 11."
+
+[[jednostka]]
+jednostka = "art. 26 ust. 6g"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "fc54151daf25e35e8add367359c10ecb8d453141e3e10c9b23de4a0d37abd972"
+tresc = "6g. Odliczenia, o którym mowa w ust. 1 pkt 2b i 2c, dokonuje się w zeznaniu podatkowym."
 
 [[jednostka]]
 jednostka = "art. 26 ust. 7a pkt 12"
@@ -2012,6 +2682,36 @@ sha256 = "c66350425c18be3d48859d32e87ebd2d199f65b13d98118487abcbcb19198add"
 tresc = "5a. W razie wystąpienia okoliczności, o których mowa w ust. 5, podatnik jest obowiązany w zeznaniu składanym za\nrok podatkowy, w którym wystąpiły te okoliczności, do zwiększenia podatku o kwotę zwrotu, a w razie wystąpienia nadpłaty – do jej zmniejszenia o tę kwotę."
 
 [[jednostka]]
+jednostka = "art. 26h ust. 6"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "ee76af740fe38924fe387d1d8714e25ff8915079143ca8d78cb137ccbff5da30"
+tresc = "6. Odliczenia dokonuje się w zeznaniu za rok podatkowy, w którym poniesiono wydatki."
+
+[[jednostka]]
+jednostka = "art. 26hb ust. 7"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "9e49238be917a870a9a3ec75dff5697684582e73924e7d8f4fc5f396af5da45e"
+tresc = "7. Odliczenia wydatków, o których mowa w:\n1)   ust. 1 pkt 1 – dokonuje się w zeznaniu składanym za rok podatkowy, w którym poniesiono te wydatki;\n2)   ust. 1 pkt 2 – dokonuje się w zeznaniu składanym po otrzymaniu zaświadczenia, o którym mowa w ust. 2 pkt 2."
+
+[[jednostka]]
+jednostka = "art. 26hd ust. 12"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "aad399e270e3b7f4b01cd5309871e434f2d073fcde502202cdb3c751fb666233"
+tresc = "12. Odliczenia dokonuje się w zeznaniu za rok podatkowy, w którym poniesiono wydatki."
+
+[[jednostka]]
 jednostka = "art. 26i ust. 1"
 
 [[jednostka.wersja]]
@@ -2368,6 +3068,16 @@ eli_tekstu = "DU/2025/163"
 stan_prawny = 2025-01-09
 sha256 = "f3405e2612f86a84e1c1f651a0307a3aeb3797a575341482f6ec4d5fc686b5a3"
 tresc = "3)   trojga i więcej małoletnich dzieci – kwota:\na)   92,67 zł odpowiednio na pierwsze i drugie dziecko,\nb) 166,67 zł na trzecie dziecko,\nc)   225 zł na czwarte i każde kolejne dziecko."
+
+[[jednostka]]
+jednostka = "art. 27f ust. 2b"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "13477631a2974b8e4debb4ddcbb8cda906913d405a4b7194f3a4e2808bce16c3"
+tresc = "2b. Odliczenie, o którym mowa w ust. 2 pkt 2 lub 3, przysługuje podatnikowi określonemu w ust. 1, który co najmniej\nprzez jeden dzień roku podatkowego wykonywał władzę, pełnił funkcję lub sprawował opiekę, o których mowa w ust. 1,\nw stosunku do więcej niż jednego dziecka."
 
 [[jednostka]]
 jednostka = "art. 27f ust. 2e"
@@ -2728,6 +3438,32 @@ sha256 = "60a808f01e31ae407af5b381f0d5c751b2cb5ee99bf389e797fa55525fd33fea"
 tresc = "3)     wpłaty na indywidualne konto zabezpieczenia emerytalnego określone w art. 26 ust. 1 pkt 2b;"
 
 [[jednostka]]
+jednostka = "art. 30c ust. 2 pkt 4"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+do = 2025-01-08
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "d81e230b00fa47b96dc67ec0c0263b670669075baecc365fa6c29a98198cca0e"
+tresc = "4)    darowiznę, o której mowa w art. 26 ust. 1 pkt 9 lit. d, w wysokości dokonanej darowizny, nie więcej jednak niż kwoty\nstanowiącej 6% dochodu."
+
+[[jednostka.wersja]]
+od = 2025-01-09
+do = 2026-03-31
+eli_tekstu = "DU/2025/163"
+stan_prawny = 2025-01-09
+sha256 = "ce8626d1df4ea02bb47a66c2b9f82eb5656b9f956e5a10f65a8419653bd5e695"
+tresc = "4)     darowiznę, o której mowa w art. 26 ust. 1 pkt 9 lit. d, w wysokości dokonanej darowizny, nie więcej jednak niż kwoty\nstanowiącej 6 % dochodu."
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "1315434a168f5a7000d62583db60a63801bfc77a120bf3ab180f236b5f55f512"
+tresc = "4) darowiznę, o której mowa w art. 26 ust. 1 pkt 9 lit. d, w wysokości dokonanej darowizny, niewięcej jednak niż kwoty stanowiącej 6 % dochodu."
+
+[[jednostka]]
 jednostka = "art. 30c ust. 2b"
 
 [[jednostka.wersja]]
@@ -3054,6 +3790,16 @@ sha256 = "b804b631f3f8854a671fdc351b064d2aec980042e0fc97369a885617ba9365b5"
 tresc = "11. Podatnik, o którym mowa w ust. 1 pkt 1, będący wspólnikiem spółki jawnej lub spółki partnerskiej, która\nzawiesiła wykonywanie działalności gospodarczej na podstawie przepisów dotyczących zawieszenia wykonywania\ndziałalności gospodarczej, jest zwolniony, w zakresie tej działalności, z obowiązków wynikających z ust. 1 pkt 1, ust. 3, 3f,\n3g, 6 i 6b za okres objęty zawieszeniem."
 
 [[jednostka]]
+jednostka = "art. 44 ust. 15"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "52f0f559ef88c3ba90a48c24ef166f0d3782d6902e6ab8e6270ac7b86bb1ee03"
+tresc = "15. Podatnicy, o których mowa w ust. 1 pkt 1, mogą nie wpłacać zaliczki obliczonej według zasad określonych w ust. 3\ni ust. 3f–3h, jeżeli podatek należny od dochodu osiągniętego od początku roku pomniejszony o sumę zaliczek wpłaconych\nod początku roku nie przekracza 1000 zł. Jeżeli podatek należny od dochodu osiągniętego od początku roku pomniejszony\no sumę zaliczek wpłaconych od początku roku przekracza 1000 zł, wpłacie podlega różnica pomiędzy podatkiem należnym\nod dochodu osiągniętego od początku roku a sumą zaliczek wpłaconych od początku roku."
+
+[[jednostka]]
 jednostka = "art. 44 ust. 17 pkt 1"
 
 [[jednostka.wersja]]
@@ -3090,6 +3836,42 @@ eli_tekstu = "DU/2024/226"
 stan_prawny = 2024-02-06
 sha256 = "3b2c35e8161c0e8e9ad870b0283a1d90eb12ccf46313c10fc590feef095c9ee0"
 tresc = "1)   obowiązek wpłacania zaliczki powstaje, poczynając od miesiąca, w którym dochody te przekroczyły kwotę stanowiącą\niloraz kwoty zmniejszającej podatek oraz najniższej stawki podatku, określonych w pierwszym przedziale skali podatkowej, o której mowa w art. 27 ust. 1;"
+
+[[jednostka]]
+jednostka = "art. 44 ust. 3g"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+do = 2025-01-08
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "eed84c6b0734d90f14c7fc136cb94697c200c2f17b891e8229946ae7bd098c43"
+tresc = "3g. Podatnicy, o których mowa w ust. 1 pkt 1, będący małymi podatnikami oraz podatnicy rozpoczynający prowadzenie działalności gospodarczej, o których mowa w art. 22k ust. 11, mogą wpłacać zaliczki kwartalne. Wysokość zaliczek,\nz zastrzeżeniem ust. 3h, ustala się w następujący sposób:\n1)   obowiązek wpłacania zaliczki powstaje, poczynając od kwartału, w którym dochody przekroczyły kwotę stanowiącą\niloraz kwoty zmniejszającej podatek oraz najniższej stawki podatku, określonych w pierwszym przedziale skali podatkowej, o której mowa w art. 27 ust. 1;\n2)   zaliczkę za ten kwartał stanowi podatek obliczony od dochodu według zasad określonych w art. 26 i art. 27;\n3)   zaliczkę za kolejne kwartały ustala się w wysokości różnicy pomiędzy podatkiem należnym od dochodu osiągniętego\nod początku roku a sumą zaliczek za poprzednie kwartały.\nDziennik Ustaw                                            – 178 –                                                Poz. 226"
+
+[[jednostka.wersja]]
+od = 2025-01-09
+do = 2026-03-31
+eli_tekstu = "DU/2025/163"
+stan_prawny = 2025-01-09
+sha256 = "49966c092c2b459faa15a8df6523d161835f3186cb65475c511d7d380b29ee93"
+tresc = "3g. Podatnicy, o których mowa w ust. 1 pkt 1, będący małymi podatnikami oraz podatnicy rozpoczynający prowadzenie działalności gospodarczej, o których mowa w art. 22k ust. 11, mogą wpłacać zaliczki kwartalne. Wysokość zaliczek,\nz zastrzeżeniem ust. 3h, ustala się w następujący sposób:\n1)   obowiązek wpłacania zaliczki powstaje, poczynając od kwartału, w którym dochody przekroczyły kwotę stanowiącą\niloraz kwoty zmniejszającej podatek oraz najniższej stawki podatku, określonych w pierwszym przedziale skali podatkowej, o której mowa w art. 27 ust. 1;\n2)   zaliczkę za ten kwartał stanowi podatek obliczony od dochodu według zasad określonych w art. 26 i art. 27;\n3)   zaliczkę za kolejne kwartały ustala się w wysokości różnicy pomiędzy podatkiem należnym od dochodu osiągniętego\nod początku roku a sumą zaliczek za poprzednie kwartały.\nDziennik Ustaw                                            – 180 –                                                Poz. 163"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "8698c643fc029853e1bd125a7547d41dfd66b5371ea48f420247e0391bd1ac91"
+tresc = "3g. Podatnicy, o których mowa w ust. 1 pkt 1, będący małymi podatnikami oraz podatnicy rozpoczynający prowadzenie działalności gospodarczej, o których mowa w art. 22k ust. 11, mogą wpłacać zaliczki kwartalne. Wysokość zaliczek, z zastrzeżeniem ust. 3h, ustala się w następujący sposób:\n1) obowiązek wpłacania zaliczki powstaje, poczynając od kwartału, w którym dochody przekroczyły kwotę stanowiącą iloraz kwoty zmniejszającej podatek oraz najniższej stawki podatku, określonych w pierwszym przedziale skali podatkowej, o której mowa w art. 27 ust. 1;\n2) zaliczkę za ten kwartał stanowi podatek obliczony od dochodu według zasad określonych w art. 26 i art. 27;\n3) zaliczkę za kolejne kwartały ustala się w wysokości różnicy pomiędzy podatkiem należnym od dochodu osiągniętego od początku roku a sumą zaliczek za poprzednie kwartały."
+
+[[jednostka]]
+jednostka = "art. 44 ust. 3i"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "46023929e72093d97f84e0e2df739ef72ef63d6cb7ba89805b4a95ca6ebfb34c"
+tresc = "3i. O wyborze sposobu wpłacania zaliczek według zasad, o których mowa w ust. 3g lub 3h, podatnicy informują\nw zeznaniu, o którym mowa w art. 45 ust. 1 lub ust. 1a pkt 2, składanym za rok podatkowy, w którym stosowali kwartalny\nsposób wpłacania zaliczek."
 
 [[jednostka]]
 jednostka = "art. 44 ust. 6"
@@ -3204,6 +3986,16 @@ sha256 = "681c7ba523bb19adba685cff886af9df9c4f11f93fa92c9aedbcdd56f3695bfe"
 tresc = "1. Podatnicy są obowiązani składać urzędom skarbowym zeznanie, według ustalonego wzoru, o wysokości\nosiągniętego dochodu (poniesionej straty) w roku podatkowym, w terminie od dnia 15 lutego do dnia 30 kwietnia roku następującego po roku podatkowym. Zeznania złożone przed początkiem terminu uznaje się za złożone w dniu 15 lutego roku\nnastępującego po roku podatkowym."
 
 [[jednostka]]
+jednostka = "art. 45 ust. 1a"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "1d98523f8975f73d941d99832934ea2f26d2af54226909c2cd655afacbc254e4"
+tresc = "1a. W terminie określonym w ust. 1 podatnicy są obowiązani składać urzędom skarbowym odrębne zeznania, według\nustalonych wzorów, o wysokości osiągniętego w roku podatkowym dochodu (poniesionej straty) z:\n1) kapitałów opodatkowanych na zasadach określonych w art. 30b;\n2) pozarolniczej działalności gospodarczej lub działów specjalnych produkcji rolnej, opodatkowanych na zasadach określonych w art. 30c;\n3) odpłatnego zbycia nieruchomości i praw majątkowych opodatkowanych na zasadach określonych w art. 30e."
+
+[[jednostka]]
 jednostka = "art. 45 ust. 1b"
 
 [[jednostka.wersja]]
@@ -3212,6 +4004,80 @@ eli_tekstu = "DU/2024/226"
 stan_prawny = 2024-02-06
 sha256 = "0a069b7fee13ac7a1728fc99fb63b32c2e1afa42ab9783b3c851778bb7c48629"
 tresc = "1b. Urzędem skarbowym, o którym mowa w ust. 1–1aa, jest urząd skarbowy, przy pomocy którego naczelnik urzędu\nskarbowego właściwy według miejsca zamieszkania podatnika w dniu składania zeznania wykonuje swoje zadania, a gdy\nzamieszkanie na terytorium Rzeczypospolitej Polskiej ustało przed złożeniem zeznania – urząd skarbowy, przy pomocy\nktórego naczelnik urzędu skarbowego właściwy według ostatniego miejsca zamieszkania na jej terytorium wykonuje swoje\nzadania, z zastrzeżeniem ust. 1c, a w przypadku przedsiębiorstwa w spadku, urząd skarbowy, przy pomocy którego naczelnik urzędu skarbowego właściwy w sprawach opodatkowania podatkiem dochodowym według miejsca zamieszkania na\ndzień otwarcia spadku zmarłego przedsiębiorcy wykonuje swoje zadania."
+
+[[jednostka]]
+jednostka = "art. 45 ust. 1c"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "2ed97063126d689aa1334c3728ba29b430820de724387dda6f9d2d1e6f7526a3"
+tresc = "1c. W przypadku podatników, o których mowa w art. 3 ust. 2a, urzędem skarbowym, o którym mowa w ust. 1 i 1a, jest\nurząd skarbowy, przy pomocy którego naczelnik urzędu skarbowego właściwy w sprawach opodatkowania osób zagranicznych wykonuje swoje zadania."
+
+[[jednostka]]
+jednostka = "art. 45 ust. 3a"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+do = 2025-01-08
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "fe22c2724368af53b131598cec64f7361397de0710a7d731c7c998e3f7a214e3"
+tresc = "3a. Jeżeli podatnik, obliczając podatek należny, dokonał odliczeń od dochodu, podstawy obliczenia podatku lub\npodatku, a następnie otrzymał zwrot odliczonych kwot (w całości lub w części), w zeznaniu podatkowym składanym za rok\npodatkowy, w którym otrzymał ten zwrot, dolicza odpowiednio kwoty poprzednio odliczone."
+
+[[jednostka.wersja]]
+od = 2025-01-09
+do = 2026-03-31
+eli_tekstu = "DU/2025/163"
+stan_prawny = 2025-01-09
+sha256 = "3f3dbfc610748a911dd8d676413f797b85354bfbba08bf0410caed8909b79276"
+tresc = "3a. Jeżeli podatnik, obliczając podatek należny, dokonał odliczeń od dochodu, podstawy obliczenia podatku lub\npodatku, a następnie otrzymał zwrot odliczonych kwot (w całości lub w części), w zeznaniu podatkowym składanym za rok\npodatkowy, w którym otrzymał ten zwrot, dolicza odpowiednio kwoty poprzednio odliczone.\nDziennik Ustaw                                            – 187 –                                                  Poz. 163"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "cdfd427f3d039bcf144ae6d64e1bd7c665282f5c66d8cac0aaa98c9a4e66a236"
+tresc = "3a. Jeżeli podatnik, obliczając podatek należny, dokonał odliczeń od dochodu, podstawy obliczenia podatku lub podatku, a następnie otrzymał zwrot odliczonych kwot (w całości lub w części), w zeznaniu podatkowym składanym za rok podatkowy, w którym otrzymał ten zwrot, dolicza odpowiednio kwoty poprzednio odliczone."
+
+[[jednostka]]
+jednostka = "art. 45 ust. 4"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "0b82c2e730847ff39000b8cd114656beb24d656a600103b1c4ae245bc060a145"
+tresc = "4. Przed upływem terminu określonego na złożenie zeznania podatnicy są obowiązani wpłacić:\n1)   różnicę między podatkiem należnym wynikającym z zeznania, o którym mowa w ust. 1, a sumą zapłaconych za dany\nrok zaliczek, w tym również sumą zaliczek pobranych przez płatników;\n2)   należny podatek dochodowy wynikający z zeznania, o którym mowa w ust. 1a pkt 1, albo różnicę pomiędzy podatkiem należnym wynikającym z zeznania, o którym mowa w ust. 1a pkt 1, a sumą zapłaconych za dany rok zaliczek;\n3)   należny podatek dochodowy wynikający z zeznania, o którym mowa w ust. 1a pkt 2, albo różnicę pomiędzy podatkiem\nnależnym wynikającym z zeznania, o którym mowa w ust. 1a pkt 2, a sumą zapłaconych za dany rok zaliczek;\n4)   należny podatek wynikający z zeznania, o którym mowa w ust. 1a pkt 3."
+
+[[jednostka]]
+jednostka = "art. 45 ust. 7"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+do = 2025-01-08
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "0919b9c91764e15cbc55933acb4cf867a121c744e17a97a6051e34cb91bb97d7"
+tresc = "7. Podatnicy, o których mowa w art. 3 ust. 2a, jeżeli osiągnęli dochody ze źródeł przychodów położonych na terytorium\nRzeczypospolitej Polskiej bez pośrednictwa płatników lub za pośrednictwem płatników nieobowiązanych do dokonania\nrocznego obliczenia podatku lub osiągnęli dochody określone w art. 30b, i zamierzają opuścić terytorium Rzeczypospolitej\nPolskiej przed upływem terminu, o którym mowa w ust. 1, są obowiązani złożyć zeznania, o których mowa w ust. 1 i 1a, za\nrok podatkowy przed opuszczeniem terytorium Rzeczypospolitej Polskiej, z zastrzeżeniem ust. 7a.\nDziennik Ustaw                                                – 186 –                                                     Poz. 226"
+
+[[jednostka.wersja]]
+od = 2025-01-09
+eli_tekstu = "DU/2025/163"
+stan_prawny = 2025-01-09
+sha256 = "03ef7e962c30f695df18d1510ea640f7e2fc3d305577a10d4df664f976771619"
+tresc = "7. Podatnicy, o których mowa w art. 3 ust. 2a, jeżeli osiągnęli dochody ze źródeł przychodów położonych na terytorium\nRzeczypospolitej Polskiej bez pośrednictwa płatników lub za pośrednictwem płatników nieobowiązanych do dokonania\nrocznego obliczenia podatku lub osiągnęli dochody określone w art. 30b, i zamierzają opuścić terytorium Rzeczypospolitej\nPolskiej przed upływem terminu, o którym mowa w ust. 1, są obowiązani złożyć zeznania, o których mowa w ust. 1 i 1a, za\nrok podatkowy przed opuszczeniem terytorium Rzeczypospolitej Polskiej, z zastrzeżeniem ust. 7a."
+
+[[jednostka]]
+jednostka = "art. 45 ust. 7a"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "f805b57b18a6b9e5b5ddd6b6662f0cf641d5abac291baa8438820c1694cf4183"
+tresc = "7a. Podatnicy, o których mowa w art. 3 ust. 2a, którzy wybrali sposób opodatkowania określony w art. 6 ust. 3a albo 4g\nlub w art. 29 ust. 4, składają zeznanie podatkowe w terminie określonym w ust. 1. Do zeznania podatkowego podatnicy\ndołączają certyfikat rezydencji dokumentujący miejsce zamieszkania dla celów podatkowych."
 
 [[jednostka]]
 jednostka = "art. 45c ust. 1"
@@ -3230,6 +4096,16 @@ eli_tekstu = "DU/2025/163"
 stan_prawny = 2025-01-09
 sha256 = "37c91a85c7b2bd25486bd1c5b4647354dacb73dcafde79efa4f1a4f92ee2f233"
 tresc = "1. Naczelnik urzędu skarbowego właściwy miejscowo dla złożenia zeznania podatkowego, na wniosek,\no którym mowa w ust. 3 i 3a, przekazuje na rzecz jednej organizacji pożytku publicznego działającej na podstawie ustawy\no działalności pożytku publicznego, wybranej przez podatnika z wykazu, o którym mowa w ustawie o działalności pożytku\npublicznego, zwanej dalej „organizacją pożytku publicznego”, kwotę w wysokości nieprzekraczającej 1,5 % podatku należnego wynikającego:\n1)   z zeznania podatkowego złożonego przed upływem terminu określonego na jego złożenie, albo\n2)   z korekty zeznania, o którym mowa w pkt 1, jeżeli została dokonana w ciągu miesiąca od upływu terminu dla złożenia\nzeznania podatkowego\n– po jej zaokrągleniu do pełnych dziesiątek groszy w dół."
+
+[[jednostka]]
+jednostka = "art. 45c ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "08f88abb54ed842d80d015cb6da5e41cbcb95168eb2c237a1bb999a1bc8758ec"
+tresc = "2)   z korekty zeznania, o którym mowa w pkt 1, jeżeli została dokonana w ciągu miesiąca od upływu terminu dla złożenia\nzeznania podatkowego\n– po jej zaokrągleniu do pełnych dziesiątek groszy w dół."
 
 [[jednostka]]
 jednostka = "art. 45c ust. 3"
@@ -3444,6 +4320,62 @@ sha256 = "9332c7d5fa3a3dc4fa83152d76e24882f274f82371a6f98e2399b60241909e1f"
 tresc = "Art. 6a. 1. Wniosek o łączne opodatkowanie dochodów małżonków, między którymi istniała w roku podatkowym\nwspólność majątkowa, może być także złożony przez podatnika, który pozostawał w związku małżeńskim w roku podatkowym, a jego małżonek zmarł w trakcie roku podatkowego albo zmarł po upływie roku podatkowego przed złożeniem zeznania\npodatkowego za ten rok.\n2. Do podatników, którzy złożyli wniosek, o którym mowa w ust. 1:\n1)   stosuje się sposób opodatkowania określony w art. 6 ust. 2;\n2)   stosuje się przepisy art. 6 ust. 3, 3a, 8 i 11–13;\n3)   (uchylony)\n4)   nie stosuje się przepisów art. 6 ust. 4c–4h."
 
 [[jednostka]]
+jednostka = "art. 7 ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "715d9f640edb37477184a3593d67897edaee79bb55ffe406935dc572649cf2da"
+tresc = "1. Dochody małoletnich dzieci własnych i przysposobionych, z wyjątkiem dochodów z ich pracy, rent, stypendiów oraz dochodów z przedmiotów oddanych im do swobodnego użytku, podlegające opodatkowaniu na terytorium Rzeczypospolitej Polskiej, dolicza się do dochodów rodziców, chyba że rodzicom nie przysługuje prawo pobierania pożytków ze\nźródeł przychodów dzieci."
+
+[[jednostka]]
+jednostka = "art. 7 ust. 2"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "ee422818f9ae688f470e5b995ac55b52b7a54a7c798a52b51caab357f952149d"
+tresc = "2. Jeżeli małżonkowie podlegają odrębnemu opodatkowaniu, dochody małoletnich dzieci dolicza się po połowie do dochodu\nkażdego z małżonków."
+
+[[jednostka]]
+jednostka = "art. 7 ust. 3"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+do = 2025-01-08
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "f543437e40977dfdc73d583ac074aa55d72e756b5c4d3c35d5c9f0ac966143d2"
+tresc = "3. Przepis ust. 2 nie ma zastosowania do małżonków, w stosunku do których orzeczono separację w rozumieniu odrębnych\nprzepisów.\nDziennik Ustaw                                              – 17 –                                                   Poz. 226"
+
+[[jednostka.wersja]]
+od = 2025-01-09
+do = 2026-03-31
+eli_tekstu = "DU/2025/163"
+stan_prawny = 2025-01-09
+sha256 = "0a36541ff7cba82ec011dfaba75f0a77780ae2e2f825cef4ba8a027d74f6275e"
+tresc = "3. Przepis ust. 2 nie ma zastosowania do małżonków, w stosunku do których orzeczono separację w rozumieniu odrębnych\nprzepisów.\nDziennik Ustaw                                              – 15 –                                                   Poz. 163"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "55ea1ba0da0923e516d73f26f18735a84538f4412e7a591334ad5cbdd0f40a4b"
+tresc = "3. Przepis ust. 2 nie ma zastosowania do małżonków, w stosunku do których orzeczono separację w rozumieniu odrębnych przepisów."
+
+[[jednostka]]
+jednostka = "art. 8 ust. 1a"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "e7eeaea30ad52c52c8bd183313dc47ff80275b5f32ca60de165b809f4729aa64"
+tresc = "1a. Przychodów z pozarolniczej działalności gospodarczej, o których mowa w art. 10 ust. 1 pkt 3, lub działów specjalnych\nprodukcji rolnej, o których mowa w art. 10 ust. 1 pkt 4, osiąganych przez podatników opodatkowanych na zasadach określonych w art. 30c, nie łączy się z pozostałymi przychodami ze źródeł, z których dochód podlega opodatkowaniu według\nskali, o której mowa w art. 27 ust. 1."
+
+[[jednostka]]
 jednostka = "art. 8 ust. 2 pkt 2"
 
 [[jednostka.wersja]]
@@ -3542,6 +4474,62 @@ eli_tekstu = "DU/2025/163"
 stan_prawny = 2025-01-09
 sha256 = "98e7895a7a6d83b703582f67e89a2785bbccf375d6c1905bdf747be59094fcb3"
 tresc = "2)    obniżyć jednorazowo dochód uzyskany z tego źródła w jednym z najbliższych kolejno po sobie następujących pięciu lat\npodatkowych o kwotę nieprzekraczającą 5 000 000 zł, nieodliczona kwota podlega rozliczeniu w pozostałych latach tego\npięcioletniego okresu, z tym że kwota obniżenia w którymkolwiek z tych lat nie może przekroczyć 50 % wysokości tej straty."
+
+[[jednostka]]
+jednostka = "art. 9a ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "5039277c2d117902d0779942f4e5cc81fbc63e0972fb54a300adf9c63e4ee342"
+tresc = "1. Dochody osiągnięte przez podatników ze źródła, o którym mowa w art. 10 ust. 1 pkt 3, są opodatkowane na\nzasadach określonych w art. 27, z zastrzeżeniem ust. 2 i 3, chyba że podatnicy złożą właściwemu naczelnikowi urzędu skarbowego sporządzone na piśmie oświadczenie o zastosowaniu opodatkowania w formie ryczałtu od przychodów ewidencjonowanych określonego w ustawie o zryczałtowanym podatku dochodowym."
+
+[[jednostka]]
+jednostka = "art. 9a ust. 2"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+do = 2025-01-08
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "8545c0de6a17911266ad7d21223e87cae322e1a96bbafffa851739e24023da07"
+tresc = "2. Podatnicy mogą wybrać sposób opodatkowania dochodów z pozarolniczej działalności gospodarczej na zasadach\nokreślonych w art. 30c. W tym przypadku są obowiązani do złożenia właściwemu naczelnikowi urzędu skarbowego sporządzonego na piśmie oświadczenia o wyborze tego sposobu opodatkowania do 20. dnia miesiąca następującego po miesiącu,\nw którym został osiągnięty pierwszy przychód z tego tytułu w roku podatkowym, albo do końca roku podatkowego, jeżeli\npierwszy taki przychód został osiągnięty w grudniu tego roku podatkowego.\n\n\n6)   W brzmieniu ustalonym przez art. 4 pkt 2 ustawy, o której mowa w odnośniku 1; wszedł w życie z dniem 1 stycznia 2024 r.\nDziennik Ustaw                                             – 19 –                                                   Poz. 226"
+
+[[jednostka.wersja]]
+od = 2025-01-09
+do = 2026-03-31
+eli_tekstu = "DU/2025/163"
+stan_prawny = 2025-01-09
+sha256 = "9b508655a88bd00e9069a23f95bd868acfbf556fa9c6e36b59ae8d5d205d3b90"
+tresc = "2. Podatnicy mogą wybrać sposób opodatkowania dochodów z pozarolniczej działalności gospodarczej na zasadach\nokreślonych w art. 30c. W tym przypadku są obowiązani do złożenia właściwemu naczelnikowi urzędu skarbowego sporządzonego na piśmie oświadczenia o wyborze tego sposobu opodatkowania do 20. dnia miesiąca następującego po miesiącu,\nw którym został osiągnięty pierwszy przychód z tego tytułu w roku podatkowym, albo do końca roku podatkowego, jeżeli\npierwszy taki przychód został osiągnięty w grudniu tego roku podatkowego.\n\n2)   Zdanie drugie ze zmianą wprowadzoną przez art. 1 pkt 1 ustawy z dnia 27 września 2024 r. o zmianie ustawy o podatku dochodowym\nod osób fizycznych oraz niektórych innych ustaw (Dz. U. poz. 1593), która weszła w życie z dniem 1 stycznia 2025 r.\nDziennik Ustaw                                             – 17 –                                                   Poz. 163"
+
+[[jednostka.wersja]]
+od = 2026-04-01
+eli_tekstu = "DU/2026/592"
+stan_prawny = 2026-04-01
+sha256 = "7098ff375638effaea79556cae2e13967f6a4fbaace15b3f14dd1c4082867797"
+tresc = "2. Podatnicy mogą wybrać sposób opodatkowania dochodów z pozarolniczej działalności gospodarczej na zasadach określonych w art. 30c. W tym przypadku są obowiązani do złożenia właściwemu naczelnikowi urzędu skarbowego sporządzonego na piśmie oświadczenia o wyborze tego sposobu opodatkowania do 20. dnia miesiąca następującego po miesiącu, w którym został osiągnięty pierwszy przychód z tego tytułu w roku podatkowym, albo do końca roku podatkowego, jeżeli pierwszy taki przychód został osiągnięty w grudniu tego roku podatkowego."
+
+[[jednostka]]
+jednostka = "art. 9a ust. 2a"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "9bf761e575fa9fe000a696bef704ec0ae0c61589ccedc0d65e9613f2dbc302a1"
+tresc = "2a. Podatnik może zawiadomić na piśmie o rezygnacji z opodatkowania dochodów z pozarolniczej działalności gospodarczej na zasadach określonych w art. 30c lub złożyć oświadczenie o wyborze opodatkowania w formie ryczałtu od przychodów\newidencjonowanych przed upływem terminu, o którym mowa w ust. 2."
+
+[[jednostka]]
+jednostka = "art. 9a ust. 3"
+
+[[jednostka.wersja]]
+od = 2024-02-06
+eli_tekstu = "DU/2024/226"
+stan_prawny = 2024-02-06
+sha256 = "b64ee8468671c5e0460c575d05eeea01ca5b8fe1f569eeb3dc11c4ca5feae949"
+tresc = "3. Jeżeli podatnik, który wybrał sposób opodatkowania, o którym mowa w ust. 2, uzyska z działalności gospodarczej\nprowadzonej samodzielnie lub z tytułu prawa do udziału w zysku spółki niebędącej osobą prawną przychody ze świadczenia\nusług na rzecz byłego lub obecnego pracodawcy, odpowiadających czynnościom, które podatnik lub co najmniej jeden ze\nwspólników:\n1)   (uchylony)\n2)   wykonywał lub wykonuje w roku podatkowym\n– w ramach stosunku pracy lub spółdzielczego stosunku pracy, podatnik ten traci w roku podatkowym prawo do opodatkowania w sposób określony w art. 30c i jest obowiązany do wpłacenia zaliczek od dochodu osiągniętego od początku roku,\nobliczonych przy zastosowaniu skali podatkowej, o której mowa w art. 27 ust. 1, oraz odsetek za zwłokę od zaległości z tytułu\ntych zaliczek."
 
 [[jednostka]]
 jednostka = "zał. 1"

@@ -2,6 +2,96 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 157 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "f393cbb48535d23fc26507b4b992df098c90a96f5fbbdaa3bcff3805d1718659"
+tresc = "§ 1.\n\nUmowa spółki z ograniczoną odpowiedzialnością powinna określać:\n\n1)\n\nfirmę i siedzibę spółki;\n\n2)\n\nprzedmiot działalności spółki;\n\n3)\n\nwysokość kapitału zakładowego;\n\n4)\n\nczy wspólnik może mieć więcej niż jeden udział;\n\n5)\n\nliczbę i wartość nominalną udziałów objętych przez poszczególnych wspólników;\n\n6)\n\nczas trwania spółki, jeżeli jest oznaczony."
+
+[[jednostka]]
+jednostka = "art. 157 § 2"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "d0420bcf8a0c46bd23834f9e414fa29d94014e35db513347af91328e70175c20"
+tresc = "§ 2.\n\nUmowa spółki z ograniczoną odpowiedzialnością powinna być zawarta w formie aktu notarialnego."
+
+[[jednostka]]
+jednostka = "art. 161"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "5d7027868aca2d8da7d595c75b3c2da83a709f31469b6c8d8cb28193d14a0f64"
+tresc = "Art. 161.\n\n§ 1.\n\nZ chwilą zawarcia umowy spółki z ograniczoną odpowiedzialnością powstaje spółka z\nograniczoną odpowiedzialnością w organizacji.\n\n§ 2.\n\nSpółka w organizacji jest reprezentowana przez zarząd albo pełnomocnika powołanego\njednomyślną uchwałą wspólników.\n\n§ 3.\n\nOdpowiedzialność osób, o których mowa w art. 13 § 1, ustaje wobec spółki z chwilą\nzatwierdzenia ich czynności przez zgromadzenie wspólników.\n\n§ 4.\n\nZmiana umowy spółki z ograniczoną odpowiedzialnością w organizacji wymaga zawarcia\numowy przez wspólników. Przepisu nie stosuje się do umowy spółki z ograniczoną odpowiedzialnością\nzawartej zgodnie z art. 157 1."
+
+[[jednostka]]
+jednostka = "art. 163 pkt 5"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "b858a49641dbbcf5436e29899077a043566ebd922c6c9a379f64ffd713a84462"
+tresc = "5)\n\nwpisu do rejestru."
+
+[[jednostka]]
+jednostka = "art. 167 § 4"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "11aa5bdf13af1c48163d13534114c04affbf507d265a5dc3d8c150e4f4c08cff"
+tresc = "§ 4.\n\nPrzepisów § 13 nie stosuje się do zgłoszenia spółki, której umowę zawarto przy wykorzystaniu wzorca\numowy. Do zgłoszenia tej spółki należy dołączyć, sporządzone na formularzach udostępnianych\nw systemie teleinformatycznym:\n\n1)\n\numowę spółki opatrzoną kwalifikowanym podpisem elektronicznym, podpisem zaufanym albo\npodpisem osobistym;\n\n2)\n\nlistę wspólników z podaniem nazwiska i imienia lub firmy (nazwy) oraz liczby i wartości\nnominalnej udziałów każdego z nich, opatrzoną przez każdego z członków zarządu kwalifikowanym\npodpisem elektronicznym, podpisem zaufanym albo podpisem osobistym;\n\n3)\n\noświadczenie wszystkich członków zarządu opatrzone przez każdego z nich kwalifikowanym\npodpisem elektronicznym, podpisem zaufanym albo podpisem osobistym, że wkłady pieniężne\nna pokrycie kapitału zakładowego zostały przez wszystkich wspólników w całości wniesione,\njeżeli wkłady zostały wniesione najpóźniej w chwili zgłoszenia spółki."
+
+[[jednostka]]
+jednostka = "art. 167 § 4 pkt 3"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "e8bb6c76d81988fc8212c09153da4a42299680d5689e87bd0765a798cdd64498"
+tresc = "3)\n\noświadczenie wszystkich członków zarządu opatrzone przez każdego z nich kwalifikowanym\npodpisem elektronicznym, podpisem zaufanym albo podpisem osobistym, że wkłady pieniężne\nna pokrycie kapitału zakładowego zostały przez wszystkich wspólników w całości wniesione,\njeżeli wkłady zostały wniesione najpóźniej w chwili zgłoszenia spółki."
+
+[[jednostka]]
+jednostka = "art. 167 § 5 pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "b04588d456e7e19f9858dd77af676b15720429850abde14be65ce512f8070052"
+tresc = "1)\n\noświadczenie wszystkich członków zarządu, że wkłady pieniężne na pokrycie kapitału\nzakładowego zostały przez wszystkich wspólników w całości wniesione, jeżeli oświadczenie\ntakie nie zostało dołączone do zgłoszenia spółki."
+
+[[jednostka]]
+jednostka = "art. 169 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "132eca9593173b4392d0acbc6898baad0b18b10292ad8cbdb817249abe808b11"
+tresc = "§ 1.\n\nJeżeli zawiązanie spółki nie zostało zgłoszone do sądu rejestrowego w terminie sześciu\nmiesięcy od dnia zawarcia umowy spółki albo jeżeli postanowienie sądu odmawiające\nzarejestrowania stało się prawomocne, umowa spółki ulega rozwiązaniu."
+
+[[jednostka]]
+jednostka = "art. 169 § 2"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "e30ca385ab1e23b67f7c8d9aa046a11dc964f3be2ee3fe5a6548d3c1283c5066"
+tresc = "§ 2.\n\nW przypadku spółki, której umowa została zawarta przy wykorzystaniu wzorca umowy,\ntermin, o którym mowa w § 1, wynosi 7 dni."
+
+[[jednostka]]
 jednostka = "art. 175 § 1"
 
 [[jednostka.wersja]]
@@ -40,6 +130,16 @@ eli_tekstu = "DU/2024/18"
 stan_prawny = 2023-12-05
 sha256 = "a7a63289a1798da88b930f5824d61410be813e3d8410b0fa9884cceba5683adf"
 tresc = "2)\n\n\nuchwała wspólników o rozwiązaniu spółki albo o przeniesieniu siedziby spółki za granicę,\nstwierdzona protokołem sporządzonym przez notariusza, chyba że przeniesienie siedziby\nma nastąpić do innego państwa członkowskiego Unii Europejskiej lub państwa-strony\numowy o Europejskim Obszarze Gospodarczym, a prawo tego państwa to dopuszcza;\n\n2 1)\n\nw przypadku spółki, której umowa została zawarta przy wykorzystaniu wzorca umowy,\nrównież uchwała wspólników o rozwiązaniu spółki opatrzona przez wszystkich wspólników\nkwalifikowanym podpisem elektronicznym, podpisem zaufanym lub podpisem osobistym;"
+
+[[jednostka]]
+jednostka = "art. 270 pkt 3"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "5d680d4b866c3988fda130a06b2b6729f0598f5e236189ea193cf88e0f63df6b"
+tresc = "3)\n\nogłoszenie upadłości spółki;"
 
 [[jednostka]]
 jednostka = "art. 274 § 2"
@@ -110,6 +210,36 @@ eli_tekstu = "DU/2024/18"
 stan_prawny = 2023-12-05
 sha256 = "00896aed59ea6667c64507078c1cb0aa6bf6eb40dd8039b76441cf82abf60d41"
 tresc = "§ 2.\n\nSpółka nie ulega rozwiązaniu, w przypadku gdy postępowanie upadłościowe zostało zakończone\nw wyniku zaspokojenia wszystkich wierzycieli w całości lub zatwierdzenia układu albo\ngdy postępowanie upadłościowe zostało uchylone lub umorzone."
+
+[[jednostka]]
+jednostka = "art. 299 § 1"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "a79f1bada2b279680e1eca5cf08f5b6cdf9b7c6a24d2d983c790d259271b44a4"
+tresc = "§ 1.\n\n\nJeżeli egzekucja przeciwko spółce okaże się bezskuteczna, członkowie zarządu odpowiadają\nsolidarnie za jej zobowiązania."
+
+[[jednostka]]
+jednostka = "art. 299 § 2"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "aadbae9d1fa08f8e02870910f9cd910ea93c88cf9b0b3408cd91cdefdda528ff"
+tresc = "§ 2.\n\n\nCzłonek zarządu może się uwolnić od odpowiedzialności, o której mowa w § 1, jeżeli\nwykaże, że we właściwym czasie zgłoszono wniosek o ogłoszenie upadłości lub w tym\nsamym czasie wydano postanowienie o otwarciu postępowania restrukturyzacyjnego albo\no zatwierdzeniu układu w postępowaniu w przedmiocie zatwierdzenia układu, albo że\nniezgłoszenie wniosku o ogłoszenie upadłości nastąpiło nie z jego winy, albo że pomimo\nniezgłoszenia wniosku o ogłoszenie upadłości oraz niewydania postanowienia o otwarciu\npostępowania restrukturyzacyjnego albo niezatwierdzenia układu w postępowaniu w przedmiocie\nzatwierdzenia układu wierzyciel nie poniósł szkody."
+
+[[jednostka]]
+jednostka = "art. 299 § 4"
+
+[[jednostka.wersja]]
+od = 2023-12-05
+eli_tekstu = "DU/2024/18"
+stan_prawny = 2023-12-05
+sha256 = "817a510a29909514c3b0b4311a242bfda7693039e806795e15e7dc7c684574cd"
+tresc = "§ 4.\n\nOsoby, o których mowa w § 1, nie ponoszą odpowiedzialności za niezłożenie wniosku\no ogłoszenie upadłości w czasie, gdy prowadzona jest egzekucja przez zarząd przymusowy\nalbo przez sprzedaż przedsiębiorstwa, na podstawie przepisów Kodeksu postępowania cywilnego, jeżeli obowiązek złożenia wniosku o ogłoszenie upadłości powstał w czasie prowadzenia\negzekucji."
 
 [[jednostka]]
 jednostka = "art. 500 § 2"

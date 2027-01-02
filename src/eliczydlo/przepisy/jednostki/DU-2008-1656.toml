@@ -10,3 +10,23 @@ eli_tekstu = "DU/2024/1696"
 stan_prawny = 2024-10-30
 sha256 = "df6056cf517eb0034919f6f1b6fa241929d1236d2f57a70831d0e32416543d64"
 tresc = "1.\n\nStopa składki na FEP wynosi 1,5 % podstawy wymiaru."
+
+[[jednostka]]
+jednostka = "art. 36 ust. 2"
+
+[[jednostka.wersja]]
+od = 2024-10-30
+eli_tekstu = "DU/2024/1696"
+stan_prawny = 2024-10-30
+sha256 = "ef1069cee43ee9a10b99a934a772269bd5417cc87541c465135392123a69883c"
+tresc = "2.\n\nPodstawę wymiaru składki na FEP stanowi podstawa wymiaru składek na ubezpieczenie\nemerytalne i rentowe, określona w art. 18 ust. 1-2 i ust. 8 oraz w art. 21 ustawy o systemie ubezpieczeń społecznych."
+
+[[jednostka]]
+jednostka = "art. 36 ust. 3"
+
+[[jednostka.wersja]]
+od = 2024-10-30
+eli_tekstu = "DU/2024/1696"
+stan_prawny = 2024-10-30
+sha256 = "9f084831f11c9b63b2f36206185ee71631779b29b8323c977a720fc4ba414e53"
+tresc = "3.\n\nPrzy ustalaniu podstawy wymiaru składki na FEP stosuje się ograniczenie, o którym\nmowa w art. 19 ust. 1 ustawy o systemie ubezpieczeń społecznych."

@@ -12,6 +12,16 @@ sha256 = "8ec9e754481cdbbe1ca2e8fda4877ca351992e8605f3feead3c2f704829c82d2"
 tresc = "§ 1. Organ egzekucyjny pobiera opłatę manipulacyjną za wszczęcie postępowania egzekucyjnego dotyczącego należności pieniężnej. Opłata manipulacyjna wynosi 40 zł, a w przypadku wszczęcia egzekucji administracyjnej opłata ulega podwyższeniu i wynosi 100 zł."
 
 [[jednostka]]
+jednostka = "art. 64 § 10"
+
+[[jednostka.wersja]]
+od = 2026-08-31
+eli_tekstu = "DU/2026/1311"
+stan_prawny = 2026-08-31
+sha256 = "5aa159f2d7ac6fa33f737e67c13a355c08f8c24a1d17cd1c5dbec418d8059490"
+tresc = "§ 10. Organ egzekucyjny w egzekucji należności pieniężnych pobiera opłatę w wysokości 20 zł za każdą dokonaną czynność egzekucyjną:\n1) spisanie na miejscu u zobowiązanego protokołu o stanie majątkowym zobowiązanego;\n1a) spisanie przez pracownika obsługującego organ egzekucyjny protokołu zawierającego oświadczenie zobowiązanego o posiadanym majątku i źródłach dochodu;\n2) spisanie protokołu o udaremnieniu przez zobowiązanego przeprowadzenia egzekucji."
+
+[[jednostka]]
 jednostka = "art. 64 § 4"
 
 [[jednostka.wersja]]
@@ -30,3 +40,23 @@ eli_tekstu = "DU/2026/1311"
 stan_prawny = 2026-08-31
 sha256 = "0097c87e3b6e974c328667ad5d6154373276ca3ce4dc315564942bbea2844784"
 tresc = "§ 5. W przypadku zapłaty należności pieniężnej, odsetek z tytułu niezapłacenia jej w terminie lub kosztów upomnienia organowi egzekucyjnemu lub wierzycielowi przez zobowiązanego lub przez podmiot wymieniony w art. 71ca § 1 pkt 3 i 5, po wszczęciu egzekucji administracyjnej, organ egzekucyjny pobiera opłatę egzekucyjną w wysokości 5 % uzyskanych w ten sposób środków pieniężnych na należność pieniężną, odsetki na dzień zapłaty i koszty upomnienia. Maksymalna wysokość opłaty egzekucyjnej wynosi 20 000 zł odrębnie dla każdego tytułu wykonawczego."
+
+[[jednostka]]
+jednostka = "art. 64 § 5a"
+
+[[jednostka.wersja]]
+od = 2026-08-31
+eli_tekstu = "DU/2026/1311"
+stan_prawny = 2026-08-31
+sha256 = "f1743e13f203263621f3c2198c662d627f45f93ed657c14fe01209a7906b8209"
+tresc = "§ 5a. Jeżeli w egzekucji należności pieniężnej wyegzekwowano i uzyskano w wyniku zapłaty środki pieniężne, maksymalna wysokość opłaty egzekucyjnej wynosi 40 000 zł odrębnie dla każdego tytułu wykonawczego, przy czym maksymalna wysokość opłaty egzekucyjnej naliczonej w wyniku zapłaty wynosi 20 000 zł."
+
+[[jednostka]]
+jednostka = "art. 64b § 1"
+
+[[jednostka.wersja]]
+od = 2026-08-31
+eli_tekstu = "DU/2026/1311"
+stan_prawny = 2026-08-31
+sha256 = "0a734144b22b0ab4076a0df39126570a95df717f29b1be07a9bfcb59bbf0523e"
+tresc = "§ 1. Wydatkami egzekucyjnymi są koszty faktycznie poniesione przez organ egzekucyjny w związku z prowadzeniem postępowania egzekucyjnego, a w szczególności na opłacenie:\n1) przejazdu i delegacji poborcy lub egzekutora;\n2) przewozu, załadowania, rozładowania, przechowania, utrzymania i dozoru zwierząt oraz ruchomości odebranych albo usuniętych z opróżnionych budynków, lokali i pomieszczeń;\n3) przymusowego otwarcia środków transportu, pomieszczeń i schowków;\n4) należności świadków, biegłych i rzeczoznawców;\n5) ogłoszenia w prasie;\n6) sporządzenia dokumentów;\n7) prowadzenia zarządu zajętej nieruchomości;\n8) prowizji i opłat pobieranych w związku z realizacją zajęcia przez dłużnika zajętej wierzytelności lub przekazywaniem dochodzonych kwot do organu egzekucyjnego;\n9) kosztu uzyskania informacji o majątku dłużnika;\n10) wykonania zastępczego;\n11) zastosowania przymusu bezpośredniego;\n12) kosztów pokrycia opłaty sądowej od wniosku o wpis w księdze wieczystej;\n13) kosztów pokrycia opłaty sądowej od wniosku o wpis w Krajowym Rejestrze Sądowym, o którym mowa w art. 55a ust. 1;\n14) kosztów uzyskania dokumentów lub informacji niezbędnych do prowadzenia postępowania egzekucyjnego;\n15) kosztów przesłania pism organu egzekucyjnego sporządzonych w ramach podejmowanych czynności egzekucyjnych;\n16) kosztów przesłania zawiadomienia o zajęciu wierzytelności z rachunku bankowego i innych pism w ramach egzekucji z rachunku bankowego za pośrednictwem systemu teleinformatycznego obsługującego zajęcie wierzytelności z rachunku bankowego;\n17) kosztów przesłania właściwemu organowi prowadzącemu rejestrację zawiadomienia o dokonanym zajęciu środka transportu podlegającego rejestracji;\n18) kosztów udzielania pomocy lub asystowania przy wykonywaniu czynności egzekucyjnych przez Policję, Służbę Ochrony Państwa, Straż Graniczną, Agencję Bezpieczeństwa Wewnętrznego, Agencję Wywiadu, Żandarmerię Wojskową, wojskowy organ porządkowy, Służbę Kontrwywiadu Wojskowego, Służbę Wywiadu Wojskowego i Centralne Biuro Antykorupcyjne."

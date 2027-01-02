@@ -109,9 +109,16 @@ wynik = true
 podstawy = [1]
 
 [[rachunek]]
+krok = "poczatek_okresu_korekty"
+dzialanie = "wieksza"
+z = ["krok.rok_zmiany", "krok.rok_oddania"]
+wynik = "2029"
+podstawy = [1]
+
+[[rachunek]]
 krok = "lata_pozostale"
 dzialanie = "roznica"
-z = ["krok.rok_konca", "krok.rok_zmiany"]
+z = ["krok.rok_konca", "krok.poczatek_okresu_korekty"]
 wynik = "2"
 podstawy = [1]
 

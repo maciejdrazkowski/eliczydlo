@@ -1,0 +1,77 @@
+opis = "Najem prywatny od podmiotu powiązanego 15.06.2027 w punkcie 1b: 50 000 zł po 17 %, bez limitu 100 000 zł, bo ten przychód go nie zużywa."
+na_dzien = 2027-06-15
+brak = ["wczesniej_punkt4"]
+
+[[pominiete]]
+pole = "punkt"
+powod = "Punkt wybiera stawkę, a kwota w rachunku liczy się z przychodu."
+podstawy = [1]
+
+[[pominiete]]
+pole = "zrodlo"
+powod = "Źródło wybiera zasady stawki, a kwota w rachunku liczy się z przychodu."
+podstawy = [1]
+
+[[pominiete]]
+pole = "powiazany"
+powod = "Punkt 1b dotyczy tylko podmiotu powiązanego, a ta informacja nie zmienia kwoty."
+podstawy = [1]
+
+[[pominiete]]
+pole = "limit_malzonkow"
+powod = "Oświadczenie małżonków dotyczy limitu punktu 4, którego punkt 1b nie ma."
+podstawy = [1]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+punkt = "P1B"
+zrodlo = "NAJEM_PRYWATNY"
+przychod = "50000.00"
+powiazany = true
+limit_malzonkow = false
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 1 pkt 1 lit. b"
+cytat = "z tytułu umowy najmu, dzierżawy lub umowy o podobnym charakterze, własności intelektualnej i podobnych produktów, z wyłączeniem prac chronionych prawem autorskim, zawartej z podmiotem powiązanym, niezależnie od tego, czy przychody te są kwalifikowane do przychodów, o których mowa w art. 6 ust. 1a"
+
+[[fakt]]
+id = "stawka"
+klucz = "ryczalt.stawka_1b"
+wartosc = "0.17"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przychod_podstawowy"
+dzialanie = "przyjmij"
+z = ["dane.przychod"]
+wynik = "50000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przychod_nadwyzka"
+dzialanie = "zero"
+z = ["dane.przychod"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "stawka"
+dzialanie = "przyjmij"
+z = ["fakt.stawka"]
+wynik = "0.17"
+podstawy = [1]
+
+[wynik]
+przychod_podstawowy = "50000.00"
+przychod_nadwyzka = "0.00"
+stawka = "0.17"
+
+[autor]
+sesja = "148-U1-Ryczalt"
+dzien = 2027-01-02

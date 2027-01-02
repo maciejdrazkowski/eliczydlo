@@ -22,7 +22,7 @@ do = 2026-12-31
 
 [[podstawa]]
 eli = "DU/2026/1510"
-jednostka = "załącznik, część II lp. 8"
+jednostka = "zał. 1"
 cytat = "wynikający z zeznania o wysokości osiągniętego dochodu (poniesionej straty)"
 
 [[podstawa]]
@@ -42,7 +42,7 @@ cytat = "numer porządkowy rachunku bankowego, w skład którego wchodzi identyf
 
 [[podstawa]]
 eli = "DU/2026/537"
-jednostka = "objaśnienie pola 09"
+jednostka = "zał. 2"
 cytat = "numer PESEL, to należy wpisać P"
 
 [[pominiete]]
@@ -85,17 +85,17 @@ podstawy = [1]
 sesja = "349-E49-Wplaty"
 dzien = 2027-01-02
 
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 61b § 1; DU/1997/926 art. 61b § 2; DU/1997/926 art. 61b § 2 pkt 3; DU/2026/1510 załącznik, część II lp. 8; DU/2026/537 objaśnienie pola 09. Tylko drugi rachunek podaje: DU/1997/926 art. 61b § 1 i § 2; DU/2026/1510 § 1 i załącznik, II poz. 8; DU/2026/537 objaśnienia pola 09 (identyfikator), 10 (typ), 11 (okres)."
+
 [sprawdzenie]
 sesja = "B161"
 dzien = 2027-01-02
 skrot = "2d780d35e841d964e8ae1a70bb45e32b7a135fbcdfb712143479254fdd804ce1"
-podstawy = ["DU/1997/926 art. 61b § 1 i § 2", "DU/2026/1510 § 1 i załącznik, II poz. 8", "DU/2026/537 objaśnienia pola 09 (identyfikator), 10 (typ), 11 (okres)"]
-rachunek = "Okres 2026-12-01..2026-12-31 nie jest okresem typu R dla PIT-36L."
+podstawy = ["DU/1997/926 art. 61b § 1–2", "DU/2026/1510 § 1 i załącznik, II poz. 8", "DU/2026/537 objaśnienia pola 09 (identyfikator), 10 (typ), 11 (okres)"]
+rachunek = "Okres 2026-12-01..2026-12-31 nie pasuje do PIT-36L (okres typu R)."
 
 [sprawdzenie.odmowa]
 kod = "ordynacja.zly_okres_wplaty"
 pole = "okres"
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 61b § 1; DU/1997/926 art. 61b § 2; DU/1997/926 art. 61b § 2 pkt 3; DU/2026/1510 załącznik, część II lp. 8; DU/2026/537 objaśnienie pola 09. Tylko drugi rachunek podaje: DU/1997/926 art. 61b § 1 i § 2; DU/2026/1510 § 1 i załącznik, II poz. 8; DU/2026/537 objaśnienia pola 09 (identyfikator), 10 (typ), 11 (okres)."

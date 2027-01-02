@@ -11,7 +11,7 @@ from typing import assert_never
 
 from eliczydlo.moduly.ryczalt.dane import Punkt, ZrodloPrzychodu
 from eliczydlo.moduly.ryczalt.dane_stawki import DaneStawki
-from eliczydlo.moduly.ryczalt.podstawy import SPOLKA_ZOO, U_12_1_4, U_WSPOLNIKA
+from eliczydlo.moduly.ryczalt.podstawy import SPOLKA_ZOO, U_12_1_1B, U_12_1_4, U_WSPOLNIKA
 from eliczydlo.silnik.firma import Opodatkowanie
 from eliczydlo.silnik.kwoty import Jednostka
 from eliczydlo.silnik.odmowa import Odmowa
@@ -87,6 +87,20 @@ def _stawka(r: Rachunek, d: DaneStawki) -> Obliczenie:
 
 
 def _stawka_punkt4(r: Rachunek, d: DaneStawki, przychod: Kwota) -> Obliczenie:
+    # Od 2027 r. najem prywatny od podmiotu powiązanego należy do punktu 1 lit. b (17 %, bez limitu), a nie do punktu 4.
+    # W punkcie 4 dawałby 8,5 % albo 15 % i zużyłby limit 100 000 zł, więc reguła odmawia i wskazuje punkt 1b.
+    # Okres powiązania czyta się tu raz i przekazuje dalej, żeby drugi odczyt nie powtarzał tego samego klucza.
+    powiazanie: bool | None = None
+    if d.zrodlo is ZrodloPrzychodu.NAJEM_PRYWATNY and d.powiazany is True:
+        powiazanie = r.obowiazuje("ryczalt.punkt4_powiazany")
+        if powiazanie:
+            raise Odmowa(
+                kod="ryczalt.najem_powiazany_punkt_1b",
+                komunikat="Najem prywatny od podmiotu powiązanego od 2027 r. rozlicza się w punkcie 1b, a nie w punkcie 4.",
+                co_dalej="Zmień punkt na 1b (17 %, bez limitu 100 000 zł).",
+                pole="punkt",
+                przepisy=(U_12_1_1B,),
+            )
     if d.wczesniej_punkt4 is None:
         raise Odmowa(
             kod="ryczalt.brak_sumy_punktu4",
@@ -119,13 +133,16 @@ def _stawka_punkt4(r: Rachunek, d: DaneStawki, przychod: Kwota) -> Obliczenie:
     if podstawowa.wartosc > 0:
         kwoty.append(r.przepis("ryczalt.punkt4_stawka", jako="stawka"))
     if nadwyzka.wartosc > 0:
-        kwoty.append(_stawka_nadwyzki(r, d))
+        kwoty.append(_stawka_nadwyzki(r, d, powiazanie))
     return r.wynik(*kwoty)
 
 
-def _stawka_nadwyzki(r: Rachunek, d: DaneStawki) -> Kwota:
+def _stawka_nadwyzki(r: Rachunek, d: DaneStawki, powiazanie: bool | None) -> Kwota:
     # Od 2027 r. nadwyżka od podmiotu powiązanego ma własną stawkę. Wcześniej wpis o powiązaniu nie zmienia wyniku.
-    if r.obowiazuje("ryczalt.punkt4_powiazany"):
+    # Gdy okres już przeczytano przy najmie, wartość przychodzi z góry, a nie z drugiego odczytu.
+    if powiazanie is None:
+        powiazanie = r.obowiazuje("ryczalt.punkt4_powiazany")
+    if powiazanie:
         if d.powiazany is None:
             raise Odmowa(
                 kod="ryczalt.brak_powiazania",

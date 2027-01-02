@@ -12,7 +12,25 @@ sha256 = "b99b79c6a0e5f52743e066e069abd8da88431c29104a1c12ca709018e8a31031"
 tresc = "1. Ustawa reguluje opodatkowanie podatkiem dochodowym dochodów osób prawnych i spółek kapitałowych\nw organizacji."
 
 [[jednostka]]
+jednostka = "art. 11a ust. 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "1c8e61aff395782f83321dd121722671f9ba655a6c71b57134c0bf09755b5e6b"
+tresc = "4)\n\npodmiotach powiązanych – oznacza to:\na)\n\npodmioty, z których jeden podmiot wywiera znaczący wpływ na co najmniej jeden inny podmiot, lub\n\nb) podmioty, na które wywiera znaczący wpływ:\n– ten sam inny podmiot lub\n– małżonek, krewny lub powinowaty do drugiego stopnia osoby fizycznej wywierającej znaczący wpływ na\nco najmniej jeden podmiot, lub\nc)\n\nspółkę niebędącą osobą prawną i jej wspólnika, lub\n\nca) spółkę, o której mowa w art. 1 ust. 3 pkt 1, i jej komplementariusza, lub\ncb) spółkę, o której mowa w art. 1 ust. 3 pkt 1a, i jej wspólnika, lub\nd) podatnika i jego zagraniczny zakład, a w przypadku podatkowej grupy kapitałowej – spółkę kapitałową wchodzącą w jej skład i jej zagraniczny zakład;"
+
+[[jednostka]]
 jednostka = "art. 11f ust. 1"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "456e05561da3564baf7a8c0d8115f9c47eafa1b9221f021d314968a23f632868"
+tresc = "1. W przypadku transakcji kontrolowanych stanowiących usługi o niskiej wartości dodanej organ podatkowy\nodstępuje od określenia dochodu (straty) podatnika w zakresie wysokości narzutu na kosztach tych usług, jeżeli łącznie są spełnione następujące warunki:\n1)\n\nnarzut na kosztach tych usług został ustalony przy wykorzystaniu metody, o której mowa w art. 11d ust. 1 pkt 3 albo 4,\ni wynosi:\na)\n\nnie więcej niż 5% kosztów – w przypadku nabycia usług,\n\nb) nie mniej niż 5% kosztów – w przypadku świadczenia usług;\n2)\n\nusługodawca nie jest podmiotem mającym miejsce zamieszkania, siedzibę lub zarząd na terytorium lub w kraju stosującym szkodliwą konkurencję podatkową;\n\n3)\n\nusługobiorca posiada kalkulację obejmującą następujące informacje:\na)\n\nrodzaj i wysokość kosztów uwzględnionych w kalkulacji,\n\nb) sposób zastosowania i uzasadnienie wyboru kluczy alokacji dla wszystkich podmiotów powiązanych korzystających z usług,\nc)\n\nopis transakcji, w tym analizę funkcji, ryzyk i aktywów."
 
 [[jednostka.wersja]]
 od = 2025-01-17
@@ -23,6 +41,14 @@ tresc = "1. W przypadku transakcji kontrolowanych stanowiących usługi o niskie
 
 [[jednostka]]
 jednostka = "art. 11f ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "b87e0a8c5673d0cbdeb70fd234d4189d5a861f447176fb9b42da67e435242ea1"
+tresc = "1)\n\nnarzut na kosztach tych usług został ustalony przy wykorzystaniu metody, o której mowa w art. 11d ust. 1 pkt 3 albo 4,\ni wynosi:\na)\n\nnie więcej niż 5% kosztów – w przypadku nabycia usług,\n\nb) nie mniej niż 5% kosztów – w przypadku świadczenia usług;"
 
 [[jednostka.wersja]]
 od = 2025-01-17
@@ -53,6 +79,14 @@ tresc = "3)   usługobiorca posiada kalkulację obejmującą następujące infor
 
 [[jednostka]]
 jednostka = "art. 11f ust. 2"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "60bd35dedb3871529e2a0c6f37f002bf51222387f782ccad472d096821914921"
+tresc = "2. Przepis ust. 1 ma zastosowanie do usług wymienionych w załączniku nr 6 do ustawy, które spełniają łącznie następujące warunki:\n1)\n\nmają charakter usług wspomagających działalność gospodarczą usługobiorcy;\n\n2)\n\nnie stanowią głównego przedmiotu działalności grupy podmiotów powiązanych;\n\n3)\n\nwartość tych usług świadczonych przez usługodawcę na rzecz podmiotów niepowiązanych nie przekracza 2% wartości\ntych usług świadczonych na rzecz podmiotów powiązanych i niepowiązanych;\n\n4)\n\nnie są przedmiotem dalszej odprzedaży przez usługobiorcę, z wyłączeniem transakcji, o których mowa w art. 11n\npkt 10."
 
 [[jednostka.wersja]]
 od = 2025-01-17
@@ -93,6 +127,14 @@ tresc = "2)   nie stanowią głównego przedmiotu działalności grupy podmiotó
 jednostka = "art. 11f ust. 2 pkt 3"
 
 [[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "0fe171de6cb76a6707f7f2b84b0e5a1db1c58e8880b3844f11b3e1cdc4cbc985"
+tresc = "3)\n\nwartość tych usług świadczonych przez usługodawcę na rzecz podmiotów niepowiązanych nie przekracza 2% wartości\ntych usług świadczonych na rzecz podmiotów powiązanych i niepowiązanych;"
+
+[[jednostka.wersja]]
 od = 2025-01-17
 eli_tekstu = "DU/2025/278"
 stan_prawny = 2025-01-17
@@ -101,6 +143,14 @@ tresc = "3)   wartość tych usług świadczonych przez usługodawcę na rzecz p
 
 [[jednostka]]
 jednostka = "art. 11f ust. 2 pkt 4"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "4015b47a71a2f784fee2913af3b71512bb858c5be61634bfc9851081bd448fbb"
+tresc = "4)\n\nnie są przedmiotem dalszej odprzedaży przez usługobiorcę, z wyłączeniem transakcji, o których mowa w art. 11n\npkt 10."
 
 [[jednostka.wersja]]
 od = 2025-01-17
@@ -139,6 +189,14 @@ tresc = "2)   nie przewidziano wypłaty innych niż odsetki opłat związanych z
 
 [[jednostka]]
 jednostka = "art. 11g ust. 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "019b83f8e0d5e40b9655f5604753f774774c846a2fe39b6c42f19d06512dcb0e"
+tresc = "3)\n\npożyczka została udzielona na okres nie dłuższy niż 5 lat;\n2024-01-03\n\n– 29 –\n\nDziennik Ustaw\n\nPoz. 2805"
 
 [[jednostka.wersja]]
 od = 2025-01-17
@@ -184,6 +242,138 @@ sha256 = "8e5ed43680ee7de57fd1ac31bac12e7a8afc01258654a1bd9b1055e51feac478"
 tresc = "5)   pożyczkodawca nie jest podmiotem mającym miejsce zamieszkania, siedzibę lub zarząd na terytorium lub w kraju\nstosującym szkodliwą konkurencję podatkową."
 
 [[jednostka]]
+jednostka = "art. 11k ust. 1"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "9cfa66c80b36438c0b4d7ebfaafc241f29375506a2dec5e3a1d52aa6887c91f2"
+tresc = "1. Podmioty powiązane są obowiązane do sporządzania w postaci elektronicznej lokalnej dokumentacji cen\ntransferowych za rok podatkowy, w terminie do końca dziesiątego miesiąca po zakończeniu roku podatkowego, w celu wykazania, że ceny transferowe zostały ustalone na warunkach, które ustaliłyby między sobą podmioty niepowiązane."
+
+[[jednostka]]
+jednostka = "art. 11k ust. 2"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "b0957269a1e189f457b3b7dfbccaa599fce92462585ff81c3feb209c7506fed0"
+tresc = "2. Lokalna dokumentacja cen transferowych jest sporządzana dla transakcji kontrolowanej o charakterze jednorodnym,\nktórej wartość przekracza w roku podatkowym następujące progi dokumentacyjne:\n1)\n\n10 000 000 zł – w przypadku transakcji towarowej;\n\n2)\n\n10 000 000 zł – w przypadku transakcji finansowej;\n\n3)\n\n2 000 000 zł – w przypadku transakcji usługowej;\n\n4)\n\n2 000 000 zł – w przypadku innej transakcji niż określona w pkt 1–3.\n\n2024-01-03\n\nDziennik Ustaw\n\n– 30 –\n\nPoz. 2805"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "94e0c425be8cfb556430e9c2a9290caeac0879501b416368ce9d22cb99da3f9f"
+tresc = "2. Lokalna dokumentacja cen transferowych jest sporządzana dla transakcji kontrolowanej o charakterze jednorodnym,\nktórej wartość przekracza w roku podatkowym następujące progi dokumentacyjne:\n1)   10 000 000 zł – w przypadku transakcji towarowej;\n2)   10 000 000 zł – w przypadku transakcji finansowej;\n3)   2 000 000 zł – w przypadku transakcji usługowej;\n4)   2 000 000 zł – w przypadku innej transakcji niż określona w pkt 1–3."
+
+[[jednostka]]
+jednostka = "art. 11k ust. 2 pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "cf6a1fe2bc3b09f72c4ed73edaa4b6076844e65ba2df41fc87f4756e9a68e6de"
+tresc = "1)\n\n10 000 000 zł – w przypadku transakcji towarowej;"
+
+[[jednostka]]
+jednostka = "art. 11k ust. 2 pkt 2"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "75096aab6d324ffc7539552c1868106da9ff0a58f15bbc79aeb913e58995e7d8"
+tresc = "2)\n\n10 000 000 zł – w przypadku transakcji finansowej;"
+
+[[jednostka]]
+jednostka = "art. 11k ust. 2 pkt 3"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "0cca38d234ad41483826de86bb6fce8391d723774612ea682dbde1d693200944"
+tresc = "3)\n\n2 000 000 zł – w przypadku transakcji usługowej;"
+
+[[jednostka]]
+jednostka = "art. 11k ust. 2 pkt 4"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "e4ebea9384da1039ba860dac74ae126c8aa82dd0bf981bc8e202691ced21d5da"
+tresc = "4)\n\n2 000 000 zł – w przypadku innej transakcji niż określona w pkt 1–3.\n\n2024-01-03\n\nDziennik Ustaw\n\n– 30 –\n\nPoz. 2805"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "32e94208b4467bebdcbc9d7bf08ef19ad3ca7ddefce01363e6b657cd945c514e"
+tresc = "4)   2 000 000 zł – w przypadku innej transakcji niż określona w pkt 1–3."
+
+[[jednostka]]
+jednostka = "art. 11k ust. 2a"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "afa78cde3f8bc79f8e1607d5f6df463f05cccf35e1632e0a830dd5ee765c2fa9"
+tresc = "2a. W przypadku transakcji kontrolowanych z podmiotem mającym miejsce zamieszkania, siedzibę lub zarząd na terytorium lub w kraju stosującym szkodliwą konkurencję podatkową lub zagranicznym zakładem położonym na terytorium lub\nw kraju stosującym szkodliwą konkurencję podatkową, próg dokumentacyjny wynosi:\n1)\n\n2 500 000 zł – w przypadku transakcji finansowej;\n\n2)\n\n500 000 zł – w przypadku transakcji innej niż transakcja finansowa."
+
+[[jednostka]]
+jednostka = "art. 11k ust. 2a pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "1cced58ca3ebb623a407fe9d4c85c23b08c358e181caa5a8ebbdb93ebd6089e1"
+tresc = "1)\n\n2 500 000 zł – w przypadku transakcji finansowej;"
+
+[[jednostka]]
+jednostka = "art. 11k ust. 2a pkt 2"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "e908823ebe5b501cb36d01a87da90ef9719a27a4cd57188c17035d2debed9652"
+tresc = "2)\n\n500 000 zł – w przypadku transakcji innej niż transakcja finansowa."
+
+[[jednostka]]
+jednostka = "art. 11n"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "caf3658aa942377ad276a5201bc4322fe758871e97c77e7c93b2b1bd35f19628"
+tresc = "Art. 11n. Obowiązek sporządzenia lokalnej dokumentacji cen transferowych, o którym mowa w art. 11k ust. 1, nie ma\nzastosowania do transakcji kontrolowanych:\n1)\n\nzawieranych wyłącznie przez podmioty powiązane mające miejsce zamieszkania, siedzibę lub zarząd na terytorium\nRzeczypospolitej Polskiej w roku podatkowym, w którym każdy z tych podmiotów powiązanych spełnia łącznie\nnastępujące warunki:\na)\n\nnie korzysta ze zwolnienia, o którym mowa w art. 6,\n\nb) nie korzysta ze zwolnienia, o którym mowa w art. 17 ust. 1 pkt 34 i 34a,\nc)\n\nnie poniósł straty podatkowej;\n2024-01-03\n\nDziennik Ustaw\n\n– 31 –\n\nPoz. 2805\n\n1a) zawieranych wyłącznie:\na)\n\npomiędzy położonymi na terytorium Rzeczypospolitej Polskiej zagranicznymi zakładami podmiotów powiązanych mających miejsce zamieszkania, siedzibę lub zarząd na terytorium innego niż Rzeczpospolita Polska państwa\nczłonkowskiego Unii Europejskiej lub innego państwa należącego do Europejskiego Obszaru Gospodarczego,\n\nb) przez położony na terytorium Rzeczypospolitej Polskiej zagraniczny zakład podmiotu mającego miejsce zamieszkania, siedzibę lub zarząd na terytorium innego niż Rzeczpospolita Polska państwa członkowskiego Unii Europejskiej\nlub innego państwa należącego do Europejskiego Obszaru Gospodarczego z podmiotem powiązanym mającym\nmiejsce zamieszkania, siedzibę lub zarząd na terytorium Rzeczypospolitej Polskiej\n– w roku podatkowym, w którym przychody lub koszty uzyskania przychodów powstałe w wyniku takich transakcji\nkontrolowanych zostały przypisane do zagranicznego zakładu pod warunkiem, że żaden z podmiotów powiązanych\nw zakresie tych przychodów lub kosztów przypisanych do zagranicznego zakładu nie korzysta ze zwolnień, o których\nmowa w art. 6 i art. 17 ust. 1 pkt 34 i 34a, i nie poniósł straty podatkowej;\n2)\n\nobjętych uprzednim porozumieniem cenowym, porozumieniem inwestycyjnym, o którym mowa w art. 20zs § 1 Ordynacji podatkowej, albo porozumieniem podatkowym, o którym mowa w art. 20zb pkt 2 Ordynacji podatkowej, za okres,\nktórego takie porozumienie dotyczy;\n\n3)\n\nktórych wartość w całości trwale nie stanowi przychodu albo kosztu uzyskania przychodu, z wyłączeniem transakcji\nfinansowych, transakcji kapitałowych oraz transakcji dotyczących inwestycji, środków trwałych lub wartości niematerialnych i prawnych;\n\n4)\n\nmiędzy spółkami tworzącymi podatkową grupę kapitałową;\n\n5)\n\nw przypadku gdy powiązania wynikają wyłącznie z powiązania ze Skarbem Państwa lub jednostkami samorządu terytorialnego lub ich związkami;\n\n6)\n\nw których cena została ustalona w trybie przetargu nieograniczonego na podstawie ustawy z dnia 11 września 2019 r. –\nPrawo zamówień publicznych (Dz. U. z 2023 r. poz. 1605 i 1720);\n\n7)\n\nrealizowanych między grupą producentów rolnych wpisaną do rejestru, o którym mowa w art. 9 ust. 1 ustawy z dnia\n15 września 2000 r. o grupach producentów rolnych i ich związkach oraz o zmianie innych ustaw (Dz. U. z 2023 r.\npoz. 1145), a jej członkami, dotyczących odpłatnego zbycia:\na)\n\nna rzecz grupy producentów rolnych produktów lub grup produktów wyprodukowanych w gospodarstwach członków takiej grupy,\n\nb) przez grupę producentów rolnych na rzecz jej członków towarów wykorzystywanych przez członka do produkcji\nproduktów lub grup produktów, o których mowa w lit. a, oraz świadczenia usług związanych z tą produkcją;\n8)\n\nrealizowanych między wstępnie uznaną grupą producentów owoców i warzyw lub uznaną organizacją producentów\nowoców i warzyw, działających na podstawie ustawy z dnia 19 grudnia 2003 r. o organizacji rynków owoców i warzyw\noraz rynku chmielu (Dz. U. z 2023 r. poz. 1318), a jej członkami, dotyczących odpłatnego zbycia:\na)\n\nna rzecz takiej grupy lub organizacji produktów lub grup produktów wyprodukowanych w gospodarstwach członków takiej grupy lub organizacji,\n\nb) przez taką grupę lub organizację na rzecz jej członków towarów wykorzystywanych przez członka do produkcji\nproduktów lub grup produktów, o których mowa w lit. a, oraz świadczenia usług związanych z tą produkcją;\n9)\n\npolegających na przypisaniu dochodu do zagranicznego zakładu położonego na terytorium Rzeczypospolitej Polskiej\nprzez podatników, o których mowa w art. 3 ust. 2, jeżeli przepisy właściwych umów międzynarodowych, których\nstroną jest Rzeczpospolita Polska, przewidują, że dochody te mogą być opodatkowane tylko w państwie innym niż\nRzeczpospolita Polska;\n\n10) polegających wyłącznie na dokonaniu rozliczenia pomiędzy podmiotami powiązanymi wydatków poniesionych\nna rzecz podmiotu niepowiązanego, jeżeli łącznie są spełnione następujące warunki:\na)\n\nnie powstaje wartość dodana i rozliczenie następuje bez uwzględniania marży lub narzutu zysku,\n\nb) rozliczenie nie jest związane bezpośrednio z inną transakcją kontrolowaną,\nc)\n\nrozliczenie nastąpiło niezwłocznie po dokonaniu zapłaty na rzecz podmiotu niepowiązanego,\n\nd) podmiot powiązany nie jest podmiotem mającym miejsce zamieszkania, siedzibę lub zarząd na terytorium lub\nw kraju stosującym szkodliwą konkurencję podatkową\n– przy czym w przypadku zastosowania klucza alokacji przepis art. 11f ust. 1 pkt 3 stosuje się odpowiednio;\n2024-01-03\n\nDziennik Ustaw\n\n– 32 –\n\nPoz. 2805\n\n11) stanowiących usługi o niskiej wartości dodanej – w przypadku spełnienia warunków określonych w art. 11f;\n12) dotyczących pożyczki, kredytu lub emisji obligacji – w przypadku spełnienia warunków określonych w art. 11g."
+
+[[jednostka.wersja]]
+od = 2025-01-17
+do = 2026-03-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "d4abc91c0097acff1681c141ebe9673e473caeb1647548877d5937ba3cdc9c0d"
+tresc = "Art. 11n. Obowiązek sporządzenia lokalnej dokumentacji cen transferowych, o którym mowa w art. 11k ust. 1, nie ma\nzastosowania do transakcji kontrolowanych:\n1)   zawieranych wyłącznie przez podmioty powiązane mające miejsce zamieszkania, siedzibę lub zarząd na terytorium\nRzeczypospolitej Polskiej w roku podatkowym, w którym każdy z tych podmiotów powiązanych spełnia łącznie\nnastępujące warunki:\na)   nie korzysta ze zwolnienia, o którym mowa w art. 6,\nb) nie korzysta ze zwolnienia, o którym mowa w art. 17 ust. 1 pkt 34 i 34a,\nc)   nie poniósł straty podatkowej;\n1a) zawieranych wyłącznie:\na)   pomiędzy położonymi na terytorium Rzeczypospolitej Polskiej zagranicznymi zakładami podmiotów powiązanych mających miejsce zamieszkania, siedzibę lub zarząd na terytorium innego niż Rzeczpospolita Polska państwa\nczłonkowskiego Unii Europejskiej lub innego państwa należącego do Europejskiego Obszaru Gospodarczego,\nb) przez położony na terytorium Rzeczypospolitej Polskiej zagraniczny zakład podmiotu mającego miejsce zamieszkania, siedzibę lub zarząd na terytorium innego niż Rzeczpospolita Polska państwa członkowskiego Unii Europejskiej\nlub innego państwa należącego do Europejskiego Obszaru Gospodarczego z podmiotem powiązanym mającym\nmiejsce zamieszkania, siedzibę lub zarząd na terytorium Rzeczypospolitej Polskiej\n– w roku podatkowym, w którym przychody lub koszty uzyskania przychodów powstałe w wyniku takich transakcji\nkontrolowanych zostały przypisane do zagranicznego zakładu pod warunkiem, że żaden z podmiotów powiązanych\nw zakresie tych przychodów lub kosztów przypisanych do zagranicznego zakładu nie korzysta ze zwolnień, o których\nmowa w art. 6 i art. 17 ust. 1 pkt 34 i 34a, i nie poniósł straty podatkowej;\n2)   objętych uprzednim porozumieniem cenowym, porozumieniem inwestycyjnym, o którym mowa w art. 20zs § 1 Ordynacji podatkowej, albo porozumieniem podatkowym, o którym mowa w art. 20zb pkt 2 Ordynacji podatkowej, za okres,\nktórego takie porozumienie dotyczy;\n3)   których wartość w całości trwale nie stanowi przychodu albo kosztu uzyskania przychodu, z wyłączeniem transakcji\nfinansowych, transakcji kapitałowych oraz transakcji dotyczących inwestycji, środków trwałych lub wartości niematerialnych i prawnych;\n4)   między spółkami tworzącymi podatkową grupę kapitałową;\n5)   w przypadku gdy powiązania wynikają wyłącznie z powiązania ze Skarbem Państwa lub jednostkami samorządu terytorialnego lub ich związkami;\n6)   w których cena została ustalona w trybie przetargu nieograniczonego na podstawie ustawy z dnia 11 września 2019 r. –\nPrawo zamówień publicznych (Dz. U. z 2024 r. poz. 1320);\n7)   realizowanych między grupą producentów rolnych wpisaną do rejestru, o którym mowa w art. 9 ust. 1 ustawy z dnia\n15 września 2000 r. o grupach producentów rolnych i ich związkach oraz o zmianie innych ustaw (Dz. U. z 2023 r.\npoz. 1145), a jej członkami, dotyczących odpłatnego zbycia:\na)   na rzecz grupy producentów rolnych produktów lub grup produktów wyprodukowanych w gospodarstwach członków takiej grupy,\nb) przez grupę producentów rolnych na rzecz jej członków towarów wykorzystywanych przez członka do produkcji\nproduktów lub grup produktów, o których mowa w lit. a, oraz świadczenia usług związanych z tą produkcją;\n8)   realizowanych między wstępnie uznaną grupą producentów owoców i warzyw lub uznaną organizacją producentów\nowoców i warzyw, działających na podstawie ustawy z dnia 19 grudnia 2003 r. o organizacji rynków owoców i warzyw\noraz rynku chmielu (Dz. U. z 2023 r. poz. 1318), a jej członkami, dotyczących odpłatnego zbycia:\na)   na rzecz takiej grupy lub organizacji produktów lub grup produktów wyprodukowanych w gospodarstwach członków takiej grupy lub organizacji,\nb) przez taką grupę lub organizację na rzecz jej członków towarów wykorzystywanych przez członka do produkcji\nproduktów lub grup produktów, o których mowa w lit. a, oraz świadczenia usług związanych z tą produkcją;\nDziennik Ustaw                                                – 30 –                                                     Poz. 278\n\n9)   polegających na przypisaniu dochodu do zagranicznego zakładu położonego na terytorium Rzeczypospolitej Polskiej\nprzez podatników, o których mowa w art. 3 ust. 2, jeżeli przepisy właściwych umów międzynarodowych, których\nstroną jest Rzeczpospolita Polska, przewidują, że dochody te mogą być opodatkowane tylko w państwie innym niż\nRzeczpospolita Polska;\n10) polegających wyłącznie na dokonaniu rozliczenia pomiędzy podmiotami powiązanymi wydatków poniesionych\nna rzecz podmiotu niepowiązanego, jeżeli łącznie są spełnione następujące warunki:\na)   nie powstaje wartość dodana i rozliczenie następuje bez uwzględniania marży lub narzutu zysku,\nb) rozliczenie nie jest związane bezpośrednio z inną transakcją kontrolowaną,\nc)   rozliczenie nastąpiło niezwłocznie po dokonaniu zapłaty na rzecz podmiotu niepowiązanego,\nd) podmiot powiązany nie jest podmiotem mającym miejsce zamieszkania, siedzibę lub zarząd na terytorium lub\nw kraju stosującym szkodliwą konkurencję podatkową\n– przy czym w przypadku zastosowania klucza alokacji przepis art. 11f ust. 1 pkt 3 stosuje się odpowiednio;\n11) stanowiących usługi o niskiej wartości dodanej – w przypadku spełnienia warunków określonych w art. 11f;\n12) dotyczących pożyczki, kredytu lub emisji obligacji – w przypadku spełnienia warunków określonych w art. 11g."
+
+[[jednostka.wersja]]
+od = 2026-03-18
+eli_tekstu = "DU/2026/554"
+stan_prawny = 2026-03-18
+sha256 = "fdfe42ccfa34e29ed74212fc1bec1854e4960dc195a853a0489c33268bfc6180"
+tresc = "Art. 11n. Obowiązek sporządzenia lokalnej dokumentacji cen transferowych, o którym mowa w art. 11k ust. 1, nie ma zastosowania do transakcji kontrolowanych:\n1) zawieranych wyłącznie przez podmioty powiązane mające miejsce zamieszkania, siedzibę lub zarząd na terytorium Rzeczypospolitej Polskiej w roku podatkowym, w którym każdy z tych podmiotów powiązanych spełnia łącznie następujące warunki:\na) nie korzysta ze zwolnienia, o którym mowa w art. 6,\nb) nie korzysta ze zwolnienia, o którym mowa w art. 17 ust. 1 pkt 34 i 34a,\nc) nie poniósł straty podatkowej;\n1a) zawieranych wyłącznie:\na) pomiędzy położonymi na terytorium Rzeczypospolitej Polskiej zagranicznymi zakładami podmiotów powiązanych mających miejsce zamieszkania, siedzibę lub zarząd na terytorium innego niż Rzeczpospolita Polska państwa członkowskiego Unii Europejskiej lub innego państwa należącego do Europejskiego Obszaru Gospodarczego,\nb) przez położony na terytorium Rzeczypospolitej Polskiej zagraniczny zakład podmiotu mającego miejsce zamieszkania, siedzibę lub zarząd na terytorium innego niż Rzeczpospolita Polska państwa członkowskiego Unii Europejskiej lub innego państwa należącego do Europejskiego Obszaru Gospodarczego z podmiotem powiązanym mającym miejsce zamieszkania, siedzibę lub zarząd na terytorium Rzeczypospolitej Polskiej\n– w roku podatkowym, w którym przychody lub koszty uzyskania przychodów powstałe w wyniku takich transakcji kontrolowanych zostały przypisane do zagranicznego zakładu pod warunkiem, że żaden z podmiotów powiązanych w zakresie tych przychodów lub kosztów przypisanych do zagranicznego zakładu nie korzysta ze zwolnień, o których mowa w art. 6 i art. 17 ust. 1 pkt 34 i 34a, i nie poniósł straty podatkowej;\n2) objętych uprzednim porozumieniem cenowym, porozumieniem inwestycyjnym, o którym mowa w art. 20zs § 1 Ordynacji podatkowej, albo porozumieniem podatkowym, o którym mowa w art. 20zb pkt 2 Ordynacji podatkowej, za okres, którego takie porozumienie dotyczy;\n3) których wartość w całości trwale nie stanowi przychodu albo kosztu uzyskania przychodu, z wyłączeniem transakcji finansowych, transakcji kapitałowych oraz transakcji dotyczących inwestycji, środków trwałych lub wartości niematerialnych i prawnych;\n4) między spółkami tworzącymi podatkową grupę kapitałową;\n5) w przypadku gdy powiązania wynikają wyłącznie z powiązania ze Skarbem Państwa lub jednostkami samorządu terytorialnego lub ich związkami;\n6) w których cena została ustalona w trybie przetargu nieograniczonego na podstawie ustawy z dnia 11 września 2019 r. – Prawo zamówień publicznych (Dz. U. z 2024 r. poz. 1320, z późn. zm.);\n7) realizowanych między grupą producentów rolnych wpisaną do rejestru, o którym mowa w art. 9 ust. 1 ustawy z dnia 15 września 2000 r. o grupach producentów rolnych i ich związkach oraz o zmianie innych ustaw (Dz. U. z 2023 r. poz. 1145), a jej członkami, dotyczących odpłatnego zbycia:\na) na rzecz grupy producentów rolnych produktów lub grup produktów wyprodukowanych w gospodarstwach członków takiej grupy,\nb) przez grupę producentów rolnych na rzecz jej członków towarów wykorzystywanych przez członka do produkcji produktów lub grup produktów, o których mowa w lit. a, oraz świadczenia usług związanych z tą produkcją;\n8) realizowanych między wstępnie uznaną grupą producentów owoców i warzyw lub uznaną organizacją producentów owoców i warzyw, działających na podstawie ustawy z dnia 19 grudnia 2003 r. o organizacji rynków owoców i warzyw oraz rynku chmielu (Dz. U. z 2023 r. poz. 1318), a jej członkami, dotyczących odpłatnego zbycia:\na) na rzecz takiej grupy lub organizacji produktów lub grup produktów wyprodukowanych w gospodarstwach członków takiej grupy lub organizacji,\nb) przez taką grupę lub organizację na rzecz jej członków towarów wykorzystywanych przez członka do produkcji produktów lub grup produktów, o których mowa w lit. a, oraz świadczenia usług związanych z tą produkcją;\n9) polegających na przypisaniu dochodu do zagranicznego zakładu położonego na terytorium Rzeczypospolitej Polskiej przez podatników, o których mowa w art. 3 ust. 2, jeżeli przepisy właściwych umów międzynarodowych, których stroną jest Rzeczpospolita Polska, przewidują, że dochody te mogą być opodatkowane tylko w państwie innym niż Rzeczpospolita Polska;\n10) polegających wyłącznie na dokonaniu rozliczenia pomiędzy podmiotami powiązanymi wydatków poniesionych na rzecz podmiotu niepowiązanego, jeżeli łącznie są spełnione następujące warunki:\na) nie powstaje wartość dodana i rozliczenie następuje bez uwzględniania marży lub narzutu zysku,\nb) rozliczenie nie jest związane bezpośrednio z inną transakcją kontrolowaną,\nc) rozliczenie nastąpiło niezwłocznie po dokonaniu zapłaty na rzecz podmiotu niepowiązanego,\nd) podmiot powiązany nie jest podmiotem mającym miejsce zamieszkania, siedzibę lub zarząd na terytorium lub w kraju stosującym szkodliwą konkurencję podatkową\n– przy czym w przypadku zastosowania klucza alokacji przepis art. 11f ust. 1 pkt 3 stosuje się odpowiednio;\n11) stanowiących usługi o niskiej wartości dodanej – w przypadku spełnienia warunków określonych w art. 11f;\n12) dotyczących pożyczki, kredytu lub emisji obligacji – w przypadku spełnienia warunków określonych w art. 11g."
+
+[[jednostka]]
 jednostka = "art. 11n pkt 11"
 
 [[jednostka.wersja]]
@@ -202,6 +392,104 @@ eli_tekstu = "DU/2025/278"
 stan_prawny = 2025-01-17
 sha256 = "378541490b181894bae7826ca84b1658fbd9be5b1df2ce1728c536e8ec747b39"
 tresc = "12) dotyczących pożyczki, kredytu lub emisji obligacji – w przypadku spełnienia warunków określonych w art. 11g."
+
+[[jednostka]]
+jednostka = "art. 11o ust. 1"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "58b0c107dac762039841ce9d84644cc8b034494007dd2bac9cad5cc456d86d54"
+tresc = "1. Do sporządzenia lokalnej dokumentacji cen transferowych są obowiązani także podatnicy i spółki niebędące\nosobami prawnymi dokonujący transakcji, innej niż transakcja kontrolowana, z podmiotem mającym miejsce zamieszkania,\nsiedzibę lub zarząd na terytorium lub w kraju stosującym szkodliwą konkurencję podatkową lub zagranicznym zakładem\npołożonym na terytorium lub w kraju stosującym szkodliwą konkurencję podatkową, jeżeli wartość tej transakcji za rok\npodatkowy, a w przypadku spółek niebędących osobami prawnymi – za rok obrotowy, przekracza:\n1)\n\n2 500 000 zł – w przypadku transakcji finansowej,\n\n2)\n\n500 000 zł – w przypadku transakcji innej niż transakcja finansowa\n\n– przy czym przepisy art. 11k ust. 1 i 3–5, art. 11l, art. 11n pkt 3 i 6–8, art. 11q ust. 1 oraz art. 11r stosuje się odpowiednio."
+
+[[jednostka]]
+jednostka = "art. 11p ust. 1"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "dd65477eb2778f64f5b86f13a3c9ec3c218d223c6cd65ad714498e8603889e5b"
+tresc = "1. Podmioty powiązane, których sprawozdania finansowe są konsolidowane metodą pełną lub proporcjonalną,\nobowiązane do sporządzenia lokalnej dokumentacji cen transferowych, dołączają do tej dokumentacji grupową dokumentację\ncen transferowych, sporządzoną za rok obrotowy, w terminie do końca dwunastego miesiąca po zakończeniu roku podatkowego, jeżeli należą do grupy podmiotów powiązanych:\n1)\n\ndla której jest sporządzane skonsolidowane sprawozdanie finansowe;\n\n2)\n\nktórej skonsolidowane przychody przekroczyły w poprzednim roku obrotowym kwotę 200 000 000 zł lub jej równowartość."
+
+[[jednostka]]
+jednostka = "art. 11p ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "a4b07710c76bc0b6b5fe7b0cdac2b91733bb44f164e22ca244cfed0f87408160"
+tresc = "2)\n\nktórej skonsolidowane przychody przekroczyły w poprzednim roku obrotowym kwotę 200 000 000 zł lub jej równowartość."
+
+[[jednostka]]
+jednostka = "art. 11q ust. 3a pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "8aca20b30e0fdb40b005d7f4241ac391b68306d636b1aa908d31e28047f91234"
+tresc = "1)\n\ntransakcji kontrolowanych zawieranych przez podmioty powiązane będące mikroprzedsiębiorcą lub małym przedsiębiorcą w rozumieniu odpowiednio art. 7 ust. 1 pkt 1 i 2 ustawy z dnia 6 marca 2018 r. – Prawo przedsiębiorców,"
+
+[[jednostka]]
+jednostka = "art. 11q ust. 3a pkt 2"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "72ff464162e6b9964a3391791a72ef9f1dc7f0bb6e043f27702429e9517995c2"
+tresc = "2)\n\ntransakcji innych niż transakcje kontrolowane, o których mowa w art. 11o ust. 1\n\n– lokalna dokumentacja cen transferowych może nie zawierać analizy porównawczej lub analizy zgodności."
+
+[[jednostka]]
+jednostka = "art. 11q ust. 3b"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "1fd1f625b6ddf999a8aff2d06aca89e217032a6964c1553289297c892a1bbd27"
+tresc = "3b. Przepis ust. 3a pkt 1 ma zastosowanie w przypadku przedsiębiorcy, który w ostatnim roku podatkowym spełnił\nwarunki określone w art. 7 ust. 1 pkt 1 albo 2 ustawy z dnia 6 marca 2018 r. – Prawo przedsiębiorców."
+
+[[jednostka]]
+jednostka = "art. 11r"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+do = 2026-03-17
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "1f4f10220b909bee923fcb32c188f7fa670478a645bf6196a3b4296685a02e83"
+tresc = "Art. 11r. Analiza porównawcza oraz analiza zgodności podlegają aktualizacji nie rzadziej niż co 3 lata, chyba że\nzmiana otoczenia ekonomicznego w stopniu znacznie wpływającym na sporządzoną analizę uzasadnia dokonanie aktualizacji w roku zaistnienia tej zmiany."
+
+[[jednostka.wersja]]
+od = 2026-03-18
+eli_tekstu = "DU/2026/554"
+stan_prawny = 2026-03-18
+sha256 = "8a176be4dd0f39a9bf008dbaafe53ea08ed1500b73f9ca7b7dbe5b820c63e7d3"
+tresc = "Art. 11r. Analiza porównawcza oraz analiza zgodności podlegają aktualizacji nierzadziej niż co 3 lata, chyba że zmiana otoczenia ekonomicznego w stopniu znacznie wpływającym na sporządzoną analizę uzasadnia dokonanie aktualizacji w roku zaistnienia tej zmiany."
+
+[[jednostka]]
+jednostka = "art. 11s ust. 1"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "552c7f378c7f447f25c87abb766f073b4fa89fed215c32fc4d9b9d3fbf94d626"
+tresc = "1. Podmioty powiązane, które są obowiązane do sporządzania lokalnej dokumentacji cen transferowych lub\ngrupowej dokumentacji cen transferowych, przedkładają, na żądanie organów podatkowych, tę dokumentację, w terminie\n14 dni od dnia doręczenia tego żądania."
+
+[[jednostka]]
+jednostka = "art. 11s ust. 3"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "644d4278671d4b5fd08e8735145838e1ca87872451b09ebf006f505c07d8938a"
+tresc = "3. Organ podatkowy może wystąpić z żądaniem, o którym mowa w ust. 1, po upływie terminu, o którym mowa\nw art. 11k ust. 1, a w przypadku grupowej dokumentacji cen transferowych – po upływie terminu, o którym mowa w art. 11p\nust. 1."
 
 [[jednostka]]
 jednostka = "art. 15d ust. 1"
@@ -256,6 +544,14 @@ tresc = "1)   została dokonana przelewem na rachunek inny niż zawarty na dzie�
 jednostka = "art. 16 ust. 1 pkt 4"
 
 [[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "0844604a23f85180089293e6d8d11fcf2fc58c4a7a67fc9d5cadd0449888bb51"
+tresc = "4)\n\nodpisów z tytułu zużycia samochodu osobowego, dokonywanych według zasad określonych w art. 16a–16m, w części\nustalonej od wartości samochodu przewyższającej kwotę:\na)\n\n225 000 zł – w przypadku samochodu osobowego będącego pojazdem elektrycznym w rozumieniu art. 2 pkt 12\nustawy z dnia 11 stycznia 2018 r. o elektromobilności i paliwach alternatywnych (Dz. U. z 2023 r. poz. 875, 1394,\n1506 i 1681) oraz w przypadku samochodu osobowego będącego pojazdem napędzanym wodorem w rozumieniu\nart. 2 pkt 15 tej ustawy,\n\nb)36) 150 000 zł – w przypadku pozostałych samochodów osobowych;\nb)37) 150 000 zł – jeśli emisja CO2 silnika spalinowego samochodu osobowego, określona na podstawie danych\nzawartych w centralnej ewidencji pojazdów, o której mowa w art. 80a ustawy z dnia 20 czerwca 1997 r. –\nPrawo o ruchu drogowym (Dz. U. z 2023 r. poz. 1047, z późn. zm.38)), wynosi mniej niż 50 g na kilometr,\nc)39) 100 000 zł – jeśli emisja CO2 silnika spalinowego samochodu osobowego, określona na podstawie danych\nzawartych w centralnej ewidencji pojazdów, o której mowa w art. 80a ustawy z dnia 20 czerwca 1997 r. –\nPrawo o ruchu drogowym, jest równa lub wyższa niż 50 g na kilometr;"
+
+[[jednostka.wersja]]
 od = 2025-01-17
 do = 2026-03-17
 eli_tekstu = "DU/2025/278"
@@ -282,6 +578,14 @@ tresc = "49a) dotyczących samochodu osobowego opłat wynikających z umowy leas
 
 [[jednostka]]
 jednostka = "art. 16 ust. 1 pkt 51"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "31e399f7bb42001a901bdf56d674686691d16385ce29ff4496a023d0d2931154"
+tresc = "51) 25% poniesionych wydatków, z zastrzeżeniem pkt 30, z tytułu kosztów używania samochodu osobowego na potrzeby\ndziałalności gospodarczej – jeżeli samochód osobowy jest wykorzystywany również do celów niezwiązanych z działalnością gospodarczą prowadzoną przez podatnika;"
 
 [[jednostka.wersja]]
 od = 2025-01-17
@@ -454,6 +758,14 @@ tresc = "18. Podatnicy mogą nie wpłacać zaliczki obliczonej według zasad okr
 jednostka = "art. 25 ust. 1a"
 
 [[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "5246e585e14b17e67b0e8c9aa2e4c52991c037f2fe0446e6202de1e49b8e4841"
+tresc = "1a. Zaliczki miesięczne, o których mowa w ust. 1, podatnik wpłaca w terminie do 20 dnia każdego miesiąca za miesiąc\npoprzedni, z zastrzeżeniem ust. 2a. Zaliczkę za ostatni miesiąc roku podatkowego podatnik wpłaca w terminie do 20 dnia\npierwszego miesiąca następnego roku podatkowego. Podatnik nie wpłaca zaliczki za ostatni miesiąc, jeżeli przed upływem\nterminu do jej wpłaty złoży zeznanie i dokona zapłaty podatku na zasadach określonych w art. 27 ust. 1."
+
+[[jednostka.wersja]]
 od = 2025-01-17
 do = 2026-03-17
 eli_tekstu = "DU/2025/278"
@@ -469,6 +781,90 @@ sha256 = "15635dec1a0781d4d27e1043311eab3a2ec80f6d98f406863d1353121f1ac860"
 tresc = "1a. Zaliczki miesięczne, o których mowa w ust. 1, podatnik wpłaca w terminie do 20 dnia każdego miesiąca za miesiąc poprzedni, z zastrzeżeniem ust. 2a. Zaliczkę za ostatni miesiąc roku podatkowego podatnik wpłaca w terminie do 20 dnia pierwszego miesiąca następnego roku podatkowego. Podatnik nie wpłaca zaliczki za ostatni miesiąc, jeżeli przed upływem terminu do jej wpłaty złoży zeznanie i dokona zapłaty podatku na zasadach określonych w art. 27 ust. 1."
 
 [[jednostka]]
+jednostka = "art. 27 ust. 1"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "50d997beb0bced578eb2260c3b395efd68e5628b6bb6baf4cc334028ed47ef26"
+tresc = "1. Podatnicy, z wyjątkiem zwolnionych od podatku na podstawie art. 6 ust. 1, z zastrzeżeniem ust. 1d i 1da,\nart. 17 ust. 1 pkt 4a lit. a oraz przepisów ustawy wymienionej w art. 40 ust. 2 pkt 8, są obowiązani, z zastrzeżeniem ust. 2a,\nskładać urzędom skarbowym zeznanie, według ustalonego wzoru, o wysokości dochodu osiągniętego (straty poniesionej)\nw roku podatkowym – do końca trzeciego miesiąca roku następnego i w tym terminie wpłacić podatek należny albo różnicę\nmiędzy podatkiem należnym od dochodu wykazanego w zeznaniu a sumą zapłaconych zaliczek za okres od początku roku."
+
+[[jednostka]]
+jednostka = "art. 28c pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "45676a4f03ba5af83aa91fb967d1796251dd14b8bfce5e7eff6bc8e07160f2ab"
+tresc = "1)\n\npodmiotach powiązanych – oznacza to podmioty powiązane w rozumieniu art. 11a ust. 1 pkt 4, przy czym wielkość\nudziałów i praw, o których mowa w art. 11a ust. 2 pkt 1 lit. a–c, wynosi, z zastrzeżeniem art. 28j ust. 1 pkt 2 lit. g,\nco najmniej 5%;"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "e1526d0685329532e9f36be258c1a0c1ade1b3a5484ef8b8113f96c5c2e97cda"
+tresc = "1)   podmiotach powiązanych – oznacza to podmioty powiązane w rozumieniu art. 11a ust. 1 pkt 4, przy czym wielkość\nudziałów i praw, o których mowa w art. 11a ust. 2 pkt 1 lit. a–c, wynosi, z zastrzeżeniem art. 28j ust. 1 pkt 2 lit. g,\nco najmniej 5 %;"
+
+[[jednostka]]
+jednostka = "art. 28c pkt 2a"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "ef6da92d524212516668eb980f9074258d10ebfd8d25c6eaf1fddf3e56e2baa8"
+tresc = "2a) przeciętnym miesięcznym wynagrodzeniu w sektorze przedsiębiorstw – oznacza to przeciętne miesięczne wynagrodzenie w sektorze przedsiębiorstw, włącznie z wypłatami z zysku, w trzecim kwartale roku kalendarzowego poprzedzającego pierwszy dzień roku podatkowego, ogłaszane przez Prezesa Głównego Urzędu Statystycznego w Dzienniku\nUrzędowym Rzeczypospolitej Polskiej „Monitor Polski”;"
+
+[[jednostka]]
+jednostka = "art. 28d ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "70ba9ae81028656597e85c3f61129f37c9195f0a93244479eea64dc830f402bd"
+tresc = "2)\n\nw kapitale własnym:\na)\n\nkwoty zysków niepodzielonych i kwoty zysków podzielonych odniesione na kapitały, wypracowanych w latach\nopodatkowania ryczałtem, oraz\n\nb) kwoty niepokrytych strat poniesionych w latach opodatkowania ryczałtem."
+
+[[jednostka]]
+jednostka = "art. 28d ust. 2"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "712064c8cb217ff803b27f9e17c636ea95b856d048dc26367a56b4d845cde695"
+tresc = "2. Podatnik i jego następca prawny są obowiązani wykazywać wyodrębnienie w kapitale własnym zysków lub strat,\no których mowa w ust. 1 pkt 2, w sprawozdaniu finansowym sporządzanym zgodnie z przepisami o rachunkowości do roku\nwypłaty tych zysków lub pokrycia tych strat."
+
+[[jednostka.wersja]]
+od = 2025-01-17
+do = 2026-03-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "54bd04c43d2e4147e771600ab68ecf3444bfe0e91a2835055b77cd49aa946b81"
+tresc = "2. Podatnik i jego następca prawny są obowiązani wykazywać wyodrębnienie w kapitale własnym zysków lub strat,\no których mowa w ust. 1 pkt 2, w sprawozdaniu finansowym sporządzanym zgodnie z przepisami o rachunkowości do roku\nwypłaty tych zysków lub pokrycia tych strat.\nDziennik Ustaw                                             – 160 –                                                  Poz. 278"
+
+[[jednostka.wersja]]
+od = 2026-03-18
+eli_tekstu = "DU/2026/554"
+stan_prawny = 2026-03-18
+sha256 = "4f1bcbc660e3e3fe8ea5cd8143331ebb772d191177da71faf30c3c9aecb547f5"
+tresc = "2. Podatnik i jego następca prawny są obowiązani wykazywać wyodrębnienie w kapitale własnym zysków lub strat, o których mowa w ust. 1 pkt 2, w sprawozdaniu finansowym sporządzanym zgodnie z przepisami o rachunkowości do roku wypłaty tych zysków lub pokrycia tych strat."
+
+[[jednostka]]
+jednostka = "art. 28e ust. 1"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "96491e187c40d4bcd56b66d756207d535b9612b6e11416de767330bfc6d9e520"
+tresc = "1. Rokiem podatkowym podatnika opodatkowanego ryczałtem jest rok obrotowy w rozumieniu przepisów\no rachunkowości."
+
+[[jednostka]]
 jednostka = "art. 28h ust. 1"
 
 [[jednostka.wersja]]
@@ -479,7 +875,499 @@ sha256 = "d3d82fb80414e5b40d3ef682603f9f7f1e33a1a2bcd093f975240b8ccecb0f2b"
 tresc = "1. Podatnik opodatkowany ryczałtem nie podlega opodatkowaniu na zasadach określonych w art. 19, art. 24b,\nart. 24ca i art. 24d."
 
 [[jednostka]]
+jednostka = "art. 28h ust. 2"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "aad851b79c08dd6dc8a199aa082cd3c07b1405aee751f5f4ce84a83951dbe20d"
+tresc = "2. Do podatnika opodatkowanego ryczałtem przepisy rozdziału 3a stosuje się odpowiednio, przy czym kwoty niezaliczane do kosztów uzyskania przychodów lub zaliczane do dochodów (przychodów) na podstawie art. 16o ust. 1, art. 16p\nust. 1 i 2, art. 16q, art. 16r, art. 16t ust. 1 oraz art. 16u ust. 2 uznaje się za dochód z tytułu nieujawnionych operacji gospodarczych."
+
+[[jednostka]]
+jednostka = "art. 28j ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "f2a9a527a7fe27d3eec6073976ccae6dce83114b3630107054c7024b514ffc53"
+tresc = "2)\n\nmniej niż 50% przychodów z działalności osiągniętych w poprzednim roku podatkowym, liczonych z uwzględnieniem\nkwoty należnego podatku od towarów i usług, pochodzi:\na)\n\nz wierzytelności,\n\nb) z odsetek i pożytków od wszelkiego rodzaju pożyczek,\nc)\n\nz części odsetkowej raty leasingowej,\n\nd) z poręczeń i gwarancji,\ne)\n\nz praw autorskich lub praw własności przemysłowej, w tym z tytułu zbycia tych praw,\n\nf)\n\nze zbycia i realizacji praw z instrumentów finansowych,\n\ng) z transakcji z podmiotami powiązanymi w rozumieniu art. 11a ust. 1 pkt 4 – w przypadku gdy w związku z tymi\ntransakcjami nie jest wytwarzana wartość dodana pod względem ekonomicznym lub wartość ta jest znikoma;"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "3511375be268749a1a61a60db96379d9f8dbee8783674b59568abe65012ed961"
+tresc = "2)   mniej niż 50 % przychodów z działalności osiągniętych w poprzednim roku podatkowym, liczonych z uwzględnieniem\nkwoty należnego podatku od towarów i usług, pochodzi:\na)   z wierzytelności,\nb) z odsetek i pożytków od wszelkiego rodzaju pożyczek,\nc)   z części odsetkowej raty leasingowej,\nd) z poręczeń i gwarancji,\ne)   z praw autorskich lub praw własności przemysłowej, w tym z tytułu zbycia tych praw,\nf)   ze zbycia i realizacji praw z instrumentów finansowych,\ng) z transakcji z podmiotami powiązanymi w rozumieniu art. 11a ust. 1 pkt 4 – w przypadku gdy w związku z tymi\ntransakcjami nie jest wytwarzana wartość dodana pod względem ekonomicznym lub wartość ta jest znikoma;"
+
+[[jednostka]]
+jednostka = "art. 28j ust. 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "4ecd6e1a0fb576ccfb6390afdf7a6ef49cf1b672e4cb90b0f80621eb5f27c0ac"
+tresc = "3)\n\npodatnik:\na)\n\nzatrudnia na podstawie umowy o pracę co najmniej 3 osoby w przeliczeniu na pełne etaty, niebędące udziałowcami, akcjonariuszami ani wspólnikami tego podatnika, przez okres co najmniej 300 dni w roku podatkowym,\na w przypadku gdy rokiem podatkowym nie jest okres kolejnych dwunastu miesięcy kalendarzowych – przez\nco najmniej 82% dni przypadających w roku podatkowym, lub\n\nb) ponosi miesięcznie wydatki w kwocie stanowiącej co najmniej trzykrotność przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw z tytułu wypłaty wynagrodzeń na rzecz zatrudnionych na podstawie umowy\ninnej niż umowa o pracę co najmniej 3 osób fizycznych, niebędących udziałowcami, akcjonariuszami ani wspólnikami tego podatnika, jeżeli w związku z wypłatą tych wynagrodzeń podatnik jest płatnikiem podatku dochodowego od osób fizycznych lub płatnikiem składek określonych w ustawie z dnia 13 października 1998 r. o systemie\nubezpieczeń społecznych lub ustawie z dnia 27 sierpnia 2004 r. o świadczeniach opieki zdrowotnej finansowanych\nze środków publicznych;\n4)81) prowadzi działalność w formie spółki z ograniczoną odpowiedzialnością, spółki akcyjnej, prostej spółki akcyjnej,\nspółki komandytowej, spółki komandytowo-akcyjnej, której odpowiednio udziałowcami, akcjonariuszami lub wspólnikami są wyłącznie osoby fizyczne nieposiadające praw majątkowych związanych z prawem do otrzymania świadczenia jako założyciele (fundatorzy) lub beneficjenci fundacji, trustu lub innego podmiotu albo stosunku prawnego\no charakterze powierniczym, z wyłączeniem fundatorów i beneficjentów fundacji rodzinnej;"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+do = 2026-03-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "05bfa14e04e2467b951892a56ae229ee917e0cfe5982b21222b196d49ba6ac75"
+tresc = "3)   podatnik:\na)   zatrudnia na podstawie umowy o pracę co najmniej 3 osoby w przeliczeniu na pełne etaty, niebędące udziałowcami, akcjonariuszami ani wspólnikami tego podatnika, przez okres co najmniej 300 dni w roku podatkowym,\na w przypadku gdy rokiem podatkowym nie jest okres kolejnych dwunastu miesięcy kalendarzowych – przez\nco najmniej 82 % dni przypadających w roku podatkowym, lub\nDziennik Ustaw                                            – 161 –                                                 Poz. 278\n\nb) ponosi miesięcznie wydatki w kwocie stanowiącej co najmniej trzykrotność przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw z tytułu wypłaty wynagrodzeń na rzecz zatrudnionych na podstawie umowy\ninnej niż umowa o pracę co najmniej 3 osób fizycznych, niebędących udziałowcami, akcjonariuszami ani wspólnikami tego podatnika, jeżeli w związku z wypłatą tych wynagrodzeń podatnik jest płatnikiem podatku dochodowego od osób fizycznych lub płatnikiem składek określonych w ustawie z dnia 13 października 1998 r. o systemie\nubezpieczeń społecznych lub ustawie z dnia 27 sierpnia 2004 r. o świadczeniach opieki zdrowotnej finansowanych\nze środków publicznych;"
+
+[[jednostka.wersja]]
+od = 2026-03-18
+eli_tekstu = "DU/2026/554"
+stan_prawny = 2026-03-18
+sha256 = "68717a478f1d8d3cbcf7ba07bc23cef15003e95729519ddabb297a39476ac597"
+tresc = "3) podatnik:\na) zatrudnia na podstawie umowy o pracę co najmniej 3 osoby w przeliczeniu na pełne etaty, niebędące udziałowcami, akcjonariuszami ani wspólnikami tego podatnika, przez okres co najmniej 300 dni w roku podatkowym, a w przypadku gdy rokiem podatkowym nie jest okres kolejnych dwunastu miesięcy kalendarzowych – przez co najmniej 82 % dni przypadających w roku podatkowym, lub\nb) ponosi miesięcznie wydatki w kwocie stanowiącej co najmniej trzykrotność przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw z tytułu wypłaty wynagrodzeń na rzecz zatrudnionych na podstawie umowy innej niż umowa o pracę co najmniej 3 osób fizycznych, niebędących udziałowcami, akcjonariuszami ani wspólnikami tego podatnika, jeżeli w związku z wypłatą tych wynagrodzeń podatnik jest płatnikiem podatku dochodowego od osób fizycznych lub płatnikiem składek określonych w ustawie z dnia 13 października 1998 r. o systemie ubezpieczeń społecznych lub ustawie z dnia 27 sierpnia 2004 r. o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych;"
+
+[[jednostka]]
+jednostka = "art. 28j ust. 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "432190ffac92bfdebc32746f5cd9661c7a865dbac7cc06b9f4fb0b8a6d56f0e6"
+tresc = "4)   prowadzi działalność w formie spółki z ograniczoną odpowiedzialnością, spółki akcyjnej, prostej spółki akcyjnej,\nspółki komandytowej, spółki komandytowo-akcyjnej, której odpowiednio udziałowcami, akcjonariuszami lub wspólnikami są wyłącznie osoby fizyczne nieposiadające praw majątkowych związanych z prawem do otrzymania świadczenia jako założyciele (fundatorzy) lub beneficjenci fundacji, trustu lub innego podmiotu albo stosunku prawnego\no charakterze powierniczym, z wyłączeniem fundatorów i beneficjentów fundacji rodzinnej;"
+
+[[jednostka]]
+jednostka = "art. 28j ust. 1 pkt 5"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "3d1d2b2884c4e3e7d85e6d04dba4f0e9a5df162ed11300dc1255515b6bf06140"
+tresc = "5)\n\nnie posiada udziałów (akcji) w kapitale innej spółki, tytułów uczestnictwa w funduszu inwestycyjnym lub w instytucji\nwspólnego inwestowania, ogółu praw i obowiązków w spółce niebędącej osobą prawną oraz innych praw majątkowych\nzwiązanych z prawem do otrzymania świadczenia jako założyciel (fundator) lub beneficjent fundacji, trustu lub innego\npodmiotu albo stosunku prawnego o charakterze powierniczym;"
+
+[[jednostka]]
+jednostka = "art. 28j ust. 1 pkt 6"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "2466eea669cbd428f04dec5effb8e3c5679a58cfb2fa3483fa3b6dd8a25677d0"
+tresc = "6)\n\nnie sporządza za okres opodatkowania ryczałtem sprawozdań finansowych zgodnie z MSR na podstawie art. 45 ust. 1a\ni 1b ustawy o rachunkowości;"
+
+[[jednostka]]
+jednostka = "art. 28j ust. 1 pkt 7"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "d141fa493feaa7f64e3728ffd663badd66fbdc29297e19c2ae058eebc3cfd4ce"
+tresc = "7)\n\nzłoży zawiadomienie o wyborze opodatkowania ryczałtem, według ustalonego wzoru, do właściwego naczelnika\nurzędu skarbowego w terminie do końca pierwszego miesiąca pierwszego roku podatkowego, w którym ma być opodatkowany ryczałtem."
+
+[[jednostka]]
+jednostka = "art. 28j ust. 2 pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "e7eb3b630b587676dd0a0611d48528d6b74089a1c5c5b194fe805223fc302bd5"
+tresc = "1)\n\nwarunek, o którym mowa w ust. 1 pkt 2, uznaje się za spełniony w pierwszym roku podatkowym opodatkowania\nryczałtem;"
+
+[[jednostka]]
+jednostka = "art. 28j ust. 2 pkt 2"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "4770df9190e866922c4da79d8e7eb612b17f1753a7c85db6e1fd1527e2690dc9"
+tresc = "2)\n\nwarunek, o którym mowa w ust. 1 pkt 3, nie dotyczy roku rozpoczęcia tej działalności i 2 lat podatkowych bezpośrednio po nim następujących, z tym że począwszy od drugiego roku podatkowego podatnik jest obowiązany do corocznego\nzwiększenia zatrudnienia o co najmniej 1 etat w pełnym wymiarze czasu pracy aż do osiągnięcia wielkości zatrudnienia\nokreślonej w tym przepisie."
+
+[[jednostka]]
+jednostka = "art. 28j ust. 3 pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "5a5d600c45ae4b4efc788a25a71e9225125ed38f68c700d4ec83411460bc8201"
+tresc = "1)\n\nlit. a, uznaje się za spełniony, jeżeli mały podatnik zatrudnia na podstawie umowy o pracę co najmniej 1 osobę w przeliczeniu na pełne etaty, niebędącą udziałowcem, akcjonariuszem ani wspólnikiem tego podatnika, przez okres wskazany w tym przepisie;"
+
+[[jednostka]]
+jednostka = "art. 28j ust. 3 pkt 2"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "99c184acef46bb8d7bf315178082aa18150ceb0edb44bea2e38463d4ede099f4"
+tresc = "2)\n\nlit. b, uznaje się za spełniony, jeżeli mały podatnik ponosi miesięcznie wydatki w kwocie stanowiącej co najmniej\nprzeciętne miesięczne wynagrodzenie w sektorze przedsiębiorstw z tytułu wypłaty wynagrodzenia na rzecz zatrudnionej na podstawie umowy innej niż umowa o pracę co najmniej 1 osoby fizycznej, niebędącej udziałowcem, akcjonariuszem ani wspólnikiem tego podatnika oraz w związku z wypłatą tych wynagrodzeń podatnik jest płatnikiem podatku\ndochodowego od osób fizycznych lub płatnikiem składek określonych w ustawie z dnia 13 października 1998 r. o systemie\nubezpieczeń społecznych lub ustawie z dnia 27 sierpnia 2004 r. o świadczeniach opieki zdrowotnej finansowanych ze\nśrodków publicznych."
+
+[[jednostka]]
+jednostka = "art. 28j ust. 5"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "f6fb26cfc64d97e79bcd90e6bcfa4f0b3b7f37fbae5e6b4308b648419c632429"
+tresc = "5. Podatnik może wybrać opodatkowanie ryczałtem również przed upływem przyjętego przez niego roku podatkowego,\njeżeli na ostatni dzień miesiąca poprzedzającego pierwszy miesiąc opodatkowania ryczałtem zamknie księgi rachunkowe\noraz sporządzi sprawozdanie finansowe zgodnie z przepisami o rachunkowości. W tym przypadku księgi rachunkowe\notwiera się na pierwszy dzień miesiąca opodatkowania ryczałtem. Przepis ust. 1 pkt 7 stosuje się odpowiednio."
+
+[[jednostka]]
+jednostka = "art. 28k ust. 1 pkt 5"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+do = 2026-03-17
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "bb0cf9b217e95e64c29e03023edd1f38b7d0d3fa097e3013afad0522d08dc7d7"
+tresc = "5)\n\npodatników, którzy zostali utworzeni:\na)\n\nw wyniku połączenia lub podziału albo\n\nb) przez osoby prawne, osoby fizyczne albo jednostki organizacyjne niemające osobowości prawnej wnoszące, tytułem\nwkładów niepieniężnych na poczet kapitału podatnika, składniki majątku uzyskane przez te osoby albo jednostki\nw wyniku likwidacji innych podatników, jeżeli te osoby albo jednostki posiadały udziały (akcje) tych innych likwidowanych podatników, albo\nc)\n\nprzez osoby prawne, osoby fizyczne albo jednostki organizacyjne niemające osobowości prawnej, jeżeli w roku\npodatkowym, w którym podatnik został utworzony, lub w roku podatkowym bezpośrednio po nim następującym,\nzostało do niego wniesione na poczet kapitału uprzednio prowadzone przedsiębiorstwo, zorganizowana część\nprzedsiębiorstwa albo składniki majątku tego przedsiębiorstwa o wartości przekraczającej łącznie równowartość\nw złotych kwoty 10 000 euro przeliczonej według średniego kursu euro ogłaszanego przez Narodowy Bank Polski\nw pierwszym dniu roboczym miesiąca poprzedzającego miesiąc, w którym wniesiono te składniki majątku, w zaokrągleniu do 1000 zł, przy czym wartość tych składników oblicza się, stosując odpowiednio przepisy art. 14\n\n– w roku podatkowym, w którym rozpoczęli działalność, oraz w roku podatkowym bezpośrednio po nim następującym,\nnie krócej jednak niż przez okres 24 miesięcy od dnia utworzenia;"
+
+[[jednostka.wersja]]
+od = 2026-03-18
+eli_tekstu = "DU/2026/554"
+stan_prawny = 2026-03-18
+sha256 = "1689ab75332173dc6542f96ee488d592687f159eb9e90750e44e9234acc0f22d"
+tresc = "5) podatników, którzy zostali utworzeni:\na) w wyniku połączenia lub podziału albo\nb) przez osoby prawne, osoby fizyczne albo jednostki organizacyjne niemające osobowości prawnej wnoszące, tytułem wkładów niepieniężnych na poczet kapitału podatnika, składniki majątku uzyskane przez te osoby albo jednostki w wyniku likwidacji innych podatników, jeżeli te osoby albo jednostki posiadały udziały (akcje) tych innych likwidowanych podatników, albo\nc) przez osoby prawne, osoby fizyczne albo jednostki organizacyjne niemające osobowości prawnej, jeżeli w roku podatkowym, w którym podatnik został utworzony, lub w roku podatkowym bezpośrednio po nim następującym, zostało do niego wniesione na poczet kapitału uprzednio prowadzone przedsiębiorstwo, zorganizowana część przedsiębiorstwa albo składniki majątku tego przedsiębiorstwa o wartości przekraczającej łącznie równowartość w złotych kwoty 10 000 euro przeliczonej według średniego kursu euro ogłaszanego przez Narodowy Bank Polski w pierwszym dniu roboczym miesiąca poprzedzającego miesiąc, w którym wniesiono te składniki majątku, w zaokrągleniu do 1000 zł, przy czym wartość tych składników oblicza się, stosując odpowiednio przepisy art. 14\n– w roku podatkowym, w którym rozpoczęli działalność, oraz w roku podatkowym bezpośrednio po nim następującym, niekrócej jednak niż przez okres 24 miesięcy od dnia utworzenia;"
+
+[[jednostka]]
+jednostka = "art. 28m ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "640e6348c2f68e2a16456ec49429e20fa1454e0fb993bd5e642623ff1ecfd84b"
+tresc = "1)\n\nwysokości zysku netto wypracowanego w okresie opodatkowania ryczałtem w części, w jakiej zysk ten został uchwałą\no podziale lub pokryciu wyniku finansowego netto przeznaczony:\na)\n\ndo wypłaty udziałowcom, akcjonariuszom albo wspólnikom (dochód z tytułu podzielonego zysku) lub\n\nb) na pokrycie strat powstałych w okresie poprzedzającym okres opodatkowania ryczałtem (dochód z tytułu zysku\nprzeznaczonego na pokrycie strat);"
+
+[[jednostka]]
+jednostka = "art. 28m ust. 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "19754bf09a41968528a8e0992435676b4fe97fbd8a948819fa73638676fb3ac0"
+tresc = "3)\n\nwysokości wydatków niezwiązanych z działalnością gospodarczą (dochód z tytułu wydatków niezwiązanych z działalnością gospodarczą);"
+
+[[jednostka]]
+jednostka = "art. 28m ust. 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "64941eb439b0001216f8ac72adaa848ee133d9af06c3158aa17c807b4ec15b1c"
+tresc = "4)\n\nnadwyżce wartości rynkowej składników przejmowanego majątku lub wniesionego w drodze wkładu niepieniężnego\nponad wartość podatkową tych składników (dochód z tytułu zmiany wartości składników majątku) – w przypadku\nłączenia, podziału, przekształcenia podmiotów lub wniesienia w drodze wkładu niepieniężnego przedsiębiorstwa lub\njego zorganizowanej części;"
+
+[[jednostka]]
+jednostka = "art. 28m ust. 1 pkt 5"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "83fe158bfddcec8ab33f0d0f6457e99b49f6de132d9378ba7c26ed3940170ccb"
+tresc = "5)\n\nsumie zysków netto osiągniętych w każdym roku podatkowym stosowania opodatkowania ryczałtem w części, w jakiej\nte zyski nie były zyskami podzielonymi lub nie zostały przeznaczone na pokrycie straty (dochód z tytułu zysku netto) –\nw przypadku podatnika, który zakończył opodatkowanie ryczałtem;"
+
+[[jednostka]]
+jednostka = "art. 28m ust. 1 pkt 6"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "2868fcc3e8d13a7df9afab5ecfc7d16459ead27ca447e2305b41b1e0e9a6f6e9"
+tresc = "6)\n\n– 167 –\n\nPoz. 2805\n\nwartości przychodów i kosztów podlegających zgodnie z przepisami o rachunkowości zarachowaniu w roku podatkowym\ni uwzględnieniu w zysku (stracie) netto, które nie zostały uwzględnione w tym zysku (stracie) netto (dochód z tytułu\nnieujawnionych operacji gospodarczych)."
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "78990a2b15f1c3f71a7db83f17f4a4fe35ff7297c80c8106c5cddc79c9922c16"
+tresc = "6)   wartości przychodów i kosztów podlegających zgodnie z przepisami o rachunkowości zarachowaniu w roku podatkowym\ni uwzględnieniu w zysku (stracie) netto, które nie zostały uwzględnione w tym zysku (stracie) netto (dochód z tytułu\nnieujawnionych operacji gospodarczych)."
+
+[[jednostka]]
+jednostka = "art. 28m ust. 2"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "45e4758af2499d87738723430433c310e8ac6f05946684ad7cc37b8e41e7f5f2"
+tresc = "2. Przepis ust. 1 pkt 1 stosuje się odpowiednio do wypłaty zaliczki na poczet przewidywanej dywidendy „(podzielonego zysku)”."
+
+[[jednostka]]
+jednostka = "art. 28m ust. 3"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "d8cc30e7dac9d26120d05a3b7febe3bcd4bbbb03228cde095b919e812fe0ddcd"
+tresc = "3. Przez ukryte zyski, o których mowa w ust. 1 pkt 2, rozumie się świadczenia pieniężne, niepieniężne, odpłatne, nieodpłatne lub częściowo odpłatne, wykonane w związku z prawem do udziału w zysku, inne niż podzielony zysk, których\nbeneficjentem, bezpośrednio lub pośrednio, jest udziałowiec, akcjonariusz albo wspólnik lub podmiot powiązany bezpośrednio lub pośrednio z podatnikiem lub z tym udziałowcem, akcjonariuszem albo wspólnikiem, w szczególności:\n1)\n\nkwotę pożyczki (kredytu) udzielonej przez podatnika udziałowcowi, akcjonariuszowi albo wspólnikowi, w tym za\npośrednictwem tworzonych z zysku funduszy, lub podmiotowi powiązanemu z udziałowcem, akcjonariuszem lub\nwspólnikiem oraz odsetki, prowizje, wynagrodzenia i opłaty od pożyczki (kredytu) udzielonej przez te podmioty\npodatnikowi;\n\n2)\n\nświadczenia wykonane na rzecz:\na)\n\nfundacji prywatnej lub rodzinnej, podmiotu równoważnego takiej fundacji lub przedsiębiorstwa prowadzonego\nprzez taką fundację albo taki podmiot, lub na rzecz beneficjentów takiej fundacji lub takiego podmiotu,\n\nb) trustu lub innego podmiotu albo stosunku prawnego o charakterze powierniczym;\n3)\n\nnadwyżkę wartości rynkowej transakcji określoną zgodnie z art. 11c ponad ustaloną cenę tej transakcji;\n\n4)\n\nnadwyżkę zwróconej kwoty dopłaty, wniesionej do spółki zgodnie z odrębnymi przepisami, ponad kwotę wniesionej\ndopłaty, przy czym jeżeli dopłata została wniesiona w walucie obcej, przeliczenia tej kwoty na złote dokonuje się\nwedług średniego kursu waluty obcej ogłaszanego przez Narodowy Bank Polski na dzień odpowiednio zwrócenia dopłaty i faktycznego jej wniesienia;\n\n5)\n\nwypłacone z zysku wynagrodzenie z tytułu umorzenia udziału (akcji), ze zmniejszenia wartości udziału (akcji), z wystąpienia wspólnika ze spółki, ze zmniejszenia udziału kapitałowego wspólnika w spółce;\n\n6)\n\nrównowartość zysku przeznaczonego na podwyższenie kapitału zakładowego;\n\n7)\n\ndarowizny, w tym prezenty i ofiary wszelkiego rodzaju;\n\n8)\n\nwydatki na reprezentację;\n\n9)\n\ndopłaty wypłacone w przypadku połączenia lub podziału podmiotów;\n\n10) odsetki od udziału kapitałowego, wypłacane na rzecz wspólnika przez spółkę;\n11) zysk przeznaczony na uzupełnienie udziału kapitałowego wspólnika spółki;\n12) świadczenia pieniężne i niepieniężne wypłacone w przypadku zmniejszenia udziału kapitałowego wspólnika w spółce."
+
+[[jednostka.wersja]]
+od = 2025-01-17
+do = 2026-03-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "61ceb3ad0dcf5f2ea46eac44b1740b43c7b5cfb26dc23419d334b256f11b505e"
+tresc = "3. Przez ukryte zyski, o których mowa w ust. 1 pkt 2, rozumie się świadczenia pieniężne, niepieniężne, odpłatne, nieodpłatne lub częściowo odpłatne, wykonane w związku z prawem do udziału w zysku, inne niż podzielony zysk, których\nbeneficjentem, bezpośrednio lub pośrednio, jest udziałowiec, akcjonariusz albo wspólnik lub podmiot powiązany bezpośrednio lub pośrednio z podatnikiem lub z tym udziałowcem, akcjonariuszem albo wspólnikiem, w szczególności:\n1)   kwotę pożyczki (kredytu) udzielonej przez podatnika udziałowcowi, akcjonariuszowi albo wspólnikowi, w tym za pośrednictwem tworzonych z zysku funduszy, lub podmiotowi powiązanemu z udziałowcem, akcjonariuszem lub wspólnikiem\noraz odsetki, prowizje, wynagrodzenia i opłaty od pożyczki (kredytu) udzielonej przez te podmioty podatnikowi;\n2)   świadczenia wykonane na rzecz:\na)   fundacji prywatnej lub rodzinnej, podmiotu równoważnego takiej fundacji lub przedsiębiorstwa prowadzonego\nprzez taką fundację albo taki podmiot, lub na rzecz beneficjentów takiej fundacji lub takiego podmiotu,\nb) trustu lub innego podmiotu albo stosunku prawnego o charakterze powierniczym;\n3)   nadwyżkę wartości rynkowej transakcji określoną zgodnie z art. 11c ponad ustaloną cenę tej transakcji;\n4)   nadwyżkę zwróconej kwoty dopłaty, wniesionej do spółki zgodnie z odrębnymi przepisami, ponad kwotę wniesionej\ndopłaty, przy czym jeżeli dopłata została wniesiona w walucie obcej, przeliczenia tej kwoty na złote dokonuje się\nwedług średniego kursu waluty obcej ogłaszanego przez Narodowy Bank Polski na dzień odpowiednio zwrócenia dopłaty i faktycznego jej wniesienia;\n5)   wypłacone z zysku wynagrodzenie z tytułu umorzenia udziału (akcji), ze zmniejszenia wartości udziału (akcji), z wystąpienia wspólnika ze spółki, ze zmniejszenia udziału kapitałowego wspólnika w spółce;\n6)   równowartość zysku przeznaczonego na podwyższenie kapitału zakładowego;\n7)   darowizny, w tym prezenty i ofiary wszelkiego rodzaju;\n8)   wydatki na reprezentację;\nDziennik Ustaw                                           – 164 –                                                  Poz. 278\n\n9)   dopłaty wypłacone w przypadku połączenia lub podziału podmiotów;\n10) odsetki od udziału kapitałowego, wypłacane na rzecz wspólnika przez spółkę;\n11) zysk przeznaczony na uzupełnienie udziału kapitałowego wspólnika spółki;\n12) świadczenia pieniężne i niepieniężne wypłacone w przypadku zmniejszenia udziału kapitałowego wspólnika w spółce."
+
+[[jednostka.wersja]]
+od = 2026-03-18
+eli_tekstu = "DU/2026/554"
+stan_prawny = 2026-03-18
+sha256 = "baeeaf2bb2d00b29c23324f546fc1c99acb0deefe3c1c3b657adaa5fb6f3b65e"
+tresc = "3. Przez ukryte zyski, o których mowa w ust. 1 pkt 2, rozumie się świadczenia pieniężne, niepieniężne, odpłatne, nieodpłatne lub częściowo odpłatne, wykonane w związku z prawem do udziału w zysku, inne niż podzielony zysk, których beneficjentem, bezpośrednio lub pośrednio, jest udziałowiec, akcjonariusz albo wspólnik lub podmiot powiązany bezpośrednio lub pośrednio z podatnikiem lub z tym udziałowcem, akcjonariuszem albo wspólnikiem, w szczególności:\n1) kwotę pożyczki (kredytu) udzielonej przez podatnika udziałowcowi, akcjonariuszowi albo wspólnikowi, w tym za pośrednictwem tworzonych z zysku funduszy, lub podmiotowi powiązanemu z udziałowcem, akcjonariuszem lub wspólnikiem oraz odsetki, prowizje, wynagrodzenia i opłaty od pożyczki (kredytu) udzielonej przez te podmioty podatnikowi;\n2) świadczenia wykonane na rzecz:\na) fundacji prywatnej lub rodzinnej, podmiotu równoważnego takiej fundacji lub przedsiębiorstwa prowadzonego przez taką fundację albo taki podmiot, lub na rzecz beneficjentów takiej fundacji lub takiego podmiotu,\nb) trustu lub innego podmiotu albo stosunku prawnego o charakterze powierniczym;\n3) nadwyżkę wartości rynkowej transakcji określoną zgodnie z art. 11c ponad ustaloną cenę tej transakcji;\n4) nadwyżkę zwróconej kwoty dopłaty, wniesionej do spółki zgodnie z odrębnymi przepisami, ponad kwotę wniesionej dopłaty, przy czym jeżeli dopłata została wniesiona w walucie obcej, przeliczenia tej kwoty na złote dokonuje się według średniego kursu waluty obcej ogłaszanego przez Narodowy Bank Polski na dzień odpowiednio zwrócenia dopłaty i faktycznego jej wniesienia;\n5) wypłacone z zysku wynagrodzenie z tytułu umorzenia udziału (akcji), ze zmniejszenia wartości udziału (akcji), z wystąpienia wspólnika ze spółki, ze zmniejszenia udziału kapitałowego wspólnika w spółce;\n6) równowartość zysku przeznaczonego na podwyższenie kapitału zakładowego;\n7) darowizny, w tym prezenty i ofiary wszelkiego rodzaju;\n8) wydatki na reprezentację;\n9) dopłaty wypłacone w przypadku połączenia lub podziału podmiotów;\n10) odsetki od udziału kapitałowego, wypłacane na rzecz wspólnika przez spółkę;\n11) zysk przeznaczony na uzupełnienie udziału kapitałowego wspólnika spółki;\n12) świadczenia pieniężne i niepieniężne wypłacone w przypadku zmniejszenia udziału kapitałowego wspólnika w spółce."
+
+[[jednostka]]
+jednostka = "art. 28m ust. 3 pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "a7e11744fe49952f4102b96fce11e6fbac45d29c7ffadc795a7f65be094b5b8c"
+tresc = "1)\n\nkwotę pożyczki (kredytu) udzielonej przez podatnika udziałowcowi, akcjonariuszowi albo wspólnikowi, w tym za\npośrednictwem tworzonych z zysku funduszy, lub podmiotowi powiązanemu z udziałowcem, akcjonariuszem lub\nwspólnikiem oraz odsetki, prowizje, wynagrodzenia i opłaty od pożyczki (kredytu) udzielonej przez te podmioty\npodatnikowi;"
+
+[[jednostka]]
+jednostka = "art. 28m ust. 3 pkt 10"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "2bd700371665b92d67c41f3a2e71b8014eeb93758881d6aade0ee11b69852fdf"
+tresc = "10) odsetki od udziału kapitałowego, wypłacane na rzecz wspólnika przez spółkę;"
+
+[[jednostka]]
+jednostka = "art. 28m ust. 3 pkt 11"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "fe2e02074cef3b2310cde2bff98ef1a8abc3d95bf71f12b741bda2afb4c0d901"
+tresc = "11) zysk przeznaczony na uzupełnienie udziału kapitałowego wspólnika spółki;"
+
+[[jednostka]]
+jednostka = "art. 28m ust. 3 pkt 12"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "d484d9494a09eacb2d6766d4edb0e46213c09f59f1b6dfb15846d1cde984ca1e"
+tresc = "12) świadczenia pieniężne i niepieniężne wypłacone w przypadku zmniejszenia udziału kapitałowego wspólnika w spółce."
+
+[[jednostka]]
+jednostka = "art. 28m ust. 3 pkt 2"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "566aeb523475c832223304d20c75bbae0708b27703f314088293bda3e1ac872a"
+tresc = "2)\n\nświadczenia wykonane na rzecz:\na)\n\nfundacji prywatnej lub rodzinnej, podmiotu równoważnego takiej fundacji lub przedsiębiorstwa prowadzonego\nprzez taką fundację albo taki podmiot, lub na rzecz beneficjentów takiej fundacji lub takiego podmiotu,\n\nb) trustu lub innego podmiotu albo stosunku prawnego o charakterze powierniczym;"
+
+[[jednostka]]
+jednostka = "art. 28m ust. 3 pkt 3"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "21e1cc01c9afd9cec737b6e22f9bea146bacb51bf455676c84307f62c0adb5b9"
+tresc = "3)\n\nnadwyżkę wartości rynkowej transakcji określoną zgodnie z art. 11c ponad ustaloną cenę tej transakcji;"
+
+[[jednostka]]
+jednostka = "art. 28m ust. 3 pkt 4"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "ddb619c27dfb88b7dd5a1295d8aa5970962e2f5ebb4dc3ba00c82639e194e04e"
+tresc = "4)\n\nnadwyżkę zwróconej kwoty dopłaty, wniesionej do spółki zgodnie z odrębnymi przepisami, ponad kwotę wniesionej\ndopłaty, przy czym jeżeli dopłata została wniesiona w walucie obcej, przeliczenia tej kwoty na złote dokonuje się\nwedług średniego kursu waluty obcej ogłaszanego przez Narodowy Bank Polski na dzień odpowiednio zwrócenia dopłaty i faktycznego jej wniesienia;"
+
+[[jednostka]]
+jednostka = "art. 28m ust. 3 pkt 5"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "9326e3ff443b5b5b869d1d144e08ed0f5a75a84749939fe739ebdc4c2e0cd794"
+tresc = "5)\n\nwypłacone z zysku wynagrodzenie z tytułu umorzenia udziału (akcji), ze zmniejszenia wartości udziału (akcji), z wystąpienia wspólnika ze spółki, ze zmniejszenia udziału kapitałowego wspólnika w spółce;"
+
+[[jednostka]]
+jednostka = "art. 28m ust. 3 pkt 6"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "acb07f3b657879161292f20fe1e12b2a47e9310956cc5f09c1cb92788897ed3b"
+tresc = "6)\n\nrównowartość zysku przeznaczonego na podwyższenie kapitału zakładowego;"
+
+[[jednostka]]
+jednostka = "art. 28m ust. 3 pkt 7"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "62696c0fb0a63503806d4a9d3aafdd742e35000663071d8ac8d5034a2a980b41"
+tresc = "7)\n\ndarowizny, w tym prezenty i ofiary wszelkiego rodzaju;"
+
+[[jednostka]]
+jednostka = "art. 28m ust. 3 pkt 8"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "c54e810e6d08601d81681cb2853e07a4688922fb635bffd602b669c78ea74bb2"
+tresc = "8)\n\nwydatki na reprezentację;"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+do = 2026-03-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "b7bc73b67b91249cde1c05bc1ea69cd8f6e1aa6da805dc9b993fb478bc2f7709"
+tresc = "8)   wydatki na reprezentację;\nDziennik Ustaw                                           – 164 –                                                  Poz. 278"
+
+[[jednostka.wersja]]
+od = 2026-03-18
+eli_tekstu = "DU/2026/554"
+stan_prawny = 2026-03-18
+sha256 = "af11c39ba61af60f7a5c6fa362e7f6042586dab420ced0825b31fb95febfd3cf"
+tresc = "8) wydatki na reprezentację;"
+
+[[jednostka]]
+jednostka = "art. 28m ust. 3 pkt 9"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "d6ffc8c76624317dd789aaa875bb2541954ae5553a454b86527c77f420579bc8"
+tresc = "9)\n\ndopłaty wypłacone w przypadku połączenia lub podziału podmiotów;"
+
+[[jednostka]]
+jednostka = "art. 28m ust. 4 pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+do = 2026-03-17
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "d6d9570fc820adbf1bb4ca1f42ede3e3248efdb514ed907ec9dca52baa29571a"
+tresc = "1)\n\nwynagrodzeń z tytułów, o których mowa w art. 12 ust. 1 oraz art. 13 pkt 7, 8 i 9 ustawy z dnia 26 lipca 1991 r. o podatku dochodowym od osób fizycznych, oraz zasiłków pieniężnych z ubezpieczenia społecznego wypłaconych osobie\nfizycznej – w części, w jakiej suma tych wynagrodzeń i zasiłków wypłacona w danym miesiącu tej osobie nie przekracza pięciokrotności średniego miesięcznego wynagrodzenia wypłacanego przez podatnika z tytułów, o których mowa\nw art. 12 ust. 1 oraz art. 13 pkt 7, 8 i 9 ustawy z dnia 26 lipca 1991 r. o podatku dochodowym od osób fizycznych, nie\nwięcej jednak niż pięciokrotności przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw, przy czym\nśrednie miesięczne wynagrodzenie ustala się za miesiąc poprzedzający miesiąc dokonania wypłat osobie fizycznej;"
+
+[[jednostka.wersja]]
+od = 2026-03-18
+eli_tekstu = "DU/2026/554"
+stan_prawny = 2026-03-18
+sha256 = "f8f82f62fcc3e97e86ae50d1739fee84413bb1c82db9a91553126bc466e3ba7c"
+tresc = "1) wynagrodzeń z tytułów, o których mowa w art. 12 ust. 1 oraz art. 13 pkt 7, 8 i 9 ustawy z dnia 26 lipca 1991 r. o podatku dochodowym od osób fizycznych, oraz zasiłków pieniężnych z ubezpieczenia społecznego wypłaconych osobie fizycznej – w części, w jakiej suma tych wynagrodzeń i zasiłków wypłacona w danym miesiącu tej osobie nie przekracza pięciokrotności średniego miesięcznego wynagrodzenia wypłacanego przez podatnika z tytułów, o których mowa w art. 12 ust. 1 oraz art. 13 pkt 7, 8 i 9 ustawy z dnia 26 lipca 1991 r. o podatku dochodowym od osób fizycznych, niewięcej jednak niż pięciokrotności przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw, przy czym średnie miesięczne wynagrodzenie ustala się za miesiąc poprzedzający miesiąc dokonania wypłat osobie fizycznej;"
+
+[[jednostka]]
+jednostka = "art. 28m ust. 4 pkt 2"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "9da97ced2cc4c73e6f357c9bbbae3efc882d7f5f6abb23d1ba29dca271b9fd71"
+tresc = "2)\n\nwydatków i odpisów amortyzacyjnych oraz odpisów z tytułu trwałej utraty wartości, związanych z używaniem samochodów osobowych, środków transportu lotniczego, taboru pływającego oraz innych składników majątku:\na)\n\nw pełnej wysokości – w przypadku składników majątku wykorzystywanych wyłącznie na cele działalności gospodarczej,\n\nb) w wysokości 50% – w przypadku składników majątku, które nie są wykorzystywane wyłącznie na cele działalności\ngospodarczej;"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "16c6f0e99ae7fa9e2a1f04e4298c8686b2ec6924e815d8f825bff0155ea0f939"
+tresc = "2)   wydatków i odpisów amortyzacyjnych oraz odpisów z tytułu trwałej utraty wartości, związanych z używaniem samochodów osobowych, środków transportu lotniczego, taboru pływającego oraz innych składników majątku:\na)   w pełnej wysokości – w przypadku składników majątku wykorzystywanych wyłącznie na cele działalności gospodarczej,\nb) w wysokości 50 % – w przypadku składników majątku, które nie są wykorzystywane wyłącznie na cele działalności\ngospodarczej;"
+
+[[jednostka]]
+jednostka = "art. 28m ust. 4 pkt 3"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "d122baf9b15d1cb7162364ede611feccabf31058a92eefe40a379ae4c97353b7"
+tresc = "3)\n\nkwoty pożyczki (kredytu) zwróconej przez podatnika udziałowcowi akcjonariuszowi lub wspólnikowi lub podmiotowi\npowiązanemu, z wyłączeniem odsetek, prowizji, wynagrodzeń i opłat.\n2024-01-03\n\nDziennik Ustaw\n\n– 168 –\n\nPoz. 2805"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "9f5ac3adefd3102f09bd3c681cd1f07500f3842cd74d8aa641e318cb74bf2ec8"
+tresc = "3)   kwoty pożyczki (kredytu) zwróconej przez podatnika udziałowcowi akcjonariuszowi lub wspólnikowi lub podmiotowi\npowiązanemu, z wyłączeniem odsetek, prowizji, wynagrodzeń i opłat."
+
+[[jednostka]]
+jednostka = "art. 28m ust. 4a pkt 2"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "63be0c9bd49caf0378b407dca1a5cd4be85e4e8ea2195c853db072c56bfc2242"
+tresc = "2)\n\nw wysokości 50% – w przypadku składników majątku, które nie są wykorzystywane wyłącznie na cele działalności\ngospodarczej."
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "564127ec6bb449633888b38420b27a0ae9020c4dc5d9f1ccba6b9c6364fb236b"
+tresc = "2)   w wysokości 50 % – w przypadku składników majątku, które nie są wykorzystywane wyłącznie na cele działalności\ngospodarczej."
+
+[[jednostka]]
+jednostka = "art. 28m ust. 6"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "18e5fc7cff0a342d48bad935d8dabd810785d8f64422905cc89bad80056d9784"
+tresc = "6. Wartość rynkową składnika majątku, o której mowa w ust. 1 pkt 4, określa się:\n1)\n\nzgodnie z art. 14 ust. 2 – w przypadku papierów wartościowych oraz składników majątku, z których przeniesieniem\nnie wiąże się zmiana istotnych ekonomicznie funkcji, aktywów lub ryzyk;\n\n2)\n\nzgodnie z art. 11c – w przypadkach innych niż określone w pkt 1."
+
+[[jednostka]]
+jednostka = "art. 28m ust. 7"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "7ddf25e091dc73a8b252b654c29f9d250eb2e0b57cf683a51db832a809f1ff61"
+tresc = "7. Przez wartość podatkową składnika majątku, o której mowa w ust. 1 pkt 4, rozumie się wartość niezaliczoną uprzednio w jakiejkolwiek formie do kosztów lub wartość obciążającą wynik finansowy netto w jakiejkolwiek innej formie, jaka\nzostałaby przyjęta przez podatnika za taki koszt, gdyby składnik ten został przez niego odpłatnie zbyty."
+
+[[jednostka]]
 jednostka = "art. 28o ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "dffe32c4dc5c2f1ea1a5d3e05d9f08e7c55d3f7eec15e4bb840a939b130eb834"
+tresc = "1)\n\n10% podstawy opodatkowania – w przypadku małego podatnika oraz podatnika rozpoczynającego prowadzenie działalności;"
 
 [[jednostka.wersja]]
 od = 2025-01-17
@@ -492,6 +1380,14 @@ tresc = "1)   10 % podstawy opodatkowania – w przypadku małego podatnika oraz
 jednostka = "art. 28o ust. 1 pkt 2"
 
 [[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "0efa35e453f99ee56879cfa47e1dde6fa2818994e9eb3afee1b65fb442d30250"
+tresc = "2)\n\n20% podstawy opodatkowania – w przypadku podatnika innego niż wskazany w pkt 1."
+
+[[jednostka.wersja]]
 od = 2025-01-17
 eli_tekstu = "DU/2025/278"
 stan_prawny = 2025-01-17
@@ -499,7 +1395,141 @@ sha256 = "8f1ecc6928c1557c8bd866719074bfb83ba5ecd38e81a6fbbfaea79877385c6b"
 tresc = "2)   20 % podstawy opodatkowania – w przypadku podatnika innego niż wskazany w pkt 1."
 
 [[jednostka]]
+jednostka = "art. 28r ust. 1"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "c6ec5b592364a4f0ba054ad63821847a0b4fb16765f43b9c9878ac09ec715086"
+tresc = "1. Do końca trzeciego miesiąca roku podatkowego podatnik jest obowiązany złożyć do urzędu skarbowego\ndeklarację, według ustalonego wzoru, o wysokości dochodu osiągniętego za poprzedni rok podatkowy."
+
+[[jednostka]]
+jednostka = "art. 28r ust. 3"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "61116bec746b239269914647425e27d58462f9ac4fe57d484e56823601525cc6"
+tresc = "3. Podatnik, z zastrzeżeniem art. 28t ust. 2, który osiągnął dochód z tytułu zysku netto i w okresie następującym po\nzakończeniu stosowania opodatkowania ryczałtem rozdysponuje tym dochodem w całości lub w części, jest obowiązany\nzłożyć do urzędu skarbowego deklarację, o której mowa w ust. 1, i wpłacić ryczałt należny od wartości rozdysponowanego\ndochodu z tytułu zysku netto w terminie do końca trzeciego miesiąca roku podatkowego następującego po roku, w którym\nta dyspozycja została dokonana."
+
+[[jednostka]]
+jednostka = "art. 28s ust. 1"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "2393add986cd0d36d3ff16e299e168afe8bfea561281d9c0811c1f9eac11cacd"
+tresc = "1. Osoba fizyczna będąca udziałowcem, akcjonariuszem lub wspólnikiem podatnika opodatkowanego ryczałtem\nskłada temu podatnikowi oświadczenie, według ustalonego wzoru, o podmiotach, w których posiada, bezpośrednio lub pośrednio, co najmniej 5% udziałów w kapitale, ogółu praw i obowiązków, tytułów uczestnictwa w funduszu inwestycyjnym\nlub instytucji wspólnego inwestowania lub innych praw majątkowych związanych z prawem do otrzymania świadczenia jako\nzałożyciel (fundator) lub beneficjent fundacji, trustu lub innego podmiotu albo stosunku prawnego o charakterze powierniczym,\nw terminie do końca pierwszego miesiąca każdego roku podatkowego podatnika, w którym stosuje opodatkowanie ryczałtem, a w przypadku zmiany stanu faktycznego – w terminie 14 dni od dnia zaistnienia tych zmian."
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "a4ef9a66b2572f4efdc026afcbfe8be776cdd8e5817b829e3ede0334a3233863"
+tresc = "1. Osoba fizyczna będąca udziałowcem, akcjonariuszem lub wspólnikiem podatnika opodatkowanego ryczałtem\nskłada temu podatnikowi oświadczenie, według ustalonego wzoru, o podmiotach, w których posiada, bezpośrednio lub pośrednio, co najmniej 5 % udziałów w kapitale, ogółu praw i obowiązków, tytułów uczestnictwa w funduszu inwestycyjnym\nlub instytucji wspólnego inwestowania lub innych praw majątkowych związanych z prawem do otrzymania świadczenia jako\nzałożyciel (fundator) lub beneficjent fundacji, trustu lub innego podmiotu albo stosunku prawnego o charakterze powierniczym,\nw terminie do końca pierwszego miesiąca każdego roku podatkowego podatnika, w którym stosuje opodatkowanie ryczałtem, a w przypadku zmiany stanu faktycznego – w terminie 14 dni od dnia zaistnienia tych zmian."
+
+[[jednostka]]
+jednostka = "art. 28s ust. 4"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "65f00107b67b6b5786c41c11d26020c5c0c1db85f11c45b167bed27706be6ba0"
+tresc = "4. W przypadku gdy osoba fizyczna będąca udziałowcem, akcjonariuszem lub wspólnikiem podatnika opodatkowanego ryczałtem nie wykona obowiązku, o którym mowa w ust. 1, podatnik ten informuje o niewykonaniu tego obowiązku\nnaczelnika urzędu skarbowego właściwego dla podatnika oraz naczelnika urzędu skarbowego właściwego dla tej osoby\nfizycznej w terminie 30 dni od dnia upływu terminu na jego wykonanie.\n\n2024-01-03\n\n– 170 –\n\nDziennik Ustaw\n\nPoz. 2805"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "8816cc1814c13662830a400f113de281d363df2ae0d5d2df161d44093bd7f539"
+tresc = "4. W przypadku gdy osoba fizyczna będąca udziałowcem, akcjonariuszem lub wspólnikiem podatnika opodatkowanego ryczałtem nie wykona obowiązku, o którym mowa w ust. 1, podatnik ten informuje o niewykonaniu tego obowiązku\nnaczelnika urzędu skarbowego właściwego dla podatnika oraz naczelnika urzędu skarbowego właściwego dla tej osoby\nfizycznej w terminie 30 dni od dnia upływu terminu na jego wykonanie."
+
+[[jednostka]]
+jednostka = "art. 28t ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "c65acfe44d6e63e7d69296beecd077ba690a79c52714b7ffb8f5b4f96b8bce0d"
+tresc = "1)\n\nryczałtu od dochodu z tytułu podzielonego zysku i dochodu z tytułu zysku przeznaczonego na pokrycie strat – do końca\ntrzeciego miesiąca roku podatkowego następującego po roku, w którym podjęto uchwałę o podziale lub pokryciu wyniku finansowego netto;"
+
+[[jednostka]]
+jednostka = "art. 28t ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "5a466a9d6cafb9feacbb34ff1cd34e33c0501e3637019262da4ee407441f95d5"
+tresc = "2)\n\nryczałtu od rozdysponowanego dochodu z tytułu zysku netto – do końca trzeciego miesiąca roku podatkowego następującego po roku, w którym dokonano w całości lub w części wypłaty tego dochodu lub rozdysponowano nim w jakiejkolwiek innej formie;"
+
+[[jednostka]]
+jednostka = "art. 28t ust. 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "68ac4f7953414afc4484f2bfa72c07c73f3dfe2cdd6354701a9f6c2bfeea60d5"
+tresc = "3)\n\nryczałtu od dochodu z tytułu nieujawnionych operacji gospodarczych – do końca trzeciego miesiąca roku podatkowego\nnastępującego po roku, w którym przychody lub koszty powinny zostać zarachowane;"
+
+[[jednostka]]
+jednostka = "art. 28t ust. 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "1ce0ac7dc8d3825ebf1128de82ef7e81a62b07c552c8564c97461e5774cf2263"
+tresc = "4)\n\nryczałtu od dochodu z tytułu ukrytych zysków i dochodu z tytułu wydatków niezwiązanych z działalnością gospodarczą – do 20. dnia miesiąca następującego po miesiącu, w którym dokonano wypłaty, wydatku lub wykonania świadczenia;"
+
+[[jednostka]]
+jednostka = "art. 28t ust. 1 pkt 5"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "6107fb050dedb6a8c39d0a25c8d7b0e6a1a0e0cf8baa62bbfedc02c64d7de732"
+tresc = "5)\n\nryczałtu od dochodu z tytułu zmiany wartości składników majątku – do 20. dnia miesiąca następującego po miesiącu\nprzejęcia, przekształcenia lub wniesienia wkładu niepieniężnego."
+
+[[jednostka]]
+jednostka = "art. 28t ust. 2"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "7df9a42db7f5c97285aff691c3c29df8741ea18ef946b1993675a8f68859b140"
+tresc = "2. Podatnik może zapłacić ryczałt, o którym mowa w ust. 1 pkt 2, jednorazowo w kwocie odpowiadającej ryczałtowi\nnależnemu od dochodu z tytułu zysku netto do końca trzeciego miesiąca roku podatkowego następującego po ostatnim roku\nopodatkowania ryczałtem. W takim przypadku przepisu art. 28r ust. 3 nie stosuje się."
+
+[[jednostka]]
+jednostka = "art. 28t ust. 3"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "50abc6d582c52b9df56789eda1bc6c8b6d3c37e03997d27fbc110ab62d22b6de"
+tresc = "3. Jeżeli przed terminem zapłaty ryczałtu, o którym mowa w ust. 1 pkt 2, podatnik zostanie postawiony w stan likwidacji albo upadłości, zostanie przejęty przez inny podmiot lub zaprzestanie prowadzenia działalności z jakiejkolwiek innej\nprzyczyny, albo znacznie ograniczy zakres tej działalności, termin zapłaty tego ryczałtu upływa z dniem poprzedzającym\ndzień zaistnienia jednego z tych zdarzeń."
+
+[[jednostka]]
 jednostka = "art. 7 ust. 5"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "f7b5c06d41d0ccd5a01f5ddb0bdb4f030ff196c85055e68ee176d2f8fe506dd4"
+tresc = "5. O wysokość straty ze źródła przychodów, poniesionej w roku podatkowym, podatnik może:\n1)\n\nobniżyć dochód uzyskany z tego źródła w najbliższych kolejno po sobie następujących pięciu latach podatkowych,\nz tym że kwota obniżenia w którymkolwiek z tych lat nie może przekroczyć 50% wysokości tej straty, albo\n\n2)\n\nobniżyć jednorazowo dochód uzyskany z tego źródła w jednym z najbliższych kolejno po sobie następujących pięciu lat\npodatkowych o kwotę nieprzekraczającą 5 000 000 zł, nieodliczona kwota podlega rozliczeniu w pozostałych latach\ntego pięcioletniego okresu, z tym że kwota obniżenia w którymkolwiek z tych lat nie może przekroczyć 50% wysokości\ntej straty."
 
 [[jednostka.wersja]]
 od = 2025-01-17
@@ -512,6 +1542,14 @@ tresc = "5. O wysokość straty ze źródła przychodów, poniesionej w roku pod
 jednostka = "art. 7 ust. 5 pkt 1"
 
 [[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "f24e8c3341656ff96c27ae764059b3fdb9a1e30b6e652d9b6fab0bdf416e6ad6"
+tresc = "1)\n\nobniżyć dochód uzyskany z tego źródła w najbliższych kolejno po sobie następujących pięciu latach podatkowych,\nz tym że kwota obniżenia w którymkolwiek z tych lat nie może przekroczyć 50% wysokości tej straty, albo"
+
+[[jednostka.wersja]]
 od = 2025-01-17
 eli_tekstu = "DU/2025/278"
 stan_prawny = 2025-01-17
@@ -522,11 +1560,65 @@ tresc = "1)   obniżyć dochód uzyskany z tego źródła w najbliższych kolejn
 jednostka = "art. 7 ust. 5 pkt 2"
 
 [[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "fd34290afb3d19801135f6b25071529d853a2f52cdcff588db841026f6d9b6b9"
+tresc = "2)\n\nobniżyć jednorazowo dochód uzyskany z tego źródła w jednym z najbliższych kolejno po sobie następujących pięciu lat\npodatkowych o kwotę nieprzekraczającą 5 000 000 zł, nieodliczona kwota podlega rozliczeniu w pozostałych latach\ntego pięcioletniego okresu, z tym że kwota obniżenia w którymkolwiek z tych lat nie może przekroczyć 50% wysokości\ntej straty."
+
+[[jednostka.wersja]]
 od = 2025-01-17
 eli_tekstu = "DU/2025/278"
 stan_prawny = 2025-01-17
 sha256 = "4914971c8c19c38d6d11d608d79e2a93bb02c2dd08f3ab922d26dcc9c7cce1c7"
 tresc = "2)   obniżyć jednorazowo dochód uzyskany z tego źródła w jednym z najbliższych kolejno po sobie następujących pięciu lat\npodatkowych o kwotę nieprzekraczającą 5 000 000 zł, nieodliczona kwota podlega rozliczeniu w pozostałych latach\ntego pięcioletniego okresu, z tym że kwota obniżenia w którymkolwiek z tych lat nie może przekroczyć 50 % wysokości\ntej straty."
+
+[[jednostka]]
+jednostka = "art. 7aa ust. 5 pkt 1"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "bcaa7604b5edab94d0fac04254fa7b7654282eeda7febf293fd028041c29432b"
+tresc = "1)\n\nust. 4 pkt 1 – podatnik dokonuje zapłaty podatku należnego z końcem pierwszego miesiąca następującego po ostatnim\nroku opodatkowania ryczałtem od dochodów spółek, jeżeli podatnik stosował to opodatkowanie krócej niż cztery lata\npodatkowe, przy czym w przypadku stosowania opodatkowania ryczałtem od dochodów spółek w sposób nieprzerwany\nprzez okres co najmniej czterech lat podatkowych zobowiązanie podatkowe wygasa w całości;"
+
+[[jednostka]]
+jednostka = "art. 7aa ust. 9 pkt 2"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "f773635d371affaf82a2ba463d89ff599415a95fa1d329a50ae20f6fadba5d25"
+tresc = "2)\n\nwykazuje przychody, koszty oraz dochód z przekształcenia, o których mowa w ust. 2, w zeznaniu, o którym mowa\nw art. 27 ust. 1, składanym do końca trzeciego miesiąca pierwszego roku opodatkowania ryczałtem od dochodów spółek;"
+
+[[jednostka]]
+jednostka = "art. 7aa ust. 9 pkt 4"
+
+[[jednostka.wersja]]
+od = 2023-12-29
+do = 2025-01-16
+eli_tekstu = "DU/2023/2805"
+stan_prawny = 2023-12-29
+sha256 = "b531fb955ff52cf9c9076e07b06c990bb9bd091cc868f7640a76f359771b4791"
+tresc = "4)\n\ndokonuje zapłaty podatku należnego od dochodu z przekształcenia, o którym mowa w pkt 3, w całości do końca trzeciego miesiąca pierwszego roku opodatkowania ryczałtem od dochodów spółek albo w częściach w okresie nie dłuższym niż 2 lata, licząc od końca pierwszego roku opodatkowania ryczałtem od dochodów spółek, przy czym o sposobie\nprzyjętego rozliczenia podatnik informuje w zeznaniu, o którym mowa w art. 27 ust. 1, składanym w terminie określonym w pkt 2.\n2024-01-03\n\nDziennik Ustaw\n\n– 21 –\n\nPoz. 2805"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+do = 2026-03-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "dcb365f33db511ac692e8f1b20fcd46e65e640611b4e87413e5f17c217cf9aa0"
+tresc = "4)   dokonuje zapłaty podatku należnego od dochodu z przekształcenia, o którym mowa w pkt 3, w całości do końca trzeciego miesiąca pierwszego roku opodatkowania ryczałtem od dochodów spółek albo w częściach w okresie nie dłuższym niż 2 lata, licząc od końca pierwszego roku opodatkowania ryczałtem od dochodów spółek, przy czym o sposobie\nprzyjętego rozliczenia podatnik informuje w zeznaniu, o którym mowa w art. 27 ust. 1, składanym w terminie określonym w pkt 2."
+
+[[jednostka.wersja]]
+od = 2026-03-18
+eli_tekstu = "DU/2026/554"
+stan_prawny = 2026-03-18
+sha256 = "867ee6834abb0c7ef3b8941d0dcf4974eba7106bca77d6e17f707ed40c0b0d1f"
+tresc = "4) dokonuje zapłaty podatku należnego od dochodu z przekształcenia, o którym mowa w pkt 3, w całości do końca trzeciego miesiąca pierwszego roku opodatkowania ryczałtem od dochodów spółek albo w częściach w okresie niedłuższym niż 2 lata, licząc od końca pierwszego roku opodatkowania ryczałtem od dochodów spółek, przy czym o sposobie przyjętego rozliczenia podatnik informuje w zeznaniu, o którym mowa w art. 27 ust. 1, składanym w terminie określonym w pkt 2."
 
 [[jednostka]]
 jednostka = "art. 8 ust. 1"
