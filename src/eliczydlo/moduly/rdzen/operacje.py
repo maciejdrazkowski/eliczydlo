@@ -39,6 +39,7 @@ from eliczydlo.moduly.rdzen.operacje_profile import OPERACJE_PROFILU
 from eliczydlo.moduly.rdzen.operacje_zmiany_firmy import OPERACJE_ZMIANY_FIRMY
 from eliczydlo.moduly.rdzen.operacje_reorganizacja import OPERACJE_REORGANIZACJI
 from eliczydlo.moduly.rdzen.operacje_udzialy_podatek import OPERACJE_UDZIALOW
+from eliczydlo.moduly.rdzen.operacje_uchwaly import OPERACJE_UCHWAL
 from eliczydlo.moduly.rdzen.operacje_zawiazanie import OPERACJE_ZAWIAZANIA
 from eliczydlo.moduly.rdzen.operacje_o_programie import OPERACJE_O_PROGRAMIE
 from eliczydlo.moduly.rdzen.operacje_wersja import OPERACJE_WERSJI
@@ -53,6 +54,7 @@ from eliczydlo.moduly.rdzen.operacje_pliki import OPERACJE_PLIKOW
 from eliczydlo.moduly.rdzen.usluga_wysylka_plikow import wyslij_kopie_i_pliki
 from eliczydlo.moduly.rdzen.operacje_wystapienie import OPERACJE_WYSTAPIENIA
 from eliczydlo.moduly.rdzen.operacje_dzialalnosc import OPERACJE_DZIALALNOSCI
+from eliczydlo.moduly.rdzen.operacje_koniec import OPERACJE_KONCA
 from eliczydlo.moduly.rdzen.operacje_eksport_historii import OPERACJE_EKSPORTU_HISTORII
 from eliczydlo.moduly.rdzen.operacje_zapisy import OPERACJE_ZAPISY
 from eliczydlo.moduly.rdzen.operacje_wysylki import OPERACJE_WYSYLKI
@@ -378,11 +380,13 @@ OPERACJE = (
     *OPERACJE_KURS,
     *OPERACJE_REORGANIZACJI,
     *OPERACJE_UDZIALOW,
+    *OPERACJE_UCHWAL,
     *OPERACJE_ZAWIAZANIA,
     *OPERACJE_WYCENA,
     *OPERACJE_WERSJI,
     *OPERACJE_O_PROGRAMIE,
     *OPERACJE_WYSTAPIENIA,
     *OPERACJE_DZIALALNOSCI,
+    *OPERACJE_KONCA,
     *OPERACJE_EKSPORTU_HISTORII,
 )

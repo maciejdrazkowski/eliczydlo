@@ -146,3 +146,47 @@ class WynikZapisu:
     id: int
     do_korekty: tuple[Okres, ...]
     uwagi: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PodstawaEtatu:
+    id: int
+    osoba_id: int
+    od: date
+    do: date | None
+    kwota: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class ZapiszPodstaweEtatu:
+    # `id = None` to nowy wpis, liczba to poprawka tego wpisu. Miesiące, nie dni: `do` to koniec `miesiac_do`.
+    id: int | None
+    osoba_id: int
+    miesiac_od: Okres
+    miesiac_do: Okres | None
+    kwota: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class ZapiszZlecenieObce:
+    osoba_id: int
+    od: date
+    do: date
+    podstawa: Decimal
+    wybrany_tytul: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ZmienPodstaweZlecenia:
+    osoba_id: int
+    umowa_od: date
+    od_miesiaca: Okres
+    podstawa: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class ZlecenieObce:
+    od: date
+    do: date
+    podstawa: Decimal
+    wybrany_tytul: bool

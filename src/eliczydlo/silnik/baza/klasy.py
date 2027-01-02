@@ -226,6 +226,10 @@ TABELE: dict[str, OpisTabeli] = {
     ),
     # Okno siedziby i sądu, bez klucza: jedna historia dla całej spółki.
     "dane_spolki": OpisTabeli(Klasa.OKNO, "rdzen"),
+    # Cofnięcie dopisuje wiersz z `cofa_id`. Dzień wpisu do księgi protokołów dopina się raz, z NULL.
+    "uchwala_wspolnikow": OpisTabeli(
+        Klasa.DECYZJA, "rdzen", klucze=(Klucz(("cofa_id",)),), dopinane=("wpisano_do_ksiegi",)
+    ),
     "dokument": OpisTabeli(Klasa.KARTOTEKA, "rdzen", klucze=(Klucz(("plik_id",)),)),
     "rozstrzygniecie_duplikatu": OpisTabeli(
         Klasa.DECYZJA,
@@ -300,6 +304,15 @@ TABELE: dict[str, OpisTabeli] = {
     "pozyczka_wspolnika": OpisTabeli(Klasa.KARTOTEKA, "cit"),
     # Transakcja do dokumentacji cen transferowych. Cofnięcie zostawia wiersz z `cofa_id`.
     "transakcja_tp": OpisTabeli(Klasa.DECYZJA, "cit", klucze=(Klucz(("cofa_id",)),)),
+    # Różnica podatkowa CIT. Jedna czynna różnica na miesiąc DRA i datę ujęcia; charakter i odpowiedź o księgach dopina się raz.
+    "roznica_podatkowa": OpisTabeli(
+        Klasa.DECYZJA,
+        "cit",
+        klucz_czynny=("okres_dra", "data_ujecia"),
+        klucz_gdy="okres_dra",
+        klucze=(Klucz(("cofa_id",)),),
+        dopinane=("charakter", "rok_ujecia_w_ksiegach", "nieujete_w_ksiegach"),
+    ),
     "doradca_wersja": OpisTabeli(
         Klasa.DZIENNIK, "doradca", klucze=(Klucz(("miesiac", "numer")),)
     ),
@@ -374,6 +387,10 @@ TABELE: dict[str, OpisTabeli] = {
         Klasa.OKNO, "place", klucz_okna=("osoba_id", "rodzaj", "wycofany_nr")
     ),
     "stopa_wypadkowa_platnika": OpisTabeli(Klasa.OKNO, "place"),
+    # Okna warunków umowy jednego stosunku. Numer `umowa_nr` nadaje pierwsze okno, a trigger pilnuje, żeby kolejne wskazywały na nie.
+    "umowa_placowa": OpisTabeli(
+        Klasa.OKNO, "place", klucz_okna=("umowa_nr",), wlasne=("trg_umowa_placowa_nr",)
+    ),
     # Klasa STAN, a nie OKNO: OKNO zakazuje usuwania, a usunięcie pustego ostatniego roku jest celem.
     # Nakładanie lat pisze migracja ręcznie, jak w `okres_zawieszenia`.
     "okres_obrotowy": OpisTabeli(
@@ -386,6 +403,10 @@ TABELE: dict[str, OpisTabeli] = {
     ),
     # Konta nie usuwa się, bo usunięcie odbierałoby ślad konta w zapisach, a zostaje tylko wycofanie.
     "konto": OpisTabeli(Klasa.KARTOTEKA, "ksiegi", klucze=(Klucz(("numer",)),)),
+    # Czynne przypisanie jest jedno na parę układu i strony. Wycofane wiersze zostają w tabeli.
+    "konto_pozycja": OpisTabeli(
+        Klasa.KARTOTEKA, "ksiegi", klucze=(Klucz(("konto_id", "uklad", "strona"), gdy=(("wycofano", "IS NULL"),)),)
+    ),
     # Wersje polityki zmienia się tylko przez okno, a dawna wersja zostaje w bazie, domknięta dniem przed zmianą.
     "polityka_rachunkowosci": OpisTabeli(Klasa.OKNO, "ksiegi", ksiegi=("handlowe",), data_okresu="od"),
     "ryczalt_przychod": OpisTabeli(

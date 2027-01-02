@@ -1051,3 +1051,21 @@ od_podstawa = { eli = "DU/1991/350", jednostka = "art. 38 ust. 1" }
 wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1991/350", jednostka = "art. 38 ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[tabela]]
+klucz = "place.tytul_ubezpieczenia"
+nazwa = "Kod tytułu ubezpieczenia osoby zatrudnionej"
+kolumny = {}
+czytaj_na = "koniec_okresu"
+odnawiane = "nie"
+[[tabela.wersja]]
+od = 2026-12-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/518"
+podstawy = [{ eli = "DU/2026/518", jednostka = "zał. 24" }]
+wiersze = [
+  { kod = "umowa_o_prace", nazwa = "pracownik", symbol = "0110" },
+  { kod = "umowa_zlecenia", nazwa = "zleceniobiorca", symbol = "0411" },
+  { kod = "powolanie", nazwa = "osoba powołana, członek zarządu", symbol = "2250" },
+]
+zbior = ["W2-088"]

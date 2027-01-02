@@ -29,6 +29,13 @@ from eliczydlo.moduly.ksiegi.usluga_konto import (
     wczytaj_plan_wzorcowy,
     zmien_konto,
 )
+from eliczydlo.moduly.ksiegi.usluga_pozycje import (
+    KODY_ODMOW as KODY_ODMOW_POZYCJI,
+    pokaz_pozycje,
+    przypisania,
+    przypisz_konto,
+    wycofaj_przypisanie,
+)
 from eliczydlo.moduly.ksiegi.usluga_polityka import (
     KODY_ODMOW as KODY_ODMOW_POLITYKI,
     biezaca_polityka,
@@ -60,6 +67,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "ksiegi.brak_konta",
     "ksiegi.konto_pola",
     *KODY_ODMOW_POLITYKI,
+    *KODY_ODMOW_POZYCJI,
 )
 
 __all__ = [
@@ -70,6 +78,10 @@ __all__ = [
     "konta",
     "konto",
     "konto_analityczne_w_transakcji",
+    "pokaz_pozycje",
+    "przypisania",
+    "przypisz_konto",
+    "wycofaj_przypisanie",
     "miesiac_zamkniety",
     "okres_obrotowy",
     "okres_obrotowy_na_dzien",

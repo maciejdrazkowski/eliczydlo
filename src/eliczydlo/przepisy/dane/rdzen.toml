@@ -1387,3 +1387,55 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2023/2383"
 wartosc = "5"
 podstawy = [{ eli = "DU/1997/926", jednostka = "art. 118 § 1" }]
+
+# Sprzedaż składnika majątku po sześciu latach od likwidacji nie jest przychodem z działalności, chyba że następuje w jej wykonaniu (art. 14 ust. 2 pkt 17 i ust. 3 pkt 12 ustawy o PIT).
+[[fakt]]
+klucz = "rdzen.zbycie_po_likwidacji_lata"
+nazwa = "Liczba lat od początku miesiąca po likwidacji do odpłatnego zbycia poza przychodem z działalności"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 14 ust. 2 pkt 17 lit. a i b oraz ust. 3 pkt 12 lit. a i b ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2024-02-06
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/226"
+wartosc = "6"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 14 ust. 2 pkt 17 lit. a" }, { eli = "DU/1991/350", jednostka = "art. 14 ust. 2 pkt 17 lit. b" }, { eli = "DU/1991/350", jednostka = "art. 14 ust. 3 pkt 12 lit. a" }, { eli = "DU/1991/350", jednostka = "art. 14 ust. 3 pkt 12 lit. b" }]
+
+# Przerwa w działalności: 30 dni od pierwszego dnia zawieszenia (art. 23 ust. 1 i 2 Prawa przedsiębiorców).
+[[termin]]
+klucz = "rdzen.termin_trzydziesci_dni_przerwa"
+nazwa = "Koniec 30 dni przerwy w działalności"
+gdzie_szukac = "art. 23 ust. 1 i 2 ustawy Prawo przedsiębiorców (DU/2018/646): 30 dni od pierwszego dnia zawieszenia"
+
+[[termin.wersja]]
+od = 2024-02-07
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/236"
+wzor = { typ = "po_dniach", liczba = 30 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2018/646", jednostka = "art. 23 ust. 1" }, { eli = "DU/2018/646", jednostka = "art. 23 ust. 2" }]
+
+
+# Większość głosów w uchwale wspólników: art. 245 i art. 246 § 1 KSH (DU/2000/1037, t.j. 2024 poz. 18). Wiersz to ułamek
+# licznik/mianownik, z którym porównuje się głosy za razy mianownik i oddane razy licznik, bez dzielenia.
+[[tabela]]
+klucz = "rdzen.uchwala_wiekszosc"
+nazwa = "Większość głosów wymagana do uchwały wspólników"
+kolumny = { licznik = "SZTUKI", mianownik = "SZTUKI" }
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 245 i art. 246 § 1 KSH (DU/2000/1037)"
+
+[[tabela.wersja]]
+od = 2023-12-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/18"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 245" }, { eli = "DU/2000/1037", jednostka = "art. 246 § 1" }]
+wiersze = [
+  { kod = "bezwzgledna", nazwa = "Bezwzględna większość głosów oddanych", licznik = "1", mianownik = "2" },
+  { kod = "zmiana_umowy", nazwa = "Dwie trzecie głosów: zmiana umowy, rozwiązanie, zbycie przedsiębiorstwa", licznik = "2", mianownik = "3" },
+  { kod = "zmiana_przedmiotu", nazwa = "Trzy czwarte głosów: istotna zmiana przedmiotu działalności", licznik = "3", mianownik = "4" },
+]

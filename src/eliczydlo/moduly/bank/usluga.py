@@ -17,4 +17,12 @@ KODY_ODMOW: tuple[str, ...] = (
     "bank.brak_rachunku",
     "bank.brak_powodu",
     "bank.brak_nazwy",
+    "bank.ktory_rachunek",
+    "bank.inny_rachunek",
+    "bank.rozjazd_salda",
+    "bank.nieznany_profil",
+    "bank.rozjazdu_nie_ma",
+    "bank.rozjazd_wyjasniony",
+    "bank.brak_decyzji",
+    "bank.plik_za_duzy",
 )

@@ -18,6 +18,8 @@ from pathlib import Path
 import httpx
 
 from eliczydlo.moduly import spis
+from eliczydlo.moduly.bank.port_vies import PortViesHttp
+from eliczydlo.moduly.bank.port_wykaz import PortWykazVatHttp
 from eliczydlo.moduly.pit.bramka_edeklaracje import LIMIT_HTTP_S, KlientBramkiEDeklaracji
 from eliczydlo.moduly.rdzen.port_nbp import PortNbpHttp
 from eliczydlo.moduly.rdzen.port_regon import PortRegonBir
@@ -71,6 +73,9 @@ def porty_z_configu(config: Path) -> Porty:
         wydania=PortWydanGitHub(),
         # Klucz REGON czyta się dopiero przy szukaniu, więc brak sekretów nie psuje sesji bez tego pobierania.
         regon=PortRegonBir(config),
+        # Wykaz i VIES łączą się tylko przy sprawdzeniu kontrahenta, a ich odpowiedzi nie zależą od configu firmy.
+        wykaz_vat=PortWykazVatHttp(),
+        vies=PortViesHttp(),
     )
 
 

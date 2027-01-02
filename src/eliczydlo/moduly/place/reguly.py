@@ -22,6 +22,16 @@ KODY_ODMOW: tuple[str, ...] = (
     "place.brak_podstawy_innego_tytulu",
     "place.brak_kolejnosci_tytulow",
     "place.zwolnienie_fp_bez_daty",
+    "place.student_26",
+    "place.umowa_kup",
+    "place.umowa_wymiar",
+    "place.umowa_norma",
+    "place.umowa_skladki",
+    "place.umowa_oswiadczenie",
+    "place.umowa_pit2",
+    "place.kontrakt_menedzerski",
+    "place.brak_umowy",
+    "place.brak_wymiaru",
 )
 
 WYBORY: tuple[Wybor[Never], ...] = (

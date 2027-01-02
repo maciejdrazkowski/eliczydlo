@@ -42,3 +42,33 @@ class WynikMetodyKasowej:
     stosuje: bool
     # Rachunek, gdy wynik liczono; `None`, gdy odpowiedź zapisano bez liczenia albo odczytano z wpisu.
     obliczenie: Obliczenie | None
+
+
+@dataclass(frozen=True, slots=True)
+class DanePrzychoduKasowego:
+    # Dzień zapłaty tej części faktury; `None`, gdy nie zapłacono. Częściową zapłatę wywołujący liczy osobno na każdą część.
+    data_zaplaty: date | None
+    # Dzień likwidacji podatnika; `None`, gdy jej nie było. Nie może być wcześniej niż wystawienie faktury.
+    data_likwidacji: date | None
+    # Nabywca musi być przedsiębiorcą, inaczej metoda kasowa nie obejmuje faktury.
+    nabywca_przedsiebiorca: bool
+    # Faktura wystawiona w terminie; poza terminem metoda kasowa nie obejmuje faktury.
+    faktura_w_terminie: bool
+    # Ułamek; `None` = nabywca nie jest powiązany.
+    udzial_powiazanego: Decimal | None
+    # Nabywca z kraju szkodliwej konkurencji wyłącza metodę kasową.
+    kraj_szkodliwej_konkurencji: bool
+    # Środek trwały wyłącza metodę kasową dla tej faktury.
+    srodek_trwaly: bool
+
+
+@dataclass(frozen=True, slots=True)
+class DaneKosztuKasowego:
+    # Dzień zapłaty tej części kosztu; `None`, gdy nie zapłacono.
+    data_zaplaty: date | None
+    # Sprzedawca musi być przedsiębiorcą, inaczej metoda kasowa nie obejmuje kosztu.
+    sprzedawca_przedsiebiorca: bool
+    # Amortyzacja nie podlega metodzie kasowej.
+    amortyzacja: bool
+    # Przed likwidacją albo zmianą formy; `None` = nie nastąpiły.
+    koniec_ostatniego_okresu: date | None

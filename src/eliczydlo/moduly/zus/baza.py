@@ -6,7 +6,7 @@ import sqlite3
 from datetime import date, datetime
 from decimal import Decimal
 
-from eliczydlo.moduly.zus.dane_kartoteka import OkresOsoby, OkresWspolnika, RodzajWspolnika, Skladka
+from eliczydlo.moduly.zus.dane_kartoteka import OkresOsoby, OkresWspolnika, PodstawaEtatu, RodzajWspolnika, Skladka
 from eliczydlo.silnik.baza.chwila import chwila_utc
 from eliczydlo.silnik.kwoty import z_groszy
 from eliczydlo.silnik.okres import Okres
@@ -377,6 +377,66 @@ def podstawa_etatu_gr(conn: sqlite3.Connection, osoba_id: int, dzien: date) -> i
         (osoba_id, dzien.isoformat(), _BEZ_KONCA, dzien.isoformat()),
     ).fetchone()
     return None if wiersz is None else int(wiersz[0])
+
+
+def skladka_reczna_gr(
+    conn: sqlite3.Connection, osoba_id: int | None, wspolnik_id: int | None, miesiac: str, rodzaj: str
+) -> int | None:
+    # Czynny wpis to ten, którego nikt nie cofnął. Zero jest wpisem, więc brak wiersza to dopiero `None`.
+    wiersz: tuple[int] | None = conn.execute(
+        "SELECT s.kwota_gr FROM skladka_reczna s WHERE s.osoba_id IS ? AND s.wspolnik_id IS ? "
+        "AND s.miesiac = ? AND s.rodzaj = ? AND s.cofa_id IS NULL "
+        "AND NOT EXISTS (SELECT 1 FROM skladka_reczna c WHERE c.cofa_id = s.id) LIMIT 1",
+        (osoba_id, wspolnik_id, miesiac, rodzaj),
+    ).fetchone()
+    return None if wiersz is None else int(wiersz[0])
+
+
+type _SurowyEtat = tuple[int, int, str, str | None, int]
+
+
+def _etat(wiersz: _SurowyEtat) -> PodstawaEtatu:
+    etat_id, osoba_id, od, do, kwota_gr = wiersz
+    return PodstawaEtatu(
+        id=etat_id, osoba_id=osoba_id, od=date.fromisoformat(od), do=_data(do), kwota=z_groszy(kwota_gr)
+    )
+
+
+def wczytaj_etat(conn: sqlite3.Connection, etat_id: int) -> PodstawaEtatu | None:
+    wiersz: _SurowyEtat | None = conn.execute(
+        'SELECT id, osoba_id, od, "do", kwota_gr FROM podstawa_etatu WHERE id = ? AND wycofano IS NULL',
+        (etat_id,),
+    ).fetchone()
+    return None if wiersz is None else _etat(wiersz)
+
+
+def nakladajace_etaty(
+    conn: sqlite3.Connection, osoba_id: int, od: date, do: date | None, pomin_id: int | None
+) -> tuple[PodstawaEtatu, ...]:
+    wiersze: list[_SurowyEtat] = conn.execute(
+        'SELECT id, osoba_id, od, "do", kwota_gr FROM podstawa_etatu WHERE osoba_id = ? AND wycofano IS NULL '
+        'AND id <> ? AND od <= ? AND COALESCE("do", ?) >= ? ORDER BY od, id',
+        (osoba_id, pomin_id or -1, do.isoformat() if do else _BEZ_KONCA, _BEZ_KONCA, od.isoformat()),
+    ).fetchall()
+    return tuple(_etat(wiersz) for wiersz in wiersze)
+
+
+def dodaj_etat(
+    conn: sqlite3.Connection, *, osoba_id: int, od: date, do: date | None, kwota_gr: int, teraz: datetime
+) -> int:
+    kursor = conn.execute(
+        'INSERT INTO podstawa_etatu (osoba_id, od, "do", kwota_gr, utworzono) VALUES (?, ?, ?, ?, ?)',
+        (osoba_id, od.isoformat(), _iso(do), kwota_gr, chwila_utc(teraz)),
+    )
+    return int(kursor.lastrowid or 0)
+
+
+def popraw_etat(conn: sqlite3.Connection, etat_id: int, *, od: date, do: date | None, kwota_gr: int) -> None:
+    # Poprawka zmienia wiersz w miejscu: tabela nie ma wyzwalacza na zmianę, a dziennik trzyma wartości przed i po.
+    conn.execute(
+        'UPDATE podstawa_etatu SET od = ?, "do" = ?, kwota_gr = ? WHERE id = ?',
+        (od.isoformat(), _iso(do), kwota_gr, etat_id),
+    )
 
 
 def _iso(dzien: date | None) -> str | None:

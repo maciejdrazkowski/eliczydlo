@@ -11,12 +11,15 @@ from decimal import Decimal
 from typing import assert_never
 
 from eliczydlo.moduly.rdzen.dane_osoby import DaneOsoby, Rola
+from eliczydlo.moduly.rdzen.dane_zapisy import Oswiadczenie
 from eliczydlo.moduly.rdzen.usluga_kody import nazwa_kodu_tytulu
 from eliczydlo.moduly.rdzen.usluga_osoby import osoby
+from eliczydlo.moduly.rdzen.usluga_zapisy import cofnij_oswiadczenie, oswiadczenia, zapisz_oswiadczenie
 from eliczydlo.moduly.zus import baza
 from eliczydlo.moduly.zus.dane_kartoteka import (
     OkresOsoby,
     OkresWspolnika,
+    PodstawaEtatu,
     RodzajWspolnika,
     Skladka,
     SkutekZapisu,
@@ -25,8 +28,12 @@ from eliczydlo.moduly.zus.dane_kartoteka import (
     ZakonczOkres,
     ZapiszOkres,
     ZapiszOkresWspolnika,
+    ZapiszPodstaweEtatu,
+    ZapiszZlecenieObce,
     ZmianaPodstawy,
+    ZlecenieObce,
     ZmienChorobowa,
+    ZmienPodstaweZlecenia,
     WybierzTytul,
 )
 from eliczydlo.moduly.zus.dane_terminy import DaneChorobowego
@@ -595,3 +602,290 @@ def _odmowy_bazy() -> Iterator[None]:
         if odmowa is None:
             raise
         raise odmowa from blad
+
+
+# Etat i zlecenia u innych płatników: wpisy, z których czytają kroki 3 i 6.
+_OPERACJA_ETATU = "zus.etat_zapisz"
+_TABELA_ETATU = "podstawa_etatu"
+_RODZAJ_ZLECENIA = "zus.zlecenie_obce"
+_RODZAJ_ZMIANY_PODSTAWY = "zus.zlecenie_zmiana_podstawy"
+_KOD_WYBRANY = "wybrane"
+_KOD_OBOWIAZKOWY = "obowiazkowe"
+_POWOD_PONOWNEGO_ZAPISU = "Umowa zapisana ponownie z tym samym początkiem."
+_POWOD_PONOWNEJ_ZMIANY = "Zmiana podstawy zapisana ponownie od tego samego miesiąca."
+
+
+@dataclass(frozen=True, slots=True)
+class _Etat:
+    osoba_id: int
+    od: date
+    do: date | None
+    kwota_gr: int
+    stary: PodstawaEtatu | None
+    podglad: SkutekZapisu
+
+
+@dataclass(frozen=True, slots=True)
+class _Zlecenie:
+    kod: str
+    okres: Okres
+    wartosc: str
+    stary: Oswiadczenie | None
+    podglad: SkutekZapisu
+
+
+@dataclass(frozen=True, slots=True)
+class _Zmiana:
+    kod: str
+    okres: Okres
+    wartosc: str
+    stare: tuple[Oswiadczenie, ...]
+    podglad: SkutekZapisu
+
+
+def podglad_zapisz_podstawe_etatu(k: Kontekst, p: ZapiszPodstaweEtatu) -> SkutekZapisu:
+    return _przygotuj_etat(k, p).podglad
+
+
+def zapisz_podstawe_etatu(k: Kontekst, p: ZapiszPodstaweEtatu) -> WynikZapisu:
+    przygotowany = _przygotuj_etat(k, p)
+    potwierdzenie.sprawdz(k, przygotowany.podglad)
+    teraz = k.zegar.teraz()
+    with _odmowy_bazy(), transakcja(k.conn):
+        if p.id is None:
+            etat_id = baza.dodaj_etat(
+                k.conn,
+                osoba_id=przygotowany.osoba_id,
+                od=przygotowany.od,
+                do=przygotowany.do,
+                kwota_gr=przygotowany.kwota_gr,
+                teraz=teraz,
+            )
+        else:
+            etat_id = p.id
+            baza.popraw_etat(
+                k.conn, etat_id, od=przygotowany.od, do=przygotowany.do, kwota_gr=przygotowany.kwota_gr
+            )
+        po = baza.wczytaj_etat(k.conn, etat_id)
+        dziennik.zapisz(k, _OPERACJA_ETATU, _TABELA_ETATU, etat_id, przygotowany.stary, po)
+    return WynikZapisu(etat_id, przygotowany.podglad.do_korekty, przygotowany.podglad.uwagi)
+
+
+def _przygotuj_etat(k: Kontekst, p: ZapiszPodstaweEtatu) -> _Etat:
+    _sprawdz_osobe(k, p.osoba_id)
+    od = p.miesiac_od.od
+    _sprawdz_pierwszy_dzien(od)
+    do = None if p.miesiac_do is None else p.miesiac_do.do
+    kwota_gr = na_grosze(p.kwota)
+    stary = None if p.id is None else _wymagany_etat(k, p.id)
+    if stary is not None and stary.osoba_id != p.osoba_id:
+        raise ValueError(f"Podstawa etatu {stary.id} należy do innej osoby.")
+    _sprawdz_nakladanie_etatu(k, p.osoba_id, p.id, od, do)
+    skutek = _skutek_dat(k, p.osoba_id, od, do, None if stary is None else (stary.od, stary.do))
+    podglad = SkutekZapisu(
+        id=p.id,
+        przed="brak etatu" if stary is None else _opis_etatu(stary.od, stary.do, stary.kwota),
+        po=_opis_etatu(od, do, z_groszy(kwota_gr)),
+        do_korekty=skutek.do_korekty,
+        uwagi=skutek.uwagi,
+    )
+    return _Etat(
+        osoba_id=p.osoba_id, od=od, do=do, kwota_gr=kwota_gr, stary=stary, podglad=podglad
+    )
+
+
+def _wymagany_etat(k: Kontekst, etat_id: int) -> PodstawaEtatu:
+    etat = baza.wczytaj_etat(k.conn, etat_id)
+    if etat is None:
+        raise ValueError(f"Podstawa etatu {etat_id} nie istnieje.")
+    return etat
+
+
+def _sprawdz_nakladanie_etatu(k: Kontekst, osoba_id: int, pomin_id: int | None, od: date, do: date | None) -> None:
+    nachodzace = baza.nakladajace_etaty(k.conn, osoba_id, od, do, pomin_id)
+    if nachodzace:
+        inny = nachodzace[0]
+        raise Odmowa(
+            "zus.okres_nachodzi",
+            f"Ten okres nachodzi na zapisany okres od {_dzien(inny.od)} do {_do_tekst(inny.do)}.",
+            "Popraw daty albo wycofaj tamten wpis.",
+            pole="od",
+        )
+
+
+def _skutek_dat(
+    k: Kontekst, osoba_id: int, od: date, do: date | None, stary: tuple[date, date | None] | None
+) -> SkutekZmiany:
+    # Ta sama zasada co przy okresie: liczą się miesiące obu wersji, a otwarty koniec to dzisiaj.
+    dzis = k.zegar.dzis()
+    start = od if stary is None else min(od, stary[0])
+    konce = [dzis, start] + [koniec for koniec in (do, None if stary is None else stary[1]) if koniec is not None]
+    return skutek_zmiany(k, osoba_id, Okres(start, max(konce)))
+
+
+def _opis_etatu(od: date, do: date | None, kwota: Decimal) -> str:
+    return f"od {_dzien(od)} do {_do_tekst(do)}, {kwota_tekst(kwota)} zł"
+
+
+def zlecenia_obce(k: Kontekst, osoba_id: int, okres: Okres) -> tuple[ZlecenieObce, ...]:
+    # Jedyny odczyt zleceń. Podstawa to ostatnia zmiana, która zaczyna się nie później niż koniec okresu.
+    umowy = sorted(
+        (wpis for wpis in oswiadczenia(k, _RODZAJ_ZLECENIA, okres) if wpis.osoba_id == osoba_id),
+        key=lambda wpis: (wpis.od, wpis.id),
+    )
+    return tuple(
+        ZlecenieObce(
+            od=umowa.od,
+            do=_koniec_umowy(umowa),
+            podstawa=_podstawa_umowy(k, osoba_id, umowa, okres),
+            wybrany_tytul=umowa.kod == _KOD_WYBRANY,
+        )
+        for umowa in umowy
+    )
+
+
+def _koniec_umowy(umowa: Oswiadczenie) -> date:
+    # Zapis zawsze podaje koniec umowy zlecenia, więc brak końca to błąd programu, a nie odmowa.
+    if umowa.do is None:
+        raise ValueError(f"Umowa zlecenia {umowa.id} nie ma końca.")
+    return umowa.do
+
+
+def _podstawa_umowy(k: Kontekst, osoba_id: int, umowa: Oswiadczenie, okres: Okres) -> Decimal:
+    zmiany = [
+        zmiana
+        for zmiana in oswiadczenia(k, _RODZAJ_ZMIANY_PODSTAWY, Okres(umowa.od, okres.do))
+        if zmiana.osoba_id == osoba_id and zmiana.kod == umowa.od.isoformat()
+    ]
+    if not zmiany:
+        return Decimal(umowa.wartosc)
+    return Decimal(max(zmiany, key=lambda zmiana: (zmiana.od, zmiana.id)).wartosc)
+
+
+def _wymagana_umowa(k: Kontekst, osoba_id: int, umowa_od: date) -> Oswiadczenie:
+    for umowa in oswiadczenia(k, _RODZAJ_ZLECENIA, Okres(umowa_od, umowa_od)):
+        if umowa.osoba_id == osoba_id and umowa.od == umowa_od:
+            return umowa
+    raise Odmowa(
+        "zus.zlecenie_brak_umowy",
+        "Nie ma umowy, która zaczyna się tego dnia.",
+        "Najpierw zapisz umowę.",
+        pole="umowa_od",
+    )
+
+
+def _opis_zlecenia(od: date, do: date, podstawa: Decimal, wybrany: bool) -> str:
+    tytul = "wybrany tytuł" if wybrany else "bez wyboru tytułu"
+    return f"od {_dzien(od)} do {_dzien(do)}, podstawa {kwota_tekst(podstawa)} zł, {tytul}"
+
+
+def _wartosc_kwoty(kwota: Decimal) -> str:
+    # Oświadczenie trzyma kwotę tekstem z groszami, np. 5652.00. Ułamek grosza odrzuca na_grosze.
+    return f"{z_groszy(na_grosze(kwota)):.2f}"
+
+
+def podglad_zapisz_zlecenie_obce(k: Kontekst, p: ZapiszZlecenieObce) -> SkutekZapisu:
+    return _przygotuj_zlecenie(k, p).podglad
+
+
+def zapisz_zlecenie_obce(k: Kontekst, p: ZapiszZlecenieObce) -> WynikZapisu:
+    przygotowane = _przygotuj_zlecenie(k, p)
+    potwierdzenie.sprawdz(k, przygotowane.podglad)
+    with transakcja(k.conn):
+        # Ponowny zapis umowy z tym samym początkiem zastępuje poprzedni wpis. Dziennik zapisuje go rdzeń.
+        if przygotowane.stary is not None:
+            cofnij_oswiadczenie(k, przygotowane.stary.id, _POWOD_PONOWNEGO_ZAPISU)
+        oswiadczenie_id = zapisz_oswiadczenie(
+            k,
+            _RODZAJ_ZLECENIA,
+            przygotowane.kod,
+            przygotowane.okres,
+            przygotowane.wartosc,
+            k.zegar.dzis(),
+            p.osoba_id,
+        )
+    return WynikZapisu(oswiadczenie_id, przygotowane.podglad.do_korekty, przygotowane.podglad.uwagi)
+
+
+def _przygotuj_zlecenie(k: Kontekst, p: ZapiszZlecenieObce) -> _Zlecenie:
+    _sprawdz_osobe(k, p.osoba_id)
+    okres = Okres(p.od, p.do)
+    stary = next(
+        (wpis for wpis in oswiadczenia(k, _RODZAJ_ZLECENIA, okres) if wpis.osoba_id == p.osoba_id and wpis.od == p.od),
+        None,
+    )
+    skutek = _skutek_dat(k, p.osoba_id, p.od, p.do, None if stary is None else (stary.od, stary.do))
+    podglad = SkutekZapisu(
+        id=None if stary is None else stary.id,
+        przed=(
+            "brak umowy"
+            if stary is None
+            else _opis_zlecenia(
+                stary.od,
+                _koniec_umowy(stary),
+                _podstawa_umowy(k, p.osoba_id, stary, okres),
+                stary.kod == _KOD_WYBRANY,
+            )
+        ),
+        po=_opis_zlecenia(p.od, p.do, p.podstawa, p.wybrany_tytul),
+        do_korekty=skutek.do_korekty,
+        uwagi=skutek.uwagi,
+    )
+    return _Zlecenie(
+        kod=_KOD_WYBRANY if p.wybrany_tytul else _KOD_OBOWIAZKOWY,
+        okres=okres,
+        wartosc=_wartosc_kwoty(p.podstawa),
+        stary=stary,
+        podglad=podglad,
+    )
+
+
+def podglad_zmien_podstawe_zlecenia(k: Kontekst, p: ZmienPodstaweZlecenia) -> SkutekZapisu:
+    return _przygotuj_zmiane(k, p).podglad
+
+
+def zmien_podstawe_zlecenia(k: Kontekst, p: ZmienPodstaweZlecenia) -> WynikZapisu:
+    przygotowana = _przygotuj_zmiane(k, p)
+    potwierdzenie.sprawdz(k, przygotowana.podglad)
+    with transakcja(k.conn):
+        for stara in przygotowana.stare:
+            cofnij_oswiadczenie(k, stara.id, _POWOD_PONOWNEJ_ZMIANY)
+        zmiana_id = zapisz_oswiadczenie(
+            k,
+            _RODZAJ_ZMIANY_PODSTAWY,
+            przygotowana.kod,
+            przygotowana.okres,
+            przygotowana.wartosc,
+            k.zegar.dzis(),
+            p.osoba_id,
+        )
+    return WynikZapisu(zmiana_id, przygotowana.podglad.do_korekty, przygotowana.podglad.uwagi)
+
+
+def _przygotuj_zmiane(k: Kontekst, p: ZmienPodstaweZlecenia) -> _Zmiana:
+    _sprawdz_osobe(k, p.osoba_id)
+    umowa = _wymagana_umowa(k, p.osoba_id, p.umowa_od)
+    koniec = _koniec_umowy(umowa)
+    if not umowa.od <= p.od_miesiaca.od <= koniec:
+        raise Odmowa(
+            "zus.zlecenie_zmiana_poza_umowa",
+            "Zmiana podstawy ma być w czasie umowy.",
+            "Wybierz miesiąc, w którym umowa trwa.",
+            pole="od_miesiaca",
+        )
+    okres = Okres(p.od_miesiaca.od, koniec)
+    kod = p.umowa_od.isoformat()
+    stare = tuple(
+        wpis
+        for wpis in oswiadczenia(k, _RODZAJ_ZMIANY_PODSTAWY, okres)
+        if wpis.osoba_id == p.osoba_id and wpis.kod == kod and wpis.od == okres.od
+    )
+    skutek = _skutek_dat(k, p.osoba_id, okres.od, okres.do, None)
+    podglad = SkutekZapisu(
+        id=None if not stare else stare[0].id,
+        przed=f"podstawa {kwota_tekst(_podstawa_umowy(k, p.osoba_id, umowa, p.od_miesiaca))} zł",
+        po=f"podstawa {kwota_tekst(p.podstawa)} zł od {_dzien(okres.od)}",
+        do_korekty=skutek.do_korekty,
+        uwagi=skutek.uwagi,
+    )
+    return _Zmiana(kod=kod, okres=okres, wartosc=_wartosc_kwoty(p.podstawa), stare=stare, podglad=podglad)

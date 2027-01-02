@@ -160,6 +160,24 @@ CIT_11R = Podstawa("DU/1992/86", "art. 11r")
 CIT_11S_1 = Podstawa("DU/1992/86", "art. 11s ust. 1")
 CIT_11S_3 = Podstawa("DU/1992/86", "art. 11s ust. 3")
 
+# Mały podatnik, art. 4a pkt 10, i stawka CIT, art. 19 ust. 1 do 1e.
+CIT_4A_10 = Podstawa("DU/1992/86", "art. 4a pkt 10")
+CIT_19_1 = Podstawa("DU/1992/86", "art. 19 ust. 1")
+CIT_19_1_1 = Podstawa("DU/1992/86", "art. 19 ust. 1 pkt 1")
+CIT_19_1_2 = Podstawa("DU/1992/86", "art. 19 ust. 1 pkt 2")
+CIT_19_1_2_A = Podstawa("DU/1992/86", "art. 19 ust. 1 pkt 2 lit. a")
+CIT_19_1_2_B = Podstawa("DU/1992/86", "art. 19 ust. 1 pkt 2 lit. b")
+CIT_19_1A = Podstawa("DU/1992/86", "art. 19 ust. 1a")
+CIT_19_1A_1 = Podstawa("DU/1992/86", "art. 19 ust. 1a pkt 1")
+CIT_19_1A_3 = Podstawa("DU/1992/86", "art. 19 ust. 1a pkt 3")
+CIT_19_1A_4 = Podstawa("DU/1992/86", "art. 19 ust. 1a pkt 4")
+CIT_19_1A_5 = Podstawa("DU/1992/86", "art. 19 ust. 1a pkt 5")
+CIT_19_1C_1 = Podstawa("DU/1992/86", "art. 19 ust. 1c pkt 1")
+CIT_19_1C_2A = Podstawa("DU/1992/86", "art. 19 ust. 1c pkt 2 lit. a")
+CIT_19_1C_2B = Podstawa("DU/1992/86", "art. 19 ust. 1c pkt 2 lit. b")
+CIT_19_1D = Podstawa("DU/1992/86", "art. 19 ust. 1d")
+CIT_19_1E = Podstawa("DU/1992/86", "art. 19 ust. 1e")
+
 # To samo dla podatników PIT, art. 23w do 23ze ustawy o PIT (DU/1991/350, tekst DU/2026/592).
 PIT_23W_1 = Podstawa("DU/1991/350", "art. 23w ust. 1")
 PIT_23W_2 = Podstawa("DU/1991/350", "art. 23w ust. 2")
@@ -174,3 +192,48 @@ PIT_23ZC_3B = Podstawa("DU/1991/350", "art. 23zc ust. 3b")
 PIT_23ZD = Podstawa("DU/1991/350", "art. 23zd")
 PIT_23ZE_1 = Podstawa("DU/1991/350", "art. 23ze ust. 1")
 PIT_23ZE_3 = Podstawa("DU/1991/350", "art. 23ze ust. 3")
+
+# Różnice podatkowe: wynik okresu z przychodów i kosztów spoza ksiąg, art. 7 ust. 2 i 3.
+CIT_7_2 = Podstawa("DU/1992/86", "art. 7 ust. 2")
+CIT_7_3 = Podstawa("DU/1992/86", "art. 7 ust. 3")
+
+# Koszt uzyskania przychodów równy odpisom z art. 16a do 16m, art. 15 ust. 6.
+CIT_15_6 = Podstawa("DU/1992/86", "art. 15 ust. 6")
+
+# Wydatki niestanowiące kosztów, art. 16 ust. 1. Każdy punkt ma własną stałą, bo kategorie NKUP cytują je osobno.
+CIT_16_1 = Podstawa("DU/1992/86", "art. 16 ust. 1")
+CIT_16_1_14 = Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 14")
+CIT_16_1_15 = Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 15")
+CIT_16_1_18 = Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 18")
+CIT_16_1_28 = Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 28")
+CIT_16_1_46 = Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 46")
+CIT_16_1_54 = Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 54")
+CIT_16_1_57 = Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 57")
+CIT_16_1_57A = Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 57a")
+CIT_16_1_57AA = Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 57aa")
+
+# Stawki amortyzacyjne, art. 16i: podwyższanie według Wykazu, zmiana stawki i wejście w życie ust. 9 z DU/2026/1585.
+CIT_16I_2_1_A = Podstawa("DU/1992/86", "art. 16i ust. 2 pkt 1 lit. a")
+CIT_16I_2_1_B = Podstawa("DU/1992/86", "art. 16i ust. 2 pkt 1 lit. b")
+CIT_16I_2_2 = Podstawa("DU/1992/86", "art. 16i ust. 2 pkt 2")
+CIT_16I_2_3 = Podstawa("DU/1992/86", "art. 16i ust. 2 pkt 3")
+CIT_16I_3 = Podstawa("DU/1992/86", "art. 16i ust. 3")
+CIT_16I_4 = Podstawa("DU/1992/86", "art. 16i ust. 4")
+CIT_16I_5 = Podstawa("DU/1992/86", "art. 16i ust. 5")
+CIT_16I_8 = Podstawa("DU/1992/86", "art. 16i ust. 8")
+CIT_16I_9 = Podstawa("DU/1992/86", "art. 16i ust. 9")
+CIT_16I_9_WPROWADZENIE = Podstawa("DU/2026/1585", "art. 2 pkt 8")
+CIT_16I_9_WEJSCIE_W_ZYCIE = Podstawa("DU/2026/1585", "art. 6")
+
+# Indywidualne stawki używanych i ulepszonych środków trwałych, art. 16j.
+CIT_16J_1 = Podstawa("DU/1992/86", "art. 16j ust. 1")
+CIT_16J_1_1 = Podstawa("DU/1992/86", "art. 16j ust. 1 pkt 1")
+CIT_16J_1_2 = Podstawa("DU/1992/86", "art. 16j ust. 1 pkt 2")
+CIT_16J_1_3 = Podstawa("DU/1992/86", "art. 16j ust. 1 pkt 3")
+CIT_16J_1_4 = Podstawa("DU/1992/86", "art. 16j ust. 1 pkt 4")
+CIT_16J_2 = Podstawa("DU/1992/86", "art. 16j ust. 2")
+CIT_16J_3 = Podstawa("DU/1992/86", "art. 16j ust. 3")
+
+# Wartości niematerialne i prawne, art. 16m ust. 1 i 2.
+CIT_16M_1 = Podstawa("DU/1992/86", "art. 16m ust. 1")
+CIT_16M_2 = Podstawa("DU/1992/86", "art. 16m ust. 2")

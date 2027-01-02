@@ -44,6 +44,7 @@ from eliczydlo.moduly.pit import reguly_zagranica as pit_zagranica
 from eliczydlo.moduly.pit import usluga as pit_usluga
 from eliczydlo.moduly.pit import usluga_inwestycje as pit_usluga_inwestycje
 from eliczydlo.moduly.pit import usluga_odliczenia as pit_usluga_odliczenia
+from eliczydlo.moduly.place import operacje as place_operacje
 from eliczydlo.moduly.place import reguly as place_reguly
 from eliczydlo.moduly.rdzen import operacje as rdzen_operacje
 from eliczydlo.moduly.rdzen import operacje_zlozenia as rdzen_operacje_zlozenia
@@ -51,6 +52,7 @@ from eliczydlo.moduly.rdzen import usluga_deklaracje_odczyt as rdzen_usluga_dekl
 from eliczydlo.moduly.rdzen import usluga_wysylki as rdzen_usluga_wysylki
 from eliczydlo.moduly.rdzen import reguly as rdzen_reguly
 from eliczydlo.moduly.rdzen import usluga as rdzen_usluga
+from eliczydlo.moduly.rdzen import usluga_uchwaly as rdzen_usluga_uchwaly
 from eliczydlo.moduly.vat import operacje as vat_operacje
 from eliczydlo.moduly.vat import reguly as vat_reguly
 from eliczydlo.moduly.vat import reguly_odliczenie as vat_reguly_odliczenie
@@ -106,6 +108,7 @@ KODY_MODULOW: tuple[tuple[str, ...], ...] = (
     ordynacja_usluga_e_us.KODY_ODMOW,
     pcc_usluga.KODY_ODMOW,
     rdzen_usluga.KODY_ODMOW,
+    rdzen_usluga_uchwaly.KODY_ODMOW,
     rdzen_operacje_zlozenia.KODY_ODMOW,
     rdzen_usluga_wysylki.KODY_ODMOW,
     rdzen_usluga_deklaracje_odczyt.KODY_ODMOW,
@@ -148,6 +151,7 @@ MODULY_OPERACJI: tuple[ModuleType, ...] = (
     cit_operacje,
     bank_operacje,
     doradca_operacje,
+    place_operacje,
 )
 # Moduły bez wyborów są tu jako katalogi `moduly/`. Moduły z wyborami są wyżej, w `WYBORY_MODULOW` i `KODY_MODULOW`.
 MODULY_BEZ_WYBOROW: tuple[ModuleType, ...] = (bank, doradca)

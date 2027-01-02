@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from enum import Enum, auto
 
+from eliczydlo.moduly.zus.dane_kartoteka import RodzajSkladki
 from eliczydlo.silnik.okres import Okres
 
 
@@ -98,3 +100,97 @@ class DaneSkladkiDochodowej:
     limit_zaliczki: Decimal | None
     zwolniony: bool
     powod_zwolnienia: str
+
+
+# Rodzaj wpisu w rdzeniu dla kwot i oświadczeń składki zdrowotnej właściciela.
+RODZAJ_WPISOW: str = "zus_zdrowotna"
+
+
+class KodKwoty(Enum):
+    SWIADCZENIE = auto()
+    ZASILEK_MACIERZYNSKI = auto()
+    INNE_PRZYCHODY = auto()
+    INNE_KOSZTY = auto()
+    PRZYCHOD_ZAWIESZENIA = auto()
+    KOSZT_ZAWIESZENIA = auto()
+    ODPISY_SPRZED_2022 = auto()
+    SPOLECZNE_W_KOSZTACH = auto()
+
+
+class KodOswiadczenia(Enum):
+    INNE_DZIALALNOSCI = auto()
+    JEDYNY_TYTUL = auto()
+    PRZYCHOD_POPRZEDNIEGO_ROKU = auto()
+    ZBYCIE_W_ROCZNEJ = auto()
+    ZALEGLOSCI_ZUS = auto()
+
+
+# Nazwy w formularzu i w zdaniach wyniku. Każdy kod ma nazwę, bo formularz nie pokaże wartości bez niej.
+NAZWY_KWOT: dict[KodKwoty, str] = {
+    KodKwoty.SWIADCZENIE: "Emerytura albo renta",
+    KodKwoty.ZASILEK_MACIERZYNSKI: "Zasiłek macierzyński",
+    KodKwoty.INNE_PRZYCHODY: "Inne przychody z działalności",
+    KodKwoty.INNE_KOSZTY: "Inne koszty działalności",
+    KodKwoty.PRZYCHOD_ZAWIESZENIA: "Przychód z dni zawieszenia",
+    KodKwoty.KOSZT_ZAWIESZENIA: "Koszt z dni zawieszenia",
+    KodKwoty.ODPISY_SPRZED_2022: "Odpisy środka trwałego sprzed 2022 roku",
+    KodKwoty.SPOLECZNE_W_KOSZTACH: "Składki społeczne w kosztach",
+}
+
+NAZWY_OSWIADCZEN: dict[KodOswiadczenia, str] = {
+    KodOswiadczenia.INNE_DZIALALNOSCI: "Inne działalności",
+    KodOswiadczenia.JEDYNY_TYTUL: "Jedyny tytuł do ubezpieczenia",
+    KodOswiadczenia.PRZYCHOD_POPRZEDNIEGO_ROKU: "Podstawa z przychodu poprzedniego roku",
+    KodOswiadczenia.ZBYCIE_W_ROCZNEJ: "Zbycie majątku w roku",
+    KodOswiadczenia.ZALEGLOSCI_ZUS: "Zaległości w składkach ZUS",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class PytanieWplat:
+    # Brak wspólnika to właściciel JDG. Oba okresy działają łącznie, a brak obu to odmowa.
+    wspolnik_id: str | None
+    zaplacone: Okres | None
+    naleznosc: Okres | None
+
+
+@dataclass(frozen=True, slots=True)
+class SkladkaZaplacona:
+    rodzaj: RodzajSkladki
+    data: date
+    # `None` to składka przeniesiona z wpisu ręcznego, która nie ma okresu należności.
+    okres_naleznosci: Okres | None
+    kwota: Decimal
+    # `None` to osoba, o którą pytano. Liczba to osoba współpracująca właściciela JDG.
+    osoba_id: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class ZapiszKwoteZdrowotnej:
+    osoba_id: int
+    kod: KodKwoty
+    okres: Okres
+    kwota: Decimal
+    zrodlo: str
+
+
+@dataclass(frozen=True, slots=True)
+class ZapiszOswiadczenieZdrowotnej:
+    osoba_id: int
+    kod: KodOswiadczenia
+    okres: Okres
+    wartosc: bool
+    data_oswiadczenia: date
+
+
+@dataclass(frozen=True, slots=True)
+class WpisZdrowotnej:
+    id: int
+    zdanie: str
+
+
+@dataclass(frozen=True, slots=True)
+class ZasilekMacierzynski:
+    od: date
+    do: date
+    kwota_miesieczna: Decimal

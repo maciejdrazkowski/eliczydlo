@@ -97,3 +97,20 @@ BRAK_ZOO: tuple[str, str, str] = (
     "Ta zasada dotyczy tylko spółki z o.o.",
     "Wybierz inną czynność.",
 )
+
+# Uchwały wspólników: KSH DU/2000/1037 (t.j. 2024 poz. 18).
+KSH_227_2 = Podstawa("DU/2000/1037", "art. 227 § 2")
+KSH_231_6 = Podstawa("DU/2000/1037", "art. 231 § 6")
+KSH_233 = Podstawa("DU/2000/1037", "art. 233")
+KSH_240_1_1 = Podstawa("DU/2000/1037", "art. 240(1) § 1")
+KSH_240_1_2 = Podstawa("DU/2000/1037", "art. 240(1) § 2")
+KSH_244 = Podstawa("DU/2000/1037", "art. 244")
+KSH_245 = Podstawa("DU/2000/1037", "art. 245")
+KSH_246_1 = Podstawa("DU/2000/1037", "art. 246 § 1")
+KSH_246_2 = Podstawa("DU/2000/1037", "art. 246 § 2")
+KSH_246_3 = Podstawa("DU/2000/1037", "art. 246 § 3")
+KSH_248_1 = Podstawa("DU/2000/1037", "art. 248 § 1")
+KSH_248_3 = Podstawa("DU/2000/1037", "art. 248 § 3")
+KSH_255_1 = Podstawa("DU/2000/1037", "art. 255 § 1")
+KSH_255_4 = Podstawa("DU/2000/1037", "art. 255 § 4")
+KSH_257_1 = Podstawa("DU/2000/1037", "art. 257 § 1")

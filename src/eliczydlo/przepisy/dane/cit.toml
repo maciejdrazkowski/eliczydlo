@@ -50,7 +50,7 @@ podstawy = [{ eli = "DU/1992/86", jednostka = "art. 7 ust. 5" }]
 klucz = "cit.stawka_podstawowa"
 nazwa = "Podstawowa stawka CIT"
 jednostka = "ULAMEK"
-czytaj_na = "dzien_zdarzenia"
+czytaj_na = "koniec_roku_podatkowego"
 odnawiane = "nie"
 gdzie_szukac = "art. 19 ust. 1 ustawy o CIT"
 
@@ -66,7 +66,7 @@ podstawy = [{ eli = "DU/1992/86", jednostka = "art. 19 ust. 1 pkt 1" }]
 klucz = "cit.stawka_obnizona"
 nazwa = "Obniżona stawka CIT"
 jednostka = "ULAMEK"
-czytaj_na = "dzien_zdarzenia"
+czytaj_na = "koniec_roku_podatkowego"
 odnawiane = "nie"
 gdzie_szukac = "art. 19 ust. 1 ustawy o CIT"
 
@@ -82,7 +82,7 @@ podstawy = [{ eli = "DU/1992/86", jednostka = "art. 19 ust. 1 pkt 2" }]
 klucz = "cit.limit_przychodow_euro"
 nazwa = "Limit przychodów dla obniżonej stawki CIT"
 jednostka = "EUR"
-czytaj_na = "dzien_zdarzenia"
+czytaj_na = "koniec_roku_podatkowego"
 odnawiane = "nie"
 gdzie_szukac = "art. 19 ust. 1 pkt 2 lit. a ustawy o CIT"
 
@@ -622,6 +622,40 @@ przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1991/350", jednostka = "art. 23ze ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
 [[fakt]]
+klucz = "cit.limit_malego_podatnika"
+nazwa = "Limit przychodów małego podatnika CIT"
+jednostka = "EUR"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 4a pkt 10 ustawy o CIT (przychód małego podatnika, równowartość 2 000 000 euro)"
+
+# Stan prawny tekstu DU/2025/278 z 17.01.2025. Brzmienie z 2026 r. w DU/1992/86 (t.j. 2026 poz. 554), linia 195, ma tę samą kwotę.
+[[fakt.wersja]]
+od = 2025-01-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/278"
+zbior = ["S2a-007"]
+wartosc = "2000000"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 4a pkt 10" }]
+
+[[fakt]]
+klucz = "cit.prog_wkladu"
+nazwa = "Próg wartości wkładu dla stawki CIT, równowartość euro"
+jednostka = "EUR"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 19 ust. 1a pkt 3 i 5 oraz ust. 1c pkt 2 lit. a ustawy o CIT"
+
+# Stan prawny tekstu DU/2026/554 (t.j. 18.03.2026).
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+zbior = ["S2a-014"]
+wartosc = "10000"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 19 ust. 1a pkt 3" }, { eli = "DU/1992/86", jednostka = "art. 19 ust. 1a pkt 5" }, { eli = "DU/1992/86", jednostka = "art. 19 ust. 1c pkt 2 lit. a" }]
+
+[[fakt]]
 klucz = "cit.rok_podatkowy_miesiace"
 nazwa = "Liczba miesięcy roku podatkowego, CIT"
 jednostka = "MIESIACE"
@@ -1126,3 +1160,302 @@ odczytano_z = "DU/2026/554"
 wartosc = "1"
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28j ust. 3 pkt 1" }]
 
+
+# Wykaz stawek amortyzacyjnych, załącznik nr 1 do ustawy o CIT. Stan prawny tekstu DU/2026/554 (t.j. 18.03.2026).
+# Kod to pozycja, stawka bez przecinka i symbol KŚT. Wyjątki są z opisów, a kolumna reszta oznacza grupy 2, 3, 4, 6 i 8.
+[[tabela]]
+klucz = "cit.wykaz_stawek"
+nazwa = "Wykaz rocznych stawek amortyzacyjnych, CIT"
+kolumny = { stawka = "ULAMEK" }
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "Wykaz stawek amortyzacyjnych, załącznik nr 1 do ustawy o CIT (DU/1992/86, t.j. DU/2026/554)."
+
+[[tabela.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+podstawy = [{ eli = "DU/1992/86", jednostka = "zał. 1 poz. 01" }, { eli = "DU/1992/86", jednostka = "zał. 1 poz. 02" }, { eli = "DU/1992/86", jednostka = "zał. 1 poz. 03" }, { eli = "DU/1992/86", jednostka = "zał. 1 poz. 04" }, { eli = "DU/1992/86", jednostka = "zał. 1 poz. 05" }, { eli = "DU/1992/86", jednostka = "zał. 1 poz. 06" }, { eli = "DU/1992/86", jednostka = "zał. 1 poz. 07" }, { eli = "DU/1992/86", jednostka = "zał. 1 poz. 08" }]
+wiersze = [
+  { kod = "01_25_10", nazwa = "Budynki niemieszkalne", stawka = "0.025", symbol = "10" },
+  { kod = "01_25_110", nazwa = "Placówki opiekuńczo-wychowawcze, domy opieki społecznej bez opieki medycznej", stawka = "0.025", symbol = "110" },
+  { kod = "01_25_121", nazwa = "Lokale niemieszkalne", stawka = "0.025", symbol = "121" },
+  { kod = "01_45_102", nazwa = "Podziemne garaże i zadaszone parkingi oraz budynki kontroli ruchu powietrznego (wieże)", stawka = "0.045", symbol = "102" },
+  { kod = "01_45_104", nazwa = "Zbiorniki, silosy oraz magazyny podziemne, zbiorniki i komory podziemne (z wyłączeniem budynków magazynowych i naziemnych)", stawka = "0.045", symbol = "104", wyjatki = ["budynków magazynowych i naziemnych"] },
+  { kod = "01_10_103", nazwa = "Kioski towarowe o kubaturze poniżej 500 m3 – trwale związane z gruntem", stawka = "0.1", symbol = "103" },
+  { kod = "01_10_109", nazwa = "Domki kempingowe, budynki zastępcze – trwale związane z gruntem", stawka = "0.1", symbol = "109" },
+  { kod = "01_10_010", nazwa = "Plantacje wikliny", stawka = "0.1", symbol = "010" },
+  { kod = "02_25_224", nazwa = "Budowle wodne, z wyłączeniem urządzeń melioracji wodnych, doków stałych zalądowionych, wałów i grobli", stawka = "0.025", symbol = "224", reszta = true, wyjatki = ["urządzeń melioracji wodnych, doków stałych zalądowionych, wałów i grobli"] },
+  { kod = "02_25_21", nazwa = "Budowle sklasyfikowane jako budowle do uzdatniania wód, z wyjątkiem studni wierconych", stawka = "0.025", symbol = "21", reszta = true, wyjatki = ["studni wierconych"] },
+  { kod = "02_25_290", nazwa = "Budowle sportowe i rekreacyjne, z wyłączeniem ogrodów i parków publicznych, skwerów, ogrodów botanicznych i zoologicznych", stawka = "0.025", symbol = "290", reszta = true, wyjatki = ["ogrodów i parków publicznych, skwerów, ogrodów botanicznych i zoologicznych"] },
+  { kod = "02_25_291", nazwa = "Wieże przeciwpożarowe", stawka = "0.025", symbol = "291", reszta = true },
+  { kod = "02_25_225", nazwa = "Urządzenia melioracji wodnych podstawowych", stawka = "0.025", symbol = "225", reszta = true },
+  { kod = "02_25_226", nazwa = "Urządzenia melioracji wodnych szczegółowych", stawka = "0.025", symbol = "226", reszta = true },
+  { kod = "02_45_2", nazwa = "Obiekty inżynierii lądowej i wodnej, z wyłączeniem ogrodów i parków publicznych, skwerów, ogrodów botanicznych i zoologicznych", stawka = "0.045", symbol = "2", reszta = true, wyjatki = ["ogrodów i parków publicznych, skwerów, ogrodów botanicznych i zoologicznych"] },
+  { kod = "02_10_211", nazwa = "Przewody sieci technologicznych wewnątrzzakładowych", stawka = "0.1", symbol = "211", reszta = true },
+  { kod = "02_10_221", nazwa = "Urządzenia zabezpieczające ruch pociągów", stawka = "0.1", symbol = "221", reszta = true },
+  { kod = "02_14_202", nazwa = "Wieże ekstrakcyjne", stawka = "0.14", symbol = "202", reszta = true },
+  { kod = "02_20_200", nazwa = "Wieże wiertnicze, wieżomaszty", stawka = "0.2", symbol = "200", reszta = true },
+  { kod = "03_7_3", nazwa = "Kotły i maszyny energetyczne", stawka = "0.07", symbol = "3", reszta = true },
+  { kod = "03_14_322", nazwa = "Silniki spalinowe na paliwo lekkie (niezespolone)", stawka = "0.14", symbol = "322", reszta = true },
+  { kod = "03_14_323", nazwa = "Silniki spalinowe na paliwo ciężkie (niezespolone)", stawka = "0.14", symbol = "323", reszta = true },
+  { kod = "03_14_324", nazwa = "Silniki spalinowe na paliwo gazowe (niezespolone)", stawka = "0.14", symbol = "324", reszta = true },
+  { kod = "03_14_325", nazwa = "Silniki powietrzne", stawka = "0.14", symbol = "325", reszta = true },
+  { kod = "03_14_343", nazwa = "Zespoły elektroenergetyczne przenośne z silnikami spalinowymi na paliwo lekkie", stawka = "0.14", symbol = "343", reszta = true },
+  { kod = "03_14_344", nazwa = "Zespoły elektroenergetyczne z silnikami spalinowymi na paliwo ciężkie", stawka = "0.14", symbol = "344", reszta = true },
+  { kod = "03_14_349", nazwa = "Reaktory jądrowe", stawka = "0.14", symbol = "349", reszta = true },
+  { kod = "04_7_431", nazwa = "Filtry (prasy) błotniarki Cedzidła mechaniczne", stawka = "0.07", symbol = "431", reszta = true },
+  { kod = "04_7_450", nazwa = "Piece do przerobu surowców (z wyjątkiem pieców do przerobu surowców wielokomorowych)", stawka = "0.07", symbol = "450", reszta = true, wyjatki = ["pieców do przerobu surowców wielokomorowych"] },
+  { kod = "04_7_451", nazwa = "Piece do przetwarzania paliw (z wyjątkiem pieców koksowniczych)", stawka = "0.07", symbol = "451", reszta = true, wyjatki = ["pieców koksowniczych"] },
+  { kod = "04_7_454", nazwa = "Piece do wypalania tunelowe", stawka = "0.07", symbol = "454", reszta = true },
+  { kod = "04_7_473", nazwa = "Aparaty bębnowe", stawka = "0.07", symbol = "473", reszta = true },
+  { kod = "04_7_475", nazwa = "Suszarki komorowe (z wyjątkiem suszarek z półkami obrotowymi i zgarniaczami)", stawka = "0.07", symbol = "475", reszta = true, wyjatki = ["suszarek z półkami obrotowymi i zgarniaczami"] },
+  { kod = "04_10_4", nazwa = "Maszyny, urządzenia i aparaty ogólnego zastosowania", stawka = "0.1", symbol = "4", reszta = true },
+  { kod = "04_14_41", nazwa = "Obrabiarki do metali", stawka = "0.14", symbol = "41", reszta = true },
+  { kod = "04_14_44", nazwa = "Maszyny i urządzenia do przetłaczania i sprężania cieczy i gazów", stawka = "0.14", symbol = "44", reszta = true },
+  { kod = "04_14_46", nazwa = "Aparaty do wymiany ciepła (z wyjątkiem wymienników przeponowych rurowych oraz chłodnic odmulin i prób kołowych rozkładni gazu)", stawka = "0.14", symbol = "46", reszta = true, wyjatki = ["wymienników przeponowych rurowych oraz chłodnic odmulin i prób kołowych rozkładni gazu"] },
+  { kod = "04_14_47", nazwa = "Maszyny, urządzenia i aparaty do operacji i procesów materiałowych, w tym suszarki z półkami obrotowymi i zgarniaczami (z wyjątkiem: – kolumn, – aparatów bębnowych, – suszarek komorowych bezpółkowych, tradycyjnych, owiewnych, półkowych owiewnych, próżniowych z grzejnymi półkami, suszarek z górnym i dolnym rozpylaniem cieczy oraz suszarek z pneumatycznym rozpylaczem ciał stałych i innych suszarek, – odbieralnic hydraulicznych rozkładni gazu)", stawka = "0.14", symbol = "47", reszta = true, wyjatki = ["kolumn", "aparatów bębnowych", "suszarek komorowych bezpółkowych, tradycyjnych, owiewnych, półkowych owiewnych, próżniowych z grzejnymi półkami, suszarek z górnym i dolnym rozpylaniem cieczy oraz suszarek z pneumatycznym rozpylaczem ciał stałych i innych suszarek", "odbieralnic hydraulicznych rozkładni gazu"] },
+  { kod = "04_18_449", nazwa = "Urządzenia dystrybucyjne do benzyny i olejów elektryczne i przepływomierze składowe do cieczy i paliw płynnych", stawka = "0.18", symbol = "449", reszta = true },
+  { kod = "04_18_461", nazwa = "Wymienniki płynów obiegowych przy produkcji sody", stawka = "0.18", symbol = "461", reszta = true },
+  { kod = "04_18_469", nazwa = "Chłodnice odmulin i prób kołowych rozkładni gazu", stawka = "0.18", symbol = "469", reszta = true },
+  { kod = "04_18_472", nazwa = "Kolumny nitracyjne i denitracyjne", stawka = "0.18", symbol = "472", reszta = true },
+  { kod = "04_18_479", nazwa = "Odbieralnice hydrauliczne rozkładni gazu", stawka = "0.18", symbol = "479", reszta = true },
+  { kod = "04_18_481", nazwa = "Aparaty i urządzenia do powierzchniowej obróbki metali sposobem chemicznym i elektrogalwanicznym", stawka = "0.18", symbol = "481", reszta = true },
+  { kod = "04_18_482", nazwa = "Aparaty i urządzenia do powierzchniowej obróbki metali sposobem cieplnym", stawka = "0.18", symbol = "482", reszta = true },
+  { kod = "04_18_484", nazwa = "Urządzenia do spawania i napawania łukowego w ochronie gazów oraz do spawania i napawania plazmowego Wytwornice acetylenowe przenośne wysokiego ciśnienia, Zgrzewarki oporowe i tarcicowe Urządzenia do metalizacji natryskowej i do natryskiwania tworzywami sztucznymi", stawka = "0.18", symbol = "484", reszta = true },
+  { kod = "04_18_486", nazwa = "Maszyny i urządzenia do przygotowywania maszynowych nośników danych oraz maszyny analityczne", stawka = "0.18", symbol = "486", reszta = true },
+  { kod = "04_18_488", nazwa = "Samodzielne urządzenia do automatycznej regulacji i sterowania procesami", stawka = "0.18", symbol = "488", reszta = true },
+  { kod = "04_18_489", nazwa = "Roboty przemysłowe", stawka = "0.18", symbol = "489", reszta = true },
+  { kod = "04_20_434", nazwa = "Maszyny do zamykania słoi Maszyny do zamykania puszek", stawka = "0.2", symbol = "434", reszta = true },
+  { kod = "04_20_461", nazwa = "Wymienniki przeponowe rurowe sklasyfikowane jako chłodnice kwasu siarkowego", stawka = "0.2", symbol = "461", reszta = true },
+  { kod = "04_30_487", nazwa = "Zespoły komputerowe", stawka = "0.3", symbol = "487", reszta = true },
+  { kod = "05_7_506", nazwa = "Aparaty do rektyfikacji powietrza", stawka = "0.07", symbol = "506" },
+  { kod = "05_7_507", nazwa = "Krystalizatory Komory potne", stawka = "0.07", symbol = "507" },
+  { kod = "05_7_548", nazwa = "Maszyny, urządzenia i aparaty do produkcji materiału zecerskiego", stawka = "0.07", symbol = "548" },
+  { kod = "05_7_583", nazwa = "Koparki i zwałowarki w kopalniach odkrywkowych węgla Koparki w piaskowniach przemysłu węglowego", stawka = "0.07", symbol = "583" },
+  { kod = "05_10_512", nazwa = "Maszyny i urządzenia do eksploatacji otworów wiertniczych", stawka = "0.1", symbol = "512" },
+  { kod = "05_10_513", nazwa = "Maszyny i urządzenia do przeróbki mechanicznej rud i węgla", stawka = "0.1", symbol = "513" },
+  { kod = "05_10_514", nazwa = "Maszyny i urządzenia aglomerowni Maszyny i urządzenia wielkopiecowe Maszyny i urządzenia hutnicze stalowni Nożyce hutnicze do cięcia na gorąco, tabor hutniczy, walcowniczy Inne maszyny, urządzenia i aparaty hutnicze", stawka = "0.1", symbol = "514" },
+  { kod = "05_10_520", nazwa = "Maszyny i urządzenia dla przemysłu kamieniarskiego: Traki ramowe i tarczowe Cyrkularki Szlifierki Tokarki i wiertarki do kamienia Kombajny do robót przygotowawczych", stawka = "0.1", symbol = "520" },
+  { kod = "05_10_523", nazwa = "Maszyny i urządzenia dla przemysłu cementowego", stawka = "0.1", symbol = "523" },
+  { kod = "05_10_525", nazwa = "Autoklawy", stawka = "0.1", symbol = "525" },
+  { kod = "05_10_529", nazwa = "Maszyny i urządzenia do produkcji elementów z lastriko i sztucznego kamienia", stawka = "0.1", symbol = "529" },
+  { kod = "05_10_56", nazwa = "Maszyny, urządzenia i aparaty dla przemysłu rolnego", stawka = "0.1", symbol = "56" },
+  { kod = "05_10_582", nazwa = "Maszyny do robót drogowych: pojemniki do bitumu stalowe o pojemności powyżej 20 000 l odśnieżarki dróg, ulic i placów o mocy silników powyżej 120 KM", stawka = "0.1", symbol = "582" },
+  { kod = "05_14_50", nazwa = "Maszyny, urządzenia i aparaty dla przemysłu chemicznego", stawka = "0.14", symbol = "50" },
+  { kod = "05_14_517", nazwa = "Maszyny i urządzenia torfiarskie", stawka = "0.14", symbol = "517" },
+  { kod = "05_14_52", nazwa = "Maszyny dla przemysłu surowców mineralnych", stawka = "0.14", symbol = "52" },
+  { kod = "05_14_53", nazwa = "Maszyny do produkcji wyrobów z metali i tworzyw sztucznych", stawka = "0.14", symbol = "53" },
+  { kod = "05_14_54", nazwa = "Maszyny, urządzenia i aparaty do obróbki i przerobu drewna, produkcji wyrobów z drewna oraz maszyny, urządzenia i aparaty dla przemysłu papierniczego i poligraficznego", stawka = "0.14", symbol = "54" },
+  { kod = "05_14_55", nazwa = "Maszyny i urządzenia do produkcji wyrobów włókienniczych i odzieżowych oraz do obróbki skóry i produkcji wyrobów z niej", stawka = "0.14", symbol = "55" },
+  { kod = "05_14_561", nazwa = "Maszyny, urządzenia i aparaty do produkcji napojów", stawka = "0.14", symbol = "561" },
+  { kod = "05_14_568", nazwa = "Maszyny, urządzenia i aparaty dla przemysłu piekarniczego (z wyjątkiem pieców ceramicznych, cyklotermicznych i specjalnych)", stawka = "0.14", symbol = "568", wyjatki = ["pieców ceramicznych, cyklotermicznych i specjalnych"] },
+  { kod = "05_14_57", nazwa = "Maszyny, urządzenia i aparaty dla przemysłu spożywczego", stawka = "0.14", symbol = "57" },
+  { kod = "05_14_59", nazwa = "Maszyny, urządzenia i narzędzia rolnicze i gospodarki leśnej", stawka = "0.14", symbol = "59" },
+  { kod = "05_18_505", nazwa = "Piece prażalnicze fluidezyjne", stawka = "0.18", symbol = "505" },
+  { kod = "05_18_51", nazwa = "Maszyny, urządzenia i aparaty wiertnicze, górnicze, gazownicze, odlewnicze, torfiarskie oraz geodezyjne i kartograficzne", stawka = "0.18", symbol = "51" },
+  { kod = "05_18_58", nazwa = "Maszyny do robót ziemnych, budowlanych i drogowych", stawka = "0.18", symbol = "58" },
+  { kod = "05_20_506", nazwa = "Odgazowywacze", stawka = "0.2", symbol = "506" },
+  { kod = "05_20_510", nazwa = "Maszyny i urządzenia wiertnicze", stawka = "0.2", symbol = "510" },
+  { kod = "05_20_511", nazwa = "Obudowy zmechanizowane", stawka = "0.2", symbol = "511" },
+  { kod = "05_20_518", nazwa = "Aparaty i urządzenia do: pomiarów magnetycznych, pomiarów geologicznych, pomiarów sejsmicznych i radiometrycznych, elektrycznego profilowania odwiertów, karotażu gazowego, perforacji otworów wiertniczych", stawka = "0.2", symbol = "518" },
+  { kod = "05_20_535", nazwa = "Aparaty specjalne do wytwarzania kwasu wolframowego i maszyny do redukcyjnych, próżniowych i specjalnych wytopów metali Maszyny do produkcji węglanów i past emulsyjnych Urządzenia do produkcji półprzewodników", stawka = "0.2", symbol = "535" },
+  { kod = "05_20_579", nazwa = "Dystrybutory Młynki młotkowe Maszyny i urządzenia do przerobu odpadów zwierzęcych na mąkę pastewną i tłuszcze utylizacyjne Inne maszyny i urządzenia do przerobu odpadów zwierzęcych", stawka = "0.2", symbol = "579" },
+  { kod = "05_20_580", nazwa = "Maszyny do robót ziemnych i fundamentowych", stawka = "0.2", symbol = "580" },
+  { kod = "05_20_581", nazwa = "Maszyny do robót budowlanych", stawka = "0.2", symbol = "581" },
+  { kod = "05_20_582", nazwa = "Szczotki mechaniczne i osprzęt do utrzymania dróg", stawka = "0.2", symbol = "582" },
+  { kod = "05_25_501", nazwa = "Aparaty szklane i porcelanowe do destylacji Porcelanowe młyny kulowe", stawka = "0.25", symbol = "501" },
+  { kod = "05_25_511", nazwa = "Maszyny górnicze, z wyłączeniem obudów zmechanizowanych", stawka = "0.25", symbol = "511", wyjatki = ["obudów zmechanizowanych"] },
+  { kod = "05_25_524", nazwa = "Piece do topienia żużla wielkopiecowego i bazaltu", stawka = "0.25", symbol = "524" },
+  { kod = "05_25_571", nazwa = "Autoklawy do hydrolizy Neutralizatory stalowe oraz neutralizatory i hydrolizatory betonowe lub murowane", stawka = "0.25", symbol = "571" },
+  { kod = "05_25_581", nazwa = "Wibratory Wibromłoty oraz zacieraczki do tynku", stawka = "0.25", symbol = "581" },
+  { kod = "06_45_600", nazwa = "Zbiorniki naziemne ceglane", stawka = "0.045", symbol = "600", reszta = true },
+  { kod = "06_45_601", nazwa = "Zbiorniki naziemne betonowe (z wyjątkiem wyposażonych w wykładzinę chemoodporną dla kwasu ponitracyjnego)", stawka = "0.045", symbol = "601", reszta = true, wyjatki = ["wyposażonych w wykładzinę chemoodporną dla kwasu ponitracyjnego"] },
+  { kod = "06_45_623", nazwa = "Urządzenia telefoniczne systemów nośnych na liniach WN", stawka = "0.045", symbol = "623", reszta = true },
+  { kod = "06_45_641", nazwa = "Wyciągi kopalniane (bez wyciągów przy głębieniu szybów)", stawka = "0.045", symbol = "641", reszta = true },
+  { kod = "06_45_648", nazwa = "Towarowe kolejki linowe i dźwignice linowe", stawka = "0.045", symbol = "648", reszta = true },
+  { kod = "06_45_656", nazwa = "Akumulatory hydrauliczne", stawka = "0.045", symbol = "656", reszta = true },
+  { kod = "06_45_660", nazwa = "Wagi pojazdowe, wagonowe i inne wbudowane", stawka = "0.045", symbol = "660", reszta = true },
+  { kod = "06_10_6", nazwa = "Urządzenia techniczne", stawka = "0.1", symbol = "6", reszta = true },
+  { kod = "06_18_61", nazwa = "Urządzenia rozdzielcze i aparatura energii elektrycznej przewoźna", stawka = "0.18", symbol = "61", reszta = true },
+  { kod = "06_18_641", nazwa = "Dźwigniki, wciągarki i wciągniki przejezdne oraz nieprzejezdne, kołowroty, wyciągniki (z wyjątkiem kołowrotów szybowych oraz wyciągników kopalnianych łącznie z wyciągami przy głębieniu szybów, a także wyciągi kolei i kolejek linowych)", stawka = "0.18", symbol = "641", reszta = true, wyjatki = ["kołowrotów szybowych oraz wyciągników kopalnianych łącznie z wyciągami przy głębieniu szybów, a także wyciągi kolei i kolejek linowych"] },
+  { kod = "06_18_662", nazwa = "Projektory przenośne 16 mm i 35 mm", stawka = "0.18", symbol = "662", reszta = true },
+  { kod = "06_18_681", nazwa = "Kontenery", stawka = "0.18", symbol = "681", reszta = true },
+  { kod = "06_20_629", nazwa = "Telefony komórkowe", stawka = "0.2", symbol = "629", reszta = true },
+  { kod = "06_20_669", nazwa = "Kasy fiskalne i rejestrujące (z wyjątkiem zaliczonych do poz. 04 – zespoły komputerowe)", stawka = "0.2", symbol = "669", reszta = true, wyjatki = ["zaliczonych do poz. 04", "zespoły komputerowe"] },
+  { kod = "06_20_633", nazwa = "Baterie akumulatorów elektrycznych stacjonarnych Baterie akumulatorów elektrycznych zasadowych", stawka = "0.2", symbol = "633", reszta = true },
+  { kod = "06_20_662", nazwa = "Ekrany kinowe", stawka = "0.2", symbol = "662", reszta = true },
+  { kod = "06_20_644", nazwa = "Przenośniki w kopalniach i zakładach przetwórczych rud i węgla", stawka = "0.2", symbol = "644", reszta = true },
+  { kod = "06_20_664", nazwa = "Urządzenia do przeprowadzania badań technicznych", stawka = "0.2", symbol = "664", reszta = true },
+  { kod = "06_25_644", nazwa = "Przenośniki zgrzebłowe ciężkie i lekkie", stawka = "0.25", symbol = "644", reszta = true },
+  { kod = "07_7_70", nazwa = "Tabor kolejowy naziemny", stawka = "0.07", symbol = "70" },
+  { kod = "07_7_71", nazwa = "Tabor kolejowy podziemny", stawka = "0.07", symbol = "71" },
+  { kod = "07_7_72", nazwa = "Tabor tramwajowy", stawka = "0.07", symbol = "72" },
+  { kod = "07_7_73", nazwa = "Pozostały tabor szynowy naziemny", stawka = "0.07", symbol = "73" },
+  { kod = "07_7_77", nazwa = "Tabor pływający", stawka = "0.07", symbol = "77" },
+  { kod = "07_14_700", nazwa = "Drezyny i przyczepy do drezyn", stawka = "0.14", symbol = "700" },
+  { kod = "07_14_710", nazwa = "Lokomotywy akumulatorowe Lokomotywy ognioszczelne i typu „Karlik” Wozy kopalniane", stawka = "0.14", symbol = "710" },
+  { kod = "07_14_770", nazwa = "Kontenerowce", stawka = "0.14", symbol = "770" },
+  { kod = "07_14_773", nazwa = "Wodoloty", stawka = "0.14", symbol = "773" },
+  { kod = "07_14_780", nazwa = "Samoloty", stawka = "0.14", symbol = "780" },
+  { kod = "07_14_781", nazwa = "Śmigłowce", stawka = "0.14", symbol = "781" },
+  { kod = "07_14_743", nazwa = "Samochody specjalne", stawka = "0.14", symbol = "743" },
+  { kod = "07_14_745", nazwa = "Trolejbusy i samochody ciężarowe o napędzie elektrycznym", stawka = "0.14", symbol = "745" },
+  { kod = "07_14_746", nazwa = "Ciągniki", stawka = "0.14", symbol = "746" },
+  { kod = "07_14_747", nazwa = "Naczepy i przyczepy", stawka = "0.14", symbol = "747" },
+  { kod = "07_14_76", nazwa = "Pozostały tabor bezszynowy (wózki jezdniowe akumulatorowe, widłowe i inne wózki jezdniowe)", stawka = "0.14", symbol = "76" },
+  { kod = "07_18_745", nazwa = "Pozostałe samochody o napędzie elektrycznym", stawka = "0.18", symbol = "745" },
+  { kod = "07_18_783", nazwa = "Balony", stawka = "0.18", symbol = "783" },
+  { kod = "07_18_789", nazwa = "Pozostałe środki transportu lotniczego", stawka = "0.18", symbol = "789" },
+  { kod = "07_18_79", nazwa = "Pozostałe środki transportu", stawka = "0.18", symbol = "79" },
+  { kod = "07_20_740", nazwa = "Motocykle, przyczepy i wózki motocyklowe", stawka = "0.2", symbol = "740" },
+  { kod = "07_20_741", nazwa = "Samochody osobowe", stawka = "0.2", symbol = "741" },
+  { kod = "07_20_742", nazwa = "Samochody ciężarowe", stawka = "0.2", symbol = "742" },
+  { kod = "07_20_744", nazwa = "Autobusy i autokary", stawka = "0.2", symbol = "744" },
+  { kod = "07_20_782", nazwa = "Szybowce", stawka = "0.2", symbol = "782" },
+  { kod = "08_10_805", nazwa = "Wyposażenie kin, teatrów, placówek kulturalno-oświatowych oraz instrumenty muzyczne", stawka = "0.1", symbol = "805", reszta = true },
+  { kod = "08_10_806", nazwa = "Kioski, budki, baraki, domki kempingowe – niezwiązane trwale z gruntem", stawka = "0.1", symbol = "806", reszta = true },
+  { kod = "08_14_803", nazwa = "Maszyny biurowe piszące, liczące i licząco-piszące Dalekopisy do maszyn matematycznych", stawka = "0.14", symbol = "803", reszta = true },
+  { kod = "08_20_8", nazwa = "Narzędzia, przyrządy, ruchomości i wyposażenie", stawka = "0.2", symbol = "8", reszta = true },
+  { kod = "08_25_801", nazwa = "Elektroniczna aparatura kontrolno-pomiarowa do przeprowadzania badań laboratoryjnych", stawka = "0.25", symbol = "801", reszta = true },
+  { kod = "08_25_802", nazwa = "Aparaty i sprzęt do hydro- i mechanoterapii", stawka = "0.25", symbol = "802", reszta = true },
+  { kod = "08_25_804", nazwa = "Wyposażenie cyrkowe", stawka = "0.25", symbol = "804", reszta = true },
+]
+
+# Współczynniki podwyższenia stawek dla budynków, maszyn i postępu technicznego, art. 16i ust. 2 pkt 1 do 3.
+[[tabela]]
+klucz = "cit.wspolczynniki_stawki"
+nazwa = "Najwyższe współczynniki podwyższenia stawek amortyzacyjnych, CIT"
+kolumny = { najwyzszy = "ULAMEK" }
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 16i ust. 2 pkt 1 lit. a i b, pkt 2 i 3 ustawy o CIT"
+
+[[tabela.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 16i ust. 2 pkt 1" }, { eli = "DU/1992/86", jednostka = "art. 16i ust. 2 pkt 2" }, { eli = "DU/1992/86", jednostka = "art. 16i ust. 2 pkt 3" }]
+wiersze = [
+  { kod = "pogorszone", nazwa = "budynki i budowle w warunkach pogorszonych", najwyzszy = "1.2" },
+  { kod = "zle", nazwa = "budynki i budowle w złych warunkach", najwyzszy = "1.4" },
+  { kod = "intensywne", nazwa = "maszyny i środki transportu używane bardziej intensywnie", najwyzszy = "1.4" },
+  { kod = "postep", nazwa = "maszyny i urządzenia poddane szybkiemu postępowi technicznemu", najwyzszy = "2.0" },
+]
+
+# Okresy amortyzacji używanych lub ulepszonych środków trwałych i budynków, art. 16j ust. 1 pkt 1 do 4.
+[[tabela]]
+klucz = "cit.okresy_indywidualne"
+nazwa = "Najkrótsze okresy amortyzacji przy indywidualnej stawce, CIT"
+kolumny = { miesiace = "MIESIACE" }
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 16j ust. 1 pkt 1 lit. a do c, pkt 2, pkt 3 i pkt 4 ustawy o CIT"
+
+[[tabela.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 16j ust. 1 pkt 1" }, { eli = "DU/1992/86", jednostka = "art. 16j ust. 1 pkt 2" }, { eli = "DU/1992/86", jednostka = "art. 16j ust. 1 pkt 3" }, { eli = "DU/1992/86", jednostka = "art. 16j ust. 1 pkt 4" }]
+wiersze = [
+  { kod = "maszyna_do_25", nazwa = "maszyny grupy 3 do 6 i 8, wartość początkowa do 25 000 zł", miesiace = "24" },
+  { kod = "maszyna_do_50", nazwa = "maszyny grupy 3 do 6 i 8, wartość początkowa powyżej 25 000 zł do 50 000 zł", miesiace = "36" },
+  { kod = "maszyna_pozostale", nazwa = "maszyny grupy 3 do 6 i 8, pozostałe przypadki", miesiace = "60" },
+  { kod = "transport", nazwa = "środki transportu, w tym samochody osobowe", miesiace = "30" },
+  { kod = "budynek", nazwa = "budynki i budowle, inne niż wymienione w pkt 4", miesiace = "120" },
+  { kod = "budynek_trzyletni", nazwa = "budynki handlowo-usługowe trwale związane z gruntem, kioski, domki kempingowe i budynki zastępcze", miesiace = "36" },
+  { kod = "budynek_2_5_najmniej", nazwa = "budynki niemieszkalne ze stawką 2,5 %, najmniej 10 lat", miesiace = "120" },
+  { kod = "budynek_2_5_calosc", nazwa = "budynki niemieszkalne ze stawką 2,5 %, 40 lat przed odliczeniem pełnych lat", miesiace = "480" },
+]
+
+# Progi wartości początkowej maszyn, art. 16j ust. 1 pkt 1 lit. a i b. Okres dla każdego progu jest w cit.okresy_indywidualne.
+[[tabela]]
+klucz = "cit.progi_maszyn"
+nazwa = "Progi wartości początkowej maszyn dla indywidualnej stawki, CIT"
+jednostka_progu = "ZL"
+kolumny = {}
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 16j ust. 1 pkt 1 lit. a i b ustawy o CIT"
+
+[[tabela.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 16j ust. 1 pkt 1" }]
+wiersze = [
+  { kod = "maszyna_do_25", nazwa = "wartość początkowa do 25 000 zł", do = "25000", do_wlacznie = true },
+  { kod = "maszyna_do_50", nazwa = "wartość początkowa powyżej 25 000 zł do 50 000 zł", do = "50000", do_wlacznie = true },
+  { kod = "maszyna_pozostale", nazwa = "wartość początkowa powyżej 50 000 zł" },
+]
+
+# Używanie środka trwałego, od którego zależy indywidualna stawka, art. 16j ust. 1 pkt 1 i ust. 3 pkt 1.
+[[tabela]]
+klucz = "cit.uzywany_miesiace"
+nazwa = "Liczba miesięcy używania środka trwałego uprawniająca do indywidualnej stawki, CIT"
+kolumny = { miesiace = "MIESIACE" }
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 16j ust. 2 pkt 1 i ust. 3 pkt 1 ustawy o CIT"
+
+[[tabela.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 16j ust. 2 pkt 1" }, { eli = "DU/1992/86", jednostka = "art. 16j ust. 3 pkt 1" }]
+wiersze = [
+  { kod = "ogolne", nazwa = "środki transportu i maszyny", miesiace = "6" },
+  { kod = "budynek", nazwa = "budynki i budowle", miesiace = "60" },
+]
+
+# Ulepszenie środka trwałego, od którego zależy indywidualna stawka, art. 16j ust. 2 pkt 2 i ust. 3 pkt 2.
+[[tabela]]
+klucz = "cit.ulepszony_udzial"
+nazwa = "Udział wydatków na ulepszenie w wartości początkowej uprawniający do indywidualnej stawki, CIT"
+kolumny = { udzial = "ULAMEK" }
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 16j ust. 2 pkt 2 i ust. 3 pkt 2 ustawy o CIT"
+
+[[tabela.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 16j ust. 2 pkt 2" }, { eli = "DU/1992/86", jednostka = "art. 16j ust. 3 pkt 2" }]
+wiersze = [
+  { kod = "ogolne", nazwa = "środki transportu i maszyny, co najmniej 20 %", udzial = "0.20" },
+  { kod = "budynek", nazwa = "budynki i budowle, co najmniej 30 %", udzial = "0.30" },
+]
+
+# Okresy amortyzacji wartości niematerialnych i prawnych, art. 16m ust. 1 pkt 1 do 4.
+[[tabela]]
+klucz = "cit.okresy_wnip"
+nazwa = "Najkrótsze okresy amortyzacji wartości niematerialnych i prawnych, CIT"
+kolumny = { miesiace = "MIESIACE" }
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 16m ust. 1 pkt 1 do 4 ustawy o CIT"
+
+[[tabela.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 16m ust. 1 pkt 1" }, { eli = "DU/1992/86", jednostka = "art. 16m ust. 1 pkt 2" }, { eli = "DU/1992/86", jednostka = "art. 16m ust. 1 pkt 3" }, { eli = "DU/1992/86", jednostka = "art. 16m ust. 1 pkt 4" }]
+wiersze = [
+  { kod = "licencja_i_prawa_autorskie", nazwa = "licencja na programy komputerowe i prawa autorskie", miesiace = "24" },
+  { kod = "licencja_filmowa", nazwa = "licencja na wyświetlanie filmów oraz emisję programów radiowych i telewizyjnych", miesiace = "24" },
+  { kod = "prace_rozwojowe", nazwa = "zakończone prace rozwojowe", miesiace = "12" },
+  { kod = "pozostale", nazwa = "pozostałe wartości niematerialne i prawne", miesiace = "60" },
+]
+
+# Zmiana stawek amortyzacyjnych, art. 16i ust. 9 od roku podatkowego 2027, z ustawy zmieniającej DU/2026/1585.
+[[okres]]
+klucz = "cit.zmiana_stawki_po_roku"
+nazwa = "Termin zmiany stawek amortyzacyjnych do zeznania za dany rok, CIT"
+gdzie_szukac = "art. 16i ust. 9 ustawy o CIT dodany art. 2 pkt 8 ustawy DU/2026/1585 (wchodzi w życie 1.01.2027)"
+
+[[okres.wersja]]
+od = 2027-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2026/1585", jednostka = "art. 6" }
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 16i ust. 9" }, { eli = "DU/2026/1585", jednostka = "art. 2 pkt 8" }]

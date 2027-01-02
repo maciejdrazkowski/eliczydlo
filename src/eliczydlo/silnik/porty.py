@@ -164,6 +164,62 @@ class PortWydan(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
+class OdpowiedzWykazu:
+    """Dane podmiotu z wykazu podatników VAT na dzień. Brak podmiotu to `znaleziono=False` i `czynny=False`."""
+
+    znaleziono: bool
+    czynny: bool | None
+    nazwa: str | None
+    adres: str | None
+    rachunki: tuple[str, ...]
+    id_zapytania: str | None
+    chwila: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class OdpowiedzRachunku:
+    """Czy rachunek jest przypisany podmiotowi w wykazie na dzień zapytania."""
+
+    przypisany: bool
+    id_zapytania: str | None
+    chwila: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class OdpowiedzVies:
+    """Wynik VIES dla numeru VAT UE. Odmowa usługi to `BladPortu`, a nie `wazny=False`."""
+
+    wazny: bool
+    nazwa: str | None
+    adres: str | None
+    id_zapytania: str | None
+
+
+class BladPortu(Exception):
+    """Zapytanie do wykazu albo VIES się nie udało. Tekst trafia do kolumny błędu, więc nie zawiera danych logowania."""
+
+
+class PortWykazVat(Protocol):
+    """Wykaz podatników VAT: dane podmiotu i przypisanie rachunku na dzień. Nic nie zapisuje.
+
+    Awarię sieci i odpowiedź bez czytelnych danych zgłasza implementacja jako `BladPortu`.
+    """
+
+    def podmiot(self, nip: str, dzien: date) -> OdpowiedzWykazu:
+        """Jedno zapytanie o podmiot na dzień."""
+
+    def rachunek(self, nip: str, numer: str, dzien: date) -> OdpowiedzRachunku:
+        """Jedno zapytanie o przypisanie rachunku do podmiotu na dzień."""
+
+
+class PortVies(Protocol):
+    """Sprawdzenie numeru VAT UE w VIES. Nic nie zapisuje; awarię zgłasza implementacja jako `BladPortu`."""
+
+    def sprawdz(self, kraj: str, numer: str, nip_pytajacego: str) -> OdpowiedzVies:
+        """Jedno zapytanie. `numer` to część bez kodu kraju, a `nip_pytajacego` to NIP firmy."""
+
+
+@dataclass(frozen=True, slots=True)
 class Porty:
     kopia_zdalna: PortKopiiZdalnej
     # Bez jawnego portu sieć kursów jest zabroniona, więc zapomniane podanie portu to błąd programu, a nie połączenie.
@@ -174,6 +230,9 @@ class Porty:
     wydania: PortWydan = field(default_factory=lambda: _WydaniaZabroniony(), kw_only=True)
     # Ten sam zakaz: zapomniany port rejestru nie może po cichu wysłać NIP-u do sieci.
     regon: PortRegon = field(default_factory=lambda: _RegonZabroniony(), kw_only=True)
+    # Ten sam zakaz: zapomniany port wykazu nie może po cichu wysłać NIP-u kontrahenta do sieci.
+    wykaz_vat: PortWykazVat = field(default_factory=lambda: _WykazVatZabroniony(), kw_only=True)
+    vies: PortVies = field(default_factory=lambda: _ViesZabroniony(), kw_only=True)
 
     @staticmethod
     def zabronione() -> Porty:
@@ -183,6 +242,8 @@ class Porty:
             bramka_edeklaracje=_BramkaEDeklaracjiZabroniona(),
             wydania=_WydaniaZabroniony(),
             regon=_RegonZabroniony(),
+            wykaz_vat=_WykazVatZabroniony(),
+            vies=_ViesZabroniony(),
         )
 
 
@@ -205,6 +266,23 @@ class _RegonZabroniony:
 
     def szukaj_po_nip(self, nip: str, srodowisko: SrodowiskoRegon) -> OdpowiedzRegon:
         raise ValueError("port `regon` użyty w miejscu, gdzie sieć jest zabroniona; to błąd programu")
+
+
+class _WykazVatZabroniony:
+    __slots__ = ()
+
+    def podmiot(self, nip: str, dzien: date) -> OdpowiedzWykazu:
+        raise ValueError("port `wykaz_vat` użyty w miejscu, gdzie sieć jest zabroniona; to błąd programu")
+
+    def rachunek(self, nip: str, numer: str, dzien: date) -> OdpowiedzRachunku:
+        raise ValueError("port `wykaz_vat` użyty w miejscu, gdzie sieć jest zabroniona; to błąd programu")
+
+
+class _ViesZabroniony:
+    __slots__ = ()
+
+    def sprawdz(self, kraj: str, numer: str, nip_pytajacego: str) -> OdpowiedzVies:
+        raise ValueError("port `vies` użyty w miejscu, gdzie sieć jest zabroniona; to błąd programu")
 
 
 class _WydaniaZabroniony:

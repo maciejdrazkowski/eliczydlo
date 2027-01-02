@@ -28,6 +28,7 @@ from eliczydlo.moduly.pit import (
     reguly_zagranica_opp,
     reguly_zle_dlugi,
     reguly_zwolnienia,
+    reguly_zwolnienie,
 )
 from eliczydlo.moduly.pit.dane import DanePodatku
 from eliczydlo.moduly.pit.dane_br import KosztyBr, OddanieZwrotu, UlgaBr, ZwrotBr
@@ -38,7 +39,7 @@ from eliczydlo.moduly.pit.dane_forma import DaneFormy
 from eliczydlo.moduly.pit.dane_informacje import DaneDochoduZInformacji
 from eliczydlo.moduly.pit.dane_inwestycje import DaneZwolnieniaInwestycji
 from eliczydlo.moduly.pit.dane_ipbox import DaninaIp, IpBox, UtrataPrawa
-from eliczydlo.moduly.pit.dane_kasowa import DaneMetodyKasowej
+from eliczydlo.moduly.pit.dane_kasowa import DaneKosztuKasowego, DaneMetodyKasowej, DanePrzychoduKasowego
 from eliczydlo.moduly.pit.dane_koszt import DaneKosztu
 from eliczydlo.moduly.pit.dane_kwota_przychodu import DaneKwotyPrzychodu
 from eliczydlo.moduly.pit.dane_kwoty_zeznania import DaneDarowizny, DaneZwrotow
@@ -53,6 +54,7 @@ from eliczydlo.moduly.pit.dane_wydatki import DaneNabytejWierzytelnosci, DaneWyd
 from eliczydlo.moduly.pit.dane_zagranica_opp import DaneAbolicji, DaneOpp
 from eliczydlo.moduly.pit.dane_zle_dlugi import DanePozycjiDlugu, DaneWarunkow, DaneZlychDlugow
 from eliczydlo.moduly.pit.dane_zwolnienia import DaneKosztowPracowniczych, DaneZwolnienia
+from eliczydlo.moduly.pit.dane_zwolnienie import DaneDoliczenia, DaneUtraty, DaneZwolnieniaZZaliczek
 from eliczydlo.moduly.pit.reguly_podatek import podatek_liniowy, podatek_skala
 from eliczydlo.moduly.pit.reguly_wspolne import brak_nie_osoba, brak_ryczalt, brak_spolka
 from eliczydlo.silnik.firma import Opodatkowanie
@@ -79,6 +81,7 @@ KODY_ODMOW: tuple[str, ...] = (
     *reguly_zagranica_opp.KODY_ODMOW,
     *reguly_zle_dlugi.KODY_ODMOW,
     *reguly_zwolnienia.KODY_ODMOW,
+    *reguly_zwolnienie.KODY_ODMOW,
     *reguly_inwestycje.KODY_ODMOW,
     *reguly_koszt.KODY_ODMOW,
     *reguly_rozwojowe.KODY_ODMOW,
@@ -120,6 +123,8 @@ WYBORY: tuple[
     | Wybor[DaneWydatku]
     | Wybor[DaneNabytejWierzytelnosci]
     | Wybor[DaneMetodyKasowej]
+    | Wybor[DanePrzychoduKasowego]
+    | Wybor[DaneKosztuKasowego]
     | Wybor[DanePrzeliczenia]
     | Wybor[DaneRoznicyKursowej]
     | Wybor[DanePrzychoduInnego]
@@ -144,7 +149,10 @@ WYBORY: tuple[
     | Wybor[DaneZwolnienia]
     | Wybor[DaneKosztowPracowniczych]
     | Wybor[DaneTerminuZeznania]
-    | Wybor[DaneUrzeduZeznania],
+    | Wybor[DaneUrzeduZeznania]
+    | Wybor[DaneZwolnieniaZZaliczek]
+    | Wybor[DaneUtraty]
+    | Wybor[DaneDoliczenia],
     ...,
 ] = (
     PODATEK_ROCZNY,
@@ -163,6 +171,7 @@ WYBORY: tuple[
     *reguly_zagranica_opp.WYBORY,
     *reguly_zle_dlugi.WYBORY,
     *reguly_zwolnienia.WYBORY,
+    *reguly_zwolnienie.WYBORY,
     *reguly_inwestycje.WYBORY,
     *reguly_koszt.WYBORY,
     *reguly_rozwojowe.WYBORY,

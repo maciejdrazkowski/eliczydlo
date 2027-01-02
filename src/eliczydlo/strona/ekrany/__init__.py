@@ -59,20 +59,26 @@ class Ekran:
 from eliczydlo.strona.ekrany.pcc_czynnosc import EKRAN as EKRAN_PCC_CZYNNOSC  # noqa: E402
 from eliczydlo.strona.ekrany.ryczalt_przychod import EKRAN as EKRAN_RYCZALT_PRZYCHOD  # noqa: E402
 from eliczydlo.strona.ekrany.ryczalt_zmniejszenie import EKRAN as EKRAN_RYCZALT_ZMNIEJSZENIE  # noqa: E402
+from eliczydlo.strona.ekrany.ryczalt_roznica import EKRAN as EKRAN_RYCZALT_ROZNICA  # noqa: E402
+from eliczydlo.strona.ekrany.ryczalt_zbycie import EKRAN as EKRAN_RYCZALT_ZBYCIE  # noqa: E402
 from eliczydlo.strona.ekrany.firma_dane import EKRAN_FIRMA_DANE  # noqa: E402
 from eliczydlo.strona.ekrany.wspolnicy import EKRAN_OSOBY, EKRAN_WSPOLNICY  # noqa: E402
 from eliczydlo.strona.ekrany.wspolnik_wystapil import EKRAN as EKRAN_WSPOLNIK_WYSTAPIL  # noqa: E402
 from eliczydlo.strona.ekrany.pit_darowizna import EKRAN as EKRAN_PIT_DAROWIZNA  # noqa: E402
 from eliczydlo.strona.ekrany.o_programie import EKRAN as EKRAN_O_PROGRAMIE  # noqa: E402
+from eliczydlo.strona.ekrany.umowa_placowa import EKRAN as EKRAN_UMOWA_PLACOWA  # noqa: E402
 
 EKRANY: tuple[Ekran, ...] = (
     EKRAN_PCC_CZYNNOSC,
     EKRAN_RYCZALT_PRZYCHOD,
     EKRAN_RYCZALT_ZMNIEJSZENIE,
+    EKRAN_RYCZALT_ROZNICA,
+    EKRAN_RYCZALT_ZBYCIE,
     EKRAN_FIRMA_DANE,
     EKRAN_OSOBY,
     EKRAN_WSPOLNICY,
     EKRAN_WSPOLNIK_WYSTAPIL,
     EKRAN_PIT_DAROWIZNA,
     EKRAN_O_PROGRAMIE,
+    EKRAN_UMOWA_PLACOWA,
 )

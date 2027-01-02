@@ -2228,3 +2228,139 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2024/226"
 wartosc = "0.75"
 podstawy = [{ eli = "DU/1991/350", jednostka = "art. 6 ust. 3a" }, { eli = "DU/1991/350", jednostka = "art. 6 ust. 4g" }]
+
+# Zwolnienie z zaliczek dla rozpoczynających działalność (art. 44 ust. 7a do 7i), wartości z tekstu DU/2026/592.
+[[fakt]]
+klucz = "pit.zwolnienie_miesiace"
+nazwa = "Pełne miesiące działalności przed rokiem rozpoczęcia, po których zwolnienie przysługuje"
+jednostka = "MIESIACE"
+czytaj_na = "koniec_okresu"
+odnawiane = "nie"
+gdzie_szukac = "art. 44 ust. 7a pkt 1 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "10"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 44 ust. 7a pkt 1" }]
+
+[[fakt]]
+klucz = "pit.zwolnienie_przychod"
+nazwa = "Średni miesięczny przychód, od którego zwolnienie z zaliczek zależy, w euro"
+jednostka = "EUR"
+czytaj_na = "koniec_okresu"
+odnawiane = "nie"
+gdzie_szukac = "art. 44 ust. 7c pkt 1 i ust. 7g pkt 2 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "1000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 44 ust. 7c pkt 1" }, { eli = "DU/1991/350", jednostka = "art. 44 ust. 7g pkt 2" }]
+
+[[fakt]]
+klucz = "pit.zwolnienie_etaty"
+nazwa = "Zatrudnienie w każdym miesiącu, od którego zwolnienie z zaliczek zależy, w pełnych etatach"
+jednostka = "SZTUKI"
+czytaj_na = "koniec_okresu"
+odnawiane = "nie"
+gdzie_szukac = "art. 44 ust. 7c pkt 2 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "5"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 44 ust. 7c pkt 2" }]
+
+[[fakt]]
+klucz = "pit.zwolnienie_majatek"
+nazwa = "Wartość majątku rodziny, od której zwolnienie z zaliczek jest wyłączone, w euro"
+jednostka = "EUR"
+czytaj_na = "koniec_okresu"
+odnawiane = "nie"
+gdzie_szukac = "art. 44 ust. 7d ustawy o PIT (DU/1991/350): znaczna wartość, co najmniej 10 000 euro"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "10000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 44 ust. 7d" }]
+
+# Doliczenie po zwolnieniu: 20 % dochodu w każdym z pięciu lat po roku zwolnienia, art. 44 ust. 7f.
+[[fakt]]
+klucz = "pit.zwolnienie_doliczenie"
+nazwa = "Część dochodu z roku zwolnienia doliczana w każdym z kolejnych lat"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_okresu"
+odnawiane = "nie"
+gdzie_szukac = "art. 44 ust. 7f ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2004-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2003/1956", jednostka = "art. 24" }
+wartosc = "0.20"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 44 ust. 7f" }, { eli = "DU/2003/1956", jednostka = "art. 25" }]
+
+[[fakt]]
+klucz = "pit.zwolnienie_lata"
+nazwa = "Liczba kolejnych lat, w których dolicza się dochód z roku zwolnienia"
+jednostka = "LATA"
+czytaj_na = "koniec_okresu"
+odnawiane = "nie"
+gdzie_szukac = "art. 44 ust. 7f ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2004-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2003/1956", jednostka = "art. 24" }
+wartosc = "5"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 44 ust. 7f" }, { eli = "DU/2003/1956", jednostka = "art. 25" }]
+
+# Spadek zatrudnienia, po którym prawo do zwolnienia przepada: więcej niż 10 % najwyższego zatrudnienia, art. 44 ust. 7g pkt 3.
+[[fakt]]
+klucz = "pit.zwolnienie_spadek_etatow"
+nazwa = "Udział spadku zatrudnienia w najwyższym zatrudnieniu, powyżej którego zwolnienie przepada"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_okresu"
+odnawiane = "nie"
+gdzie_szukac = "art. 44 ust. 7g pkt 3 i ust. 7h ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.10"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 44 ust. 7g pkt 3" }]
+
+# Oświadczenie o zwolnieniu z zaliczek: do 31 stycznia roku, w którym ma działać, art. 44 ust. 7c pkt 4.
+[[termin]]
+klucz = "pit.zwolnienie_oswiadczenie"
+nazwa = "Oświadczenie o korzystaniu ze zwolnienia z zaliczek"
+gdzie_szukac = "art. 44 ust. 7c pkt 4 ustawy o PIT (DU/1991/350): do 31 stycznia roku podatkowego"
+
+[[termin.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wzor = { typ = "data_roku", lat_po = 0, miesiac = 1, dzien = 31 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 44 ust. 7c pkt 4" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Zaliczki po utracie zwolnienia w roku zwolnienia: do 20. dnia miesiąca następującego po miesiącu utraty, art. 44 ust. 7i pkt 1.
+[[termin]]
+klucz = "pit.zwolnienie_utrata"
+nazwa = "Zaliczki po utracie zwolnienia z zaliczek w roku zwolnienia"
+gdzie_szukac = "art. 44 ust. 7i pkt 1 ustawy o PIT (DU/1991/350): do 20. dnia miesiąca następującego po miesiącu utraty"
+
+[[termin.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 44 ust. 7i pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]

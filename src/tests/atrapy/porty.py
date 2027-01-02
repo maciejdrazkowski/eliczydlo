@@ -12,14 +12,20 @@ from pathlib import Path
 
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.porty import (
+    BladPortu,
     BramkaEDeklaracji,
     CelKopii,
     OdpowiedzEDeklaracji,
+    OdpowiedzRachunku,
+    OdpowiedzVies,
+    OdpowiedzWykazu,
     PortKopiiZdalnej,
     OdpowiedzRegon,
     PortNbp,
     PortRegon,
+    PortVies,
     PortWydan,
+    PortWykazVat,
     PrzesylkaEDeklaracji,
     Porty,
     Srodowisko,
@@ -132,6 +138,53 @@ class AtrapaWydan:
         return self.wydanie
 
 
+@dataclass
+class AtrapaWykazVat:
+    """Oddaje kolejne odpowiedzi bez sieci i zapisuje każde zapytanie. Wpis `BladPortu` zgłasza zamiast odpowiedzi.
+
+    Pusta kolejka to błąd testu, bo test nie podał, co ma odpowiedzieć.
+    """
+
+    podmioty: list[OdpowiedzWykazu | BladPortu] = field(default_factory=list)
+    rachunki: list[OdpowiedzRachunku | BladPortu] = field(default_factory=list)
+    zapytania_podmiotu: list[tuple[str, date]] = field(default_factory=list)
+    zapytania_rachunku: list[tuple[str, str, date]] = field(default_factory=list)
+
+    def podmiot(self, nip: str, dzien: date) -> OdpowiedzWykazu:
+        self.zapytania_podmiotu.append((nip, dzien))
+        return _nastepna(self.podmioty, "wykaz_vat.podmiot")
+
+    def rachunek(self, nip: str, numer: str, dzien: date) -> OdpowiedzRachunku:
+        self.zapytania_rachunku.append((nip, numer, dzien))
+        return _nastepna(self.rachunki, "wykaz_vat.rachunek")
+
+
+@dataclass
+class AtrapaVies:
+    """Oddaje kolejne odpowiedzi VIES bez sieci i zapisuje każde zapytanie.
+
+    Wpis `BladPortu` zgłasza zamiast odpowiedzi.
+
+    Pusta kolejka to błąd testu, bo test nie podał, co ma odpowiedzieć.
+    """
+
+    odpowiedzi: list[OdpowiedzVies | BladPortu] = field(default_factory=list)
+    zapytania: list[tuple[str, str, str]] = field(default_factory=list)
+
+    def sprawdz(self, kraj: str, numer: str, nip_pytajacego: str) -> OdpowiedzVies:
+        self.zapytania.append((kraj, numer, nip_pytajacego))
+        return _nastepna(self.odpowiedzi, "vies")
+
+
+def _nastepna[T](kolejka: list[T | BladPortu], port: str) -> T:
+    if not kolejka:
+        raise ValueError(f"atrapa portu `{port}` bez zadanej odpowiedzi to błąd testu")
+    wpis = kolejka.pop(0)
+    if isinstance(wpis, BladPortu):
+        raise wpis
+    return wpis
+
+
 def atrapy_portow(
     *,
     kopia_zdalna: PortKopiiZdalnej | None = None,
@@ -139,6 +192,8 @@ def atrapy_portow(
     bramka_edeklaracje: BramkaEDeklaracji | None = None,
     wydania: PortWydan | None = None,
     regon: PortRegon | None = None,
+    wykaz_vat: PortWykazVat | None = None,
+    vies: PortVies | None = None,
     **podmiany: object,
 ) -> Porty:
     if podmiany:
@@ -149,4 +204,6 @@ def atrapy_portow(
         bramka_edeklaracje=AtrapaBramkiEDeklaracji() if bramka_edeklaracje is None else bramka_edeklaracje,
         wydania=AtrapaWydan() if wydania is None else wydania,
         regon=AtrapaRegon() if regon is None else regon,
+        wykaz_vat=AtrapaWykazVat() if wykaz_vat is None else wykaz_vat,
+        vies=AtrapaVies() if vies is None else vies,
     )

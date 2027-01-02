@@ -7,6 +7,7 @@ from eliczydlo.moduly.ksiegi.operacje_okres import OPERACJE as OPERACJE_OKRESU
 from eliczydlo.moduly.ksiegi.operacje_inwentaryzacja_zasady import OPERACJE as OPERACJE_INWENTARYZACJI_ZASAD
 from eliczydlo.moduly.ksiegi.operacje_obowiazek import OPERACJE as OPERACJE_OBOWIAZKU
 from eliczydlo.moduly.ksiegi.operacje_polityka import OPERACJE as OPERACJE_POLITYKI
+from eliczydlo.moduly.ksiegi.operacje_pozycje import OPERACJE as OPERACJE_POZYCJI
 
 OPERACJE = (
     *OPERACJE_OKRESU,
@@ -14,4 +15,5 @@ OPERACJE = (
     *OPERACJE_POLITYKI,
     *OPERACJE_INWENTARYZACJI_ZASAD,
     *OPERACJE_OBOWIAZKU,
+    *OPERACJE_POZYCJI,
 )
