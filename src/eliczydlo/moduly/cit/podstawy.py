@@ -395,3 +395,24 @@ CIT_18_1EB = Podstawa("DU/1992/86", "art. 18 ust. 1eb")
 CIT_18_1F_1 = Podstawa("DU/1992/86", "art. 18 ust. 1f pkt 1")
 CIT_18_1F_2 = Podstawa("DU/1992/86", "art. 18 ust. 1f pkt 2")
 CIT_18_1K = Podstawa("DU/1992/86", "art. 18 ust. 1k")
+
+# Zagraniczna jednostka kontrolowana, art. 24a: punkty ust. 3 według państw, kontroli, podatku, przychodów i aktywów.
+CIT_24A_3_1 = Podstawa("DU/1992/86", "art. 24a ust. 3 pkt 1")
+CIT_24A_3_2 = Podstawa("DU/1992/86", "art. 24a ust. 3 pkt 2")
+CIT_24A_3_3A = Podstawa("DU/1992/86", "art. 24a ust. 3 pkt 3 lit. a")
+CIT_24A_3_3B = Podstawa("DU/1992/86", "art. 24a ust. 3 pkt 3 lit. b")
+CIT_24A_3_3C = Podstawa("DU/1992/86", "art. 24a ust. 3 pkt 3 lit. c")
+CIT_24A_3_4A = Podstawa("DU/1992/86", "art. 24a ust. 3 pkt 4 lit. a")
+CIT_24A_3_4B = Podstawa("DU/1992/86", "art. 24a ust. 3 pkt 4 lit. b")
+CIT_24A_3_4C = Podstawa("DU/1992/86", "art. 24a ust. 3 pkt 4 lit. c")
+CIT_24A_3_4D = Podstawa("DU/1992/86", "art. 24a ust. 3 pkt 4 lit. d")
+CIT_24A_3_5A = Podstawa("DU/1992/86", "art. 24a ust. 3 pkt 5 lit. a")
+CIT_24A_3_5B = Podstawa("DU/1992/86", "art. 24a ust. 3 pkt 5 lit. b")
+CIT_24A_3_5C = Podstawa("DU/1992/86", "art. 24a ust. 3 pkt 5 lit. c")
+CIT_24A_3_5D = Podstawa("DU/1992/86", "art. 24a ust. 3 pkt 5 lit. d")
+# Jednostka z państwa bez wymiany informacji nie jest kontrolowana, gdy podatnik wykaże brak któregoś warunku pkt 3, art. 24a ust. 10.
+CIT_24A_10 = Podstawa("DU/1992/86", "art. 24a ust. 10")
+# Rejestr zagranicznych jednostek, art. 24a ust. 13.
+CIT_24A_13 = Podstawa("DU/1992/86", "art. 24a ust. 13")
+# Działalność gospodarcza w UE albo EOG wyłącza przepisy ust. 1, art. 24a ust. 16.
+CIT_24A_16 = Podstawa("DU/1992/86", "art. 24a ust. 16")

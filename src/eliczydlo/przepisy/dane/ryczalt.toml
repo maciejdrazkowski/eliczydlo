@@ -915,3 +915,94 @@ odczytano_z = "DU/2025/843"
 wzor = { typ = "data_roku", lat_po = 1, miesiac = 1, dzien = 20 }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1998/930", jednostka = "art. 21 ust. 1i pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Zwolnienie nowych podatników (art. 21 ust. 6 do 10): pełne miesiące, przychód, etaty, majątek i rata spłaty.
+[[fakt]]
+klucz = "ryczalt.nowi_miesiace"
+nazwa = "Pełne miesiące działalności w roku rozpoczęcia, od których zależy zwolnienie nowych podatników"
+jednostka = "MIESIACE"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 21 ust. 6 pkt 1 ustawy o zryczałtowanym podatku dochodowym (DU/1998/930): co najmniej przez pełnych 10 miesięcy w roku rozpoczęcia"
+
+[[fakt.wersja]]
+od = 2025-06-12
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/843"
+wartosc = "10"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 21 ust. 6 pkt 1" }]
+
+[[fakt]]
+klucz = "ryczalt.nowi_przychod_eur"
+nazwa = "Średniomiesięczny przychód w euro, od którego zależy zwolnienie nowych podatników"
+jednostka = "EUR"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 21 ust. 8 pkt 1 ustawy o zryczałtowanym podatku dochodowym (DU/1998/930): co najmniej 1000 euro średniomiesięcznie"
+
+[[fakt.wersja]]
+od = 2025-06-12
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/843"
+wartosc = "1000"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 21 ust. 8 pkt 1" }]
+
+[[fakt]]
+klucz = "ryczalt.nowi_etaty"
+nazwa = "Przeciętne miesięczne zatrudnienie w etatach, od którego zależy zwolnienie nowych podatników"
+jednostka = "SZTUKI"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 21 ust. 8 pkt 2 ustawy o zryczałtowanym podatku dochodowym (DU/1998/930): co najmniej 5 osób w przeliczeniu na pełne etaty w każdym miesiącu"
+
+[[fakt.wersja]]
+od = 2025-06-12
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/843"
+wartosc = "5"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 21 ust. 8 pkt 2" }]
+
+[[fakt]]
+klucz = "ryczalt.nowi_majatek_eur"
+nazwa = "Wartość majątku udostępnionego nieodpłatnie w euro, od której zwolnienie nowych podatników przepada"
+jednostka = "EUR"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 21 ust. 8 pkt 3 i ust. 9 ustawy o zryczałtowanym podatku dochodowym (DU/1998/930): znaczna wartość to co najmniej 10 000 euro"
+
+[[fakt.wersja]]
+od = 2025-06-12
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/843"
+wartosc = "10000"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 21 ust. 9" }]
+
+# Rata spłaty zwolnienia nowych podatników: 20 % należnego ryczałtu przez pięć lat po roku zwolnienia (art. 21 ust. 10).
+[[fakt]]
+klucz = "ryczalt.nowi_rata"
+nazwa = "Udział należnego ryczałtu płatny w spłacie zwolnienia nowych podatników"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 21 ust. 10 ustawy o zryczałtowanym podatku dochodowym (DU/1998/930): 20 % należnego ryczałtu w pięciu kolejnych latach"
+
+[[fakt.wersja]]
+od = 2025-06-12
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/843"
+wartosc = "0.2"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 21 ust. 10" }]
+
+# Oświadczenie o zwolnieniu nowych podatników: do 31 stycznia roku, w którym ma ono działać (art. 21 ust. 8 pkt 4).
+[[termin]]
+klucz = "ryczalt.nowi_termin_oswiadczenia"
+nazwa = "Termin oświadczenia o zwolnieniu nowych podatników"
+gdzie_szukac = "art. 21 ust. 8 pkt 4 ustawy o zryczałtowanym podatku dochodowym (DU/1998/930) oraz art. 12 § 5 Ordynacji podatkowej (DU/1997/926): 31 stycznia, a termin w sobotę albo dzień wolny przesuwa się na następny dzień roboczy"
+
+[[termin.wersja]]
+od = 2025-06-12
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/843"
+wzor = { typ = "data_roku", lat_po = 0, miesiac = 1, dzien = 31 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 21 ust. 8 pkt 4" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]

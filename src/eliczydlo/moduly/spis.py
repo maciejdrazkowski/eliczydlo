@@ -30,10 +30,12 @@ from eliczydlo.moduly.ksiegi import reguly as ksiegi_reguly
 from eliczydlo.moduly.kpir import operacje as kpir_operacje
 from eliczydlo.moduly.kpir import reguly as kpir_reguly
 from eliczydlo.moduly.kpir import usluga_obowiazek as kpir_usluga_obowiazek
+from eliczydlo.moduly.kpir import usluga_wpis as kpir_usluga_wpis
 from eliczydlo.moduly.ksiegi import usluga as ksiegi_usluga
 from eliczydlo.moduly.pcc import operacje as pcc_operacje
 from eliczydlo.moduly.ryczalt import operacje as ryczalt_operacje
 from eliczydlo.moduly.ryczalt import usluga_odliczenia as ryczalt_usluga_odliczenia
+from eliczydlo.moduly.ryczalt import usluga_nowi as ryczalt_usluga_nowi
 from eliczydlo.moduly.ryczalt import usluga_sankcja as ryczalt_usluga_sankcja
 from eliczydlo.moduly.ryczalt import usluga as ryczalt_usluga
 from eliczydlo.moduly.ryczalt import reguly as ryczalt_reguly
@@ -108,6 +110,7 @@ KODY_MODULOW: tuple[tuple[str, ...], ...] = (
     ryczalt_reguly.KODY_ODMOW,
     ryczalt_usluga_odliczenia.KODY_ODMOW,
     ryczalt_usluga_sankcja.KODY_ODMOW,
+    ryczalt_usluga_nowi.KODY_ODMOW,
     vat_reguly.KODY_ODMOW,
     vat_reguly_odliczenie.KODY_ODMOW,
     vat_usluga_zwolnienie.KODY_ODMOW,
@@ -124,6 +127,7 @@ KODY_MODULOW: tuple[tuple[str, ...], ...] = (
     ordynacja_usluga_e_us.KODY_ODMOW,
     kpir_reguly.KODY_ODMOW,
     kpir_usluga_obowiazek.KODY_ODMOW,
+    kpir_usluga_wpis.KODY_ODMOW,
     pcc_usluga.KODY_ODMOW,
     pcc_usluga_zaplata.KODY_ODMOW,
     rdzen_usluga.KODY_ODMOW,

@@ -14,6 +14,7 @@ from eliczydlo.silnik.transakcja import transakcja
 
 def _stornuj(k: Kontekst, p: StornujWpis) -> WynikWpisu:
     with transakcja(k.conn):
+        usluga_wpis.sprawdz_zrodlo_do_storna(k, p.wpis_id)
         storno_id = usluga_wpis.dopisz_storno(k, p)
         return usluga_wpis.wynik_wpisu(k.conn, storno_id)
 

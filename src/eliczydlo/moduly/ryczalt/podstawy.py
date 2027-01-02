@@ -148,6 +148,20 @@ RYCZ_11_20 = Podstawa("DU/1998/930", "art. 11 ust. 20")
 RYCZ_11_21 = Podstawa("DU/1998/930", "art. 11 ust. 21")
 RYCZ_21_3F = Podstawa("DU/1998/930", "art. 21 ust. 3f")
 
+# Zwolnienie nowych podatników z art. 21 ust. 6 do 13: warunki z ust. 6 do 9 i 12, oświadczenie, spłata i utrata.
+RYCZ_21_6 = Podstawa("DU/1998/930", "art. 21 ust. 6")
+RYCZ_21_6_1 = Podstawa("DU/1998/930", "art. 21 ust. 6 pkt 1")
+RYCZ_21_7 = Podstawa("DU/1998/930", "art. 21 ust. 7")
+RYCZ_21_8_1 = Podstawa("DU/1998/930", "art. 21 ust. 8 pkt 1")
+RYCZ_21_8_2 = Podstawa("DU/1998/930", "art. 21 ust. 8 pkt 2")
+RYCZ_21_8_3 = Podstawa("DU/1998/930", "art. 21 ust. 8 pkt 3")
+RYCZ_21_8_4 = Podstawa("DU/1998/930", "art. 21 ust. 8 pkt 4")
+RYCZ_21_9 = Podstawa("DU/1998/930", "art. 21 ust. 9")
+RYCZ_21_10 = Podstawa("DU/1998/930", "art. 21 ust. 10")
+RYCZ_21_11 = Podstawa("DU/1998/930", "art. 21 ust. 11")
+RYCZ_21_12 = Podstawa("DU/1998/930", "art. 21 ust. 12")
+RYCZ_21_13 = Podstawa("DU/1998/930", "art. 21 ust. 13")
+
 # Zwolnienie przychodów z art. 21 ust. 1 pkt 148 i 152 do 154 PIT. Ust. 44 ogranicza sumę zwolnień do 85 528 zł.
 PIT_21_44 = Podstawa("DU/1991/350", "art. 21 ust. 44")
 

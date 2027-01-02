@@ -92,8 +92,10 @@ def _koniec(
 ) -> tuple[Okres, Obliczenie]:
     # Sprawdza limit w kolejnych miesiącach do grudnia. Odmowa w pierwszym miesiącu wychodzi bez zmian,
     # a dalsza odmowa kończy okno na poprzednim miesiącu.
+    # Limit sprawdza się tylko w miesiącach roku `rok`, bo podstawa i jej okno są roczne.
+    start = max(od.od, date(rok, 1, 1))
     ostatni: tuple[Okres, Obliczenie] | None = None
-    for miesiac in Okres(od.od, Okres.rok(rok).do).miesiace():
+    for miesiac in Okres(start, Okres.rok(rok).do).miesiace():
         try:
             wynik = policz(
                 WYBOR_LIMIT_MZP,

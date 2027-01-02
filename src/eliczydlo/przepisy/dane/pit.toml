@@ -892,6 +892,51 @@ odczytano_z = "DU/2026/592"
 wartosc = "0.04"
 podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30h ust. 1" }]
 
+# Danina solidarnościowa od 2026 r.: stawka i próg z art. 30h, termin zapłaty z art. 30h ust. 4.
+[[fakt]]
+klucz = "pit.danina_stawka"
+nazwa = "Stawka daniny solidarnościowej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 30h ust. 1 ustawy o PIT (DU/1991/350): 4 % podstawy obliczenia daniny"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.04"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30h ust. 1" }]
+
+[[fakt]]
+klucz = "pit.danina_prog"
+nazwa = "Próg podstawy daniny solidarnościowej"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 30h ust. 2 ustawy o PIT (DU/1991/350): nadwyżka ponad 1 000 000 zł"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "1000000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30h ust. 2" }]
+
+# Termin zapłaty daniny: 30 kwietnia roku następnego, art. 30h ust. 4; przesunięcie na dzień roboczy z art. 12 § 5 OP.
+[[termin]]
+klucz = "pit.danina_termin"
+nazwa = "Deklaracja i wpłata daniny solidarnościowej"
+gdzie_szukac = "art. 30h ust. 4 ustawy o PIT (DU/1991/350) oraz art. 12 § 5 Ordynacji podatkowej (DU/1997/926)"
+
+[[termin.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wzor = { typ = "data_roku", lat_po = 1, miesiac = 4, dzien = 30 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30h ust. 4" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
 [[fakt]]
 klucz = "pit.strata_udzial_roczny"
 nazwa = "Udział straty odliczany w roku"

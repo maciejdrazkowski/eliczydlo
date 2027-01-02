@@ -6,6 +6,7 @@ from datetime import date
 
 from eliczydlo.moduly.pit import (
     reguly_br,
+    reguly_danina,
     reguly_data_przychodu,
     reguly_dzieci,
     reguly_forma,
@@ -39,6 +40,7 @@ from eliczydlo.moduly.pit import (
 )
 from eliczydlo.moduly.pit.dane import DanePodatku
 from eliczydlo.moduly.pit.dane_br import KosztyBr, OddanieZwrotu, UlgaBr, ZwrotBr
+from eliczydlo.moduly.pit.dane_danina import DaneDaniny
 from eliczydlo.moduly.pit.dane_data_przychodu import DanePrzychodu
 from eliczydlo.moduly.pit.dane_przychod import DanePrzychoduInnego
 from eliczydlo.moduly.pit.dane_rozwojowe import DaneKosztuRozwojowego
@@ -92,6 +94,7 @@ OD = date(2026, 1, 1)
 KODY_ODMOW: tuple[str, ...] = (
     "pit.liniowy_nie_laczy",
     *reguly_br.KODY_ODMOW,
+    *reguly_danina.KODY_ODMOW,
     *reguly_data_przychodu.KODY_ODMOW,
     *reguly_ipbox.KODY_ODMOW,
     *reguly_kasowa.KODY_ODMOW,
@@ -144,6 +147,7 @@ WYBORY: tuple[
     | Wybor[IpBox]
     | Wybor[UtrataPrawa]
     | Wybor[DaninaIp]
+    | Wybor[DaneDaniny]
     | Wybor[OddanieZwrotu]
     | Wybor[DaneIkze]
     | Wybor[DaneOdliczen]
@@ -202,6 +206,7 @@ WYBORY: tuple[
 ] = (
     PODATEK_ROCZNY,
     *reguly_br.WYBORY,
+    *reguly_danina.WYBORY,
     *reguly_ipbox.WYBORY,
     *reguly_dzieci.WYBORY,
     *reguly_forma.WYBORY,

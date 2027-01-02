@@ -34,13 +34,12 @@ from eliczydlo.silnik.kwoty import kwota_tekst, z_groszy
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.transakcja import wymagaj_aktywnej
 
+# `kpir.brak_ksiegi` jest w `usluga_obowiazek.KODY_ODMOW`, więc tu się go nie powtarza.
 KODY_ODMOW: tuple[str, ...] = (
-    "kpir.brak_ksiegi",
     "kpir.brak_kwoty",
     "kpir.kolumna_powtorzona",
     "kpir.ulamek_grosza",
     "kpir.pusty_opis",
-    "kpir.pusty_powod",
     "kpir.identyfikator_bez_kraju",
     "kpir.dane_kontrahenta_zbedne",
     "kpir.dowod_bez_kontrahenta",
@@ -214,7 +213,7 @@ def wpis_zrodla(k: Kontekst, zrodlo: ZrodloWpisu, zrodlo_id: int) -> WpisZrodla 
 
 def podglad_storna(k: Kontekst, p: StornujWpis) -> PodgladStorna:
     """Potwierdzenie storna: opis, dzień i kwoty wpisu, który się odwraca. Sprawdza te same odmowy co zapis."""
-    wiersz = _czynny(k.conn, p.wpis_id)
+    wiersz = sprawdz_zrodlo_do_storna(k, p.wpis_id)
     _sprawdz_storno(k, wiersz, p.powod, p.data_ujecia)
     kwoty = "; ".join(
         f"{_ETYKIETY[KolumnaKpir(kolumna)]} {kwota_tekst(z_groszy(kwota_gr))} zł"
@@ -398,7 +397,13 @@ def _czynny(conn: sqlite3.Connection, wpis_id: int) -> baza.WierszWpisu:
     return wiersz
 
 
-def _sprawdz_storno(k: Kontekst, wiersz: baza.WierszWpisu, powod: str, dzien: date) -> OznaczenieWpisu:
+def sprawdz_zrodlo_do_storna(k: Kontekst, wpis_id: int) -> baza.WierszWpisu:
+    """Odmowa, gdy wpis powstał z dokumentu albo zdarzenia, którego storno idzie tam, gdzie powstał.
+
+    Operacja `kpir.stornuj_wpis` woła to przed storno i przed podglądem. Usługa `dopisz_storno` tego nie sprawdza,
+    bo faktura cofa własne wpisy tą samą usługą.
+    """
+    wiersz = _czynny(k.conn, wpis_id)
     if wiersz.zrodlo not in _ZRODLA_DO_STORNA or (
         wiersz.rodzaj_dowodu is RodzajDowodu.OPIS_DOSTAWY and wiersz.faktura_zakupu_id is not None
     ):
@@ -408,6 +413,10 @@ def _sprawdz_storno(k: Kontekst, wiersz: baza.WierszWpisu, powod: str, dzien: da
             "Cofnij go tam, gdzie powstał.",
             pole="wpis_id",
         )
+    return wiersz
+
+
+def _sprawdz_storno(k: Kontekst, wiersz: baza.WierszWpisu, powod: str, dzien: date) -> OznaczenieWpisu:
     if wiersz.oznaczenie is None:
         raise Odmowa(
             "kpir.wpis_bez_oznaczenia",
@@ -415,8 +424,6 @@ def _sprawdz_storno(k: Kontekst, wiersz: baza.WierszWpisu, powod: str, dzien: da
             "Zaznacz, czy to zwykły wpis, zbycie składnika, składki społeczne czy składka zdrowotna właściciela.",
             pole="wpis_id",
         )
-    if not powod.strip():
-        raise Odmowa("kpir.pusty_powod", "Storno wymaga powodu.", "Wpisz powód storna.", pole="powod")
     _sprawdz_ksiege(k, dzien)
     return wiersz.oznaczenie
 

@@ -192,3 +192,23 @@ class CofnijOdliczenie:
 class PokazOdliczenia:
     rok: int
     wspolnik: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class UzupelnijDarowizne:
+    # None = bez zmiany: pole zostaje takie, jakie było we wpisie cofanym przy uzupełnieniu.
+    id: int
+    obdarowany_wylaczony: bool | None
+    w_kosztach: bool | None
+    kraj: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class DarowiznaZalacznika:
+    # Kwotę krwi liczy reguła z litrów, a pozostałe darowizny biorą kwotę z wpisu. Kraj jest pusty tylko przy krwi.
+    id: int
+    rodzaj: RodzajDarowizny
+    obdarowany: str | None
+    identyfikator: str | None
+    kraj: str | None
+    kwota: Decimal

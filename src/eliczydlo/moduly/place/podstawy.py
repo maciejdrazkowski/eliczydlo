@@ -119,12 +119,43 @@ URL_19_3 = Podstawa("DU/1997/14", "§ 19 ust. 3")
 KP_171_4 = Podstawa("DU/1974/141", "art. 171 § 4")
 KP_171_5 = Podstawa("DU/1974/141", "art. 171 § 5")
 
+# Rodzaj podatku i ryczałt: przychody z art. 13 i 18, ryczałt z art. 30 ust. 1 pkt 5a (DU/1991/350).
+PIT_13_7 = Podstawa("DU/1991/350", "art. 13 pkt 7")
+PIT_13_8 = Podstawa("DU/1991/350", "art. 13 pkt 8")
+PIT_18 = Podstawa("DU/1991/350", "art. 18")
+PIT_30_1_5A = Podstawa("DU/1991/350", "art. 30 ust. 1 pkt 5a")
+# Zaliczka na podatek: pomniejszenie, wniosek o niepobieranie zaliczek, skala i zlecenie (DU/1991/350).
+PIT_31B_1 = Podstawa("DU/1991/350", "art. 31b ust. 1")
+PIT_31B_3 = Podstawa("DU/1991/350", "art. 31b ust. 3")
+PIT_31C_2 = Podstawa("DU/1991/350", "art. 31c ust. 2")
+PIT_31C_3 = Podstawa("DU/1991/350", "art. 31c ust. 3")
+PIT_32_2_1 = Podstawa("DU/1991/350", "art. 32 ust. 2 pkt 1")
+PIT_32_3 = Podstawa("DU/1991/350", "art. 32 ust. 3")
+PIT_41_1 = Podstawa("DU/1991/350", "art. 41 ust. 1")
+PIT_41_2 = Podstawa("DU/1991/350", "art. 41 ust. 2")
+
 # Zryczałtowany podatek od wypłat dla osób z zagranicy: stawki i próg z ustawy o PIT, zaokrąglenie z Ordynacji.
 PIT_29_2 = Podstawa("DU/1991/350", "art. 29 ust. 2")
 PIT_30A_1_4 = Podstawa("DU/1991/350", "art. 30a ust. 1 pkt 4")
 PIT_41_9A = Podstawa("DU/1991/350", "art. 41 ust. 9a")
 PIT_41_12 = Podstawa("DU/1991/350", "art. 41 ust. 12")
 OP_63_1 = Podstawa("DU/1997/926", "art. 63 § 1")
+
+# Składka zdrowotna pracownika, zleceniobiorcy i osoby powołanej: podstawa, obniżenie do zaliczki z 2021 r.
+ZDR_79_1 = Podstawa("DU/2004/2135", "art. 79 ust. 1")
+ZDR_81_6 = Podstawa("DU/2004/2135", "art. 81 ust. 6")
+ZDR_81_8_11A = Podstawa("DU/2004/2135", "art. 81 ust. 8 pkt 11a")
+ZDR_83_1 = Podstawa("DU/2004/2135", "art. 83 ust. 1")
+ZDR_83_2 = Podstawa("DU/2004/2135", "art. 83 ust. 2")
+ZDR_83_2A = Podstawa("DU/2004/2135", "art. 83 ust. 2a")
+ZDR_83_2B = Podstawa("DU/2004/2135", "art. 83 ust. 2b")
+ZDR_83_3_PKT_4 = Podstawa("DU/2004/2135", "art. 83 ust. 3 pkt 4")
+ZDR_83_3_PKT_5 = Podstawa("DU/2004/2135", "art. 83 ust. 3 pkt 5")
+ZDR_83_3_PKT_6 = Podstawa("DU/2004/2135", "art. 83 ust. 3 pkt 6")
+ZDR_85_17A = Podstawa("DU/2004/2135", "art. 85 ust. 17a")
+# Zaliczka z 2021 r. liczona według PIT z 31.12.2021. Tego tekstu nie ma w akty.toml.
+PIT_2021_27_1 = Podstawa("DU/2021/1128", "art. 27 ust. 1")
+PIT_2021_32_3 = Podstawa("DU/2021/1128", "art. 32 ust. 3")
 
 # Ustawa o ZFŚS, DU/1994/163 (tekst DU/2024/288).
 ZFSS_3_1 = Podstawa("DU/1994/163", "art. 3 ust. 1")

@@ -15,7 +15,7 @@ from eliczydlo.moduly.place import usluga_osoba as place_osoba
 from eliczydlo.moduly.place.dane_osoba import RodzajStatusu, ZapiszStatus
 from eliczydlo.moduly.rdzen.dane_osoby import Adres, Rola, ZapiszOsobe
 from eliczydlo.moduly.rdzen.usluga_osoby import zapisz_osobe
-from eliczydlo.moduly.zus import usluga_kartoteka, usluga_ulgi, usluga_mzp
+from eliczydlo.moduly.zus import usluga_kartoteka, usluga_mzp, usluga_tytul, usluga_ulgi
 from eliczydlo.moduly.zus.dane_kartoteka import PodstawaZdrowotnej, RodzajUlgi, Skladka, ZapiszOkres, ZmianaPodstawy
 from eliczydlo.moduly.zus.dane_mzp import (
     CzescRoku,
@@ -24,6 +24,7 @@ from eliczydlo.moduly.zus.dane_mzp import (
     FormaPoprzedniegoRoku,
     MiesiacMzp,
     UstalMzp,
+    WynikMzp,
 )
 from eliczydlo.moduly.zus.dane_tytul import RodzajTytulu
 from eliczydlo.moduly.zus.dane_ulgi import ZapiszUlge
@@ -48,6 +49,12 @@ JDG = Cechy(forma=Forma.JDG, ksiega=Ksiega.KPIR, opodatkowanie=Opodatkowanie.SKA
 SPOLKA_ZOO = Cechy(
     forma=Forma.SPOLKA_ZOO,
     ksiega=Ksiega.KSIEGI_RACHUNKOWE,
+    opodatkowanie=Opodatkowanie.SKALA,
+    vat=StatusVat.CZYNNY,
+)
+SPOLKA_CYWILNA = Cechy(
+    forma=Forma.SPOLKA_CYWILNA,
+    ksiega=Ksiega.KPIR,
     opodatkowanie=Opodatkowanie.SKALA,
     vat=StatusVat.CZYNNY,
 )
@@ -240,6 +247,13 @@ def test_m22_osoba_wspolpracujaca_to_odmowa(przepisy: ZbiorPrzepisow) -> None:
     with pytest.raises(Odmowa) as blad:
         _podstawa(przepisy, dane)
     assert blad.value.kod == "zus.ulga_nie_dla_tytulu"
+
+
+def test_m23_wspolnik_spolki_cywilnej_to_pkt1(przepisy: ZbiorPrzepisow) -> None:
+    # Spółka cywilna nie jest w art. 8 ust. 6 pkt 4, więc jej wspólnik podpada pod pkt 1 i MZP mu przysługuje.
+    wynik = _podstawa(przepisy, _dane(_skala("100000", "60000")), cechy=SPOLKA_CYWILNA)
+    assert wynik.kwota("podstawa_mzp").wartosc == Decimal("2465.76")
+    assert wynik.ustalenie("osoba_pkt1").wartosc is True
 
 
 # Limit (L-01 do L-10). Miesiące to ciągi z dniami działalności; `mzp=1` to miesiąc z podstawą art. 18c.
@@ -458,3 +472,58 @@ def test_bez_rekordu_i_bez_odpowiedzi_pokazuje_pole(k: Kontekst) -> None:
         usluga_mzp.podglad_ustal_mzp(k, _ustal(osoba, Okres.miesiac(2027, 6), pierwsza=None))
     assert blad.value.kod == "zus.brak_odpowiedzi"
     assert blad.value.pole == "pierwsza_dzialalnosc"
+
+
+# Testy usługi (przykłady "Test usługi" z N07-zus-wlasciciela-1z3.przyklady.md, Krok 5 i 6 MZP).
+
+
+def _ustal_zapisz(k: Kontekst, p: UstalMzp) -> WynikMzp:
+    wynik = usluga_mzp.podglad_ustal_mzp(k, p)
+    return usluga_mzp.ustal_mzp(replace(k, potwierdzony_podglad=potwierdzenie.skrot(wynik)), p)
+
+
+def test_koniec_mzp_na_2029_to_03_2029(k: Kontekst) -> None:
+    # MZP od 04.2026 bez końca: 9 + 12 + 12 + 2 miesiące przed 03.2029 to 35, a 04.2029 dałby 36.
+    osoba = _wlasciciel(k)
+    _okres(k, osoba, date(2022, 1, 1), None, ZAKRES_SPOLECZNY)
+    _ustal_zapisz(k, _ustal(osoba, Okres.miesiac(2026, 4)))
+    assert usluga_mzp.koniec_mzp(k, osoba, Okres.miesiac(2026, 4), 2029) == Okres.miesiac(2029, 3)
+
+
+def test_okno_mzp_konczy_sie_31_03_2029_i_podleganie_bez_ulgi_w_04_2029(k: Kontekst) -> None:
+    osoba = _wlasciciel(k)
+    _okres(k, osoba, date(2022, 1, 1), None, ZAKRES_SPOLECZNY)
+    _ustal_zapisz(k, _ustal(osoba, Okres.miesiac(2026, 4)))
+    wynik = _ustal_zapisz(k, _ustal(osoba, Okres.miesiac(2029, 1)))
+    assert wynik.ostatni_miesiac == Okres.miesiac(2029, 3)
+    marzec = usluga_tytul.podleganie(k, osoba, Okres.miesiac(2029, 3))
+    kwiecien = usluga_tytul.podleganie(k, osoba, Okres.miesiac(2029, 4))
+    assert any(okno.ulga is RodzajUlgi.MZP for okno in marzec)
+    assert all(okno.ulga is None for okno in kwiecien)
+
+
+def test_ustal_od_04_2027_to_odmowa_preferencji(k: Kontekst) -> None:
+    # Objęcie 1.05.2025 daje preferencje do 30.04.2027, więc od 04.2027 MZP odmawia.
+    osoba = _wlasciciel(k)
+    _okres(k, osoba, date(2025, 5, 1), None, ZAKRES_SPOLECZNY)
+    with pytest.raises(Odmowa) as blad:
+        usluga_mzp.podglad_ustal_mzp(k, _ustal(osoba, Okres.miesiac(2027, 4)))
+    assert blad.value.kod == "zus.mzp_sa_preferencyjne"
+
+
+def test_ustal_od_05_2027_to_podstawa_z_prognozy(k: Kontekst) -> None:
+    # Od 05.2027 preferencji nie ma, a granice z 1.01.2027: dolna 4950 x 0,30 i górna 10 033 x 0,60.
+    osoba = _wlasciciel(k)
+    _okres(k, osoba, date(2025, 5, 1), None, ZAKRES_SPOLECZNY)
+    wynik = _ustal_zapisz(k, _ustal(osoba, Okres.miesiac(2027, 5)))
+    assert wynik.podstawa == Decimal("2465.76")
+    assert wynik.obliczenie.kwota("gorna_granica").wartosc == Decimal("6019.80")
+    assert wynik.obliczenie.kwota("dolna_granica").wartosc == Decimal("1485.00")
+    assert usluga_mzp.podstawa_mzp(k, osoba, 2027) == Decimal("2465.76")
+
+
+def test_brak_podstawy_na_rok_to_brak_wartosci(k: Kontekst) -> None:
+    # Bez ustalenia podstawy na rok usługa oddaje brak. Odmowę zus.brak_podstawy_mzp pisze składka za miesiąc (N07-1-6).
+    osoba = _wlasciciel(k)
+    _okres(k, osoba, date(2022, 1, 1), None, ZAKRES_SPOLECZNY)
+    assert usluga_mzp.podstawa_mzp(k, osoba, 2027) is None

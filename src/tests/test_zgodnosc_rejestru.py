@@ -74,7 +74,7 @@ vat_dzien_deklaracji|vat.dzien_deklaracji|dzien|NASTEPNY_ROBOCZY|Termin składan
 zapis_przychodu_kpir_dzien|kpir.termin_zapisu_przychodu|dzien|NASTEPNY_ROBOCZY|Termin zapisu przychodu w KPiR
 wycena_spisu_dni|kpir.wycena_spisu_dni|dni|BRAK|Termin wyceny spisu z natury
 pfron_dzien_wplaty|place.pfron_dzien_wplaty|dzien|NASTEPNY_ROBOCZY|Termin wpłaty na PFRON
-ppk_wplaty_dzien|place.ppk_wplaty_dzien|dzien|NASTEPNY_ROBOCZY|Termin wpłaty PPK
+ppk_wplaty_dzien|place.termin_wplaty_ppk|dzien|BRAK|Termin wpłaty PPK
 wynagrodzenie_termin_wyplaty_dnia|place.wynagrodzenie_termin_wyplaty_dnia|dzien|POPRZEDNI_ROBOCZY|Termin wypłaty wynagrodzenia
 korekta_119g_termin_dni|ordynacja.korekta_119g_termin_dni|dni|NASTEPNY_ROBOCZY|Termin korekty po zawiadomieniu z art. 200
 vat_dni_ulgi_zle_dlugi|vat.ulga_zle_dlugi_dni|dni|BRAK|Liczba dni od terminu płatności dla ulgi na złe długi

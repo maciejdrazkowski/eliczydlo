@@ -23,6 +23,12 @@ VAT_113_11 = Podstawa("DU/2004/535", "art. 113 ust. 11")
 VAT_113_11A = Podstawa("DU/2004/535", "art. 113 ust. 11a")
 VAT_113_12 = Podstawa("DU/2004/535", "art. 113 ust. 12")
 VAT_113_13 = Podstawa("DU/2004/535", "art. 113 ust. 13")
+VAT_113A_1_PKT1 = Podstawa(
+    "DU/2004/535",
+    "art. 113a ust. 1 pkt 1",
+    cytat="w tym wartość sprzedaży na terytorium kraju, z wyłączeniem podatku",
+)
+VAT_22_1_PKT1 = Podstawa("DU/2004/535", "art. 22 ust. 1 pkt 1")
 VAT_113B_1 = Podstawa("DU/2004/535", "art. 113b ust. 1")
 VAT_113B_2 = Podstawa("DU/2004/535", "art. 113b ust. 2")
 VAT_113B_14 = Podstawa("DU/2004/535", "art. 113b ust. 14 pkt 1")

@@ -150,8 +150,8 @@ ryczalt_stawka_pkt_4_wysoka	ryczalt.stawki_przychodow/4_wysoka	przeniesiony_z_ro
 ryczalt_stawka_pkt_4_powiazany	ryczalt.stawki_przychodow/4_powiazany	przeniesiony	
 ryczalt_prog_pkt_4	ryczalt.prog_pkt_4	przeniesiony_z_roznica	DU/1998/930 art. 12 ust. 1 pkt 4: od 2022-01-01 sprzed najstarszego tekstu DU/2025/843, wartość znana od stanu 2025-06-12
 odsetki_handlowe_stopa	faktury.odsetki_handlowe_stopa	przeniesiony	
-ppk_wplata_pracodawcy_stawka	place.ppk_wplata_pracodawcy_stawka	przeniesiony_z_roznica	DU/2018/2215 art. 26 ust. 1: od 2019-01-01 sprzed najstarszego tekstu DU/2026/192, wartość znana od stanu 2026-02-10
-ppk_wplata_uczestnika_stawka	place.ppk_wplata_uczestnika_stawka	przeniesiony_z_roznica	DU/2018/2215 art. 27 ust. 1: od 2019-01-01 sprzed najstarszego tekstu DU/2026/192, wartość znana od stanu 2026-02-10
+ppk_wplata_pracodawcy_stawka	place.ppk_wplata_pracodawcy	przeniesiony_z_roznica	DU/2018/2215 art. 26 ust. 1: od 2019-01-01 sprzed najstarszego tekstu DU/2026/192, wartość znana od stanu 2026-02-10
+ppk_wplata_uczestnika_stawka	place.ppk_wplata_uczestnika	przeniesiony_z_roznica	DU/2018/2215 art. 27 ust. 1: od 2019-01-01 sprzed najstarszego tekstu DU/2026/192, wartość znana od stanu 2026-02-10
 amort_degresywna_wspolczynnik	pit.amort_degresywna_wspolczynnik	przeniesiony_z_roznica	DU/1991/350 art. 22k ust. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
 amort_degresywna_wspolczynnik_cit	cit.amort_degresywna_wspolczynnik	przeniesiony_z_roznica	DU/1992/86 art. 16k ust. 1: od 2000-01-01 sprzed najstarszego tekstu DU/2026/554, wartość znana od stanu 2026-03-18
 amort_jednorazowy_limit_euro	pit.amort_jednorazowy_limit_euro	przeniesiony_z_roznica	DU/1991/350 art. 22k ust. 7: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
@@ -230,8 +230,8 @@ zasilek_opieka_limit_laczny	place.zasilek_opieka_limit_laczny	przeniesiony_z_roz
 zasilek_opieka_limit_bez_grupy_a	place.zasilek_opieka_limit_bez_grupy_a	przeniesiony_z_roznica	DU/1999/636 art. 33 ust. 2: od 1999-01-01 sprzed najstarszego tekstu DU/2026/854, wartość znana od stanu 2026-06-17
 zasilek_opieka_chore_dziecko_wiek_lat	place.zasilek_opieka_chore_dziecko_wiek_lat	przeniesiony_z_roznica	DU/1999/636 art. 34: od 1999-01-01 sprzed najstarszego tekstu DU/2026/854, wartość znana od stanu 2026-06-17
 ekwiwalent_dzielnik_wspolczynnika	place.ekwiwalent_dzielnik	przeniesiony	
-ppk_cykl_rezygnacji_lat	place.ppk_cykl_rezygnacji_lat	przeniesiony_z_roznica	DU/2018/2215 art. 23 ust. 5: od 1999-01-01 sprzed najstarszego tekstu DU/2026/192, wartość znana od stanu 2026-02-10
-ppk_rok_poczatku_cyklu	place.ppk_rok_poczatku_cyklu	przeniesiony_z_roznica	DU/2018/2215 art. 144 pkt 4: od 1999-01-01 sprzed najstarszego tekstu DU/2026/192, wartość znana od stanu 2026-02-10
+ppk_cykl_rezygnacji_lat	place.ppk_cykl	przeniesiony_z_roznica	DU/2018/2215 art. 23 ust. 5: od 1999-01-01 sprzed najstarszego tekstu DU/2026/192, wartość znana od stanu 2026-02-10
+ppk_rok_poczatku_cyklu	place.ppk_ponowny_zapis	przeniesiony_z_roznica	DU/2018/2215 art. 144 pkt 4: od 1999-01-01 sprzed najstarszego tekstu DU/2026/192, wartość znana od stanu 2026-02-10
 student_wiek_do_ukonczenia	place.student_wiek_do_ukonczenia	przeniesiony_z_roznica	DU/1998/887 art. 6 ust. 4: od 1999-01-01 sprzed najstarszego tekstu DU/2026/1474, wartość znana od stanu 2026-10-04
 wypadkowa_prog_iwa_ubezpieczonych	place.wypadkowa_prog_ubezpieczonych	przeniesiony_z_roznica	DU/2002/1673 art. 28 ust. 2: od 1999-01-01 sprzed najstarszego tekstu DU/2025/1644, wartość znana od stanu 2025-11-06
 zus_udzial_wypadkowej_do_dziewieciu	rdzen.wypadkowa_udzial_malego_platnika	przeniesiony_z_roznica	DU/2002/1673 art. 28 ust. 1: od 1999-01-01 sprzed najstarszego tekstu DU/2025/1644, wartość znana od stanu 2025-11-06
@@ -259,7 +259,7 @@ zawiadomienie_kwartalne_vat_dzien	vat.zawiadomienie_kwartalne_dzien	przeniesiony
 zapis_przychodu_kpir_dzien	kpir.termin_zapisu_przychodu	przeniesiony_z_roznica	DU/2025/1299 § 11 ust. 2 i § 14: 20. dzień miesiąca następnego z przesunięciem na dzień roboczy, od 1.01.2026 (§ 25 rozporządzenia). Przed 2026 r. tekstu z tym terminem nie ma, więc nowy klucz zaczyna się od 2026-01-01
 wycena_spisu_dni	kpir.wycena_spisu_dni	przeniesiony_z_roznica	DU/2025/1299 § 22 ust. 7: od 0001-01-01 sprzed najstarszego tekstu DU/2025/1299, wartość znana od stanu 2025-09-29
 korekta_119g_termin_dni	ordynacja.korekta_119g_termin_dni	przeniesiony_z_roznica	DU/1997/926 art. 81b § 1a: od 0001-01-01 sprzed najstarszego tekstu DU/2026/622, wartość znana od stanu 2026-04-21
-ppk_wplaty_dzien	place.ppk_wplaty_dzien	przeniesiony_z_roznica	DU/2018/2215 art. 28 ust. 4: od 0001-01-01 sprzed najstarszego tekstu DU/2026/192, wartość znana od stanu 2026-02-10
+ppk_wplaty_dzien	place.termin_wplaty_ppk	przeniesiony_z_roznica	DU/2018/2215 art. 28 ust. 4: od 0001-01-01 sprzed najstarszego tekstu DU/2026/192, wartość znana od stanu 2026-02-10
 WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/001	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
 WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/002	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
 WYKAZ_STAWEK_AMORTYZACYJNYCH	pit.wykaz_stawek_amortyzacyjnych/003	przeniesiony_z_roznica	DU/1991/350 zał. 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01

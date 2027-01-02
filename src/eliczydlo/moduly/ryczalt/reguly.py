@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from typing import Never
 
-from eliczydlo.moduly.ryczalt import reguly_odliczenia, reguly_okres, reguly_zagranica, reguly_zatory, reguly_zwolnienie
+from eliczydlo.moduly.ryczalt import (
+    reguly_nowi,
+    reguly_odliczenia,
+    reguly_okres,
+    reguly_zagranica,
+    reguly_zatory,
+    reguly_zwolnienie,
+)
 from eliczydlo.moduly.ryczalt.reguly_oswiadczenia import TERMIN_OSWIADCZENIA
 from eliczydlo.moduly.ryczalt.reguly_prawo import PRAWO_DO_RYCZALTU, UTRATA_RYCZALTU
 from eliczydlo.moduly.ryczalt.reguly_przychod import RZETELNOSC, TERMIN_WPISU, ZMNIEJSZENIE_PRZYCHODU
@@ -35,6 +42,8 @@ WYBORY: tuple[Wybor[Never], ...] = (
     SANKCJA,
     reguly_zatory.ZATORY,
     reguly_zwolnienie.ZWOLNIENIE,
+    reguly_nowi.NOWI,
+    reguly_nowi.NOWI_SPLATA,
     reguly_zagranica.ZAGRANICA,
     STAWKA_ZASTEPCZA,
     WOLNY_ZAWOD,
@@ -47,6 +56,7 @@ KODY_ODMOW: tuple[str, ...] = (
     *reguly_okres.KODY_ODMOW,
     *reguly_zatory.KODY_ODMOW,
     *reguly_zagranica.KODY_ODMOW,
+    *reguly_nowi.KODY_ODMOW,
     "ryczalt.brak_pierwszego_przychodu",
     "ryczalt.brak_przychodu_roku",
     "ryczalt.brak_kursu",

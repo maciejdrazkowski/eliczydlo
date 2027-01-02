@@ -96,6 +96,8 @@ def _cel(waluta: str) -> tuple[CelKursu, str]:
 
 
 def _rodzaj_z_czynnosci(rodzaj: RodzajCzynnosci) -> RodzajObrotu:
+    # Sprzedaż krajowa i eksport wchodzą do obrotu: art. 113a ust. 1 pkt 1 liczy wartość sprzedaży na terytorium kraju,
+    # a eksport ma miejsce dostawy w kraju, bo towar wychodzi stąd (art. 22 ust. 1 pkt 1).
     match rodzaj:
         case RodzajCzynnosci.SRODEK_TRWALY:
             return RodzajObrotu.SRODEK_TRWALY

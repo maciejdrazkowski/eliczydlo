@@ -17,6 +17,7 @@ from eliczydlo.moduly.place.reguly_platnik import (
     WYBOR_TERMINU_PODATKU,
     WYBOR_WYNAGRODZENIA_PLATNIKA,
 )
+from eliczydlo.moduly.place.reguly_podatek import WYBOR_RODZAJU_PODATKU, WYBOR_RYCZALTU_12, WYBOR_ZALICZKI
 from eliczydlo.moduly.place.reguly_pozycja import WYBOR_MINIMUM_GODZINOWE, WYBOR_MINIMUM_MIESIECZNE, WYBOR_POZYCJI
 from eliczydlo.moduly.place.reguly_ppk import WYBOR_STANU_PPK, WYBOR_UMOWY_PPK, WYBOR_WPLAT_PPK
 from eliczydlo.moduly.place.reguly_przychod import WYBOR_KOSZTOW, WYBOR_SAMOCHODU, WYBOR_ZWOLNIENIA_ART21
@@ -24,6 +25,7 @@ from eliczydlo.moduly.place.reguly_skladki import SKLADKI_SPOLECZNE
 from eliczydlo.moduly.place.reguly_student import WYBOR_STUDENTA
 from eliczydlo.moduly.place.reguly_terminy_zgloszen import WYBOR_TERMIN_ZGLOSZENIA_SZCZEGOLNY
 from eliczydlo.moduly.place.reguly_tytul import WYBOR_TYTULU
+from eliczydlo.moduly.place.reguly_zdrowotna import WYBOR_SKLADKI_ZDROWOTNEJ
 from eliczydlo.moduly.place.reguly_zfss import WYBOR_ZFSS
 from eliczydlo.silnik.wybor import Wybor
 
@@ -83,10 +85,16 @@ KODY_ODMOW: tuple[str, ...] = (
     "place.brak_terminu_skladek",
     "place.zfss_sposob",
     "place.zfss_bez_danych",
+    "place.brak_naleznosci_umowy",
+    "place.platnikow_pit2",
+    "place.kwota_zdrowotnej_ujemna",
+    "place.powolanie_ze_skladkami",
+    "place.skladki_wieksze_od_przychodu",
 )
 
 WYBORY: tuple[Wybor[Never], ...] = (
     SKLADKI_SPOLECZNE,
+    WYBOR_SKLADKI_ZDROWOTNEJ,
     WYBOR_FUNDUSZY,
     WYBOR_STUDENTA,
     WYBOR_TYTULU,
@@ -111,4 +119,7 @@ WYBORY: tuple[Wybor[Never], ...] = (
     WYBOR_ZWOLNIENIA_ART21,
     WYBOR_KOSZTOW,
     WYBOR_ZFSS,
+    WYBOR_RODZAJU_PODATKU,
+    WYBOR_RYCZALTU_12,
+    WYBOR_ZALICZKI,
 )

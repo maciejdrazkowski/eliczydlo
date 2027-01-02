@@ -278,7 +278,7 @@ nazwa = "Termin informacji kwartalnej SME"
 gdzie_szukac = "art. 113b ust. 14 pkt 1 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263)"
 
 # Stary rejestr: od 2025-01-01 do bez końca, jak termin z ustępu 17.
-# Termin liczy się w miesiącach od końca kwartału, bez przesunięcia na dzień roboczy, zgodnie z opisem kroku.
+# Cytat z art. 113b ust. 14 pkt 1: „termin ten upływa również, gdy ostatni dzień terminu przypada na sobotę lub dzień ustawowo wolny od pracy”, więc przesunięcia na dzień roboczy nie ma.
 [[termin.wersja]]
 od = 2025-01-01
 od_rodzaj = "przepis"

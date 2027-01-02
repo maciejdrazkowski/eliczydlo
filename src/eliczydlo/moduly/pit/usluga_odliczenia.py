@@ -16,11 +16,13 @@ from eliczydlo.moduly.pit.dane_odliczenia import (
     DaneOdliczen,
     DaneRehabilitacji,
     DarowiznaRoku,
+    DarowiznaZalacznika,
     ListaOdliczen,
     OdliczeniaRoku,
     PytanieOdliczen,
     RodzajDarowizny,
     RodzajRehabilitacji,
+    UzupelnijDarowizne,
     WierszOdliczenia,
     WydatekRehabilitacyjny,
 )
@@ -36,6 +38,7 @@ from eliczydlo.silnik.kwoty import na_grosze, z_groszy
 from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okres
+from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.transakcja import transakcja
 
 TABELA = "zeznanie_odliczenie"
@@ -43,6 +46,7 @@ TABELA = "zeznanie_odliczenie"
 KODY_ODMOW: tuple[str, ...] = (
     "pit.odliczenie_wybierz_zeznanie",
     "pit.darowizna_brak_kraju",
+    "pit.darowizna_nie_ma",
     "pit.odliczenie_brak_wpisu",
     "pit.odliczenie_rok_zly",
 )
@@ -263,6 +267,99 @@ def cofnij_odliczenie(k: Kontekst, wpis_id: int, powod: str) -> int:
     return cofniecie_id
 
 
+_POWOD_UZUPELNIENIA = "Uzupełnienie danych darowizny"
+
+
+def uzupelnij_darowizne(k: Kontekst, p: UzupelnijDarowizne) -> int:
+    przed = baza.czynny_wpis(k.conn, p.id)
+    if przed is None or przed.rodzaj != "darowizna":
+        raise Odmowa(
+            "pit.darowizna_nie_ma",
+            "Nie ma takiej darowizny.",
+            "Wybierz ją z listy odliczeń.",
+            pole="id",
+        )
+    # Krew nie ma kraju, więc brak kraju jest odmową tylko przy pozostałych darowiznach.
+    krew = przed.rodzaj_darowizny == RodzajDarowizny.KREW.name.lower()
+    kraj = przed.kraj if p.kraj is None else _kraj(p.kraj)
+    if kraj is None and not krew:
+        raise _brak_kraju("kraj")
+    wartosci: dict[str, SqlWartosc] = {
+        "rodzaj_darowizny": przed.rodzaj_darowizny,
+        "data": None if przed.data is None else przed.data.isoformat(),
+        "kwota_gr": przed.kwota_gr,
+        "litry": przed.litry,
+        "obdarowany": przed.obdarowany,
+        "identyfikator_obdarowanego": przed.identyfikator_obdarowanego,
+        "kraj": kraj,
+        "obdarowany_wylaczony": _bit(
+            przed.obdarowany_wylaczony if p.obdarowany_wylaczony is None else p.obdarowany_wylaczony
+        ),
+        "w_kosztach": _bit(przed.w_kosztach if p.w_kosztach is None else p.w_kosztach),
+    }
+    try:
+        # Cofnięcie i nowy wpis idą razem, żeby darowizna nigdy nie była bez czynnego wpisu.
+        with transakcja(k.conn):
+            baza.cofnij_wpis(k.conn, p.id, _POWOD_UZUPELNIENIA, k.zegar.teraz())
+            wpis_id = baza.wstaw_wpis(
+                k.conn,
+                {"rok": przed.rok, "osoba_id": przed.osoba_id, "rodzaj": "darowizna", **wartosci},
+                k.zegar.teraz(),
+            )
+            dziennik.zapisz(
+                k,
+                "pit.darowizna_uzupelnij",
+                TABELA,
+                wpis_id,
+                przed,
+                baza.wczytaj_wpis(k.conn, wpis_id),
+                powod=_POWOD_UZUPELNIENIA,
+            )
+    except sqlite3.IntegrityError as blad:
+        odmowa = jako_odmowa(blad)
+        if odmowa is None:
+            raise
+        raise odmowa from blad
+    return wpis_id
+
+
+def darowizny_zalacznika(k: Kontekst, rok: int, wspolnik_id: str | None) -> tuple[DarowiznaZalacznika, ...]:
+    """Czynne darowizny roku po numerze dla załącznika PIT/O. Kwotę krwi bierze z reguły, a kraju nie wymaga do liczenia."""
+    _sprawdz_roku(rok)
+    cechy, dzien = _cechy_roku(k, rok, wspolnik_id, None)
+    wiersze = baza.wiersze_roku(k.conn, rok, usluga_osoby.osoba_wspolnika(k, wspolnik_id))
+    darowizny = tuple(w for w in wiersze if w.rodzaj == "darowizna")
+    # Reguła numeruje darowizny w kolejności podanej tu, więc `darowizna.<n>` pasuje do `enumerate` niżej.
+    # Dochód wpływa tylko na limit sum, a kwota krwi liczy się przed tym limitem.
+    wynik = policz(
+        ODLICZENIA_OD_DOCHODU,
+        DaneOdliczen(
+            zwiazki=Decimal(0),
+            internet=Decimal(0),
+            internet_pierwszy_rok=None,
+            darowizny=tuple(_darowizna(w) for w in darowizny),
+            dochod=Decimal(0),
+        ),
+        cechy=cechy,
+        na_dzien=dzien,
+        przepisy=k.przepisy,
+    )
+    return tuple(_zalacznik(nr, w, wynik) for nr, w in enumerate(darowizny))
+
+
+def _zalacznik(nr: int, wpis: baza.WpisOdliczenia, wynik: Obliczenie) -> DarowiznaZalacznika:
+    rodzaj = RodzajDarowizny[(wpis.rodzaj_darowizny or "").upper()]
+    krew = rodzaj is RodzajDarowizny.KREW
+    return DarowiznaZalacznika(
+        id=wpis.id,
+        rodzaj=rodzaj,
+        obdarowany=wpis.obdarowany,
+        identyfikator=wpis.identyfikator_obdarowanego,
+        kraj=None if krew else _kraj(wpis.kraj, pole=f"darowizny.{nr}.kraj"),
+        kwota=wynik.kwota(f"darowizna.{nr}").wartosc if krew else _kwota(wpis),
+    )
+
+
 def _zapisz(k: Kontekst, operacja: str, rok: int, osoba_id: int | None, wartosci: dict[str, SqlWartosc]) -> int:
     kolumny: dict[str, SqlWartosc] = {"rok": rok, "osoba_id": osoba_id, **wartosci}
     try:
@@ -411,17 +508,21 @@ def _litry_tekst(litry: Decimal | None) -> str:
     return format(litry.normalize(), "f")
 
 
-def _kraj(kraj: str | None) -> str:
+def _kraj(kraj: str | None, pole: str = "kraj") -> str:
     # Kraj jest wymagany przy każdej darowiźnie poza krwią i ma być dwiema wielkimi literami.
     wartosc = (kraj or "").strip()
     if len(wartosc) != 2 or not wartosc.isascii() or not wartosc.isalpha() or not wartosc.isupper():
-        raise Odmowa(
-            "pit.darowizna_brak_kraju",
-            "Brakuje kraju obdarowanego.",
-            "Podaj kraj obdarowanego, np. PL.",
-            pole="kraj",
-        )
+        raise _brak_kraju(pole)
     return wartosc
+
+
+def _brak_kraju(pole: str) -> Odmowa:
+    return Odmowa(
+        "pit.darowizna_brak_kraju",
+        "Brakuje kraju obdarowanego.",
+        "Podaj kraj obdarowanego, np. PL.",
+        pole=pole,
+    )
 
 
 def _tekst(wartosc: str | None) -> str | None:

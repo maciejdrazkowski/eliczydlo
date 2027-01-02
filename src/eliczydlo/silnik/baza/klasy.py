@@ -378,6 +378,8 @@ TABELE: dict[str, OpisTabeli] = {
     # Cofnięcie dowodu zostawia wiersz z `cofa_id`. Czynny jest jeden dowód kodu i pliku przy decyzji.
     # Darowizna CIT przekazana albo otrzymana. Cofnięcie zostawia wiersz z `cofa_id`.
     "cit_darowizna": OpisTabeli(Klasa.DECYZJA, "cit", klucze=(Klucz(("cofa_id",)),)),
+    # Zagraniczna jednostka kontrolowana. Czynna jest jedna jednostka o nazwie, kraju i roku od; cofnięcie zostaje wierszem z `cofa_id`.
+    "cit_cfc_rok": OpisTabeli(Klasa.DECYZJA, "cit", klucz_czynny=("nazwa", "kraj", "od"), klucze=(Klucz(("cofa_id",)),)),
     # Wypłata z podatkiem u źródła. Storno to wiersz z `koryguje_id`, a wypłata zostaje w bazie.
     "cit_wyplata_zrodlo": OpisTabeli(
         Klasa.ZAPIS,
@@ -533,6 +535,10 @@ TABELE: dict[str, OpisTabeli] = {
         ksiegi=("ryczalt",),
         data_okresu="data_uzyskania",
         dopinane=("nr_ksef", "kontrahent_kraj", "kontrahent_numer", "bez_kontrahenta"),
+    ),
+    # Jedna reguła na nabywcę. Wycofana reguła zostaje w tabeli, bo ten sam nabywca może wrócić z nową regułą.
+    "regula_przychodu": OpisTabeli(
+        Klasa.KARTOTEKA, "ryczalt", klucze=(Klucz(("nabywca_kraj", "nabywca_numer")),)
     ),
     # Komunikat ministra przepisany przez użytkownika. Cofnięcie zostawia wiersz z `cofa_id`.
     "ksef_komunikat": OpisTabeli(

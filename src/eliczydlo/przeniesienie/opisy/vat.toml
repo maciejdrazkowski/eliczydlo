@@ -1,0 +1,72 @@
+# Los zwolnienia SME ze starego programu: numer EX (`zwolnienie_sme`) i jego państwa (`zwolnienie_sme_panstwo`).
+# Numer staje się oknem procedury `sme` w `vat_procedura`, a państwo oknem w `vat_procedura_panstwo`, którego
+# `procedura_id` wskazuje nowy wiersz numeru.
+#
+# Los kolumn zwolnienie_sme:
+#   id                       zmieniona na nowy numer wiersza; stary numer zostaje w `przeniesienie_id`
+#   numer_ex                 przeniesiona jako `numer`
+#   numer_od                 przeniesiona jako `od`: dzień nadania numeru EX
+#   numer_do                 przeniesiona jako `do`: koniec ważności numeru (art. 113b ust. 11-12 ustawy o VAT)
+#   uprzednie_powiadomienie  przeniesiona bez zmiany
+#   entity_id                pominięta: jeden podmiot ma jedną bazę, wiersz z innym podmiotem to odmowa
+#
+# Los kolumn zwolnienie_sme_panstwo:
+#   id          zmieniona na nowy numer wiersza, jak wyżej
+#   numer_id    zmieniona na `procedura_id`: wiersz numeru EX wskazany przez `przeniesienie_id`
+#   panstwo     przeniesiona bez zmiany
+#   od, do      przeniesione bez zmiany (`do` to ostatni dzień włącznie, `NULL` bez końca)
+#   entity_id   pominięta, jak wyżej
+#
+# Kolumny nowej tabeli bez odpowiednika w starym programie zostają puste: `procedura` dostaje zawsze `sme`,
+# a `posrednik`, `data_zgloszenia` i `panstwo` (kolumna okna numeru) są `NULL`.
+# Nakładające się okna numeru albo państwa nie przechodzą: to sprawa użytkownika, a nowa baza i tak by je odrzuciła.
+
+[[tabela]]
+stara = "zwolnienie_sme"
+nowe = ["vat_procedura"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(p.stare_id AS INTEGER) AS id, v.numer AS numer_ex, v.od AS numer_od,
+  v."do" AS numer_do, v.uprzednie_powiadomienie
+  FROM vat_procedura v
+  JOIN przeniesienie_id p ON p.nowa_tabela = 'vat_procedura' AND p.nowe_id = v.id
+    AND p.stara_tabela = 'zwolnienie_sme'
+  WHERE v.procedura = 'sme'"""
+
+[tabela.kolumny]
+id = "CALKOWITA"
+numer_ex = "TEKST"
+numer_od = "DATA"
+numer_do = "DATA"
+uprzednie_powiadomienie = "DATA"
+entity_id = "ENTITY_ID"
+
+[[tabela]]
+stara = "zwolnienie_sme_panstwo"
+nowe = ["vat_procedura_panstwo"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(p.stare_id AS INTEGER) AS id,
+  (SELECT CAST(m.stare_id AS INTEGER) FROM przeniesienie_id m
+    WHERE m.nowa_tabela = 'vat_procedura' AND m.nowe_id = v.procedura_id AND m.stara_tabela = 'zwolnienie_sme') AS numer_id,
+  v.panstwo, v.od, v."do"
+  FROM vat_procedura_panstwo v
+  JOIN przeniesienie_id p ON p.nowa_tabela = 'vat_procedura_panstwo' AND p.nowe_id = v.id
+    AND p.stara_tabela = 'zwolnienie_sme_panstwo'"""
+
+[tabela.kolumny]
+id = "CALKOWITA"
+numer_id = "CALKOWITA"
+panstwo = "TEKST"
+od = "DATA"
+do = "DATA"
+entity_id = "ENTITY_ID"
+
+# Wiersz dopisany w nowym programie po przełączeniu nie był w przeniesieniu, więc cofnięcie go blokuje.
+[[blokada_cofniecia]]
+tabela = "vat_procedura"
+warunek = "procedura = 'sme'"
+opis = "numer EX dopisany w nowym programie"
+
+[[blokada_cofniecia]]
+tabela = "vat_procedura_panstwo"
+warunek = "procedura_id IN (SELECT id FROM vat_procedura WHERE procedura = 'sme')"
+opis = "państwo zwolnienia SME dopisane w nowym programie"

@@ -20,8 +20,17 @@ PIT_30CA_6 = Podstawa("DU/1991/350", "art. 30ca ust. 6")
 PIT_30CA_10 = Podstawa("DU/1991/350", "art. 30ca ust. 10")
 PIT_30CA_13 = Podstawa("DU/1991/350", "art. 30ca ust. 13")
 PIT_30CB_3 = Podstawa("DU/1991/350", "art. 30cb ust. 3")
+# Art. 30h ust. 1: stawka daniny solidarnościowej 4 % podstawy.
+PIT_30H_1 = Podstawa("DU/1991/350", "art. 30h ust. 1")
 # Art. 30h ust. 2: podstawa daniny solidarnościowej. Do końca 2026 r. nie wymienia art. 30ca.
 PIT_30H_2 = Podstawa("DU/1991/350", "art. 30h ust. 2")
+# Od 2027 r. ust. 2 wymienia straty z art. 9 i art. 30ca ust. 3, a ust. 2a zakazuje innych pomniejszeń.
+PIT_30H_2_NOWY = Podstawa("DU/2026/1585", "art. 1 pkt 14 lit. a")
+PIT_30H_2A = Podstawa("DU/2026/1585", "art. 1 pkt 14 lit. b")
+# Nowe brzmienie art. 30h ust. 2 stosuje się po raz pierwszy do daniny, której termin zapłaty upływa 2.05.2028 r.
+Z1585_4 = Podstawa("DU/2026/1585", "art. 4 ust. 1 pkt 4")
+# Do daniny stosuje się odpowiednio Ordynację, więc zaokrąglenie z art. 63 § 1 dotyczy podstawy i daniny.
+PIT_30I_1 = Podstawa("DU/1991/350", "art. 30i ust. 1")
 PIT_8_2 = Podstawa("DU/1991/350", "art. 8 ust. 2")
 PIT_8_2_2 = Podstawa("DU/1991/350", "art. 8 ust. 2 pkt 2")
 PIT_26E_1 = Podstawa("DU/1991/350", "art. 26e ust. 1")

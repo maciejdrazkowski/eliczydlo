@@ -27,6 +27,7 @@ from eliczydlo.moduly.zus.podstawy import (
     SUS_18C_4A,
     SUS_18C_7,
     SUS_18C_9,
+    SUS_8_6_PKT1,
 )
 from eliczydlo.moduly.zus.reguly_tytul import brak_odpowiedzi
 from eliczydlo.silnik.firma import Forma
@@ -62,13 +63,18 @@ def _odmowa_przychodu() -> Odmowa:
 
 
 def podstawa_mzp(r: Rachunek, d: DaneMzp) -> Obliczenie:
+    # Art. 18c ust. 1 dotyczy osoby z art. 8 ust. 6 pkt 1. Pkt 4 wymienia wspólników spółki jawnej, komandytowej i partnerskiej, a spółki cywilnej nie.
+    r.ustal(
+        "osoba_pkt1", "Osoba prowadząca działalność gospodarczą z art. 8 ust. 6 pkt 1", d.rodzaj is RodzajTytulu.DZIALALNOSC,
+        "Wspólnik spięć cywilnej prowadzi działalność gospodarczą, nie jest w pkt 4.", (SUS_8_6_PKT1,),
+    )
     if d.rodzaj is not RodzajTytulu.DZIALALNOSC:
         raise Odmowa(
             "zus.ulga_nie_dla_tytulu",
             "Ta ulga dotyczy tylko osoby prowadzącej działalność.",
             _CO_DALEJ_OD_PELNEJ,
             pole="rodzaj",
-            przepisy=(SUS_18C_1,),
+            przepisy=(SUS_8_6_PKT1, SUS_18C_1),
         )
     if not d.czesci:
         raise brak_odpowiedzi("czesci")

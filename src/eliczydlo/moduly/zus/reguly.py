@@ -67,6 +67,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "zus.mzp_limit_miesiecy",
     "zus.mzp_brak_okresu",
     "zus.brak_objecia",
+    "zus.brak_ulgi",
     "zus.zdrowotna_przychod_nieznany",
     "zus.brak_osoby",
     "zus.drugi_wlasciciel",

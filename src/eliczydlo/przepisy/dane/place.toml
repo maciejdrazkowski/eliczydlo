@@ -1627,3 +1627,79 @@ odczytano_z = "DU/2026/1474"
 wzor = { typ = "po_dniach", liczba = 7 }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1998/887", jednostka = "art. 36 ust. 4e" }, { eli = "DU/1998/887", jednostka = "art. 123" }, { eli = "DU/1960/168", jednostka = "art. 57 § 4" }]
+
+# Zaliczka z 2021 r. dla składki zdrowotnej: PIT w brzmieniu z 31.12.2021 (DU/2021/1128). Tekstu tego aktu nie ma w akty.toml, wartości są ze starego rejestru.
+[[fakt]]
+klucz = "place.pit2021_stawka_i"
+nazwa = "Pierwsza stawka zaliczki PIT z 2021 r. (stosunek pracy)"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 27 ust. 1 ustawy o PIT w brzmieniu z 31.12.2021 (DU/2021/1128): 17 %, zaliczka z art. 32 ust. 1"
+
+[[fakt.wersja]]
+od = 2025-09-25
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1461"
+wartosc = "0.17"
+podstawy = [{ eli = "DU/2021/1128", jednostka = "art. 27 ust. 1" }, { eli = "DU/2004/2135", jednostka = "art. 83 ust. 2b" }]
+
+[[fakt]]
+klucz = "place.pit2021_stawka_ii"
+nazwa = "Druga stawka zaliczki PIT z 2021 r. (dochód ponad próg)"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 27 ust. 1 ustawy o PIT w brzmieniu z 31.12.2021 (DU/2021/1128): 32 %"
+
+[[fakt.wersja]]
+od = 2025-09-25
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1461"
+wartosc = "0.32"
+podstawy = [{ eli = "DU/2021/1128", jednostka = "art. 27 ust. 1" }, { eli = "DU/2004/2135", jednostka = "art. 83 ust. 2b" }]
+
+[[fakt]]
+klucz = "place.pit2021_prog"
+nazwa = "Próg dochodu z 2021 r., do którego stosuje się pierwszą stawkę"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 27 ust. 1 ustawy o PIT w brzmieniu z 31.12.2021 (DU/2021/1128): 85 528 zł"
+
+[[fakt.wersja]]
+od = 2025-09-25
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1461"
+wartosc = "85528"
+podstawy = [{ eli = "DU/2021/1128", jednostka = "art. 27 ust. 1" }, { eli = "DU/2004/2135", jednostka = "art. 83 ust. 2b" }]
+
+[[fakt]]
+klucz = "place.pit2021_kwota_zmniejszajaca"
+nazwa = "Kwota zmniejszająca zaliczkę PIT z 2021 r. w roku"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 27 ust. 1b pkt 1 i art. 32 ust. 3 ustawy o PIT w brzmieniu z 31.12.2021 (DU/2021/1128): 525,12 zł"
+
+[[fakt.wersja]]
+od = 2025-09-25
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1461"
+wartosc = "525.12"
+podstawy = [{ eli = "DU/2021/1128", jednostka = "art. 32 ust. 3" }, { eli = "DU/2004/2135", jednostka = "art. 83 ust. 2b" }]
+
+[[fakt]]
+klucz = "place.miesiace_w_roku"
+nazwa = "Liczba miesięcy w roku podatkowym do kwoty zmniejszającej"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 32 ust. 3 ustawy o PIT w brzmieniu z 31.12.2021 (DU/2021/1128): kwota zmniejszająca przypada na 12 miesięcy"
+
+[[fakt.wersja]]
+od = 2025-09-25
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1461"
+wartosc = "12"
+podstawy = [{ eli = "DU/2021/1128", jednostka = "art. 32 ust. 3" }, { eli = "DU/2004/2135", jednostka = "art. 83 ust. 2b" }]

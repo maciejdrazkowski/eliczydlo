@@ -9,7 +9,7 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.moduly.vat.dane_sme import DaneInformacji, DaneSme, KursEbc, Obrot, RodzajObrotu
-from eliczydlo.moduly.vat.podstawy import OD, VAT_113B_1, VAT_113B_2, VAT_113B_14, VAT_113B_18
+from eliczydlo.moduly.vat.podstawy import OD, VAT_113A_1_PKT1, VAT_113B_1, VAT_113B_2, VAT_113B_14, VAT_113B_18
 from eliczydlo.silnik.kwoty import Jednostka
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno
@@ -86,7 +86,7 @@ def sme_obrot(r: Rachunek, d: DaneSme) -> Obliczenie:
         eur_poprzednie.append(r.na_euro(f"poprzedni_eur.{waluta}", f"Obrót poprzedniego roku w euro ({waluta})", kwota, kurs_kwota))
     obrot_poprzedni = r.suma("obrot_poprzedni_eur", "Obrót w UE w poprzednim roku", *eur_poprzednie, jednostka=Jednostka.EUR)
 
-    if r.porownaj("poprzedni_ponad_limit", "Obrót w UE w poprzednim roku przekracza limit", obrot_poprzedni, Relacja.WIEKSZE, limit, (VAT_113B_1,)):
+    if r.porownaj("poprzedni_ponad_limit", "Obrót w UE w poprzednim roku przekracza limit", obrot_poprzedni, Relacja.WIEKSZE, limit, (VAT_113A_1_PKT1, VAT_113B_1)):
         # Przekroczenie w poprzednim roku odbiera zwolnienie także w tym roku, więc bieżącego roku nie liczy się.
         r.ustal("prawo", "Obrót mieści się w limicie", False, "Poprzedni rok przekroczył limit, więc zwolnienia nie ma.", (VAT_113B_1,))
         r.ustal("moze_stosowac", "Można stosować zwolnienie", False, "Bez prawa do zwolnienia nie można go stosować.", (VAT_113B_1,))
@@ -108,7 +108,7 @@ def sme_obrot(r: Rachunek, d: DaneSme) -> Obliczenie:
         r.suma(f"suma.{obrot.id}", f"Suma w walucie {obrot.waluta} po czynności", *kwoty_waluty, jednostka=_jednostka(obrot.waluta))
         eur_biezace.append(eur_czynnosc)
         suma_eur = r.suma(f"suma_eur.{obrot.id}", "Obrót w UE po czynności", *eur_biezace, jednostka=Jednostka.EUR)
-        if r.porownaj(f"przekracza.{obrot.id}", "Obrót przekracza limit", suma_eur, Relacja.WIEKSZE, limit, (VAT_113B_1,)):
+        if r.porownaj(f"przekracza.{obrot.id}", "Obrót przekracza limit", suma_eur, Relacja.WIEKSZE, limit, (VAT_113A_1_PKT1, VAT_113B_1)):
             przekroczono = True
             break
 

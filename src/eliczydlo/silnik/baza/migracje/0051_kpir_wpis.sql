@@ -62,7 +62,6 @@ DROP TRIGGER trg_wplata_podmiana_zmiana;
 DROP TRIGGER trg_wplata_storno;
 DROP TRIGGER trg_wplata_usun;
 DROP TRIGGER trg_wplata_zmiana;
--- WYZWALACZE-START
 
 CREATE TRIGGER trg_kpir_wpis_dopinane_numer_ksef BEFORE UPDATE OF numer_ksef ON kpir_wpis
 WHEN OLD.numer_ksef IS NOT NULL AND NEW.numer_ksef IS NOT OLD.numer_ksef

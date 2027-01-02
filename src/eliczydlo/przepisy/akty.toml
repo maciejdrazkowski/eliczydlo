@@ -28,6 +28,26 @@ stan_prawny = 2025-01-09
 plik = "akty/DU-1991-350/DU-2025-163-U/tekst.txt"
 uwzglednione = []
 
+# Art. 14c (metoda kasowa) wprowadzony od 1 stycznia 2025 r. (DU/2024/1593 art. 1 pkt 2 w zw. z art. 7). Przed tym dniem w tekście brak art. 14c.
+[[akt.zmiana]]
+eli = "DU/2024/1593"
+od = 2025-01-01
+
+# Limit z art. 14c ust. 1 pkt 1: 1 000 000 zł zmieniono na 2 000 000 zł (DU/2025/1858 art. 1, wejście w życie 1 stycznia 2026 r. wg art. 2).
+[[akt.zmiana]]
+eli = "DU/2025/1858"
+od = 2026-01-01
+
+# Art. 21 ust. 1 pkt 63b, ust. 5a i 5aa w nowym brzmieniu (DU/2026/1542 art. 4 pkt 1 w zw. z art. 30: wejście w życie 1 stycznia 2027 r.).
+[[akt.zmiana]]
+eli = "DU/2026/1542"
+od = 2027-01-01
+
+# Art. 30h ust. 2 z art. 30ca ust. 3 w nowym brzmieniu (DU/2026/1585 art. 1 pkt 14 lit. a w zw. z art. 6: wejście w życie 1 stycznia 2027 r.).
+[[akt.zmiana]]
+eli = "DU/2026/1585"
+od = 2027-01-01
+
 [[akt]]
 eli = "DU/2004/535"
 tytul = "Ustawa z dnia 11 marca 2004 r. o podatku od towarów i usług"
@@ -53,6 +73,11 @@ rodzaj = "T"
 stan_prawny = 2024-02-07
 plik = "akty/DU-2004-535/DU-2024-361-T/tekst.txt"
 uwzglednione = []
+
+# Art. 106nda, 106nha, 106ni ust. 4 i art. 145l-145n: wprowadzone ustawą DU/2023/1598 (art. 1 pkt 22a, 24, 34), w brzmieniu nadanym przez DU/2025/1203 art. 2 pkt 1 lit. g, h, o. Dzień wejścia 1 lutego 2026 r.: DU/2023/1598 art. 23 w brzmieniu DU/2024/852 art. 1 pkt 6 lit. a.
+[[akt.zmiana]]
+eli = "DU/2025/1203"
+od = 2026-02-01
 
 [[akt]]
 eli = "DU/2023/1598"
@@ -196,6 +221,10 @@ rodzaj = "U"
 stan_prawny = 2023-11-06
 plik = "akty/DU-1997-926/DU-2023-2383-U/tekst.txt"
 uwzglednione = []
+# Art. 12 § 5, art. 63 § 3 i art. 77 § 1 pkt 6 w nowym brzmieniu (DU/2026/846 art. 1 pkt 1, 12 i 18 w zw. z art. 35: wejście w życie 1 października 2026 r.).
+[[akt.zmiana]]
+eli = "DU/2026/846"
+od = 2026-10-01
 
 [[akt]]
 eli = "DU/2019/1988"
@@ -208,6 +237,14 @@ rodzaj = "T"
 stan_prawny = 2019-10-18
 plik = "akty/DU-2019-1988/DU-2019-1988-T/tekst.txt"
 uwzglednione = []
+# § 10 ust. 3, 3a, 4a i 4b od 1 lipca 2021 r. (DU/2021/1179 § 3). Ust. 5 od dnia po ogłoszeniu DU/2025/1800 (ogłoszone 17 grudnia 2025 r., § 2).
+[[akt.zmiana]]
+eli = "DU/2021/1179"
+od = 2021-07-01
+
+[[akt.zmiana]]
+eli = "DU/2025/1800"
+od = 2025-12-18
 
 [[akt]]
 eli = "DU/2025/1299"
@@ -259,6 +296,13 @@ eli_tekstu = "DU/2025/278"
 rodzaj = "U"
 stan_prawny = 2025-01-17
 plik = "akty/DU-1992-86/DU-2025-278-U/tekst.txt"
+uwzglednione = []
+
+[[akt.tekst]]
+eli_tekstu = "DU/2023/2805"
+rodzaj = "T"
+stan_prawny = 2023-12-29
+plik = "akty/DU-1992-86/DU-2023-2805-T/tekst.txt"
 uwzglednione = []
 
 [[akt]]
@@ -378,6 +422,10 @@ rodzaj = "U"
 stan_prawny = 2025-06-12
 plik = "akty/DU-1998-930/DU-2025-843-U/tekst.txt"
 uwzglednione = ["DU/2026/779", "DU/2026/1098"]
+# Art. 12 ust. 1 pkt 1 lit. a i pkt 4 w nowym brzmieniu (DU/2026/1585 art. 3 pkt 3 w zw. z art. 6: wejście w życie 1 stycznia 2027 r.).
+[[akt.zmiana]]
+eli = "DU/2026/1585"
+od = 2027-01-01
 
 [[akt]]
 eli = "DU/1999/636"
@@ -565,6 +613,10 @@ rodzaj = "T"
 stan_prawny = 2022-11-24
 plik = "akty/DU-2004-2135/DU-2022-2561-T/tekst.txt"
 uwzglednione = []
+# Art. 81 ust. 2zd w nowym brzmieniu (pkt 1–4): DU/2024/1915 art. 1 pkt 7 w zw. z art. 6: wejście w życie 1 stycznia 2025 r.
+[[akt.zmiana]]
+eli = "DU/2024/1915"
+od = 2025-01-01
 
 [[akt]]
 eli = "DU/2006/1121"
@@ -859,6 +911,19 @@ eli_tekstu = "DU/2026/1697"
 rodzaj = "T"
 stan_prawny = 2026-12-15
 plik = "akty/DU-2026-1697/DU-2026-1697-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2026/537"
+tytul = "Rozporządzenie Ministra Finansów i Gospodarki z dnia 8 kwietnia 2026 r. w sprawie wzoru formularza wpłaty gotówkowej oraz polecenia przelewu na rachunek organu podatkowego."
+skrot = "wzór formularza wpłaty, poz. 537"
+sprawdzono = 2027-01-02
+# Wchodzi w życie po upływie 3 miesięcy od ogłoszenia 20.04.2026 (§ 4): 21.07.2026.
+[[akt.tekst]]
+eli_tekstu = "DU/2026/537"
+rodzaj = "T"
+stan_prawny = 2026-07-21
+plik = "akty/DU-2026-537/DU-2026-537-T/tekst.txt"
 uwzglednione = []
 
 [[akt]]
@@ -1946,6 +2011,17 @@ plik = "akty/DU-2025-1800/DU-2025-1800-T/tekst.txt"
 uwzglednione = []
 
 [[akt]]
+eli = "DU/2025/1203"
+tytul = "Ustawa z dnia 5 sierpnia 2025 r. o zmianie ustawy o podatku od towarów i usług oraz ustawy o zmianie ustawy o podatku od towarów i usług oraz niektórych innych ustaw."
+skrot = "nowelizacja KSeF, poz. 1203 z 2025"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2025/1203"
+rodzaj = "T"
+plik = "akty/DU-2025-1203/DU-2025-1203-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
 eli = "DU/2021/1179"
 tytul = "Rozporządzenie Ministra Finansów, Funduszy i Polityki Regionalnej z dnia 29 czerwca 2021 r. zmieniające rozporządzenie w sprawie szczegółowego zakresu danych zawartych w deklaracjach podatkowych i w ewidencji w zakresie podatku od towarów i usług"
 skrot = "rozporządzenie o ewidencji VAT, zmiana 2021 (GTU)"
@@ -2308,6 +2384,18 @@ stan_prawny = 2026-10-21
 plik = "akty/DU-2016-1947/DU-2026-1492-U/tekst.txt"
 uwzglednione = ["DU/2026/1509"]
 
+[[akt.tekst]]
+eli_tekstu = "DU/2023/615"
+rodzaj = "T"
+stan_prawny = 2023-03-31
+plik = "akty/DU-2016-1947/DU-2023-615-T/tekst.txt"
+uwzglednione = []
+
+# Art. 35e ust. 4a i inne zmiany z art. 7 DU/2023/1598 wchodzą 1.07.2024.
+[[akt.zmiana]]
+eli = "DU/2023/1598"
+od = 2024-07-01
+
 [[akt]]
 eli = "DU/2003/535"
 tytul = "Ustawa z dnia 28 lutego 2003 r. Prawo upadłościowe."
@@ -2523,3 +2611,16 @@ rodzaj = "U"
 stan_prawny = 2026-03-25
 plik = "akty/DU-1964-296/DU-2026-468-U/tekst.txt"
 uwzglednione = ["DU/2026/473", "DU/2026/830", "DU/2026/1003", "DU/2026/1046", "DU/2026/1296", "DU/2026/1608"]
+
+# Składka zdrowotna (art. 83 ust. 2b DU/2004/2135) liczy zaliczkę według ustawy o PIT w brzmieniu z 31.12.2021.
+[[akt]]
+eli = "DU/2021/1128"
+tytul = "Ustawa z dnia 26 lipca 1991 r. o podatku dochodowym od osób fizycznych, tekst jednolity z 2021 r."
+skrot = "ustawa o PIT z 2021 r."
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2021/1128"
+rodzaj = "T"
+stan_prawny = 2021-06-24
+plik = "akty/DU-2021-1128/DU-2021-1128-T/tekst.txt"
+uwzglednione = []

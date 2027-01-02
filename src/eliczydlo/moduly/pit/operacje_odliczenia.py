@@ -17,6 +17,7 @@ from eliczydlo.moduly.pit.dane_odliczenia import (
     PokazOdliczenia,
     RodzajDarowizny,
     RodzajRehabilitacji,
+    UzupelnijDarowizne,
     WierszOdliczenia,
     WynikOdliczenia,
 )
@@ -116,6 +117,11 @@ def _darowizna_dodaj(k: Kontekst, p: DodajDarowizne) -> WynikOdliczenia:
     return WynikOdliczenia(wpis_id, f"Zapisano darowiznę z {p.data:%d.%m.%Y}.")
 
 
+def _darowizna_uzupelnij(k: Kontekst, p: UzupelnijDarowizne) -> WynikOdliczenia:
+    wpis_id = usluga_odliczenia.uzupelnij_darowizne(k, p)
+    return WynikOdliczenia(wpis_id, f"Uzupełniono darowiznę {p.id}.")
+
+
 def _rehabilitacja_dodaj(k: Kontekst, p: DodajRehabilitacje) -> WynikOdliczenia:
     wpis_id = usluga_odliczenia.dodaj_rehabilitacje(
         k,
@@ -146,6 +152,7 @@ type OperacjaOdliczen = (
     | Operacja[DodajInternet, WynikOdliczenia, Never, Never]
     | Operacja[DodajDarowizne, WynikOdliczenia, Never, Never]
     | Operacja[DodajRehabilitacje, WynikOdliczenia, Never, Never]
+    | Operacja[UzupelnijDarowizne, WynikOdliczenia, Never, Never]
     | Operacja[CofnijOdliczenie, WynikOdliczenia, Never, Never]
     | Operacja[PokazOdliczenia, ListaOdliczen, WierszOdliczenia, Never]
 )
@@ -278,6 +285,34 @@ OPERACJE_ODLICZEN: tuple[OperacjaOdliczen, ...] = (
         cofniecie=_COFNIECIE,
         cofa_operacja=CofaOperacja(operacja="pit.odliczenie_cofnij", pole_polecenia="id", pole_wyniku="id"),
         dzien=_dzien_wpisu,
+    ),
+    Operacja(
+        klucz="pit.darowizna_uzupelnij",
+        nazwa="Uzupełnij darowiznę",
+        opis="Dopisuje brakujące odpowiedzi do darowizny. Wpis cofa się i zapisuje od nowa z tymi samymi danymi",
+        skutek=Skutek.ZAPIS,
+        polecenie=UzupelnijDarowizne,
+        wykonaj=_darowizna_uzupelnij,
+        pola=(
+            PoleWejscia(nazwa="id", etykieta="Numer darowizny"),
+            PoleWejscia(
+                nazwa="obdarowany_wylaczony",
+                etykieta="Obdarowany jest osobą fizyczną albo producentem z art. 26 ust. 5 pkt 2",
+                podpowiedz="Zostaw puste, gdy odpowiedź nie zmienia się.",
+            ),
+            PoleWejscia(
+                nazwa="w_kosztach",
+                etykieta="Darowizna jest kosztem uzyskania przychodów",
+                podpowiedz="Zostaw puste, gdy odpowiedź nie zmienia się.",
+            ),
+            PoleWejscia(
+                nazwa="kraj",
+                etykieta="Kraj obdarowanego",
+                podpowiedz="Dwie wielkie litery, np. PL. Zostaw puste, gdy kraj nie zmienia się.",
+            ),
+        ),
+        wynik=WynikKarta(zdanie=_zdanie),
+        cofniecie="Uzupełnij darowiznę ponownie.",
     ),
     Operacja(
         klucz="pit.odliczenie_cofnij",

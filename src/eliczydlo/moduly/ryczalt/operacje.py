@@ -16,9 +16,11 @@ from eliczydlo.moduly.ryczalt.operacje_poprawki import (
     OperacjaPoprawy,
     OperacjaZmniejszenia,
 )
+from eliczydlo.moduly.ryczalt.operacje_reguly import OPERACJE_REGULY, OperacjaRegul
 from eliczydlo.moduly.ryczalt.operacje_roznice import OPERACJE_ROZNICY, OperacjaRoznicy, OperacjaZbycia
 from eliczydlo.moduly.ryczalt.operacje_ustalenia import OPERACJE_USTALENIA, OperacjaUstalen
 from eliczydlo.moduly.ryczalt.operacje_sankcja import OPERACJE_SANKCJA, OperacjaSankcji
+from eliczydlo.moduly.ryczalt.operacje_nowi import OPERACJE_NOWI, OperacjaNowych
 from eliczydlo.moduly.ryczalt.operacje_zagranica import OPERACJE_ZAGRANICA, OperacjaZagranicy
 from eliczydlo.operacje.deklaracja import (
     CzynnoscWiersza,
@@ -134,7 +136,9 @@ OPERACJE: tuple[
     | OperacjaRoznicy
     | OperacjaZbycia
     | OperacjaUstalen
-    | OperacjaSankcji,
+    | OperacjaSankcji
+    | OperacjaNowych
+    | OperacjaRegul,
     ...,
 ] = (
     *OPERACJE_ODLICZENIA,
@@ -145,4 +149,6 @@ OPERACJE: tuple[
     *OPERACJE_ROZNICY,
     *OPERACJE_USTALENIA,
     *OPERACJE_SANKCJA,
+    *OPERACJE_NOWI,
+    *OPERACJE_REGULY,
 )
