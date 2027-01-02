@@ -124,3 +124,17 @@ odsetki = "76.03"
 [autor]
 sesja = "556-G2-OrdB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B153"
+dzien = 2027-01-02
+skrot = "2a618f331c66777ba9d86dfaa99cb191194110e8b09e12d64fd3d09f6a27a203"
+podstawy = ["DU/1964/93 art. 481 § 1", "DU/1964/93 art. 481 § 2", "MP/2026/367 obwieszczenie MS (stawka od dnia obwieszczenia)"]
+rachunek = "10000 * 9.25% * 30/365 = 76.0273972603 -> 76.03"
+
+[sprawdzenie.wynik]
+"odsetki" = "76.03"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: MP/2026/367 pkt 1. Tylko drugi rachunek podaje: DU/1964/93 art. 481 § 1; MP/2026/367 obwieszczenie MS (stawka od dnia obwieszczenia)."

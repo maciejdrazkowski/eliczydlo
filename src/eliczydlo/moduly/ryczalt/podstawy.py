@@ -117,6 +117,12 @@ RYCZ_11_3A = Podstawa("DU/1998/930", "art. 11 ust. 3a")
 RYCZ_21_3 = Podstawa("DU/1998/930", "art. 21 ust. 3")
 PIT_9_3 = Podstawa("DU/1991/350", "art. 9 ust. 3")
 
+# Odliczenia, które PIT dokonuje dopiero w zeznaniu rocznym: IKZE i związki, terminal, zabytek i termomodernizacja.
+PIT_26_6G = Podstawa("DU/1991/350", "art. 26 ust. 6g")
+PIT_26HB_7 = Podstawa("DU/1991/350", "art. 26hb ust. 7")
+PIT_26HD_12 = Podstawa("DU/1991/350", "art. 26hd ust. 12")
+PIT_26H_6 = Podstawa("DU/1991/350", "art. 26h ust. 6")
+
 # Wykaz środków trwałych: § 8 ust. 2 i 5 rozporządzenia o ewidencji (DU/2025/1294) oraz art. 22d PIT dla składników niskocennych.
 R_8_2 = Podstawa("DU/2025/1294", "§ 8 ust. 2")
 R_8_5_1 = Podstawa("DU/2025/1294", "§ 8 ust. 5 pkt 1")
@@ -143,7 +149,7 @@ S21_12_2 = Podstawa("DU/2021/2414", "§ 12 ust. 2")
 S21_12_5_2 = Podstawa("DU/2021/2414", "§ 12 ust. 5 pkt 2")
 
 # Sankcja z art. 17: pięciokrotność stawki, granica 75 % przychodu, a przy sprzedaży rolnej bez granicy.
-# Kwoty zaokrągla się do pełnych złotych według art. 63 § 1 Ordynacji podatkowej.
+# Kwoty zaokrągla się do pełnych złotych według przepisu Ordynacji podatkowej.
 U_17_2 = Podstawa("DU/1998/930", "art. 17 ust. 2")
 U_17_3 = Podstawa("DU/1998/930", "art. 17 ust. 3")
 OP_63_1 = Podstawa("DU/1997/926", "art. 63 § 1")

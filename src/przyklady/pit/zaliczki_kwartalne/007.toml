@@ -31,3 +31,18 @@ podstawy = [1]
 [autor]
 sesja = "558-G4-PitC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B144"
+dzien = 2027-01-02
+skrot = "ea74a22a568b9822683b474c93bd34116786a009b2ca541e4a953edc46f8d6de"
+podstawy = ["DU/1991/350 art. 44 ust. 3g", "DU/1991/350 art. 22k ust. 11"]
+rachunek = "rozpoczęcie 2026-03-01 jest w roku zaliczek, więc rozstrzyga warunek dla rozpoczynających (art. 22k ust. 11), a nie limit małego podatnika; warunek wymaga wczesniejsza_dzialalnosc, której wydruk nie podaje; brak wyniku"
+
+[sprawdzenie.odmowa]
+kod = "pit.brak_odpowiedzi_dzialalnosc"
+pole = "wczesniejsza_dzialalnosc"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 44 ust. 3g."

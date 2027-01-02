@@ -122,3 +122,28 @@ potracono_za_duzo = false
 [autor]
 sesja = "616-616-G10-PitZaliczki"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B144"
+dzien = 2027-01-02
+skrot = "323176c8a77fa99775835bc88b1c0bb93d1d986cd6a64abc9fcdcd8d53cc8765"
+podstawy = ["DU/1991/350 art. 24e ust. 5", "DU/1991/350 art. 24e ust. 2"]
+rachunek = "cena 2000.00 - 0.00 = 2000.00; koszt = min(przychód 2500.00; 2000.00) = 2000.00; dochód = 2500.00 - 2000.00 = 500.00; opłaty 100.00 poza rozliczeniem"
+
+[sprawdzenie.wynik]
+"cena" = "2000.00"
+"potracone_wczesniej" = "0.00"
+"przychod" = "2500.00"
+"oplaty_i_odsetki" = "100.00"
+"cena_pozostala" = "2000.00"
+"koszt" = "2000.00"
+"dochod" = "500.00"
+"poza_rozliczeniem" = "100.00"
+
+[sprawdzenie.ustalenia]
+"nabycie" = "pojedyncza"
+"potracono_za_duzo" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 24e ust. 4."

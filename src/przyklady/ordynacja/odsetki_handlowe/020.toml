@@ -173,3 +173,17 @@ odsetki = "6.88"
 [autor]
 sesja = "324-E35-OrdC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B153"
+dzien = 2027-01-02
+skrot = "89a68852cb98ff7acc82ee54d7099dd7ab43f48da6883f2d452cf7fc632a430a"
+podstawy = ["DU/2013/403 art. 7 ust. 1", "DU/2013/403 art. 4 pkt 3 lit. b", "DU/2013/403 art. 11b", "MP/2026/642 pkt 2"]
+rachunek = "18250 * 13.75% * 1/365 = 6.8750000000 -> 6.88"
+
+[sprawdzenie.wynik]
+"odsetki" = "6.88"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2013/403 art. 2; DU/2013/403 art. 3 pkt 1; DU/2013/403 art. 7 ust. 1 pkt 1. Tylko drugi rachunek podaje: DU/2013/403 art. 11b."

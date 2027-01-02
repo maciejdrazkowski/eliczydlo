@@ -171,3 +171,21 @@ jak_pracownik = false
 [autor]
 sesja = "619-619-G12-PlacePrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B130"
+dzien = 2027-01-02
+skrot = "804a0749645045d420576308ecf8683049c29b4998092d18701a569da1ac897b"
+podstawy = ["DU/1998/887 art. 7", "DU/1998/887 art. 9 ust. 1", "DU/1998/887 art. 11 ust. 2", "DU/1998/887 art. 12 ust. 1", "DU/1998/887 art. 14 ust. 1", "DU/2004/2135 art. 66 ust. 1 pkt 1 lit. e", "DU/2004/2135 art. 82 ust. 1", "DU/2025/1242 § 1"]
+rachunek = "etat 4807,00 ≥ 4806,00: zlecenie nie daje obowiązku z art. 9 ust. 1a; na wniosek (dobrowolne_er = true, art. 7 i art. 9 ust. 1) emerytalne i rentowe DOBROWOLNE z tej umowy; wypadkowe z tej umowy TAK (art. 12 ust. 1: osoby podlegające emerytalnemu i rentowym, także dobrowolnie); zdrowotne z tej umowy TAK (art. 66 ust. 1 pkt 1 lit. e: osoba spełnia warunki objęcia ubezpieczeniami z tej umowy; składka odrębnie z każdego tytułu, art. 82 ust. 1); chorobowe BRAK: art. 11 ust. 2 wymaga obowiązkowego emerytalnego i rentowego z tej umowy, a ta umowa jest dobrowolna."
+
+[sprawdzenie.ustalenia]
+"emerytalne_rentowe" = "DOBROWOLNE"
+"chorobowe" = "BRAK"
+"wypadkowe" = true
+"zdrowotne" = true
+"jak_pracownik" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/887 art. 9 ust. 1a. Tylko drugi rachunek podaje: DU/1998/887 art. 11 ust. 2; DU/1998/887 art. 14 ust. 1; DU/1998/887 art. 7; DU/2004/2135 art. 66 ust. 1 pkt 1 lit. e; DU/2004/2135 art. 82 ust. 1."

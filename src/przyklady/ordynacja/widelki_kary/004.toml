@@ -147,3 +147,21 @@ przestepstwo_od = "1555.34"
 [autor]
 sesja = "556-G2-OrdB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B159"
+dzien = 2027-01-02
+skrot = "4c0b5462703ac73d88621284bd01677d47a9797bad82d36f562d49420b85c4ff"
+podstawy = ["DU/1999/930 art. 48 § 1", "DU/1999/930 art. 143 § 1 pkt 2", "DU/1999/930 art. 48 § 2", "DU/1999/930 art. 53 § 3", "DU/1999/930 art. 53 § 4", "DU/2024/1362 § 1"]
+rachunek = "MW 2025-12-31 = 4666 zł (DU/2024/1362 § 1); 1/10 = 466.6; 5 × MW = 23330; 1/3 = 1555.3333 -> 1555.34 (w górę do grosza)"
+
+[sprawdzenie.wynik]
+"grzywna_od" = "466.60"
+"mandat_do" = "23330.00"
+"prog" = "23330.00"
+"wykroczenie_od" = "466.60"
+"przestepstwo_od" = "1555.34"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1999/930 art. 53 § 4."

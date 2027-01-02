@@ -113,3 +113,13 @@ podstawy = []
 [autor]
 sesja = "324-E35-OrdC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B151"
+dzien = 2027-01-02
+skrot = "1da5ef58e90c7a85009dc06d2b1d92df7150dccd2aa9a0c75711c4e2df28016a"
+podstawy = []
+rachunek = "Dzien przed granica programu 2025-04-04 (z wydruku). Art. 16 KKS obowiazywal wczesniej; nie sprawdzono wersji sprzed 2025-04-04 (w akty jest tylko stan 2025-04-04)."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"

@@ -44,3 +44,14 @@ dzien_pisma = 2026-04-26
 [autor]
 sesja = "556-G2-OrdB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B161"
+dzien = 2027-01-02
+skrot = "43e2d2a2bca1bf7c64a021774c84b5648bda9d8ddc0750aef334a688b9fbe756"
+podstawy = ["DU/1997/926 art. 12 § 6 pkt 2"]
+rachunek = "Droga POCZTA_POLSKA: liczy się dzień nadania 2026-04-26 (art. 12 § 6 pkt 2), termin 2026-04-27: zachowany."
+
+[sprawdzenie.ustalenia]
+"zachowany" = true
+"dzien_pisma" = 2026-04-26

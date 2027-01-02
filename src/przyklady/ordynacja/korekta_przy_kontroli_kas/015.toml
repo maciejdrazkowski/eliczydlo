@@ -35,3 +35,14 @@ podstawy = []
 [autor]
 sesja = "322-E33-OrdB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B151"
+dzien = 2027-01-02
+skrot = "f664bf8295ad9a022019ea72a922ac9c2c82d1ffdc8a67dc118d23c75aebe23c"
+podstawy = []
+rachunek = "Wynik bez informacji o nieprawidlowosciach."
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.brak_wyniku_kas"
+pole = "kontrola.nieprawidlowosci"

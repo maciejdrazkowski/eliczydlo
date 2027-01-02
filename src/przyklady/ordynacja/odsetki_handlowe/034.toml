@@ -173,3 +173,17 @@ odsetki = "50.33"
 [autor]
 sesja = "642-G15-CitKsiegi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B153"
+dzien = 2027-01-02
+skrot = "777ce6edf6f7ba9decb36d847448f3b87f3f7bffb51ceab1c37b022586dbdfac"
+podstawy = ["DU/2013/403 art. 7 ust. 1", "DU/2013/403 art. 4 pkt 3 lit. b", "DU/2013/403 art. 11b", "MP/2026/642 pkt 2"]
+rachunek = "133590 * 13.75% * 1/365 = 50.3250000000 -> 50.33"
+
+[sprawdzenie.wynik]
+"odsetki" = "50.33"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2013/403 art. 2; DU/2013/403 art. 3 pkt 1; DU/2013/403 art. 7 ust. 1 pkt 1. Tylko drugi rachunek podaje: DU/2013/403 art. 11b."

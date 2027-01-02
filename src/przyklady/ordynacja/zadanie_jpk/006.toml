@@ -36,3 +36,17 @@ moze_zadac = false
 [autor]
 sesja = "325-E36-OrdD"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B161"
+dzien = 2027-01-02
+skrot = "99ac6db3713bb40e8829a7506072808c5caa0d886444f44136f7c767a01c468c"
+podstawy = ["DU/1997/926 art. 193a § 1", "DU/1997/926 art. 193a § 1a pkt 1–2"]
+rachunek = "Faktura ustrukturyzowana (KSeF): wyłączona z art. 193a § 1 przez § 1a pkt 1."
+
+[sprawdzenie.ustalenia]
+"moze_zadac" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 193a § 1a pkt 1. Tylko drugi rachunek podaje: DU/1997/926 art. 193a § 1a pkt 1–2."

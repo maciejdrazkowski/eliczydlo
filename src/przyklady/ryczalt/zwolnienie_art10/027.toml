@@ -44,3 +44,13 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 21 ust. 1 pkt 136."
+
+[sprawdzenie]
+sesja = "B174"
+dzien = 2027-01-02
+skrot = "ba476beea4c1837b9f6fbc428321aa10e9909cf4d82c90c7ec8530f2579101e6"
+podstawy = ["DU/1998/930 art. 10", "DU/1991/350 art. 21 ust. 1 pkt 136"]
+rachunek = "Pkt 136 na liście: zwolnione 100.00."
+
+[sprawdzenie.wynik]
+"zwolniony" = "100.00"

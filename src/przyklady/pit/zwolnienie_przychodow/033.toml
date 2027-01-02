@@ -146,3 +146,24 @@ prawo = true
 [autor]
 sesja = "682-G16-PitKoniec"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B146"
+dzien = 2027-01-02
+skrot = "e10eec5b824622d69f4546b068b087c3b74069199aa56646ffa4492a9ba49d65"
+podstawy = ["DU/1991/350 art. 21 ust. 1 pkt 153 lit. c", "DU/1991/350 art. 21 ust. 44"]
+rachunek = "Limit 85528.00 − zwolnione u płatników 0.00 = 85528.00; powrót 0.00 (przychody 0.00), rodzina 85527.00 (przychody 85527.00), senior 0.00 (przychody 0.00); pozostało 1.00."
+
+[sprawdzenie.wynik]
+"zwolnione_powrot" = "0.00"
+"zwolnione_rodzina" = "85527.00"
+"zwolnione_senior" = "0.00"
+"zwolnione_dzialalnosc" = "85527.00"
+"limit_pozostaly" = "1.00"
+
+[sprawdzenie.ustalenia]
+"prawo" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 21 ust. 1; DU/1991/350 art. 21 ust. 1 pkt 152; DU/1991/350 art. 21 ust. 1 pkt 153; DU/1991/350 art. 21 ust. 1 pkt 154. Tylko drugi rachunek podaje: DU/1991/350 art. 21 ust. 1 pkt 153 lit. c."

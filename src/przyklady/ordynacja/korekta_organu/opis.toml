@@ -14,7 +14,7 @@ bez_odsetek_od = "pierwszy dzień bez odsetek: dzień po terminie płatności"
 bez_odsetek_do = "ostatni dzień bez odsetek: własna korekta przed doręczeniem korekty organu, a w innym razie termin sprzeciwu"
 
 [odmowy]
-"ordynacja.brak_doreczenia_korekty" = "nie podano ani doręczenia korekty organu, ani własnej korekty podatnika"
+"ordynacja.brak_doreczenia_korekty" = "nie podano ani doręczenia korekty organu, ani własnej korekty podatnika; pole odmowy to doreczono_korekte, bo od tej daty liczy się sprzeciw (art. 274 § 3 Ordynacji), a odmowa dotyczy braku obu dat"
 
 [[watpliwosc]]
 pole = "wlasna_korekta"

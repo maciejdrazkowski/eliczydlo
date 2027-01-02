@@ -43,3 +43,18 @@ cytat = "w terminie 7 dni od dnia zmiany danych, o których mowa w art. 5 ust. 1
 [autor]
 sesja = "308-E28-RdzenB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B163"
+dzien = 2027-01-02
+skrot = "248e54fefc0eeeef5e6bf7f350fb3eb64e3ea608bf33d24e49f89fb77516ecde"
+podstawy = ["DU/2018/647 art. 15 ust. 1 pkt 1 lit. a", "DU/2018/647 art. 5 ust. 1 pkt 5"]
+rachunek = "OBYWATELSTWO (art. 5 ust. 1 pkt 5): CEIDG do 2026-03-17 (7 dni od 2026-03-10)."
+
+[sprawdzenie.ustalenia]
+"gdzie" = "CEIDG"
+"rdzen.termin_zmiany_ceidg" = 2026-03-17
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2018/647 art. 5 ust. 1 pkt 5."

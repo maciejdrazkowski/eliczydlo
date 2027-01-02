@@ -155,3 +155,21 @@ cytat = "Przepisy ust. 1–16 stosuje się odpowiednio w przypadku uregulowania 
 [autor]
 sesja = "682-G16-PitKoniec"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B146"
+dzien = 2027-01-02
+skrot = "cb31b067e8d1a46f5c5f1189ffee742c677e8344f538218d82600343ecb64731"
+podstawy = ["DU/1991/350 art. 26i ust. 1 pkt 1", "DU/1991/350 art. 26i ust. 5", "DU/1991/350 art. 26i ust. 10", "DU/1991/350 art. 26i ust. 10 pkt 2"]
+rachunek = "10000.00 × 12300.00 / 12300.00 × 1 / 1 = 10000.00; prawo nie powstaje (dwa_lata), kwota 0.00."
+
+[sprawdzenie.wynik]
+"czesc_dlugu" = "0.00"
+
+[sprawdzenie.ustalenia]
+"spelnione" = false
+"powod" = "dwa_lata"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 26i ust. 1; DU/1991/350 art. 26i ust. 11; DU/1991/350 art. 26i ust. 17. Tylko drugi rachunek podaje: DU/1991/350 art. 26i ust. 1 pkt 1; DU/1991/350 art. 26i ust. 10; DU/1991/350 art. 26i ust. 5."

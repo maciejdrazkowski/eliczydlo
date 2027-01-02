@@ -150,8 +150,9 @@ OP_61B_2 = Podstawa("DU/1997/926", "art. 61b § 2")
 OP_61B_2_PKT_3 = Podstawa("DU/1997/926", "art. 61b § 2 pkt 3")
 # Objaśnienie pola 09 formularza wpłaty: NIP albo PESEL, a litera N albo P.
 OP_POLE_09 = Podstawa("DU/2026/537", "objaśnienie pola 09")
-# Załącznik do DU/2026/1510: symbol formularza na przelewie jest w wykazie rodzajów płatności.
-ZALACZNIK_DU_2026_1510 = Podstawa("DU/2026/1510", "załącznik")
+# Załącznik do DU/2026/1510: symbol formularza na przelewie jest w wykazie rodzajów płatności (cz. II).
+# Gramatyka nie przyjmuje załącznika bez numeru, więc jednostką jest zał. 1.
+ZALACZNIK_DU_2026_1510 = Podstawa("DU/2026/1510", "zał. 1")
 
 # Zwrot podatku w 30 dni od deklaracji, a oprocentowanie po tym terminie.
 OP_76B_1A_PKT_2 = Podstawa("DU/1997/926", "art. 76b § 1a pkt 2")

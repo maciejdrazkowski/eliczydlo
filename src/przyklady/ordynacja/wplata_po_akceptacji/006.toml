@@ -83,3 +83,18 @@ bez_odsetek = true
 [autor]
 sesja = "646-646-R14-OrdFakty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B161"
+dzien = 2027-01-02
+skrot = "1bf6e8a8ff4bc3bbd001b0c99ae42bdb74a7c016c453583e2610a2c848b9a638"
+podstawy = ["DU/2016/1947 art. 35cc ust. 1 i 3; art. 35ca ust. 5", "DU/1997/926 art. 12 § 1 i § 5"]
+rachunek = "Termin płatności 2027-04-30: informacja do 2027-05-31 (miesiąc po terminie, 30.05.2027 niedziela → poniedziałek, art. 12 § 5). Informacja nie doręczona: siedmiodniowy termin nie biegnie, zapłata do wyznaczenia po doręczeniu (null). Zapłacono 2027-04-30; bez odsetek: tak."
+
+[sprawdzenie.ustalenia]
+"informacja_do" = 2027-05-31
+"bez_odsetek" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 3; DU/1997/926 art. 12 § 5; DU/2016/1947 art. 35cc ust. 1; DU/2016/1947 art. 35cc ust. 3. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 1 i § 5; DU/2016/1947 art. 35cc ust. 1 i 3; art. 35ca ust. 5."

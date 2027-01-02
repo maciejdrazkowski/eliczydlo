@@ -50,3 +50,9 @@ zatrudnia_pracownika = "osoba fizyczna jest pracodawcą, bo zatrudnia pracownika
 [odmowy]
 "place.zwolnienie_fp_bez_daty" = "zwolnienie z FP podane bez daty zdarzenia, więc nie wiadomo, od kiedy je liczyć"
 "przepisy.brak_wartosci" = "stawki FP albo FGŚP na dany rok nie ma w przepisach, więc składki nie da się policzyć"
+
+# Odczyt sporny, do rozstrzygnięcia przez właściciela. Program stosuje odczyt przyjęty w `opis`.
+[[watpliwosc]]
+pole = "data_urodzenia"
+jednostka = "art. 261"
+opis = "Zwolnienie z wieku (kobieta 55 lat, mężczyzna 60 lat) liczy się na pierwszy dzień miesiąca wypłaty, a nie na dzień wypłaty. Przykład: urodzona 2 kwietnia 1971, wypłata w kwietniu 2026: składki 122,50 zł i 5,00 zł, bo w kwietniu wiek osiągnęła po pierwszym dniu miesiąca; zwolnienie zaczyna się od maja. Przyjęty odczyt: składka jest miesięczna, a art. 41 ust. 2 ustawy o systemie ubezpieczeń społecznych (DU/1998/887) zalicza w całości miesiąc, w którym obowiązek ubezpieczeń wygasł w ciągu miesiąca. To jest analogia, a nie przepis wprost: ani art. 261 ustawy o rynku pracy (DU/2025/620), ani art. 9b ust. 2 ustawy o Funduszu Gwarantowanych Świadczeń Pracowniczych (DU/2006/1121) nie mówią o miesiącu początku zwolnienia. Odczyt alternatywny: zwolnienie liczy się na dzień wypłaty, bo przepisy mówią o osobach, które nie osiągnęły wieku albo go osiągnęły. Wtedy ta sama wypłata w kwietniu 2026 daje 0 zł, gdy wypłata jest 30 kwietnia, a 122,50 zł i 5,00 zł, gdy jest 1 kwietnia. Składka zależałaby więc od dnia wypłaty, a nie od miesiąca, za który jest należna."

@@ -114,3 +114,21 @@ numer = "27101000712221440514013590"
 [autor]
 sesja = "349-E49-Wplaty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B161"
+dzien = 2027-01-02
+skrot = "202f985566884ca7408d3f9ea5e792b6e55f769e5e7ed4a065a70ce1b42257f7"
+podstawy = ["DU/1997/926 art. 61b § 1–2", "DU/2026/1510 § 1 i załącznik, II poz. 22", "DU/2026/537 objaśnienia pola 09 (identyfikator), 10 (typ), 11 (okres)"]
+rachunek = "Tytuł PIT_ZALICZKA_LINIOWY → symbol PPL (II poz. 22); okres 2026-12-01..2026-12-31 = 26M12 (objaśn. pola 11); identyfikator PESEL 44051401359, kontrola poprawna."
+
+[sprawdzenie.ustalenia]
+"symbol" = "PPL"
+"okres" = "26M12"
+"typ_identyfikatora" = "P"
+"identyfikator" = "44051401359"
+"numer" = "27101000712221440514013590"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 61b § 1; DU/1997/926 art. 61b § 2; DU/1997/926 art. 61b § 2 pkt 3; DU/2026/1510 załącznik, część II lp. 22; DU/2026/537 objaśnienie pola 09. Tylko drugi rachunek podaje: DU/1997/926 art. 61b § 1–2; DU/2026/1510 § 1 i załącznik, II poz. 22; DU/2026/537 objaśnienia pola 09 (identyfikator), 10 (typ), 11 (okres)."

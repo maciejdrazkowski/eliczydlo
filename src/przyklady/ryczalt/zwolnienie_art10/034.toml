@@ -33,3 +33,13 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 6 ust. 1."
+
+[sprawdzenie]
+sesja = "B174"
+dzien = 2027-01-02
+skrot = "ce1784755b7ac3d4f92c4a76a9d9a73a4cb6ee31621303b328ae6e8acc502fb3"
+podstawy = ["DU/1998/930 art. 10"]
+rachunek = "Spółka z o.o. na CIT: ryczałtu nie liczy się."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.spolka_zoo"

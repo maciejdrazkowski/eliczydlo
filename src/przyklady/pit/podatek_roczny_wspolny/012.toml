@@ -209,3 +209,14 @@ podatek = "1"
 [autor]
 sesja = "558-G4-PitC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B140"
+dzien = 2027-01-02
+skrot = "d7f112491294caa7ca77ee151a032f27c8541c5e466ab9cc3ae6ae73ac7d7712"
+podstawy = ["DU/1991/350 art. 6 ust. 2", "DU/1991/350 art. 27 ust. 1", "DU/1997/926 art. 63 § 1"]
+rachunek = "(30000.00 + 30012.00) / 2 = 30006.00 => podstawa 30006 (pełne złote); podatek od połowy bez zaokrąglenia pośredniego: 0.12 x 30006 - 3600 = 0.72; podatek końcowy = 2 x 0.72 = 1.44 => 1 (art. 63 § 1)"
+
+[sprawdzenie.wynik]
+"polowa_sumy_zaokraglona" = "30006"
+"podatek" = "1"

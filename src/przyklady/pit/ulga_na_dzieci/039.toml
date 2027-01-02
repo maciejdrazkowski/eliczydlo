@@ -33,11 +33,16 @@ eli = "DU/1991/350"
 jednostka = "art. 27f ust. 2"
 cytat = "Odliczeniu podlega za każdy miesiąc kalendarzowy roku podatkowego, w którym podatnik wykonywał władzę, pełnił funkcję albo sprawował opiekę, o których mowa w ust. 1, w stosunku do:"
 
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 2b"
+cytat = "Odliczenie, o którym mowa w ust. 2 pkt 2 lub 3, przysługuje podatnikowi określonemu w ust. 1, który co najmniej przez jeden dzień roku podatkowego wykonywał władzę, pełnił funkcję lub sprawował opiekę, o których mowa w ust. 1, w stosunku do więcej niż jednego dziecka."
+
 [odmowa]
 kod = "pit.dzieci_brak_dnia_wspolnego"
 pole = "dzieci.0.dni"
 z = ["dane.stan", "dane.dochod", "dane.dzieci.0.dni.0.dni", "dane.dzieci.1.dni.0.dni"]
-podstawy = [1]
+podstawy = [1, 2]
 
 [autor]
 sesja = "615-615-G9-PitInwestycje"

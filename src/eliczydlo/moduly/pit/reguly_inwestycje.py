@@ -57,8 +57,10 @@ def zwolnienie_sse(r: Rachunek, d: DaneZwolnieniaInwestycji) -> Obliczenie:
 
 def zwolnienie_psi(r: Rachunek, d: DaneZwolnieniaInwestycji) -> Obliczenie:
     _sprawdz_czas_psi(r, d)
-    # Od 2027 r. zwolnienie zaczyna się od miesiąca startu pomocy, a nie od dnia wydania decyzji.
-    nowe_zasady = r.obowiazuje("pit.psi_nowe_zasady", d.dzien_wydania)
+    # Nowe zasady (miesiąc startu pomocy) dotyczą decyzji wszczętych i wydanych od 2027 r. Dla wcześniej wszczętej obowiązuje dawne brzmienie, czyli od wydania (art. 26 ust. 1 i 3 DU/2026/1542).
+    wszczeta_nowo = r.obowiazuje("pit.psi_nowe_zasady", d.dzien_wszczecia, jako="psi_nowe_zasady.wszczecie")
+    wydana_nowo = r.obowiazuje("pit.psi_nowe_zasady", d.dzien_wydania, jako="psi_nowe_zasady.wydanie")
+    nowe_zasady = wszczeta_nowo and wydana_nowo
     start: date | None = None
     if nowe_zasady:
         if d.dzien_startu_pomocy is None:
@@ -131,17 +133,19 @@ def _wlaczone_miesiace(
     wynik: list[_Wlaczony] = []
     for n, m in enumerate(d.miesiace):
         klucz = f"{m.poczatek.year:04d}-{m.poczatek.month:02d}"
-        # Zwolnienie zaczyna się od dnia wydania, a przy nowych zasadach od miesiąca startu pomocy.
+        # Zwolnienie nie działa przed wydaniem decyzji. Przy nowych zasadach miesiąc musi też kończyć się nie wcześniej niż start pomocy (art. 21 ust. 5aa).
+        od_wydania = r.porownaj_dni(
+            f"od_wydania.{klucz}", "Miesiąc kończy się nie wcześniej niż wydanie decyzji", m.koniec,
+            Relacja.NIE_MNIEJSZE, d.dzien_wydania,
+        )
         if start is None:
-            od_poczatku = r.porownaj_dni(
-                f"od_wydania.{klucz}", "Miesiąc kończy się nie wcześniej niż wydanie decyzji", m.koniec,
-                Relacja.NIE_MNIEJSZE, d.dzien_wydania,
-            )
+            od_poczatku = od_wydania
         else:
-            od_poczatku = r.porownaj_dni(
+            od_startu = r.porownaj_dni(
                 f"od_startu.{klucz}", "Miesiąc kończy się nie wcześniej niż start pomocy", m.koniec,
-                Relacja.NIE_MNIEJSZE, start,
+                Relacja.NIE_MNIEJSZE, start, (PIT_21_5AA,),
             )
+            od_poczatku = od_wydania and od_startu
         przed_koncem = r.porownaj_dni(
             f"przed_koncem.{klucz}", "Miesiąc zaczyna się nie później niż koniec decyzji", m.poczatek,
             Relacja.NIE_WIEKSZE, d.dzien_konca,

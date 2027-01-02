@@ -210,7 +210,7 @@ OPERACJE_INWESTYCJI: tuple[OperacjaInwestycji, ...] = (
             PoleWejscia(
                 nazwa="dzien_startu_pomocy",
                 etykieta="Dzień startu pomocy",
-                podpowiedz="Termin zakończenia inwestycji albo początek kosztów pracy. Puste przy decyzji przed 2027.",
+                podpowiedz="Termin zakończenia inwestycji albo początek kosztów pracy. Wymagany, gdy decyzja wszczęta od 2027; przy wcześniejszym wszczęciu puste.",
                 nieobowiazkowe=True,
             ),
             PoleWejscia(nazwa="max_pomoc", etykieta="Najwyższa pomoc w złotych z groszami"),

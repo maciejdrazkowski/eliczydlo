@@ -114,3 +114,21 @@ numer = "77101000712222213456789000"
 [autor]
 sesja = "349-E49-Wplaty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B161"
+dzien = 2027-01-02
+skrot = "597fa0b5e41c09e2458dbeb606de04551a3cc2850e4cee4d7a778ecc59bbb2d5"
+podstawy = ["DU/1997/926 art. 61b § 1–2", "DU/2026/1510 § 1 i załącznik, IV poz. 1", "DU/2026/537 objaśnienia pola 09 (identyfikator), 10 (typ), 11 (okres)"]
+rachunek = "Tytuł JPK_V7K → symbol JPK-V7K (IV poz. 1); okres 2027-01-01..2027-03-31 = 27K01 (objaśn. pola 11); identyfikator NIP 2134567890, kontrola poprawna."
+
+[sprawdzenie.ustalenia]
+"symbol" = "JPK-V7K"
+"okres" = "27K01"
+"typ_identyfikatora" = "N"
+"identyfikator" = "2134567890"
+"numer" = "77101000712222213456789000"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 61b § 1; DU/1997/926 art. 61b § 2; DU/1997/926 art. 61b § 2 pkt 3; DU/2026/1510 załącznik, część IV lp. 1; DU/2026/537 objaśnienie pola 09. Tylko drugi rachunek podaje: DU/1997/926 art. 61b § 1–2; DU/2026/1510 § 1 i załącznik, IV poz. 1; DU/2026/537 objaśnienia pola 09 (identyfikator), 10 (typ), 11 (okres)."

@@ -144,3 +144,30 @@ pakiet = true
 [autor]
 sesja = "558-G4-PitC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B144"
+dzien = 2027-01-02
+skrot = "c2287475872d4a0d66025e07567ea427151c1ab0dd5c14ae1e4ef505939f5c35"
+podstawy = ["DU/1991/350 art. 24e ust. 1", "DU/1991/350 art. 24e ust. 4"]
+rachunek = "cena 10000.00 - potrącone 9999.00 = 1.00; koszt = min(przychód 4000.00; 1.00) = 1.00; dochód = 4000.00 - 1.00 = 3999.00"
+
+[sprawdzenie.wynik]
+"cena" = "10000.00"
+"potracone_wczesniej" = "9999.00"
+"przychod" = "4000.00"
+"oplaty_i_odsetki" = "0.00"
+"cena_pozostala" = "1.00"
+"koszt" = "1.00"
+"dochod" = "3999.00"
+"poza_rozliczeniem" = "0.00"
+"liczba" = "100"
+
+[sprawdzenie.ustalenia]
+"nabycie" = "pakiet"
+"potracono_za_duzo" = false
+"pakiet" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 24e ust. 2."

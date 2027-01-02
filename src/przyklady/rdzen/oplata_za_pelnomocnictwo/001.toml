@@ -16,7 +16,7 @@ stosunki = "1"
 
 [[podstawa]]
 eli = "DU/2006/1635"
-jednostka = "zał. 1 cz. IV pkt 5"
+jednostka = "zał. 1 cz. IV"
 cytat = "jeżeli dotyczy podpisywania deklaracji podatkowych składanych za pomocą środków komunikacji elektronicznej"
 
 [[podstawa]]
@@ -70,4 +70,4 @@ rachunek = "pelnomocnictwo do deklaracji elektronicznych: zwolnienie; stawka 17 
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2006/1635 zał. 1 cz. IV pkt 5. Tylko drugi rachunek podaje: DU/2006/1635 zal. IV, zwolnienie pkt 5)."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2006/1635 zał. 1 cz. IV (pkt 5 w komentarzu programu). Tylko drugi rachunek podaje: DU/2006/1635 zal. IV, zwolnienie pkt 5)."

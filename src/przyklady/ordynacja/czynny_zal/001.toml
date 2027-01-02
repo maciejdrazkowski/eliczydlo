@@ -111,3 +111,19 @@ skuteczne = true
 [autor]
 sesja = "324-E35-OrdC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B151"
+dzien = 2027-01-02
+skrot = "3801296273e6611c5084f9e7a46d3eb87e5f50d68608511600033cb5b739e75e"
+podstawy = ["DU/1999/930 art. 16a § 1", "DU/1999/930 art. 16a § 2", "DU/1999/930 art. 16a § 3"]
+rachunek = "Art. 16a § 1: korekta prawnie skuteczna; § 2: uszczuplenie 0 zl, zaplacono w terminie: False, oczekuje zaplaty: False; § 3: brak wszczecia i ujawnienia."
+
+[sprawdzenie.ustalenia]
+"oczekuje_zaplaty" = false
+"droga" = "korekta"
+"skuteczne" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1999/930 art. 16 § 2. Tylko drugi rachunek podaje: DU/1999/930 art. 16a § 2; DU/1999/930 art. 16a § 3."

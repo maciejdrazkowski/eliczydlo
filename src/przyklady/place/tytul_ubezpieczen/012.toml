@@ -171,3 +171,21 @@ jak_pracownik = false
 [autor]
 sesja = "619-619-G12-PlacePrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B130"
+dzien = 2027-01-02
+skrot = "11a9b0c5a90212c0267c054a2009685d6526d497d45af5f919ef460de9ad62a1"
+podstawy = ["DU/1998/887 art. 9 ust. 2", "DU/1998/887 art. 9 ust. 2c", "DU/1998/887 art. 18 ust. 4 pkt 5a", "DU/2004/2135 art. 66 ust. 1 pkt 1 lit. e", "DU/2004/2135 art. 82 ust. 1"]
+rachunek = "zlecenie 0,00 przy wcześniejszym zleceniu 4900,00 (ust. 2c nie działa, 0+4900 ≥ 4806,00); emerytalne, rentowe i chorobowe z tej umowy BRAK (art. 9 ust. 2, tytuł najwcześniejszy); zdrowotne z tej umowy TAK (art. 66 ust. 1 pkt 1 lit. e; art. 82 ust. 1); składka z tej umowy 0,00 (podstawa 0,00)."
+
+[sprawdzenie.ustalenia]
+"emerytalne_rentowe" = "BRAK"
+"chorobowe" = "BRAK"
+"wypadkowe" = false
+"zdrowotne" = true
+"jak_pracownik" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/887 art. 12 ust. 1; DU/2025/1242 § 1. Tylko drugi rachunek podaje: DU/1998/887 art. 18 ust. 4 pkt 5a; DU/2004/2135 art. 66 ust. 1 pkt 1 lit. e; DU/2004/2135 art. 82 ust. 1."

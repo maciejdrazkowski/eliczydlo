@@ -181,3 +181,24 @@ mozna_nie_wplacac = true
 [autor]
 sesja = "616-616-G10-PitZaliczki"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B144"
+dzien = 2027-01-02
+skrot = "249b6687b788d29a102eb36d2bcb2500de7e2493d7fddd826ee1f8324c8efe38"
+podstawy = ["DU/1991/350 art. 44 ust. 3 pkt 3", "DU/1991/350 art. 44 ust. 15"]
+rachunek = "wymagane = wymagane wcześniej 1000; 2000 - 1000 = 1000 <= 1000 (art. 44 ust. 15), więc zaliczka za okres 1000 idzie do dobrowolna; zaległość 0; do zapłaty = 0"
+
+[sprawdzenie.wynik]
+"wymagane" = "1000"
+"nalezna_za_okres" = "0"
+"zalegla_wczesniejsza" = "0"
+"do_zaplaty" = "0"
+"dobrowolna" = "1000"
+
+[sprawdzenie.ustalenia]
+"mozna_nie_wplacac" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 44 ust. 6; DU/1997/926 art. 12 § 5. Tylko drugi rachunek podaje: DU/1991/350 art. 44 ust. 3 pkt 3."

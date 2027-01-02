@@ -35,3 +35,17 @@ podstawy = []
 [autor]
 sesja = "556-G2-OrdB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B157"
+dzien = 2027-01-02
+skrot = "37d2023f23ebfac89f34203b11a48cebb92c53af3c8ef452a7a2e3826ba30641"
+podstawy = ["DU/2013/403 art. 10 ust. 1a"]
+rachunek = "Wymagalne 31.12.2023, przed pierwszym dniem reguły wydruku (1.01.2024): odmowa przepisy.brak_reguly."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2013/403 art. 10 ust. 1a."

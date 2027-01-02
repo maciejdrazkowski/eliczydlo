@@ -142,3 +142,25 @@ skuteczne = true
 [autor]
 sesja = "65-U1-Ordynacja1"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B151"
+dzien = 2027-01-02
+skrot = "c5abf7f61f1e6514cf2c40651a72578b34ca4df56ea043c461cf7d86049fd9c4"
+podstawy = ["DU/1999/930 art. 16 § 1", "DU/1999/930 art. 16 § 2", "DU/1999/930 art. 16 § 4", "DU/1999/930 art. 16 § 4a", "DU/1999/930 art. 16 § 5 pkt 1", "DU/1999/930 art. 16 § 5 pkt 2", "DU/1999/930 art. 16 § 6 pkt 1-4"]
+rachunek = "Zawiadomienie (PISMO); ujawnia=True, wiedza organu=False, czynnosci bez podstaw=False rozpoczete=False, wylaczony=False, uszczuplenie 5000 zl, zaplacono w terminie=False, termin minal=False."
+
+[sprawdzenie.ustalenia]
+"droga" = "zawiadomienie"
+"powod_brak_formy" = false
+"powod_brak_okolicznosci" = false
+"powod_wiedza_organu" = false
+"powod_czynnosci_organu" = false
+"powod_wylaczony_sprawca" = false
+"powod_nieuiszczone_uszczuplenie" = false
+"oczekuje_zaplaty" = true
+"skuteczne" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1999/930 art. 16 § 4; DU/1999/930 art. 16 § 4a; DU/1999/930 art. 16 § 5 pkt 1; DU/1999/930 art. 16 § 5 pkt 2; DU/1999/930 art. 16 § 6 pkt 1-4."

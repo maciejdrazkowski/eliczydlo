@@ -88,3 +88,19 @@ wymaga_uzasadnienia = false
 [autor]
 sesja = "267-E15-Ord-Korekty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B157"
+dzien = 2027-01-02
+skrot = "05035b9f736d931db4e3a93fe94d0c1f550641882c9d8a9eb8fdecb9555dfb9e"
+podstawy = ["DU/1997/926 art. 81b § 1"]
+rachunek = "KONTROLA zakończone 2026-05-21 po dniu korekty: prawo zawieszone."
+
+[sprawdzenie.ustalenia]
+"wolno" = false
+"przyczyna" = "TRWA"
+"wymaga_uzasadnienia" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 81b § 1 pkt 1; DU/1997/926 art. 81b § 1 pkt 2 lit. a; DU/1997/926 art. 81b § 1 pkt 2 lit. b; DU/1997/926 art. 81b § 1a; DU/1997/926 art. 81b § 1f. Tylko drugi rachunek podaje: DU/1997/926 art. 81b § 1."

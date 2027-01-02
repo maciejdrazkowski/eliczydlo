@@ -54,8 +54,9 @@ OPL_ZAL_CZ_IV = Podstawa("DU/2006/1635", "zał. 1 cz. IV")
 # Zwolnienie pełnomocnictwa dla małżonka, wstępnego, zstępnego i rodzeństwa to pkt 3 części IV załącznika.
 # Gramatyka nie zna punktu po części, więc jednostką jest cała część IV.
 OPL_ZAL_CZ_IV_3 = Podstawa("DU/2006/1635", "zał. 1 cz. IV")
-OPL_ZAL_CZ_IV_5 = Podstawa("DU/2006/1635", "zał. 1 cz. IV pkt 5")
-OPL_ZAL_CZ_IV_6 = Podstawa("DU/2006/1635", "zał. 1 cz. IV pkt 6")
+# Pkt 5 i 6 części IV załącznika (pełnomocnictwo do deklaracji elektronicznych i ogólne podatkowe), jednostką jest część IV.
+OPL_ZAL_CZ_IV_5 = Podstawa("DU/2006/1635", "zał. 1 cz. IV")
+OPL_ZAL_CZ_IV_6 = Podstawa("DU/2006/1635", "zał. 1 cz. IV")
 
 DZIEN_OPLATY_SRODOWISKOWEJ_OD = date(2023, 12, 7)
 DZIEN_GOTOWKI_AML_OD = date(2023, 4, 17)

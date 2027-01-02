@@ -162,3 +162,24 @@ mozna_nie_wplacac = true
 [autor]
 sesja = "645-645-R13-OrdPitPrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B144"
+dzien = 2027-01-02
+skrot = "c27aae877bc25281f5d92c9737fd70f9fae3df77895662972b2a864cc9260efd"
+podstawy = ["DU/1991/350 art. 44 ust. 3 pkt 3", "DU/1991/350 art. 44 ust. 15"]
+rachunek = "1400 - 500 = 900 <= 1000 (art. 44 ust. 15): zaliczka za okres nie wchodzi do wymagane; wymagane = wymagane wcześniej 0; nalezna 0; całość zaliczki za okres 1400 idzie do dobrowolna, pomniejszona o 500 wpłacone do terminu na ten okres = 900; do zapłaty = max(0; 0 - 500) = 0"
+
+[sprawdzenie.wynik]
+"wymagane" = "0"
+"nalezna_za_okres" = "0"
+"zalegla_wczesniejsza" = "0"
+"do_zaplaty" = "0"
+"dobrowolna" = "900"
+
+[sprawdzenie.ustalenia]
+"mozna_nie_wplacac" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 44 ust. 6. Tylko drugi rachunek podaje: DU/1991/350 art. 44 ust. 3 pkt 3."

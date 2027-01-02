@@ -137,3 +137,20 @@ obowiazek_elektroniczny = false
 [autor]
 sesja = "321-E32-OrdA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B151"
+dzien = 2027-01-02
+skrot = "672b4d7b48988bf55db119455f742d951dc99cf63369464294bf08ed725a1539"
+podstawy = ["DU/2020/2320 art. 41 ust. 1 pkt 3", "DU/2020/2320 art. 42 ust. 1 pkt 1", "DU/2020/2320 art. 42 ust. 2"]
+rachunek = "wplynelo 2024-12-31; koniec okresu 14 dni = 2025-01-14; odebrano brak poza okresem/brak -> doreczono = fikcja 2025-01-15."
+
+[sprawdzenie.ustalenia]
+"doreczono" = 2025-01-15
+"zalozone" = true
+"fikcja" = 2025-01-15
+"obowiazek_elektroniczny" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2016/1947 art. 35d ust. 1; DU/2016/1947 art. 35e ust. 10 pkt 1; DU/2016/1947 art. 35e ust. 10 pkt 2; DU/2016/1947 art. 35e ust. 4 pkt 1; DU/2016/1947 art. 35e ust. 4 pkt 2. Tylko drugi rachunek podaje: DU/2020/2320 art. 42 ust. 1 pkt 1."

@@ -57,3 +57,17 @@ podstawy = []
 [autor]
 sesja = "556-G2-OrdB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B161"
+dzien = 2027-01-02
+skrot = "d38a1e709aad0777037014b15b2007e7c62fa08e3614a54cf308873ffb4144fe"
+podstawy = ["DU/1997/926 art. 61b § 1–2", "DU/2026/1510 § 1 i załącznik, II poz. 2", "DU/2026/537 objaśnienia pola 09 (identyfikator), 10 (typ), 11 (okres)"]
+rachunek = "Dzień zapłaty 2026-12-31 przed 1.01.2027: wykaz z DU/2026/1510 § 3 jeszcze nie obowiązuje."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1997/926 art. 61b § 1–2; DU/2026/1510 § 1 i załącznik, II poz. 2; DU/2026/537 objaśnienia pola 09 (identyfikator), 10 (typ), 11 (okres)."

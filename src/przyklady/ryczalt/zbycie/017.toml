@@ -37,3 +37,14 @@ podstawy = [1]
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B174"
+dzien = 2027-01-02
+skrot = "fdbcc46082dcce82cca254adcb20c98eb0a7b117bcfb2720252f0b38ed12780e"
+podstawy = ["DU/1998/930 art. 12 ust. 1 pkt 7 lit. f"]
+rachunek = "Przychód ze zbycia równy zeru: odmowa."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.kwota_niedodatnia"
+pole = "przychod"

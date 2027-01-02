@@ -17,6 +17,7 @@ udzial = "część podatku naliczonego do odliczenia: 1 albo 0.50"
 termin_vat26 = "termin złożenia VAT-26: dzień ustawowy po przesunięciu, nie później niż dzień przesłania JPK"
 pelne_od = "pierwszy dzień miesiąca złożenia VAT-26 po terminie"
 ewidencja_niewymagana = "pojazd bez podstawy ewidencji, VAT odlicza się cały"
+ewidencja_potwierdza = "ewidencja przebiegu potwierdza wyłączne używanie pojazdu w działalności (art. 86a ust. 4 pkt 1)"
 
 [odmowy]
 "vat.pierwszy_wydatek_nieznany" = "EWIDENCJA bez dnia pierwszego wydatku"

@@ -209,3 +209,22 @@ podstawy = []
 [autor]
 sesja = "556-G2-OrdB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B161"
+dzien = 2027-01-02
+skrot = "188bf1ff7d041c7d2527e30144d585b570817d51a3721726e9ea424b0004697b"
+podstawy = ["DU/1997/926 art. 62 § 1, § 1a", "DU/1997/926 art. 55 § 2; art. 63 § 3", "DU/1997/926 art. 76 § 1 (nadwyżka)"]
+rachunek = "Wpłata 1500.00; koszty upomnienia 0.00 (art. 62 § 1a); kolejność art. 62 § 1: A, I; A pełna spłata 1000.00; I częściowa 500.00 z 501.00: należność 500.00·500.00/501.00, odsetki reszta; nadwyżka 0.00."
+
+[sprawdzenie.wynik]
+"na_koszty" = "0"
+"nadwyzka" = "0"
+"na_naleznosc@A" = "1000"
+"na_odsetki@A" = "0"
+"na_naleznosc@I" = "499.00"
+"na_odsetki@I" = "1.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 55 § 2; DU/1997/926 art. 62 § 1a; DU/1997/926 art. 63 § 3. Tylko drugi rachunek podaje: DU/1997/926 art. 55 § 2; art. 63 § 3; DU/1997/926 art. 62 § 1, § 1a; DU/1997/926 art. 76 § 1 (nadwyżka)."

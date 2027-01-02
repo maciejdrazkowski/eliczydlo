@@ -98,3 +98,17 @@ termin_zwrotu = 2026-12-31
 [autor]
 sesja = "E54-Nadplata"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B157"
+dzien = 2027-01-02
+skrot = "450c4b5d4716dedd1a70feaee2c6d7a2e4eb12afbc27d9e986ce6921202200f3"
+podstawy = ["DU/1997/926 art. 56 § 1 i art. 56c", "DU/1997/926 art. 77 § 1 pkt 2", "DU/1997/926 art. 78 § 3 pkt 3b", "DU/2021/67 § 1 (koszty upomnienia 16 zł)", "MP/2026/269 stawka 10.50%"]
+rachunek = "10000 × (10.50%×91) / 365 = 261.7808219178 → 262 zł; od 2026-10-01 do 2026-12-31."
+
+[sprawdzenie.ustalenia]
+"termin_zwrotu" = 2026-12-31
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 1; DU/1997/926 art. 12 § 5. Tylko drugi rachunek podaje: DU/1997/926 art. 56 § 1 i art. 56c; DU/1997/926 art. 78 § 3 pkt 3b; DU/2021/67 § 1 (koszty upomnienia 16 zł); MP/2026/269 stawka 10.50%."

@@ -127,3 +127,14 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2018/646 art. 19 pkt 2; DU/2026/1371 art. 3 ust. 2. Tylko drugi rachunek podaje: DU/2018/646 art. 19 pkt 1–2."
+
+[sprawdzenie]
+sesja = "B140"
+dzien = 2027-01-02
+skrot = "8b92a4236cca2e8ee4957f6112944e4b8ee3132614f2b912a96f4d0dd7ef992f"
+podstawy = ["DU/1991/350 art. 22p ust. 1 pkt 2"]
+rachunek = "nie wiadomo, czy sprzedawca jest VAT czynny i czy rachunek jest w wykazie (oba brak); od nich zależy pkt 2; pierwsze brakujące pole z wydruku: sprzedawca_vat_czynny"
+
+[sprawdzenie.odmowa]
+kod = "pit.platnosc_brak_wykazu"
+pole = "sprzedawca_vat_czynny"

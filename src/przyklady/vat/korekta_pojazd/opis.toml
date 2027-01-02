@@ -17,3 +17,4 @@ korekta = "Korekta podatku naliczonego; minus zmniejsza odliczenie, plus je zwi�
 
 [odmowy]
 "vat.tylko_czynny" = "firma zwolniona z VAT nie ma pojazdu z odliczeniem do korygowania"
+"vat.zmiana_przed_nabyciem" = "zmiana przeznaczenia z miesiącem przed miesiącem nabycia pojazdu"

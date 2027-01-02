@@ -40,7 +40,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "vat.brak_numeru_ex",
 )
 
-# Zwolnienie z art. 113 ust. 1 i 9 ma stały napis, a przepis wpisany przez użytkownika dotyczy tylko art. 43 i rozporządzenia.
+# Zwolnienie z art. 113 ust. 1 i 9 ma stały napis, a przepis wpisany przez użytkownika dotyczy tylko zwolnień innych niż ten i rozporządzenia.
 PODSTAWA_ART_113 = "art. 113 ust. 1 i 9 ustawy o VAT"
 
 
@@ -67,7 +67,7 @@ def zaliczka_przed_wykonaniem(d: DaneMomentu) -> tuple[Decimal, date] | None:
 
 
 def _przepisy_zwolnienia(zwolnienie: PodstawaZwolnienia) -> tuple[Podstawa, ...]:
-    # Zwolnienie z art. 113 ma stały napis, więc jego ustępy 1 i 9 są w śladzie. Przy art. 43 i rozporządzeniu przepis podaje użytkownik.
+    # Zwolnienie z art. 113 ma stały napis, więc jego ustępy 1 i 9 są w śladzie. Przy pozostałych zwolnieniach przepis podaje użytkownik.
     if zwolnienie is PodstawaZwolnienia.ART_113:
         return (ART_106E_1_19A, VAT_113_1, VAT_113_9)
     return (ART_106E_1_19A,)

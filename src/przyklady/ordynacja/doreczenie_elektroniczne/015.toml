@@ -76,3 +76,18 @@ podstawy = [3]
 [autor]
 sesja = "321-E32-OrdA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B151"
+dzien = 2027-01-02
+skrot = "8dfd0fd5cf9b2854499d32622570c71162c9347a107355275e78898c0e4b7f0d"
+podstawy = ["DU/2016/1947 art. 35e ust. 4 pkt 2"]
+rachunek = "Pismo niezautomatyczne umieszczone w dniu wyrazenia zgody; doreczenie od nastepnego dnia (art. 35e ust. 4 pkt 2 KAS)."
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.e_us_przed_zgoda"
+pole = "wplynelo"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2016/1947 art. 35d ust. 1; DU/2016/1947 art. 35e ust. 10 pkt 1; DU/2016/1947 art. 35e ust. 10 pkt 2; DU/2016/1947 art. 35e ust. 4 pkt 1; DU/2020/2320 art. 41 ust. 1 pkt 3; DU/2020/2320 art. 42 ust. 2."

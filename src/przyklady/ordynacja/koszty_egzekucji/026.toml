@@ -48,3 +48,13 @@ podstawy = []
 pole = "dzien"
 powod = "dzień wyegzekwowania wyznacza przepisy, do rachunku nie wchodzi jako kwota"
 podstawy = []
+
+[sprawdzenie]
+sesja = "B151"
+dzien = 2027-01-02
+skrot = "a546bb2d645b5a72ae4d4ea78d206a928d69f71e53dd9f869c51f78d0c751be7"
+podstawy = []
+rachunek = "Dzien przed najstarszym przepisem reguly (DU/1966/151 stan 2026-08-31)."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"

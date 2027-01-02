@@ -175,3 +175,22 @@ termin_zwrotu = 2026-07-02
 [autor]
 sesja = "645-645-R13-OrdPitPrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B157"
+dzien = 2027-01-02
+skrot = "a3dd67559f6dc659298509a81d3dba60e3a4924e4625f78488a2cc4576961255"
+podstawy = ["DU/1997/926 art. 56 § 1 i art. 56c", "DU/1997/926 art. 77 § 1 pkt 2", "DU/1997/926 art. 78 § 3 pkt 3 lit. a-b", "DU/2021/67 § 1 (koszty upomnienia 16 zł)"]
+rachunek = "Termin 2026-07-02; zwrot 2026-06-10 nie po terminie (warunek art. 78 § 3 niespełniony): oprocentowanie 0."
+
+[sprawdzenie.wynik]
+"oprocentowanie_surowe" = "0"
+"oprocentowanie" = "0"
+
+[sprawdzenie.ustalenia]
+"przysluguje" = false
+"termin_zwrotu" = 2026-07-02
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 1; DU/1997/926 art. 12 § 3; DU/1997/926 art. 12 § 5; DU/1997/926 art. 78 § 3 pkt 3; DU/1997/926 art. 78 § 3 pkt 3 lit. a; DU/1997/926 art. 78 § 3 pkt 3 lit. b. Tylko drugi rachunek podaje: DU/1997/926 art. 56 § 1 i art. 56c; DU/1997/926 art. 78 § 3 pkt 3 lit. a-b; DU/2021/67 § 1 (koszty upomnienia 16 zł)."

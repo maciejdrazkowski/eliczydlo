@@ -179,3 +179,18 @@ skladka_zdrowotna = "700.00"
 [autor]
 sesja = "269-E17-Zus-Zdrowotna"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B133"
+dzien = 2027-01-02
+skrot = "41363978aa6d4974730f0594a1e48569f48a7b9250810652b36cd79058ad5490"
+podstawy = ["DU/2004/2135 art. 79 ust. 1", "DU/2004/2135 art. 81 ust. 2c pkt 1–4", "DU/2004/2135 art. 81 ust. 2d", "DU/2025/1242 § 1", "DU/2017/1831 § 5 ust. 2", "DU/2024/1915 art. 2", "DU/2004/2135 art. 81 ust. 2zd", "DU/2004/2135 art. 82 ust. 10", "DU/2004/2135 art. 81 ust. 2c pkt 2"]
+rachunek = "Dochody od stycznia: 2026-03: x 12000.00, składki 1000.00, dochód 11000.00; dochód 2026-03 = 11000.00; podstawa = max(11000.00; 4806.00) = 11000.00; składka = 9% × 11000.00 = 990.00, zaokrąglona do grosza: 990.00. Limit zaliczki 700.00: składka = min(990.00; 700.00) = 700.00."
+
+[sprawdzenie.wynik]
+"podstawa_zdrowotna" = "11000.00"
+"skladka_zdrowotna" = "700.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/2135 art. 79a ust. 1; DU/2004/2135 art. 81 ust. 2c; DU/2004/2135 art. 81 ust. 2zd pkt 3; DU/2004/2135 art. 82 ust. 10 pkt 1. Tylko drugi rachunek podaje: DU/2004/2135 art. 81 ust. 2c pkt 1–4; DU/2004/2135 art. 81 ust. 2c pkt 2; DU/2004/2135 art. 81 ust. 2zd; DU/2004/2135 art. 82 ust. 10; DU/2024/1915 art. 2."

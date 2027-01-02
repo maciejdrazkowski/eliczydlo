@@ -48,3 +48,17 @@ wolno = false
 [autor]
 sesja = "348-E48-PlaceB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B163"
+dzien = 2027-01-02
+skrot = "f750f13fbdb922e9921e032500e02cf8a16977e9614775298d1d627accd3e1a3"
+podstawy = ["DU/2024/1936 § 2 ust. 1", "DU/2024/1936 § 2 ust. 3"]
+rachunek = "Spółka: wniosek o zmianę przedmiotu 2026-05-10; na_dzien 2026-05-11 od dnia wniosku stosuje się PKD 2025: PKD 2007 niedozwolony."
+
+[sprawdzenie.ustalenia]
+"wolno" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2024/1936 § 2 ust. 1."

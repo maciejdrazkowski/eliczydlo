@@ -184,3 +184,17 @@ oplata = "45"
 [autor]
 sesja = "556-G2-OrdB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B155"
+dzien = 2027-01-02
+skrot = "5b794815d65cb476037cb8511c345731acf0e269eef1074439f80a2b97289118"
+podstawy = ["DU/1997/926 art. 57 § 1-3", "DU/1997/926 art. 56 § 1", "DU/1997/926 art. 56a § 1", "DU/1997/926 art. 56c", "DU/1997/926 art. 63 § 1", "DU/2005/1373 § 3", "DU/2005/1373 § 11 pkt 1", "DU/2005/1373 § 12 ust. 2"]
+rachunek = "10000 × 30 dni × 5.5 % / 365 = 45.2054794521 → 45 zł (decyzja 2025-12-04: stopa lombardowa 4.50 → stawka 11 % → obniżona 5.5 %; okres 2025-11-25 (po terminie pierwotnym) .. 2025-12-25)"
+
+[sprawdzenie.wynik]
+"oplata" = "45"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 57 § 2; DU/1997/926 art. 57 § 3; DU/2005/1373 § 12 ust. 1; MP/2025/1252 pkt 1. Tylko drugi rachunek podaje: DU/1997/926 art. 56a § 1; DU/1997/926 art. 56c; DU/1997/926 art. 57 § 1-3; DU/2005/1373 § 11 pkt 1."

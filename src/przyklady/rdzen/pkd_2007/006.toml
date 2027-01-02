@@ -48,3 +48,17 @@ wolno = true
 [autor]
 sesja = "348-E48-PlaceB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B163"
+dzien = 2027-01-02
+skrot = "79e909ca65b4f390627845c9ca30689daafe4cfe273eb5bba74e6a5baeb2c10f"
+podstawy = ["DU/2024/1936 § 2 ust. 1", "DU/2024/1936 § 2 ust. 2"]
+rachunek = "JDG: zmiana wpisu w CEIDG 2026-05-10; na_dzien 2026-05-09: PKD 2007 jeszcze wolno (do dnia dokonania zmiany, włącznie)."
+
+[sprawdzenie.ustalenia]
+"wolno" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2024/1936 § 2 ust. 1."

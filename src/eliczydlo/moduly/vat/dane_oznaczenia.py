@@ -43,9 +43,9 @@ class DaneOznaczen:
     nr_ksef: str | None
     # True: faktura elektroniczna albo papierowa wystawiona poza KSeF.
     poza_ksef: bool
-    # True: art. 106nf ust. 1, numeru jeszcze nie ma.
+    # True: faktura wystawiona w awarii KSeF, numeru jeszcze nie ma.
     offline: bool
-    # True: art. 106nda ust. 1 albo 106nh ust. 1, faktura wydana poza KSeF.
+    # True: faktura wydana poza KSeF w trybie offline albo przy niedostępności KSeF.
     offline_inny: bool
     # True: faktura elektroniczna albo papierowa wystawiona przy użyciu kasy.
     faktura_z_kasy: bool

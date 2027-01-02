@@ -99,3 +99,18 @@ podstawy = [4]
 [autor]
 sesja = "645-645-R13-OrdPitPrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B157"
+dzien = 2027-01-02
+skrot = "b87bb0f9af619118ba74da5ee14cb30aa34fa8e0113a02084951b32e2d143dd3"
+podstawy = ["DU/1997/926 art. 78 § 3"]
+rachunek = "Brak daty „zeznanie”, bez niej nie ustalisz startu oprocentowania (art. 78 § 3 pkt 3 lit. a)."
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.brak_daty_nadplaty"
+pole = "zeznanie"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 3; DU/1997/926 art. 12 § 5; DU/1997/926 art. 77 § 1 pkt 6. Tylko drugi rachunek podaje: DU/1997/926 art. 78 § 3."

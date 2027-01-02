@@ -54,3 +54,17 @@ dzien = 2027-01-02
 pole = "rodzaj"
 powod = "wybiera wariant stawki z przepisów, do rachunku nie wchodzi jako kwota"
 podstawy = []
+
+[sprawdzenie]
+sesja = "B155"
+dzien = 2027-01-02
+skrot = "eda902bb042f0cb836690a4944df5e143f7c809a0fa39a741c5d8e2cba4fac10"
+podstawy = ["DU/1997/926 art. 53 § 1", "DU/1997/926 art. 54 § 1 pkt 5", "DU/1997/926 art. 56 § 1", "DU/1997/926 art. 56c", "DU/1997/926 art. 63 § 1", "DU/2005/1373 § 2 ust. 1-2"]
+rachunek = "Dzień zdarzenia 2024-12-01 jest przed 2024-12-17; program liczy od tego dnia, mimo że tekst DU/2023/2383 istnieje."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1997/926 art. 53 § 1; DU/1997/926 art. 54 § 1 pkt 5; DU/1997/926 art. 56 § 1; DU/1997/926 art. 56c; DU/1997/926 art. 63 § 1; DU/2005/1373 § 2 ust. 1-2."

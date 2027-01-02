@@ -12,7 +12,7 @@ from eliczydlo.silnik.okres import Okres
 
 
 class TytulOsobisty(Enum):
-    # Tytuły z art. 26 ust. 1 pkt 2a i pkt 5 ustawy o PIT. Ich wartości są nazwami kodów w tabeli rdzenia.
+    # Tytuły odliczeń osobistych z ustawy o PIT. Ich wartości są nazwami kodów w tabeli rdzenia.
     SKLADKI_ZAGRANICZNE = auto()
     ZWROT_SWIADCZEN = auto()
 

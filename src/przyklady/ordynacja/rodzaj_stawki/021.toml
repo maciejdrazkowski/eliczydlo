@@ -46,3 +46,18 @@ podstawy = []
 [autor]
 sesja = "266-E14-Ord-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B159"
+dzien = 2027-01-02
+skrot = "454f18823e1c009f6d306171ce0ddafc3357f74f3fe1edb4693559e713abf0d3"
+podstawy = ["DU/1997/926 art. 56 § 1"]
+rachunek = "Brak dnia korekty: art. 56a § 1 nie jest sprawdzony."
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.brak_danych_stawki"
+pole = "korekta"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1997/926 art. 56 § 1."

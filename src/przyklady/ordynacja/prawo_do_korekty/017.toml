@@ -53,3 +53,18 @@ podstawy = [2]
 [autor]
 sesja = "683-G17-OrdVatKoniec"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B157"
+dzien = 2027-01-02
+skrot = "71db356679e009b984a862df3277a93b7b89b19baf854dc37f83800ae09b4fe6"
+podstawy = ["DU/1997/926 art. 81b § 1"]
+rachunek = "Postępowanie zakończone 20.05.2026, a brak pola decyzja: nie wiadomo, czy decyzja określiła podatek."
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.brak_wyniku_postepowania"
+pole = "postepowania.0.decyzja"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 81b § 1 pkt 1; DU/1997/926 art. 81b § 1 pkt 2 lit. b. Tylko drugi rachunek podaje: DU/1997/926 art. 81b § 1."

@@ -50,3 +50,13 @@ dzien = 2027-01-02
 
 [ustalenia]
 rodzaj = "PODSTAWOWA"
+
+[sprawdzenie]
+sesja = "B159"
+dzien = 2027-01-02
+skrot = "78840b987616f21cba1242269cd927b4ee9a11169df5df8207bdd28aa3f8a338"
+podstawy = ["DU/1997/926 art. 56 § 1"]
+rachunek = "KOREKTA_PO_ZAWIADOMIENIU: brak podstaw do 56a i 56b -> stawka podstawowa."
+
+[sprawdzenie.ustalenia]
+"rodzaj" = "PODSTAWOWA"

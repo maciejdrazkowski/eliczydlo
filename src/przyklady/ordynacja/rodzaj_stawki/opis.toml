@@ -21,3 +21,8 @@ rodzaj = "rodzaj stawki odsetek: PODSTAWOWA, OBNIZONA albo PODWYZSZONA"
 
 [odmowy]
 "ordynacja.brak_danych_stawki" = "brakuje korekty, terminu deklaracji, zaniżenia, kwoty należnej albo informacji o podzielonej płatności, gdy gałąź ich potrzebuje"
+
+[[watpliwosc]]
+pole = "ujawnienie"
+jednostka = "art. 56b pkt 1 i 2"
+opis = "Przepis ma dwa odczyty. Cytat pkt 1: \"zaniżenia zobowiązania podatkowego, zawyżenia kwoty nadpłaty lub zwrotu podatku ujawnionych przez organ podatkowy w toku kontroli podatkowej, kontroli celno-skarbowej lub postępowania podatkowego,\". Zdanie z progiem, po pkt 2 lit. c: \"– jeżeli kwota zaniżenia zobowiązania podatkowego, zawyżenia kwoty nadpłaty lub zwrotu podatku przekracza 25 % kwoty należnej i jest wyższa niż pięciokrotna wysokość minimalnego wynagrodzenia w rozumieniu ustawy z dnia 10 października 2002 r. o minimalnym wynagrodzeniu za pracę (Dz. U. z 2024 r. poz. 1773), obowiązującego w dniu następującym po dniu upływu terminu płatności zobowiązania lub terminu zwrotu;\". Odczyt przyjęty w programie: zdanie stoi po lit. c, przed średnikiem i pkt 3, więc należy do pkt 2. Program przyjmuje próg tylko dla pkt 2, a ujawnienie w kontroli (pkt 1) dostaje stawkę podwyższoną bez progu. Odczyt ostrożniejszy (drugi): zdanie zamyka całe wyliczenie z pkt 1 i 2, więc próg dotyczy także pkt 1, a ujawnienie w kontroli poniżej progu ma stawkę podstawową. Przykłady 007, 008, 010, 011, 014, 020 i 023 liczą przy odczycie przyjętym."

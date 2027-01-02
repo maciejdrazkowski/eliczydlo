@@ -120,6 +120,7 @@ def dodaj_inwestycje(
     if (
         podstawa is PodstawaZwolnienia.PSI
         and dzien_startu_pomocy is None
+        and k.przepisy.obowiazuje("pit.psi_nowe_zasady", dzien_wszczecia).obowiazuje
         and k.przepisy.obowiazuje("pit.psi_nowe_zasady", dzien_wydania).obowiazuje
     ):
         raise _brak_startu()

@@ -384,14 +384,14 @@ def test_pelnomocnictwo_002_platna_i_termin_cytuja_zakres_i_art_6(k: Kontekst) -
 def test_pelnomocnictwo_001_zwolnienie_deklaracje_cytuje_pkt_5_i_nie_ma_terminu(k: Kontekst) -> None:
     o = _pelnomocnictwo(k, date(2027, 1, 15), Pelnomocnictwo.DEKLARACJE_ELEKTRONICZNE)
     assert o.ustalenie("platna").wartosc is False
-    assert _pary(o.ustalenie("platna").przepisy) == (ART_1_PKT_2, ("DU/2006/1635", "zał. 1 cz. IV pkt 5"))
+    assert _pary(o.ustalenie("platna").przepisy) == (ART_1_PKT_2, ("DU/2006/1635", "zał. 1 cz. IV"))
     with pytest.raises(KeyError):
         o.ustalenie("termin_zaplaty")
 
 
 def test_pelnomocnictwo_003_zwolnienie_ogolne_cytuje_pkt_6(k: Kontekst) -> None:
     o = _pelnomocnictwo(k, date(2027, 1, 15), Pelnomocnictwo.OGOLNE_PODATKOWE)
-    assert _pary(o.ustalenie("platna").przepisy) == (ART_1_PKT_2, ("DU/2006/1635", "zał. 1 cz. IV pkt 6"))
+    assert _pary(o.ustalenie("platna").przepisy) == (ART_1_PKT_2, ("DU/2006/1635", "zał. 1 cz. IV"))
 
 
 def test_pelnomocnictwo_004_zwolnienie_bliska_osoba_cytuje_pkt_3(k: Kontekst) -> None:

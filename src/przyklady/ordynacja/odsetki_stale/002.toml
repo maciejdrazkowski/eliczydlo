@@ -128,3 +128,17 @@ odsetki = "30.68"
 [autor]
 sesja = "556-G2-OrdB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B153"
+dzien = 2027-01-02
+skrot = "8a26176014b5e11ec249724eacd288856ab84e0e1ab3d6ad7c6b164b5ce958f8"
+podstawy = ["DU/1964/93 art. 481 § 1", "DU/1964/93 art. 481 § 2 1", "DU/1964/93 art. 481 § 2 2", "MP/2025/1308 obwieszczenie MS (stawka na koniec okresu)"]
+rachunek = "5000 * 8% * 28/365 = 30.6849315068 -> 30.68"
+
+[sprawdzenie.wynik]
+"odsetki" = "30.68"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1964/93 art. 481 § 2 1; DU/1964/93 art. 481 § 2 2; MP/2025/1308 obwieszczenie MS (stawka na koniec okresu)."

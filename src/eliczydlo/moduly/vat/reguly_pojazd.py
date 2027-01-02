@@ -151,7 +151,7 @@ def korekta_pojazd(r: Rachunek, d: DaneKorektyPojazdu) -> Obliczenie:
         d.miesiac_zmiany.od.month - d.miesiac_nabycia.od.month
     ) + 1
     if numer_int < 1:
-        # Zmiana przed miesiącem nabycia nie ma czego korygujć, a numer miesiąca byłby ujemny i zawyżyłby korektę.
+        # Zmiana przed miesiącem nabycia nie ma czego korygować, a numer miesiąca byłby ujemny i zawyżyłby korektę.
         raise zmiana_przed_nabyciem("miesiac_zmiany")
     numer = r.dana("numer_miesiaca", "Numer miesiąca zmiany", Decimal(numer_int), Jednostka.MIESIACE)
     wartosc = r.dana("wartosc_poczatkowa", "Wartość początkowa pojazdu", d.wartosc_poczatkowa, Jednostka.ZL)

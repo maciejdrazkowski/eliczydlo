@@ -89,3 +89,19 @@ wymaga_uzasadnienia = false
 [autor]
 sesja = "267-E15-Ord-Korekty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B157"
+dzien = 2027-01-02
+skrot = "6b8fd2462acc976db0c17618ad35ed51cd0843beb818d0a654d20d875acf9044"
+podstawy = ["DU/1997/926 art. 81b § 1"]
+rachunek = "Postępowanie zakończone 2026-05-20, decyzja określiła podatek: prawo tylko w zakresie nieobjętym decyzją (art. 81b § 1 pkt 2 lit. b)."
+
+[sprawdzenie.ustalenia]
+"wolno" = false
+"przyczyna" = "DECYZJA"
+"wymaga_uzasadnienia" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 81b § 1 pkt 1; DU/1997/926 art. 81b § 1 pkt 2 lit. a; DU/1997/926 art. 81b § 1 pkt 2 lit. b; DU/1997/926 art. 81b § 1a; DU/1997/926 art. 81b § 1f. Tylko drugi rachunek podaje: DU/1997/926 art. 81b § 1."

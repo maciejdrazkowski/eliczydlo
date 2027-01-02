@@ -112,3 +112,17 @@ dzien = 2027-01-02
 
 [ustalenia]
 rodzaj = "PODSTAWOWA"
+
+[sprawdzenie]
+sesja = "B159"
+dzien = 2027-01-02
+skrot = "b0071d9b97cff89acd65a482f49345b6a9e8c870fc82c60df3a123bc7b883413"
+podstawy = ["DU/1997/926 art. 56 § 1"]
+rachunek = "korekta 2026-07-27 <= koniec 6 mies. od upływu terminu 2026-01-26 (2026-07-27): True; zapłata 2026-08-04 <= korekta + 7 dni (2026-08-03): False -> warunek z art. 56a § 1 niespełniony -> stawka podstawowa."
+
+[sprawdzenie.ustalenia]
+"rodzaj" = "PODSTAWOWA"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5; DU/1997/926 art. 56a § 1 pkt 1; DU/1997/926 art. 56a § 1 pkt 2. Tylko drugi rachunek podaje: DU/1997/926 art. 56 § 1."

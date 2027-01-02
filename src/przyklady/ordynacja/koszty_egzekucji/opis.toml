@@ -14,8 +14,8 @@ oplata_egzekucyjna = "opłata egzekucyjna według stawki i limitu, bez zaokrągl
 razem = "opłata manipulacyjna i egzekucyjna razem"
 
 [ustalenia]
-"uwaga.wydatki" = "uwaga, że wydatków egzekucyjnych i opłat za protokoły nie doliczono"
-"uwaga.czesciowa" = "uwaga, że przy egzekucji częściowej limit liczy się według art. 64 § 5a, czego nie policzono"
+"uwaga.wydatki" = "tekst stały, nie flaga: program zawsze podaje, że wydatków egzekucyjnych i opłat za protokoły nie doliczono (art. 64b § 1 i art. 64 § 10 DU/1966/151), więc jest prawdziwy przy każdym wyniku"
+"uwaga.czesciowa" = "tekst stały, nie flaga: prawdziwy tylko przy egzekucji częściowej z częściową zapłatą, której program nie rozróżnia, więc pokazuje go zawsze jako zastrzeżenie (art. 64 § 5a); przy pełnej egzekucji albo dobrowolnej zapłacie nie dotyczy"
 
 [odmowy]
 "przepisy.brak_reguly" = "dzień przed najstarszym przepisem reguly, stanu prawnego nie ma"

@@ -41,3 +41,14 @@ cytat = "Jeżeli w okresie rozliczeniowym, w którym podatnik ma obowiązek doko
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 14 ust. 1m."
+
+[sprawdzenie]
+sesja = "B174"
+dzien = 2027-01-02
+skrot = "adf9402d345361634e24193859c63836ad1c327fe988b44555d6649b95d77a56"
+podstawy = ["DU/1998/930 art. 11 ust. 4 pkt 1; ust. 5"]
+rachunek = "Zmniejszenie równe 0: odmowa."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.kwota_niedodatnia"
+pole = "zmniejszenie"

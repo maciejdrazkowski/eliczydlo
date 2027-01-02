@@ -11,6 +11,7 @@ from eliczydlo.moduly.pit.dane_dzieci import DaneUlgiNaDzieci, DzieckoUlgi, Stan
 from eliczydlo.moduly.pit.podstawy import (
     PIT_27F_1,
     PIT_27F_2,
+    PIT_27F_2B,
     PIT_27F_2_1A,
     PIT_27F_2_1B,
     PIT_27F_2E,
@@ -67,7 +68,7 @@ def ulga_na_dzieci(r: Rachunek, d: DaneUlgiNaDzieci) -> Obliczenie:
                     "Dwoje dzieci ma dni pieczy w tym samym miesiącu, a nie wiadomo, czy wypadają tego samego dnia.",
                     "Od tego zależy próg dochodu, więc program ulgi nie policzy.",
                     pole=f"dzieci.{pierwsze_z_dniami}.dni",
-                    przepisy=(PIT_27F_2,),
+                    przepisy=(PIT_27F_2, PIT_27F_2B),
                 )
             brak_orzeczenia = [indeks for indeks in z_prawem if d.dzieci[indeks].orzeczenie is None]
             if brak_orzeczenia:

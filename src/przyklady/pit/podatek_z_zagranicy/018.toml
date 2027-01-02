@@ -194,3 +194,18 @@ podatek_po_odliczeniu = "1800.54"
 sesja = "558-G4-PitC"
 dzien = 2027-01-02
 
+[sprawdzenie]
+sesja = "B140"
+dzien = 2027-01-02
+skrot = "a3201c6fc96ab986cba4b771560fa8998f7ccc57bb45201c6ec99d70d0319f27"
+podstawy = ["DU/1991/350 art. 27 ust. 1, ust. 8 pkt 1-3", "DU/1997/926 art. 63 § 1"]
+rachunek = "podstawa 30008.50 => 30009 (50 gr w górę, art. 63 § 1); dochód łączny 30008.50 + zwolniony 29991.50 = 60000.00; skala: 0.12 x 60000 - 3600 = 3600.00; stopa = 3600.00 / 60000.00 = 0.06; podatek = 0.06 x 30009 = 1800.54; odliczenie 0.00"
+
+[sprawdzenie.wynik]
+"podatek_obliczony" = "1800.54"
+"odliczenie_zagraniczne" = "0.00"
+"podatek_po_odliczeniu" = "1800.54"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 27 ust. 1; DU/1991/350 art. 27 ust. 8; DU/1991/350 art. 27 ust. 9; DU/1991/350 art. 30c ust. 1; DU/1991/350 art. 30c ust. 4. Tylko drugi rachunek podaje: DU/1991/350 art. 27 ust. 1, ust. 8 pkt 1-3."

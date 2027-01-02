@@ -65,3 +65,18 @@ zlozone_dnia = 2027-01-04
 [autor]
 sesja = "606-R5-OrdPrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B157"
+dzien = 2027-01-02
+skrot = "e336faab3fa72f251834497f6d347dc51c0012144d7af1afe55e80b458accb5b"
+podstawy = ["DU/2026/1098 art. 35ca ust. 4", "DU/2026/1098 art. 35ca ust. 5", "DU/2026/1098 art. 35ca ust. 6"]
+rachunek = "Termin 1.01.2027 (święto) przesunięty na 4.01.2027 (art. 12 § 5); pełne dane: akceptacja z upływem 4.01.2027."
+
+[sprawdzenie.ustalenia]
+"zaakceptowane" = true
+"zlozone_dnia" = 2027-01-04
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5; DU/2016/1947 art. 35ca ust. 4; DU/2026/1098 art. 46. Tylko drugi rachunek podaje: DU/2026/1098 art. 35ca ust. 4; DU/2026/1098 art. 35ca ust. 5; DU/2026/1098 art. 35ca ust. 6."

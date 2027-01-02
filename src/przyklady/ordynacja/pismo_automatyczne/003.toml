@@ -57,3 +57,18 @@ uwaga = "Złóż to pismo samodzielnie."
 [autor]
 sesja = "325-E36-OrdD"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B157"
+dzien = 2027-01-02
+skrot = "49e611dcaa98533b77a591689eb5f71ca60ca5aa2e2a9591b3900ed6fa88dcd1"
+podstawy = ["DU/2026/1098 art. 35ca ust. 4", "DU/2026/1098 art. 35ca ust. 5", "DU/2026/1098 art. 35ca ust. 6"]
+rachunek = "Brak pełnych danych i zatwierdzenia: brak automatycznej akceptacji (art. 35ca ust. 4)."
+
+[sprawdzenie.ustalenia]
+"zaakceptowane" = false
+"uwaga" = "Złóż to pismo samodzielnie."
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2016/1947 art. 35ca ust. 4; DU/2026/1098 art. 46. Tylko drugi rachunek podaje: DU/2026/1098 art. 35ca ust. 4; DU/2026/1098 art. 35ca ust. 5; DU/2026/1098 art. 35ca ust. 6."

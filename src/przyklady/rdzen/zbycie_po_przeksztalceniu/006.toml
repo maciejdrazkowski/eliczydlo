@@ -69,3 +69,20 @@ zeznanie = "PIT-38"
 [autor]
 sesja = "270-E18-Rdzen"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B163"
+dzien = 2027-01-02
+skrot = "155dd37174f91fa2cc491d6411fd03b17fd41d107532d61df06260afa35dffa1"
+podstawy = ["DU/1991/350 art. 30b ust. 2 pkt 6", "DU/1991/350 art. 22 ust. 1ł", "DU/1991/350 art. 30b ust. 6"]
+rachunek = "min(wartość podatkowa 100000.00; wartość z objęcia 100000.00) = 100000.00; koszt za 99/100 = 99000.00; 100000.00 − 99000.00 = 1000.00."
+
+[sprawdzenie.wynik]
+"dochod" = "1000.00"
+
+[sprawdzenie.ustalenia]
+"zeznanie" = "PIT-38"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 30b ust. 6."

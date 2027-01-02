@@ -383,3 +383,22 @@ zatrudnia_pracownika = true
 [autor]
 sesja = "619-619-G12-PlacePrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B129"
+dzien = 2027-01-02
+skrot = "ef2cd7937ad06dc25b2269ab321127fe2aee0ec365d4a90eec280cf4ed0227f5"
+podstawy = ["DU/2025/620 art. 2 pkt 28", "DU/2025/620 art. 259 ust. 1", "DU/2006/1121 art. 9 i art. 10", "DU/2006/1121 art. 29 ust. 1", "DU/2025/1242 par. 1", "DU/2026/62 art. 25", "DU/2018/2192 art. 4 ust. 1", "DU/2026/62 art. 26", "DU/2026/62 art. 27"]
+rachunek = "prog: 0.00 + 4806.00 + 0.00 = 4806.00 wobec minimalnego wynagrodzenia 4806.00 (2026): FP i FS powstaja; FP+FS: 2403.00 x 0.0245 = 58.8735 -> 58.87 minus wczesniej 0.00 = 58.87; FGS: 2403.00 x 0.001 = 2.403 -> 2.40 minus wczesniej 0.00 = 2.40."
+
+[sprawdzenie.wynik]
+"fp_fs" = "58.87"
+"fgsp" = "2.40"
+"podstawa_do_progu" = "4806.00"
+
+[sprawdzenie.ustalenia]
+"zatrudnia_pracownika" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2006/1121 art. 10; DU/2006/1121 art. 9; DU/2006/1121 art. 9b ust. 2; DU/2018/2192 art. 5 ust. 2; DU/2025/1242 § 1; DU/2025/620 art. 259 ust. 2; DU/2025/620 art. 261; DU/2025/620 art. 265 ust. 1. Tylko drugi rachunek podaje: DU/2006/1121 art. 29 ust. 1; DU/2006/1121 art. 9 i art. 10; DU/2018/2192 art. 4 ust. 1; DU/2025/1242 par. 1; DU/2025/620 art. 259 ust. 1."

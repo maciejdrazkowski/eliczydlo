@@ -109,3 +109,18 @@ podstawy = [1]
 [autor]
 sesja = "606-R5-OrdPrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B151"
+dzien = 2027-01-02
+skrot = "fa85bf3e141ac9971cfe18bcaca6c199bff8305a39358ccb71803c47aa0a0ab1"
+podstawy = []
+rachunek = "Zawiadomienie przez konto e-US przy organie niefinansowym."
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.zal_e_us_organ"
+pole = "forma"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1999/930 art. 16 § 4a."

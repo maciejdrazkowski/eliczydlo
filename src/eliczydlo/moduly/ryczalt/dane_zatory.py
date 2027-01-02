@@ -76,7 +76,7 @@ class PozycjaZatoru:
     # Tylko wierzytelność.
     w_kosztach_pit: bool | None
     przychod_kasowy: bool | None
-    # Dzień przychodu kasowego z art. 14c ust. 2 pkt 1 albo 2 ustawy o PIT. None oznacza przychód przy zapłacie.
+    # Dzień przychodu kasowego według ustawy o PIT. None oznacza przychód przy zapłacie.
     dzien_przychodu_kasowego: date | None
     # None oznacza, że pozycji nie ujęto w okresie sprzed tego okresu.
     stan: StanZatoru | None

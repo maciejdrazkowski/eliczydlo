@@ -148,3 +148,22 @@ mozna_odstapic = false
 [autor]
 sesja = "606-R5-OrdPrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B159"
+dzien = 2027-01-02
+skrot = "0a3928e561a72044594139883af87f1a3ff7edffbb158f248a1cecf9dade3b3a"
+podstawy = ["DU/2013/403 art. 7 ust. 2", "DU/2013/403 art. 7 ust. 2a", "DU/2013/403 art. 7 ust. 3", "DU/2013/403 art. 13 ust. 2"]
+rachunek = "2027-07-09 - 2027-03-11 = 120 dni (doręczenie faktury (art. 7 ust. 2)); limit 60 dni, art. 7 ust. 2a (60 dni); termin ustawowy 2027-05-10 (60 dni od 2027-03-11, art. 13 ust. 2)"
+
+[sprawdzenie.ustalenia]
+"faktura_przed_dostawa" = false
+"poczatek" = 2027-03-11
+"przekracza_limit" = true
+"termin_ustawowy" = true
+"ponad_120_dni" = false
+"mozna_odstapic" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1964/93 art. 115; DU/2013/403 art. 7 ust. 3a; DU/2013/403 art. 7 ust. 4. Tylko drugi rachunek podaje: DU/2013/403 art. 7 ust. 3."

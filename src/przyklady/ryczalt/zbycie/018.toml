@@ -71,3 +71,17 @@ sposob = "poza_ryczaltem"
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B174"
+dzien = 2027-01-02
+skrot = "a9fecd9e399d0794cd4df49cba671e5a39961e749ab4056e718d693bea34952c"
+podstawy = ["DU/1998/930 art. 12 ust. 10 pkt 2"]
+rachunek = "Prawo/nieruchomość z wartością początkową 1500.00 (nie przekracza 1500 zł): poza ust. 10 pkt 2, poza ryczałtem."
+
+[sprawdzenie.wynik]
+"przychod_zbycia" = "0.00"
+
+[sprawdzenie.ustalenia]
+"niskocenny_wylaczony" = true
+"sposob" = "poza_ryczaltem"

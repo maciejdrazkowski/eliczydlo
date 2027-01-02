@@ -301,3 +301,90 @@ def test_r039_w3_pierwotne_to_najwczesniej_przyjete_nie_najmniejszy_numer(
         assert rok_wczesniej[0].zlozono == date(2027, 4, 20)
     finally:
         conn.close()
+
+
+# Przypadek z uwagi: zaliczka na grudzień 2026 bierze zeznanie złożone w 2025 r. (za 2024), a nie złożone w 2026 r. (za 2025).
+# Zeznanie złożone w roku zaliczki nie wchodzi do podstawy, bo art. 44 ust. 6b pkt 1 mówi o roku poprzedzającym.
+def test_zaliczka_na_2026_bierze_zeznanie_zlozone_w_2025(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    conn = baza_testowa(tmp_path / "uproszczona_rok_zlozenia.sqlite")
+    try:
+        k = kontekst_testowy(conn)
+        wydane = (
+            Deklaracja(
+                id=1,
+                rodzaj="PIT-36",
+                okres=Okres.rok(2024),
+                osoba_id=None,
+                numer_korekty=0,
+                koryguje_id=None,
+                powod_korekty=None,
+                schemat=None,
+                obliczenie_id=None,
+                plik_id=None,
+                zatwierdzono=None,
+                zlozono=date(2025, 4, 20),
+            ),
+            Deklaracja(
+                id=2,
+                rodzaj="PIT-36",
+                okres=Okres.rok(2025),
+                osoba_id=None,
+                numer_korekty=0,
+                koryguje_id=None,
+                powod_korekty=None,
+                schemat=None,
+                obliczenie_id=None,
+                plik_id=None,
+                zatwierdzono=None,
+                zlozono=date(2026, 4, 20),
+            ),
+        )
+        zlozenia_pit36 = (
+            Zlozenie(
+                id=1,
+                kanal=KanalZlozenia.URZAD,
+                rodzaj="PIT-36",
+                okres="2024",
+                zlozono=datetime(2025, 4, 20, 10, 0),
+                status=StatusZlozenia.PRZYJETE,
+                zrodlo=ZrodloZlozenia.PROGRAM,
+                identyfikator=None,
+                numer_dokumentu=None,
+                kwota=None,
+                deklaracja_id=1,
+                osoba_id=None,
+                uwagi=None,
+            ),
+            Zlozenie(
+                id=2,
+                kanal=KanalZlozenia.URZAD,
+                rodzaj="PIT-36",
+                okres="2025",
+                zlozono=datetime(2026, 4, 20, 10, 0),
+                status=StatusZlozenia.PRZYJETE,
+                zrodlo=ZrodloZlozenia.PROGRAM,
+                identyfikator=None,
+                numer_dokumentu=None,
+                kwota=None,
+                deklaracja_id=2,
+                osoba_id=None,
+                uwagi=None,
+            ),
+        )
+        monkeypatch.setattr(
+            usluga_uproszczona,
+            "deklaracje",
+            lambda _k, rodzaj, _okres, _osoba: tuple(d for d in wydane if d.rodzaj == rodzaj),
+        )
+        monkeypatch.setattr(
+            usluga_uproszczona,
+            "zlozenia",
+            lambda _k, _kanal, rodzaj, _okres: tuple(z for z in zlozenia_pit36 if z.rodzaj == rodzaj),
+        )
+        monkeypatch.setattr(usluga_uproszczona, "_dochod_zeznania", lambda _k, _obliczenie_id: Decimal("120000"))
+        rok_wczesniej, _ = usluga_uproszczona.zeznania_do_uproszczonej(k, Okres.miesiac(2026, 12), None)
+        assert len(rok_wczesniej) == 1
+        assert rok_wczesniej[0].rok_dochodu == 2024
+        assert rok_wczesniej[0].zlozono == date(2025, 4, 20)
+    finally:
+        conn.close()

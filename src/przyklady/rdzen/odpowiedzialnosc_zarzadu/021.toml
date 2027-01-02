@@ -123,3 +123,20 @@ solidarnie = false
 [autor]
 sesja = "307-E27-RdzenA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B163"
+dzien = 2027-01-02
+skrot = "b110363ce59cfe0171e48991fd0fe97c15e8045a6727f4fd392ae91e05765bdb"
+podstawy = ["DU/2000/1037 art. 299 § 1", "DU/2000/1037 art. 299 § 2"]
+rachunek = "kwota 50000.00; zwolnienie: wniosek/restrukturyzacja w czasie (§ 2); solidarnie: nie; do zapłaty 0.00."
+
+[sprawdzenie.wynik]
+"do_zaplaty" = "0"
+
+[sprawdzenie.ustalenia]
+"solidarnie" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/1037 art. 299 § 4."

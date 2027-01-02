@@ -102,3 +102,20 @@ zgodna_z_wynikiem = false
 [autor]
 sesja = "683-G17-OrdVatKoniec"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B151"
+dzien = 2027-01-02
+skrot = "19fae30a5fb1758418db8f8034d19b8a4a87f8850de8ac6c3c18911f22f3e0fb"
+podstawy = ["DU/2016/1947 art. 62 ust. 4", "DU/2016/1947 art. 62 ust. 4c", "DU/2016/1947 art. 83 ust. 1c", "DU/2016/1947 art. 83 ust. 1d", "DU/2016/1947 art. 94 ust. 1 pkt 1", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 12 § 5"]
+rachunek = "termin 14 dni od upowaznienia 2026-11-16; zakonczenie 2026-11-18; zlozono 2026-11-17 przed zakonczeniem -> wolno=False."
+
+[sprawdzenie.ustalenia]
+"wolno" = false
+"przyczyna" = "PO_TERMINIE_KAS"
+"nie_cofa_ustalen" = false
+"zgodna_z_wynikiem" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 1; DU/1997/926 art. 12 § 5; DU/2016/1947 art. 62 ust. 4c; DU/2016/1947 art. 83 ust. 1c; DU/2016/1947 art. 83 ust. 1d; DU/2016/1947 art. 94 ust. 1 pkt 1."

@@ -16,7 +16,7 @@ stosunki = "1"
 
 [[podstawa]]
 eli = "DU/2006/1635"
-jednostka = "zał. 1 cz. IV pkt 6"
+jednostka = "zał. 1 cz. IV"
 cytat = "jeżeli dotyczy pełnomocnictwa ogólnego w rozumieniu ustawy z dnia 29 sierpnia 1997 r. – Ordynacja podatkowa"
 
 [[podstawa]]
@@ -70,4 +70,4 @@ rachunek = "pelnomocnictwo ogolne w rozumieniu Ordynacji podatkowej: zwolnienie;
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2006/1635 zał. 1 cz. IV pkt 6. Tylko drugi rachunek podaje: DU/2006/1635 zal. IV, zwolnienie pkt 6)."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2006/1635 zał. 1 cz. IV (pkt 6 w komentarzu programu). Tylko drugi rachunek podaje: DU/2006/1635 zal. IV, zwolnienie pkt 6)."

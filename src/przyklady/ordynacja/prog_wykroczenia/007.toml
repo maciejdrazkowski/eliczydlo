@@ -61,3 +61,20 @@ wykroczenie = false
 [autor]
 sesja = "556-G2-OrdB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B157"
+dzien = 2027-01-02
+skrot = "13f57ecaec595dc1773dbc4d256f0c1696df140b50dc7ce1f3c16895ec6f7034"
+podstawy = ["DU/1999/930 art. 53 § 3", "DU/1999/930 art. 53 § 4", "DU/2024/1362 § 1 (minimalne wynagrodzenie)"]
+rachunek = "Próg = 5 × 4666 zł (min. wynagrodzenie w dniu czynu 2025-12-31) = 23330.00 zł; kwota 24000 zł > próg → wykroczenie nie."
+
+[sprawdzenie.wynik]
+"prog" = "23330.00"
+
+[sprawdzenie.ustalenia]
+"wykroczenie" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2024/1362 § 1. Tylko drugi rachunek podaje: DU/1999/930 art. 53 § 4; DU/2024/1362 § 1 (minimalne wynagrodzenie)."

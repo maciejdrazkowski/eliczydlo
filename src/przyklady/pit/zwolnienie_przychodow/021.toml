@@ -43,3 +43,18 @@ podstawy = [1]
 [autor]
 sesja = "E53-PitZwolnienieA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B146"
+dzien = 2027-01-02
+skrot = "dfde03ac74effcca8bd7e28ac426a91022060d88947c3747c29288aa0e963ed9"
+podstawy = ["DU/1991/350 art. 21 ust. 1 pkt 154"]
+rachunek = "Brak obliczenia: brak odpowiedzi na ubezpieczenie seniora."
+
+[sprawdzenie.odmowa]
+kod = "pit.zwolnienie_brak_odpowiedzi"
+pole = "senior.ubezpieczony"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 21 ust. 44."

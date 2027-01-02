@@ -47,3 +47,18 @@ podstawy = []
 [autor]
 sesja = "266-E14-Ord-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B159"
+dzien = 2027-01-02
+skrot = "bf975efcd0300826f1590139e4aca345dee868a9a7ad059fd3e4d2bb968d53e6"
+podstawy = ["DU/1997/926 art. 56 § 1"]
+rachunek = "Brak kwoty zaniżenia: próg z art. 56b nie jest sprawdzony."
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.brak_danych_stawki"
+pole = "zanizenie"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1997/926 art. 56 § 1."

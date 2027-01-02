@@ -177,3 +177,21 @@ jak_pracownik = false
 [autor]
 sesja = "619-619-G12-PlacePrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B130"
+dzien = 2027-01-02
+skrot = "5e6120d47da65c70291be5b7a7afa96d55dcf476fd10bfa0b4b675ccda75356a"
+podstawy = ["DU/1998/887 art. 9 ust. 2a", "DU/1998/887 art. 18 ust. 8", "MP/2026/1098 obwieszczenie", "DU/2004/2135 art. 66 ust. 1 pkt 1 lit. e", "DU/2004/2135 art. 82 ust. 1"]
+rachunek = "zlecenie 5652,00 < 6019,80 (60% × 10033,00, MP/2026/1098): obowiązek emerytalny i rentowy z działalności (art. 9 ust. 2a zd. 1); z tej umowy emerytalne, rentowe i chorobowe BRAK; zdrowotne z tej umowy TAK (art. 66 ust. 1 pkt 1 lit. e; art. 82 ust. 1)."
+
+[sprawdzenie.ustalenia]
+"emerytalne_rentowe" = "BRAK"
+"chorobowe" = "BRAK"
+"wypadkowe" = false
+"zdrowotne" = true
+"jak_pracownik" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/887 art. 12 ust. 1; MP/2026/1098 poz. 1098. Tylko drugi rachunek podaje: DU/2004/2135 art. 66 ust. 1 pkt 1 lit. e; DU/2004/2135 art. 82 ust. 1; MP/2026/1098 obwieszczenie."

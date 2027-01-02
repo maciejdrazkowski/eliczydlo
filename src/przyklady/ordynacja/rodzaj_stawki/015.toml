@@ -66,3 +66,17 @@ dzien = 2027-01-02
 
 [ustalenia]
 rodzaj = "PODSTAWOWA"
+
+[sprawdzenie]
+sesja = "B159"
+dzien = 2027-01-02
+skrot = "87fa5137d030837df4677b4c526bb4e7237afc6f08a3270f4746e2f4aa428ce6"
+podstawy = ["DU/1997/926 art. 56 § 1"]
+rachunek = "sankcja_vat = true: dodatkowe zobowiązanie z art. 112b/112c VAT, art. 56ba wyłącza art. 56b -> stawka podstawowa (56a nie dotyczy: brak korekty własnej)."
+
+[sprawdzenie.ustalenia]
+"rodzaj" = "PODSTAWOWA"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 56ba. Tylko drugi rachunek podaje: DU/1997/926 art. 56 § 1."

@@ -85,3 +85,15 @@ nieodliczone = "333.34"
 [autor]
 sesja = "330-E39-PitBR"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B143"
+dzien = 2027-01-02
+skrot = "e9efa538c8a579100440026a26c8440735c52605254f0d752da24d6d018ea831"
+podstawy = ["DU/1991/350 art. 26e ust. 1", "DU/1991/350 art. 26e ust. 8"]
+rachunek = "limit = min(dochód ze źródła 666.6666666666666666666666667; dochód dostępny 666.6666666666666666666666667) = 666.6666666666666666666666667; przysługujące 1000.00 = 1000.00; do odliczenia = min(1000.00; 666.6666666666666666666666667) = 666.6666666666666666666666667, w dół do grosza = 666.66; nieodliczone = 1000.00 - 666.66 = 333.34."
+
+[sprawdzenie.wynik]
+"odliczenie" = "666.66"
+"uzyto_biezace" = "666.66"
+"nieodliczone" = "333.34"

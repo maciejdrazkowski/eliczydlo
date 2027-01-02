@@ -128,3 +128,22 @@ zatrudnia_pracownika = true
 [autor]
 sesja = "619-619-G12-PlacePrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B129"
+dzien = 2027-01-02
+skrot = "87eaf90b51ebfabff25fd2fab513c24d7f29f89a2f46d67ef390fbba341f06dd"
+podstawy = ["DU/2025/620 art. 2 pkt 28", "DU/2025/620 art. 259 ust. 1", "DU/2006/1121 art. 9 i art. 10", "DU/2025/1242 par. 1"]
+rachunek = "FP i FS = 0 (brak obowiazkowych ER/R, podstawa do progu 0); FGS = 0 (brak obowiazkowych ER/R, podstawa 0)."
+
+[sprawdzenie.wynik]
+"fp_fs" = "0.00"
+"fgsp" = "0.00"
+"podstawa_do_progu" = "0.00"
+
+[sprawdzenie.ustalenia]
+"zatrudnia_pracownika" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2006/1121 art. 10; DU/2025/620 art. 265 ust. 1. Tylko drugi rachunek podaje: DU/2006/1121 art. 9 i art. 10; DU/2025/1242 par. 1; DU/2025/620 art. 259 ust. 1."

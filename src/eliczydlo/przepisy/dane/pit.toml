@@ -1724,17 +1724,17 @@ wiersze = [
   { kod = "143", nazwa = "Wyposażenie cyrkowe", stawka = "0.25", symbol = "804", wezszy_niz_rodzaj = true },
 ]
 
-# Od 2027 decyzja wydana po 31.12.2026 zwalnia dochód od miesiąca startu pomocy, a nie od dnia wydania.
+# Decyzja wszczęta od 1.01.2027 zwalnia dochód od miesiąca startu pomocy, a nie od dnia wydania. Wcześniej wszczęta zostaje przy dawnym brzmieniu: od wydania (art. 26 ust. 3 DU/2026/1542).
 [[okres]]
 klucz = "pit.psi_nowe_zasady"
-nazwa = "Zwolnienie z decyzji o wsparciu liczy się od miesiąca startu pomocy"
-gdzie_szukac = "art. 21 ust. 5aa ustawy o PIT w brzmieniu z DU/2026/1542 art. 4 pkt 5 lit. c; art. 26 ust. 1 DU/2026/1542"
+nazwa = "Zwolnienie z decyzji PSI wszczętej od 2027 r. liczy się od miesiąca startu pomocy"
+gdzie_szukac = "art. 21 ust. 5aa ustawy o PIT w brzmieniu z DU/2026/1542 art. 4 pkt 1 lit. c; art. 26 ust. 1 i 3 DU/2026/1542"
 
 [[okres.wersja]]
 od = 2027-01-01
 od_rodzaj = "wprowadzony"
 od_podstawa = { eli = "DU/2026/1542", jednostka = "art. 26 ust. 1" }
-podstawy = [{ eli = "DU/1991/350", jednostka = "art. 21 ust. 5aa" }, { eli = "DU/2026/1542", jednostka = "art. 26 ust. 1" }]
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 21 ust. 5aa" }, { eli = "DU/2026/1542", jednostka = "art. 26 ust. 1" }, { eli = "DU/2026/1542", jednostka = "art. 26 ust. 3" }]
 
 # Zwolnienie SSE w PIT uchylono od 1.01.2027. Przepisu przejściowego dla pkt 63a nie ma.
 [[okres]]

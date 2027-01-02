@@ -125,3 +125,17 @@ rodzaj = "PODWYZSZONA"
 [autor]
 sesja = "555-G1-OrdA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B159"
+dzien = 2027-01-02
+skrot = "61ed44f1668f75f39d1757778fdcb2565e70eb0781b5366bda425e07b99685d1"
+podstawy = ["DU/1997/926 art. 56 § 1", "DU/1997/926 art. 56b pkt 2 lit. a"]
+rachunek = "KOREKTA_PO_ZAWIADOMIENIU: zaniżenie 24031 > 25 % należnej 96120 (24030.00) i > 5 × MW 4806 = 24030 (dzień po terminie 2026-12-31) -> 150 % stawki."
+
+[sprawdzenie.ustalenia]
+"rodzaj" = "PODWYZSZONA"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 56b; DU/1997/926 art. 56b pkt 2; DU/2025/1242 § 1. Tylko drugi rachunek podaje: DU/1997/926 art. 56 § 1; DU/1997/926 art. 56b pkt 2 lit. a."

@@ -191,13 +191,14 @@ def test_udzial_wspolnika_przez_miesiac(przepisy: Przepisy) -> None:
     assert wynik.kwota("dochod_zwolniony").wartosc == Decimal("4000")
 
 
-# PSI po 2026 r. (nowe zasady) zwalnia od miesiąca startu pomocy, więc maj 2027 nie wchodzi, a czerwiec już tak.
+# PSI wszczęta od 2027 r. (nowe zasady) zwalnia od miesiąca startu pomocy, więc maj 2027 nie wchodzi, a czerwiec już tak.
+# Koniec 31.12.2045 mieści się w 15–20 latach od wydania (art. 1 pkt 5 lit. b DU/2026/1542).
 def test_psi_nowe_zasady_od_miesiaca_startu(przepisy: Przepisy) -> None:
     kwoty = {m: _kwoty("1000", "200") for m in range(6, 13)}
     dane = _dane(
-        wszczecie=date(2026, 11, 1),
+        wszczecie=date(2027, 1, 4),
         wydanie=date(2027, 3, 10),
-        koniec=date(2037, 12, 31),
+        koniec=date(2045, 12, 31),
         start=date(2027, 6, 15),
         kwoty=kwoty,
         rok=2027,
@@ -206,6 +207,35 @@ def test_psi_nowe_zasady_od_miesiaca_startu(przepisy: Przepisy) -> None:
     assert wynik.kwota("przychod").wartosc == Decimal("7000")
     assert wynik.kwota("koszty").wartosc == Decimal("1400")
     assert wynik.kwota("dochod_zwolniony").wartosc == Decimal("5600")
+
+
+# Przypadek z uwagi: start pomocy 1.01.2027 jest przed wydaniem 10.03.2027. Luty i wcześniejsze miesiące kończą się
+# przed wydaniem, więc nie wchodzą do zwolnienia. Od marca liczy się dziesięć miesięcy po 1000 i 200 zł: 10 000, 2 000 i 8 000.
+def test_psi_nowe_zasady_miesiac_przed_wydaniem_nie_wchodzi(przepisy: Przepisy) -> None:
+    kwoty = {m: _kwoty("1000", "200") for m in range(1, 13)}
+    dane = _dane(
+        wszczecie=date(2027, 1, 1),
+        wydanie=date(2027, 3, 10),
+        koniec=date(2045, 12, 31),
+        start=date(2027, 1, 1),
+        kwoty=kwoty,
+        rok=2027,
+    )
+    wynik = _policz("psi", dane, przepisy, rok=2027)
+    assert wynik.kwota("przychod").wartosc == Decimal("10000")
+    assert wynik.kwota("koszty").wartosc == Decimal("2000")
+    assert wynik.kwota("dochod_zwolniony").wartosc == Decimal("8000")
+
+
+# Wszczęcie w 2026 r. zostaje przy dawnym brzmieniu (art. 26 ust. 3 DU/2026/1542), nawet gdy decyzja wydana w 2027 r.
+# Zwolnienie liczy się wtedy od wydania, bez dnia startu: od marca (10.03) do grudnia, 10 miesięcy po 1000 i 200 zł.
+def test_psi_wszczete_w_2026_bez_startu_liczy_od_wydania(przepisy: Przepisy) -> None:
+    kwoty = {m: _kwoty("1000", "200") for m in range(1, 13)}
+    dane = _dane(wszczecie=date(2026, 11, 1), wydanie=date(2027, 3, 10), koniec=date(2037, 12, 31), start=None, kwoty=kwoty, rok=2027)
+    wynik = _policz("psi", dane, przepisy, rok=2027)
+    assert wynik.kwota("przychod").wartosc == Decimal("10000")
+    assert wynik.kwota("koszty").wartosc == Decimal("2000")
+    assert wynik.kwota("dochod_zwolniony").wartosc == Decimal("8000")
 
 
 # Czas decyzji PSI: wydanie 10.03.2027 plus 10 lat to 10.03.2037, więc koniec 31.12.2036 jest za krótki.
@@ -217,9 +247,9 @@ def test_psi_koniec_za_krotki_odmawia(przepisy: Przepisy) -> None:
     assert blad.value.pole == "dzien_konca"
 
 
-# Decyzja PSI wydana od 2027 r. bez dnia startu pomocy nie ma od czego liczyć zwolnienia.
+# Decyzja PSI wszczęta od 2027 r. bez dnia startu pomocy nie ma od czego liczyć zwolnienia.
 def test_psi_nowe_zasady_bez_startu_odmawia(przepisy: Przepisy) -> None:
-    dane = _dane(wszczecie=date(2026, 11, 1), wydanie=date(2027, 3, 10), koniec=date(2037, 12, 31), start=None, rok=2027)
+    dane = _dane(wszczecie=date(2027, 1, 4), wydanie=date(2027, 3, 10), koniec=date(2045, 12, 31), start=None, rok=2027)
     with pytest.raises(Odmowa) as blad:
         _policz("psi", dane, przepisy, rok=2027)
     assert blad.value.kod == "pit.psi_brak_startu"

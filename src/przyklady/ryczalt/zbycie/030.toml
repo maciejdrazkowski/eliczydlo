@@ -72,3 +72,18 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 12 ust. 1 pkt 7. Tylko drugi rachunek podaje: DU/1998/930 art. 12 ust. 5 i ust. 14."
+
+[sprawdzenie]
+sesja = "B174"
+dzien = 2027-01-02
+skrot = "ea6e68e8d54133e4557260ac837daced36148a35ab2643f80a8ab69e887f0958"
+podstawy = ["DU/1998/930 art. 12 ust. 1 pkt 7 lit. f"]
+rachunek = "Spółka cywilna (opodatkowanie U_WSPOLNIKOW), liczona sama spółka: 40000.00 x 3 % = 1200.00."
+
+[sprawdzenie.wynik]
+"przychod_zbycia" = "40000.00"
+"stawka" = "0.03"
+
+[sprawdzenie.ustalenia]
+"punkt" = "P7"
+"sposob" = "ryczalt"

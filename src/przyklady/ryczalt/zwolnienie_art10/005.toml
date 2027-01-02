@@ -29,3 +29,14 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 21 ust. 1 pkt 152-154; DU/1998/930 art. 10."
+
+[sprawdzenie]
+sesja = "B174"
+dzien = 2027-01-02
+skrot = "a24e5993b130ec07de37f07d2fbe9a11fbc537a51e950fe19037253f4310ce96"
+podstawy = ["DU/1998/930 art. 10", "DU/1991/350 art. 21 ust. 1 pkt 154"]
+rachunek = "Pkt 154 zwalnia się do limitu 85 528 zł w PIT, nie z ryczałtu."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.zwolnienie_do_limitu"
+pole = "kod"

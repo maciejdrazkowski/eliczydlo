@@ -185,3 +185,20 @@ cytat = "Jeżeli uprawnienie albo obowiązek odpowiednio zwiększenia lub zmniej
 [autor]
 sesja = "263-E11-Pit-ZleDlugi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B146"
+dzien = 2027-01-02
+skrot = "63a2fd1f9c6a1c22d778ce76786bbc2463d2613e2a55312fe874edf48e6a5cc3"
+podstawy = ["DU/1991/350 art. 26i ust. 1 pkt 1", "DU/1991/350 art. 26i ust. 5", "DU/1991/350 art. 26i ust. 10", "DU/1991/350 art. 26i ust. 10 pkt 2"]
+rachunek = "Ulga 0.00 w zeznaniu 2026: przypada na rok 2027; wartość 10000.00 × 12300.00 / 12300.00 × 1 / 1 = 10000.00."
+
+[sprawdzenie.wynik]
+"kwota_ulgi" = "0"
+
+[sprawdzenie.ustalenia]
+"powod" = "pozniejszy_rok"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 26i ust. 1; DU/1991/350 art. 26i ust. 11; DU/1991/350 art. 26i ust. 14. Tylko drugi rachunek podaje: DU/1991/350 art. 26i ust. 1 pkt 1; DU/1991/350 art. 26i ust. 10; DU/1991/350 art. 26i ust. 5."

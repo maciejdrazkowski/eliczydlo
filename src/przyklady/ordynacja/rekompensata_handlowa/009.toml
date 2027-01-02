@@ -104,3 +104,20 @@ dzien_kursu = 2026-08-31
 [autor]
 sesja = "324-E35-OrdC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B157"
+dzien = 2027-01-02
+skrot = "ca156fa77c79f6f55668d2a7de87f9e17fab90ade7eac24f612b6d178faa334e"
+podstawy = ["DU/2013/403 art. 10 ust. 1 pkt 1", "DU/2013/403 art. 10 ust. 1a"]
+rachunek = "40 EUR × 4.2561 = 170.244 zł → 170.24 zł (zaokrąglenie do grosza od połowy)."
+
+[sprawdzenie.wynik]
+"rekompensata" = "170.24"
+
+[sprawdzenie.ustalenia]
+"dzien_kursu" = 2026-08-31
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2013/403 art. 10 ust. 1."

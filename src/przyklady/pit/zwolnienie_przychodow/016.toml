@@ -162,3 +162,25 @@ wiek = 2025-01-01
 [autor]
 sesja = "E53-PitZwolnienieA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B146"
+dzien = 2027-01-02
+skrot = "6132f0539db09cd73a7072597c38f9452faf62b080203b4068b76604b25c3c8f"
+podstawy = ["DU/1991/350 art. 21 ust. 1 pkt 154", "DU/1991/350 art. 21 ust. 44"]
+rachunek = "Limit 85528.00 − zwolnione u płatników 0.00 = 85528.00; powrót 0.00 (przychody 0.00), rodzina 0.00 (przychody 0.00), senior 0.00 (przychody 0.00); pozostało 85528.00."
+
+[sprawdzenie.wynik]
+"zwolnione_powrot" = "0.00"
+"zwolnione_rodzina" = "0.00"
+"zwolnione_senior" = "0.00"
+"zwolnione_dzialalnosc" = "0.00"
+"limit_pozostaly" = "85528.00"
+
+[sprawdzenie.ustalenia]
+"prawo" = false
+"wiek" = 2025-01-01
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 21 ust. 1; DU/1991/350 art. 21 ust. 1 pkt 152; DU/1991/350 art. 21 ust. 1 pkt 153."

@@ -26,7 +26,7 @@ from eliczydlo.moduly.vat.dane_pojazd import (
     ZmienPrzeznaczenie,
     Zmiana,
 )
-from eliczydlo.moduly.vat.dane_wpis import NowyWpis, PrawoOdliczenia, RodzajWpisu
+from eliczydlo.moduly.vat.dane_wpis import KwotaPola, NowyWpis, PrawoOdliczenia, RodzajWpisu
 from eliczydlo.moduly.vat.podstawy import VAT_86A_5_1, VAT_86A_5_2A, VAT_86A_5_2B
 from eliczydlo.przepisy.zbior import wczytaj
 from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, OkresCech, Opodatkowanie, StatusVat
@@ -474,7 +474,11 @@ def _zakup(k: Kontekst, pojazd: int, okres: Okres, podatek: Decimal, udzial: Dec
         data_powrotu=None,
         call_off_id=None,
         wylaczenie_id=None,
-        kwoty=(),
+        # Zakup środka trwałego: K_40 to netto, K_41 to podatek naliczony przysługujący do odliczenia (podatek * udział).
+        kwoty=(
+            KwotaPola("K_40", Decimal("80000.00")),
+            KwotaPola("K_41", (podatek * udzial).quantize(Decimal("0.01"))),
+        ),
         oznaczenia=(),
     )
     with transakcja(k.conn):

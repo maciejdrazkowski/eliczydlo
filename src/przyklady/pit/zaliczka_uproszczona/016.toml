@@ -30,8 +30,8 @@ od = 2026-12-01
 do = 2026-12-31
 
 [[dane.zlozone_rok_wczesniej]]
-rok_dochodu = "2025"
-zlozono = 2026-04-20
+rok_dochodu = "2024"
+zlozono = 2025-04-20
 dochod = "120000.00"
 
 [[fakt]]

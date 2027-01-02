@@ -47,7 +47,7 @@ def _ryzyko(r: Rachunek, d: DaneRachunku) -> bool:
         r, "dostawca_nieczynny", "Dostawca nie jest czynnym podatnikiem VAT", not d.dostawca_czynny, OP_117BA_1,
     ):
         return False
-    # Art. 117ba § 3 pkt 1 wyłącza transakcje spoza art. 19 Prawa przedsiębiorców, czyli do 15 000 zł włącznie.
+    # Wyłączenie obejmuje transakcje spoza progu z Prawa przedsiębiorców, czyli do 15 000 zł włącznie.
     prog = r.przepis("pit.platnosc_prog_rachunku")
     wartosc = r.dana("wartosc_transakcji", "Wartość transakcji brutto", d.wartosc_transakcji, Jednostka.ZL)
     if r.porownaj(

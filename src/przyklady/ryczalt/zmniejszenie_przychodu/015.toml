@@ -41,3 +41,17 @@ dzien = 2027-01-02
 eli = "DU/1998/930"
 jednostka = "art. 6 ust. 1"
 cytat = "Opodatkowaniu ryczałtem od przychodów ewidencjonowanych podlegają przychody osób fizycznych lub przedsiębiorstw w spadku z pozarolniczej działalności gospodarczej"
+
+[sprawdzenie]
+sesja = "B174"
+dzien = 2027-01-02
+skrot = "7a5fc1ed5ccdf5798f2e91c949a6e0373e6e934c3a7a4105130e570598ac21cc"
+podstawy = ["DU/1998/930 art. 11 ust. 4 pkt 1; ust. 5"]
+rachunek = "Spółka z o.o. na CIT: ryczałt nie dotyczy tej formy."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.spolka_zoo"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 6 ust. 1. Tylko drugi rachunek podaje: DU/1998/930 art. 11 ust. 4 pkt 1; ust. 5."

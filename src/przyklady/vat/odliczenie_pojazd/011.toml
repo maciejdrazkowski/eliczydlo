@@ -20,32 +20,35 @@ eli = "DU/2004/535"
 jednostka = "art. 86a ust. 4 pkt 1"
 cytat = "sposób wykorzystywania tych pojazdów przez podatnika, zwłaszcza określony w ustalonych przez niego zasadach ich używania, dodatkowo potwierdzony prowadzoną przez podatnika dla tych pojazdów ewidencją przebiegu pojazdu, wyklucza ich użycie do celów niezwiązanych z działalnością gospodarczą"
 
-[[podstawa]]
-eli = "DU/2004/535"
-jednostka = "art. 86a ust. 13"
-cytat = "W przypadku niezłożenia w terminie informacji, o której mowa w ust. 12, uznaje się, że pojazd samochodowy jest wykorzystywany wyłącznie do działalności gospodarczej podatnika dopiero od pierwszego dnia miesiąca, w którym podatnik złoży tę informację."
-
 [[pominiete]]
 pole = "pierwszy_wydatek"
 powod = "Od pierwszego dnia miesiąca złożenia wynik jest pełny niezależnie od terminu, więc dzień wydatku nie wchodzi do rachunku."
-podstawy = [2]
+podstawy = [1]
 
 [[pominiete]]
 pole = "przeslanie_jpk"
 powod = "Przesłanie JPK nie wchodzi do rachunku, bo od pierwszego dnia miesiąca złożenia termin nie ma znaczenia."
-podstawy = [2]
+podstawy = [1]
+
+[[rachunek]]
+krok = "ewidencja_potwierdza"
+dzialanie = "ustal"
+z = ["dane.podstawa"]
+wynik = true
+podstawy = [1]
 
 [[rachunek]]
 krok = "udzial"
 dzialanie = "ustal"
 z = ["dane.podstawa", "dane.dzien", "dane.zlozenie_vat26"]
 wynik = "1"
-podstawy = [1, 2]
+podstawy = [1]
 
 [wynik]
 udzial = "1"
 
 [ustalenia]
+ewidencja_potwierdza = true
 
 [autor]
 sesja = "318-E30-VatB"

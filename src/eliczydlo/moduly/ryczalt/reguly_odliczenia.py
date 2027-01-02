@@ -11,10 +11,22 @@ from decimal import Decimal
 from eliczydlo.moduly.ryczalt.dane import ZrodloPrzychodu
 from eliczydlo.moduly.ryczalt.dane_odliczenia import DaneOdliczen
 from eliczydlo.moduly.ryczalt.dane_rozliczenie import CzescRyczaltu
-from eliczydlo.moduly.ryczalt.podstawy import PIT_9_3, RYCZ_11_1, RYCZ_11_1A, RYCZ_11_3, RYCZ_11_3A, RYCZ_21_3
+from eliczydlo.moduly.ryczalt.podstawy import (
+    PIT_9_3,
+    PIT_26_6G,
+    PIT_26H_6,
+    PIT_26HB_7,
+    PIT_26HD_12,
+    RYCZ_11_1,
+    RYCZ_11_1A,
+    RYCZ_11_3,
+    RYCZ_11_3A,
+    RYCZ_21_3,
+)
 from eliczydlo.moduly.ryczalt.reguly_wspolne import OD, PozycjaPodzialu, _podziel, formy_ryczaltu_i_najmu
 from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie, wartosc_tekst
 from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.podstawa import Podstawa
 from eliczydlo.silnik.rachunek import Rachunek
 from eliczydlo.silnik.slad import Kwota, Obliczenie
 from eliczydlo.silnik.wybor import Podmiot, Wybor
@@ -27,7 +39,13 @@ KODY_ODMOW: tuple[str, ...] = (
 
 # Pola, których art. 21 ust. 3 pozwala nie odliczać we wpłacie, bo rozlicza je zeznanie roczne: IKZE i związki
 # (art. 26 ust. 6g PIT), terminal (art. 26hd ust. 12), zabytek (art. 26hb ust. 7) i termomodernizacja (art. 26h ust. 6).
-_ROCZNE = frozenset({"ikze", "zwiazki", "terminal", "zabytki", "termomodernizacja"})
+_PODSTAWY_ROCZNE: dict[str, Podstawa] = {
+    "ikze": PIT_26_6G,
+    "zwiazki": PIT_26_6G,
+    "terminal": PIT_26HD_12,
+    "zabytki": PIT_26HB_7,
+    "termomodernizacja": PIT_26H_6,
+}
 
 # Nazwy kwot wyniku, gdy nie ma części: te same kwoty `uzyte.*` są zerem, żeby wynik miał ten sam kształt.
 _NAZWY_UZYTYCH: tuple[tuple[str, str], ...] = (
@@ -224,26 +242,27 @@ def _policz(r: Rachunek, d: DaneOdliczen) -> Obliczenie:
     }
 
     # Odliczenia tylko z działalności dzielą się na części działalności, z granicą pomniejszoną o odliczenia ogólne (F.2).
+    # Odliczenia ogólne już zawierają stratę części, więc granicę liczy się od przychodu przed stratą (bez podwójnego odjęcia).
     pozycje_d: list[PozycjaPodzialu] = []
-    for czesc, przychod_po in zip(d.czesci, przychod_po_stracie, strict=True):
+    for czesc, przychod in zip(d.czesci, przychody, strict=True):
         if czesc.zrodlo is ZrodloPrzychodu.DZIALALNOSC:
             granica = r.roznica(
                 f"granica_dzialalnosci.{czesc.kod}",
-                f"Przychód po stracie pomniejszony o odliczenia ogólne: {czesc.kod}",
-                przychod_po,
+                f"Przychód pomniejszony o odliczenia ogólne: {czesc.kod}",
+                przychod,
                 ogolne_po_kodzie[czesc.kod],
             )
-            pozycje_d.append(PozycjaPodzialu(czesc.kod, przychod_po, granica))
+            pozycje_d.append(PozycjaPodzialu(czesc.kod, przychod, granica))
     dzialalnosci = _podziel(r, "dzialalnosci", "Odliczenia z działalności", tylko_d, tuple(pozycje_d))
     dzialalnosci_po_kodzie = {pozycja.kod: kwota for pozycja, kwota in zip(pozycje_d, dzialalnosci, strict=True)}
 
-    # Strata jest już w odliczeniach ogólnych danej części, więc od przychodu po stracie odejmuje się tylko odliczenia.
+    # Strata jest już w odliczeniach ogólnych danej części, więc od przychodu przed stratą odejmuje się odliczenia ogólne i z działalności.
     po_odliczeniach: list[Kwota] = []
-    for czesc, przychod_po in zip(d.czesci, przychod_po_stracie, strict=True):
+    for czesc, przychod in zip(d.czesci, przychody, strict=True):
         przed_zerem = r.roznica(
             f"po_odliczeniach_przed_zerem.{czesc.kod}",
             "Przychód po odliczeniach przed zerem",
-            przychod_po,
+            przychod,
             ogolne_po_kodzie[czesc.kod],
             dzialalnosci_po_kodzie.get(czesc.kod, zero),
         )
@@ -320,13 +339,13 @@ def _sprawdz_dane(d: DaneOdliczen) -> None:
 
 def _sprawdz_tylko_w_zeznaniu(d: DaneOdliczen) -> None:
     for pole, wartosc in _kwoty_odliczen(d):
-        if pole in _ROCZNE and wartosc > 0:
+        if pole in _PODSTAWY_ROCZNE and wartosc > 0:
             raise Odmowa(
                 "ryczalt.tylko_w_zeznaniu",
                 "To odliczenie rozlicza dopiero zeznanie roczne.",
                 "Policz zeznanie za rok.",
                 pole=pole,
-                przepisy=(RYCZ_21_3,),
+                przepisy=(RYCZ_21_3, _PODSTAWY_ROCZNE[pole]),
             )
 
 

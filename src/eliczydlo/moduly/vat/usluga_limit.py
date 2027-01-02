@@ -80,7 +80,7 @@ KODY_ODMOW: tuple[str, ...] = (
 )
 
 _RODZAJ_SUMY = "vat_sprzedaz_roku"
-# Pole ewidencji K_10 to sprzedaż zwolniona z art. 43. Art. 113 ust. 2 pkt 2 wyłącza ją z limitu tylko
+# Pole ewidencji K_10 to sprzedaż zwolniona z VAT. Art. 113 ust. 2 pkt 2 wyłącza ją z limitu tylko
 # w części, więc bez oznaczenia rodzaju nie wiadomo, czy wchodzi.
 _POLE_ZWOLNIONE = "K_10"
 _KOD_SUMY = "SUMA"

@@ -38,3 +38,18 @@ podstawy = []
 [autor]
 sesja = "556-G2-OrdB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B161"
+dzien = 2027-01-02
+skrot = "d26f395397253303633ce57c36445fb68c476997c4c4ef5da0be4691a40be381"
+podstawy = ["DU/1997/926 art. 62 § 1, § 1a", "DU/1997/926 art. 55 § 2; art. 63 § 3"]
+rachunek = "Koszty upomnienia albo kwota lub odsetki długu są ujemne."
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.kwota_ujemna"
+pole = "koszty_upomnienia"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1997/926 art. 55 § 2; art. 63 § 3; DU/1997/926 art. 62 § 1, § 1a."

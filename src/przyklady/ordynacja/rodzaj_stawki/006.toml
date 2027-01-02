@@ -112,3 +112,17 @@ dzien = 2027-01-02
 
 [ustalenia]
 rodzaj = "OBNIZONA"
+
+[sprawdzenie]
+sesja = "B159"
+dzien = 2027-01-02
+skrot = "e540d5c87095e94ba40826417a89bd1159e6041b78f582f5aa91b1578d37331c"
+podstawy = ["DU/1997/926 art. 56 § 1", "DU/1997/926 art. 56a § 1 pkt 1", "DU/1997/926 art. 56a § 1 pkt 2"]
+rachunek = "korekta 2025-01-10 <= koniec 6 mies. od upływu terminu 2024-11-25 (2025-05-26): True; zapłata 2025-01-10 <= korekta + 7 dni (2025-01-17): True -> 50 % stawki."
+
+[sprawdzenie.ustalenia]
+"rodzaj" = "OBNIZONA"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5. Tylko drugi rachunek podaje: DU/1997/926 art. 56 § 1."

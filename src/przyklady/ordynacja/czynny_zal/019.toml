@@ -159,3 +159,25 @@ skuteczne = false
 [autor]
 sesja = "606-R5-OrdPrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B151"
+dzien = 2027-01-02
+skrot = "6cf13d12edd1bd2844084c01cd949db76de3ad486b0802baec9b41d0d8db035a"
+podstawy = ["DU/1999/930 art. 16a § 1", "DU/1999/930 art. 16a § 2", "DU/1999/930 art. 16a § 3"]
+rachunek = "Tylko korekta (brak zawiadomienia) -> korekta nieskuteczna; powody: brak_formy=true, nieuiszczone=True."
+
+[sprawdzenie.ustalenia]
+"oczekuje_zaplaty" = false
+"droga" = "korekta"
+"powod_brak_formy" = true
+"powod_brak_okolicznosci" = false
+"powod_wiedza_organu" = false
+"powod_czynnosci_organu" = false
+"powod_wylaczony_sprawca" = false
+"powod_nieuiszczone_uszczuplenie" = true
+"skuteczne" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1999/930 art. 16 § 1; DU/1999/930 art. 16 § 2; DU/1999/930 art. 16 § 4; DU/1999/930 art. 16 § 5 pkt 1; DU/1999/930 art. 16 § 5 pkt 2; DU/1999/930 art. 16 § 6. Tylko drugi rachunek podaje: DU/1999/930 art. 16a § 3."

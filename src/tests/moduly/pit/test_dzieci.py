@@ -11,6 +11,7 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.moduly.pit.dane_dzieci import DaneUlgiNaDzieci, DniMiesiaca, DzieckoUlgi, StanRodziny
+from eliczydlo.moduly.pit.podstawy import PIT_27F_2, PIT_27F_2B
 from eliczydlo.moduly.pit.reguly_dzieci import ULGA_NA_DZIECI
 from eliczydlo.przepisy.zbior import wczytaj
 from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, Opodatkowanie, StatusVat
@@ -197,6 +198,8 @@ def test_dni_dwojga_dzieci_w_tym_samym_miesiacu_odmawia_gdy_prog_odbiera_ulge(pr
         _policz(przepisy, _dane(pierwsze, drugie, dochod="60000"))
     assert blad.value.kod == "pit.dzieci_brak_dnia_wspolnego"
     assert blad.value.pole == "dzieci.0.dni"
+    # Wspólny dzień to art. 27f ust. 2b, a nie sam miesiąc z ust. 2: dwoje dzieci w jednym miesiącu nie wystarcza.
+    assert blad.value.przepisy == (PIT_27F_2, PIT_27F_2B)
 
 
 # Ten sam układ przy dochodzie w progu: 92,67 × 15 ÷ 30 = 46,335 zł i 92,67 × 10 ÷ 30 = 30,89 zł,

@@ -187,3 +187,18 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 22p ust. 1; DU/2018/646 art. 19 pkt 2; DU/2026/1371 art. 3 ust. 2. Tylko drugi rachunek podaje: DU/1991/350 art. 22p ust. 1 pkt 2; DU/2018/646 art. 19 pkt 1–2."
+
+[sprawdzenie]
+sesja = "B140"
+dzien = 2027-01-02
+skrot = "be7bff084d7574e7664d19be51dc744e95971a69ae451d4f3c37a0b82d09c81e"
+podstawy = ["DU/1991/350 art. 22p ust. 1 pkt 2, ust. 2 pkt 1, ust. 4 pkt 1", "DU/2018/646 art. 19 pkt 1-2", "DU/1997/926 art. 117ba § 3 pkt 2"]
+rachunek = "płatność 2026-12-30 (na_dzien), faktura 2027-01-04; koszt 20000.00 x 24600.00 / 24600.00 = 20000.00; naruszenie INNY_RACHUNEK (rachunek spoza wykazu, sprzedawca VAT czynny, brak zawiadomienia); koszty okresu 50000.00 >= 20000.00 => zmniejszenie 20000.00, przychód 0.00"
+
+[sprawdzenie.wynik]
+"kwota_wylaczona" = "20000.00"
+"zmniejszenie_kosztow" = "20000.00"
+"zwiekszenie_przychodu" = "0.00"
+
+[sprawdzenie.ustalenia]
+"naruszenie" = "INNY_RACHUNEK"

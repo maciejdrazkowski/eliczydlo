@@ -102,3 +102,18 @@ bez_odsetek_do = 2027-05-24
 [autor]
 sesja = "646-646-R14-OrdFakty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B151"
+dzien = 2027-01-02
+skrot = "0b63d9ad3d9433e389805b718986504b1a301b35b8bd68caa0d409162562eb32"
+podstawy = ["DU/2016/1947 art. 35cb ust. 1", "DU/2016/1947 art. 35cb ust. 2", "DU/2016/1947 art. 35cb ust. 3", "DU/1997/926 art. 274 § 3"]
+rachunek = "bez odsetek od 2027-05-01 (termin 2027-04-30 + 1 dzien); do 2027-05-24: termin sprzeciwu: doreczenie 2027-05-10 + 14 dni (Ord. art. 274 § 3) = 2027-05-24."
+
+[sprawdzenie.ustalenia]
+"bez_odsetek_od" = 2027-05-01
+"bez_odsetek_do" = 2027-05-24
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 1; DU/1997/926 art. 12 § 5. Tylko drugi rachunek podaje: DU/2016/1947 art. 35cb ust. 1; DU/2016/1947 art. 35cb ust. 3."

@@ -66,3 +66,17 @@ dzien = 2027-01-02
 
 [ustalenia]
 rodzaj = "PODSTAWOWA"
+
+[sprawdzenie]
+sesja = "B159"
+dzien = 2027-01-02
+skrot = "e15c889ef46fc24cd6305ff0800e2fc1309871c6490a6133305d89df6cd72a20"
+podstawy = ["DU/1997/926 art. 56 § 1"]
+rachunek = "UJAWNIONE_W_KONTROLI: brak podstaw do 56a i 56b -> stawka podstawowa."
+
+[sprawdzenie.ustalenia]
+"rodzaj" = "PODSTAWOWA"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 56b."

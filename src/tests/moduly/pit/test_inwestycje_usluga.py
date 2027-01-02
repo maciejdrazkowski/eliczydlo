@@ -101,6 +101,41 @@ def _wpisz_luty_i_marzec(k: Kontekst, inwestycja_id: int) -> tuple[int, int]:
     return luty, marzec
 
 
+# Decyzja PSI wszczęta i wydana w 2027 r. bez dnia startu pomocy nie zapisuje się: nowe zasady liczyłyby zwolnienie od startu.
+def test_zapis_psi_wszczetej_od_2027_bez_startu_odmawia(k: Kontekst) -> None:
+    with pytest.raises(Odmowa) as blad:
+        usluga.dodaj_inwestycje(
+            k,
+            podstawa=PodstawaZwolnienia.PSI,
+            numer="PSI-1/2027",
+            dzien_wszczecia=date(2027, 1, 4),
+            dzien_wydania=date(2027, 3, 10),
+            dzien_konca=date(2045, 12, 31),
+            rodzaj_pomocy=RodzajPomocy.INWESTYCJA,
+            dzien_startu_pomocy=None,
+            max_pomoc=Decimal("100000"),
+        )
+    assert blad.value.kod == "pit.psi_brak_startu"
+    assert blad.value.pole == "dzien_startu_pomocy"
+
+
+# Decyzja PSI wszczęta w 2026 r., a wydana w 2027 r., zostaje przy dawnym brzmieniu (art. 26 ust. 3 DU/2026/1542),
+# więc dzień startu nie jest wymagany i zapis przechodzi.
+def test_zapis_psi_wszczetej_w_2026_bez_startu_przechodzi(k: Kontekst) -> None:
+    inwestycja_id = usluga.dodaj_inwestycje(
+        k,
+        podstawa=PodstawaZwolnienia.PSI,
+        numer="PSI-2/2026",
+        dzien_wszczecia=date(2026, 11, 1),
+        dzien_wydania=date(2027, 3, 10),
+        dzien_konca=date(2037, 12, 31),
+        rodzaj_pomocy=RodzajPomocy.INWESTYCJA,
+        dzien_startu_pomocy=None,
+        max_pomoc=Decimal("100000"),
+    )
+    assert inwestycja_id > 0
+
+
 # Data decyzji musi iść po sobie: wszczęcie, wydanie, koniec.
 def test_dodaj_z_zla_kolejnoscia_dat_odmawia(k: Kontekst) -> None:
     with pytest.raises(Odmowa) as blad:

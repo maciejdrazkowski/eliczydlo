@@ -128,3 +128,21 @@ jak_pracownik = false
 [autor]
 sesja = "619-619-G12-PlacePrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B130"
+dzien = 2027-01-02
+skrot = "948734c033722222493226069cce4da146e991f9bdf5b1a1bade44196673b94c"
+podstawy = ["DU/1998/887 art. 9 ust. 1c", "DU/1998/887 art. 6 ust. 1 pkt 19", "DU/1998/887 art. 12 ust. 2", "DU/2004/2135 art. 66 ust. 1 pkt 1 lit. e", "DU/2004/2135 art. 82 ust. 1"]
+rachunek = "zlecenie 0,00 przy zasiłku macierzyńskim (art. 9 ust. 1c: obowiązek z zasiłku); emerytalne, rentowe i chorobowe z tej umowy BRAK (brak wniosku); wypadkowe BRAK (art. 12 ust. 2); zdrowotne z tej umowy TAK (art. 66 ust. 1 pkt 1 lit. e, wiek 35 lat, nie dotyczy art. 6 ust. 4; art. 82 ust. 1); składka z tej umowy 0,00 (podstawa 0,00)."
+
+[sprawdzenie.ustalenia]
+"emerytalne_rentowe" = "BRAK"
+"chorobowe" = "BRAK"
+"wypadkowe" = false
+"zdrowotne" = true
+"jak_pracownik" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/887 art. 12 ust. 1. Tylko drugi rachunek podaje: DU/1998/887 art. 12 ust. 2; DU/1998/887 art. 6 ust. 1 pkt 19; DU/2004/2135 art. 66 ust. 1 pkt 1 lit. e; DU/2004/2135 art. 82 ust. 1."

@@ -51,3 +51,17 @@ podstawy = []
 [autor]
 sesja = "556-G2-OrdB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B151"
+dzien = 2027-01-02
+skrot = "75888bfefadd9b2694094edbca4165632e6d8669485332d29cf32a2a5a8bcd54"
+podstawy = ["DU/1997/926 art. 61 § 1", "DU/1997/926 art. 61 § 3 pkt 1"]
+rachunek = "ksiega=EWIDENCJA_RYCZALTU: art. 61 § 1 dotyczy podatnikow obowiazanych do ksiegi rachunkowej lub KPiR, nie ewidencji ryczaltu; gotowka dopuszczalna."
+
+[sprawdzenie.ustalenia]
+"dozwolona" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1997/926 art. 61 § 3 pkt 1."

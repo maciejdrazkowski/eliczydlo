@@ -1,0 +1,73 @@
+opis = "Zmiana na firmowe 30.09.2026 przed miesiącem nabycia pojazdu w maju 2027: odmowa, bo nie ma czego korygować."
+na_dzien = 2026-09-30
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zmiana = "NA_FIRMOWE"
+podatek = "5750"
+wartosc_poczatkowa = "23000"
+udzial_przed = "0.50"
+proporcja = "1"
+
+[dane.miesiac_nabycia]
+od = 2027-05-01
+do = 2027-05-31
+
+[dane.miesiac_zmiany]
+od = 2026-09-01
+do = 2026-09-30
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 90b ust. 1"
+cytat = "w ciągu 60 miesięcy, licząc od miesiąca, w którym odpowiednio nabyto, dokonano importu lub oddano do używania pojazd samochodowy"
+
+[[pominiete]]
+pole = "zmiana"
+powod = "Odmowa zapada przed rachunkiem, rodzaj zmiany nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "podatek"
+powod = "Odmowa zapada przed rachunkiem, kwota podatku nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "wartosc_poczatkowa"
+powod = "Odmowa zapada przed rachunkiem, próg wartości nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "miesiac_zmiany"
+powod = "Odmowa zapada przed rachunkiem, termin zmiany nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "miesiac_nabycia"
+powod = "Odmowa zapada przed rachunkiem, okres korekty nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "udzial_przed"
+powod = "Odmowa zapada przed rachunkiem, udział przed zmianą nie wchodzi do rachunku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "proporcja"
+powod = "Odmowa zapada przed rachunkiem, proporcja nie wchodzi do rachunku."
+podstawy = [1]
+
+[odmowa]
+kod = "vat.zmiana_przed_nabyciem"
+pole = "miesiac_zmiany"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "177-U1-VatPojazd"
+dzien = 2027-01-02
