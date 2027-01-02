@@ -52,7 +52,7 @@ def przychod_wpisu_czynny(r: Rachunek, d: DaneWpisu) -> Obliczenie:
             "ryczalt.kwota_niedodatnia",
             "Kwota musi być większa od zera.",
             "Popraw kwotę. Zwrot lub rabat zapisz jako zmniejszenie przychodu.",
-            pole="kwota",
+            pole="kwota_dowodu",
         )
     vat_nalezny = d.vat_nalezny
     if vat_nalezny is None:

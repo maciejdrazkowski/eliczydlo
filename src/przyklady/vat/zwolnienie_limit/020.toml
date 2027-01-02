@@ -1,0 +1,69 @@
+opis = "Poprzedni rok sprzedał 250 000 zł, ponad limit, choć w bieżącym roku sprzedaż 500 zł; zwolnienia nie ma."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+
+[[dane.czynnosci]]
+id = "C0"
+dzien = 2026-03-31
+rodzaj = "SPRZEDAZ_KRAJOWA"
+wartosc_bez_podatku = "230000.00"
+
+[[dane.czynnosci]]
+id = "C1"
+dzien = 2026-09-30
+rodzaj = "SPRZEDAZ_DO_UE"
+wartosc_bez_podatku = "20000.00"
+
+[[dane.czynnosci]]
+id = "C2"
+dzien = 2027-06-30
+rodzaj = "SPRZEDAZ_KRAJOWA"
+wartosc_bez_podatku = "500.00"
+
+[[fakt]]
+id = "limit"
+klucz = "vat.limit_zwolnienia"
+wartosc = "240000"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 1"
+cytat = "nie przekroczyła w poprzednim ani bieżącym roku podatkowym kwoty 240 000 zł"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 2 pkt 22"
+cytat = "odpłatną dostawę towarów i odpłatne świadczenie usług na terytorium kraju, eksport towarów oraz wewnątrzwspólnotową dostawę towarów"
+
+[[rachunek]]
+krok = "wartosc_poprzedniego_roku"
+dzialanie = "suma"
+z = ["dane.czynnosci.0.wartosc_bez_podatku", "dane.czynnosci.1.wartosc_bez_podatku"]
+wynik = "250000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "poprzedni_rok_ponad_limit"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.wartosc_poprzedniego_roku", "fakt.limit"]
+wynik = true
+podstawy = [1]
+
+[wynik]
+wartosc_poprzedniego_roku = "250000.00"
+
+[ustalenia]
+zwolnienie = false
+poprzedni_rok_ponad_limit = true
+
+[autor]
+sesja = "169-E1-PrzykladyVatA"
+dzien = 2027-01-02

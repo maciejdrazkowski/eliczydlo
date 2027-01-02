@@ -1,0 +1,36 @@
+pytanie = "Czy zmiana prawa do odliczenia VAT od zakupu wymaga korekty, w jakiej kwocie i od którego dnia ją ująć? Dzień zmiany to dzień zdarzenia, na ten dzień czyta się przepisy."
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "rodzaj zakupu: środek trwały ruchomy, nieruchomość, towar lub materiał albo pozostałe rzeczy używane"
+kierunek = "NABYCIE_PRAWA albo UTRATA_PRAWA"
+podatek = "VAT z faktury zakupu"
+odliczono_przy_zakupie = "czy VAT przy zakupie odliczono; brak, gdy nie wiadomo"
+wartosc_poczatkowa = "wartość początkowa środka trwałego; brak dla towaru i rzeczy używanych"
+rok_oddania = "rok oddania środka do używania; brak, gdy nie dotyczy"
+rok_pierwszej_korekty = "rok zmiany prawa, od którego liczy się okres korekty"
+proporcja_roku_zmiany = "proporcja sprzedaży za rok zmiany; brak, gdy zmiana przypada na cały rok"
+koniec_okresu_oddania = "koniec okresu oddania do używania; brak dla środków z rokiem oddania"
+niewykorzystany = "czy towar był niewykorzystany w dniu zmiany"
+jednorazowo = "czy korekta ma być dokonana jednorazowo"
+
+[kwoty]
+kwota_razem = "Korekta razem"
+kwota_roczna = "Korekta za jeden pełny rok"
+lata_pozostale = "Pozostałe lata korekty"
+czesc_roku_zmiany = "Część korekty za rok zmiany, według proporcji"
+rata_roku_zmiany = "Korekta za rok zmiany"
+
+[ustalenia]
+korekta = "Zmiana prawa wymaga korekty"
+kierunek = "Korekta zwiększa albo zmniejsza odliczenie"
+pierwszy_dzien_ujecia = "Pierwszy dzień okresu, w którym ująć korektę"
+
+[odmowy]
+"vat.brak_dnia_oddania" = "brak roku albo dnia oddania do używania"
+"vat.brak_odpowiedzi_o_odliczeniu" = "nie wiadomo, czy VAT przy zakupie odliczono"
+"vat.brak_odpowiedzi_o_wykorzystaniu" = "nie wiadomo, czy towar był niewykorzystany"
+"vat.brak_proporcji_roku" = "zmiana nie przypada na cały rok, a brak proporcji sprzedaży za rok zmiany"
+"vat.brak_wartosci_poczatkowej" = "brak wartości początkowej środka trwałego"
+"vat.jednorazowo_tylko_utrata" = "korekta jednorazowa przy nabyciu prawa"
+"vat.tylko_czynny" = "firma jest zwolniona z VAT, a reguła dotyczy czynnego podatnika"

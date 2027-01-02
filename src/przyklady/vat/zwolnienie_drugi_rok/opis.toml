@@ -2,21 +2,23 @@ pytanie = "Czy podatnik, który rozpoczął działalność w poprzednim roku, mo
 dzien = "koniec_okresu"
 
 [pola]
-pierwsza_czynnosc = "dzień pierwszej czynności z art. 5, nie dzień wpisu do CEIDG albo KRS"
+pierwsza_czynnosc = "dzień pierwszej czynności z art. 5, nie dzień wpisu do CEIDG albo KRS; musi przypadać w roku poprzednim względem roku badania"
 czynnosci = "lista sprzedaży z datą, rodzajem i wartością bez podatku"
 
 [kwoty]
-limit_proporcjonalny_grosze = "Limit za okres działalności"
+limit_proporcjonalny_grosze = "Limit za okres działalności w roku poprzednim"
 wartosc_poprzedniego_roku = "Sprzedaż w poprzednim roku"
-wartosc_sprzedazy = "Sprzedaż w tym roku do limitu"
-nadwyzka = "Kwota ponad limit"
+wartosc_sprzedazy = "Sprzedaż w tym roku do limitu; przy przekroczeniu sprzedaż do czynności, która przekroczyła limit; klucza nie ma, gdy poprzedni rok przekroczył limit"
+nadwyzka = "Kwota ponad limit w tym roku; klucza nie ma, gdy sprzedaż mieści się w limicie albo poprzedni rok przekroczył limit"
 
 [ustalenia]
 zwolnienie = "Zwolnienie z VAT przysługuje"
 poprzedni_rok_ponad_limit = "Poprzedni rok przekroczył limit"
-czynnosc_przekraczajaca = "Sprzedaż, która przekroczyła limit"
+czynnosc_przekraczajaca = "Sprzedaż, która przekroczyła limit; klucza nie ma, gdy poprzedni rok przekroczył limit albo sprzedaż mieści się w limicie"
+dzien_utraty = "Dzień czynności, która przekroczyła limit; klucza nie ma, gdy poprzedni rok przekroczył limit albo sprzedaż mieści się w limicie"
 
 [odmowy]
+"vat.czynnosc_poza_latami" = "sprzedaż ma datę spoza roku poprzedniego i roku badania albo po dniu badania"
 "vat.czynnosc_przed_pierwsza" = "jest sprzedaż wcześniejsza niż podany dzień pierwszej sprzedaży"
 "vat.limit_czynny" = "podatnik jest czynny, zwolnienie z limitu nie dotyczy"
 "vat.rozpoczecie_inny_rok" = "pierwsza sprzedaż nie przypada w roku poprzednim względem roku badania"

@@ -7,7 +7,7 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.moduly.ordynacja.podstawy import OP_63_1
-from eliczydlo.moduly.pit.dane_ipbox import CzescPrawa, IpBox, PrawoRoku, ResztaIp
+from eliczydlo.moduly.pit.dane_ipbox import CzescPrawa, DaninaIp, IpBox, PrawoRoku, ResztaIp, RokUtraconego, UtrataPrawa
 from eliczydlo.moduly.pit.podstawy import (
     PIT_8_2_2,
     PIT_26E_8,
@@ -17,14 +17,17 @@ from eliczydlo.moduly.pit.podstawy import (
     PIT_30CA_10,
     PIT_30CA_13,
     PIT_30CB_3,
+    PIT_30H_2,
 )
 from eliczydlo.moduly.pit.reguly_br import br_wybor
+from eliczydlo.silnik.firma import Opodatkowanie
 from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie
 from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.podstawa import Podstawa
 from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Kwota, Obliczenie
-from eliczydlo.silnik.wybor import Wybor
+from eliczydlo.silnik.wybor import Brak, Gdy, Podmiot, Stan, Wiersz, Wybor
 
 KODY_ODMOW: tuple[str, ...] = ("pit.ip_box_bez_kosztow",)
 
@@ -292,4 +295,135 @@ IP_BOX: Wybor[IpBox] = br_wybor(
     "pit.ip_box", ip_box, od=OD_IP_BOX, podstawa_ryczaltu=(PIT_30CB_3,)
 )
 
-WYBORY: tuple[Wybor[IpBox], ...] = (IP_BOX,)
+
+@dataclass(frozen=True, slots=True)
+class _RokUtraty:
+    kwalifikowany: Kwota
+    # None: rok bez dodatniej podstawy nie ma części, więc nie wchodzi do podatku.
+    podatek: Kwota | None
+
+
+def utrata(r: Rachunek, d: UtrataPrawa) -> Obliczenie:
+    lata = tuple(_rok_utraty(r, rok) for rok in d.lata)
+    kwalifikowane = r.suma(
+        "kwalifikowane",
+        "Kwalifikowane dochody z lat od zgłoszenia",
+        *(rok.kwalifikowany for rok in lata),
+        przepisy=(PIT_30CA_13,),
+    )
+    dochod = r.zaokraglij(
+        "dochod_do_doliczenia",
+        "Dochód do doliczenia w roku utraty",
+        kwalifikowane,
+        Zaokraglenie.GROSZ_OD_POLOWY,
+        (PIT_30CA_13,),
+    )
+    podatki = r.suma(
+        "podatki_lat",
+        "Podatki z lat od zgłoszenia",
+        *(p for p in (rok.podatek for rok in lata) if p is not None),
+        przepisy=(PIT_30CA_13,),
+    )
+    podatek = r.zaokraglij(
+        "podatek_do_odliczenia",
+        "Podatek do odliczenia w roku utraty",
+        podatki,
+        Zaokraglenie.GROSZ_OD_POLOWY,
+        (PIT_30CA_13,),
+    )
+    return r.wynik(dochod, podatek)
+
+
+def _rok_utraty(r: Rachunek, rok: RokUtraconego) -> _RokUtraty:
+    kwalifikowany = r.dana(
+        f"kwalifikowany.{rok.rok}", f"Kwalifikowany dochód za {rok.rok} r.", rok.kwalifikowany, Jednostka.ZL
+    )
+    if rok.podstawa_surowa <= 0:
+        return _RokUtraty(kwalifikowany=kwalifikowany, podatek=None)
+    podstawa = r.dana(
+        f"podstawa_surowa.{rok.rok}", f"Podstawa z IP Box za {rok.rok} r.", rok.podstawa_surowa, Jednostka.ZL
+    )
+    podatek_roku = r.dana(
+        f"podatek_roku.{rok.rok}", f"Podatek z IP Box za {rok.rok} r.", rok.podatek, Jednostka.ZL
+    )
+    czesc = r.iloraz(
+        f"czesc.{rok.rok}", f"Część dochodu za {rok.rok} r. w podstawie", kwalifikowany, podstawa, (PIT_30CA_13,)
+    )
+    # Część ponad jeden daje podatek ponad cały, więc zostaje mniejsza z obu kwot.
+    podatek_czesci = r.iloczyn(
+        f"podatek_czesci.{rok.rok}", f"Podatek za {rok.rok} r. w części", podatek_roku, czesc, przepisy=(PIT_30CA_13,)
+    )
+    podatek = r.mniejsza(
+        f"podatek.{rok.rok}",
+        f"Podatek za {rok.rok} r. do odliczenia",
+        podatek_czesci,
+        podatek_roku,
+        przepisy=(PIT_30CA_13,),
+    )
+    return _RokUtraty(kwalifikowany=kwalifikowany, podatek=podatek)
+
+
+# Przy ryczałcie przepis każe rozliczyć dawny dochód według art. 27 albo 30c, więc obowiązek zostaje, a program go nie liczy.
+_UKLAD_UTRATY = br_wybor("pit.ip_box_utrata", utrata, od=OD_IP_BOX)
+IP_UTRATA: Wybor[UtrataPrawa] = Wybor(
+    klucz="pit.ip_box_utrata",
+    od=OD_IP_BOX,
+    wiersze=(
+        _UKLAD_UTRATY.wiersze[0],
+        Brak(
+            gdy=Gdy(opodatkowanie=(Opodatkowanie.RYCZALT,)),
+            stan=Stan.NIEOBSLUGIWANE,
+            kod="pit.ip_box_utrata_ryczalt",
+            komunikat="Trzeba rozliczyć podatek 5 % z wcześniejszych lat.",
+            co_dalej="Program tego nie liczy przy ryczałcie. Ustal rozliczenie z doradcą.",
+            okno=Okno(OD_IP_BOX, None),
+            przepisy=(PIT_30CA_13,),
+        ),
+        *_UKLAD_UTRATY.wiersze[2:],
+    ),
+    dotyczy=(Podmiot.FIRMA, Podmiot.WSPOLNIK),
+)
+
+
+def danina_do_2026(r: Rachunek, d: DaninaIp) -> Obliczenie:
+    # Do końca 2026 r. art. 30h ust. 2 nie wymienia art. 30ca, więc dochód z IP Box nie wchodzi do podstawy daniny.
+    return r.wynik(
+        r.zero(
+            "ip_box_danina",
+            "Podstawa daniny z IP Box",
+            "Dochód z IP Box nie wchodzi do podstawy daniny przed 2027 r.",
+            (PIT_30H_2,),
+        )
+    )
+
+
+def danina_od_2027(r: Rachunek, d: DaninaIp) -> Obliczenie:
+    # Od 2027 r. art. 30h ust. 2 wymienia art. 30ca ust. 3, więc cały dochód z IP Box wchodzi do podstawy daniny.
+    podstawa = r.dana("podstawa", "Podstawa z IP Box", d.podstawa, Jednostka.ZL)
+    return r.wynik(r.suma("ip_box_danina", "Podstawa daniny z IP Box", podstawa, przepisy=(PIT_30H_2,)))
+
+
+# Okna daniny zaczynają się 1.01.2022 jak układ B+R, bo tabela musi mieć wiersz w każdym dniu od swojego początku.
+OD_DANINY = date(2022, 1, 1)
+# Z tego układu bierzemy tylko odmowy dla form, bo dwa wiersze daniny zastępują jego wiersz z regułą.
+_UKLAD_DANINY = br_wybor("pit.ip_box_do_daniny", danina_od_2027, od=OD_DANINY, podstawa_ryczaltu=(PIT_30H_2,))
+IP_DO_DANINY: Wybor[DaninaIp] = Wybor(
+    klucz="pit.ip_box_do_daniny",
+    od=OD_DANINY,
+    wiersze=(
+        Wiersz(
+            gdy=Gdy(opodatkowanie=(Opodatkowanie.SKALA, Opodatkowanie.LINIOWY)),
+            regula=danina_do_2026,
+            okno=Okno(OD_DANINY, date(2026, 12, 31)),
+        ),
+        Wiersz(
+            gdy=Gdy(opodatkowanie=(Opodatkowanie.SKALA, Opodatkowanie.LINIOWY)),
+            regula=danina_od_2027,
+            okno=Okno(date(2027, 1, 1), None),
+        ),
+        *_UKLAD_DANINY.wiersze[1:],
+    ),
+    dotyczy=(Podmiot.FIRMA, Podmiot.WSPOLNIK),
+)
+
+WYBORY: tuple[Wybor[IpBox] | Wybor[UtrataPrawa] | Wybor[DaninaIp], ...] = (IP_BOX, IP_UTRATA, IP_DO_DANINY)

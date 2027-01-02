@@ -1,0 +1,31 @@
+opis = "Firma czynna z VAT: z dowodu 100 zł z VAT 99,99 zł przychód wynosi 0,01 zł, bo VAT jest tuż poniżej kwoty."
+na_dzien = 2027-03-15
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "CZYNNY"
+
+[dane]
+kwota_dowodu = "100.00"
+vat_nalezny = "99.99"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 1"
+cytat = "U podatników dokonujących sprzedaży towarów i usług opodatkowanych podatkiem od towarów i usług za przychód z tej sprzedaży uważa się przychód pomniejszony o należny podatek od towarów i usług."
+
+[[rachunek]]
+krok = "przychod"
+dzialanie = "roznica"
+z = ["dane.kwota_dowodu", "dane.vat_nalezny"]
+wynik = "0.01"
+podstawy = [1]
+
+[wynik]
+przychod = "0.01"
+
+[autor]
+sesja = "173-E5-PrzykladyRyczaltZus"
+dzien = 2027-01-02

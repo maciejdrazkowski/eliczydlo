@@ -1,0 +1,77 @@
+opis = "Przychód 100 zł z punktu 1 z 31.12.2026 podlega stawce 17 %."
+na_dzien = 2026-12-31
+brak = ["wczesniej_punkt4"]
+
+[[pominiete]]
+pole = "punkt"
+powod = "Punkt wybiera stawkę, a kwota w rachunku liczy się z przychodu."
+podstawy = [1]
+
+[[pominiete]]
+pole = "zrodlo"
+powod = "Źródło wybiera zasady stawki, a kwota w rachunku liczy się z przychodu."
+podstawy = [1]
+
+[[pominiete]]
+pole = "powiazany"
+powod = "Czy płaci podmiot powiązany wpływa tylko na stawkę nadwyżki, a nie wchodzi do kwoty."
+podstawy = [1]
+
+[[pominiete]]
+pole = "limit_malzonkow"
+powod = "Oświadczenie małżonków wybiera limit, a nie wchodzi do kwoty."
+podstawy = [1]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+punkt = "1"
+zrodlo = "dzialalnosc"
+przychod = "100.00"
+powiazany = false
+limit_malzonkow = false
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 1 pkt 1"
+cytat = "1) 17 % przychodów osiąganych w zakresie wolnych zawodów;"
+
+[[fakt]]
+id = "stawka"
+klucz = "ryczalt.stawka_1"
+wartosc = "0.17"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przychod_podstawowy"
+dzialanie = "przyjmij"
+z = ["dane.przychod"]
+wynik = "100.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przychod_nadwyzka"
+dzialanie = "zero"
+z = ["dane.przychod"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "stawka"
+dzialanie = "przyjmij"
+z = ["fakt.stawka"]
+wynik = "0.17"
+podstawy = [1]
+
+[wynik]
+przychod_podstawowy = "100.00"
+przychod_nadwyzka = "0.00"
+stawka = "0.17"
+
+[autor]
+sesja = "208-R1-PrzykladyRyczalt"
+dzien = 2027-01-02

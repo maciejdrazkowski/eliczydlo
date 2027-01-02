@@ -1,0 +1,24 @@
+opis = "Spółka z o.o. z tymi samymi danymi co przykład 001: program nie liczy PIT, bo spółka płaci CIT."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+zrodlo = "STOSUNEK_PRACY"
+pozycje = [
+  { przychod = "60000.00", koszty = "3000.00" },
+  { przychod = "10000.00", koszty = "500.00" },
+]
+
+[odmowa]
+kod = "pit.podatnik_nie_osoba"
+z = []
+podstawy = []
+
+[autor]
+sesja = "172-E4-PrzykladyPitB"
+dzien = 2027-01-02

@@ -1,0 +1,54 @@
+opis = "Błędy 1 001 zł przy przychodzie ewidencji 200 000 zł przekraczają granicę 1 000 zł, więc nie mieszczą się w niej."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+bledne_wpisy = "1001.00"
+przychod_ewidencji = "200000.00"
+
+[[podstawa]]
+eli = "DU/2025/1294"
+jednostka = "§ 3 ust. 4 pkt 1"
+cytat = "niewpisane lub błędnie wpisane przychody łącznie nie przekraczają 0,5 % przychodu wykazanego w ewidencji za dany rok podatkowy"
+
+[[fakt]]
+id = "tolerancja"
+klucz = "ryczalt.tolerancja_ewidencji"
+wartosc = "0.005"
+podstawy = [1]
+
+[[rachunek]]
+krok = "koniec"
+dzialanie = "koniec_roku"
+z = ["na_dzien"]
+wynik = 2026-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "granica"
+dzialanie = "iloczyn"
+z = ["dane.przychod_ewidencji", "fakt.tolerancja"]
+wynik = "1000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "miesci_sie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.bledne_wpisy", "krok.granica"]
+wynik = false
+podstawy = [1]
+
+[wynik]
+granica = "1000.00"
+
+[ustalenia]
+miesci_sie = false
+
+[autor]
+sesja = "208-R1-PrzykladyRyczalt"
+dzien = 2027-01-02

@@ -1,6 +1,7 @@
 """Kursy walut: kurs średni NBP za dzień, wpis ręczny, kursy roczne do zwolnienia SME i cofanie.
 
-Każdy punkt przyjęcia K1 do K28 z przykładów N14 ma osobny test. Dzisiaj w teście to 8 stycznia 2027 r.
+Każdy punkt przyjęcia K1 do K28 i O1 do O7 z przykładów N14 ma osobny test. Dzisiaj w teście to 8 stycznia 2027 r.
+(kursy OSS mają własny zegar, 8 października 2027 r.).
 Sieci nie ma: port NBP w testach to atrapa, a test portu HTTP podmienia `urlopen`.
 """
 
@@ -12,7 +13,7 @@ import urllib.error
 import urllib.request
 from dataclasses import replace
 from datetime import UTC, date, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Self
 
@@ -23,6 +24,7 @@ from eliczydlo.moduly.rdzen.dane_kurs import (
     CelKursu,
     CofnijKurs,
     KursNbp,
+    KursOss,
     KursRoku,
     PobierzKurs,
     PokazKursy,
@@ -559,3 +561,165 @@ def test_port_nbp_oddaje_bajty_odpowiedzi(monkeypatch: pytest.MonkeyPatch) -> No
 def test_port_zabroniony_zglasza_blad_programu() -> None:
     with pytest.raises(ValueError):
         Porty.zabronione().nbp.tabela_a(DZIEN_31_12)
+
+
+# Kursy OSS i IOSS: dzisiaj w teście to 8.10.2027, kurs fikcyjny 4.2700. Porty są zabronione,
+# więc każdy test pokazuje, że zapis i odczyt nie sięgają do sieci.
+ZEGAR_OSS = Zegar(datetime(2027, 10, 8, 10, 0, tzinfo=UTC))
+KURS_OSS = Decimal("4.2700")
+KWARTAL_III = Okres.kwartal(2027, 3)
+WRZESIEN = Okres.miesiac(2027, 9)
+KONIEC_III_KW = date(2027, 9, 30)
+
+
+def _kontekst_oss(conn: sqlite3.Connection) -> Kontekst:
+    return replace(kontekst_testowy(conn), zegar=ZEGAR_OSS, porty=Porty.zabronione())
+
+
+def _zapisz_oss(k: Kontekst, kurs: Decimal = KURS_OSS, data_kursu: date = KONIEC_III_KW) -> int:
+    return usluga_kurs.zapisz_kurs_oss(k, KWARTAL_III, data_kursu, kurs)
+
+
+def _liczba_oss(conn: sqlite3.Connection) -> int:
+    wynik: tuple[int] = conn.execute("SELECT COUNT(*) FROM kurs_waluty WHERE cel = 'oss'").fetchone()
+    return wynik[0]
+
+
+def _operacje_dziennika(conn: sqlite3.Connection) -> list[tuple[str, str | None]]:
+    wiersze: list[tuple[str, str | None]] = conn.execute(
+        "SELECT operacja, powod FROM dziennik_zdarzen WHERE tabela = 'kurs_waluty' ORDER BY id"
+    ).fetchall()
+    return wiersze
+
+
+# O1: zapis kursu za III kwartał 2027, potem odczyt tego okresu; wiersz ma pola z planu.
+def test_o1_zapis_i_odczyt_kursu_oss(tmp_path: Path) -> None:
+    conn = baza_testowa(tmp_path / "firma.sqlite")
+    k = _kontekst_oss(conn)
+    kurs_id = _zapisz_oss(k)
+    assert kurs_id > 0
+    assert usluga_kurs.kurs_oss(k, KWARTAL_III) == KursOss(
+        id=kurs_id, okres=KWARTAL_III, data_kursu=KONIEC_III_KW, kurs=KURS_OSS
+    )
+    assert conn.execute(
+        "SELECT cel, waluta, w_walucie, na, data_kursu, data_publikacji, kurs, tabela, zrodlo "
+        "FROM kurs_waluty WHERE id = ?",
+        (kurs_id,),
+    ).fetchone() == ("oss", "EUR", "PLN", "2027-09-30", "2027-09-30", "2027-09-30", "4.2700", None, "EBC")
+    assert _operacje_dziennika(conn) == [("rdzen.kurs_oss_zapisz", None)]
+
+
+# O2: IOSS za wrzesień to ostatni miesiąc kwartału, więc czyta ten sam wiersz; drugi zapis odmawia polem okres.
+def test_o2_ioss_za_ostatni_miesiac_czyta_ten_sam_wiersz(tmp_path: Path) -> None:
+    conn = baza_testowa(tmp_path / "firma.sqlite")
+    k = _kontekst_oss(conn)
+    kurs_id = _zapisz_oss(k)
+    assert usluga_kurs.kurs_oss(k, WRZESIEN) == KursOss(
+        id=kurs_id, okres=WRZESIEN, data_kursu=KONIEC_III_KW, kurs=KURS_OSS
+    )
+    with pytest.raises(Odmowa) as info:
+        usluga_kurs.zapisz_kurs_oss(k, WRZESIEN, KONIEC_III_KW, KURS_OSS)
+    assert _kod(info.value) == "rdzen.kurs_juz_jest"
+    assert info.value.pole == "okres"
+    assert _liczba_oss(conn) == 1
+
+
+# O3: II kwartał 2027 nie ma kursu, bo czynny wiersz jest za III kwartał.
+def test_o3_brak_kursu_dla_innego_okresu_to_none(tmp_path: Path) -> None:
+    conn = baza_testowa(tmp_path / "firma.sqlite")
+    k = _kontekst_oss(conn)
+    _zapisz_oss(k)
+    assert usluga_kurs.kurs_oss(k, Okres.kwartal(2027, 2)) is None
+
+
+# O4: kurs 0 i data kursu po dniu dzisiejszym to dwa różne odmowy; żadna nie zapisuje wiersza.
+def test_o4_kurs_zero_i_data_z_przyszlosci_odmawiaja(tmp_path: Path) -> None:
+    conn = baza_testowa(tmp_path / "firma.sqlite")
+    k = _kontekst_oss(conn)
+    with pytest.raises(Odmowa) as zero:
+        _zapisz_oss(k, kurs=Decimal("0"))
+    assert _kod(zero.value) == "rdzen.kurs_niepoprawny"
+    with pytest.raises(Odmowa) as przyszlosc:
+        _zapisz_oss(k, data_kursu=date(2027, 10, 9))
+    assert _kod(przyszlosc.value) == "rdzen.kurs_data_z_przyszlosci"
+    assert przyszlosc.value.pole == "data_kursu"
+    assert _liczba_oss(conn) == 0
+
+
+# O5: cofnięcie zdejmuje kurs z odczytu; ponowny zapis daje nowy wiersz z kursem 4.2800.
+def test_o5_cofniecie_i_ponowny_zapis(tmp_path: Path) -> None:
+    conn = baza_testowa(tmp_path / "firma.sqlite")
+    k = _kontekst_oss(conn)
+    kurs_id = _zapisz_oss(k)
+    usluga_kurs.cofnij_kurs_oss(k, kurs_id, "Pomyłka w kursie.")
+    assert usluga_kurs.kurs_oss(k, KWARTAL_III) is None
+    assert usluga_kurs.kurs_oss(k, WRZESIEN) is None
+    nowy = _zapisz_oss(k, kurs=Decimal("4.2800"))
+    assert nowy != kurs_id
+    assert usluga_kurs.kurs_oss(k, KWARTAL_III) == KursOss(
+        id=nowy, okres=KWARTAL_III, data_kursu=KONIEC_III_KW, kurs=Decimal("4.2800")
+    )
+    assert _operacje_dziennika(conn) == [
+        ("rdzen.kurs_oss_zapisz", None),
+        ("rdzen.kurs_oss_cofnij", "Pomyłka w kursie."),
+        ("rdzen.kurs_oss_zapisz", None),
+    ]
+
+
+# O6: cofnięcie odmawia dla cudzego celu, nieznanego numeru, wiersza już cofniętego i powodu ze spacji.
+def test_o6_cofniecie_oss_odmowy(tmp_path: Path) -> None:
+    conn = baza_testowa(tmp_path / "firma.sqlite")
+    k = _kontekst_oss(conn)
+    with transakcja(conn):
+        nbp = dodaj_zapis(
+            conn,
+            "kurs_waluty",
+            {
+                "cel": "nbp",
+                "waluta": "EUR",
+                "w_walucie": "PLN",
+                "na": "2027-09-30",
+                "data_kursu": "2027-09-30",
+                "kurs": "4.2700",
+                "tabela": "191/A/NBP/2027",
+                "data_publikacji": "2027-09-30",
+                "zrodlo": "api.nbp.pl",
+            },
+            teraz=ZEGAR_OSS.teraz(),
+        )
+    with pytest.raises(Odmowa) as cel:
+        usluga_kurs.cofnij_kurs_oss(k, nbp, "Pomyłka.")
+    assert _kod(cel.value) == "rdzen.kurs_nieznany"
+    with pytest.raises(Odmowa) as nieznany:
+        usluga_kurs.cofnij_kurs_oss(k, 999, "Pomyłka.")
+    assert _kod(nieznany.value) == "rdzen.kurs_nieznany"
+    kurs_id = _zapisz_oss(k)
+    with pytest.raises(Odmowa) as powod:
+        usluga_kurs.cofnij_kurs_oss(k, kurs_id, "   ")
+    assert _kod(powod.value) == "rdzen.brak_powodu"
+    usluga_kurs.cofnij_kurs_oss(k, kurs_id, "Pomyłka.")
+    with pytest.raises(Odmowa) as cofniety:
+        usluga_kurs.cofnij_kurs_oss(k, kurs_id, "Pomyłka.")
+    assert _kod(cofniety.value) == "rdzen.kurs_nieznany"
+
+
+# O7: 1 000,00 zł przy kursie 4.2700 daje 234,19 EUR. Przeliczenie sprzedaży należy do operacji VAT, tu sprawdzamy kurs.
+def test_o7_przeliczenie_sprzedazy_przy_kursie_oss(tmp_path: Path) -> None:
+    conn = baza_testowa(tmp_path / "firma.sqlite")
+    k = _kontekst_oss(conn)
+    _zapisz_oss(k)
+    kurs = usluga_kurs.kurs_oss(k, KWARTAL_III)
+    assert kurs is not None
+    eur = (Decimal("1000.00") / kurs.kurs).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    assert eur == Decimal("234.19")
+
+
+# Kursy OSS nie trafiają na listę kursów NBP, a usługa je eksportuje.
+def test_kursy_oss_nie_sa_na_liscie_nbp_i_sa_w_usludze(tmp_path: Path) -> None:
+    conn = baza_testowa(tmp_path / "firma.sqlite")
+    k = _kontekst_oss(conn)
+    _zapisz_oss(k)
+    assert usluga_kurs.kursy(k, PokazKursy(okres=Okres.rok(2027))).wiersze == ()
+    assert usluga.zapisz_kurs_oss is usluga_kurs.zapisz_kurs_oss
+    assert usluga.kurs_oss is usluga_kurs.kurs_oss
+    assert usluga.cofnij_kurs_oss is usluga_kurs.cofnij_kurs_oss

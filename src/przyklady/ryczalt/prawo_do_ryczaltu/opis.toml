@@ -1,0 +1,31 @@
+pytanie = "Czy ryczałt przysługuje w roku wyboru, czy przychody z poprzedniego roku mieszczą się w limicie 2 000 000 euro przeliczonym kursem NBP i od kiedy ryczałt się stosuje? Stan liczy się na początek roku podatkowego, bo od niego zależy dzień kursu."
+dzien = "poczatek_roku_podatkowego"
+
+[pola]
+poczatek_roku = "pierwszy dzień roku podatkowego, od którego liczy się limit"
+rozpoczyna = "czy działalność rozpoczyna się w roku wyboru"
+karta_teraz = "czy podatnik płaci podatek w formie karty podatkowej w roku wyboru"
+karta_rok_wczesniej = "czy podatnik płacił podatek w formie karty podatkowej w roku poprzednim"
+pierwszy_przychod = "dzień uzyskania pierwszego przychodu, gdy działalność się rozpoczyna"
+przychod_samodzielny = "przychód z działalności prowadzonej samodzielnie w roku poprzednim, w złotych z groszami"
+przychod_spolki = "przychód wspólników spółki z działalności prowadzonej w formie spółki w roku poprzednim, w złotych z groszami"
+kurs = "średni kurs euro NBP z pierwszego dnia roboczego października roku poprzedniego, w złotych za euro"
+dzien_kursu = "dzień, z którego pochodzi kurs euro"
+
+[kwoty]
+limit = "Limit w złotych"
+
+[ustalenia]
+samodzielnie_miesci_sie = "Działalność samodzielna mieści się w limicie"
+spolka_miesci_sie = "Spółka mieści się w limicie"
+przysluguje = "Ryczałt przysługuje"
+bez_limitu = "Limit nie obowiązuje"
+ryczalt_od = "Ryczałt od dnia"
+
+[odmowy]
+"ryczalt.brak_kursu" = "brakuje kursu euro albo dnia kursu"
+"ryczalt.brak_pierwszego_przychodu" = "działalność się rozpoczyna, a nie podano dnia pierwszego przychodu"
+"ryczalt.brak_przychodu_roku" = "nie podano przychodu z poprzedniego roku ani z działalności samodzielnej, ani ze spółki"
+"ryczalt.kurs_z_innego_dnia" = "kurs euro pochodzi z dnia innego niż wymagany przepisami"
+"ryczalt.spolka_zoo" = "spółka z o.o. na CIT, ryczałt nie dotyczy tej formy"
+"ryczalt.u_wspolnika" = "wspólnik spółki cywilnej z opodatkowaniem U_WSPOLNIKOW, ryczałt liczy się u spółki"

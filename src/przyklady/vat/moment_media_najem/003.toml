@@ -1,0 +1,91 @@
+opis = "Najem lokalu z terminem płatności 10.03.2027; faktura wystawiona 11.03.2027 jest spóźniona, więc obowiązek powstaje w dniu terminu płatności."
+na_dzien = 2027-03-10
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "NAJEM_LEASING"
+wykonanie = 2027-03-01
+faktura = 2027-03-11
+termin_platnosci = 2027-03-10
+import_uslug = false
+procedura_szczegolna = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Reguła nie czyta rodzaju usługi; najem z art. 19a ust. 5 pkt 4 lit. b obejmuje każdą usługę z tej grupy."
+podstawy = [1]
+
+[[pominiete]]
+pole = "wykonanie"
+powod = "Przy zwykłym najmie dzień obowiązku liczy się od faktury i terminu płatności, nie od wykonania."
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 19a ust. 5 pkt 4 lit. b"
+cytat = "najmu, dzierżawy, leasingu lub usług o podobnym charakterze"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 19a ust. 5"
+cytat = "Obowiązek podatkowy powstaje z chwilą:"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 19a ust. 7"
+cytat = "gdy podatnik nie wystawił faktury lub wystawił ją z opóźnieniem, obowiązek podatkowy powstaje z chwilą upływu terminów wystawienia faktury określonych w art. 106i ust. 3 i 4"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106i ust. 3 pkt 4"
+cytat = "z upływem terminu płatności – w przypadku, o którym mowa w art. 19a ust. 5 pkt 4"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 19a ust. 5a pkt 1"
+cytat = "objętych procedurą szczególną, o której mowa w dziale XII w rozdziale 6a"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 19a ust. 5 pkt 4"
+cytat = "z wyjątkiem usług, do których stosuje się art. 28b, stanowiących import usług"
+
+[[rachunek]]
+krok = "import_uslug"
+dzialanie = "ustal"
+z = ["dane.import_uslug"]
+wynik = false
+podstawy = [6]
+
+[[rachunek]]
+krok = "procedura_szczegolna"
+dzialanie = "ustal"
+z = ["dane.procedura_szczegolna"]
+wynik = false
+podstawy = [5]
+
+[[rachunek]]
+krok = "faktura_w_terminie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.faktura", "dane.termin_platnosci"]
+wynik = false
+podstawy = [2, 4]
+
+[[rachunek]]
+krok = "dzien_obowiazku"
+dzialanie = "ustal"
+z = ["krok.faktura_w_terminie", "dane.faktura", "dane.termin_platnosci"]
+wynik = 2027-03-10
+podstawy = [3, 4]
+
+[ustalenia]
+dzien_obowiazku = 2027-03-10
+
+[autor]
+sesja = "206-V2-PrzykladyVat"
+dzien = 2027-01-02

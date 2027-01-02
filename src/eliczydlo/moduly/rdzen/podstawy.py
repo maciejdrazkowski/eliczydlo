@@ -37,7 +37,7 @@ PIT_21_1_109 = Podstawa("DU/1991/350", "art. 21 ust. 1 pkt 109")
 PIT_22_1E_1 = Podstawa("DU/1991/350", "art. 22 ust. 1e pkt 1")
 PIT_22_1E_3 = Podstawa("DU/1991/350", "art. 22 ust. 1e pkt 3")
 PIT_22_1E_6 = Podstawa("DU/1991/350", "art. 22 ust. 1e pkt 6")
-PIT_22_1L = Podstawa("DU/1991/350", "art. 22 ust. 1")
+PIT_22_1L = Podstawa("DU/1991/350", "art. 22 ust. 1ł")
 PIT_24_19 = Podstawa("DU/1991/350", "art. 24 ust. 19")
 PIT_24_20 = Podstawa("DU/1991/350", "art. 24 ust. 20")
 PIT_24_23 = Podstawa("DU/1991/350", "art. 24 ust. 23")
@@ -60,3 +60,40 @@ ODPADY_71_2 = Podstawa("DU/2013/21", "art. 71 pkt 2")
 ODPADY_76_3 = Podstawa("DU/2013/21", "art. 76 ust. 3")
 ODPADY_BEZ_EWIDENCJI_1 = Podstawa("DU/2024/1644", "§ 1")
 ODPADY_BEZ_EWIDENCJI_3 = Podstawa("DU/2024/1644", "§ 3")
+
+# Niewypłacalność i odpowiedzialność zarządu: Prawo upadłościowe DU/2003/535 (tekst jednolity DU/2026/913),
+# KSH DU/2000/1037 (art. 299) i Ordynacja podatkowa DU/1997/926 (art. 116 i 118).
+PU_11_1 = Podstawa("DU/2003/535", "art. 11 ust. 1")
+PU_11_1A = Podstawa("DU/2003/535", "art. 11 ust. 1a")
+PU_11_2 = Podstawa("DU/2003/535", "art. 11 ust. 2")
+PU_21_1 = Podstawa("DU/2003/535", "art. 21 ust. 1")
+PU_21_2 = Podstawa("DU/2003/535", "art. 21 ust. 2")
+PU_21_3 = Podstawa("DU/2003/535", "art. 21 ust. 3")
+KSH_299_1 = Podstawa("DU/2000/1037", "art. 299 § 1")
+KSH_299_2 = Podstawa("DU/2000/1037", "art. 299 § 2")
+KSH_299_4 = Podstawa("DU/2000/1037", "art. 299 § 4")
+OP_116_1 = Podstawa("DU/1997/926", "art. 116 § 1")
+OP_116_1A = Podstawa("DU/1997/926", "art. 116 § 1a")
+OP_116_2 = Podstawa("DU/1997/926", "art. 116 § 2")
+OP_116_4 = Podstawa("DU/1997/926", "art. 116 § 4")
+OP_118_1 = Podstawa("DU/1997/926", "art. 118 § 1")
+
+# Zawiązanie spółki z o.o.: KSH DU/2000/1037 (t.j. 2024 poz. 18) i CIT DU/1992/86 (t.j. 2026 poz. 554).
+KSH_157_1 = Podstawa("DU/2000/1037", "art. 157 § 1")
+KSH_157_1_1 = Podstawa("DU/2000/1037", "art. 157(1) § 1")
+KSH_157_2 = Podstawa("DU/2000/1037", "art. 157 § 2")
+KSH_158_1_1 = Podstawa("DU/2000/1037", "art. 158 § 1(1)")
+KSH_161 = Podstawa("DU/2000/1037", "art. 161")
+KSH_163_5 = Podstawa("DU/2000/1037", "art. 163 pkt 5")
+KSH_167_4_3 = Podstawa("DU/2000/1037", "art. 167 § 4 pkt 3")
+KSH_167_5_1 = Podstawa("DU/2000/1037", "art. 167 § 5 pkt 1")
+KSH_169_1 = Podstawa("DU/2000/1037", "art. 169 § 1")
+KSH_169_2 = Podstawa("DU/2000/1037", "art. 169 § 2")
+CIT_1_1 = Podstawa("DU/1992/86", "art. 1 ust. 1")
+
+# Kod, komunikat i co dalej dla zasady, która dotyczy tylko spółki z o.o. Ten sam tekst używa N10-2.
+BRAK_ZOO: tuple[str, str, str] = (
+    "rdzen.tylko_spolka_zoo",
+    "Ta zasada dotyczy tylko spółki z o.o.",
+    "Wybierz inną czynność.",
+)

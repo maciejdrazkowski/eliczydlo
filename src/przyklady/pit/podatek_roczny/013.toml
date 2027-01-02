@@ -1,0 +1,95 @@
+opis = "Podatek liniowy 19 %, odliczenia 6 000 zł przewyższają dochód 5 000 zł: dochód do opodatkowania to zero, podatek zero zł."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dochod = "5000.00"
+inne_dochody = "0.00"
+odliczenia = "6000.00"
+
+[[fakt]]
+id = "stawka"
+klucz = "pit.liniowy_stawka"
+wartosc = "0.19"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30c ust. 1"
+cytat = "wynosi 19 % podstawy obliczenia podatku"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 9 ust. 2"
+cytat = "Jeżeli koszty uzyskania przekraczają sumę przychodów, różnica jest stratą ze źródła przychodów."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "zaokrągla się do pełnych złotych"
+
+[[rachunek]]
+krok = "suma_dochodow"
+dzialanie = "suma"
+z = ["dane.dochod", "dane.inne_dochody"]
+wynik = "5000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "po_odliczeniach"
+dzialanie = "roznica"
+z = ["krok.suma_dochodow", "dane.odliczenia"]
+wynik = "-1000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "zero_dochodu"
+dzialanie = "zero"
+z = ["krok.po_odliczeniach"]
+wynik = "0.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "dochod_do_opodatkowania"
+dzialanie = "wieksza"
+z = ["krok.po_odliczeniach", "krok.zero_dochodu"]
+wynik = "0.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.dochod_do_opodatkowania"]
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "podatek_przed_zaokragleniem"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "fakt.stawka"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_przed_zaokragleniem"]
+wynik = "0"
+podstawy = [3]
+
+[wynik]
+suma_dochodow = "5000.00"
+po_odliczeniach = "-1000.00"
+dochod_do_opodatkowania = "0.00"
+podstawa = "0"
+podatek_przed_zaokragleniem = "0.00"
+podatek = "0"
+
+[autor]
+sesja = "171-E3-PrzykladyPitA"
+dzien = 2027-01-02

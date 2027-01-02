@@ -6,7 +6,7 @@ from datetime import date
 
 from eliczydlo.moduly.ordynacja.dane_sprawozdanie import DaneSprawozdania, OznaczSprawozdanie, WynikSprawozdania
 from eliczydlo.moduly.ordynacja.reguly_sprawozdanie import KLUCZ_TERMINU, KLUCZ_WYBORU, SPRAWOZDANIE
-from eliczydlo.moduly.rdzen import usluga as rdzen_usluga
+from eliczydlo.moduly.rdzen import usluga_zapisy as rdzen_zapisy
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.licz import policz as policz_regule
 from eliczydlo.silnik.odmowa import Odmowa
@@ -33,7 +33,7 @@ def _dzien_danych(rok: int) -> date:
 
 
 def _odpowiedz(k: Kontekst, rok: int) -> str | None:
-    wpis = rdzen_usluga.oswiadczenie(k, RODZAJ, KOD, Okres.rok(rok))
+    wpis = rdzen_zapisy.oswiadczenie(k, RODZAJ, KOD, Okres.rok(rok))
     return None if wpis is None else wpis.wartosc
 
 
@@ -89,10 +89,10 @@ def oznacz_sprawozdanie(k: Kontekst, p: OznaczSprawozdanie) -> WynikSprawozdania
     _policz(k, p.rok, DaneSprawozdania(na_liscie=True, wylaczony=False))
     okres = Okres.rok(p.rok)
     with transakcja(k.conn):
-        poprzednie = rdzen_usluga.oswiadczenie(k, RODZAJ, KOD, okres)
+        poprzednie = rdzen_zapisy.oswiadczenie(k, RODZAJ, KOD, okres)
         if poprzednie is not None:
-            rdzen_usluga.cofnij_oswiadczenie(k, poprzednie.id, "Nowa odpowiedź")
-        rdzen_usluga.zapisz_oswiadczenie(k, RODZAJ, KOD, okres, _wartosc_odpowiedzi(p), dzis)
+            rdzen_zapisy.cofnij_oswiadczenie(k, poprzednie.id, "Nowa odpowiedź")
+        rdzen_zapisy.zapisz_oswiadczenie(k, RODZAJ, KOD, okres, _wartosc_odpowiedzi(p), dzis)
     return sprawozdanie(k, p.rok)
 
 

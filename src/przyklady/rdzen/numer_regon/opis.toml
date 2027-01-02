@@ -1,0 +1,17 @@
+pytanie = "Czy numer REGON ma poprawne znaki i długość oraz zgadza się z numerem firmy? Cyfry kontrolnej program nie liczy, bo przepisy nie podają jej wzoru."
+dzien = "dzien_zdarzenia"
+
+[pola]
+numer = "numer REGON jako napis cyfr"
+rodzaj = "podmiot albo jednostka lokalna"
+regon_podmiotu = "numer REGON podmiotu prowadzącego jednostkę lokalną, brak gdy nie wiadomo"
+
+[kwoty]
+
+[ustalenia]
+cyfra_kontrolna = "stan sprawdzenia cyfry kontrolnej, zawsze nie sprawdzono"
+
+[odmowy]
+"rdzen.regon_dlugosc" = "liczba cyfr jest mniejsza albo większa niż wymagana dla podmiotu albo jednostki lokalnej"
+"rdzen.regon_inny_podmiot" = "numer jednostki lokalnej nie zaczyna się od numeru firmy"
+"rdzen.regon_znaki" = "w numerze są inne znaki niż cyfry"

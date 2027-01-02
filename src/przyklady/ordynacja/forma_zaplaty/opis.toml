@@ -1,0 +1,15 @@
+pytanie = "Czy wybrana forma zapłaty podatku jest dozwolona przy tej księdze i tym kanale płatności? Stan liczy się na dzień zapłaty z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+kanal = "kanał zapłaty: przelew, instrument w e-Urzędzie, instrument poza e-Urzędem albo gotówka"
+mikroprzedsiebiorca = "czy płatnik jest mikroprzedsiębiorcą w rozumieniu ustawy Prawo przedsiębiorców"
+oplata_skarbowa = "czy zapłata dotyczy opłaty skarbowej"
+zwiazany_z_dzialalnoscia = "czy podatek jest związany z prowadzoną działalnością gospodarczą"
+
+[kwoty]
+
+[ustalenia]
+dozwolona = "czy wybrana forma zapłaty podatku jest dozwolona"
+
+[odmowy]

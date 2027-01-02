@@ -1,0 +1,54 @@
+opis = "Przy zerowej ewidencji i zerowych błędach granica wynosi zero i błędy mieszczą się w niej."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+bledne_wpisy = "0.00"
+przychod_ewidencji = "0.00"
+
+[[podstawa]]
+eli = "DU/2025/1294"
+jednostka = "§ 3 ust. 4 pkt 1"
+cytat = "niewpisane lub błędnie wpisane przychody łącznie nie przekraczają 0,5 % przychodu wykazanego w ewidencji za dany rok podatkowy"
+
+[[fakt]]
+id = "tolerancja"
+klucz = "ryczalt.tolerancja_ewidencji"
+wartosc = "0.005"
+podstawy = [1]
+
+[[rachunek]]
+krok = "koniec"
+dzialanie = "koniec_roku"
+z = ["na_dzien"]
+wynik = 2026-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "granica"
+dzialanie = "iloczyn"
+z = ["dane.przychod_ewidencji", "fakt.tolerancja"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "miesci_sie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.bledne_wpisy", "krok.granica"]
+wynik = true
+podstawy = [1]
+
+[wynik]
+granica = "0.00"
+
+[ustalenia]
+miesci_sie = true
+
+[autor]
+sesja = "208-R1-PrzykladyRyczalt"
+dzien = 2027-01-02

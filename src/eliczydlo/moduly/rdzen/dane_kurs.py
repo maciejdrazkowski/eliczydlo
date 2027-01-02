@@ -83,3 +83,12 @@ class KursRoku:
     w_walucie: str
     data_kursu: date
     kurs: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class KursOss:
+    # `kurs` to złote za 1 euro. `okres` to kwartał OSS albo miesiąc IOSS, a wiersz niesie tylko jego ostatni dzień.
+    id: int
+    okres: Okres
+    data_kursu: date
+    kurs: Decimal

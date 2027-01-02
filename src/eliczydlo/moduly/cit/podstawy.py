@@ -70,3 +70,77 @@ CIT_11G_STOPA = Podstawa("DU/2026/1585", "art. 4 ust. 2 pkt 1")
 # Wyłączenia z lokalnej dokumentacji cen transferowych: usługi i pożyczki, art. 11n.
 CIT_11N_11 = Podstawa("DU/1992/86", "art. 11n pkt 11")
 CIT_11N_12 = Podstawa("DU/1992/86", "art. 11n pkt 12")
+
+# Ryczałt od dochodów spółek: termin przyspieszony, gdy zdarzenie wypada przed zwykłym terminem rozdysponowania.
+CIT_28T_3 = Podstawa("DU/1992/86", "art. 28t ust. 3")
+
+# Powiązania w ryczałcie od dochodów spółek: próg 5 % według art. 28c pkt 1 i inne powiązanie z art. 11a.
+CIT_28C_1 = Podstawa("DU/1992/86", "art. 28c pkt 1")
+CIT_11A_1_4 = Podstawa("DU/1992/86", "art. 11a ust. 1 pkt 4")
+
+# Warunki podatnika ryczałtu od dochodów spółek, art. 28j ust. 1.
+CIT_28J_1_2 = Podstawa("DU/1992/86", "art. 28j ust. 1 pkt 2")
+CIT_28J_1_2_G = Podstawa("DU/1992/86", "art. 28j ust. 1 pkt 2 lit. g")
+CIT_28J_1_3_A = Podstawa("DU/1992/86", "art. 28j ust. 1 pkt 3 lit. a")
+CIT_28J_1_3_B = Podstawa("DU/1992/86", "art. 28j ust. 1 pkt 3 lit. b")
+CIT_28J_1_4 = Podstawa("DU/1992/86", "art. 28j ust. 1 pkt 4")
+CIT_28J_1_5 = Podstawa("DU/1992/86", "art. 28j ust. 1 pkt 5")
+CIT_28J_1_6 = Podstawa("DU/1992/86", "art. 28j ust. 1 pkt 6")
+
+# Rozpoczęcie działalności i mały podatnik, art. 28j ust. 2 i 3.
+CIT_28J_2_1 = Podstawa("DU/1992/86", "art. 28j ust. 2 pkt 1")
+CIT_28J_2_2 = Podstawa("DU/1992/86", "art. 28j ust. 2 pkt 2")
+CIT_28J_3_1 = Podstawa("DU/1992/86", "art. 28j ust. 3 pkt 1")
+CIT_28J_3_2 = Podstawa("DU/1992/86", "art. 28j ust. 3 pkt 2")
+
+# Kapitał własny ryczałtu, art. 28d, i rok podatkowy, art. 28e, oraz podział zysku, art. 28m ust. 1 pkt 5.
+CIT_28D_1_2 = Podstawa("DU/1992/86", "art. 28d ust. 1 pkt 2")
+CIT_28D_2 = Podstawa("DU/1992/86", "art. 28d ust. 2")
+CIT_28E_1 = Podstawa("DU/1992/86", "art. 28e ust. 1")
+CIT_28M_1_5 = Podstawa("DU/1992/86", "art. 28m ust. 1 pkt 5")
+
+# Wybór ryczałtu w trakcie roku, art. 28j ust. 5, uchylony od 1.01.2027 tą samą ustawą, art. 2 pkt 15 lit. b i art. 6.
+CIT_28J_5 = Podstawa("DU/1992/86", "art. 28j ust. 5")
+CIT_28J_5_UCHYLONY = Podstawa("DU/2026/1585", "art. 2 pkt 15 lit. b")
+WEJSCIE_W_ZYCIE_2027 = Podstawa("DU/2026/1585", "art. 6")
+
+# Sprawozdanie finansowe za 2026 przekazane Szefowi KAS do 31.01.2027, przepis przejściowy.
+CIT_2026_5_1 = Podstawa("DU/2026/1585", "art. 5 ust. 1")
+
+# Dochód z ryczałtu od dochodów spółek, art. 28m ust. 1 pkt 1 i 2, w tym zaliczka z ust. 2.
+CIT_28M_1_1 = Podstawa("DU/1992/86", "art. 28m ust. 1 pkt 1")
+CIT_28M_1_3 = Podstawa("DU/1992/86", "art. 28m ust. 1 pkt 3")
+CIT_28M_1_4 = Podstawa("DU/1992/86", "art. 28m ust. 1 pkt 4")
+CIT_28M_1_6 = Podstawa("DU/1992/86", "art. 28m ust. 1 pkt 6")
+CIT_28M_2 = Podstawa("DU/1992/86", "art. 28m ust. 2")
+
+# Ukryte zyski, art. 28m ust. 3 i jego punkty. Brzmienie od 1.01.2027 wprowadza art. 2 pkt 16 lit. a i b tej samej ustawy.
+CIT_28M_3 = Podstawa("DU/1992/86", "art. 28m ust. 3")
+CIT_28M_3_NOWE = Podstawa("DU/2026/1585", "art. 2 pkt 16 lit. a")
+CIT_28M_3A_NOWE = Podstawa("DU/2026/1585", "art. 2 pkt 16 lit. b")
+CIT_28M_3_PKT_1 = Podstawa("DU/1992/86", "art. 28m ust. 3 pkt 1")
+CIT_28M_3_PKT_2 = Podstawa("DU/1992/86", "art. 28m ust. 3 pkt 2")
+CIT_28M_3_PKT_3 = Podstawa("DU/1992/86", "art. 28m ust. 3 pkt 3")
+CIT_28M_3_PKT_4 = Podstawa("DU/1992/86", "art. 28m ust. 3 pkt 4")
+CIT_28M_3_PKT_5 = Podstawa("DU/1992/86", "art. 28m ust. 3 pkt 5")
+CIT_28M_3_PKT_6 = Podstawa("DU/1992/86", "art. 28m ust. 3 pkt 6")
+CIT_28M_3_PKT_7 = Podstawa("DU/1992/86", "art. 28m ust. 3 pkt 7")
+CIT_28M_3_PKT_8 = Podstawa("DU/1992/86", "art. 28m ust. 3 pkt 8")
+CIT_28M_3_PKT_9 = Podstawa("DU/1992/86", "art. 28m ust. 3 pkt 9")
+CIT_28M_3_PKT_10 = Podstawa("DU/1992/86", "art. 28m ust. 3 pkt 10")
+CIT_28M_3_PKT_11 = Podstawa("DU/1992/86", "art. 28m ust. 3 pkt 11")
+CIT_28M_3_PKT_12 = Podstawa("DU/1992/86", "art. 28m ust. 3 pkt 12")
+
+# Wyłączenia z ukrytych zysków i wydatków, art. 28m ust. 4, 4a i 5.
+CIT_28M_4_1 = Podstawa("DU/1992/86", "art. 28m ust. 4 pkt 1")
+CIT_28M_4_2A = Podstawa("DU/1992/86", "art. 28m ust. 4 pkt 2 lit. a")
+CIT_28M_4_2B = Podstawa("DU/1992/86", "art. 28m ust. 4 pkt 2 lit. b")
+CIT_28M_4_3 = Podstawa("DU/1992/86", "art. 28m ust. 4 pkt 3")
+CIT_28M_4A_2 = Podstawa("DU/1992/86", "art. 28m ust. 4a pkt 2")
+
+# Zmiana wartości składników majątku, art. 28m ust. 6 i 7.
+CIT_28M_6 = Podstawa("DU/1992/86", "art. 28m ust. 6")
+CIT_28M_7 = Podstawa("DU/1992/86", "art. 28m ust. 7")
+
+# Kwoty z rozdziału 3a, które liczą się do nieujawnionych operacji.
+CIT_28H_2 = Podstawa("DU/1992/86", "art. 28h ust. 2")

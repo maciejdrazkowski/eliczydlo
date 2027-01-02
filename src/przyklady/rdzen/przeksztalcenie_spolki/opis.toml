@@ -1,0 +1,24 @@
+pytanie = "Czy spółka z o.o. albo spółka cywilna może się przekształcić, a zawiadomienia wspólników są w terminie? Stan liczy się na dzień uchwały z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+uchwala = "dzień uchwały o przekształceniu"
+pierwsze = "dzień pierwszego zawiadomienia, brak gdy nie wysłano"
+drugie = "dzień drugiego zawiadomienia, brak gdy nie wysłano"
+dzieli_majatek_w_likwidacji = "czy spółka dzieli majątek w likwidacji"
+w_upadlosci = "czy spółka jest w upadłości"
+wszyscy_prowadza_sprawy = "czy wszyscy wspólnicy prowadzą sprawy, tylko spółka cywilna, brak w spółce z o.o."
+
+[kwoty]
+
+[ustalenia]
+zawiadomienia_wymagane = "czy wspólnicy muszą dostać zawiadomienia"
+pierwsze_w_terminie = "czy pierwsze zawiadomienie jest w terminie"
+odstep_zachowany = "czy między zawiadomieniami zachowano odstęp"
+drugie_przed_uchwala = "czy drugie zawiadomienie jest przed dniem uchwały"
+
+[odmowy]
+"rdzen.brak_odpowiedzi_prowadzenie" = "nie wiadomo, czy wszyscy wspólnicy prowadzą sprawy spółki cywilnej"
+"rdzen.brak_pierwszego_zawiadomienia" = "podano drugie zawiadomienie bez pierwszego"
+"rdzen.przeksztalcenie_jdg_osobno" = "jednoosobowa działalność ma osobny tryb przekształcenia"
+"rdzen.przeksztalcenie_zakazane" = "spółka w upadłości albo dzieląca majątek w likwidacji nie może się przekształcić"

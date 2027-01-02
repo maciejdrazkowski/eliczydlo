@@ -2,9 +2,9 @@
 
 from collections.abc import Mapping
 from datetime import date, timedelta
-from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, localcontext
+from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, localcontext
 
-from przyklady.format import KrokRachunku, OdmowaPrzykladu, Przyklad, WartoscPrzykladu
+from przyklady.format import KWOTA_NAPISU, KrokRachunku, OdmowaPrzykladu, Przyklad, WartoscPrzykladu
 
 type Wartosc = WartoscPrzykladu
 
@@ -12,7 +12,6 @@ type Wartosc = WartoscPrzykladu
 _WNIOSKI_Z_ZRODLEM = frozenset({"ustal", "zero"})
 _WNIOSKI = _WNIOSKI_Z_ZRODLEM | {"jeden"}
 _Z_PARAMETREM = frozenset({"porownaj", "porownaj_dni", "zaokraglij", "przesun"})
-_KWOTY_DWA = frozenset({"suma", "roznica", "iloczyn", "iloraz", "mniejsza", "wieksza"})
 
 
 class _Blad(Exception):
@@ -79,9 +78,21 @@ def _bledy_odmowy(
             _zrodlo(p, kroki, ref)
         except _Blad as blad:
             bledy.append(f"{p.id}: odmowa.z: {ref}: {blad}")
-    if odmowa.pole is not None and odmowa.pole not in p.dane and odmowa.pole not in p.brak:
-        bledy.append(f"{p.id}: odmowa.pole: {odmowa.pole} nie ma w [dane] ani w brak")
+    if odmowa.pole is not None:
+        bledy.extend(_bledy_pola_odmowy(p, odmowa.pole))
     return bledy
+
+
+def _bledy_pola_odmowy(p: Przyklad, pole: str) -> list[str]:
+    """Pole odmowy jest polem danych, także elementem listy albo polem tabeli, np. `koszty.0.rodzaj`."""
+    sciezka = pole.split(".")
+    if len(sciezka) == 1 and sciezka[0] in p.brak:
+        return []
+    try:
+        _wartosc_sciezki(p, sciezka)
+    except _Blad as blad:
+        return [f"{p.id}: odmowa.pole: {pole}: {blad}"]
+    return []
 
 
 def _bledy_danych(p: Przyklad) -> list[str]:
@@ -96,6 +107,9 @@ def _bledy_danych(p: Przyklad) -> list[str]:
         if (pole := _pole_danych(ref)) is not None
     }
     uzyte |= {pominieta.pole.split(".")[0] for pominieta in p.pominiete}
+    if odmowa is not None and odmowa.pole is not None:
+        # Pole odmowy nazywa pole danych, więc jego głowa też je używa.
+        uzyte.add(odmowa.pole.split(".")[0])
     return [
         f"{p.id}: dane.{pole}: pole nie jest w z, w pominiete ani w brak"
         for pole in p.dane
@@ -144,6 +158,19 @@ def _zrodlo(p: Przyklad, kroki: Mapping[str, Wartosc], ref: str) -> Wartosc:
 
 
 def _dana(p: Przyklad, sciezka: list[str]) -> Wartosc:
+    biezaca = _wartosc_sciezki(p, sciezka)
+    if isinstance(biezaca, str) and KWOTA_NAPISU.fullmatch(biezaca):
+        # W rachunku napis z liczbą jest kwotą. Pole typu str w regule nie wchodzi do rachunku, więc go nie czyta.
+        return Decimal(biezaca)
+    if isinstance(biezaca, Decimal | bool | date | str):
+        return biezaca
+    if isinstance(biezaca, tuple):
+        raise _Blad(f"{'.'.join(sciezka)} wskazuje listę, a nie wartość")
+    raise _Blad(f"{'.'.join(sciezka)} wskazuje tabelę, a nie wartość")
+
+
+def _wartosc_sciezki(p: Przyklad, sciezka: list[str]) -> object:
+    """Wartość pola danych albo jego elementu: indeks listy albo klucz tabeli. Pole z `brak` nie ma wartości."""
     glowna, *reszta = sciezka
     if glowna in p.brak:
         raise _Blad(f"pole {glowna} jest w brak i nie ma wartości")
@@ -161,9 +188,7 @@ def _dana(p: Przyklad, sciezka: list[str]) -> Wartosc:
             biezaca = biezaca[czesc]
         else:
             raise _Blad(f"{glowna} nie ma pola {czesc}")
-    if isinstance(biezaca, Decimal | bool | date | str):
-        return biezaca
-    raise _Blad(f"{'.'.join(sciezka)} wskazuje listę, a nie wartość")
+    return biezaca
 
 
 def _wylicz(nazwa: str, parametr: str, args: list[Wartosc], dni_wolne: tuple[date, ...]) -> Wartosc:
@@ -176,7 +201,15 @@ def _wylicz(nazwa: str, parametr: str, args: list[Wartosc], dni_wolne: tuple[dat
             return Decimal(1)
         case "zero":
             return Decimal(0)
-        case "suma" | "roznica" | "iloczyn" | "iloraz" | "mniejsza" | "wieksza":
+        case "suma":
+            # Suma z jedną pozycją jest dozwolona, bo silnik sumuje też listę z jedną pozycją. Pusta lista to błąd.
+            if not args:
+                raise _Blad("suma: brak źródeł")
+            wynik = _kwota(args[0])
+            for skladnik in args[1:]:
+                wynik += _kwota(skladnik)
+            return wynik
+        case "roznica" | "iloczyn" | "iloraz" | "mniejsza" | "wieksza":
             _argumenty(nazwa, args, 2)
             return _dzialanie_kwot(nazwa, _kwota(args[0]), _kwota(args[1]))
         case "zaokraglij":
@@ -247,8 +280,6 @@ def _calkowita(v: Wartosc) -> int:
 
 def _dzialanie_kwot(nazwa: str, a: Decimal, b: Decimal) -> Decimal:
     match nazwa:
-        case "suma":
-            return a + b
         case "roznica":
             return a - b
         case "iloczyn":
@@ -268,9 +299,25 @@ def _dzialanie_kwot(nazwa: str, a: Decimal, b: Decimal) -> Decimal:
 
 
 def _zaokraglij(parametr: str, kwota: Decimal) -> Decimal:
-    if parametr == "ZLOTY_OD_50_GR":
-        return kwota.quantize(Decimal(1), rounding=ROUND_HALF_UP)
-    raise _Blad(f"zaokrąglenie {parametr} nie jest zaimplementowane w kalkulatorze")
+    """Zaokrąglenia z przepisów, każde liczone według opisu reguły, a nie według silnika."""
+    match parametr:
+        case "ZLOTY_OD_50_GR" | "JEDNOSC_OD_POLOWY":
+            return kwota.quantize(Decimal(1), rounding=ROUND_HALF_UP)
+        case "GROSZ_OD_POLOWY":
+            # Połowa grosza idzie w górę od zera, więc minus 0,005 daje minus 0,01.
+            return kwota.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        case "GROSZ_W_GORE" | "PROCENT_W_GORE":
+            # Procent zapisany jako ułamek zaokrągla się do pełnego procentu, czyli do 0,01 ułamka.
+            return kwota.quantize(Decimal("0.01"), rounding=ROUND_CEILING)
+        case "DZIESIEC_GROSZY_W_DOL":
+            krok = Decimal("0.10")
+            return (kwota / krok).to_integral_value(rounding=ROUND_FLOOR) * krok
+        case "TYSIAC_ZL_OD_POLOWY":
+            return (kwota / 1000).quantize(Decimal(1), rounding=ROUND_HALF_UP) * 1000
+        case "SETNA_PROCENTA_OD_POLOWY":
+            return kwota.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+        case _:
+            raise _Blad(f"zaokrąglenie {parametr} nie jest w kalkulatorze")
 
 
 def _porzadek(a: Decimal | date, b: Decimal | date) -> int:

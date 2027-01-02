@@ -1,0 +1,40 @@
+opis = "Wpłata zero złotych: zaliczenie odmówione, bo nie ma czego zaliczyć."
+na_dzien = 2026-04-01
+brak = ["wskazany_podatek"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+wplata = "0"
+dzien = 2026-04-01
+koszty_upomnienia = "0"
+dlugi = [{ id = "A", podatek = "VAT", termin = 2026-02-25, kwota = "1000", odsetki = "50" }]
+
+[odmowa]
+kod = "ordynacja.wplata_niedodatnia"
+pole = "wplata"
+z = ["dane.wplata"]
+podstawy = []
+
+[[pominiete]]
+pole = "dzien"
+powod = "odmowa zapada przed podziałem długów, więc dzień wpłaty nie jest czytany"
+podstawy = []
+
+[[pominiete]]
+pole = "koszty_upomnienia"
+powod = "odmowa zapada przed podziałem wpłaty, więc koszty upomnienia nie są czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "dlugi"
+powod = "odmowa zapada przed podziałem wpłaty, więc długi nie są czytane"
+podstawy = []
+
+[autor]
+sesja = "174-E6-PrzykladyOrdKsiegi"
+dzien = 2027-01-02

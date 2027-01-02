@@ -1,0 +1,27 @@
+opis = "Sprzedaż z rodzajem INNY_MOMENT ma osobną zasadę daty podatku, więc reguła odrzuca obliczenie."
+na_dzien = 2027-06-14
+brak = ["wykonanie", "faktura", "zaliczka", "dzien_zaliczki"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "INNY_MOMENT"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 19a ust. 5"
+cytat = "Obowiązek podatkowy powstaje z chwilą:"
+
+[odmowa]
+kod = "vat.moment_nieobslugiwany"
+pole = "rodzaj"
+z = ["dane.rodzaj"]
+podstawy = [1]
+
+[autor]
+sesja = "206-V2-PrzykladyVat"
+dzien = 2027-01-02

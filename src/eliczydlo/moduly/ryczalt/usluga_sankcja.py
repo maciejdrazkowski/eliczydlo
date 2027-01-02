@@ -74,6 +74,7 @@ def pokaz_sankcje(k: Kontekst, p: PokazSankcje) -> WynikSankcji:
 
 def zapisz_decyzje(k: Kontekst, p: ZapiszDecyzje) -> WynikDecyzji:
     _sprawdz_przychod(p.przychod)
+    _sprawdz_ryczalt(p.ryczalt)
     osoba_id = rdzen_osoby.osoba_wspolnika(k, p.wspolnik_id)
     okres = Okres.rok(p.rok)
     # Oba wpisy idą w jednej transakcji, żeby decyzja nigdy nie zostawiła samego przychodu albo samego ryczałtu.
@@ -102,4 +103,15 @@ def _sprawdz_przychod(przychod: Decimal) -> None:
             "Przychód musi być większy od zera.",
             "Popraw kwotę.",
             pole="przychod",
+        )
+
+
+def _sprawdz_ryczalt(ryczalt: Decimal) -> None:
+    # Ryczałt z decyzji to podatek do zapłaty, więc ujemna kwota nie może zostać zapisana jako wpis.
+    if ryczalt < 0:
+        raise Odmowa(
+            "ryczalt.sankcja_kwota",
+            "Ryczałt nie może być ujemny.",
+            "Popraw kwotę.",
+            pole="ryczalt",
         )

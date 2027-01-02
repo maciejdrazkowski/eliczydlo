@@ -77,6 +77,11 @@ def _blokada_doreczenia(p: Postepowanie) -> str:
     return "To zawiadomienie dotyczy tylko postępowania o unikanie opodatkowania."
 
 
+def _adres_kontroli_kas(_: Postepowanie) -> str:
+    # Odnośnik z listy postępowań prowadzi do listy kontroli celno-skarbowych, ta sama trasa co `adres_operacji`.
+    return "/op/ordynacja/kontrole_kas"
+
+
 def _lista(k: Kontekst, p: PokazPostepowania) -> ListaPostepowan:
     # Typ wyniku rejestr czyta z adnotacji funkcji, więc wykonawca nie może być lambdą.
     return usluga.lista_postepowan(k, p)
@@ -209,6 +214,7 @@ OPERACJE: tuple[OperacjaPostepowania, ...] = (
                 KolumnaWyniku(nazwa="organ", naglowek="Organ"),
                 KolumnaWyniku(nazwa="decyzja", naglowek="Decyzja o kwocie podatku"),
                 KolumnaWyniku(nazwa="doreczono_zawiadomienie", naglowek="Doręczono zawiadomienie"),
+                KolumnaWyniku(nazwa="id", naglowek="Kontrola celno-skarbowa", adres=_adres_kontroli_kas),
             ),
             pusto="Nie ma zapisanych kontroli ani postępowań.",
             dodaj="ordynacja.postepowanie_dodaj",

@@ -1,0 +1,27 @@
+opis = "Usługa ogólna bez dnia wykonania i bez zaliczki; moment obowiązku nie da się ustalić."
+na_dzien = 2027-06-14
+brak = ["wykonanie", "faktura", "zaliczka", "dzien_zaliczki"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "OGOLNA"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 19a ust. 1"
+cytat = "Obowiązek podatkowy powstaje z chwilą dokonania dostawy towarów lub wykonania usługi"
+
+[odmowa]
+kod = "vat.brak_dnia_wykonania"
+pole = "wykonanie"
+z = ["dane.wykonanie"]
+podstawy = [1]
+
+[autor]
+sesja = "206-V2-PrzykladyVat"
+dzien = 2027-01-02

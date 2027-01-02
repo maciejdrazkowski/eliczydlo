@@ -1,0 +1,71 @@
+opis = "Składka za styczeń 2027 przy JDG: 20.02.2027 wypada w sobotę, termin przechodzi na 22.02.2027."
+na_dzien = 2027-02-15
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+platnik = "FIRMA"
+
+[dane.miesiac]
+od = 2027-01-01
+do = 2027-01-31
+
+[[fakt]]
+id = "miesiecy"
+klucz = "zus.termin_skladek_pozostali"
+wartosc = "1"
+czesc = "miesiecy_po"
+podstawy = [1]
+
+[[fakt]]
+id = "dzien"
+klucz = "zus.termin_skladek_pozostali"
+wartosc = "20"
+czesc = "dzien"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 47 ust. 1 pkt 4"
+cytat = "do 20 dnia następnego miesiąca – dla pozostałych płatników składek"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 31"
+cytat = "Do należności z tytułu składek stosuje się odpowiednio: art. 7a, art. 12,"
+
+[[rachunek]]
+krok = "zus.termin_skladek.ustawowy"
+dzialanie = "dzien_miesiaca"
+z = ["dane.miesiac.do", "fakt.miesiecy", "fakt.dzien"]
+wynik = 2027-02-20
+podstawy = [1]
+
+[[rachunek]]
+krok = "zus.termin_skladek"
+dzialanie = "nastepny_roboczy"
+z = ["krok.zus.termin_skladek.ustawowy"]
+wynik = 2027-02-22
+podstawy = [2, 3]
+
+[[pominiete]]
+pole = "platnik"
+powod = "przy JDG i spółce cywilnej termin liczy się dla pozostałych płatników, pole nie zmienia wyniku"
+podstawy = [1]
+
+[ustalenia]
+"zus.termin_skladek" = 2027-02-22
+"zus.termin_skladek.ustawowy" = 2027-02-20
+
+[autor]
+sesja = "209-Z1-PrzykladyZus"
+dzien = 2027-01-02

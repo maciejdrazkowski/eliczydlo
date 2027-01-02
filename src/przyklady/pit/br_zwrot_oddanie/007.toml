@@ -1,0 +1,66 @@
+opis = "Zwrot 120 zł za 2024 r., zdarzenie 30.06.2025: przed upływem trzech lat od końca 2024 r. (do 31.12.2027), zwrot do oddania w całości."
+na_dzien = 2024-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+kwota = "120.00"
+rok_zeznania = "2024"
+dzien_zdarzenia = 2025-06-30
+
+[[fakt]]
+id = "lata"
+klucz = "pit.br_zwrot_lata"
+wartosc = "3"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26ea ust. 5"
+cytat = "przed upływem trzech lat podatkowych, licząc od końca roku podatkowego, za który złożył to zeznanie"
+
+[[rachunek]]
+krok = "rok_zeznania"
+dzialanie = "przyjmij"
+z = ["dane.rok_zeznania"]
+wynik = "2024"
+podstawy = []
+
+[[rachunek]]
+krok = "koniec_roku_zeznania"
+dzialanie = "koniec_roku"
+z = ["na_dzien"]
+wynik = 2024-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "granica"
+dzialanie = "przesun:LATA"
+z = ["krok.koniec_roku_zeznania", "fakt.lata"]
+wynik = 2027-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "w_okresie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.dzien_zdarzenia", "krok.granica"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "do_oddania"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "120.00"
+podstawy = []
+
+[wynik]
+do_oddania = "120.00"
+
+[autor]
+sesja = "171-E3-PrzykladyPitA"
+dzien = 2027-01-02

@@ -1,0 +1,19 @@
+pytanie = "Ile wynosi przychód z wpisu do ewidencji ryczałtu z dowodu sprzedaży, gdy firma jest czynna albo zwolniona z VAT, i kiedy program odmawia wpisu? Stan liczy się na na_dzien z wydruku, czyli dzień zdarzenia z ewidencji."
+dzien = "dzien_zdarzenia"
+
+[pola]
+kwota_dowodu = "kwota z dowodu sprzedaży w złotych z groszami, z VAT"
+vat_nalezny = "VAT należny z dowodu; brak, gdy pola nie wpisano, zero, gdy wpisano zero; firma zwolniona nie podaje VAT"
+
+[kwoty]
+przychod = "przychód z wpisu: kwota z dowodu pomniejszona o VAT należny, a przy firmie zwolnionej równa kwocie z dowodu"
+
+[ustalenia]
+
+[odmowy]
+"ryczalt.brak_vat" = "firma czynna nie podała VAT należnego, także gdy wynosi zero"
+"ryczalt.inna_ksiega" = "firma prowadzi KPiR albo księgi rachunkowe, wpis do ewidencji ryczałtu nie dotyczy tej księgi"
+"ryczalt.kwota_niedodatnia" = "kwota z dowodu jest zerowa albo ujemna"
+"ryczalt.vat_u_zwolnionego" = "firma zwolniona z VAT podała VAT należny, którego nie powinno być"
+"ryczalt.vat_ujemny" = "VAT należny jest ujemny, korekty zapisuje się jako zmniejszenie"
+"ryczalt.vat_za_duzy" = "VAT należny równa się kwocie z dowodu albo jest od niej większy"

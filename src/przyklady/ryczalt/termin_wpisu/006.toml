@@ -1,0 +1,64 @@
+opis = "Przychód z 15.01.2025 wpisany 20.02.2025 jest w terminie, bo termin za styczeń 2025 przypada na czwartek 20.02.2025."
+na_dzien = 2025-01-15
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+data_uzyskania = 2025-01-15
+data_wpisu = 2025-02-20
+
+[[podstawa]]
+eli = "DU/2021/2414"
+jednostka = "§ 6"
+cytat = "nie później niż do dnia 20 każdego miesiąca za miesiąc poprzedni."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy, chyba że ustawy podatkowe stanowią inaczej."
+
+[[fakt]]
+id = "miesiecy_po"
+klucz = "ryczalt.wpis_ewidencji"
+czesc = "miesiecy_po"
+wartosc = "1"
+podstawy = [1]
+
+[[fakt]]
+id = "dzien"
+klucz = "ryczalt.wpis_ewidencji"
+czesc = "dzien"
+wartosc = "20"
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin_dzien"
+dzialanie = "dzien_miesiaca"
+z = ["dane.data_uzyskania", "fakt.miesiecy_po", "fakt.dzien"]
+wynik = 2025-02-20
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_dzien"]
+wynik = 2025-02-20
+podstawy = [2]
+
+[[rachunek]]
+krok = "w_terminie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.data_wpisu", "krok.termin"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+w_terminie = true
+
+[autor]
+sesja = "208-R1-PrzykladyRyczalt"
+dzien = 2027-01-02

@@ -92,6 +92,8 @@ class Rama:
     skroty: bool = True
     zakoncz: Czynnosc | None = None
     alarm: str = ""
+    # Pasek nowszej wersji programu, pusty bez nowszej wersji albo bez sprawdzenia przy starcie
+    aktualizacja: str = ""
     # Pełna sesja: odsyłacz Więcej i jego strona mają sens tylko przy zalogowanym użytkowniku
     zalogowana: bool = False
 

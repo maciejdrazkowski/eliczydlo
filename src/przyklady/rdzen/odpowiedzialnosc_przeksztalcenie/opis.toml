@@ -1,0 +1,15 @@
+pytanie = "Do kiedy wspólnik odpowiada za zobowiązania firmy po przekształceniu i czy dotyczy to tej formy? Stan liczy się na dzień przekształcenia z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+dzien_przeksztalcenia = "dzień wpisu spółki przekształconej w rejestrze"
+docelowa = "rodzaj spółki, w którą następuje przekształcenie: kapitałowa albo osobowa"
+
+[kwoty]
+
+[ustalenia]
+odpowiada_do = "ostatni dzień odpowiedzialności wspólnika za zobowiązania przekształcanej firmy"
+
+[odmowy]
+"rdzen.jdg_tylko_kapitalowa" = "jednoosobową działalność można przekształcić tylko w spółkę kapitałową"
+"rdzen.odpowiedzialnosc_nie_dotyczy" = "wspólnicy spółki z o.o. nie mają odpowiedzialności, o której mówi ten przepis"

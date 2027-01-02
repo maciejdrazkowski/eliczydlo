@@ -1,25 +1,43 @@
-"""Składka zdrowotna właściciela: zwolnienia z art. 82 ust. 8 do 9b oraz składka kwotowa za osobę współpracującą i wspólnika spółki z o.o."""
+"""Składka zdrowotna właściciela: zwolnienia z art. 82 ust. 8 do 9b, składka kwotowa za osobę współpracującą i wspólnika spółki z o.o. oraz składka ryczałtowa."""
 
 from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
 
-from eliczydlo.moduly.zus.dane_zdrowotna import DaneKwotowe, DaneZwolnienia, StopienNiepelnosprawnosci
+from eliczydlo.moduly.zus.dane_zdrowotna import (
+    DaneKwotowe,
+    DaneSkladkiDochodowej,
+    DaneSkladkiRyczaltowej,
+    DaneZwolnienia,
+    MiesiacDochodu,
+    PrzychodyRyczaltu,
+    StopienNiepelnosprawnosci,
+)
 from eliczydlo.moduly.zus.podstawy import UZ_79_1
 from eliczydlo.moduly.zus.podstawy_zdrowotna import (
     UZ_66_1,
+    UZ_79A_1,
+    UZ_81_2C,
+    UZ_81_2D,
+    UZ_81_2E,
+    UZ_81_2F,
+    UZ_81_2G,
+    UZ_81_2H,
     UZ_81_2YA,
     UZ_81_2ZA,
+    UZ_81_2ZD,
     UZ_82_8_PKT1,
     UZ_82_9A,
+    UZ_82_10_PKT1,
     UZ_82_9B,
     UZ_82_9_PKT1,
+    ZM_ART_3,
 )
 from eliczydlo.silnik.firma import Forma, Opodatkowanie
 from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie
 from eliczydlo.silnik.odmowa import Odmowa, Podstawa
-from eliczydlo.silnik.okres import Okno
+from eliczydlo.silnik.okres import Okno, Okres
 from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Kwota, Obliczenie
 from eliczydlo.silnik.wybor import Brak, Gdy, Podmiot, Stan, Wiersz, Wybor
@@ -290,5 +308,315 @@ ZDROWOTNA_KWOTOWA = Wybor[DaneKwotowe](
             okno=Okno(OD, None),
         ),
         Wiersz(gdy=Gdy(forma=(Forma.SPOLKA_ZOO,)), regula=skladka_wspolnika_spolki, okno=Okno(OD, None)),
+    ),
+)
+
+
+def _wybor_przychodu(r: Rachunek, d: DaneSkladkiRyczaltowej) -> PrzychodyRyczaltu:
+    # Przychód poprzedniego roku wchodzi do progów tylko po oświadczeniu z art. 81 ust. 2h.
+    if d.poprzedni_rok is None:
+        r.ustal(
+            "rok_przychodu",
+            "Rok, z którego liczy się przychód do progów",
+            "biezacy",
+            "Bez oświadczenia z art. 81 ust. 2h liczy się przychód bieżącego roku.",
+            (UZ_81_2F,),
+        )
+        return d.biezace
+    r.ustal(
+        "rok_przychodu",
+        "Rok, z którego liczy się przychód do progów",
+        "poprzedni",
+        "Oświadczenie z art. 81 ust. 2h: liczy się przychód poprzedniego roku.",
+        (UZ_81_2H,),
+    )
+    return d.poprzedni_rok
+
+
+def _do_progow(r: Rachunek, p: PrzychodyRyczaltu) -> Kwota:
+    # Wyłączenia i składki odejmuje się od przychodu, a wynik nie schodzi poniżej zera.
+    wylaczenia = r.suma(
+        "wylaczenia",
+        "Wyłączenia i składki odejmowane od przychodu",
+        r.dana("zbycie", "Przychody ze zbycia", p.zbycie, Jednostka.ZL),
+        r.dana("zawieszenie", "Przychody z okresu zawieszenia", p.zawieszenie, Jednostka.ZL),
+        r.dana("miesiace_zwolnione", "Przychody z miesięcy zwolnionych", p.miesiace_zwolnione, Jednostka.ZL),
+        r.dana("bez_podatku", "Przychody wolne od podatku", p.bez_podatku, Jednostka.ZL),
+        r.dana("skladki", "Składki społeczne nieodliczone gdzie indziej", p.skladki, Jednostka.ZL),
+        # Zbycie odejmuje się od 1.01.2025, bo od tej daty obowiązuje nowe brzmienie art. 81 ust. 2zd.
+        przepisy=(UZ_81_2ZD, UZ_81_2G, ZM_ART_3),
+    )
+    przychody = r.dana("przychody", "Przychody od 1 stycznia", p.przychody, Jednostka.ZL)
+    po_wylaczeniach = r.roznica(
+        "przychod_po_wylaczeniach", "Przychód po wyłączeniach i składkach", przychody, wylaczenia, przepisy=(UZ_81_2G,)
+    )
+    zero = r.dana("zero", "Zero", Decimal(0), Jednostka.ZL)
+    return r.wieksza(
+        "przychod_do_progow", "Przychód do progów, nie mniej niż zero", po_wylaczeniach, zero, przepisy=(UZ_81_2G,)
+    )
+
+
+def skladka_ryczaltowa(r: Rachunek, d: DaneSkladkiRyczaltowej) -> Obliczenie:
+    if d.zwolniony:
+        return r.wynik(
+            r.zero("podstawa_zdrowotna", "Podstawa składki zdrowotnej", d.powod_zwolnienia, (UZ_81_2F,)),
+            r.zero("skladka_zdrowotna", "Składka zdrowotna", d.powod_zwolnienia, (UZ_81_2F,)),
+        )
+    do_progow = _do_progow(r, _wybor_przychodu(r, d))
+    # Próg liczy się z przychodu narastająco do końca miesiąca, więc tabelę czyta się na ten dzień.
+    wiersz = r.wiersz_tabeli("zus.zdrowotna_ryczalt_progi", kwota=do_progow)
+    udzial = wiersz.kwota("udzial")
+    # Przeciętne wynagrodzenie czyta się na pierwszy dzień miesiąca, tak samo jak w składce kwotowej.
+    przecietne = r.przepis("rdzen.przecietne_iv_kwartal", d.miesiac.od)
+    surowa = r.iloczyn(
+        "podstawa_surowa", "Podstawa składki przed zaokrągleniem", przecietne, udzial, przepisy=(UZ_81_2F,)
+    )
+    podstawa = r.zaokraglij(
+        "podstawa_zdrowotna", "Podstawa składki zdrowotnej", surowa, Zaokraglenie.GROSZ_OD_POLOWY, (UZ_81_2F,)
+    )
+    stawka = r.przepis("rdzen.zdrowotna_stawka", d.miesiac.od)
+    skladka_surowa = r.iloczyn(
+        "skladka_surowa", "Składka przed zaokrągleniem", podstawa, stawka, przepisy=(UZ_79_1,)
+    )
+    skladka = r.zaokraglij("skladka_zdrowotna", "Składka zdrowotna", skladka_surowa, Zaokraglenie.GROSZ_OD_POLOWY, (UZ_79_1,))
+    return r.wynik(podstawa, skladka)
+
+
+# Składka miesięczna właściciela na skali i podatku liniowym (art. 79, 79a ust. 1, 81 ust. 2c i 2d, 82 ust. 10).
+ZDROWOTNA_STAWKA_LINIOWA = "zus.zdrowotna_stawka_liniowa"
+ZDROWOTNA_MINIMUM_UDZIAL = "zus.zdrowotna_minimum_udzial"
+ZDROWOTNA_BEZ_ZBYCIA = "zus.zdrowotna_bez_zbycia"
+
+
+def _rok_skladkowy_start(dzien: date) -> date:
+    # Rok składkowy zaczyna się 1 lutego, więc styczeń należy jeszcze do roku poprzedniego.
+    rok = dzien.year if dzien.month >= 2 else dzien.year - 1
+    return date(rok, 2, 1)
+
+
+def _klucz_miesiaca(okres: Okres) -> str:
+    return f"{okres.od.year:04d}-{okres.od.month:02d}"
+
+
+def _miesiac_po_wylaczeniach(r: Rachunek, m: MiesiacDochodu, bez_zbycia: bool) -> tuple[Kwota, Kwota, Kwota, Kwota]:
+    """Przychody, koszty, remanent i składki miesiąca po wyłączeniach z art. 81 ust. 2zd."""
+    k = _klucz_miesiaca(m.miesiac)
+    if m.zwolniony:
+        # Miesiąc zwolniony z art. 82 ust. 8 do 9a nie wchodzi do dochodu ani do składek.
+        powod = "Miesiąc zwolniony z art. 82 ust. 8 do 9a, więc nie wchodzi do dochodu."
+        return (
+            r.zero(f"przychody_podstawy.{k}", "Przychody miesiąca zwolnionego", powod, (UZ_81_2ZD,)),
+            r.zero(f"koszty_podstawy.{k}", "Koszty miesiąca zwolnionego", powod, (UZ_81_2ZD,)),
+            r.zero(f"roznica_remanentu.{k}", "Remanent miesiąca zwolnionego", powod, (UZ_81_2ZD,)),
+            r.zero(f"skladki.{k}", "Składki miesiąca zwolnionego", powod, (UZ_81_2ZD,)),
+        )
+    wylaczone_przychody = [
+        r.dana(f"przychody_zawieszenia.{k}", "Przychody z okresu zawieszenia", m.przychody_zawieszenia, Jednostka.ZL),
+        r.dana(f"przychody_bez_podatku.{k}", "Przychody wolne od podatku", m.przychody_bez_podatku, Jednostka.ZL),
+    ]
+    # Zbycie wypada z podstawy dopiero od składki za luty 2025, bo wtedy zaczyna działać nowe brzmienie ust. 2zd.
+    if bez_zbycia:
+        wylaczone_przychody.append(
+            r.dana(f"przychody_zbycia.{k}", "Przychody ze zbycia środków trwałych", m.przychody_zbycia, Jednostka.ZL)
+        )
+    przychody = r.dana(f"przychody.{k}", "Przychody w miesiącu", m.przychody, Jednostka.ZL)
+    po_wylaczeniach = r.roznica(
+        f"przychody_po_wylaczeniach.{k}", "Przychody po wyłączeniach", przychody, *wylaczone_przychody,
+        przepisy=(UZ_81_2ZD,),
+    )
+    inne_przychody = r.dana(f"inne_przychody.{k}", "Przychody z innych działalności tej osoby", m.inne_przychody, Jednostka.ZL)
+    przychody_podstawy = r.suma(
+        f"przychody_podstawy.{k}", "Przychody do dochodu miesiąca", po_wylaczeniach, inne_przychody, przepisy=(UZ_81_2ZD,)
+    )
+
+    wylaczone_koszty = [
+        r.dana(f"koszty_zawieszenia.{k}", "Koszty z okresu zawieszenia", m.koszty_zawieszenia, Jednostka.ZL),
+        r.dana(f"koszty_bez_podatku.{k}", "Koszty wolne od podatku", m.koszty_bez_podatku, Jednostka.ZL),
+    ]
+    if bez_zbycia:
+        wylaczone_koszty.append(
+            r.dana(f"koszty_zbycia.{k}", "Koszty zbycia środków trwałych", m.koszty_zbycia, Jednostka.ZL)
+        )
+    koszty = r.dana(f"koszty.{k}", "Koszty w miesiącu", m.koszty, Jednostka.ZL)
+    koszty_po_wylaczeniach = r.roznica(
+        f"koszty_po_wylaczeniach.{k}", "Koszty po wyłączeniach", koszty, *wylaczone_koszty, przepisy=(UZ_81_2ZD,)
+    )
+    inne_koszty = r.dana(f"inne_koszty.{k}", "Koszty innych działalności tej osoby", m.inne_koszty, Jednostka.ZL)
+    dodatki: list[Kwota] = [inne_koszty]
+    if not bez_zbycia:
+        # Przed składką za luty 2025 zbycie zostaje w dochodzie, więc odpisy sprzed 2022 r. odejmuje się od niego.
+        dodatki.append(
+            r.dana(f"odpisy_sprzed_2022.{k}", "Odpisy zbytych środków sprzed 2022 r.", m.odpisy_sprzed_2022, Jednostka.ZL)
+        )
+    koszty_podstawy = r.suma(
+        f"koszty_podstawy.{k}", "Koszty do dochodu miesiąca", koszty_po_wylaczeniach, *dodatki, przepisy=(UZ_81_2ZD,)
+    )
+    remanent = r.dana(f"roznica_remanentu.{k}", "Różnica remanentu", m.roznica_remanentu, Jednostka.ZL)
+    skladki = r.dana(f"skladki.{k}", "Składki zapłacone w miesiącu, nieujęte w kosztach", m.skladki, Jednostka.ZL)
+    return przychody_podstawy, koszty_podstawy, remanent, skladki
+
+
+def _dochod_poprzedniego_miesiaca(r: Rachunek, d: DaneSkladkiDochodowej, bez_zbycia: bool) -> Kwota:
+    # Dochód narastająco minus dochody poprzednich miesięcy, nie mniej niż zero (art. 81 ust. 2c pkt 3 i 4).
+    zero = r.dana("zero_dochodu", "Zero", Decimal(0), Jednostka.ZL)
+    bazy: list[Kwota] = []
+    dochody: list[Kwota] = []
+    for m in d.miesiace:
+        k = _klucz_miesiaca(m.miesiac)
+        przychody, koszty, remanent, skladki = _miesiac_po_wylaczeniach(r, m, bez_zbycia)
+        z_remanentem = r.suma(f"przychody_z_remanentem.{k}", "Przychody z remanentem", przychody, remanent)
+        bazy.append(
+            r.roznica(
+                f"baza_miesiaca.{k}", "Dochód miesiąca przed narastaniem", z_remanentem, koszty, skladki,
+                przepisy=(UZ_81_2C,),
+            )
+        )
+        od_poczatku = r.suma(
+            f"dochod_od_poczatku_roku.{k}", "Dochód od początku roku przed odliczeniem poprzednich miesięcy", *bazy,
+            przepisy=(UZ_81_2C,),
+        )
+        narastajaco = r.roznica(
+            f"narastajaco.{k}", "Dochód narastająco", od_poczatku, *dochody, przepisy=(UZ_81_2C,)
+        )
+        dochody.append(
+            r.wieksza(
+                f"dochod_miesiaca.{k}", "Dochód miesiąca, nie mniej niż zero", narastajaco, zero, przepisy=(UZ_81_2C,)
+            )
+        )
+    return dochody[-1] if dochody else zero
+
+
+def _minimum(r: Rachunek, dzien: date) -> Kwota:
+    # Minimum i udział czyta się pierwszego dnia roku składkowego (art. 79a ust. 1 pkt 1 i art. 81 ust. 2d).
+    start = _rok_skladkowy_start(dzien)
+    wynagrodzenie = r.przepis("rdzen.minimalne_wynagrodzenie", start)
+    udzial = r.przepis(ZDROWOTNA_MINIMUM_UDZIAL, start)
+    return r.iloczyn(
+        "minimum", "Minimalna podstawa składki za miesiąc", wynagrodzenie, udzial, przepisy=(UZ_79A_1, UZ_81_2D)
+    )
+
+
+def _podstawa(r: Rachunek, d: DaneSkladkiDochodowej) -> tuple[Kwota, Kwota]:
+    bez_zbycia = r.obowiazuje(ZDROWOTNA_BEZ_ZBYCIA, d.miesiac.od)
+    dochod = _dochod_poprzedniego_miesiaca(r, d, bez_zbycia)
+    minimum = _minimum(r, d.miesiac.od)
+    r.porownaj("ponizej_minimum", "Dochód poniżej minimum", dochod, Relacja.MNIEJSZE, minimum, (UZ_81_2D,))
+    wieksza = r.wieksza(
+        "podstawa_przed_zaokragleniem", "Podstawa składki przed zaokrągleniem", dochod, minimum, przepisy=(UZ_81_2D,)
+    )
+    podstawa = r.zaokraglij(
+        "podstawa_zdrowotna", "Podstawa składki zdrowotnej", wieksza, Zaokraglenie.GROSZ_OD_POLOWY, (UZ_81_2D,)
+    )
+    return podstawa, minimum
+
+
+def _zwolniona_miesiac(r: Rachunek, d: DaneSkladkiDochodowej) -> Obliczenie:
+    return r.wynik(
+        r.zero("podstawa_zdrowotna", "Podstawa składki zdrowotnej", d.powod_zwolnienia, (UZ_81_2ZD,)),
+        r.zero("skladka_zdrowotna", "Składka zdrowotna", d.powod_zwolnienia, (UZ_81_2ZD,)),
+    )
+
+
+def skladka_skala(r: Rachunek, d: DaneSkladkiDochodowej) -> Obliczenie:
+    if d.zwolniony:
+        return _zwolniona_miesiac(r, d)
+    podstawa, _minimum_kwota = _podstawa(r, d)
+    stawka = r.przepis("rdzen.zdrowotna_stawka", d.miesiac.od)
+    surowa = r.iloczyn("skladka_surowa", "Składka przed zaokrągleniem", podstawa, stawka, przepisy=(UZ_79_1,))
+    if d.limit_zaliczki is None:
+        skladka = r.zaokraglij(
+            "skladka_zdrowotna", "Składka zdrowotna", surowa, Zaokraglenie.GROSZ_OD_POLOWY, (UZ_79_1,)
+        )
+    else:
+        # Na skali składka nie przekracza zaliczki narastającej, bo tak stanowi art. 82 ust. 10 pkt 1.
+        przed_limitem = r.zaokraglij(
+            "skladka_przed_limitem", "Składka zdrowotna przed limitem zaliczki", surowa, Zaokraglenie.GROSZ_OD_POLOWY,
+            (UZ_79_1,),
+        )
+        limit = r.dana("limit_zaliczki", "Limit zaliczki na podatek", d.limit_zaliczki, Jednostka.ZL)
+        skladka = r.mniejsza(
+            "skladka_zdrowotna", "Składka zdrowotna po limicie zaliczki", przed_limitem, limit,
+            przepisy=(UZ_82_10_PKT1,),
+        )
+    return r.wynik(podstawa, skladka)
+
+
+def skladka_liniowa(r: Rachunek, d: DaneSkladkiDochodowej) -> Obliczenie:
+    if d.zwolniony:
+        return _zwolniona_miesiac(r, d)
+    if d.limit_zaliczki is not None:
+        # Limit zaliczki dotyczy tylko skali, więc podany przy liniowym to błąd wywołania, a nie dane użytkownika.
+        raise ValueError("Limit zaliczki podano przy podatku liniowym, a ten podatek go nie ma.")
+    podstawa, minimum = _podstawa(r, d)
+    stawka = r.przepis(ZDROWOTNA_STAWKA_LINIOWA, d.miesiac.od)
+    wedlug_stawki = r.iloczyn(
+        "skladka_wedlug_stawki", "Składka według stawki liniowej", podstawa, stawka, przepisy=(UZ_79A_1,)
+    )
+    stawka_ogolna = r.przepis("rdzen.zdrowotna_stawka", d.miesiac.od)
+    minimalna = r.iloczyn(
+        "skladka_minimalna", "Składka minimalna: 9 % minimum", minimum, stawka_ogolna, przepisy=(UZ_79A_1,)
+    )
+    surowa = r.wieksza(
+        "skladka_przed_zaokragleniem", "Składka przed zaokrągleniem", wedlug_stawki, minimalna, przepisy=(UZ_79A_1,)
+    )
+    skladka = r.zaokraglij(
+        "skladka_zdrowotna", "Składka zdrowotna", surowa, Zaokraglenie.GROSZ_OD_POLOWY, (UZ_79A_1,)
+    )
+    return r.wynik(podstawa, skladka)
+
+
+ZDROWOTNA_MIESIAC = Wybor[DaneSkladkiDochodowej](
+    klucz="zus.zdrowotna_miesiac",
+    od=OD,
+    dotyczy=(Podmiot.FIRMA, Podmiot.WSPOLNIK),
+    wiersze=(
+        Wiersz(gdy=Gdy(opodatkowanie=(Opodatkowanie.SKALA,)), regula=skladka_skala, okno=Okno(OD, None)),
+        Wiersz(gdy=Gdy(opodatkowanie=(Opodatkowanie.LINIOWY,)), regula=skladka_liniowa, okno=Okno(OD, None)),
+        Brak(
+            gdy=Gdy(opodatkowanie=(Opodatkowanie.RYCZALT,)),
+            stan=Stan.NIE_DOTYCZY,
+            kod="zus.zdrowotna_od_przychodu",
+            komunikat="Składkę przy ryczałcie liczy się od progów przychodu.",
+            co_dalej="Wybierz składkę zdrowotną ryczałtu.",
+            okno=Okno(OD, None),
+            przepisy=(UZ_81_2E,),
+        ),
+        Brak(
+            gdy=Gdy(opodatkowanie=(Opodatkowanie.U_WSPOLNIKOW, Opodatkowanie.CIT, Opodatkowanie.CIT_ESTONSKI)),
+            stan=Stan.NIE_DOTYCZY,
+            kod="zus.zdrowotna_nie_firma",
+            komunikat="Spółka nie płaci składki zdrowotnej, płacą ją jej wspólnicy.",
+            co_dalej="Wybierz wspólnika.",
+            okno=Okno(OD, None),
+            przepisy=(UZ_66_1,),
+        ),
+    ),
+)
+
+
+ZDROWOTNA_MIESIAC_RYCZALT = Wybor[DaneSkladkiRyczaltowej](
+    klucz="zus.zdrowotna_miesiac_ryczalt",
+    od=OD,
+    dotyczy=(Podmiot.FIRMA, Podmiot.WSPOLNIK),
+    wiersze=(
+        Wiersz(gdy=Gdy(opodatkowanie=(Opodatkowanie.RYCZALT,)), regula=skladka_ryczaltowa, okno=Okno(OD, None)),
+        Brak(
+            gdy=Gdy(opodatkowanie=(Opodatkowanie.SKALA, Opodatkowanie.LINIOWY)),
+            stan=Stan.NIE_DOTYCZY,
+            kod="zus.zdrowotna_od_dochodu",
+            komunikat="Składkę przy skali i podatku liniowym liczy się od dochodu.",
+            co_dalej="Wybierz składkę zdrowotną od dochodu.",
+            okno=Okno(OD, None),
+            przepisy=(UZ_81_2E,),
+        ),
+        Brak(
+            gdy=Gdy(opodatkowanie=(Opodatkowanie.U_WSPOLNIKOW, Opodatkowanie.CIT, Opodatkowanie.CIT_ESTONSKI)),
+            stan=Stan.NIE_DOTYCZY,
+            kod="zus.zdrowotna_nie_firma",
+            komunikat="Spółka nie płaci składki zdrowotnej, płacą ją jej wspólnicy.",
+            co_dalej="Wybierz wspólnika.",
+            okno=Okno(OD, None),
+            przepisy=(UZ_66_1,),
+        ),
     ),
 )

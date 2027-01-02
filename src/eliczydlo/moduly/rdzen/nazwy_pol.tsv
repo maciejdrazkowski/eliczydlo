@@ -1,0 +1,511 @@
+operacja	pole	nazwa	pochodzenie
+*	blad	błąd	stara
+*	data	data	stara
+*	faktura_id	faktura (id)	stara
+*	faktura_zakupu_id	faktura zakupu (id)	stara
+*	id	id	stara
+*	ile_kont	liczba kont	stara
+*	kpir_wpis_id	wpis KPiR (id)	stara
+*	kwota	kwota	stara
+*	liczba_wpisow	liczba wpisów	stara
+*	miesiac	miesiąc	stara
+*	nip	NIP	stara
+*	nip_kontrahenta	NIP kontrahenta	stara
+*	numer	numer	stara
+*	okres	okres	stara
+*	powod	powód	stara
+*	request_id	identyfikator zapytania	stara
+*	rok	rok	stara
+*	srodowisko	środowisko	stara
+*	status	status	stara
+*	suma_kontrolna	suma kontrolna	stara
+*	uzasadnienie	uzasadnienie	stara
+*	wartosc	wartość	stara
+*	wersja_regul	wersja reguł	stara
+*	wynik	wynik	stara
+cit.pozyczka_dodaj	kierunek	Kierunek pożyczki	nowa
+cit.pozyczka_dodaj	wspolnik_nazwa	Wspólnik	nowa
+cit.pozyczka_dodaj	data	Dzień zawarcia umowy	nowa
+cit.pozyczka_dodaj	kwota	Kwota w złotych z groszami	nowa
+cit.pozyczka_dodaj	oprocentowana	Czy pożyczka jest oprocentowana	nowa
+cit.pozyczka_wycofaj	id	Numer pożyczki	nowa
+cit.pozyczka_wycofaj	powod	Powód wycofania	nowa
+cit.profil_popraw	profil_id	Numer ustawienia	nowa
+cit.profil_popraw	od	Od dnia	nowa
+cit.profil_popraw	status	Status podatnika	nowa
+cit.profil_popraw	zaliczki	Zaliczki	nowa
+cit.profil_popraw	podstawa	Skąd wiadomo, że status jest taki	nowa
+cit.profil_zapisz	od	Od dnia	nowa
+cit.profil_zapisz	status	Status podatnika	nowa
+cit.profil_zapisz	zaliczki	Zaliczki	nowa
+cit.profil_zapisz	podstawa	Skąd wiadomo, że status jest taki	nowa
+cit.rok_opisz	rok	Dzień w roku podatkowym	nowa
+cit.rok_opisz	rodzaj_roku	Rodzaj roku	nowa
+cit.rok_opisz	rodzaj_podatnika	Rodzaj podatnika	nowa
+cit.rok_opisz	dzien_rozpoczecia	Dzień rozpoczęcia działalności	nowa
+cit.rok_opisz	numer_roku	Numer roku od rozpoczęcia działalności	nowa
+faktury.komunikat_cofnij	komunikat_id	Nr komunikatu	nowa
+faktury.komunikat_cofnij	powod	Powód cofnięcia	nowa
+faktury.komunikat_dodaj	rodzaj	Rodzaj komunikatu	nowa
+faktury.komunikat_dodaj	zamieszczono	Pierwszy dzień niedostępności albo awarii	nowa
+faktury.komunikat_dodaj	zakonczono	Dzień zakończenia, gdy ministerstwo go ogłosiło	nowa
+faktury.komunikat_dodaj	zrodlo	Skąd komunikat, np. Biuletyn Informacji Publicznej	nowa
+faktury.komunikat_zakoncz	komunikat_id	Nr komunikatu	nowa
+faktury.komunikat_zakoncz	zakonczono	Dzień zakończenia	nowa
+ksiegi.konto_dodaj	numer	Numer konta: trzy cyfry, albo trzy cyfry, kropka i symbol dla analityki	nowa
+ksiegi.konto_dodaj	nazwa	Nazwa konta	nowa
+ksiegi.konto_dodaj	rodzaj	Rodzaj konta, tylko dla syntetyki	nowa
+ksiegi.konto_dodaj	typ_salda	Strona salda, tylko dla syntetyki	nowa
+ksiegi.konto_dodaj	w_dniu	Ujmować operacje w dniu ich dokonania, tylko dla syntetyki	nowa
+ksiegi.konto_zmien	konto_id	Numer konta	nowa
+ksiegi.konto_zmien	nazwa	Nazwa konta	nowa
+ksiegi.konto_zmien	w_dniu	Ujmować operacje w dniu ich dokonania	nowa
+ksiegi.okres_otworz	nazwa	Nazwa roku	nowa
+ksiegi.okres_otworz	od	Pierwszy dzień roku	nowa
+ksiegi.okres_otworz	do	Ostatni dzień roku	nowa
+ksiegi.okres_otworz	rodzaj	Rodzaj roku	nowa
+ksiegi.okres_otworz	przyjety_od	Pierwszy dzień przyjętego roku, tylko przy pierwszym roku	nowa
+ksiegi.okres_otworz	podstawa_zamkniecia	Przyczyna zamknięcia ksiąg, tylko przy koniec ksiąg	nowa
+ksiegi.okres_usun	okres_obrotowy_id	Numer roku	nowa
+ksiegi.okres_zakoncz	okres_obrotowy_id	Numer roku	nowa
+ksiegi.okres_zakoncz	do	Ostatni dzień roku	nowa
+ksiegi.okres_zakoncz	podstawa_zamkniecia	Przyczyna zamknięcia ksiąg	nowa
+ksiegi.osoba_ustaw	osoba	Imię i nazwisko	nowa
+ksiegi.osoba_ustaw	od	Od dnia	nowa
+ksiegi.polityka_ustal	od	Pierwszy dzień roku obrotowego, od którego działa polityka	nowa
+ksiegi.polityka_ustal	uchwala_data	Data uchwały	nowa
+ksiegi.polityka_ustal	uchwala_oznaczenie	Oznaczenie uchwały	nowa
+ksiegi.polityka_ustal	zalacznik_sprawozdania	Załącznik sprawozdania	nowa
+ksiegi.polityka_ustal	wariant_rzis	Wariant rachunku zysków i strat	nowa
+ksiegi.polityka_ustal	odroczony_podatek	Odroczony podatek dochodowy	nowa
+ksiegi.polityka_ustal	amortyzacja_podatkowa	Amortyzacja według zasad podatkowych	nowa
+ksiegi.polityka_ustal	prog_rmk	Próg RMK w złotach z groszami	nowa
+ksiegi.polityka_ustal	leasing_podatkowy	Leasing według zasad podatkowych	nowa
+ksiegi.polityka_ustal	rachunek_przeplywow	Rachunek przepływów pieniężnych	nowa
+ksiegi.polityka_ustal	bez_sprawozdania_z_dzialalnosci	Sprawozdanie z działalności bez, według decyzji organu	nowa
+ksiegi.polityka_ustal	konto_emerytalne	Konto emerytalne z planu kont	nowa
+ksiegi.polityka_ustal	metoda_wyceny	Metoda wyceny	nowa
+ksiegi.polityka_ustal	metoda_zapasow	Metoda zapasów, gdy firma nie ma zapasów zostaw puste	nowa
+ksiegi.polityka_ustal	rezygnacja_z_ostroznosci	Rezygnacja z zasady ostrożności	nowa
+ksiegi.polityka_ustal	eksploatacja_od	Dzień rozpoczęcia eksploatacji programu	nowa
+ksiegi.polityka_ustal	ochrona_danych	Ochrona danych	nowa
+ordynacja.decyzja_dodaj	zobowiazanie	Zobowiązanie	nowa
+ordynacja.decyzja_dodaj	okres	Okres	nowa
+ordynacja.decyzja_dodaj	wspolnik_id	Wspólnik	nowa
+ordynacja.decyzja_dodaj	osoba_id	Osoba jedynego wspólnika spółki z o.o.	nowa
+ordynacja.decyzja_dodaj	rodzaj	Rodzaj ulgi	nowa
+ordynacja.decyzja_dodaj	wniosek	Dzień wniosku	nowa
+ordynacja.decyzja_dodaj	data_decyzji	Dzień decyzji	nowa
+ordynacja.decyzja_dodaj	doreczono	Dzień doręczenia decyzji	nowa
+ordynacja.decyzja_dodaj	kwota	Kwota z decyzji w złotych z groszami	nowa
+ordynacja.decyzja_dodaj	oplata_prolongacyjna	Opłata prolongacyjna z decyzji	nowa
+ordynacja.decyzja_dodaj	termin_pierwotny	Pierwotny termin płatności	nowa
+ordynacja.decyzja_dodaj	raty	Raty	nowa
+ordynacja.decyzja_dodaj	raty.nr	Numer raty	nowa
+ordynacja.decyzja_dodaj	raty.termin_podany	Termin płatności raty	nowa
+ordynacja.decyzja_dodaj	raty.kwota	Kwota raty w złotych z groszami	nowa
+ordynacja.decyzja_dodaj	raty.w_tym_odsetki	W tym odsetki i opłata prolongacyjna	nowa
+ordynacja.decyzja_dodaj	uwagi	Uwagi	nowa
+ordynacja.decyzja_wycofaj	decyzja_id	Numer decyzji	nowa
+ordynacja.decyzja_wycofaj	powod	Powód wycofania	nowa
+ordynacja.postepowanie_dodaj	rodzaj	Rodzaj	nowa
+ordynacja.postepowanie_dodaj	organ	Organ prowadzący sprawę	nowa
+ordynacja.postepowanie_dodaj	podatek	Podatek	nowa
+ordynacja.postepowanie_dodaj	od_miesiaca	Pierwszy miesiąc okresu	nowa
+ordynacja.postepowanie_dodaj	do_miesiaca	Ostatni miesiąc okresu	nowa
+ordynacja.postepowanie_dodaj	wszczeto	Dzień wszczęcia	nowa
+ordynacja.postepowanie_doreczenie	postepowanie_id	Numer wpisu	nowa
+ordynacja.postepowanie_doreczenie	doreczono	Dzień doręczenia zawiadomienia	nowa
+ordynacja.postepowanie_wycofaj	postepowanie_id	Numer wpisu	nowa
+ordynacja.postepowanie_wycofaj	powod	Powód wycofania	nowa
+ordynacja.postepowanie_wznow	postepowanie_id	Numer wpisu	nowa
+ordynacja.postepowanie_wznow	powod	Powód wznowienia	nowa
+ordynacja.postepowanie_zakoncz	postepowanie_id	Numer wpisu	nowa
+ordynacja.postepowanie_zakoncz	zakonczono	Dzień zakończenia	nowa
+ordynacja.postepowanie_zakoncz	decyzja	Czy decyzja określiła zobowiązanie w kwocie podatku, tylko przy postępowaniu	nowa
+ordynacja.sprawozdanie_oznacz	rok	Rok, w którym podano dane firmy	nowa
+ordynacja.sprawozdanie_oznacz	na_liscie	Czy dane firmy są na liście Ministra Finansów	nowa
+ordynacja.sprawozdanie_oznacz	wylaczony	Czy podmiot jest wyłączony ze sprawozdania	nowa
+ordynacja.termin_cofnij	wskazanie	Termin	nowa
+ordynacja.termin_cofnij	powod	Powód cofnięcia	nowa
+ordynacja.termin_zalatw	wskazanie	Termin	nowa
+ordynacja.termin_zalatw	wykonano	Dzień wykonania	nowa
+ordynacja.wspolnik_vat_zapisz	wspolnik_id	Wspólnik	nowa
+ordynacja.wspolnik_vat_zapisz	od	Odpowiedź obowiązuje od	nowa
+ordynacja.wspolnik_vat_zapisz	tak	Wspólnik jest zarejestrowany w VAT	nowa
+pcc.czynnosc_wycofaj	czynnosc_id	Numer czynności	nowa
+pcc.czynnosc_wycofaj	powod	Powód wycofania	nowa
+pcc.czynnosc_zapisz	rodzaj	Rodzaj czynności	nowa
+pcc.czynnosc_zapisz	dzien	Dzień czynności	nowa
+pcc.czynnosc_zapisz	wartosc	Wartość czynności w złotach z groszami	nowa
+pcc.czynnosc_zapisz	pozyczkodawca	Kto pożycza	nowa
+pcc.czynnosc_zapisz	oprocentowana	Czy pożyczka jest oprocentowana, dla pożyczki udzielonej, zaciągniętej i ujawnionej od podatnika VAT	nowa
+pcc.czynnosc_zapisz	forma_umowy	Forma umowy spółki	nowa
+pcc.czynnosc_zapisz	oplaty	Opłaty od umowy spółki w złotach z groszami	nowa
+pcc.czynnosc_zapisz	rodzaj_zmiany	Co zmieniono w umowie spółki	nowa
+pcc.czynnosc_zapisz	czas_uzywania	Na jak długo oddano rzecz do nieodpłatnego używania	nowa
+pcc.czynnosc_zapisz	czesc_zwolniona	Część podwyższenia zwolniona od PCC w złotach z groszami, tylko przy podwyższeniu kapitału	nowa
+pcc.czynnosc_zapisz	przewidziane_w_umowie	Czy dotychczasowa umowa przewiduje to podwyższenie (maksymalną wysokość i termin), tylko przy podwyższeniu w formie pisemnej	nowa
+pcc.czynnosc_zapisz	dzien_umowy	Dzień zawarcia pożyczki, tylko przy pożyczce ujawnionej	nowa
+pcc.czynnosc_zapisz	wczesniej_od_tej_osoby	Suma pożyczek i darowizn od tej osoby w tym roku i w 5 latach przed nim, gdy nie było, 0	nowa
+pcc.czynnosc_zapisz	akt_notarialny	Czy umowę zawarto w formie aktu notarialnego, przy pożyczce od wspólnika spółki cywilnej albo ponad kwotę wolną od osoby z I grupy albo od innej osoby lub podatnika VAT bez odsetek	nowa
+pcc.czynnosc_zapisz	osoba_z_art_4a	Czy ta osoba to członek najbliższej rodziny z art. 4a, tylko przy pożyczce od osoby z I grupy	nowa
+pcc.czynnosc_zapisz	pieniadze_na_rachunek	Czy pieniądze wpłynęły na twój rachunek albo przekazem pocztowym, z dowodem	nowa
+pcc.czynnosc_zapisz	deklaracja	Stan deklaracji PCC-3 przy pożyczce od najbliższej rodziny	nowa
+pcc.czynnosc_zapisz	podatek_zaplacony	Czy cały podatek zapłacono przed powołaniem się na pożyczkę, tylko przy pożyczce ujawnionej	nowa
+pit.darowizna_dodaj	data	Dzień przekazania	nowa
+pit.darowizna_dodaj	rodzaj	Rodzaj darowizny	nowa
+pit.darowizna_dodaj	kwota	Kwota darowizny w złotych z groszami	nowa
+pit.darowizna_dodaj	litry	Litry krwi	nowa
+pit.darowizna_dodaj	obdarowany	Nazwa obdarowanego	nowa
+pit.darowizna_dodaj	identyfikator	Numer identyfikacyjny obdarowanego	nowa
+pit.darowizna_dodaj	kraj	Kraj obdarowanego	nowa
+pit.darowizna_dodaj	obdarowany_wylaczony	Obdarowany jest osobą fizyczną albo producentem z art. 26 ust. 5 pkt 2	nowa
+pit.darowizna_dodaj	w_kosztach	Darowizna jest kosztem uzyskania przychodów	nowa
+pit.darowizna_dodaj	wspolnik	Wspólnik	nowa
+pit.forma_oswiadczenie	rok	Rok podatkowy	nowa
+pit.forma_oswiadczenie	rodzaj	Co oświadczono	nowa
+pit.forma_oswiadczenie	zlozono	Dzień złożenia oświadczenia	nowa
+pit.forma_oswiadczenie	wspolnik_id	Wspólnik	nowa
+pit.informacja_dodaj	rok	Rok dochodu	nowa
+pit.informacja_dodaj	rodzaj	Rodzaj informacji	nowa
+pit.informacja_dodaj	platnik_nazwa	Nazwa płatnika	nowa
+pit.informacja_dodaj	platnik_nip	NIP płatnika	nowa
+pit.informacja_dodaj	zrodlo	Źródło dochodu	nowa
+pit.informacja_dodaj	przychod	Przychód razem z przychodem zwolnionym, w złotych z groszami	nowa
+pit.informacja_dodaj	koszty	Koszty uzyskania przychodu, w złotych z groszami	nowa
+pit.informacja_dodaj	zaliczka	Zaliczka na podatek, w złotych z groszami	nowa
+pit.informacja_dodaj	skladki_spoleczne	Składki społeczne, w złotych z groszami	nowa
+pit.informacja_dodaj	zwolnione	Przychód zwolniony (powrót, rodzina 4+, senior), puste znaczy brak odpowiedzi	nowa
+pit.informacja_dodaj	uwagi	Uwagi	nowa
+pit.informacja_dodaj	wspolnik_id	Wspólnik	nowa
+pit.informacja_wycofaj	id	Numer informacji	nowa
+pit.inwestycja_dodaj	podstawa	Podstawa zwolnienia	nowa
+pit.inwestycja_dodaj	numer	Numer decyzji albo zezwolenia	nowa
+pit.inwestycja_dodaj	dzien_wszczecia	Dzień wszczęcia postępowania	nowa
+pit.inwestycja_dodaj	dzien_wydania	Dzień wydania decyzji	nowa
+pit.inwestycja_dodaj	dzien_konca	Dzień końca decyzji	nowa
+pit.inwestycja_dodaj	rodzaj_pomocy	Rodzaj pomocy	nowa
+pit.inwestycja_dodaj	dzien_startu_pomocy	Dzień startu pomocy	nowa
+pit.inwestycja_dodaj	max_pomoc	Najwyższa pomoc w złotych z groszami	nowa
+pit.inwestycja_kwota_cofnij	kwota_id	Numer wpisu kwot	nowa
+pit.inwestycja_kwota_cofnij	powod	Powód cofnięcia	nowa
+pit.inwestycja_kwota_zapisz	inwestycja_id	Numer inwestycji	nowa
+pit.inwestycja_kwota_zapisz	miesiac	Miesiąc, RRRR-MM	nowa
+pit.inwestycja_kwota_zapisz	przychod	Przychód firmy w miesiącu, w złotych z groszami	nowa
+pit.inwestycja_kwota_zapisz	koszty	Koszty firmy w miesiącu, w złotych z groszami	nowa
+pit.inwestycja_kwota_zapisz	podatek_zwolniony	Podatek, którego przez zwolnienie nie zapłacą wszyscy wspólnicy, w złotych z groszami	nowa
+pit.inwestycja_kwota_zapisz	na_terenie_z_decyzji	Działalność była na terenie z decyzji	nowa
+pit.inwestycja_kwota_zapisz	obejscie_prawa	Działalność była obejściem prawa	nowa
+pit.inwestycja_pomoc_cofnij	pomoc_id	Numer wpisu pomocy	nowa
+pit.inwestycja_pomoc_cofnij	powod	Powód cofnięcia	nowa
+pit.inwestycja_pomoc_zapisz	inwestycja_id	Numer inwestycji	nowa
+pit.inwestycja_pomoc_zapisz	rok	Rok, od 1 stycznia którego liczy się pomoc	nowa
+pit.inwestycja_pomoc_zapisz	pozostalo	Pomoc pozostała na 1 stycznia, w złotych z groszami	nowa
+pit.inwestycja_wycofaj	inwestycja_id	Numer inwestycji	nowa
+pit.inwestycja_zmien	inwestycja_id	Numer inwestycji	nowa
+pit.inwestycja_zmien	numer	Numer decyzji albo zezwolenia	nowa
+pit.inwestycja_zmien	dzien_wszczecia	Dzień wszczęcia postępowania	nowa
+pit.inwestycja_zmien	dzien_wydania	Dzień wydania decyzji	nowa
+pit.inwestycja_zmien	dzien_konca	Dzień końca decyzji	nowa
+pit.inwestycja_zmien	dzien_startu_pomocy	Dzień startu pomocy	nowa
+pit.inwestycja_zmien	max_pomoc	Najwyższa pomoc w złotych z groszami	nowa
+pit.metoda_kasowa_zapisz	rok	Rok podatkowy	nowa
+pit.metoda_kasowa_zapisz	stosuje	Stosuję metodę kasową w tym roku	nowa
+pit.metoda_kasowa_zapisz	data_pisma	Data złożenia oświadczenia albo rezygnacji	nowa
+pit.metoda_kasowa_zapisz	przychod_poprzedni	Przychód za poprzedni rok z działalności prowadzonej samodzielnie	nowa
+pit.odliczenie_cofnij	id	Numer wpisu	nowa
+pit.odliczenie_cofnij	powod	Powód cofnięcia	nowa
+pit.odliczenie_ikze_dodaj	data	Dzień wpłaty	nowa
+pit.odliczenie_ikze_dodaj	kwota	Suma wpłaty w złotych z groszami	nowa
+pit.odliczenie_ikze_dodaj	wspolnik	Wspólnik	nowa
+pit.odliczenie_internet_dodaj	rok	Rok zeznania	nowa
+pit.odliczenie_internet_dodaj	kwota	Wydatki na internet w złotych z groszami	nowa
+pit.odliczenie_internet_dodaj	pierwszy_rok	Rok, w którym odliczono ulgę po raz pierwszy	nowa
+pit.odliczenie_internet_dodaj	wspolnik	Wspólnik	nowa
+pit.odliczenie_zwiazki_dodaj	data	Dzień zapłaty	nowa
+pit.odliczenie_zwiazki_dodaj	kwota	Kwota składki w złotych z groszami	nowa
+pit.odliczenie_zwiazki_dodaj	wspolnik	Wspólnik	nowa
+pit.rehabilitacja_dodaj	data	Dzień poniesienia wydatku	nowa
+pit.rehabilitacja_dodaj	rodzaj	Rodzaj wydatku	nowa
+pit.rehabilitacja_dodaj	kwota	Kwota wydatku w złotych z groszami	nowa
+pit.rehabilitacja_dodaj	dofinansowanie	Dofinansowanie w złotych z groszami	nowa
+pit.rehabilitacja_dodaj	orzeczenie	Osoba, której dotyczy wydatek, ma orzeczenie	nowa
+pit.rehabilitacja_dodaj	dochod_osoby_w_limicie	Dochód osoby na utrzymaniu mieści się w limicie	nowa
+pit.rehabilitacja_dodaj	wspolnik	Wspólnik	nowa
+pit.rozliczenie_kosztow_zapisz	rok	Rok podatkowy	nowa
+pit.rozliczenie_kosztow_zapisz	memorialowe	Czy w księdze stale rozdzielasz koszty na lata, których dotyczą?	nowa
+pit.uproszczona_podstawa_zapisz	rok_dochodu	Rok dochodu, za który złożono zeznanie	nowa
+pit.uproszczona_podstawa_zapisz	zlozono	Data złożenia zeznania	nowa
+pit.uproszczona_podstawa_zapisz	korekta	Czy to korekta tego zeznania?	nowa
+pit.uproszczona_podstawa_zapisz	dochod	Dochód z działalności, w złotych z groszami, puste zostawia zapisaną kwotę	nowa
+pit.uproszczona_podstawa_zapisz	wspolnik_id	Wspólnik	nowa
+pit.zaliczki_dane_zapisz	rok	Rok, za który wybierasz zaliczki	nowa
+pit.zaliczki_dane_zapisz	wspolnik_id	Wspólnik	nowa
+pit.zaliczki_dane_zapisz	wczesniejsza_dzialalnosc	Czy Ty albo małżonek prowadziliście wcześniej działalność?	nowa
+pit.zaliczki_dane_zapisz	sprzedaz_brutto	Sprzedaż z VAT w roku poprzednim, puste zostawia zapisaną kwotę	nowa
+pit.zeznanie_kwota_cofnij	kwota_id	Numer wpisu	nowa
+pit.zeznanie_kwota_cofnij	powod	Powód cofnięcia	nowa
+pit.zeznanie_kwota_zapisz	rok	Rok podatkowy	nowa
+pit.zeznanie_kwota_zapisz	wspolnik_id	Wspólnik	nowa
+pit.zeznanie_kwota_zapisz	rodzaj	Rodzaj kwoty	nowa
+pit.zeznanie_kwota_zapisz	kraj	Kraj	nowa
+pit.zeznanie_kwota_zapisz	kwota	Kwota w złotych z groszami	nowa
+pit.zeznanie_kwota_zapisz	zrodlo	Źródło kwoty	nowa
+pit.zeznanie_wyjazd_zapisz	rok	Rok podatkowy	nowa
+pit.zeznanie_wyjazd_zapisz	wspolnik_id	Wspólnik	nowa
+pit.zeznanie_wyjazd_zapisz	dzien	Dzień wyjazdu z Polski	nowa
+pit.zeznanie_wyjazd_zapisz	zwykly_termin_7a	Zeznanie w zwykłym terminie (wybór z art. 6 ust. 3a albo 4g lub art. 29 ust. 4)	nowa
+przeniesienie.odtworz_kopie	kopia	Nazwa kopii	nowa
+przeniesienie.wykonaj	skrot_raportu	Skrót raportu	nowa
+przeniesienie.zatwierdz	skrot	Skrót raportu	nowa
+przeniesienie.zatwierdz	wybory	Wybory spraw	nowa
+przeniesienie.zatwierdz	wybory.sprawa	Sprawa	nowa
+przeniesienie.zatwierdz	wybory.wybor	Wybór	nowa
+przeniesienie.zatwierdz	wybory.powod	Powód	nowa
+rdzen.bdo_zlozone	rok	Rok sprawozdania	nowa
+rdzen.bdo_zlozone	dzien_zlozenia	Dzień złożenia	nowa
+rdzen.firma_zaloz	nip	NIP firmy	nowa
+rdzen.firma_zaloz	nazwa	Nazwa firmy	nowa
+rdzen.firma_zaloz	forma	Forma	nowa
+rdzen.firma_zaloz	opodatkowanie	Opodatkowanie	nowa
+rdzen.firma_zaloz	ksiega	Księga	nowa
+rdzen.firma_zaloz	status_cit	Status CIT	nowa
+rdzen.firma_zaloz	zaliczki_cit	Zaliczki CIT	nowa
+rdzen.firma_zaloz	vat	Status VAT	nowa
+rdzen.firma_zaloz	data_rozpoczecia	Dzień rozpoczęcia	nowa
+rdzen.firma_zaloz	katalog	Katalog firmy	nowa
+rdzen.firma_zmien	od	Od kiedy	nowa
+rdzen.firma_zmien	nazwa	Nazwa firmy	nowa
+rdzen.firma_zmien	regon	REGON	nowa
+rdzen.firma_zmien	krs	KRS	nowa
+rdzen.firma_zmien	email	E-mail	nowa
+rdzen.firma_zmien	telefon	Telefon	nowa
+rdzen.firma_zmien	pkd_glowny	PKD główny	nowa
+rdzen.firma_zmien	pkd_pozostale	PKD pozostałe	nowa
+rdzen.firma_zmien	pkd_pozostale.kod	Kod PKD	nowa
+rdzen.firma_zmien	adres_kraj	Kraj	nowa
+rdzen.firma_zmien	adres_wojewodztwo	Województwo	nowa
+rdzen.firma_zmien	adres_powiat	Powiat	nowa
+rdzen.firma_zmien	adres_gmina	Gmina	nowa
+rdzen.firma_zmien	adres_miejscowosc	Miejscowość	nowa
+rdzen.firma_zmien	adres_ulica	Ulica	nowa
+rdzen.firma_zmien	adres_nr_domu	Numer domu	nowa
+rdzen.firma_zmien	adres_nr_lokalu	Numer lokalu	nowa
+rdzen.firma_zmien	adres_kod_pocztowy	Kod pocztowy	nowa
+rdzen.forma_zmien	od	Od dnia	nowa
+rdzen.forma_zmien	forma	Forma opodatkowania	nowa
+rdzen.forma_zmien	ksiega	Księga	nowa
+rdzen.forma_zmien	zaliczki	Zaliczki	nowa
+rdzen.haslo_zapisz	rodzaj	Rodzaj hasła	nowa
+rdzen.kontrahent_dodaj	nip	NIP	nowa
+rdzen.kontrahent_dodaj	kraj	Kraj	nowa
+rdzen.kontrahent_dodaj	numer_zagraniczny	Numer zagraniczny	nowa
+rdzen.kontrahent_dodaj	nazwa	Nazwa	nowa
+rdzen.kontrahent_dodaj	adres	Adres	nowa
+rdzen.kontrahent_dodaj	powiazany	Czy podmiot powiązany	nowa
+rdzen.kontrahent_dodaj	bez_numeru	Osoba prywatna bez numeru	nowa
+rdzen.kontrahent_przywroc	id	Numer kontrahenta	nowa
+rdzen.kontrahent_wycofaj	id	Numer kontrahenta	nowa
+rdzen.kontrahent_zmien	id	Numer kontrahenta	nowa
+rdzen.kontrahent_zmien	nazwa	Nazwa	nowa
+rdzen.kontrahent_zmien	adres	Adres	nowa
+rdzen.kontrahent_zmien	powiazany	Czy podmiot powiązany	nowa
+rdzen.kopia_wyslij	kopia_id	Numer kopii	nowa
+rdzen.kopia_wyslij	raz_dziennie	Najwyżej raz dziennie	nowa
+rdzen.kopia_zrob	raz_dziennie	Najwyżej raz dziennie	nowa
+rdzen.kurs_cofnij	kurs_id	Numer kursu	nowa
+rdzen.kurs_cofnij	powod	Powód cofnięcia	nowa
+rdzen.kurs_pobierz	waluta	Waluta	nowa
+rdzen.kurs_pobierz	dzien	Dzień kursu	nowa
+rdzen.kurs_wpisz	waluta	Waluta	nowa
+rdzen.kurs_wpisz	dzien	Dzień kursu	nowa
+rdzen.kurs_wpisz	jednostek	Jednostek	nowa
+rdzen.kurs_wpisz	kurs	Kurs z tabeli A	nowa
+rdzen.kurs_wpisz	tabela	Numer tabeli	nowa
+rdzen.kurs_wpisz	data	Data tabeli	nowa
+rdzen.motyw_ustaw	motyw	Motyw	nowa
+rdzen.odpad_wycofaj	id	Numer wpisu	nowa
+rdzen.odpad_wycofaj	powod	Powód wycofania	nowa
+rdzen.odpad_zapisz	rok	Rok	nowa
+rdzen.odpad_zapisz	kod	Kod odpadu, np. 17 01 01	nowa
+rdzen.odpad_zapisz	niebezpieczny	Odpad niebezpieczny	nowa
+rdzen.odpad_zapisz	komunalny	Odpad komunalny	nowa
+rdzen.odpad_zapisz	masa_kg	Masa w kilogramach	nowa
+rdzen.osoba_przywroc	osoba_id	Numer osoby	nowa
+rdzen.osoba_wycofaj	osoba_id	Numer osoby	nowa
+rdzen.osoba_zapisz	id	Numer osoby	nowa
+rdzen.osoba_zapisz	imie	Imię	nowa
+rdzen.osoba_zapisz	nazwisko	Nazwisko	nowa
+rdzen.osoba_zapisz	pesel	PESEL	nowa
+rdzen.osoba_zapisz	data_urodzenia	Data urodzenia	nowa
+rdzen.osoba_zapisz	kobieta	Kobieta	nowa
+rdzen.osoba_zapisz	nip	NIP	nowa
+rdzen.osoba_zapisz	rola	Rola	nowa
+rdzen.osoba_zapisz	kod_urzedu_skarbowego	Urząd skarbowy	nowa
+rdzen.osoba_zapisz	adres	Adres	nowa
+rdzen.osoba_zapisz	adres.wojewodztwo	Województwo	nowa
+rdzen.osoba_zapisz	adres.powiat	Powiat	nowa
+rdzen.osoba_zapisz	adres.gmina	Gmina	nowa
+rdzen.osoba_zapisz	adres.miejscowosc	Miejscowość	nowa
+rdzen.osoba_zapisz	adres.ulica	Ulica	nowa
+rdzen.osoba_zapisz	adres.nr_domu	Numer domu	nowa
+rdzen.osoba_zapisz	adres.nr_lokalu	Numer lokalu	nowa
+rdzen.osoba_zapisz	adres.kod_pocztowy	Kod pocztowy	nowa
+rdzen.osoba_zapisz	kraj_zamieszkania	Kraj zamieszkania	nowa
+rdzen.osoba_zapisz	adres_zagraniczny	Adres zagraniczny	nowa
+rdzen.osoba_zapisz	adres_zagraniczny.miejscowosc	Miejscowość	nowa
+rdzen.osoba_zapisz	adres_zagraniczny.kod	Kod	nowa
+rdzen.osoba_zapisz	adres_zagraniczny.ulica	Ulica	nowa
+rdzen.osoba_zapisz	adres_zagraniczny.numer	Numer	nowa
+rdzen.osoba_zapisz	nr_zagraniczny	Numer zagraniczny	nowa
+rdzen.osoba_zapisz	kraj_wydania_numeru	Kraj wydania numeru	nowa
+rdzen.skroty_ustaw	wlaczone	Skróty jednoznakowe	nowa
+rdzen.umowa_spolki_zapisz	dzien	Dzień zawarcia umowy	nowa
+rdzen.umowa_spolki_zapisz	forma	Forma umowy	nowa
+rdzen.umowa_spolki_zapisz	kapital	Kapitał zakładowy w złotych z groszami	nowa
+rdzen.umowa_spolki_zapisz	udzial	Wartość nominalna udziału w złotych z groszami	nowa
+rdzen.umowa_spolki_zapisz	oplaty	Opłata od umowy w złotych, wymagana przy wzorcu umowy	nowa
+rdzen.urzad_zmien	od	Od dnia	nowa
+rdzen.urzad_zmien	kod	Kod urzędu skarbowego	nowa
+rdzen.wpis_cofnij	tabela	Rodzaj wpisu	nowa
+rdzen.wpis_cofnij	wpis_id	Numer wpisu	nowa
+rdzen.wpis_cofnij	powod	Powód cofnięcia	nowa
+rdzen.wpis_krs_zapisz	dzien	Dzień wpisu do KRS	nowa
+rdzen.wplata_zapisz	rodzaj	Rodzaj podatku	nowa
+rdzen.wplata_zapisz	okres	Okres	nowa
+rdzen.wplata_zapisz	data	Dzień zapłaty	nowa
+rdzen.wplata_zapisz	kwota	Kwota w złotych z groszami	nowa
+rdzen.wplata_zapisz	zwrot	Zwrot z urzędu	nowa
+rdzen.wplata_zapisz	wspolnik_id	Wspólnik, który płaci	nowa
+rdzen.wplata_zapisz	uwagi	Uwagi	nowa
+rdzen.wspolnik_wystapil	wspolnik_id	Numer wspólnika	nowa
+rdzen.wspolnik_wystapil	ostatni_dzien	Ostatni dzień wspólnika w spółce	nowa
+rdzen.wspolnik_wystapil	dzien_otrzymania	Dzień otrzymania pieniędzy	nowa
+rdzen.wspolnik_wystapil	jedna_wyplata	Cała kwota w jednej wypłacie	nowa
+rdzen.wspolnik_wystapil	srodki	Środki otrzymane za wystąpienie, w złotych z groszami	nowa
+rdzen.wspolnik_wystapil	nadwyzka	Udział w nadwyżce przychodów nad kosztami od przystąpienia, ujemny przy stracie	nowa
+rdzen.wspolnik_wystapil	wyplaty	Pobrane wypłaty zysku, w złotych z groszami	nowa
+rdzen.wspolnik_wystapil	wydatki_niekosztowe	Część wydatków niebędących kosztem uzyskania przychodów, w złotych z groszami	nowa
+rdzen.wspolnik_wystapil	wydatki_na_udzial	Wydatki na udział nieujęte w kosztach, w złotych z groszami	nowa
+rdzen.wspolnik_wystapil	pozostali	Pozostali wspólnicy z nowymi udziałami, puste gdy zostaje jeden wspólnik	nowa
+rdzen.wspolnik_wystapil	pozostali.osoba_id	Numer osoby	nowa
+rdzen.wspolnik_wystapil	pozostali.licznik	Licznik udziału	nowa
+rdzen.wspolnik_wystapil	pozostali.mianownik	Mianownik udziału	nowa
+rdzen.wspolnik_wystapil	pozostali.forma	Opodatkowanie	nowa
+rdzen.wspolnik_zapisz	od	Od dnia	nowa
+rdzen.wspolnik_zapisz	wspolnicy	Wspólnicy	nowa
+rdzen.wspolnik_zapisz	wspolnicy.osoba_id	Numer osoby	nowa
+rdzen.wspolnik_zapisz	wspolnicy.licznik	Licznik udziału	nowa
+rdzen.wspolnik_zapisz	wspolnicy.mianownik	Mianownik udziału	nowa
+rdzen.wspolnik_zapisz	wspolnicy.forma	Opodatkowanie	nowa
+rdzen.wystapienie_cofnij	wspolnik_id	Numer wspólnika	nowa
+rdzen.wystapienie_cofnij	powod	Powód cofnięcia	nowa
+rdzen.zawiazanie_wycofaj	id	Numer zapisanych danych zawiązania	nowa
+rdzen.zawiazanie_wycofaj	powod	Powód wycofania	nowa
+rdzen.zawiazanie_zapisz	umowa_id	Numer zdarzenia umowy spółki z listy dat	nowa
+rdzen.zawiazanie_zapisz	siedziba	Siedziba spółki na dzień umowy	nowa
+rdzen.zawiazanie_zapisz	przedmiot	Przedmiot działalności	nowa
+rdzen.zawiazanie_zapisz	czas_oznaczony	Spółka zawarta na czas oznaczony	nowa
+rdzen.zawiazanie_zapisz	czas_trwania	Czas trwania, wymagany przy czasie oznaczonym	nowa
+rdzen.zawiazanie_zapisz	zgloszono	Dzień zgłoszenia do sądu, puste gdy nie zgłoszono	nowa
+rdzen.zawiazanie_zapisz	podpisali_wszyscy	Wniosek podpisali wszyscy członkowie zarządu	nowa
+rdzen.zawiazanie_zapisz	odmowa_prawomocna	Dzień prawomocnej odmowy rejestracji	nowa
+rdzen.zawiazanie_zapisz	wklady_wniesione	Dzień ostatniego wkładu pieniężnego	nowa
+rdzen.zawiazanie_zapisz	oswiadczenie	Dzień złożenia oświadczenia zarządu do sądu	nowa
+rdzen.zdarzenie_cofnij	zdarzenie_id	Numer zdarzenia	nowa
+rdzen.zdarzenie_cofnij	powod	Powód cofnięcia	nowa
+rdzen.zdarzenie_spolki_cofnij	zdarzenie_id	Numer zdarzenia z listy dat spółki	nowa
+rdzen.zdarzenie_spolki_cofnij	powod	Powód cofnięcia	nowa
+rdzen.zlozenie_cofnij	zlozenie_id	Numer złożenia	nowa
+rdzen.zlozenie_cofnij	powod	Powód cofnięcia	nowa
+rdzen.zlozenie_odnotuj	kanal	Do kogo poszło pismo	nowa
+rdzen.zlozenie_odnotuj	rodzaj	Rodzaj, np. CIT-8, DN-1 albo wniosek	nowa
+rdzen.zlozenie_odnotuj	okres	Okres: RRRR, RRRR-MM, RRRR-MM-DD albo rodzaj:id	nowa
+rdzen.zlozenie_odnotuj	dzien	Dzień złożenia	nowa
+rdzen.zlozenie_odnotuj	status	Status	nowa
+rdzen.zlozenie_odnotuj	identyfikator	Identyfikator z potwierdzenia	nowa
+rdzen.zlozenie_odnotuj	wspolnik_id	Wspólnik, który złożył	nowa
+rdzen.zlozenie_odnotuj	uwagi	Uwagi, np. papier albo e-Urząd Skarbowy	nowa
+rdzen.zlozenie_status	zlozenie_id	Numer złożenia	nowa
+rdzen.zlozenie_status	status	Nowy status	nowa
+ryczalt.odliczenie_zapisz	rok	Rok podatkowy	nowa
+ryczalt.odliczenie_zapisz	wspolnik_id	Wspólnik, tylko w spółce cywilnej	nowa
+ryczalt.odliczenie_zapisz	tytul	Tytuł odliczenia	nowa
+ryczalt.odliczenie_zapisz	kwota	Kwota za rok w złotych z groszami	nowa
+ryczalt.przychod_dodaj	data_uzyskania	Data uzyskania przychodu	nowa
+ryczalt.przychod_dodaj	numer_dowodu	Numer dowodu	nowa
+ryczalt.przychod_dodaj	zrodlo	Źródło przychodu	nowa
+ryczalt.przychod_dodaj	bez_kontrahenta	Brak nabywcy	nowa
+ryczalt.przychod_dodaj	nr_ksef	Numer KSeF	nowa
+ryczalt.przychod_dodaj	kontrahent_kraj	Kraj nabywcy	nowa
+ryczalt.przychod_dodaj	kontrahent_numer	Numer nabywcy	nowa
+ryczalt.przychod_dodaj	data_otrzymania	Data otrzymania dokumentu	nowa
+ryczalt.przychod_dodaj	uwagi	Uwagi	nowa
+ryczalt.przychod_dodaj	korekta_zwiekszajaca	Dokument zwiększa przychód z wcześniejszego okresu	nowa
+ryczalt.przychod_dodaj	pozycje	Pozycje dowodu	nowa
+ryczalt.przychod_dodaj	pozycje.punkt	Punkt	nowa
+ryczalt.przychod_dodaj	pozycje.kwota	Kwota z dowodu w złotych z groszami. Przy najmie prywatnym kwota otrzymana	nowa
+ryczalt.przychod_dodaj	pozycje.vat_nalezny	VAT należny w złotych z groszami	nowa
+ryczalt.przychod_dodaj	pozycje.powiazany	Podmiot powiązany	nowa
+ryczalt.zagranica_cofnij	rok	Rok podatkowy	nowa
+ryczalt.zagranica_cofnij	wspolnik_id	Wspólnik, tylko w spółce cywilnej	nowa
+ryczalt.zagranica_cofnij	kod	Kod wpisu	nowa
+ryczalt.zagranica_cofnij	powod	Powód cofnięcia	nowa
+ryczalt.zagranica_zapisz	rok	Rok podatkowy	nowa
+ryczalt.zagranica_zapisz	wspolnik_id	Wspólnik, tylko w spółce cywilnej	nowa
+ryczalt.zagranica_zapisz	kraj	Kraj, w którym uzyskano dochód	nowa
+ryczalt.zagranica_zapisz	metoda	Metoda opodatkowania	nowa
+ryczalt.zagranica_zapisz	zrodlo	Źródło przychodu	nowa
+ryczalt.zagranica_zapisz	przychod	Przychód z kraju w złotych z groszami	nowa
+ryczalt.zagranica_zapisz	punkt4	Część przychodu objęta punktem 4 w złotych z groszami	nowa
+ryczalt.zagranica_zapisz	podatek_zaplacony	Podatek zapłacony za granicą w złotych z groszami	nowa
+ryczalt.zagranica_zapisz	raj	Kraj z rozporządzenia o szkodliwej konkurencji podatkowej	nowa
+ryczalt.zagranica_zapisz	punkt4_powiazany	Przychód z punktu 4 od podmiotu powiązanego	nowa
+vat.kurs_zasada_zmien	zasada	Nowa zasada kursu	nowa
+vat.kurs_zasada_zmien	wniosek	Dzień wyboru albo rezygnacji	nowa
+vat.pojazd_vat26_zapisz	pojazd_id	Pojazd	nowa
+vat.pojazd_vat26_zapisz	dzien	Dzień złożenia VAT-26	nowa
+vat.pojazd_zapisz	nr_rejestracyjny	Numer rejestracyjny	nowa
+vat.pojazd_zapisz	nazwa	Marka i model	nowa
+vat.pojazd_zapisz	prywatny	Pojazd jest też używany prywatnie	nowa
+vat.pojazd_zapisz	podstawa	Podstawa pełnego odliczenia	nowa
+vat.pojazd_zapisz	pierwszy_wydatek	Dzień pierwszego wydatku na pojazd	nowa
+vat.pojazd_zmiana	pojazd_id	Pojazd	nowa
+vat.pojazd_zmiana	zmiana	Zmiana przeznaczenia	nowa
+vat.pojazd_zmiana	dzien	Dzień zmiany	nowa
+vat.pojazd_zmiana	wartosc_poczatkowa	Wartość początkowa pojazdu	nowa
+vat.proporcja_zapisz	rok	Rok, za który liczy się proporcja	nowa
+vat.proporcja_zapisz	rodzaj	Rodzaj proporcji	nowa
+vat.proporcja_zapisz	cel	Cel proporcji	nowa
+vat.proporcja_zapisz	licznik	Licznik: obrót z prawem do odliczenia albo wybrana miara	nowa
+vat.proporcja_zapisz	mianownik	Mianownik: cały obrót albo cała miara	nowa
+vat.proporcja_zapisz	niereprezentatywna	Czy dane roku poprzedniego są niereprezentatywne	nowa
+vat.proporcja_zapisz	szacunkowa	Proporcja szacunkowa, tylko przy szacunku	nowa
+vat.proporcja_zapisz	uproszczenie	Czy stosować uproszczenie z art. 90 ust. 10, tylko sprzedaż	nowa
+vat.proporcja_zapisz	nieodliczony_rok	Podatek naliczony niepodlegający odliczeniu w skali roku, tylko przy uproszczeniu	nowa
+vat.proporcja_zapisz	pierwsze_zastosowanie	Dzień pierwszego zastosowania proporcji szacunkowej	nowa
+vat.proporcja_zapisz	przeslanie_jpk	Dzień przesłania ewidencji, jeżeli jest znany	nowa
+vat.przyczyna_utraty_zapisz	dzien	Dzień utraty zwolnienia	nowa
+vat.przyczyna_utraty_zapisz	przyczyna	Powód utraty	nowa
+vat.rachunek_banku_zapisz	rachunek	Numer rachunku	nowa
+vat.rachunek_banku_zapisz	od	Dzień, od którego oświadczenie obowiązuje	nowa
+vat.rachunek_banku_zapisz	z_informacja	Bank albo SKOK podał, że to rachunek z art. 117ba § 3 pkt 3	nowa
+vat.status_zmien	status	Status VAT	nowa
+vat.status_zmien	od	Status obowiązuje od dnia	nowa
+vat.status_zmien	czestotliwosc	Rozliczenie VAT, dla czynnego	nowa
+vat.status_zmien	podstawa	Podstawa zmiany, np. zgłoszenie w urzędzie	nowa
+vat.ue_wyjasnij	miesiac	Miesiąc informacji	nowa
+vat.ue_wyjasnij	dzien	Dzień złożenia pisma	nowa
+vat.ue_wyjasnij	opis	Wyjaśnienie	nowa
+vat.wpis_wycofaj	wpis_id	Numer wpisu	nowa
+vat.wpis_wycofaj	powod	Powód wycofania	nowa
+vat.wylaczenia_zapisz	kod	Towar albo usługa wyłączona	nowa
+vat.wylaczenia_zapisz	od	Pierwsza taka sprzedaż	nowa
+vat.wylaczenia_zapisz	do	Ostatnia taka sprzedaż	nowa
+vat.zdarzenie_zapisz	zdarzenie	Zdarzenie	nowa
+vat.zdarzenie_zapisz	dzien	Dzień zdarzenia	nowa
+vat.zgloszenie_odnotuj	rodzaj	Rodzaj zgłoszenia	nowa
+vat.zgloszenie_odnotuj	dzien	Dzień złożenia	nowa
+vat.zgloszenie_odnotuj	zdarzenie_id	Zdarzenie, którego dotyczy zgłoszenie	nowa
+vat.zgloszenie_odnotuj	sposob	Sposób wysłania, np. osobiście albo pocztą	nowa

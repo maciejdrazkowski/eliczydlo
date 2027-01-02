@@ -1,0 +1,26 @@
+pytanie = "Na które długi podatnika zaliczyć wpłatę, ile z niej idzie na należność i odsetki, a ile zostaje nadwyżką? Stan liczy się na dzień wpłaty z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+wplata = "wpłata w złotych"
+dzien = "dzień wpłaty"
+wskazany_podatek = "podatek wskazany przez podatnika na przelewie albo brak wskazania"
+koszty_upomnienia = "koszty doręczonego upomnienia w złotych"
+dlugi = "długi podatnika: id, podatek, termin płatności, należność i odsetki na dzień wpłaty"
+
+[kwoty]
+na_koszty = "część wpłaty zaliczona na koszty upomnienia"
+nadwyzka = "część wpłaty, która zostaje po spłacie wszystkich długów"
+"na_naleznosc@A" = "część wpłaty zaliczona na należność długu A"
+"na_odsetki@A" = "część wpłaty zaliczona na odsetki długu A"
+"na_naleznosc@B" = "część wpłaty zaliczona na należność długu B"
+"na_odsetki@B" = "część wpłaty zaliczona na odsetki długu B"
+"na_naleznosc@I" = "część wpłaty zaliczona na należność długu I"
+"na_odsetki@I" = "część wpłaty zaliczona na odsetki długu I"
+
+[ustalenia]
+
+[odmowy]
+"ordynacja.dlug_powtorzony" = "ten sam dług jest na liście dwa razy"
+"ordynacja.kwota_ujemna" = "koszty upomnienia albo kwota lub odsetki długu są ujemne"
+"ordynacja.wplata_niedodatnia" = "wpłata wynosi zero albo mniej"

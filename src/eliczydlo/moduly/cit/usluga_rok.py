@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import calendar
 import sqlite3
-from datetime import date
+from datetime import date, datetime
 
 from eliczydlo.moduly.cit.dane import (
     DaneRokPodatkowy,
+    DaneTerminuZeznania,
     OdpowiedziRok,
     OpiszRok,
     PodgladProfilu,
@@ -27,16 +28,21 @@ from eliczydlo.moduly.cit.dane import (
     ZapiszProfil,
 )
 from eliczydlo.moduly.cit.reguly_rok import WYBOR_ROK_PODATKOWY
+from eliczydlo.moduly.cit.reguly_zeznanie import KLUCZ_USTALENIA, WYBOR_ZEZNANIE
 from eliczydlo.moduly.ksiegi import usluga as ksiegi_usluga
 from eliczydlo.moduly.rdzen import usluga_zapisy as rdzen_zapisy
+from eliczydlo.moduly.rdzen import usluga_zlozenia as rdzen_zlozenia
+from eliczydlo.moduly.rdzen.dane_zlozenia import KanalZlozenia, StatusZlozenia, Zlozenie
 from eliczydlo.silnik import dziennik
 from eliczydlo.silnik.baza import okno
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 from eliczydlo.silnik.okres import Okres, dzien_po, dzien_przed
+from eliczydlo.silnik.podstawa import Termin
 from eliczydlo.silnik.transakcja import transakcja
 from eliczydlo.silnik.wybor import Stan
+from eliczydlo.silnik.zegar import WARSZAWA
 
 KODY_ODMOW: tuple[str, ...] = (
     "cit.brak_roku_podatkowego",
@@ -336,4 +342,48 @@ def _odmowa_z_opisu(opis: OpisOdmowy) -> Odmowa:
         pole=opis.pole,
         przepisy=opis.przepisy,
     )
+
+
+# Rodzaj zeznania w rejestrze złożeń urzędu, pod którym program zapisuje CIT-8.
+RODZAJ_ZLOZENIA_CIT8 = "CIT-8"
+_STATUSY_PIERWOTNEGO = (StatusZlozenia.WYSLANE, StatusZlozenia.PRZYJETE)
+
+
+def termin_zeznania(k: Kontekst, rok: Okres) -> Termin:
+    """Termin zeznania za rok: koniec trzeciego miesiąca roku następnego, art. 27 ust. 1 ustawy o CIT."""
+    obliczenie = policz(
+        WYBOR_ZEZNANIE,
+        DaneTerminuZeznania(koniec_roku=rok.do),
+        cechy=k.firma.na_dzien(rok.do),
+        na_dzien=rok.do,
+        przepisy=k.przepisy,
+    )
+    termin = obliczenie.termin(KLUCZ_USTALENIA)
+    if termin is None:
+        raise ValueError("Zeznanie CIT bez terminu to błąd programu.")
+    return termin
+
+
+def data_zlozenia_zeznania(k: Kontekst, rok: Okres) -> date | None:
+    """Dzień pierwotnego zeznania: najstarsze czynne złożenie wysłane albo przyjęte. Odrzucone pomija się."""
+    pierwotne = [z for z in _zlozenia_cit8(k, rok) if z.status in _STATUSY_PIERWOTNEGO]
+    if not pierwotne:
+        return None
+    return _dzien(min(pierwotne, key=lambda z: z.zlozono).zlozono)
+
+
+def daty_zeznan(k: Kontekst, rok: Okres) -> tuple[date, ...]:
+    """Dni wszystkich nieodrzuconych złożeń CIT-8 za rok, rosnąco."""
+    return tuple(
+        sorted(_dzien(z.zlozono) for z in _zlozenia_cit8(k, rok) if z.status is not StatusZlozenia.ODRZUCONE)
+    )
+
+
+def _zlozenia_cit8(k: Kontekst, rok: Okres) -> tuple[Zlozenie, ...]:
+    return rdzen_zlozenia.zlozenia(k, KanalZlozenia.URZAD, RODZAJ_ZLOZENIA_CIT8, f"{rok.do.year:04d}")
+
+
+def _dzien(zlozono: datetime) -> date:
+    # Złożenie zapisane w UTC ma dzień w Polsce, bo tam leży urząd i termin.
+    return zlozono.astimezone(WARSZAWA).date()
 

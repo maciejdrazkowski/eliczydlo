@@ -1,0 +1,118 @@
+opis = "Zmiana tytułu 1.01.2027 na Mały ZUS Plus: koniec stycznia wypada później niż siódmy dzień, termin 1.02.2027."
+na_dzien = 2027-01-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zdarzenie = "ZMIANA_TYTULU"
+dzien = 2027-01-01
+mzp = true
+
+[[fakt]]
+id = "styczen_miesiecy"
+klucz = "zus.termin_zgloszenia_mzp_styczen"
+wartosc = "0"
+czesc = "miesiecy_po"
+podstawy = [1]
+
+[[fakt]]
+id = "styczen_dzien"
+klucz = "zus.termin_zgloszenia_mzp_styczen"
+wartosc = "ostatni"
+czesc = "dzien"
+podstawy = [1]
+
+[[fakt]]
+id = "siedem_mzp"
+klucz = "zus.termin_zgloszenia_mzp"
+wartosc = "7"
+czesc = "liczba"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 36 ust. 14a pkt 1"
+cytat = "do końca stycznia danego roku kalendarzowego, jeżeli zmiana w stosunku do danych wykazanych w zgłoszeniu następuje w styczniu tego roku, przy czym jeżeli termin ten jest krótszy niż 7 dni, ubezpieczony dokonuje zgłoszenia do ubezpieczeń społecznych w terminie 7 dni od zaistnienia zmiany"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 36 ust. 14a pkt 2"
+cytat = "7 dni od zaistnienia zmiany – w pozostałych przypadkach"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 36b ust. 1"
+cytat = "Osoby, o których mowa w art. 6 ust. 1 pkt 5, będące przedsiębiorcami w rozumieniu ustawy z dnia 6 marca 2018 r. – Prawo przedsiębiorców, mogą dokonywać zgłoszeń"
+
+[[podstawa]]
+eli = "DU/2025/1691"
+jednostka = "art. 57 § 4"
+cytat = "Jeżeli koniec terminu do wykonania czynności przypada na dzień uznany ustawowo za wolny od pracy lub na sobotę, termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą."
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 123"
+cytat = "W sprawach uregulowanych ustawą stosuje się przepisy Kodeksu postępowania administracyjnego, chyba że ustawa stanowi inaczej."
+
+[[rachunek]]
+krok = "dokument"
+dzialanie = "ustal"
+z = ["dane.zdarzenie"]
+wynik = "ZWUA i ZUA"
+podstawy = [2]
+
+[[rachunek]]
+krok = "droga"
+dzialanie = "ustal"
+z = ["na_dzien"]
+wynik = "CEIDG_ALBO_ZUS"
+podstawy = [3]
+
+[[rachunek]]
+krok = "mzp_koniec_stycznia_ustawowy"
+dzialanie = "koniec_miesiaca"
+z = ["dane.dzien"]
+wynik = 2027-01-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "mzp_siedem_dni_ustawowy"
+dzialanie = "przesun:DNI"
+z = ["dane.dzien", "fakt.siedem_mzp"]
+wynik = 2027-01-08
+podstawy = [1]
+
+[[rachunek]]
+krok = "mzp_styczen_krotszy"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["krok.mzp_koniec_stycznia_ustawowy", "krok.mzp_siedem_dni_ustawowy"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "zus.termin_zgloszenia.ustawowy"
+dzialanie = "ustal"
+z = ["krok.mzp_styczen_krotszy", "krok.mzp_koniec_stycznia_ustawowy", "krok.mzp_siedem_dni_ustawowy", "dane.mzp"]
+wynik = 2027-01-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "zus.termin_zgloszenia"
+dzialanie = "nastepny_roboczy"
+z = ["krok.zus.termin_zgloszenia.ustawowy"]
+wynik = 2027-02-01
+podstawy = [4, 5]
+
+[ustalenia]
+dokument = "ZWUA i ZUA"
+droga = "CEIDG_ALBO_ZUS"
+"zus.termin_zgloszenia" = 2027-02-01
+"zus.termin_zgloszenia.ustawowy" = 2027-01-31
+
+[autor]
+sesja = "209-Z1-PrzykladyZus"
+dzien = 2027-01-02

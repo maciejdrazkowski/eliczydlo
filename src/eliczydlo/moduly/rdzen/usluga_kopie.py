@@ -3,22 +3,48 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from eliczydlo.moduly.rdzen.baza import ostatnia_kopia
+from eliczydlo.moduly.rdzen.baza import ostatnia_kopia, wpis_kopii
 from eliczydlo.moduly.rdzen.baza_kopie import wysylki_celow, zrzuty_udane
-from eliczydlo.moduly.rdzen.dane import RodzajKopii, WpisKopii
+from eliczydlo.moduly.rdzen.dane import RodzajKopii, WpisKopii, WynikWysylkiKopii, WyslijKopie
 from eliczydlo.moduly.rdzen.dane_kopie import PokazKopie, StanKopii, WierszKopii
-from eliczydlo.moduly.rdzen.usluga import cele_kopii
+from eliczydlo.moduly.rdzen.dane_wysylka_plikow import PodgladWysylki, WynikWysylkiPlikow, WyslijKopiePotwierdzona
+from eliczydlo.moduly.rdzen.usluga import _sprawdz_cele, _wybierz_kopie, cele_kopii, nazwa_pliku_kopii
+from eliczydlo.moduly.rdzen.usluga_wysylka_plikow import (
+    katalogi_do_wyslania,
+    nazwy_celow,
+    odczytaj_wynik_plikow,
+    wyslij_kopie_i_pliki,
+)
+from eliczydlo.silnik import dziennik, potwierdzenie
 from eliczydlo.silnik.baza import kopia as pliki_kopii
+from eliczydlo.silnik.kodek import z_json
 from eliczydlo.silnik.kontekst import Kontekst
-from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 
 _BRAK_CELU = "W config.toml nie ma celu wysyłki."
 _BRAK_NA_DYSKU = "Tej kopii nie ma już na dysku."
 _BRAK_WPISU = "Ta kopia nie ma wpisu w księgach."
 _WYSLANA = "Ta kopia jest już wysłana."
+# Nazwy zapisów usługi wysyłki w dzienniku. Odczyt wyniku po numerze polecenia czyta je właśnie stąd.
+_OPERACJA_WYNIKU_BAZY = "rdzen.kopia_wyslij_wynik"
+_OPERACJA_SKASOWANIA = "rdzen.kopia_skasuj_wynik"
+
+
+@dataclass(frozen=True, slots=True)
+class _WynikBazy:
+    # Ten sam kształt co zapis wyniku w `usluga.py`, bo z niego czytamy po dzienniku.
+    udane: bool
+    cele: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _WynikSkasowania:
+    skasowane: tuple[str, ...]
+    uwagi: tuple[str, ...]
 
 
 def kopie(k: Kontekst, p: PokazKopie) -> StanKopii:
@@ -31,6 +57,8 @@ def kopie(k: Kontekst, p: PokazKopie) -> StanKopii:
     wpisy = {wpis.nazwa_pliku: wpis for wpis in zrzuty_udane(k.conn) if wpis.nazwa_pliku is not None}
     wiersze: list[WierszKopii] = []
     uwagi: list[str] = []
+    if cele:
+        uwagi.append(_zdanie_obejmuje(k.config, cele))
     bez_wpisu = 0
     for plik in pliki_kopii.kopie(pliki_kopii.katalog_kopii_firmy(k.config)):
         wpis = wpisy.pop(plik.nazwa, None)
@@ -73,6 +101,95 @@ def kopie(k: Kontekst, p: PokazKopie) -> StanKopii:
         ostatnie_odtworzenie=None if odtworzenie is None else odtworzenie.wykonano,
         powod_blokady_wysylki=powod_wysylki,
     )
+
+
+def podglad_wyslij_kopie(k: Kontekst, p: WyslijKopiePotwierdzona) -> PodgladWysylki:
+    """Podgląd nowej albo wskazanej kopii bez portu. Odmowy celu i wskazanej kopii przychodzą przed wysyłką."""
+    cele = cele_kopii(k.config)
+    _sprawdz_cele(cele)
+    wybrana = _wybierz_kopie(k, WyslijKopie(kopia_id=p.kopia_id), pliki_kopii.katalog_kopii_firmy(k.config))
+    skutki: list[str] = []
+    if wybrana is None:
+        skutki.append("Zostanie zrobiona nowa kopia bazy.")
+    skutki.append(f"Baza zostanie wysłana do: {nazwy_celow(cele)}.")
+    katalogi = ""
+    if p.kopia_id is None:
+        # Błąd katalogów przy nowej kopii nie zatrzymuje podglądu. Użytkownik dowiaduje się o nim tutaj.
+        try:
+            katalogi = ", ".join(nazwa for nazwa, _ in katalogi_do_wyslania(k.config))
+        except Odmowa as blad:
+            skutki.append(f"Plików nie da się wysłać: {blad.komunikat}")
+        else:
+            skutki.append(f"Pliki z katalogów {katalogi} pójdą do: {nazwy_celow(cele)}.")
+    skutki.append("Kopie lokalne spoza okna zachowania zostaną skasowane.")
+    return PodgladWysylki(
+        skutki=tuple(skutki),
+        kopia="nowa kopia" if wybrana is None else nazwa_pliku_kopii(wybrana),
+        sha256="" if wybrana is None else (wybrana.sha256 or ""),
+        cele=nazwy_celow(cele),
+        katalogi=katalogi,
+    )
+
+
+def wyslij_kopie_potwierdzona(k: Kontekst, p: WyslijKopiePotwierdzona) -> WynikWysylkiKopii:
+    """Wysyłka z potwierdzeniem. Zamiar sprawdza, czy użytkownik widział ten sam podgląd, zanim powstanie kopia."""
+    return wyslij_kopie_i_pliki(
+        k,
+        WyslijKopie(kopia_id=p.kopia_id),
+        przy_zamiarze=lambda: potwierdzenie.sprawdz(k, podglad_wyslij_kopie(k, p)),
+    )
+
+
+def odczytaj_wynik_kopii(k: Kontekst, id_polecenia: str) -> WynikWysylkiKopii | None:
+    """Wynik wysyłki kopii po numerze polecenia: baza z dziennika, kasowanie i pliki z ich własnych wpisów.
+
+    `None`, gdy usługa nie zapisała wyniku bazy. Nieudana baza to odmowa, tak jak przy pierwszym przebiegu.
+    """
+    wpisy = dziennik.wpisy_polecenia(k.conn, id_polecenia)
+    bazy = [wpis for wpis in wpisy if wpis.operacja == _OPERACJA_WYNIKU_BAZY]
+    if not bazy:
+        return None
+    wpis_bazy = bazy[-1]
+    if wpis_bazy.po_json is None:
+        raise ValueError("Wynik wysyłki bazy bez zapisu to błąd programu.")
+    wynik_bazy = z_json(_WynikBazy, wpis_bazy.po_json)
+    nazwa = nazwa_pliku_kopii(wpis_kopii(k.conn, wpis_bazy.wiersz_id))
+    if not wynik_bazy.udane:
+        raise Odmowa(
+            kod="rdzen.wysylka_nieudana",
+            komunikat=f"Kopia {nazwa} nie dotarła do wszystkich celów: {wpis_bazy.powod or 'nieznany błąd'}.",
+            co_dalej="Kopia lokalna zostaje. Sprawdź połączenie z celem i ponów wysyłkę.",
+        )
+    skasowane: list[str] = []
+    uwagi: list[str] = []
+    for wpis in wpisy:
+        if wpis.operacja == _OPERACJA_SKASOWANIA and wpis.po_json is not None:
+            zapis = z_json(_WynikSkasowania, wpis.po_json)
+            skasowane.extend(zapis.skasowane)
+            uwagi.extend(zapis.uwagi)
+    pliki: WynikWysylkiPlikow | None = None
+    pliki_odmowa: OpisOdmowy | None = None
+    try:
+        pliki = odczytaj_wynik_plikow(k, id_polecenia)
+    except Odmowa as blad:
+        pliki_odmowa = blad.opis()
+    return WynikWysylkiKopii(
+        nazwa=nazwa,
+        cele=wynik_bazy.cele,
+        skasowane=tuple(skasowane),
+        uwagi=tuple(uwagi),
+        pliki=pliki,
+        pliki_odmowa=pliki_odmowa,
+    )
+
+
+def _zdanie_obejmuje(config: Path, cele: tuple[str, ...]) -> str:
+    """Uwaga listy o tym, co wysyłka obejmie. Błąd katalogów zostaje tu tekstem, lista kopii się nie chowa."""
+    try:
+        katalogi = ", ".join(nazwa for nazwa, _ in katalogi_do_wyslania(config))
+    except Odmowa as blad:
+        return blad.komunikat
+    return f"Wysyłka obejmie bazę i katalogi: {katalogi}. Cel: {', '.join(cele)}."
 
 
 def wysylka_kopii_wymagana(k: Kontekst) -> bool:

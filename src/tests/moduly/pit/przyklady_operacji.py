@@ -6,12 +6,26 @@ za rok 2026, a wynik to rok zapisu. Sprawdzenie odpowiedzi i zastępowania zapis
 
 from __future__ import annotations
 
+from datetime import date
+from decimal import Decimal
+
+from eliczydlo.moduly.pit import usluga_odliczenia
+from eliczydlo.moduly.pit.dane_odliczenia import ListaOdliczen, WynikOdliczenia
 from eliczydlo.silnik.kontekst import Kontekst
 from tests.operacje.przyklad import PrzykladOperacji
 
 
 def _bez_stanu(k: Kontekst) -> None:
     """Zapis odpowiedzi tworzy wpis sam, więc przykład nie przygotowuje stanu."""
+
+
+def _ikze_2026(k: Kontekst) -> None:
+    # Pierwszy wpis tabeli dostaje numer 1, na nim działają przykłady cofnięcia.
+    usluga_odliczenia.dodaj_ikze(k, date(2026, 3, 1), Decimal("1000"), None)
+
+
+def _internet_2026(k: Kontekst) -> None:
+    usluga_odliczenia.dodaj_internet(k, 2026, Decimal("500"), 2026, None)
 
 
 PRZYKLADY: tuple[PrzykladOperacji, ...] = (
@@ -28,5 +42,157 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
         przygotuj=_bez_stanu,
         teksty=(("rok", "2026"), ("memorialowe", "nie")),
         wynik=2026,
+    ),
+    PrzykladOperacji(
+        klucz="pit.odliczenie_ikze_dodaj",
+        opis="JDG na skali, wpłata na IKZE 16 957 zł w 2026 r.: wpis zostaje zapisany, a limit liczy zeznanie.",
+        przygotuj=_bez_stanu,
+        teksty=(("data", "2026-03-15"), ("kwota", "16957.00")),
+        wynik=WynikOdliczenia(id=1, zdanie="Zapisano wpłatę na IKZE za 2026."),
+    ),
+    PrzykladOperacji(
+        klucz="pit.odliczenie_ikze_dodaj",
+        opis="Wpłata ujemna na IKZE: odmowa, nic nie zostaje zapisane.",
+        przygotuj=_bez_stanu,
+        teksty=(("data", "2026-03-15"), ("kwota", "-1.00")),
+        wynik=None,
+        kod_odmowy="pit.kwota_ujemna",
+    ),
+    PrzykladOperacji(
+        klucz="pit.odliczenie_zwiazki_dodaj",
+        opis="Składki na związki zawodowe 800 zł w 2026 r.: wpis zostaje zapisany.",
+        przygotuj=_bez_stanu,
+        teksty=(("data", "2026-06-30"), ("kwota", "800.00")),
+        wynik=WynikOdliczenia(id=1, zdanie="Zapisano składki na związki za 2026."),
+    ),
+    PrzykladOperacji(
+        klucz="pit.odliczenie_zwiazki_dodaj",
+        opis="Składki na związki ujemne: odmowa, nic nie zostaje zapisane.",
+        przygotuj=_bez_stanu,
+        teksty=(("data", "2026-06-30"), ("kwota", "-5.00")),
+        wynik=None,
+        kod_odmowy="pit.kwota_ujemna",
+    ),
+    PrzykladOperacji(
+        klucz="pit.odliczenie_internet_dodaj",
+        opis="Internet za 2026 r. z pierwszym rokiem 2026: ulga przysługuje, wpis zostaje zapisany.",
+        przygotuj=_bez_stanu,
+        teksty=(("rok", "2026"), ("kwota", "500.00"), ("pierwszy_rok", "2026")),
+        wynik=WynikOdliczenia(id=1, zdanie="Zapisano odliczenie za internet za 2026."),
+    ),
+    PrzykladOperacji(
+        klucz="pit.odliczenie_internet_dodaj",
+        opis="Internet za 2026 r. z pierwszym rokiem 2000: ulga nie przysługuje, nic nie zostaje zapisane.",
+        przygotuj=_bez_stanu,
+        teksty=(("rok", "2026"), ("kwota", "500.00"), ("pierwszy_rok", "2000")),
+        wynik=None,
+        kod_odmowy="pit.internet_brak_prawa",
+    ),
+    PrzykladOperacji(
+        klucz="pit.odliczenie_internet_dodaj",
+        opis="Internet za 2026 r. bez pierwszego roku ulgi: odmowa, pole pierwszego roku jest wymagane.",
+        przygotuj=_bez_stanu,
+        teksty=(("rok", "2026"), ("kwota", "500.00")),
+        wynik=None,
+        kod_odmowy="pit.internet_brak_roku",
+    ),
+    PrzykladOperacji(
+        klucz="pit.odliczenie_internet_dodaj",
+        opis="Drugi czynny wpis internetu za ten sam rok i osobę: odmowa bazy, pierwszy wpis zostaje.",
+        przygotuj=_internet_2026,
+        teksty=(("rok", "2026"), ("kwota", "500.00"), ("pierwszy_rok", "2026")),
+        wynik=None,
+        kod_odmowy="baza.jest_czynny",
+    ),
+    PrzykladOperacji(
+        klucz="pit.darowizna_dodaj",
+        opis="Krew 0,45 l bez kraju obdarowanego: darowizna zostaje zapisana, a kwotę liczy reguła z litrów.",
+        przygotuj=_bez_stanu,
+        teksty=(("data", "2026-05-20"), ("rodzaj", "KREW"), ("litry", "0.45")),
+        wynik=WynikOdliczenia(id=1, zdanie="Zapisano darowiznę z 20.05.2026."),
+    ),
+    PrzykladOperacji(
+        klucz="pit.darowizna_dodaj",
+        opis="Darowizna na kult bez kraju obdarowanego: odmowa, program wskazuje pole kraju.",
+        przygotuj=_bez_stanu,
+        teksty=(("data", "2026-05-20"), ("rodzaj", "KULT"), ("kwota", "500.00")),
+        wynik=None,
+        kod_odmowy="pit.darowizna_brak_kraju",
+    ),
+    PrzykladOperacji(
+        klucz="pit.darowizna_dodaj",
+        opis="Krew z siedmioma miejscami po przecinku: odmowa, ilość krwi ma najwyżej sześć miejsc.",
+        przygotuj=_bez_stanu,
+        teksty=(("data", "2026-05-20"), ("rodzaj", "KREW"), ("litry", "0.1234567")),
+        wynik=None,
+        kod_odmowy="pit.darowizna_brak_ilosci",
+    ),
+    PrzykladOperacji(
+        klucz="pit.darowizna_dodaj",
+        opis="Darowizna bez rodzaju: brakuje wymaganego pola, program odmawia bez wyjątku.",
+        przygotuj=_bez_stanu,
+        teksty=(("data", "2026-05-20"), ("kwota", "500.00"), ("kraj", "PL")),
+        wynik=None,
+        kod_odmowy="operacje.brak_pola",
+    ),
+    PrzykladOperacji(
+        klucz="pit.rehabilitacja_dodaj",
+        opis="Turnus rehabilitacyjny 3000 zł z dofinansowaniem 1200 zł: wydatek zostaje zapisany.",
+        przygotuj=_bez_stanu,
+        teksty=(
+            ("data", "2026-07-10"),
+            ("rodzaj", "BEZ_LIMITU"),
+            ("kwota", "3000.00"),
+            ("dofinansowanie", "1200.00"),
+            ("orzeczenie", "tak"),
+            ("dochod_osoby_w_limicie", "tak"),
+        ),
+        wynik=WynikOdliczenia(id=1, zdanie="Zapisano wydatek rehabilitacyjny z 10.07.2026."),
+    ),
+    PrzykladOperacji(
+        klucz="pit.rehabilitacja_dodaj",
+        opis="Dofinansowanie większe niż wydatek: odmowa, nic nie zostaje zapisane.",
+        przygotuj=_bez_stanu,
+        teksty=(
+            ("data", "2026-07-10"),
+            ("rodzaj", "BEZ_LIMITU"),
+            ("kwota", "100.00"),
+            ("dofinansowanie", "101.00"),
+        ),
+        wynik=None,
+        kod_odmowy="pit.dofinansowanie_za_duze",
+    ),
+    PrzykladOperacji(
+        klucz="pit.odliczenie_cofnij",
+        opis="Wpis IKZE z błędną kwotą zostaje cofnięty: cofnięcie dostaje własny numer, a wpis zostaje w bazie.",
+        przygotuj=_ikze_2026,
+        teksty=(("id", "1"), ("powod", "Pomyłka w kwocie.")),
+        wynik=WynikOdliczenia(id=2, zdanie="Cofnięto wpis odliczenia."),
+    ),
+    PrzykladOperacji(
+        klucz="pit.odliczenie_cofnij",
+        opis="Wpis o numerze, którego nie ma: odmowa, nic nie zostaje cofnięte.",
+        przygotuj=_bez_stanu,
+        teksty=(("id", "999"), ("powod", "Pomyłka w kwocie.")),
+        wynik=None,
+        kod_odmowy="pit.odliczenie_brak_wpisu",
+    ),
+    PrzykladOperacji(
+        klucz="pit.odliczenia",
+        opis="Rok bez wpisów odliczeń: lista jest pusta, a uwaga mówi, że limity liczy zeznanie.",
+        przygotuj=_bez_stanu,
+        teksty=(("rok", "2026"),),
+        wynik=ListaOdliczen(
+            wiersze=(),
+            uwagi=("Lista pokazuje wpisy. Limity i wybór formy liczy zeznanie.",),
+        ),
+    ),
+    PrzykladOperacji(
+        klucz="pit.odliczenia",
+        opis="Rok 1800 nie ma cyfr roku zeznania: odmowa zamiast listy.",
+        przygotuj=_bez_stanu,
+        teksty=(("rok", "1800"),),
+        wynik=None,
+        kod_odmowy="pit.odliczenie_rok_zly",
     ),
 )

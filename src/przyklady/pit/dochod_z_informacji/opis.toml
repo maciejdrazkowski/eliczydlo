@@ -1,0 +1,17 @@
+pytanie = "Ile wynosi dochód albo strata z jednego źródła z informacji o dochodach, czyli przychód minus koszty bez łączenia źródeł, i kiedy program odmawia liczenia? Stan liczy się na na_dzien z wydruku, czyli ostatni dzień roku."
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+zrodlo = "źródło przychodu z informacji: stosunek pracy, działalność osobista, emerytura albo renta, inne źródła"
+pozycje = "pozycje jednego źródła, każda z przychodem i kosztami; pusta lista znaczy, że nic nie wpisano"
+
+[kwoty]
+dochod = "Dochód ze źródła"
+strata = "Strata ze źródła"
+
+[ustalenia]
+jest_dochod = "Przychód nie mniejszy niż koszty"
+
+[odmowy]
+"pit.podatnik_nie_osoba" = "podatnik to spółka z o.o., podatku dochodowego od osób fizycznych nie liczy się"
+"przepisy.brak_reguly" = "na ten dzień nie ma przepisu, bo dzień jest przed 9.01.2025"

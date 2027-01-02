@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from enum import Enum, auto
+
+from eliczydlo.silnik.firma import Opodatkowanie
+from eliczydlo.silnik.slad import Obliczenie
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,3 +89,106 @@ class WydatekRehabilitacyjny:
 @dataclass(frozen=True, slots=True)
 class DaneRehabilitacji:
     wydatki: tuple[WydatekRehabilitacyjny, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PytanieOdliczen:
+    rok: int
+    # None to właściciel JDG. Przy spółce cywilnej to wspólnik, którego odliczenia się liczy.
+    wspolnik_id: str | None
+    # Przychód roku przy ryczałcie, a przy pozostałych formach dochód z art. 9. Od niego liczy się limit darowizn.
+    dochod: Decimal
+    # Forma, której zeznanie dotyczy. None oznacza formę roku, gdy była jedna.
+    opodatkowanie: Opodatkowanie | None
+
+
+@dataclass(frozen=True, slots=True)
+class OdliczeniaRoku:
+    ikze: Obliczenie
+    # None, gdy przy podatku liniowym ten rodzaj odliczeń nie dotyczy.
+    pozostale: Obliczenie | None
+    # None, gdy przy podatku liniowym ulgi rehabilitacyjnej nie ma.
+    rehabilitacja: Obliczenie | None
+
+
+@dataclass(frozen=True, slots=True)
+class WierszOdliczenia:
+    id: int
+    data: date | None
+    rodzaj: str
+    opis: str
+    kwota: Decimal | None
+    litry: Decimal | None
+
+
+@dataclass(frozen=True, slots=True)
+class ListaOdliczen:
+    wiersze: tuple[WierszOdliczenia, ...]
+    uwagi: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class WynikOdliczenia:
+    id: int
+    zdanie: str
+
+
+@dataclass(frozen=True, slots=True)
+class DodajIkze:
+    data: date
+    kwota: Decimal
+    wspolnik: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class DodajZwiazki:
+    data: date
+    kwota: Decimal
+    wspolnik: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class DodajInternet:
+    rok: int
+    kwota: Decimal
+    # Rok, w którym odliczono ulgę po raz pierwszy. Przy kwocie dodatniej wymagany.
+    pierwszy_rok: int | None
+    wspolnik: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class DodajDarowizne:
+    data: date
+    rodzaj: RodzajDarowizny
+    kwota: Decimal | None
+    # Litry krwi, tylko przy krwi.
+    litry: Decimal | None
+    obdarowany: str | None
+    identyfikator: str | None
+    kraj: str | None
+    obdarowany_wylaczony: bool | None
+    w_kosztach: bool | None
+    wspolnik: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class DodajRehabilitacje:
+    data: date
+    rodzaj: RodzajRehabilitacji
+    kwota: Decimal
+    dofinansowanie: Decimal
+    orzeczenie: bool | None
+    dochod_osoby_w_limicie: bool | None
+    wspolnik: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class CofnijOdliczenie:
+    id: int
+    powod: str
+
+
+@dataclass(frozen=True, slots=True)
+class PokazOdliczenia:
+    rok: int
+    wspolnik: str | None

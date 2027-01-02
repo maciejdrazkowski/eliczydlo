@@ -1,0 +1,72 @@
+opis = "Nieruchomości jako czynności pomocnicze i zwolnione przedmiotowo nie wchodzą do limitu, więc sprzedaż w limicie wynosi 0 zł i zwolnienie trwa."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+
+[[dane.czynnosci]]
+id = "C0"
+dzien = 2026-11-30
+rodzaj = "SPRZEDAZ_KRAJOWA"
+wartosc_bez_podatku = "0.00"
+
+[[dane.czynnosci]]
+id = "C1"
+dzien = 2027-03-31
+rodzaj = "ZWOLNIONA_POMOCNICZA"
+wartosc_bez_podatku = "200000.00"
+
+[[dane.czynnosci]]
+id = "C2"
+dzien = 2027-06-30
+rodzaj = "ZWOLNIONA_PRZEDMIOTOWO"
+wartosc_bez_podatku = "100000.00"
+
+[[fakt]]
+id = "limit"
+klucz = "vat.limit_zwolnienia"
+wartosc = "240000"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 1"
+cytat = "nie przekroczyła w poprzednim ani bieżącym roku podatkowym kwoty 240 000 zł"
+
+[[rachunek]]
+krok = "wartosc_poprzedniego_roku"
+dzialanie = "suma"
+z = ["dane.czynnosci.0.wartosc_bez_podatku"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wartosc_sprzedazy"
+dzialanie = "przyjmij"
+z = ["dane.czynnosci.0.wartosc_bez_podatku"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "sprzedaz_ponad_limit"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.wartosc_sprzedazy", "fakt.limit"]
+wynik = false
+podstawy = [1]
+
+[wynik]
+wartosc_poprzedniego_roku = "0.00"
+wartosc_sprzedazy = "0.00"
+
+[ustalenia]
+zwolnienie = true
+poprzedni_rok_ponad_limit = false
+
+[autor]
+sesja = "169-E1-PrzykladyVatA"
+dzien = 2027-01-02

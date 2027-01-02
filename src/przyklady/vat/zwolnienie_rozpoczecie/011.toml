@@ -1,0 +1,136 @@
+opis = "Działalność od 2.07.2027 trwa 183 dni, więc limit proporcjonalny 120 328,77 zł po zaokrągleniu w górę od połowy jest wyższy niż sprzedaż 100 000,00 zł i zwolnienie trwa."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+pierwsza_czynnosc = 2027-07-02
+
+[[dane.czynnosci]]
+id = "C1"
+dzien = 2027-07-02
+rodzaj = "SPRZEDAZ_KRAJOWA"
+wartosc_bez_podatku = "100000.00"
+
+[[fakt]]
+id = "limit"
+klucz = "vat.limit_zwolnienia"
+wartosc = "240000"
+dzien = 2027-01-01
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 1"
+cytat = "nie przekroczyła w poprzednim ani bieżącym roku podatkowym kwoty 240 000 zł"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 9"
+cytat = "w proporcji do okresu prowadzonej działalności gospodarczej w roku podatkowym"
+
+[[rachunek]]
+krok = "zero_lat"
+dzialanie = "zero"
+z = ["na_dzien"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [2]
+
+[[rachunek]]
+krok = "pierwszy_dzien_roku"
+dzialanie = "data_roku"
+z = ["na_dzien", "krok.zero_lat", "krok.jeden", "krok.jeden"]
+wynik = 2027-01-01
+podstawy = [2]
+
+[[rachunek]]
+krok = "koniec_roku"
+dzialanie = "koniec_roku"
+z = ["na_dzien"]
+wynik = 2027-12-31
+podstawy = []
+
+[[rachunek]]
+krok = "dni_dzialalnosci"
+dzialanie = "dni"
+z = ["dane.pierwsza_czynnosc", "krok.koniec_roku"]
+wynik = "183"
+podstawy = [2]
+
+[[rachunek]]
+krok = "dni_roku"
+dzialanie = "dni"
+z = ["krok.pierwszy_dzien_roku", "krok.koniec_roku"]
+wynik = "365"
+podstawy = [2]
+
+[[rachunek]]
+krok = "limit_razy_dni"
+dzialanie = "iloczyn"
+z = ["fakt.limit", "krok.dni_dzialalnosci"]
+wynik = "43920000"
+podstawy = [2]
+
+[[rachunek]]
+krok = "limit_proporcjonalny"
+dzialanie = "iloraz"
+z = ["krok.limit_razy_dni", "krok.dni_roku"]
+wynik = "120328.7671232876712328767123"
+podstawy = [2]
+
+[[rachunek]]
+krok = "limit_proporcjonalny_grosze"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.limit_proporcjonalny"]
+wynik = "120328.77"
+podstawy = [2]
+
+[[rachunek]]
+krok = "suma.C1"
+dzialanie = "przyjmij"
+z = ["dane.czynnosci.0.wartosc_bez_podatku"]
+wynik = "100000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "przekracza.C1"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.suma.C1", "krok.limit_proporcjonalny"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "wartosc_sprzedazy"
+dzialanie = "przyjmij"
+z = ["krok.suma.C1"]
+wynik = "100000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "zwolnienie"
+dzialanie = "ustal"
+z = ["krok.przekracza.C1", "krok.wartosc_sprzedazy"]
+wynik = true
+podstawy = [1, 2]
+
+[wynik]
+limit_proporcjonalny_grosze = "120328.77"
+wartosc_sprzedazy = "100000.00"
+
+[ustalenia]
+zwolnienie = true
+
+[autor]
+sesja = "205-V1-PrzykladyVat"
+dzien = 2027-01-02

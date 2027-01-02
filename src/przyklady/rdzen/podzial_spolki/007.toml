@@ -1,0 +1,24 @@
+opis = "Drugie zawiadomienie o podziale bez pierwszego."
+na_dzien = 2027-06-10
+brak = ["plan_jawny_od", "pierwsze"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "PRZEJECIE"
+uchwala = 2027-06-10
+plan_na_stronie = false
+drugie = 2027-05-13
+
+[odmowa]
+kod = "rdzen.brak_pierwszego_zawiadomienia"
+z = ["dane.drugie"]
+podstawy = []
+
+[autor]
+sesja = "133-P5-PrzykladyRdzen"
+dzien = 2027-01-02

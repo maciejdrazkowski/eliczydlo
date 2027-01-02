@@ -1,0 +1,69 @@
+opis = "Zakup związany ze sprzedażą opodatkowaną; obowiązek i otrzymanie faktury tego samego dnia 31.03.2027, bez zapłaty kasowej."
+na_dzien = 2027-03-31
+brak = ["zaplata_kasowa"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+obowiazek_u_sprzedawcy = 2027-03-31
+otrzymanie = 2027-03-31
+zwiazek_z_opodatkowana = true
+odliczenie_dozwolone = true
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86 ust. 1"
+cytat = "przysługuje prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 88 ust. 1"
+cytat = "Obniżenia kwoty lub zwrotu różnicy podatku należnego nie stosuje się do nabywanych przez podatnika"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86 ust. 10"
+cytat = "Prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego powstaje w rozliczeniu za okres, w którym w odniesieniu do nabytych lub importowanych przez podatnika towarów i usług powstał obowiązek podatkowy"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86 ust. 10b pkt 1"
+cytat = "powstaje niewcześniej niż w rozliczeniu za okres, w którym podatnik otrzymał fakturę lub dokument celny"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86 ust. 10e"
+cytat = "powstaje niewcześniej niż w rozliczeniu za okres, w którym podatnik dokonał zapłaty za te towary i usługi"
+
+[[rachunek]]
+krok = "faktura_pozniej"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["dane.otrzymanie", "dane.obowiazek_u_sprzedawcy"]
+wynik = false
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "odliczenie"
+dzialanie = "ustal"
+z = ["dane.zwiazek_z_opodatkowana", "dane.odliczenie_dozwolone"]
+wynik = true
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "najwczesniej"
+dzialanie = "ustal"
+z = ["krok.faktura_pozniej", "dane.otrzymanie", "dane.obowiazek_u_sprzedawcy"]
+wynik = 2027-03-31
+podstawy = [3, 4]
+
+[ustalenia]
+odliczenie = true
+najwczesniej = 2027-03-31
+
+[autor]
+sesja = "206-V2-PrzykladyVat"
+dzien = 2027-01-02

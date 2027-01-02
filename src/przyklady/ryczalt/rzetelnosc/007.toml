@@ -1,0 +1,31 @@
+opis = "Firma prowadząca KPiR nie prowadzi ewidencji ryczałtu, więc rzetelność ewidencji nie jest tu sprawdzana."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+bledne_wpisy = "0.00"
+przychod_ewidencji = "200000.00"
+
+[[pominiete]]
+pole = "bledne_wpisy"
+powod = "Błędy nie są sprawdzane, bo firma prowadzi KPiR."
+podstawy = []
+
+[[pominiete]]
+pole = "przychod_ewidencji"
+powod = "Przychód z ewidencji nie jest porównywany, bo firma prowadzi KPiR."
+podstawy = []
+
+[odmowa]
+kod = "ryczalt.inna_ksiega"
+z = []
+podstawy = []
+
+[autor]
+sesja = "208-R1-PrzykladyRyczalt"
+dzien = 2027-01-02

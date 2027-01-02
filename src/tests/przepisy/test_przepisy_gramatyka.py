@@ -5,6 +5,7 @@ Każdy zapis z opisu kroku ma osobny przypadek, a zapis odrzucony nie może prze
 
 import pytest
 
+from eliczydlo.moduly.rdzen.podstawy import PIT_22_1L
 from eliczydlo.przepisy.gramatyka import JEDNOSTKA, sprawdz_jednostke
 
 
@@ -45,6 +46,23 @@ def test_zapis_z_opisu_odrzucony_przez_gramatyke(zapis: str) -> None:
 )
 def test_zapis_numeru_z_litera_i_zalacznika(zapis: str) -> None:
     sprawdz_jednostke("DU/1991/350", zapis)
+
+
+# Polska litera w numerze ustępu, np. `art. 22 ust. 1ł`, przechodzi gramatykę razem z punktem.
+@pytest.mark.parametrize("zapis", ["art. 22 ust. 1ł", "art. 22 ust. 1ł pkt 2"])
+def test_zapis_z_polska_litera_w_numerze(zapis: str) -> None:
+    sprawdz_jednostke("DU/1991/350", zapis)
+
+
+# Zdanie nie jest jednostką, więc `zd.` po ustępie z polską literą zostaje odrzucone.
+def test_zdanie_po_ustepie_z_polska_litera_odrzucone() -> None:
+    with pytest.raises(ValueError, match="gramatyki"):
+        sprawdz_jednostke("DU/1991/350", "art. 22 ust. 1ł zd. 2")
+
+
+def test_podstawa_udzialow_art_22_ust_1l_przechodzi_gramatyke() -> None:
+    assert PIT_22_1L.jednostka == "art. 22 ust. 1ł"
+    sprawdz_jednostke(PIT_22_1L.eli, PIT_22_1L.jednostka)
 
 
 @pytest.mark.parametrize(

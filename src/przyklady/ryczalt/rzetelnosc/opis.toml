@@ -1,0 +1,16 @@
+pytanie = "Czy błędne lub brakujące wpisy w ewidencji ryczałtu mieszczą się w dopuszczalnej sumie i jaka jest ta suma? Stan liczy się na koniec roku podatkowego, bo tolerancja zależy od roku."
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+bledne_wpisy = "błędne albo brakujące wpisy z formularza, w złotych; zero, gdy brak błędów"
+przychod_ewidencji = "przychód wykazany w ewidencji za rok, w złotych"
+
+[kwoty]
+granica = "Dopuszczalna suma błędów"
+
+[ustalenia]
+miesci_sie = "Błędy mieszczą się w granicy"
+
+[odmowy]
+"ryczalt.inna_ksiega" = "firma prowadzi KPiR albo księgi rachunkowe, ewidencja ryczałtu i jej rzetelność nie dotyczą tej księgi"
+"ryczalt.kwota_ujemna" = "błędne wpisy są ujemne"

@@ -1,0 +1,40 @@
+opis = "Najem lokalu bez terminu płatności w umowie; reguła nie ustala dnia obowiązku."
+na_dzien = 2027-03-10
+brak = ["termin_platnosci", "faktura"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "NAJEM_LEASING"
+wykonanie = 2027-03-01
+import_uslug = false
+procedura_szczegolna = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 19a ust. 5 pkt 4 lit. b"
+cytat = "najmu, dzierżawy, leasingu lub usług o podobnym charakterze"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 19a ust. 7"
+cytat = "gdy podatnik nie wystawił faktury lub wystawił ją z opóźnieniem, obowiązek podatkowy powstaje z chwilą upływu terminów wystawienia faktury określonych w art. 106i ust. 3 i 4"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106i ust. 3 pkt 4"
+cytat = "z upływem terminu płatności – w przypadku, o którym mowa w art. 19a ust. 5 pkt 4"
+
+[odmowa]
+kod = "vat.moment_brak_terminu"
+pole = "termin_platnosci"
+z = ["dane.termin_platnosci"]
+podstawy = [2, 3]
+
+[autor]
+sesja = "206-V2-PrzykladyVat"
+dzien = 2027-01-02

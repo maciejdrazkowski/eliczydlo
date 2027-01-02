@@ -1,0 +1,24 @@
+opis = "Uproszczone połączenie inne niż wymienione w przepisach nie jest obsługiwane."
+na_dzien = 2027-06-10
+brak = ["plan_jawny_od", "pierwsze", "drugie"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+tryb = "INNY_UPROSZCZONY"
+zgromadzenie = 2027-06-10
+sprzeciw_wspolnika = false
+plan_na_stronie = false
+
+[odmowa]
+kod = "rdzen.polaczenie_uproszczone"
+z = ["dane.tryb"]
+podstawy = []
+
+[autor]
+sesja = "133-P5-PrzykladyRdzen"
+dzien = 2027-01-02

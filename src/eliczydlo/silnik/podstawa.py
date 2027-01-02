@@ -8,11 +8,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from eliczydlo.silnik.kwoty import Jednostka
 from eliczydlo.silnik.odmowa import Podstawa
 from eliczydlo.silnik.okres import Okno, Okres
+
+if TYPE_CHECKING:
+    from eliczydlo.przepisy.terminy import Przesuniecie, Wzor
 
 __all__ = ("Brzmienie", "Podstawa", "Przepisy", "Stosowanie", "Tabela", "Termin", "Wartosc", "WierszTabeli")
 
@@ -127,6 +130,8 @@ class Przepisy(Protocol):
     def tabela(self, klucz: str, dzien: date) -> Tabela: ...
 
     def termin(self, klucz: str, zdarzenie: date, wersja_na: date | None = None) -> Termin: ...
+
+    def wzor_terminu(self, klucz: str, dzien: date) -> tuple[Wzor, Przesuniecie, Wzor | None]: ...
 
     def obowiazuje(self, klucz: str, dzien: date) -> Stosowanie: ...
 

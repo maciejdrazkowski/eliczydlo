@@ -1,0 +1,27 @@
+opis = "Zwolnienie utracone przez limit w 2025 r. wymaga sprzedaży za 2025 r., a jej brak powoduje odmowę."
+na_dzien = 2026-09-01
+brak = ["sprzedaz_roku_utraty", "pierwsza_czynnosc"]
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dzien_utraty = 2025-10-05
+przyczyna = "LIMIT"
+
+[[podstawa]]
+eli = "DU/2025/896"
+jednostka = "art. 2 ust. 1"
+cytat = "u których wartość sprzedaży w 2025 r. była wyższa niż 200 000 zł i nie przekroczyła 240 000 zł"
+
+[odmowa]
+kod = "vat.brak_sprzedazy_2025"
+pole = "sprzedaz_roku_utraty"
+z = ["dane.sprzedaz_roku_utraty"]
+podstawy = [1]
+
+[autor]
+sesja = "205-V1-PrzykladyVat"
+dzien = 2027-01-02

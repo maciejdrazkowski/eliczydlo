@@ -1,0 +1,28 @@
+pytanie = "Jaką proporcją VAT wolno odliczyć podatek naliczony od wspólnych nabyć: proporcja z obrotu albo z miary działalności, szacunkowa, czy po uproszczeniu z art. 90 ust. 10? Stan liczy się na koniec roku, którego proporcja dotyczy."
+dzien = "koniec_okresu"
+
+[pola]
+rodzaj = "SPRZEDAZ (proporcja z obrotu, art. 90) albo DZIALALNOSC (proporcja z wybranej miary, art. 86 ust. 2a)"
+cel = "WSTEPNA (liczy się z danych roku poprzedniego) albo ZAKONCZONY_ROK (z danych tego roku)"
+licznik = "obrót z prawem do odliczenia albo licznik wybranej miary działalności"
+mianownik = "obrót całkowity albo mianownik wybranej miary działalności"
+niereprezentatywna = "podatnik uznał dane roku poprzedniego za niereprezentatywne"
+szacunkowa = "proporcja szacunkowa podana przez podatnika; brak, gdy jej nie podano"
+uproszczenie = "podatnik stosuje uproszczenie z art. 90 ust. 10"
+nieodliczony_rok = "podatek naliczony niepodlegający odliczeniu w skali roku; brak, gdy nie podano"
+pierwsze_zastosowanie = "dzień pierwszego zastosowania proporcji szacunkowej; brak, gdy nie dotyczy"
+przeslanie_jpk = "dzień przesłania ewidencji, art. 109 ust. 3; brak, gdy nie przesłano"
+
+[kwoty]
+proporcja = "proporcja w ułamku, zaokrąglona w górę do pełnego procenta"
+
+[ustalenia]
+szacunek = "proporcja wyliczona szacunkowo"
+termin_zawiadomienia = "dzień, do którego trzeba zawiadomić urząd o proporcji szacunkowej"
+
+[odmowy]
+"vat.brak_proporcji" = "brak zapisanej proporcji; reguła tego kodu nie zgłasza, przykład nie powstał"
+"vat.nieodliczony_nieznany" = "uproszczenie wymaga podatku nieodliczonego w skali roku, a nie podano go"
+"vat.proporcja_bez_obrotu" = "mianownik proporcji wynosi zero, a nie podano proporcji szacunkowej"
+"vat.proporcja_szacunkowa_brak" = "proporcja wymaga szacunku, a nie podano proporcji szacunkowej"
+"vat.tylko_czynny" = "firma zwolniona z VAT; proporcja dotyczy tylko czynnego podatnika"

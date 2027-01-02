@@ -1,0 +1,42 @@
+opis = "Wkład zawyżony o 1 zł."
+na_dzien = 2027-03-01
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+wartosc_wkladu = "50000.00"
+wartosc_zbywcza = "49999.00"
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 175 § 1"
+cytat = "Jeżeli wartość wkładów niepieniężnych została znacznie zawyżona"
+tekst = "DU-2000-1037.tj-2024-18.txt:4105"
+
+[[rachunek]]
+krok = "zawyzony"
+dzialanie = "porównanie: wkład wyższy od wartości zbywczej"
+z = ["dane.wartosc_wkladu", "dane.wartosc_zbywcza"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "brakuje"
+dzialanie = "różnica wkładu i wartości zbywczej"
+z = ["dane.wartosc_wkladu", "dane.wartosc_zbywcza"]
+wynik = "1.00"
+podstawy = [1]
+
+[wynik]
+brakuje = "1.00"
+
+[ustalenia]
+zawyzony = true
+
+[autor]
+sesja = "133-P5-PrzykladyRdzen"
+dzien = 2027-01-02

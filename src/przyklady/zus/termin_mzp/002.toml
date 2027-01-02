@@ -1,0 +1,109 @@
+opis = "Zmiana 23.01.2027: siódmy dzień 30.01 wypada wcześniej niż koniec stycznia, więc termin zostaje na koniec stycznia, 1.02.2027."
+na_dzien = 2027-01-23
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zmiana = 2027-01-23
+
+[[fakt]]
+id = "styczen_miesiecy"
+klucz = "zus.termin_zgloszenia_mzp_styczen"
+wartosc = "0"
+czesc = "miesiecy_po"
+podstawy = [1]
+
+[[fakt]]
+id = "styczen_dzien"
+klucz = "zus.termin_zgloszenia_mzp_styczen"
+wartosc = "ostatni"
+czesc = "dzien"
+podstawy = [1]
+
+[[fakt]]
+id = "siedem"
+klucz = "zus.termin_zgloszenia_mzp"
+wartosc = "7"
+czesc = "liczba"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 36 ust. 14a pkt 1"
+cytat = "do końca stycznia danego roku kalendarzowego, jeżeli zmiana w stosunku do danych wykazanych w zgłoszeniu następuje w styczniu tego roku, przy czym jeżeli termin ten jest krótszy niż 7 dni, ubezpieczony dokonuje zgłoszenia do ubezpieczeń społecznych w terminie 7 dni od zaistnienia zmiany"
+
+[[podstawa]]
+eli = "DU/2025/1691"
+jednostka = "art. 57 § 4"
+cytat = "Jeżeli koniec terminu do wykonania czynności przypada na dzień uznany ustawowo za wolny od pracy lub na sobotę, termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą."
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 123"
+cytat = "W sprawach uregulowanych ustawą stosuje się przepisy Kodeksu postępowania administracyjnego, chyba że ustawa stanowi inaczej."
+
+[[rachunek]]
+krok = "zus.mzp_koniec_stycznia.ustawowy"
+dzialanie = "koniec_miesiaca"
+z = ["dane.zmiana"]
+wynik = 2027-01-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "zus.mzp_koniec_stycznia"
+dzialanie = "nastepny_roboczy"
+z = ["krok.zus.mzp_koniec_stycznia.ustawowy"]
+wynik = 2027-02-01
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "zus.mzp_siedem_dni.ustawowy"
+dzialanie = "przesun:DNI"
+z = ["dane.zmiana", "fakt.siedem"]
+wynik = 2027-01-30
+podstawy = [1]
+
+[[rachunek]]
+krok = "zus.mzp_siedem_dni"
+dzialanie = "nastepny_roboczy"
+z = ["krok.zus.mzp_siedem_dni.ustawowy"]
+wynik = 2027-02-01
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "styczen_krotszy_niz_7_dni"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["krok.zus.mzp_koniec_stycznia.ustawowy", "krok.zus.mzp_siedem_dni.ustawowy"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "zus.termin_zgloszenia.ustawowy"
+dzialanie = "ustal"
+z = ["krok.styczen_krotszy_niz_7_dni", "krok.zus.mzp_koniec_stycznia.ustawowy", "krok.zus.mzp_siedem_dni.ustawowy"]
+wynik = 2027-01-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "zus.termin_zgloszenia"
+dzialanie = "nastepny_roboczy"
+z = ["krok.zus.termin_zgloszenia.ustawowy"]
+wynik = 2027-02-01
+podstawy = [2, 3]
+
+[ustalenia]
+"zus.mzp_koniec_stycznia" = 2027-02-01
+"zus.mzp_koniec_stycznia.ustawowy" = 2027-01-31
+"zus.mzp_siedem_dni" = 2027-02-01
+"zus.mzp_siedem_dni.ustawowy" = 2027-01-30
+styczen_krotszy_niz_7_dni = false
+"zus.termin_zgloszenia" = 2027-02-01
+"zus.termin_zgloszenia.ustawowy" = 2027-01-31
+
+[autor]
+sesja = "209-Z1-PrzykladyZus"
+dzien = 2027-01-02

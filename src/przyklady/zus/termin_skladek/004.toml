@@ -1,0 +1,73 @@
+opis = "Składka za październik 2026 spółki z o.o., płatnik firma: 15.11.2026 wypada w niedzielę, termin przechodzi na 16.11.2026."
+na_dzien = 2026-11-15
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+platnik = "FIRMA"
+
+[dane.miesiac]
+od = 2026-10-01
+do = 2026-10-31
+
+[[fakt]]
+id = "miesiecy"
+klucz = "zus.termin_skladek_osoby_prawnej"
+wartosc = "1"
+czesc = "miesiecy_po"
+podstawy = [1]
+
+[[fakt]]
+id = "dzien"
+klucz = "zus.termin_skladek_osoby_prawnej"
+wartosc = "15"
+czesc = "dzien"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 47 ust. 1 pkt 3"
+cytat = "do 15 dnia następnego miesiąca – dla płatników składek posiadających osobowość prawną"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 31"
+cytat = "Do należności z tytułu składek stosuje się odpowiednio: art. 7a, art. 12,"
+
+[[rachunek]]
+krok = "platnik_termin"
+dzialanie = "ustal"
+z = ["dane.platnik"]
+wynik = "osoby prawne"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zus.termin_skladek.ustawowy"
+dzialanie = "dzien_miesiaca"
+z = ["dane.miesiac.do", "fakt.miesiecy", "fakt.dzien"]
+wynik = 2026-11-15
+podstawy = [1]
+
+[[rachunek]]
+krok = "zus.termin_skladek"
+dzialanie = "nastepny_roboczy"
+z = ["krok.zus.termin_skladek.ustawowy"]
+wynik = 2026-11-16
+podstawy = [2, 3]
+
+[ustalenia]
+"zus.termin_skladek" = 2026-11-16
+"zus.termin_skladek.ustawowy" = 2026-11-15
+
+[autor]
+sesja = "209-Z1-PrzykladyZus"
+dzien = 2027-01-02

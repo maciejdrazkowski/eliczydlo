@@ -1,0 +1,43 @@
+opis = "Zwolnienie z art. 43 z przepisem wpisanym przez użytkownika dostaje ten przepis jako podstawę na fakturze."
+na_dzien = 2027-06-14
+brak = ["numer_ex"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+metoda_kasowa = false
+zwolnienie = "ART_43"
+przepis = "art. 43 ust. 1 pkt 19 ustawy o VAT"
+nabywca_z_numerem_ex = false
+
+[[pominiete]]
+pole = "metoda_kasowa"
+powod = "warunek wyboru adnotacji, nie wchodzi do wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "zwolnienie"
+powod = "wybiera rodzaj podstawy, nie wchodzi do wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "przepis"
+powod = "przepis przepisywany na fakturę bez rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "nabywca_z_numerem_ex"
+powod = "warunek wyboru adnotacji, nie wchodzi do wyniku"
+podstawy = []
+
+[ustalenia]
+sa_adnotacje = true
+podstawa_zwolnienia = "art. 43 ust. 1 pkt 19 ustawy o VAT"
+
+[autor]
+sesja = "170-E2-PrzykladyVatB"
+dzien = 2027-01-02

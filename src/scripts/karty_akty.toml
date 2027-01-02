@@ -1,0 +1,17 @@
+# Nazwa aktu, jak ją piszą karty bez pozycji w Dzienniku Ustaw, na ELI aktu bazowego z akty.toml.
+# Napis z pozycją (np. „Dz.U. 2026 poz. 1263”) rozpoznaje się po pozycji, tu trafiają tylko nazwy.
+
+"Ordynacja" = "DU/1997/926"
+"KKS" = "DU/1999/930"
+"VAT" = "DU/2004/535"
+"PIT" = "DU/1991/350"
+"CIT" = "DU/1992/86"
+"ryczałt" = "DU/1998/930"
+"SUS" = "DU/1998/887"
+"świadczenia zdrowotne" = "DU/2004/2135"
+"rachunkowość" = "DU/1994/591"
+"KSH" = "DU/2000/1037"
+"Kodeks pracy" = "DU/1974/141"
+"PCC" = "DU/2000/959"
+"zasiłkowa" = "DU/1999/636"
+"egzekucja administracyjna" = "DU/1966/151"

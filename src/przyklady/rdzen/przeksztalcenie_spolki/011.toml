@@ -1,0 +1,30 @@
+opis = "Spółka, która rozpoczęła podział majątku w likwidacji, nie może się przekształcić."
+na_dzien = 2027-06-10
+brak = ["pierwsze", "drugie", "wszyscy_prowadza_sprawy"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+uchwala = 2027-06-10
+dzieli_majatek_w_likwidacji = true
+w_upadlosci = false
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 551 § 4"
+cytat = "Nie może być przekształcana spółka w likwidacji, która rozpoczęła podział majątku,"
+tekst = "DU-2000-1037.tj-2024-18.txt:19699"
+
+[odmowa]
+kod = "rdzen.przeksztalcenie_zakazane"
+pole = "dzieli_majatek_w_likwidacji"
+z = ["dane.dzieli_majatek_w_likwidacji"]
+podstawy = [1]
+
+[autor]
+sesja = "133-P5-PrzykladyRdzen"
+dzien = 2027-01-02

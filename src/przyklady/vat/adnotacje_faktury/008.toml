@@ -1,0 +1,29 @@
+opis = "Nabywca z numerem EX bez podanego numeru nie dostaje adnotacji i zatrzymuje się odmową."
+na_dzien = 2027-06-14
+brak = ["zwolnienie", "przepis", "numer_ex"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+metoda_kasowa = false
+nabywca_z_numerem_ex = true
+
+[[pominiete]]
+pole = "metoda_kasowa"
+powod = "warunek wyboru adnotacji, nie wchodzi do wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "nabywca_z_numerem_ex"
+powod = "warunek wyboru adnotacji, nie wchodzi do wyniku"
+podstawy = []
+
+[odmowa]
+kod = "vat.brak_numeru_ex"
+pole = "numer_ex"
+z = ["dane.numer_ex"]
+podstawy = []

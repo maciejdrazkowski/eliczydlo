@@ -1,0 +1,64 @@
+opis = "Faktura otrzymana 1.04.2027, dzień po obowiązku u sprzedawcy 31.03.2027; odliczenie przypada na kwiecień."
+na_dzien = 2027-04-01
+brak = ["zaplata_kasowa"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+obowiazek_u_sprzedawcy = 2027-03-31
+otrzymanie = 2027-04-01
+zwiazek_z_opodatkowana = true
+odliczenie_dozwolone = true
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86 ust. 1"
+cytat = "przysługuje prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 88 ust. 1"
+cytat = "Obniżenia kwoty lub zwrotu różnicy podatku należnego nie stosuje się do nabywanych przez podatnika"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86 ust. 10"
+cytat = "Prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego powstaje w rozliczeniu za okres, w którym w odniesieniu do nabytych lub importowanych przez podatnika towarów i usług powstał obowiązek podatkowy"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86 ust. 10b pkt 1"
+cytat = "powstaje niewcześniej niż w rozliczeniu za okres, w którym podatnik otrzymał fakturę lub dokument celny"
+
+[[rachunek]]
+krok = "faktura_pozniej"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["dane.otrzymanie", "dane.obowiazek_u_sprzedawcy"]
+wynik = true
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "odliczenie"
+dzialanie = "ustal"
+z = ["dane.zwiazek_z_opodatkowana", "dane.odliczenie_dozwolone"]
+wynik = true
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "najwczesniej"
+dzialanie = "ustal"
+z = ["krok.faktura_pozniej", "dane.otrzymanie", "dane.obowiazek_u_sprzedawcy"]
+wynik = 2027-04-01
+podstawy = [3, 4]
+
+[ustalenia]
+odliczenie = true
+najwczesniej = 2027-04-01
+
+[autor]
+sesja = "206-V2-PrzykladyVat"
+dzien = 2027-01-02

@@ -1,0 +1,41 @@
+opis = "Firma jest czynnym podatnikiem VAT, więc limit zwolnienia w drugim roku jej nie dotyczy."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+pierwsza_czynnosc = 2026-10-20
+
+[[dane.czynnosci]]
+id = "C1"
+dzien = 2026-10-20
+rodzaj = "SPRZEDAZ_KRAJOWA"
+wartosc_bez_podatku = "48000.00"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 1"
+cytat = "nie przekroczyła w poprzednim ani bieżącym roku podatkowym kwoty 240 000 zł"
+
+[[pominiete]]
+pole = "pierwsza_czynnosc"
+powod = "Firma jest czynna, więc dzień pierwszej czynności nie wchodzi do wyniku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "czynnosci"
+powod = "Firma jest czynna, więc sprzedaż nie wchodzi do limitu zwolnienia."
+podstawy = [1]
+
+[odmowa]
+kod = "vat.limit_czynny"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "205-V1-PrzykladyVat"
+dzien = 2027-01-02

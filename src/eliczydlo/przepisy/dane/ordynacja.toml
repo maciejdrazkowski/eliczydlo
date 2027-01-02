@@ -77,6 +77,81 @@ przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1997/926", jednostka = "art. 47 § 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
 [[fakt]]
+klucz = "ordynacja.kks_krotnosc_progu"
+nazwa = "Krotność płacy minimalnej, do której czyn jest wykroczeniem skarbowym"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 53 § 3 ustawy Kodeks karny skarbowy (tekst jednolity Dz.U. 2025 poz. 633): wykroczenie skarbowe to czyn, którego kwota nie przekracza pięciokrotnej wysokości minimalnego wynagrodzenia"
+
+[[fakt.wersja]]
+od = 2025-04-04
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/633"
+wartosc = "5"
+podstawy = [{ eli = "DU/1999/930", jednostka = "art. 53 § 3" }]
+
+[[fakt]]
+klucz = "ordynacja.kks_dzielnik_grzywny"
+nazwa = "Dzielnik płacy minimalnej, od którego zaczyna się dolna granica grzywny"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 48 § 1 ustawy Kodeks karny skarbowy (tekst jednolity Dz.U. 2025 poz. 633): grzywna od jednej dziesiątej minimalnego wynagrodzenia"
+
+[[fakt.wersja]]
+od = 2025-04-04
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/633"
+wartosc = "10"
+podstawy = [{ eli = "DU/1999/930", jednostka = "art. 48 § 1" }]
+
+[[fakt]]
+klucz = "ordynacja.kks_krotnosc_mandatu"
+nazwa = "Krotność płacy minimalnej, do której mandat karny może nakładać grzywnę"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 48 § 2 ustawy Kodeks karny skarbowy (tekst jednolity Dz.U. 2025 poz. 633): mandat karny do pięciokrotnej wysokości minimalnego wynagrodzenia"
+
+[[fakt.wersja]]
+od = 2025-04-04
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/633"
+wartosc = "5"
+podstawy = [{ eli = "DU/1999/930", jednostka = "art. 48 § 2" }]
+
+[[fakt]]
+klucz = "ordynacja.kks_dzielnik_wykroczenia"
+nazwa = "Dzielnik płacy minimalnej, od którego zaczyna się dolna granica wpłaty za wykroczenie"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 143 § 1 pkt 2 ustawy Kodeks karny skarbowy (tekst jednolity Dz.U. 2025 poz. 633): za wykroczenie skarbowe co najmniej jedna dziesiąta minimalnego wynagrodzenia"
+
+[[fakt.wersja]]
+od = 2025-04-04
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/633"
+wartosc = "10"
+podstawy = [{ eli = "DU/1999/930", jednostka = "art. 143 § 1 pkt 2" }]
+
+[[fakt]]
+klucz = "ordynacja.kks_dzielnik_przestepstwa"
+nazwa = "Dzielnik płacy minimalnej, od którego zaczyna się dolna granica wpłaty za przestępstwo"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 143 § 1 pkt 2 ustawy Kodeks karny skarbowy (tekst jednolity Dz.U. 2025 poz. 633): za przestępstwo skarbowe co najmniej jedna trzecia minimalnego wynagrodzenia"
+
+[[fakt.wersja]]
+od = 2025-04-04
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/633"
+wartosc = "3"
+podstawy = [{ eli = "DU/1999/930", jednostka = "art. 143 § 1 pkt 2" }]
+
+[[fakt]]
 klucz = "ordynacja.oplata_za_polecenie"
 nazwa = "Opłata operatora za traktowanie przesyłki jako poleconej"
 jednostka = "ZL"
@@ -311,6 +386,32 @@ odczytano_z = "DU/2026/622"
 wzor = { typ = "po_dniach", liczba = 14 }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1997/926", jednostka = "art. 81b § 1a" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "ordynacja.korekta_kontrola_kas"
+nazwa = "Korekta w kontroli celno-skarbowej w 14 dni od doręczenia upoważnienia"
+gdzie_szukac = "art. 62 ust. 4 ustawy o Krajowej Administracji Skarbowej (DU/2016/1947, tekst jednolity DU/2026/1492): 14 dni od dnia doręczenia upoważnienia; art. 94 ust. 1 pkt 1 tej ustawy stosuje art. 12 § 5 Ordynacji podatkowej"
+
+[[termin.wersja]]
+od = 2026-10-21
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1492"
+wzor = { typ = "po_dniach", liczba = 14 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2016/1947", jednostka = "art. 62 ust. 4" }, { eli = "DU/2016/1947", jednostka = "art. 94 ust. 1 pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "ordynacja.korekta_wynik_kas"
+nazwa = "Korekta po wyniku kontroli celno-skarbowej w 14 dni od doręczenia wyniku"
+gdzie_szukac = "art. 82 ust. 3 ustawy o Krajowej Administracji Skarbowej (DU/2016/1947, tekst jednolity DU/2026/1492): 14 dni od dnia doręczenia wyniku kontroli; art. 94 ust. 1 pkt 1 tej ustawy stosuje art. 12 § 5 Ordynacji podatkowej"
+
+[[termin.wersja]]
+od = 2026-10-21
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1492"
+wzor = { typ = "po_dniach", liczba = 14 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2016/1947", jednostka = "art. 82 ust. 3" }, { eli = "DU/2016/1947", jednostka = "art. 94 ust. 1 pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
 [[termin]]
 klucz = "ordynacja.zaplata_niepubliczny"
@@ -633,3 +734,378 @@ odczytano_z = "DU/2025/111"
 wzor = { typ = "po_miesiacach", liczba = 3 }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1997/926", jednostka = "art. 77 § 2 pkt 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[tabela]]
+klucz = "ordynacja.symbol_platnosci"
+nazwa = "Symbol formularza na przelewie do urzędu skarbowego według tytułu wpłaty"
+kolumny = {}
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "rozporządzenie DU/2026/1510 § 3: symbol formularza w części przelewu, obowiązuje od 1.01.2027"
+
+# Symbole z DU/2026/1510: skala lp. 1 cz. II, liniowy lp. 22, PIT-36 i PIT-36L lp. 7 i 8, danina cz. XI lp. 1,
+# CIT lp. 1 cz. I, CIT-8 lp. 4, ryczałt lp. 21, PIT-28 lp. 5, JPK_V7K i JPK_V7M lp. 1 i 2 cz. IV.
+[[tabela.wersja]]
+od = 2027-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/1510", jednostka = "§ 3" }
+podstawy = [{ eli = "DU/2026/1510", jednostka = "§ 3" }]
+wiersze = [
+  { kod = "pit_zaliczka_skala", nazwa = "zaliczka PIT na skali", symbol = "PIT" },
+  { kod = "pit_zaliczka_liniowy", nazwa = "zaliczka PIT liniowa", symbol = "PPL" },
+  { kod = "pit_36", nazwa = "PIT-36 z zeznania", symbol = "PIT-36" },
+  { kod = "pit_36l", nazwa = "PIT-36L z zeznania", symbol = "PIT-36L" },
+  { kod = "danina", nazwa = "danina solidarnościowa", symbol = "DSF-1" },
+  { kod = "cit_zaliczka", nazwa = "zaliczka CIT", symbol = "CIT" },
+  { kod = "cit_8", nazwa = "CIT-8 z zeznania", symbol = "CIT-8" },
+  { kod = "ryczalt", nazwa = "ryczałt od przychodów ewidencjonowanych", symbol = "PPE" },
+  { kod = "pit_28", nazwa = "PIT-28 z zeznania", symbol = "PIT-28" },
+  { kod = "jpk_v7m", nazwa = "VAT z deklaracji JPK_V7M", symbol = "JPK-V7M" },
+  { kod = "jpk_v7k", nazwa = "VAT z deklaracji JPK_V7K", symbol = "JPK-V7K" },
+]
+
+[[tabela]]
+klucz = "ordynacja.mikrorachunek_czesci"
+nazwa = "Części numeru mikrorachunku podatkowego"
+kolumny = {}
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 61b § 2 ustawy Ordynacja podatkowa: składniki numeru mikrorachunku, wartości z generatora MF"
+
+# Wartości z generatora Ministerstwa Finansów spoza ELI. Zródlo może mieć tylko trzy pola.
+[[tabela.wersja]]
+od = 2027-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1997/926", jednostka = "art. 61b § 2" }
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 61b § 2" }]
+zrodlo = { nazwa = "generator mikrorachunku podatkowego Ministerstwa Finansów", adres = "https://www.podatki.gov.pl/generator-mikrorachunku-podatkowego", odczytano = 2026-12-03 }
+wiersze = [
+  { kod = "bank", nazwa = "numer banku Urzędu Skarbowego", symbol = "10100071" },
+  { kod = "uzupelnienie", nazwa = "uzupełnienie numeru rachunku", symbol = "222" },
+  { kod = "pesel", nazwa = "znak identyfikatora PESEL", symbol = "1" },
+  { kod = "nip", nazwa = "znak identyfikatora NIP", symbol = "2" },
+]
+
+[[fakt]]
+klucz = "ordynacja.nadplata_krotnosc"
+nazwa = "Krotność kosztów upomnienia, do której nadpłata nie podlega oprocentowaniu"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 78 § 2 ustawy Ordynacja podatkowa: nadpłata nieprzekraczająca dwukrotności kosztów upomnienia w postępowaniu egzekucyjnym nie podlega oprocentowaniu"
+
+[[fakt.wersja]]
+od = 2024-12-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/111"
+wartosc = "2"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 78 § 2" }]
+
+[[termin]]
+klucz = "ordynacja.zwrot_po_decyzji"
+nazwa = "Zwrot nadpłaty w 30 dni od decyzji, wniosku albo orzeczenia"
+gdzie_szukac = "art. 77 § 1 pkt 1-4a ustawy Ordynacja podatkowa: 30 dni od wydania nowej decyzji, decyzji stwierdzającej nadpłatę albo decyzji o zmianie lub uchyleniu, od złożenia wniosku albo od dnia wejścia w życie orzeczenia TK lub publikacji sentencji TSUE"
+
+[[termin.wersja]]
+od = 2024-12-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/111"
+wzor = { typ = "po_dniach", liczba = 30 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 77 § 1 pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 77 § 1 pkt 2" }, { eli = "DU/1997/926", jednostka = "art. 77 § 1 pkt 3" }, { eli = "DU/1997/926", jednostka = "art. 77 § 1 pkt 4" }, { eli = "DU/1997/926", jednostka = "art. 77 § 1 pkt 4a" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "ordynacja.decyzja_nadplaty"
+nazwa = "Decyzja stwierdzająca nadpłatę albo zwrot po skorygowanej deklaracji w 2 miesiące"
+gdzie_szukac = "art. 77 § 1 pkt 6 i art. 78 § 3 pkt 3 ustawy Ordynacja podatkowa: 2 miesiące od złożenia wniosku albo skorygowanej deklaracji"
+
+[[termin.wersja]]
+od = 2024-12-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/111"
+wzor = { typ = "po_miesiacach", liczba = 2 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 77 § 1 pkt 6" }, { eli = "DU/1997/926", jednostka = "art. 78 § 3 pkt 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Milczące załatwienie wniosku o umorzenie (art. 67a § 3, § 13 OP w brzmieniu DU/2026/875 art. 6). Wchodzi 1.01.2027 (DU/2026/875 art. 22).
+[[termin]]
+klucz = "ordynacja.milczace_umorzenie"
+nazwa = "Termin milczącego załatwienia wniosku o umorzenie zaległości, odsetek albo opłaty prolongacyjnej"
+gdzie_szukac = "art. 67a § 3 ustawy Ordynacja podatkowa (DU/2026/875 art. 6): 60 dni od dnia złożenia wniosku"
+
+[[termin.wersja]]
+od = 2027-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2026/875", jednostka = "art. 6" }
+wzor = { typ = "po_dniach", liczba = 60 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 67a § 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }, { eli = "DU/2026/875", jednostka = "art. 6" }]
+
+[[fakt]]
+klucz = "ordynacja.milczace_skutek"
+nazwa = "Liczba dni od końca terminu milczącego załatwienia do skutku decyzji ostatecznej"
+jednostka = "DNI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 67a § 13 ustawy Ordynacja podatkowa (DU/2026/875 art. 6): skutek decyzji ostatecznej powstaje w terminie 14 dni od upływu terminu"
+
+[[fakt.wersja]]
+od = 2027-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2026/875", jednostka = "art. 6" }
+wartosc = "14"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 67a § 13" }, { eli = "DU/2026/875", jednostka = "art. 6" }]
+
+[[okres]]
+klucz = "ordynacja.milczace_okres"
+nazwa = "Rok podatkowy, od którego stosuje się milczące załatwienie wniosku o umorzenie"
+gdzie_szukac = "art. 20 ust. 1 i 2 DU/2026/875: wnioski złożone w roku podatkowym rozpoczynającym się najwcześniej w dniu wejścia w życie ustawy (1.01.2027)"
+
+[[okres.wersja]]
+od = 2027-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2026/875", jednostka = "art. 22" }
+podstawy = [{ eli = "DU/2026/875", jednostka = "art. 20 ust. 1" }, { eli = "DU/2026/875", jednostka = "art. 20 ust. 2" }]
+
+[[fakt]]
+klucz = "ordynacja.odsetki_handlowe"
+nazwa = "Odsetki za opóźnienie w transakcjach handlowych, dłużnik inny niż publiczny podmiot leczniczy"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "polrocze"
+gdzie_szukac = "obwieszczenie w sprawie wysokości odsetek ustawowych za opóźnienie w transakcjach handlowych, Monitor Polski, pkt 2, wydane na podstawie art. 11c DU/2013/403 (tekst jednolity DU/2023/1790)"
+
+[[fakt.wersja]]
+od = 2024-01-01
+do = 2024-06-30
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2023/1465", jednostka = "pkt 2" }
+wartosc = "0.1575"
+podstawy = [{ eli = "MP/2023/1465", jednostka = "pkt 2" }, { eli = "DU/2013/403", jednostka = "art. 4 pkt 3 lit. b" }]
+
+[[fakt.wersja]]
+od = 2024-07-01
+do = 2024-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2024/546", jednostka = "pkt 2" }
+wartosc = "0.1575"
+podstawy = [{ eli = "MP/2024/546", jednostka = "pkt 2" }, { eli = "DU/2013/403", jednostka = "art. 4 pkt 3 lit. b" }]
+
+[[fakt.wersja]]
+od = 2025-01-01
+do = 2025-06-30
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2024/1106", jednostka = "pkt 2" }
+wartosc = "0.1575"
+podstawy = [{ eli = "MP/2024/1106", jednostka = "pkt 2" }, { eli = "DU/2013/403", jednostka = "art. 4 pkt 3 lit. b" }]
+
+[[fakt.wersja]]
+od = 2025-07-01
+do = 2025-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/602", jednostka = "pkt 2" }
+wartosc = "0.1525"
+podstawy = [{ eli = "MP/2025/602", jednostka = "pkt 2" }, { eli = "DU/2013/403", jednostka = "art. 4 pkt 3 lit. b" }]
+
+[[fakt.wersja]]
+od = 2026-01-01
+do = 2026-06-30
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/1257", jednostka = "pkt 2" }
+wartosc = "0.14"
+podstawy = [{ eli = "MP/2025/1257", jednostka = "pkt 2" }, { eli = "DU/2013/403", jednostka = "art. 4 pkt 3 lit. b" }]
+
+[[fakt.wersja]]
+od = 2026-07-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2026/642", jednostka = "pkt 2" }
+wartosc = "0.1375"
+podstawy = [{ eli = "MP/2026/642", jednostka = "pkt 2" }, { eli = "DU/2013/403", jednostka = "art. 4 pkt 3 lit. b" }]
+
+[[fakt.wersja]]
+od = 2027-01-01
+do = 2027-06-30
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2026/1231", jednostka = "pkt 2" }
+wartosc = "0.1375"
+podstawy = [{ eli = "MP/2026/1231", jednostka = "pkt 2" }, { eli = "DU/2013/403", jednostka = "art. 4 pkt 3 lit. b" }]
+
+[[fakt]]
+klucz = "ordynacja.odsetki_handlowe_leczniczy"
+nazwa = "Odsetki za opóźnienie w transakcjach handlowych, dłużnik będący publicznym podmiotem leczniczym"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "polrocze"
+gdzie_szukac = "obwieszczenie w sprawie wysokości odsetek ustawowych za opóźnienie w transakcjach handlowych, Monitor Polski, pkt 1, wydane na podstawie art. 11c DU/2013/403 (tekst jednolity DU/2023/1790)"
+
+[[fakt.wersja]]
+od = 2024-01-01
+do = 2024-06-30
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2023/1465", jednostka = "pkt 1" }
+wartosc = "0.1375"
+podstawy = [{ eli = "MP/2023/1465", jednostka = "pkt 1" }, { eli = "DU/2013/403", jednostka = "art. 4 pkt 3 lit. a" }]
+
+[[fakt.wersja]]
+od = 2024-07-01
+do = 2024-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2024/546", jednostka = "pkt 1" }
+wartosc = "0.1375"
+podstawy = [{ eli = "MP/2024/546", jednostka = "pkt 1" }, { eli = "DU/2013/403", jednostka = "art. 4 pkt 3 lit. a" }]
+
+[[fakt.wersja]]
+od = 2025-01-01
+do = 2025-06-30
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2024/1106", jednostka = "pkt 1" }
+wartosc = "0.1375"
+podstawy = [{ eli = "MP/2024/1106", jednostka = "pkt 1" }, { eli = "DU/2013/403", jednostka = "art. 4 pkt 3 lit. a" }]
+
+[[fakt.wersja]]
+od = 2025-07-01
+do = 2025-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/602", jednostka = "pkt 1" }
+wartosc = "0.1325"
+podstawy = [{ eli = "MP/2025/602", jednostka = "pkt 1" }, { eli = "DU/2013/403", jednostka = "art. 4 pkt 3 lit. a" }]
+
+[[fakt.wersja]]
+od = 2026-01-01
+do = 2026-06-30
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/1257", jednostka = "pkt 1" }
+wartosc = "0.12"
+podstawy = [{ eli = "MP/2025/1257", jednostka = "pkt 1" }, { eli = "DU/2013/403", jednostka = "art. 4 pkt 3 lit. a" }]
+
+[[fakt.wersja]]
+od = 2026-07-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2026/642", jednostka = "pkt 1" }
+wartosc = "0.1175"
+podstawy = [{ eli = "MP/2026/642", jednostka = "pkt 1" }, { eli = "DU/2013/403", jednostka = "art. 4 pkt 3 lit. a" }]
+
+[[fakt.wersja]]
+od = 2027-01-01
+do = 2027-06-30
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2026/1231", jednostka = "pkt 1" }
+wartosc = "0.1175"
+podstawy = [{ eli = "MP/2026/1231", jednostka = "pkt 1" }, { eli = "DU/2013/403", jednostka = "art. 4 pkt 3 lit. a" }]
+
+[[termin]]
+klucz = "ordynacja.dzien_kursu_rekompensaty"
+nazwa = "Dzień kursu euro do rekompensaty za koszty odzyskiwania należności"
+gdzie_szukac = "art. 10 ust. 1a DU/2013/403 (tekst jednolity DU/2023/1790): średni kurs euro NBP ostatniego dnia roboczego miesiąca poprzedzającego miesiąc, w którym świadczenie stało się wymagalne"
+
+[[termin.wersja]]
+od = 2024-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/1790"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = -1, dzien = "ostatni" }
+przesuniecie = "POPRZEDNI_ROBOCZY"
+podstawy = [{ eli = "DU/2013/403", jednostka = "art. 10 ust. 1a" }]
+
+[[tabela]]
+klucz = "ordynacja.rekompensata_handlowa"
+nazwa = "Rekompensata za koszty odzyskiwania należności według wartości świadczenia"
+jednostka_progu = "ZL"
+kolumny = { kwota = "EUR" }
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 10 ust. 1 DU/2013/403 (tekst jednolity DU/2023/1790): rekompensata w równowartości 40, 70 albo 100 euro zależnie od wartości świadczenia"
+
+[[tabela.wersja]]
+od = 2024-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/1790"
+podstawy = [{ eli = "DU/2013/403", jednostka = "art. 10 ust. 1" }]
+wiersze = [
+  { kod = "1", nazwa = "do 5000 zł", do = "5000", kwota = "40" },
+  { kod = "2", nazwa = "ponad 5000 zł do 50 000 zł", do = "50000", do_wlacznie = false, kwota = "70" },
+  { kod = "3", nazwa = "od 50 000 zł", kwota = "100" },
+]
+
+# Pisma organu. Tekst art. 12 § 5 jest w akty-eli (DU/2026/622). Pozostałe przepisy nie mają tekstu w akty-eli,
+# więc ich daty od i liczby czekają na weryfikację opiekuna aktów.
+[[termin]]
+klucz = "ordynacja.e_doreczenie_dni"
+nazwa = "Termin e-Doręczeń od wpływu, po którym pismo uważa się za doręczone"
+gdzie_szukac = "art. 41 ust. 1 pkt 3 ustawy o doręczeniach elektronicznych (DU/2020/2320): 14 dni od wpływu"
+
+[[termin.wersja]]
+od = 2024-07-17
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2020/2320", jednostka = "art. 41 ust. 1 pkt 3" }
+wzor = { typ = "po_dniach", liczba = 14 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2020/2320", jednostka = "art. 41 ust. 1 pkt 3" }]
+
+[[termin]]
+klucz = "ordynacja.awizo_dni"
+nazwa = "Termin odbioru pisma po pierwszym awizo"
+gdzie_szukac = "art. 150 § 1 pkt 1 ustawy Ordynacja podatkowa: 14 dni od pierwszego awizo"
+
+[[termin.wersja]]
+od = 2026-04-21
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/1997/926", jednostka = "art. 150 § 1 pkt 1" }
+wzor = { typ = "po_dniach", liczba = 14 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 150 § 1 pkt 1" }]
+
+[[termin]]
+klucz = "ordynacja.dzien_nastepny_roboczy"
+nazwa = "Następny dzień roboczy, gdy ostatni dzień terminu przypada na dzień wolny"
+gdzie_szukac = "art. 12 § 5 ustawy Ordynacja podatkowa (DU/2026/622): za ostatni dzień terminu uważa się następny dzień wolny od pracy"
+
+[[termin.wersja]]
+od = 2026-04-21
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/622"
+wzor = { typ = "po_dniach", liczba = 1 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "ordynacja.odwolanie"
+nazwa = "Termin na odwołanie od decyzji, 14 dni od doręczenia"
+gdzie_szukac = "art. 223 § 2 ustawy Ordynacja podatkowa: 14 dni od doręczenia decyzji"
+
+[[termin.wersja]]
+od = 2026-04-21
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/1997/926", jednostka = "art. 223 § 2" }
+wzor = { typ = "po_dniach", liczba = 14 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 223 § 2" }]
+
+[[termin]]
+klucz = "ordynacja.zazalenie"
+nazwa = "Termin na zażalenie na postanowienie, 7 dni od doręczenia"
+gdzie_szukac = "art. 236 § 2 ustawy Ordynacja podatkowa: 7 dni od doręczenia postanowienia"
+
+[[termin.wersja]]
+od = 2026-04-21
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/1997/926", jednostka = "art. 236 § 2" }
+wzor = { typ = "po_dniach", liczba = 7 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 236 § 2" }]
+

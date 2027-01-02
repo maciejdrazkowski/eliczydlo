@@ -1,0 +1,93 @@
+opis = "Pozostałe rzeczy używane, utrata 31.12.2028, 12 miesięcy od końca okresu już upłynęło: korekty nie ma."
+na_dzien = 2028-12-31
+brak = ["wartosc_poczatkowa", "rok_oddania", "rok_pierwszej_korekty", "proporcja_roku_zmiany", "niewykorzystany"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "POZOSTALE_UZYWANE"
+kierunek = "UTRATA_PRAWA"
+podatek = "2300.00"
+odliczono_przy_zakupie = true
+koniec_okresu_oddania = 2027-12-31
+jednorazowo = false
+
+[[fakt]]
+id = "miesiace"
+klucz = "vat.miesiecy_korekty_7c"
+wartosc = "12"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 91 ust. 7c"
+cytat = "Korekty tej nie dokonuje się, jeżeli od końca okresu rozliczeniowego, w którym wydano towary lub usługi do użytkowania, upłynęło 12 miesięcy"
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "przyjmij"
+z = ["dane.podatek"]
+wynik = "2300.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "granica"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.koniec_okresu_oddania", "fakt.miesiace"]
+wynik = 2028-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "w_terminie"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["na_dzien", "krok.granica"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "korekta"
+dzialanie = "ustal"
+z = ["krok.w_terminie"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota_razem"
+dzialanie = "zero"
+z = ["krok.w_terminie"]
+wynik = "0.00"
+podstawy = [1]
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera gałąź przepisu, kwota tej danej nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "kierunek"
+powod = "wybiera gałąź przepisu, kwota tej danej nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "odliczono_przy_zakupie"
+powod = "wybiera gałąź przepisu, kwota tej danej nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "jednorazowo"
+powod = "wybiera gałąź przepisu, kwota tej danej nie wchodzi do rachunku"
+podstawy = []
+
+[wynik]
+kwota_razem = "0.00"
+
+[ustalenia]
+korekta = false
+
+[autor]
+sesja = "207-V3-PrzykladyVat"
+dzien = 2027-01-02

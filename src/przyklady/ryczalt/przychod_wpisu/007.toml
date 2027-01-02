@@ -1,0 +1,22 @@
+opis = "Firma zwolniona z VAT, a wpisano VAT 0 zł: program odmawia, bo zwolniona firma VAT nie podaje."
+na_dzien = 2027-03-15
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+kwota_dowodu = "100.00"
+vat_nalezny = "0.00"
+
+[odmowa]
+kod = "ryczalt.vat_u_zwolnionego"
+pole = "vat_nalezny"
+z = ["dane.kwota_dowodu", "dane.vat_nalezny"]
+podstawy = []
+
+[autor]
+sesja = "173-E5-PrzykladyRyczaltZus"
+dzien = 2027-01-02

@@ -1,0 +1,43 @@
+opis = "Wszystkie warunki przekształcenia działalności są spełnione."
+na_dzien = 2027-03-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+plan = true
+opinia_bieglego = true
+oswiadczenie = true
+organy = true
+akt_zalozycielski = true
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 584(5)"
+cytat = "dokonania w rejestrze wpisu spółki przekształconej i wykreślenia przedsiębiorcy przekształcanego"
+tekst = "DU-2000-1037.tj-2024-18.txt:21125"
+
+[[rachunek]]
+krok = "brakuje"
+dzialanie = "nazwy niespełnionych warunków po przecinku"
+z = ["dane.plan", "dane.opinia_bieglego", "dane.oswiadczenie", "dane.organy", "dane.akt_zalozycielski"]
+wynik = "nic"
+podstawy = [1]
+
+[[rachunek]]
+krok = "komplet"
+dzialanie = "brak braków"
+z = ["krok.brakuje"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+brakuje = "nic"
+komplet = true
+
+[autor]
+sesja = "133-P5-PrzykladyRdzen"
+dzien = 2027-01-02

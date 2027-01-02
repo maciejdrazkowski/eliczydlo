@@ -45,6 +45,11 @@ OPERACJE: tuple[OperacjaImportu, ...] = (
                 nazwa="aeo_lub_uproszczenie",
                 etykieta="Firma ma status AEO albo pozwolenie na uproszczenie",
             ),
+            PoleWejscia(
+                nazwa="przedstawiciel_uzupelnienie_lub_zamkniecie",
+                etykieta="Przedstawiciel złożył zgłoszenie uzupełniające albo rozliczenie zamknięcia",
+                podpowiedz="Liczy się od 1.01.2027 tak jak zgłoszenie celne",
+            ),
         ),
         wynik=WynikKarta(zdanie=_zdanie),
     ),

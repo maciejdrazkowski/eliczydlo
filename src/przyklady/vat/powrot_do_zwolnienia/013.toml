@@ -1,0 +1,36 @@
+opis = "Firma, która już korzysta ze zwolnienia, nie wraca do niego, więc program odmawia."
+na_dzien = 2028-06-30
+brak = ["sprzedaz_roku_utraty", "pierwsza_czynnosc"]
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+dzien_utraty = 2027-06-14
+przyczyna = "LIMIT"
+
+[[pominiete]]
+pole = "dzien_utraty"
+powod = "Firma już ma zwolnienie, więc dzień utraty nie wchodzi do wyniku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "przyczyna"
+powod = "Firma już ma zwolnienie, więc przyczyna utraty nie wchodzi do wyniku."
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 11"
+cytat = "niewcześniej niż po upływie roku, licząc od końca roku"
+
+[odmowa]
+kod = "vat.powrot_zwolniony"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "205-V1-PrzykladyVat"
+dzien = 2027-01-02

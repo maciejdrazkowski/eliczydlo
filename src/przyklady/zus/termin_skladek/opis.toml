@@ -1,0 +1,14 @@
+pytanie = "Do kiedy płatnik opłaca składki za miesiąc i który to dzień, gdy termin wypada w sobotę lub niedzielę? Stan liczy się na 15. dzień następnego miesiąca."
+dzien = "koniec_okresu"
+
+[pola]
+platnik = "FIRMA dla firmy, WLASCICIEL dla wspólnika spółki z o.o. płacącego za siebie; przy JDG i spółce cywilnej bez znaczenia"
+miesiac = "miesiąc, za który płaci się składki; `od` i `do` to pierwszy i ostatni dzień miesiąca"
+
+[kwoty]
+
+[ustalenia]
+"zus.termin_skladek" = "dzień wpłaty składek po przesunięciu na dzień roboczy"
+"zus.termin_skladek.ustawowy" = "dzień wpłaty składek przed przesunięciem"
+
+[odmowy]

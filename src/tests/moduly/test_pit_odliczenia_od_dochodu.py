@@ -17,7 +17,7 @@ from eliczydlo.moduly.pit.podstawy import (
 )
 from eliczydlo.moduly.pit.reguly_odliczenia import ODLICZENIA_OD_DOCHODU
 from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, Opodatkowanie, StatusVat
-from eliczydlo.silnik.kwoty import Jednostka
+from eliczydlo.silnik.kwoty import Jednostka, wartosc_tekst
 from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno
@@ -259,6 +259,14 @@ def test_krew_mnozy_przez_rok_zeznania(dzien: date, litry: str, odliczenie: str)
     krew = DarowiznaRoku(RodzajDarowizny.KREW, None, Decimal(litry), None, None)
     obliczenie = _licz(darowizny=(krew,), dzien=dzien)
     assert obliczenie.kwota("darowizna.0").wartosc == Decimal(odliczenie)
+
+
+def test_krew_ilosc_idzie_w_litrach() -> None:
+    krew = DarowiznaRoku(RodzajDarowizny.KREW, None, Decimal("0.45"), None, None)
+    obliczenie = _licz(darowizny=(krew,), dzien=ROK_2026)
+    ilosc = obliczenie.kwota("darowizna.0.litry")
+    assert ilosc.jednostka is Jednostka.LITRY
+    assert wartosc_tekst(ilosc.wartosc, ilosc.jednostka) == "0,45 l"
 
 
 def test_krew_bez_litrow_daje_odmowe() -> None:

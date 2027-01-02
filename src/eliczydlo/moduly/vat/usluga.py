@@ -15,9 +15,32 @@ from eliczydlo.moduly.vat.usluga_przelew import (
 )
 from eliczydlo.moduly.vat.usluga_pojazd import KODY_ODMOW as KODY_ODMOW_POJAZDU
 from eliczydlo.moduly.vat.usluga_przeliczenie import moment_wdt, ostatni_dzien_ebc, przelicz
+from eliczydlo.moduly.vat.usluga_rejestracja import (
+    KODY_ODMOW as KODY_ODMOW_REJESTRACJI,
+    odnotuj_zgloszenie,
+    sprawdz_vat_r,
+    sprawdz_zmiane_danych,
+    zapisz_zdarzenie,
+    zdarzenia_vat_r,
+    zmien_status_vat,
+    zobowiazania_vat_r,
+)
+from eliczydlo.moduly.vat.usluga_stan_ue import (
+    KODY_ODMOW as KODY_ODMOW_STANU_UE,
+    stan_informacji_ue,
+    termin_informacji_ue,
+    wyjasnij_ue,
+    zlozone_ue,
+)
 from eliczydlo.moduly.vat.usluga_zwolnienie import KODY_ODMOW as KODY_ODMOW_ZWOLNIENIA
 
-KODY_ODMOW: tuple[str, ...] = (*KODY_ODMOW_ZWOLNIENIA, *KODY_ODMOW_IMPORTU, *KODY_ODMOW_POJAZDU)
+KODY_ODMOW: tuple[str, ...] = (
+    *KODY_ODMOW_ZWOLNIENIA,
+    *KODY_ODMOW_IMPORTU,
+    *KODY_ODMOW_POJAZDU,
+    *KODY_ODMOW_STANU_UE,
+    *KODY_ODMOW_REJESTRACJI,
+)
 
 __all__ = [
     "KODY_ODMOW",
@@ -27,13 +50,24 @@ __all__ = [
     "moment_media_najem",
     "moment_wdt",
     "ocen_przelew",
+    "odnotuj_zgloszenie",
     "okres_korekty_zakupu",
     "ostatni_dzien_ebc",
     "przelicz",
     "rachunek_banku",
     "sprawdz_dzien_wykazu",
     "sprawdz_import",
+    "sprawdz_vat_r",
+    "sprawdz_zmiane_danych",
+    "zapisz_zdarzenie",
+    "zdarzenia_vat_r",
+    "zmien_status_vat",
+    "zobowiazania_vat_r",
+    "stan_informacji_ue",
+    "termin_informacji_ue",
     "wymagaj_importu",
+    "wyjasnij_ue",
+    "zlozone_ue",
     "zapisz_rachunek_banku",
     "zmien_zasade_kursu",
 ]

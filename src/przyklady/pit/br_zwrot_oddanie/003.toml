@@ -1,0 +1,71 @@
+opis = "Zwrot 570,19 zł za 2026 r., zdarzenie 1.01.2030: po upływie trzech lat, zwrot do oddania wynosi zero."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+kwota = "570.19"
+rok_zeznania = "2026"
+dzien_zdarzenia = 2030-01-01
+
+[[fakt]]
+id = "lata"
+klucz = "pit.br_zwrot_lata"
+wartosc = "3"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26ea ust. 5"
+cytat = "przed upływem trzech lat podatkowych, licząc od końca roku podatkowego, za który złożył to zeznanie"
+
+[[pominiete]]
+pole = "kwota"
+powod = "po upływie okresu zwrot nie jest do oddania, więc kwota nie wchodzi do rachunku"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rok_zeznania"
+dzialanie = "przyjmij"
+z = ["dane.rok_zeznania"]
+wynik = "2026"
+podstawy = []
+
+[[rachunek]]
+krok = "koniec_roku_zeznania"
+dzialanie = "koniec_roku"
+z = ["na_dzien"]
+wynik = 2026-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "granica"
+dzialanie = "przesun:LATA"
+z = ["krok.koniec_roku_zeznania", "fakt.lata"]
+wynik = 2029-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "w_okresie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.dzien_zdarzenia", "krok.granica"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "do_oddania"
+dzialanie = "zero"
+z = ["krok.w_okresie"]
+wynik = "0.00"
+podstawy = [1]
+
+[wynik]
+do_oddania = "0.00"
+
+[autor]
+sesja = "171-E3-PrzykladyPitA"
+dzien = 2027-01-02

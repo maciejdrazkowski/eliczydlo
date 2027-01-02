@@ -1,0 +1,62 @@
+opis = "Sprzedaż części do samochodów od 5.04.2027 wyłącza zwolnienie od tego dnia, a na 30.06.2027 zwolnienia nie ma."
+na_dzien = 2027-06-30
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+sprawdzono = true
+
+[[dane.czynnosci]]
+id = "C1"
+dzien = 2027-04-05
+do = 2027-12-31
+kod = "CZESCI_45"
+
+[[fakt]]
+id = "wylaczenia"
+klucz = "vat.wylaczenia_zwolnienia"
+wartosc = "CZESCI_45"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 13"
+cytat = "hurtowych i detalicznych części i akcesoriów do"
+
+[[pominiete]]
+pole = "sprawdzono"
+powod = "Odpowiedź tylko potwierdza, że lista została sprawdzona, i nie zmienia wyniku."
+podstawy = [1]
+
+[[rachunek]]
+krok = "zwolnienie_dostepne"
+dzialanie = "ustal"
+z = ["dane.czynnosci.0.dzien", "dane.czynnosci.0.do", "na_dzien"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "pierwszy_dzien_bez_zwolnienia"
+dzialanie = "ustal"
+z = ["dane.czynnosci.0.dzien", "dane.czynnosci.0.do", "na_dzien"]
+wynik = 2027-04-05
+podstawy = [1]
+
+[[rachunek]]
+krok = "powod_wylaczenia"
+dzialanie = "ustal"
+z = ["dane.czynnosci.0.kod", "fakt.wylaczenia"]
+wynik = "Części i akcesoria do samochodów i motocykli, przy każdej sprzedaży"
+podstawy = [1]
+
+[ustalenia]
+zwolnienie_dostepne = false
+pierwszy_dzien_bez_zwolnienia = 2027-04-05
+powod_wylaczenia = "Części i akcesoria do samochodów i motocykli, przy każdej sprzedaży"
+
+[autor]
+sesja = "205-V1-PrzykladyVat"
+dzien = 2027-01-02

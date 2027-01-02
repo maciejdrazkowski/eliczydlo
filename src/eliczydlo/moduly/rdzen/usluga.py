@@ -49,6 +49,7 @@ from eliczydlo.moduly.rdzen import (
     usluga_kontrahent,
     usluga_firma,
     usluga_kurs,
+    usluga_profile,
     usluga_osoby,
     usluga_qr,
     usluga_udzialy_podatek,
@@ -61,18 +62,60 @@ from eliczydlo.moduly.rdzen import (
     usluga_zlozenia,
 )
 from eliczydlo.moduly.rdzen.usluga_wplata_podatku import zapisz_wplate_podatku as zapisz_wplate_podatku
+from eliczydlo.moduly.rdzen import usluga_dzialalnosc, usluga_niewyplacalnosc
+from eliczydlo.moduly.rdzen.usluga_dzialalnosc import (
+    dzien_zaprzestania as dzien_zaprzestania,
+    lista_zawieszen as lista_zawieszen,
+    okresy_opieki as okresy_opieki,
+    podglad_wycofaj_zawieszenie as podglad_wycofaj_zawieszenie,
+    podglad_zawies as podglad_zawies,
+    wycofaj_zawieszenie as wycofaj_zawieszenie,
+    wznow as wznow,
+    zawieszenia as zawieszenia,
+    zawieszenia_z_odpowiedzia as zawieszenia_z_odpowiedzia,
+    zawies as zawies,
+)
+from eliczydlo.moduly.rdzen.usluga_niewyplacalnosc import (
+    sprawdz_niewyplacalnosc as sprawdz_niewyplacalnosc,
+    sprawdz_odpowiedzialnosc as sprawdz_odpowiedzialnosc,
+    sprawdz_termin_decyzji as sprawdz_termin_decyzji,
+    zamknij_ostrzezenie as zamknij_ostrzezenie,
+    zapisz_ostrzezenie as zapisz_ostrzezenie,
+)
 from eliczydlo.moduly.rdzen.usluga_zobowiazania import zobowiazania as zobowiazania
+from eliczydlo.moduly.rdzen import usluga_zawiazanie
+from eliczydlo.moduly.rdzen.usluga_zawiazanie import (
+    cofnij_zdarzenie_spolki as cofnij_zdarzenie_spolki,
+    wycofaj_zawiazanie as wycofaj_zawiazanie,
+    zapisz_umowe_spolki as zapisz_umowe_spolki,
+    zapisz_wpis_krs as zapisz_wpis_krs,
+    zapisz_zawiazanie as zapisz_zawiazanie,
+    zawiazanie as zawiazanie,
+)
 from eliczydlo.moduly.rdzen.usluga_kurs import (
     cofnij_kurs as cofnij_kurs,
     cofnij_kurs_nbp as cofnij_kurs_nbp,
+    cofnij_kurs_oss as cofnij_kurs_oss,
     kurs_nbp as kurs_nbp,
     kurs_nbp_dnia as kurs_nbp_dnia,
+    kurs_oss as kurs_oss,
     kurs_roku as kurs_roku,
     kursy as kursy,
     pobierz_kurs as pobierz_kurs,
     wpisz_kurs as wpisz_kurs,
+    zapisz_kurs_oss as zapisz_kurs_oss,
     zapisz_kurs_roku as zapisz_kurs_roku,
 )
+from eliczydlo.moduly.rdzen.usluga_profile import (
+    podglad_zmien_podatek as podglad_zmien_podatek,
+    podglad_zmien_profil_vat as podglad_zmien_profil_vat,
+    skutek_wstecz as skutek_wstecz,
+    zmien_ksiege as zmien_ksiege,
+    zmien_podatek as zmien_podatek,
+    zmien_profil_pit as zmien_profil_pit,
+    zmien_profil_vat as zmien_profil_vat,
+)
+from eliczydlo.moduly.rdzen.usluga_odtworzenie import KODY_ODMOW as KODY_ODMOW_ODTWORZENIA
 from eliczydlo.moduly.rdzen.usluga_qr import obraz_qr as obraz_qr, tekst_qr as tekst_qr
 from eliczydlo.okno_plik import PLIK_OKNA, BladOkna, zapisz_motyw, zapisz_skroty
 from eliczydlo.silnik.nip import suma_kontrolna_ok
@@ -147,8 +190,13 @@ KODY_ODMOW: tuple[str, ...] = (
     *usluga_zamkniecie.KODY_ODMOW,
     *usluga_wystapienie.KODY_ODMOW,
     *usluga_firma.KODY_ODMOW,
+    *usluga_profile.KODY_ODMOW,
     *usluga_zapisy.KODY_ODMOW,
+    *usluga_dzialalnosc.KODY_ODMOW,
     *usluga_zlozenia.KODY_ODMOW,
+    *usluga_zawiazanie.KODY_ODMOW,
+    *usluga_niewyplacalnosc.KODY_ODMOW,
+    *KODY_ODMOW_ODTWORZENIA,
 )
 
 NAZWA_CONFIGU = "config.toml"

@@ -1,0 +1,18 @@
+opis = "Spółka z o.o.: ulga B+R jest dla osób fizycznych, program odmawia zwrotu do oddania bez wyniku."
+na_dzien = 2026-12-31
+brak = ["kwota", "rok_zeznania", "dzien_zdarzenia"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[odmowa]
+kod = "pit.br_zwrot_oddanie_spolka"
+z = []
+podstawy = []
+
+[autor]
+sesja = "171-E3-PrzykladyPitA"
+dzien = 2027-01-02

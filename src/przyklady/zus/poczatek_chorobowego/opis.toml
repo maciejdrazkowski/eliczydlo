@@ -1,0 +1,18 @@
+pytanie = "Od którego dnia obejmuje chorobowe, gdy zgłoszenie złożono w terminie, po terminie albo przy Małym ZUS Plus? Stan liczy się na dzień powstania obowiązku z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+powstanie = "dzień powstania obowiązku ubezpieczenia"
+zlozono = "dzień złożenia zgłoszenia"
+wskazany_dzien = "dzień wskazany w zgłoszeniu jako początek chorobowego"
+mzp_od_stycznia = "czy obowiązek powstał w styczniu przy Małym ZUS Plus"
+
+[kwoty]
+
+[ustalenia]
+chorobowe_od = "dzień objęcia chorobowym"
+w_terminie = "czy zgłoszenie złożono nie później niż dnia terminu"
+"zus.termin_zgloszenia" = "termin zgłoszenia po przesunięciu na dzień roboczy"
+"zus.termin_zgloszenia.ustawowy" = "termin zgłoszenia przed przesunięciem"
+
+[odmowy]

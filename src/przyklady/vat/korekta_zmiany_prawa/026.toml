@@ -1,0 +1,31 @@
+opis = "Towar nabyty 14.06.2027 bez odpowiedzi, czy był niewykorzystany: program pyta."
+na_dzien = 2027-06-14
+brak = ["wartosc_poczatkowa", "rok_oddania", "rok_pierwszej_korekty", "proporcja_roku_zmiany", "koniec_okresu_oddania", "niewykorzystany"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "TOWAR_LUB_MATERIAL"
+kierunek = "NABYCIE_PRAWA"
+podatek = "1150.00"
+odliczono_przy_zakupie = false
+jednorazowo = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 91 ust. 7d"
+cytat = "korekty podatku naliczonego dokonuje się w deklaracji podatkowej składanej za okresy rozliczeniowe, w których wystąpiła ta zmiana"
+
+[odmowa]
+kod = "vat.brak_odpowiedzi_o_wykorzystaniu"
+pole = "niewykorzystany"
+z = ["dane.niewykorzystany"]
+podstawy = [1]
+
+[autor]
+sesja = "207-V3-PrzykladyVat"
+dzien = 2027-01-02

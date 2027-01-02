@@ -1,5 +1,6 @@
 opis = "Sprzedaż 800 zł zaniżona przez powiązanie, wartość rynkowa nie podana: program odmawia, bo nie wie, co wlicza się do limitu."
 na_dzien = 2027-06-14
+brak = ["wartosc_rynkowa"]
 
 [cechy]
 forma = "JDG"
@@ -10,7 +11,6 @@ vat = "ZWOLNIONY"
 [dane]
 wartosc = "800.00"
 powiazany_zaniza = true
-brak = ["wartosc_rynkowa"]
 
 [[podstawa]]
 eli = "DU/2004/535"
@@ -24,5 +24,5 @@ z = []
 podstawy = [1]
 
 [autor]
-sesja = "95-W6-PrzykladyB"
+sesja = "169-E1-PrzykladyVatA"
 dzien = 2027-01-02

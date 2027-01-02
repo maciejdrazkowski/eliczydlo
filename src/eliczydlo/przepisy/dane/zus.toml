@@ -1381,3 +1381,154 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2025/1644"
 wartosc = "10"
 podstawy = [{ eli = "DU/2002/1673", jednostka = "art. 28 ust. 2" }, { eli = "DU/2002/1673", jednostka = "art. 31 ust. 7" }]
+
+# Składka zdrowotna przy podatku liniowym: 4,9 % podstawy (art. 79a ust. 1). Wersja od dnia stanu prawnego DU/2024/146 (akty.toml), bieżąca od dnia stanu DU/2025/1461.
+[[fakt]]
+klucz = "zus.zdrowotna_stawka_liniowa"
+nazwa = "Stawka składki zdrowotnej przy podatku liniowym"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 79a ust. 1 ustawy o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych: 4,9 % podstawy wymiaru składki, nie mniej niż 9 % minimalnego wynagrodzenia"
+
+[[fakt.wersja]]
+od = 2024-02-06
+do = 2025-09-24
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/146"
+wartosc = "0.049"
+podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 79a ust. 1" }]
+
+[[fakt.wersja]]
+od = 2025-09-25
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1461"
+wartosc = "0.049"
+podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 79a ust. 1" }]
+
+# Udział minimalnego wynagrodzenia w minimalnej podstawie składki zdrowotnej. Rok składkowy trwa od 1 lutego do 31 stycznia (art. 81 ust. 2), więc wersje idą po tych datach. Obniżenie do 75 % obowiązuje tylko w roku składkowym od 1.02.2025 do 31.01.2026 (ZM art. 4 pkt 1).
+[[fakt]]
+klucz = "zus.zdrowotna_minimum_udzial"
+nazwa = "Udział minimalnego wynagrodzenia w minimalnej podstawie składki zdrowotnej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 81 ust. 2d i art. 79a ust. 1 pkt 1 ustawy o świadczeniach opieki zdrowotnej; art. 4 pkt 1 i 2 ustawy zmieniającej z 6.12.2024 (DU/2024/1915): 75 % minimalnego wynagrodzenia w roku składkowym od 1.02.2025 do 31.01.2026"
+
+[[fakt.wersja]]
+od = 2024-02-06
+do = 2025-01-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/146"
+wartosc = "1"
+podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 81 ust. 2d" }, { eli = "DU/2004/2135", jednostka = "art. 79a ust. 1 pkt 1" }]
+
+[[fakt.wersja]]
+od = 2025-02-01
+do = 2026-01-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2024/1915", jednostka = "art. 4 pkt 1" }
+wartosc = "0.75"
+podstawy = [{ eli = "DU/2024/1915", jednostka = "art. 4 pkt 1" }, { eli = "DU/2024/1915", jednostka = "art. 4 pkt 2" }, { eli = "DU/2004/2135", jednostka = "art. 79a ust. 1 pkt 1" }]
+
+[[fakt.wersja]]
+od = 2026-02-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2024/1915", jednostka = "art. 4" }
+wartosc = "1"
+podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 79a ust. 1 pkt 1" }, { eli = "DU/2004/2135", jednostka = "art. 81 ust. 2d" }]
+
+# Zbycie środków trwałych wypada z podstawy składki miesięcznej od składki za luty 2025 (ZM art. 2 stosuje art. 81 ust. 2c pkt 5 i ust. 2zd pkt 3 od składek za okres od 1.02.2025). Wcześniej zbycie zostaje w dochodzie.
+[[okres]]
+klucz = "zus.zdrowotna_bez_zbycia"
+nazwa = "Zbycie środków trwałych poza podstawą składki zdrowotnej właściciela"
+gdzie_szukac = "art. 81 ust. 2zd pkt 3 ustawy o świadczeniach opieki zdrowotnej (DU/2004/2135) w brzmieniu z ustawy zmieniającej (DU/2024/1915) art. 1 i art. 2"
+
+[[okres.wersja]]
+od = 2025-02-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2024/1915", jednostka = "art. 2" }
+podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 81 ust. 2zd pkt 3" }]
+
+# Próg przychodu ryczałtu z art. 81 ust. 2f. Ustawa zmieniająca z 6.12.2024 nie zmienia tego ustępu, a wchodzi w życie 1.01.2025 (art. 6), więc wersja zaczyna się tego dnia. Wcześniejszy stan prawny DU/2024/146 nie ma wpisu w akty.toml.
+[[tabela]]
+klucz = "zus.zdrowotna_ryczalt_progi"
+nazwa = "Udział przeciętnego wynagrodzenia w podstawie składki zdrowotnej ryczałtu według progu przychodu"
+jednostka_progu = "ZL"
+kolumny = { udzial = "ULAMEK" }
+czytaj_na = "koniec_okresu"
+odnawiane = "nie"
+gdzie_szukac = "art. 81 ust. 2f ustawy o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych"
+
+[[tabela.wersja]]
+od = 2025-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2024/1915", jednostka = "art. 6" }
+podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 81 ust. 2e" }, { eli = "DU/2004/2135", jednostka = "art. 81 ust. 2f" }, { eli = "DU/2024/1915", jednostka = "art. 3" }]
+wiersze = [
+  { kod = "1", nazwa = "przychód do 60 000 zł", do = "60000", udzial = "0.6" },
+  { kod = "2", nazwa = "przychód ponad 60 000 zł do 300 000 zł", do = "300000", udzial = "1" },
+  { kod = "3", nazwa = "przychód ponad 300 000 zł", udzial = "1.8" },
+]
+
+# KRUS: staż, zgłoszenia i roczna kwota graniczna z ustawy o ubezpieczeniu społecznym rolników (DU/1991/24, tekst DU/2025/1770).
+[[fakt]]
+klucz = "zus.krus_staz"
+nazwa = "Okres nieprzerwanego ubezpieczenia w pełnym zakresie, po którym rolnik zachowuje ubezpieczenie przy działalności gospodarczej"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 5a ust. 1 ustawy o ubezpieczeniu społecznym rolników (DU/1991/24): co najmniej 3 lata"
+
+[[fakt.wersja]]
+od = 2025-11-20
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1770"
+wartosc = "3"
+podstawy = [{ eli = "DU/1991/24", jednostka = "art. 5a ust. 1" }]
+
+[[termin]]
+klucz = "zus.termin_oswiadczenia_krus"
+nazwa = "Oświadczenie o kontynuowaniu ubezpieczenia KRUS po rozpoczęciu pozarolniczej działalności"
+gdzie_szukac = "art. 5a ust. 1 pkt 1 ustawy o ubezpieczeniu społecznym rolników (DU/1991/24): 14 dni od dnia rozpoczęcia działalności"
+
+[[termin.wersja]]
+od = 2025-11-20
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1770"
+wzor = { typ = "po_dniach", liczba = 14 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/24", jednostka = "art. 5a ust. 1 pkt 1" }, { eli = "DU/1960/168", jednostka = "art. 57 § 4" }]
+
+[[termin]]
+klucz = "zus.termin_zaswiadczenia_krus"
+nazwa = "Zaświadczenie albo oświadczenie, że nie przekroczono rocznej kwoty podatku, do 31 maja roku podatkowego"
+gdzie_szukac = "art. 5a ust. 4 ustawy o ubezpieczeniu społecznym rolników (DU/1991/24): do dnia 31 maja każdego roku podatkowego"
+
+[[termin.wersja]]
+od = 2025-11-20
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/1770"
+wzor = { typ = "data_roku", lat_po = 0, miesiac = 5, dzien = 31 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/24", jednostka = "art. 5a ust. 4" }, { eli = "DU/1960/168", jednostka = "art. 57 § 4" }]
+
+[[fakt]]
+klucz = "zus.krus_kwota_graniczna"
+nazwa = "Roczna kwota graniczna podatku dochodowego dla rolnika prowadzącego pozarolniczą działalność"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "rok_kalendarzowy"
+gdzie_szukac = "art. 5a ust. 8 i 9 ustawy o ubezpieczeniu społecznym rolników (DU/1991/24): obwieszczenie ministra właściwego do spraw rozwoju wsi w Monitorze Polskim na dany rok"
+
+[[fakt.wersja]]
+od = 2026-01-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2026/451", jednostka = "poz. 451" }
+wartosc = "4713"
+podstawy = [{ eli = "DU/1991/24", jednostka = "art. 5a ust. 9" }, { eli = "MP/2026/451", jednostka = "poz. 451" }]

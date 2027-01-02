@@ -6,7 +6,9 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from enum import Enum, StrEnum, auto
 
+from eliczydlo.moduly.rdzen.dane_wysylka_plikow import WynikWysylkiPlikow
 from eliczydlo.silnik.firma import Forma, Ksiega, StatusVat
+from eliczydlo.silnik.odmowa import OpisOdmowy
 
 
 class OpodatkowanieNowejFirmy(Enum):
@@ -99,6 +101,9 @@ class WynikWysylkiKopii:
     cele: tuple[str, ...]
     skasowane: tuple[str, ...]
     uwagi: tuple[str, ...]
+    # Pliki są `None`, gdy wysyłka ich nie objęła (podane `kopia_id`), a `pliki_odmowa` gdy się nie udały.
+    pliki: WynikWysylkiPlikow | None = None
+    pliki_odmowa: OpisOdmowy | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,0 +1,40 @@
+opis = "Lista wyłączeń sprawdzona, bez żadnej czynności wyłączonej, więc na 30.06.2027 zwolnienie jest dostępne."
+na_dzien = 2027-06-30
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+sprawdzono = true
+czynnosci = []
+
+[[pominiete]]
+pole = "sprawdzono"
+powod = "Odpowiedź tylko potwierdza, że lista została sprawdzona, i nie zmienia wyniku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "czynnosci"
+powod = "Lista czynności wyłączonych jest pusta, więc nie ma czego porównywać z datą badania."
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 13"
+cytat = "Zwolnień, o których mowa w ust. 1 i 9, nie stosuje się do podatników:"
+
+[[rachunek]]
+krok = "zwolnienie_dostepne"
+dzialanie = "ustal"
+z = ["na_dzien"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+zwolnienie_dostepne = true
+
+[autor]
+sesja = "205-V1-PrzykladyVat"
+dzien = 2027-01-02

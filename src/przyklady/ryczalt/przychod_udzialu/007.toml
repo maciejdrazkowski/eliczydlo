@@ -1,0 +1,40 @@
+opis = "Udział 1/3 w przychodzie spółki 100 zł: wynik ma 28 cyfr znaczących, bo nie zaokrągla się do groszy."
+na_dzien = 2027-03-15
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+przychod = "100.00"
+udzial_licznik = "1"
+udzial_mianownik = "3"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 5"
+cytat = "Przychody z udziału w spółce w odniesieniu do każdego podatnika określa się proporcjonalnie do jego prawa do udziału w zysku."
+
+[[rachunek]]
+krok = "iloczyn_udzialu"
+dzialanie = "iloczyn"
+z = ["dane.przychod", "dane.udzial_licznik"]
+wynik = "100.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przychod_podatnika"
+dzialanie = "iloraz"
+z = ["krok.iloczyn_udzialu", "dane.udzial_mianownik"]
+wynik = "33.33333333333333333333333333"
+podstawy = [1]
+
+[wynik]
+iloczyn_udzialu = "100.00"
+przychod_podatnika = "33.33333333333333333333333333"
+
+[autor]
+sesja = "173-E5-PrzykladyRyczaltZus"
+dzien = 2027-01-02

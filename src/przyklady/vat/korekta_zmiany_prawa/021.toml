@@ -1,0 +1,28 @@
+opis = "Korekta jednorazowa przy nabyciu prawa: reguła jej nie przyjmuje, bo dotyczy tylko utraty prawa."
+na_dzien = 2027-06-14
+brak = ["rodzaj", "podatek", "odliczono_przy_zakupie", "wartosc_poczatkowa", "rok_oddania", "rok_pierwszej_korekty", "proporcja_roku_zmiany", "koniec_okresu_oddania", "niewykorzystany"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+kierunek = "NABYCIE_PRAWA"
+jednorazowo = true
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 91 ust. 7e"
+cytat = "może dokonać korekty podatku naliczonego za pozostający okres korekty w deklaracji podatkowej składanej za ostatni okres rozliczeniowy, w którym podatnik był podatnikiem VAT czynnym"
+
+[odmowa]
+kod = "vat.jednorazowo_tylko_utrata"
+pole = "jednorazowo"
+z = ["dane.kierunek", "dane.jednorazowo"]
+podstawy = [1]
+
+[autor]
+sesja = "207-V3-PrzykladyVat"
+dzien = 2027-01-02

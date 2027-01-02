@@ -1,0 +1,142 @@
+opis = "Sprzedaż 48 000,01 zł w 2026 r. przekracza limit proporcjonalny 48 000,00 zł, więc zwolnienia w 2027 r. nie ma."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+pierwsza_czynnosc = 2026-10-20
+
+[[dane.czynnosci]]
+id = "C1"
+dzien = 2026-10-20
+rodzaj = "SPRZEDAZ_KRAJOWA"
+wartosc_bez_podatku = "48000.01"
+
+[[fakt]]
+id = "limit"
+klucz = "vat.limit_zwolnienia"
+wartosc = "240000"
+dzien = 2027-01-01
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 1"
+cytat = "nie przekroczyła w poprzednim ani bieżącym roku podatkowym kwoty 240 000 zł"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 11"
+cytat = "niewcześniej niż po upływie roku, licząc od końca roku"
+
+[[podstawa]]
+eli = "DU/2025/896"
+jednostka = "art. 2 ust. 2"
+cytat = "u których wartość sprzedaży, w proporcji do okresu prowadzonej działalności gospodarczej, przekroczyła 200 000 zł i nie przekroczyła 240 000 zł"
+
+[[rachunek]]
+krok = "zero_lat"
+dzialanie = "zero"
+z = ["na_dzien"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [2]
+
+[[rachunek]]
+krok = "minus_jeden"
+dzialanie = "roznica"
+z = ["krok.zero_lat", "krok.jeden"]
+wynik = "-1"
+podstawy = [2]
+
+[[rachunek]]
+krok = "pierwszy_dzien_poprzedniego_roku"
+dzialanie = "data_roku"
+z = ["na_dzien", "krok.minus_jeden", "krok.jeden", "krok.jeden"]
+wynik = 2026-01-01
+podstawy = [3]
+
+[[rachunek]]
+krok = "koniec_poprzedniego_roku"
+dzialanie = "koniec_roku"
+z = ["krok.pierwszy_dzien_poprzedniego_roku"]
+wynik = 2026-12-31
+podstawy = []
+
+[[rachunek]]
+krok = "dni_dzialalnosci_poprzedni"
+dzialanie = "dni"
+z = ["dane.pierwsza_czynnosc", "krok.koniec_poprzedniego_roku"]
+wynik = "73"
+podstawy = [3]
+
+[[rachunek]]
+krok = "dni_roku_poprzedni"
+dzialanie = "dni"
+z = ["krok.pierwszy_dzien_poprzedniego_roku", "krok.koniec_poprzedniego_roku"]
+wynik = "365"
+podstawy = [3]
+
+[[rachunek]]
+krok = "limit_razy_dni"
+dzialanie = "iloczyn"
+z = ["fakt.limit", "krok.dni_dzialalnosci_poprzedni"]
+wynik = "17520000"
+podstawy = [3]
+
+[[rachunek]]
+krok = "limit_proporcjonalny"
+dzialanie = "iloraz"
+z = ["krok.limit_razy_dni", "krok.dni_roku_poprzedni"]
+wynik = "48000"
+podstawy = [3]
+
+[[rachunek]]
+krok = "limit_proporcjonalny_grosze"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.limit_proporcjonalny"]
+wynik = "48000.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "wartosc_poprzedniego_roku"
+dzialanie = "przyjmij"
+z = ["dane.czynnosci.0.wartosc_bez_podatku"]
+wynik = "48000.01"
+podstawy = []
+
+[[rachunek]]
+krok = "poprzedni_rok_ponad_limit"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.wartosc_poprzedniego_roku", "krok.limit_proporcjonalny"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "zwolnienie"
+dzialanie = "ustal"
+z = ["krok.poprzedni_rok_ponad_limit", "krok.wartosc_poprzedniego_roku"]
+wynik = false
+podstawy = [2, 3]
+
+[wynik]
+limit_proporcjonalny_grosze = "48000.00"
+wartosc_poprzedniego_roku = "48000.01"
+
+[ustalenia]
+zwolnienie = false
+poprzedni_rok_ponad_limit = true
+
+[autor]
+sesja = "205-V1-PrzykladyVat"
+dzien = 2027-01-02

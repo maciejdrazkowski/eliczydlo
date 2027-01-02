@@ -1,4 +1,4 @@
-pytanie = "Czy sprzedaż w roku rozpoczęcia działalności mieści się w limicie 240 000 zł proporcjonalnym do okresu działalności z art. 113 ust. 9, i od której czynności zwolnienie traci moc? Stan liczy się na na_dzien z wydruku, czyli ostatni dzień roku badania."
+pytanie = "Czy sprzedaż w roku rozpoczęcia działalności mieści się w limicie 240 000 zł proporcjonalnym do okresu działalności z art. 113 ust. 9 i od której czynności zwolnienie traci moc? Stan liczy się na na_dzien z wydruku, czyli ostatni dzień roku badania."
 dzien = "koniec_okresu"
 
 [pola]
@@ -7,14 +7,16 @@ czynnosci = "lista sprzedaży z datą, rodzajem i wartością bez podatku"
 
 [kwoty]
 limit_proporcjonalny_grosze = "Limit za okres działalności"
-wartosc_sprzedazy = "Sprzedaż w tym roku do limitu"
-nadwyzka = "Kwota ponad limit"
+wartosc_sprzedazy = "Sprzedaż w tym roku do limitu; przy przekroczeniu sprzedaż do czynności, która przekroczyła limit"
+nadwyzka = "Kwota ponad limit; klucza nie ma, gdy sprzedaż mieści się w limicie"
 
 [ustalenia]
 zwolnienie = "Zwolnienie z VAT przysługuje"
-czynnosc_przekraczajaca = "Sprzedaż, która przekroczyła limit"
+czynnosc_przekraczajaca = "Sprzedaż, która przekroczyła limit; klucza nie ma, gdy sprzedaż mieści się w limicie"
+dzien_utraty = "Dzień czynności, która przekroczyła limit; klucza nie ma, gdy sprzedaż mieści się w limicie"
 
 [odmowy]
+"vat.czynnosc_poza_latami" = "sprzedaż ma datę po dniu badania albo poza rokiem badania"
 "vat.czynnosc_przed_pierwsza" = "jest sprzedaż wcześniejsza niż podany dzień pierwszej sprzedaży"
 "vat.limit_czynny" = "podatnik jest czynny, zwolnienie z limitu nie dotyczy"
 "vat.rozpoczecie_inny_rok" = "dzień pierwszej sprzedaży nie przypada w sprawdzanym roku"

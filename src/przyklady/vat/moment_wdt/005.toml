@@ -1,0 +1,48 @@
+opis = "Faktura WDT wystawiona 28.12.2026, przed dostawą 5.01.2027; reguła odmawia, bo program nie wybiera skutku."
+na_dzien = 2027-01-05
+
+[[fakt]]
+id = "miesiace"
+klucz = "vat.wdt_najpozniej"
+wartosc = "1"
+czesc = "miesiecy_po"
+podstawy = [1]
+
+[[fakt]]
+id = "dzien_miesiaca"
+klucz = "vat.wdt_najpozniej"
+wartosc = "15"
+czesc = "dzien"
+podstawy = [1]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dostawa = 2027-01-05
+faktura = 2026-12-28
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 20 ust. 1"
+cytat = "obowiązek podatkowy powstaje z chwilą wystawienia faktury przez podatnika, niepóźniej jednak niż 15. dnia miesiąca następującego po miesiącu, w którym dokonano tej dostawy"
+
+[[rachunek]]
+krok = "faktura_przed_dostawa"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.faktura", "dane.dostawa"]
+wynik = true
+podstawy = [1]
+
+[odmowa]
+kod = "vat.wdt_faktura_przed_dostawa"
+pole = "faktura"
+z = ["dane.faktura", "dane.dostawa"]
+podstawy = [1]
+
+[autor]
+sesja = "206-V2-PrzykladyVat"
+dzien = 2027-01-02

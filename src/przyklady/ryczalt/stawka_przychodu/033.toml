@@ -1,0 +1,62 @@
+opis = "Od 1.01.2027 stawka przychodu ponad limit zależy od tego, czy płaci podmiot powiązany, a pole jest puste, więc program odmawia liczenia."
+na_dzien = 2027-01-01
+brak = ["powiazany"]
+
+[[pominiete]]
+pole = "punkt"
+powod = "Punkt wybiera stawkę, a kwota w rachunku liczy się z przychodu."
+podstawy = [1]
+
+[[pominiete]]
+pole = "zrodlo"
+powod = "Źródło wybiera zasady stawki, a kwota w rachunku liczy się z przychodu."
+podstawy = [1]
+
+[[pominiete]]
+pole = "przychod"
+powod = "Przychód nie wchodzi do rachunku w tym przykładzie."
+podstawy = [1]
+
+[[pominiete]]
+pole = "wczesniej_punkt4"
+powod = "Suma wcześniejszych przychodów wybiera limit, a nie wchodzi do kwoty tego wpisu."
+podstawy = [1]
+
+[[pominiete]]
+pole = "limit_malzonkow"
+powod = "Oświadczenie małżonków wybiera limit, a nie wchodzi do kwoty."
+podstawy = [1]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+punkt = "4"
+zrodlo = "dzialalnosc"
+przychod = "1000.00"
+wczesniej_punkt4 = "100000.00"
+limit_malzonkow = false
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 1 pkt 4"
+cytat = "8,5 % przychodów do kwoty 100 000 zł oraz 12,5 % przychodów od nadwyżki ponad kwotę 100 000 zł z tytułu:"
+
+[[fakt]]
+id = "limit"
+klucz = "ryczalt.punkt4_limit"
+wartosc = "100000"
+podstawy = [1]
+
+[odmowa]
+kod = "ryczalt.brak_powiazania"
+pole = "powiazany"
+z = []
+podstawy = []
+
+[autor]
+sesja = "208-R1-PrzykladyRyczalt"
+dzien = 2027-01-02

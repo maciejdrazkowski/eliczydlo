@@ -1,0 +1,33 @@
+opis = "Środek bez odpowiedzi, czy VAT przy zakupie odliczono: program pyta zamiast liczyć."
+na_dzien = 2027-06-14
+brak = ["odliczono_przy_zakupie", "proporcja_roku_zmiany", "koniec_okresu_oddania", "niewykorzystany"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "SRODEK_RUCHOMY"
+kierunek = "NABYCIE_PRAWA"
+podatek = "4600.00"
+wartosc_poczatkowa = "20000.00"
+rok_oddania = "2026"
+rok_pierwszej_korekty = "2027"
+jednorazowo = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 91 ust. 7"
+cytat = "a następnie zmieniło się prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego od tego towaru lub usługi"
+
+[odmowa]
+kod = "vat.brak_odpowiedzi_o_odliczeniu"
+pole = "odliczono_przy_zakupie"
+z = ["dane.odliczono_przy_zakupie"]
+podstawy = [1]
+
+[autor]
+sesja = "207-V3-PrzykladyVat"
+dzien = 2027-01-02

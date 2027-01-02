@@ -61,6 +61,8 @@ _NIEPARA_NAWIASU = re.compile(r"[<>\[\]]")
 # Przypis doklejony do numeru ustępu, np. „1.29) Zwalnia”. Usuwany tylko przy numerze wiersza, bo przypisy
 # w środku zdania (`zm.3))`) zostają w zapisanych brzmieniach.
 _PRZYPIS_PRZY_NUMERZE = re.compile(r"^((?:(?:Art\.|§) \d+[a-z]*\.\s+)?[<\[]?\d+[a-z]*\.)\d{1,3}\)(?=\s|$)")
+# Przypis doklejony do numeru artykułu albo paragrafu, np. „Art. 113a.150) 1. Zwalnia się”. Numer ustępu idzie dalej w tym samym wierszu.
+_PRZYPIS_PRZY_NAGLOWKU = re.compile(r"^((?:Art\. |§ )\d+[a-z]*\.)\d{1,3}\)(?=\s)")
 _NAGLOWEK_STRONY = re.compile(r"Dz\. U\. \d{4} poz\. \d+$")
 # Stopka wydawcy: data druku, ©Kancelaria Sejmu, numer przypisu na dole strony i numer strony. Nie jest treścią przepisu.
 _STOPKA_PDF = re.compile(r"\d{4}-\d{2}-\d{2}\s+©Kancelaria Sejmu\s+(?:\d{1,3}\)\s+)?s\. \d+/\d+\s*")
@@ -164,12 +166,49 @@ def rozdziel_brzmienia(tekst: str, *, data_z_artykulu: date | None = None) -> tu
     return _brzmienie(bez_marginesow, po_dacie=False), _brzmienie(bez_marginesow, po_dacie=True), data
 
 
+# Stopka strony w tekście PDF, np. „Dziennik Ustaw – 25 – Poz. 226”. Przypisy strony stoją tuż nad nią.
+_STOPKA_DZIENNIKA = re.compile(r"^Dziennik Ustaw\s.*Poz\. \d+\s*$")
+_PRZYPIS_PDF = re.compile(r"^\d{1,3}\)\s")
+
+
+def _bez_przypisow_strony(wiersze: list[str]) -> list[str]:
+    """Usuwa przypisy pod tekstem strony: bloki zaczynające się od `N)` oddzielone pustym wierszem, tuż przed stopką.
+
+    Przypis nie jest zmianą treści, a w tekście PDF stoi w tym samym układzie co punkty, więc bez usunięcia
+    wycinek brałby go za drugi punkt o tym samym numerze. Blok, który nie zaczyna się od `N)`, zostaje w tekście.
+    """
+    usuniete: set[int] = set()
+    for stopka, wiersz in enumerate(wiersze):
+        if _STOPKA_DZIENNIKA.match(wiersz) is None:
+            continue
+        i = stopka - 1
+        while i >= 0:
+            while i >= 0 and wiersze[i].strip() == "":
+                i -= 1
+            if i < 0:
+                break
+            koniec = i
+            while i - 1 >= 0 and wiersze[i - 1].strip() != "":
+                i -= 1
+            if _PRZYPIS_PDF.match(wiersze[i]) is None:
+                break
+            # Blok tuż za stopką poprzedniej strony to treść tej strony, a nie przypisy.
+            poprzedni = i - 1
+            while poprzedni >= 0 and wiersze[poprzedni].strip() == "":
+                poprzedni -= 1
+            if poprzedni >= 0 and _STOPKA_DZIENNIKA.match(wiersze[poprzedni]) is not None:
+                break
+            usuniete.update(range(i, koniec + 1))
+            i -= 1
+    return [wiersz for numer, wiersz in enumerate(wiersze) if numer not in usuniete]
+
+
 def _linie_aktu(tekst: str) -> list[str]:
     """Wiersze tekstu aktu bez przypisów i nagłówków stron; wzory dopasowania działają na tych wierszach."""
     wiersze = [
-        _PRZYPIS_PRZY_NUMERZE.sub(r"\1", wiersz)
-        for wiersz in normalizuj_zrodlo(tekst).splitlines()
-        if _PRZYPIS.match(wiersz) is None and _NAGLOWEK_STRONY.match(wiersz) is None
+        _PRZYPIS_PRZY_NAGLOWKU.sub(r"\1", _PRZYPIS_PRZY_NUMERZE.sub(r"\1", wiersz))
+        for wiersz in _bez_przypisow_strony(normalizuj_zrodlo(tekst).splitlines())
+        if _PRZYPIS.match(wiersz) is None and _NAGLOWEK_STRONY.match(wiersz) is None and _STOPKA_DZIENNIKA.match(wiersz) is None
     ]
     return _rozbij_ustepy(wiersze)
 
@@ -239,23 +278,24 @@ def _rozbij_ustepy(wiersze: list[str]) -> list[str]:
 
 
 def jednostka_nieobecna(tekst: str, jednostka: str) -> bool:
-    """Czy w tekście jest przepis nadrzędny (artykuł albo paragraf), a tej jednostki w nim nie ma.
+    """Czy w tekście jest przepis nadrzędny (artykuł albo paragraf), a jednostki albo jej nadrzędnego poziomu w nim nie ma.
 
-    Starsze wydanie nie ma przepisu dodanego nowelizacją, więc tekst to rozstrzyga. Brak samego nadrzędnego
-    przepisu to co innego i wtedy wycięcia nie uznaje się za nieobecne.
+    Starsze wydanie nie ma przepisu dodanego nowelizacją, więc tekst to rozstrzyga. Brak samego artykułu albo paragrafu
+    to co innego i wtedy wycięcia nie uznaje się za nieobecne. Brak ustępu w artykule ciągnie za sobą punkt w tym ustępie,
+    więc niżej też liczy się brak. Wskazanie, które nie daje jednego przepisu, jest w tekście, więc nie jest nieobecne.
     """
     czesci = _czesci(jednostka)
     rodzaje = tuple(rodzaj for rodzaj, _ in czesci)
     if len(czesci) < 2 or rodzaje not in _ZAGNIEZDZENIA:
         return False
     linie = _linie_aktu(tekst)
-    nadrzedny = _przepis(linie, czesci[:-1])
-    if nadrzedny is None:
-        return False
-    if _przepis(linie, czesci) is not None:
-        return False
-    # Wskazanie, które nie daje jednego przepisu, jest w tekście, więc nie jest nieobecne.
-    return not _wskazanie_w_tekscie(nadrzedny, czesci[-1])
+    for poziom in range(1, len(czesci)):
+        nadrzedny = _przepis(linie, czesci[:poziom])
+        if nadrzedny is None:
+            return False
+        if _przepis(linie, czesci[: poziom + 1]) is None:
+            return not _wskazanie_w_tekscie(nadrzedny, czesci[poziom])
+    return False
 
 
 def _wskazanie_w_tekscie(tekst: str, wskazanie: tuple[str, str]) -> bool:

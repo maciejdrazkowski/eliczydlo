@@ -1,0 +1,24 @@
+opis = "Spółka z o.o. nie ma warunków przekształcenia działalności, bo dotyczą jednoosobowej działalności."
+na_dzien = 2027-03-01
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+plan = true
+opinia_bieglego = true
+oswiadczenie = true
+organy = true
+akt_zalozycielski = true
+
+[odmowa]
+kod = "rdzen.warunki_tylko_jdg"
+z = []
+podstawy = []
+
+[autor]
+sesja = "133-P5-PrzykladyRdzen"
+dzien = 2027-01-02

@@ -7,36 +7,50 @@ from datetime import date
 from eliczydlo.moduly.pit import (
     reguly_br,
     reguly_dzieci,
+    reguly_forma,
     reguly_informacje,
     reguly_inwestycje,
     reguly_ipbox,
+    reguly_kasowa,
     reguly_koszt,
+    reguly_kwota_przychodu,
+    reguly_kwoty_zeznania,
     reguly_odliczenia,
     reguly_platnosci,
     reguly_przychod,
+    reguly_termin,
     reguly_uproszczone,
     reguly_waluty,
+    reguly_wplata,
     reguly_wspolne_rozliczenie,
     reguly_wydatki,
     reguly_zagranica_opp,
     reguly_zle_dlugi,
+    reguly_zwolnienia,
 )
 from eliczydlo.moduly.pit.dane import DanePodatku
 from eliczydlo.moduly.pit.dane_br import KosztyBr, OddanieZwrotu, UlgaBr, ZwrotBr
 from eliczydlo.moduly.pit.dane_przychod import DanePrzychoduInnego
 from eliczydlo.moduly.pit.dane_dzieci import DaneUlgiNaDzieci
+from eliczydlo.moduly.pit.dane_forma import DaneFormy
 from eliczydlo.moduly.pit.dane_informacje import DaneDochoduZInformacji
 from eliczydlo.moduly.pit.dane_inwestycje import DaneZwolnieniaInwestycji
-from eliczydlo.moduly.pit.dane_ipbox import IpBox
+from eliczydlo.moduly.pit.dane_ipbox import DaninaIp, IpBox, UtrataPrawa
+from eliczydlo.moduly.pit.dane_kasowa import DaneMetodyKasowej
 from eliczydlo.moduly.pit.dane_koszt import DaneKosztu
+from eliczydlo.moduly.pit.dane_kwota_przychodu import DaneKwotyPrzychodu
+from eliczydlo.moduly.pit.dane_kwoty_zeznania import DaneDarowizny, DaneZwrotow
 from eliczydlo.moduly.pit.dane_odliczenia import DaneIkze, DaneOdliczen, DaneRehabilitacji
 from eliczydlo.moduly.pit.dane_platnosci import DanePlatnosci
+from eliczydlo.moduly.pit.dane_termin import DaneTerminuZeznania, DaneUrzeduZeznania
 from eliczydlo.moduly.pit.dane_uproszczone import DaneUproszczonej
+from eliczydlo.moduly.pit.dane_wplata import DaneKwartalnych, DaneWplaty
 from eliczydlo.moduly.pit.dane_waluty import DanePrzeliczenia, DaneRoznicyKursowej
 from eliczydlo.moduly.pit.dane_wspolne import DaneDzieci, DanePrawa, DaneWspolne
 from eliczydlo.moduly.pit.dane_wydatki import DaneWydatku
 from eliczydlo.moduly.pit.dane_zagranica_opp import DaneAbolicji, DaneOpp
 from eliczydlo.moduly.pit.dane_zle_dlugi import DanePozycjiDlugu, DaneWarunkow, DaneZlychDlugow
+from eliczydlo.moduly.pit.dane_zwolnienia import DaneKosztowPracowniczych, DaneZwolnienia
 from eliczydlo.moduly.pit.reguly_podatek import podatek_liniowy, podatek_skala
 from eliczydlo.moduly.pit.reguly_wspolne import brak_nie_osoba, brak_ryczalt, brak_spolka
 from eliczydlo.silnik.firma import Opodatkowanie
@@ -50,7 +64,9 @@ KODY_ODMOW: tuple[str, ...] = (
     "pit.liniowy_nie_laczy",
     *reguly_br.KODY_ODMOW,
     *reguly_ipbox.KODY_ODMOW,
+    *reguly_kasowa.KODY_ODMOW,
     *reguly_dzieci.KODY_ODMOW,
+    *reguly_forma.KODY_ODMOW,
     *reguly_odliczenia.KODY_ODMOW,
     *reguly_platnosci.KODY_ODMOW,
     *reguly_informacje.KODY_ODMOW,
@@ -60,9 +76,14 @@ KODY_ODMOW: tuple[str, ...] = (
     *reguly_przychod.KODY_ODMOW,
     *reguly_zagranica_opp.KODY_ODMOW,
     *reguly_zle_dlugi.KODY_ODMOW,
+    *reguly_zwolnienia.KODY_ODMOW,
     *reguly_inwestycje.KODY_ODMOW,
     *reguly_koszt.KODY_ODMOW,
+    *reguly_kwota_przychodu.KODY_ODMOW,
+    *reguly_kwoty_zeznania.KODY_ODMOW,
+    *reguly_termin.KODY_ODMOW,
     *reguly_uproszczone.KODY_ODMOW,
+    *reguly_wplata.KODY_ODMOW,
 )
 
 PODATEK_ROCZNY = Wybor[DanePodatku](
@@ -85,6 +106,8 @@ WYBORY: tuple[
     | Wybor[UlgaBr]
     | Wybor[ZwrotBr]
     | Wybor[IpBox]
+    | Wybor[UtrataPrawa]
+    | Wybor[DaninaIp]
     | Wybor[OddanieZwrotu]
     | Wybor[DaneIkze]
     | Wybor[DaneOdliczen]
@@ -92,6 +115,7 @@ WYBORY: tuple[
     | Wybor[DanePlatnosci]
     | Wybor[DaneDochoduZInformacji]
     | Wybor[DaneWydatku]
+    | Wybor[DaneMetodyKasowej]
     | Wybor[DanePrzeliczenia]
     | Wybor[DaneRoznicyKursowej]
     | Wybor[DanePrzychoduInnego]
@@ -102,26 +126,43 @@ WYBORY: tuple[
     | Wybor[DaneOpp]
     | Wybor[DaneZwolnieniaInwestycji]
     | Wybor[DaneKosztu]
+    | Wybor[DaneKwotyPrzychodu]
     | Wybor[DanePrawa]
     | Wybor[DaneWspolne]
     | Wybor[DaneDzieci]
-    | Wybor[DaneUproszczonej],
+    | Wybor[DaneUproszczonej]
+    | Wybor[DaneFormy]
+    | Wybor[DaneDarowizny]
+    | Wybor[DaneZwrotow]
+    | Wybor[DaneWplaty]
+    | Wybor[DaneKwartalnych]
+    | Wybor[DaneZwolnienia]
+    | Wybor[DaneKosztowPracowniczych]
+    | Wybor[DaneTerminuZeznania]
+    | Wybor[DaneUrzeduZeznania],
     ...,
 ] = (
     PODATEK_ROCZNY,
     *reguly_br.WYBORY,
     *reguly_ipbox.WYBORY,
     *reguly_dzieci.WYBORY,
+    *reguly_forma.WYBORY,
     *reguly_odliczenia.WYBORY,
     *reguly_platnosci.WYBORY,
     reguly_informacje.DOCHOD_Z_INFORMACJI,
     *reguly_wydatki.WYBORY,
+    *reguly_kasowa.WYBORY,
     *reguly_waluty.WYBORY,
     *reguly_wspolne_rozliczenie.WYBORY,
     *reguly_przychod.WYBORY,
     *reguly_zagranica_opp.WYBORY,
     *reguly_zle_dlugi.WYBORY,
+    *reguly_zwolnienia.WYBORY,
     *reguly_inwestycje.WYBORY,
     *reguly_koszt.WYBORY,
+    *reguly_kwota_przychodu.WYBORY,
+    *reguly_kwoty_zeznania.WYBORY,
+    *reguly_termin.WYBORY,
     *reguly_uproszczone.WYBORY,
+    *reguly_wplata.WYBORY,
 )

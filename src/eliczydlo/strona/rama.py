@@ -25,6 +25,7 @@ from eliczydlo.strona.kopia import katalog_kopii, nip_z_configu, ostatnia_kopia
 from eliczydlo.strona.menu import menu
 from eliczydlo.strona.srodowisko import zbuduj_srodowisko
 from eliczydlo.strona.straze import tozsamosc_lub_brak
+from eliczydlo.strona.stany import pasek_aktualizacji, srodowisko_testowe
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
 from eliczydlo.strona.widok import Czynnosc, Rama
 
@@ -61,14 +62,24 @@ _NAZWY_MIESIECY = (
 
 def zbuduj_rame(request: Request, ust: UstawieniaStrony, k: Kontekst | None) -> Rama:
     # Rama tylko pokazuje to, co już wiadomo: nazwę firmy z kontekstu i tryb kopii
-    tylko_odczyt = _napis_kopii(ust, k.config if k is not None else _config_z_sesji(request, ust))
+    config = k.config if k is not None else _config_z_sesji(request, ust)
+    tylko_odczyt = _napis_kopii(ust, config)
     zakoncz = _zakoncz(ust)
     motyw = _motyw(ust)
+    testowe = srodowisko_testowe(config)
+    # Aplikacja bez sprawdzenia przy starcie, np. ramka w testach, nie ma wyniku, więc pasek się nie pokazuje
+    aktualizacja = pasek_aktualizacji(getattr(request.app.state, "aktualizacja", None))
     # Odsyłacz Więcej jest tylko przy pełnej sesji, więc strony logowania go nie rysują
     zalogowana = tozsamosc_lub_brak(request) is not None
     if k is None:
         return Rama(
-            tylko_odczyt=tylko_odczyt, zakoncz=zakoncz, skroty=skroty_strony(ust), motyw=motyw, zalogowana=zalogowana
+            tylko_odczyt=tylko_odczyt,
+            zakoncz=zakoncz,
+            skroty=skroty_strony(ust),
+            motyw=motyw,
+            zalogowana=zalogowana,
+            srodowisko_testowe=testowe,
+            aktualizacja=aktualizacja,
         )
     # Miesiąc ramy to ten sam, który dostają operacje na tej stronie, więc menu liczy się za ten okres
     miesiac = miesiac_adresu(tuple(request.query_params.multi_items()), k.zegar.dzis())
@@ -89,6 +100,8 @@ def zbuduj_rame(request: Request, ust: UstawieniaStrony, k: Kontekst | None) -> 
         skroty=skroty_strony(ust),
         alarm=_alarm_starej(ust, k),
         zalogowana=zalogowana,
+        srodowisko_testowe=testowe,
+        aktualizacja=aktualizacja,
     )
 
 

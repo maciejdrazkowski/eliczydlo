@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 
 from eliczydlo.moduly.cit.dane_uproszczenia_tp import DanePozyczkiTp, DaneUslugNiskiejWartosci
@@ -49,7 +50,8 @@ def _wiersze[D](regula: Regula[D]) -> tuple[Wiersz[D] | Brak, ...]:
             regula=regula,
             okno=OKNO,
         ),
-        BRAK_FORMA,
+        # Okno odmowy bierze się z tabeli, bo BRAK_FORMA zaczyna się od roku podatkowego, a ta tabela od 17.01.2025.
+        replace(BRAK_FORMA, okno=OKNO),
     )
 
 

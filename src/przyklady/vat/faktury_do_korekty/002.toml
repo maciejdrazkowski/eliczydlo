@@ -1,0 +1,40 @@
+opis = "Zwolnione faktury 1 i 2 wystawiono przed utratą z kolejnością 3, więc korekty nie ma."
+na_dzien = 2027-06-14
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+kolejnosc_utraty = "3"
+
+[[dane.faktury]]
+id = "1"
+kolejnosc = "1"
+zwolniona = true
+
+[[dane.faktury]]
+id = "2"
+kolejnosc = "2"
+zwolniona = true
+
+[[pominiete]]
+pole = "kolejnosc_utraty"
+powod = "kolejność z wejścia, bez rachunku przepisów"
+podstawy = []
+
+[[pominiete]]
+pole = "faktury"
+powod = "lista faktur z wejścia, bez rachunku przepisów"
+podstawy = []
+
+[ustalenia]
+"faktura.1" = false
+"faktura.2" = false
+korekta_potrzebna = false
+
+[autor]
+sesja = "170-E2-PrzykladyVatB"
+dzien = 2027-01-02

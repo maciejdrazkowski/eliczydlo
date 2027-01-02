@@ -195,3 +195,11 @@ def test_zapis_decyzji_z_zerowym_przychodem_odmawia_i_nic_nie_zapisuje(k: Kontek
     assert (blad.value.kod, blad.value.pole) == ("ryczalt.sankcja_kwota", "przychod")
     assert kwota_wpisana(k, "ryczalt.decyzja_17", "przychod", ROK_2026) is None
     assert kwota_wpisana(k, "ryczalt.decyzja_17", "ryczalt", ROK_2026) is None
+
+
+def test_zapis_decyzji_z_ujemnym_ryczaltem_odmawia_i_nic_nie_zapisuje(k: Kontekst) -> None:
+    with pytest.raises(Odmowa) as blad:
+        zapisz_decyzje(k, ZapiszDecyzje(2026, None, Decimal("10000"), Decimal("-1")))
+    assert (blad.value.kod, blad.value.pole) == ("ryczalt.sankcja_kwota", "ryczalt")
+    assert kwota_wpisana(k, "ryczalt.decyzja_17", "przychod", ROK_2026) is None
+    assert kwota_wpisana(k, "ryczalt.decyzja_17", "ryczalt", ROK_2026) is None

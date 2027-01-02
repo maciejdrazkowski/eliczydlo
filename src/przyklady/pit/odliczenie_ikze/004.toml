@@ -1,0 +1,55 @@
+opis = "Rok 2026, bez działalności, wpłaty 11 305 zł o 1 zł ponad limit ogólny 11 304 zł: odliczenie 11 304 zł, 1 zł ponad limit."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+wplaty = "11305.00"
+prowadzi_dzialalnosc = false
+
+[[fakt]]
+id = "limit"
+klucz = "pit.ikze_limit_ogolny"
+wartosc = "11304.00"
+podstawy = [1]
+
+[[podstawa]]
+eli = "MP/2025/1156"
+jednostka = "pkt 1"
+cytat = "w roku 2026 wynosi 11 304 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26 ust. 1 pkt 2b"
+cytat = "wpłat na indywidualne konto zabezpieczenia emerytalnego dokonanych przez podatnika w roku podatkowym, do wysokości określonej w przepisach o indywidualnych kontach zabezpieczenia emerytalnego"
+
+[[pominiete]]
+pole = "prowadzi_dzialalnosc"
+powod = "wybiera limit, sama kwota wpłat go nie liczy"
+podstawy = [2]
+
+[[rachunek]]
+krok = "odliczenie"
+dzialanie = "mniejsza"
+z = ["dane.wplaty", "fakt.limit"]
+wynik = "11304.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "ponad_limit"
+dzialanie = "roznica"
+z = ["dane.wplaty", "krok.odliczenie"]
+wynik = "1.00"
+podstawy = [2]
+
+[wynik]
+odliczenie = "11304.00"
+ponad_limit = "1.00"
+
+[autor]
+sesja = "172-E4-PrzykladyPitB"
+dzien = 2027-01-02

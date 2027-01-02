@@ -1,0 +1,15 @@
+pytanie = "Czy wkład niepieniężny do spółki z o.o. jest zawyżony i o ile brakuje do wartości zbywczej? Stan liczy się na dzień zawarcia umowy spółki z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+wartosc_wkladu = "wartość wkładu niepieniężnego w złotych z groszami"
+wartosc_zbywcza = "wartość zbywcza wkładu w dniu zawarcia umowy spółki w złotych z groszami"
+
+[kwoty]
+brakuje = "brakująca wartość, 0 gdy wkład nie jest zawyżony"
+
+[ustalenia]
+zawyzony = "czy wkład jest wyższy od wartości zbywczej"
+
+[odmowy]
+"rdzen.aport_tylko_spolka" = "wkład niepieniężny dotyczy spółki z o.o., dla osób fizycznych i spółki cywilnej nie ma tego obowiązku"

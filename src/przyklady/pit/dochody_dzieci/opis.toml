@@ -1,0 +1,20 @@
+pytanie = "Ile dochodu dziecka dolicza się do dochodu rodzica w zeznaniu: całość przy rozliczeniu wspólnym, połowę przy osobnym, zero bez prawa pobierania pożytków, i kiedy program odmawia? Stan liczy się na na_dzien z wydruku, czyli ostatni dzień roku."
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+dochod_dzieci = "dochód dziecka bez pracy, rent, stypendiów i rzeczy do swobodnego użytku"
+prawo_pobierania_pozytkow = "czy rodzicowi przysługuje prawo pobierania pożytków ze źródeł przychodów dziecka"
+rozliczenie_wspolne = "czy małżonkowie rozliczają się wspólnie"
+separacja = "czy małżonkom orzeczono separację"
+
+[kwoty]
+doliczenie = "Dochód dziecka do doliczenia"
+
+[ustalenia]
+
+[odmowy]
+"pit.dzieci_separacja" = "małżonkowie w separacji, a rozliczają się osobno: przepis nie mówi, któremu z rodziców doliczyć dochód"
+"pit.licz_dla_wspolnika" = "spółka cywilna bez wspólnika, program nie liczy podatku"
+"pit.podatnik_nie_osoba" = "podatnik to spółka z o.o., podatku dochodowego od osób fizycznych nie liczy się"
+"pit.przy_ryczalcie" = "JDG na ryczałcie, ten podatek się tu nie liczy"
+"przepisy.brak_reguly" = "na ten dzień nie ma przepisu, bo dzień jest przed 1.01.2026"

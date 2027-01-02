@@ -1,0 +1,23 @@
+opis = "Jednoosobowa działalność ma osobny tryb przekształcenia."
+na_dzien = 2027-06-10
+brak = ["pierwsze", "drugie", "wszyscy_prowadza_sprawy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+uchwala = 2027-06-10
+dzieli_majatek_w_likwidacji = false
+w_upadlosci = false
+
+[odmowa]
+kod = "rdzen.przeksztalcenie_jdg_osobno"
+z = []
+podstawy = []
+
+[autor]
+sesja = "133-P5-PrzykladyRdzen"
+dzien = 2027-01-02

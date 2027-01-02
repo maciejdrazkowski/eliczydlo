@@ -1,0 +1,83 @@
+opis = "Podatek liniowy 19 %, dochód 50 001,50 zł: podstawa zaokrąglona w górę do 50 002 zł, podatek 9 500 zł, bo 9 500,38 zł zaokrągla się w dół."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dochod = "50001.50"
+inne_dochody = "0.00"
+odliczenia = "0.00"
+
+[[fakt]]
+id = "stawka"
+klucz = "pit.liniowy_stawka"
+wartosc = "0.19"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30c ust. 1"
+cytat = "wynosi 19 % podstawy obliczenia podatku"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "zaokrągla się do pełnych złotych"
+
+[[rachunek]]
+krok = "suma_dochodow"
+dzialanie = "suma"
+z = ["dane.dochod", "dane.inne_dochody"]
+wynik = "50001.50"
+podstawy = []
+
+[[rachunek]]
+krok = "po_odliczeniach"
+dzialanie = "roznica"
+z = ["krok.suma_dochodow", "dane.odliczenia"]
+wynik = "50001.50"
+podstawy = []
+
+[[rachunek]]
+krok = "dochod_do_opodatkowania"
+dzialanie = "przyjmij"
+z = ["krok.po_odliczeniach"]
+wynik = "50001.50"
+podstawy = []
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.dochod_do_opodatkowania"]
+wynik = "50002"
+podstawy = [2]
+
+[[rachunek]]
+krok = "podatek_przed_zaokragleniem"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "fakt.stawka"]
+wynik = "9500.38"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_przed_zaokragleniem"]
+wynik = "9500"
+podstawy = [2]
+
+[wynik]
+suma_dochodow = "50001.50"
+po_odliczeniach = "50001.50"
+dochod_do_opodatkowania = "50001.50"
+podstawa = "50002"
+podatek_przed_zaokragleniem = "9500.38"
+podatek = "9500"
+
+[autor]
+sesja = "171-E3-PrzykladyPitA"
+dzien = 2027-01-02

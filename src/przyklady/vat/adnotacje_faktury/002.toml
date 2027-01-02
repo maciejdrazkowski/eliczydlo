@@ -1,0 +1,31 @@
+opis = "Sprzedaż kasowa dostaje adnotację o metodzie kasowej, bez zwolnienia i bez numeru EX."
+na_dzien = 2027-06-14
+brak = ["zwolnienie", "przepis", "numer_ex"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+metoda_kasowa = true
+nabywca_z_numerem_ex = false
+
+[[pominiete]]
+pole = "metoda_kasowa"
+powod = "warunek wyboru adnotacji, tekst adnotacji jest stały"
+podstawy = []
+
+[[pominiete]]
+pole = "nabywca_z_numerem_ex"
+powod = "warunek wyboru adnotacji, nie wchodzi do wyniku"
+podstawy = []
+
+[ustalenia]
+sa_adnotacje = true
+metoda_kasowa = "metoda kasowa"
+
+[autor]
+sesja = "170-E2-PrzykladyVatB"
+dzien = 2027-01-02

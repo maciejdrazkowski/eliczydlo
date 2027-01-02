@@ -1,0 +1,48 @@
+opis = "Rozliczenie wspólne małżonków, dziecko ma 10 000 zł dochodu i rodzic pobiera pożytki: doliczyć trzeba całość, 10 000 zł."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dochod_dzieci = "10000.00"
+prawo_pobierania_pozytkow = true
+rozliczenie_wspolne = true
+separacja = false
+
+[[pominiete]]
+pole = "prawo_pobierania_pozytkow"
+powod = "prawo jest warunkiem gałęzi, sama wartość nie wchodzi do kwoty"
+podstawy = [1]
+
+[[pominiete]]
+pole = "rozliczenie_wspolne"
+powod = "wybiera gałąź całości, sama wartość nie wchodzi do kwoty"
+podstawy = [1]
+
+[[pominiete]]
+pole = "separacja"
+powod = "przy rozliczeniu wspólnym separacja nie zmienia kwoty"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 7 ust. 1"
+cytat = "dolicza się do dochodów rodziców, chyba że rodzicom nie przysługuje prawo pobierania pożytków ze źródeł przychodów dzieci."
+
+[[rachunek]]
+krok = "doliczenie"
+dzialanie = "suma"
+z = ["dane.dochod_dzieci"]
+wynik = "10000.00"
+podstawy = [1]
+
+[wynik]
+doliczenie = "10000.00"
+
+[autor]
+sesja = "172-E4-PrzykladyPitB"
+dzien = 2027-01-02

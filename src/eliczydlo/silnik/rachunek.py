@@ -24,7 +24,7 @@ type P = tuple[Podstawa, ...]
 # Mnożniki to liczby i miary. Złote przez złote nie tworzą kwoty w tej samej jednostce.
 _MNOZNIKI = frozenset(
     (Jednostka.ULAMEK, Jednostka.DNI, Jednostka.MIESIACE, Jednostka.LATA, Jednostka.GODZINY, Jednostka.SZTUKI,
-     Jednostka.METRY_KWADRATOWE, Jednostka.KILOMETRY, Jednostka.KILOGRAMY)
+     Jednostka.METRY_KWADRATOWE, Jednostka.KILOMETRY, Jednostka.KILOGRAMY, Jednostka.LITRY)
 )
 
 
@@ -154,7 +154,9 @@ class Rachunek:
             f"{baza}/wiersz", f"Wiersz tabeli {tabela.nazwa}", wiersz.kod, "Wiersz progu albo kodu.",
             tabela.podstawy, (*skladniki, *granice),
         )
-        return WierszSladu(kod=wiersz.kod, nazwa=wiersz.nazwa, kwoty=tuple(kolumny))
+        # Granice idą do kwot wiersza, żeby `wiersz.kwota("ponad")` je znalazł.
+        # Klucze granic nie zderzają się z kolumnami, bo kolumny `ponad` i `do` są pominięte wyżej.
+        return WierszSladu(kod=wiersz.kod, nazwa=wiersz.nazwa, kwoty=(*kolumny, *granice))
 
     def dni(self, klucz: str, nazwa: str, okres: Okres, przepisy: P = ()) -> Kwota:
         # Liczy oba końce okresu, bo odcinek 21.06 do 10.07 ma 20 dni.

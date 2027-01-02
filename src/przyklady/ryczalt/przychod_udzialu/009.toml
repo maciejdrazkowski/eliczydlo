@@ -1,0 +1,37 @@
+opis = "Spółka z o.o. na CIT: ryczałt nie liczy przychodu z udziału, program odmawia."
+na_dzien = 2027-03-15
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "ZWOLNIONY"
+
+[dane]
+przychod = "100.00"
+udzial_licznik = "1"
+udzial_mianownik = "2"
+
+[[pominiete]]
+pole = "przychod"
+powod = "w tym stanie faktycznym przychód z udziału nie jest liczony, odmowa zapada przed rachunkiem"
+podstawy = []
+
+[[pominiete]]
+pole = "udzial_licznik"
+powod = "w tym stanie faktycznym udział nie jest liczony, odmowa zapada przed rachunkiem"
+podstawy = []
+
+[[pominiete]]
+pole = "udzial_mianownik"
+powod = "w tym stanie faktycznym udział nie jest liczony, odmowa zapada przed rachunkiem"
+podstawy = []
+
+[odmowa]
+kod = "ryczalt.spolka_zoo"
+z = []
+podstawy = []
+
+[autor]
+sesja = "173-E5-PrzykladyRyczaltZus"
+dzien = 2027-01-02

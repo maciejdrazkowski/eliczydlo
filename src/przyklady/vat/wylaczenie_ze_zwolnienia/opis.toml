@@ -1,0 +1,16 @@
+pytanie = "Czy firma sprzedaje towary albo usługi wyłączone ze zwolnienia z art. 113 ust. 13 i od którego dnia zwolnienie nie przysługuje? Stan liczy się na na_dzien z wydruku."
+dzien = "koniec_okresu"
+
+[pola]
+sprawdzono = "Czy firma sprawdziła listę wyłączeń; brak odpowiedzi to brak wartości"
+czynnosci = "lista sprzedaży wyłączonej ze zwolnienia z dniem, końcem (do) i kodem wyłączenia; czynność bez podanego końca ma do 31.12 swojego roku"
+
+[kwoty]
+
+[ustalenia]
+zwolnienie_dostepne = "Sprzedaż pozwala na zwolnienie z VAT"
+pierwszy_dzien_bez_zwolnienia = "Pierwszy dzień, od którego zwolnienia nie ma; klucza nie ma, gdy zwolnienie jest dostępne"
+powod_wylaczenia = "Nazwa wyłączenia z tabeli, które wyłączyło zwolnienie; klucza nie ma, gdy zwolnienie jest dostępne"
+
+[odmowy]
+"vat.brak_odpowiedzi_o_wylaczeniach" = "nie wiadomo, czy firma sprzedaje towary lub usługi wyłączone ze zwolnienia (pole sprawdzono nie ma wartości)"

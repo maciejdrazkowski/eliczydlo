@@ -546,6 +546,20 @@ przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/2004/535", jednostka = "art. 103 ust. 1" }, { eli = "DU/2004/535", jednostka = "art. 103 ust. 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
 [[termin]]
+klucz = "vat.ue_termin"
+nazwa = "Termin informacji VAT-UE za miesiąc"
+gdzie_szukac = "art. 100 ust. 3 ustawy o VAT (25. dzień miesiąca następującego po miesiącu, w którym powstał obowiązek)"
+
+# Od 1.02.2026 według DU/2026/1263. Zmiana z 1.07.2028 nie przesuwa dnia, więc wersja jest jedna.
+[[termin.wersja]]
+od = 2026-02-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 100 ust. 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
 klucz = "vat.kasowa_nabywca_nieczynny_dni"
 nazwa = "Liczba dni dla kasowego rozliczenia z nabywcą nieczynnym"
 gdzie_szukac = "art. 21 ust. 1 pkt 2 ustawy o VAT (180 dni dla nabywcy niebędącego czynnym podatnikiem)"
@@ -1104,6 +1118,7 @@ wiersze = [
 [[okres]]
 klucz = "vat.fp_z_kasy"
 nazwa = "Faktura wystawiona przy użyciu kasy oznaczona w ewidencji jako FP"
+gdzie_szukac = "§ 11c w ewidencji VAT (rozporządzenie z DU/2025/1800 § 1 pkt 1 lit. e): oznaczenie FP obejmuje fakturę z kasy od 1.02.2026 do 31.12.2026"
 
 [[okres.wersja]]
 od = 2026-02-01
@@ -1183,3 +1198,73 @@ od = 2027-01-01
 od_rodzaj = "wprowadzony"
 od_podstawa = { eli = "DU/2004/535", jednostka = "art. 19a ust. 5a" }
 podstawy = [{ eli = "DU/2004/535", jednostka = "art. 19a ust. 5a" }]
+
+# Zgłoszenie VAT-R przed pierwszą sprzedażą opodatkowaną: termin liczy się od dnia sprzedaży, dzień wcześniej.
+[[termin]]
+klucz = "vat.vat_r_pierwsza_sprzedaz"
+nazwa = "Termin VAT-R przed pierwszą sprzedażą opodatkowaną"
+gdzie_szukac = "art. 96 ust. 5 pkt 1 ustawy o VAT"
+
+[[termin.wersja]]
+od = 2025-05-16
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wzor = { typ = "przed_dniach", liczba = 1 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 96 ust. 5 pkt 1" }]
+
+# Aktualizacja VAT-R przed utratą zwolnienia: termin liczy się od dnia utraty, dzień wcześniej.
+[[termin]]
+klucz = "vat.vat_r_utrata_zwolnienia"
+nazwa = "Termin aktualizacji VAT-R przed utratą zwolnienia"
+gdzie_szukac = "art. 96 ust. 5 pkt 2 ustawy o VAT"
+
+[[termin.wersja]]
+od = 2025-05-16
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wzor = { typ = "przed_dniach", liczba = 1 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 96 ust. 5 pkt 2" }]
+
+# Rezygnacja ze zwolnienia: zgłoszenie przed początkiem miesiąca, w którym firma rezygnuje.
+[[termin]]
+klucz = "vat.rezygnacja_ze_zwolnienia"
+nazwa = "Termin aktualizacji VAT-R przed początkiem miesiąca rezygnacji"
+gdzie_szukac = "art. 96 ust. 5 pkt 3 i art. 113 ust. 4 ustawy o VAT"
+
+[[termin.wersja]]
+od = 2025-05-16
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = -1, dzien = "ostatni" }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 96 ust. 5 pkt 3" }, { eli = "DU/2004/535", jednostka = "art. 113 ust. 4" }]
+
+# Rezygnacja ze zwolnienia od pierwszej czynności: zgłoszenie przed dniem pierwszej czynności.
+[[termin]]
+klucz = "vat.rezygnacja_od_pierwszej_czynnosci"
+nazwa = "Termin aktualizacji VAT-R przed pierwszą czynnością"
+gdzie_szukac = "art. 96 ust. 5 pkt 4 i art. 113 ust. 4 ustawy o VAT"
+
+[[termin.wersja]]
+od = 2025-05-16
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wzor = { typ = "przed_dniach", liczba = 1 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 96 ust. 5 pkt 4" }, { eli = "DU/2004/535", jednostka = "art. 113 ust. 4" }]
+
+# Zmiana danych w zgłoszeniu: 7 dni od zmiany, a gdy wypada w dzień wolny, to następny dzień roboczy.
+[[termin]]
+klucz = "vat.vat_r_zmiana_danych"
+nazwa = "Termin zgłoszenia zmiany danych VAT-R"
+gdzie_szukac = "art. 96 ust. 12 ustawy o VAT"
+
+[[termin.wersja]]
+od = 2025-05-16
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wzor = { typ = "po_dniach", liczba = 7 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 96 ust. 12" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]

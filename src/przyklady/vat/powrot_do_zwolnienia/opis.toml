@@ -1,0 +1,19 @@
+pytanie = "Czy firma, która utraciła zwolnienie z VAT, może na dzień z wydruku do niego wrócić i od którego dnia? Stan liczy się na na_dzien z wydruku."
+dzien = "koniec_okresu"
+
+[pola]
+dzien_utraty = "dzień, w którym firma utraciła zwolnienie (przekroczenie limitu, rezygnacja albo wyłączenie)"
+przyczyna = "LIMIT, REZYGNACJA albo WYLACZENIE: co spowodowało utratę zwolnienia"
+sprzedaz_roku_utraty = "sprzedaż bez podatku w roku utraty; potrzebna tylko dla utraty w 2025 r. z powodu limitu albo rezygnacji"
+pierwsza_czynnosc = "dzień pierwszej czynności w 2025 r., gdy firma zaczęła działać w tym roku; brak, gdy działała wcześniej"
+
+[kwoty]
+
+[ustalenia]
+moze_wrocic = "Powrót do zwolnienia jest już możliwy na dzień z wydruku"
+najwczesniej = "Najwcześniejszy dzień, od którego można wrócić do zwolnienia"
+
+[odmowy]
+"vat.brak_sprzedazy_2025" = "utrata w 2025 r. z powodu limitu albo rezygnacji, a brak sprzedaży za 2025 r."
+"vat.powrot_po_rezygnacji_2025" = "rezygnacja w 2025 r., sprzedaż ponad dolny próg i w granicach górnego progu; przepis przejściowy tego nie rozstrzyga"
+"vat.powrot_zwolniony" = "firma już korzysta ze zwolnienia, więc do niego nie wraca"

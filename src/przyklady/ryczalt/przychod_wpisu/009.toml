@@ -1,0 +1,22 @@
+opis = "Firma czynna z VAT: VAT należny -1 zł jest ujemny, program odmawia wpisu."
+na_dzien = 2027-03-15
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "CZYNNY"
+
+[dane]
+kwota_dowodu = "100.00"
+vat_nalezny = "-1.00"
+
+[odmowa]
+kod = "ryczalt.vat_ujemny"
+pole = "vat_nalezny"
+z = ["dane.kwota_dowodu", "dane.vat_nalezny"]
+podstawy = []
+
+[autor]
+sesja = "173-E5-PrzykladyRyczaltZus"
+dzien = 2027-01-02

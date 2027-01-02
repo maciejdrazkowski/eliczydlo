@@ -13,6 +13,9 @@ OP_63_3 = Podstawa("DU/1997/926", "art. 63 § 3")
 # Art. 55 § 2: wpłata nie pokrywająca długu z odsetkami dzieli się proporcjonalnie na należność i odsetki.
 OP_55_2 = Podstawa("DU/1997/926", "art. 55 § 2")
 
+# Art. 49 § 1: raty, na jakie rozłożono podatek albo zaległość, obejmują należność i odsetki za zwłokę.
+OP_49_1 = Podstawa("DU/1997/926", "art. 49 § 1")
+
 # Art. 61 § 1 i 1a-1b, § 3 pkt 1: forma zapłaty podatku zależy od księgi, opłaty skarbowej i mikroprzedsiębiorcy.
 OP_61_1 = Podstawa("DU/1997/926", "art. 61 § 1")
 OP_61_1A = Podstawa("DU/1997/926", "art. 61 § 1a")
@@ -123,3 +126,49 @@ OP_81B_1_2B = Podstawa("DU/1997/926", "art. 81b § 1 pkt 2 lit. b")
 # Art. 81b § 1a i § 1f: jedna korekta w postępowaniu o unikanie opodatkowania, w 14 dni od doręczenia, z uzasadnieniem.
 OP_81B_1A = Podstawa("DU/1997/926", "art. 81b § 1a")
 OP_81B_1F = Podstawa("DU/1997/926", "art. 81b § 1f")
+
+# Ustawa o KAS, kontrola celno-skarbowa: korekta w jej trakcie (art. 62 ust. 4, 4c) i po wyniku (art. 82 ust. 3, 4, art. 83 ust. 1a, 1c).
+KAS_62_4 = Podstawa("DU/2016/1947", "art. 62 ust. 4")
+KAS_62_4C = Podstawa("DU/2016/1947", "art. 62 ust. 4c")
+KAS_82_3 = Podstawa("DU/2016/1947", "art. 82 ust. 3")
+KAS_82_4 = Podstawa("DU/2016/1947", "art. 82 ust. 4")
+KAS_83_1A = Podstawa("DU/2016/1947", "art. 83 ust. 1a")
+KAS_83_1C = Podstawa("DU/2016/1947", "art. 83 ust. 1c")
+
+# Art. 61b § 1 i § 2: wpłata na mikrorachunek podatkowy każdego podatnika, płatnika i urzędu oraz składnia jego numeru.
+OP_61B_1 = Podstawa("DU/1997/926", "art. 61b § 1")
+OP_61B_2 = Podstawa("DU/1997/926", "art. 61b § 2")
+
+# Art. 76b § 1a pkt 2 i § 1c pkt 2: zwrot podatku w 30 dni od deklaracji, a oprocentowanie po tym terminie.
+OP_76B_1A_PKT_2 = Podstawa("DU/1997/926", "art. 76b § 1a pkt 2")
+OP_76B_1C_PKT_2 = Podstawa("DU/1997/926", "art. 76b § 1c pkt 2")
+
+# Art. 77 § 1 pkt 1-6: terminy zwrotu nadpłaty według przyczyny powstania i dnia, od którego liczy się termin.
+OP_77_1_PKT_1 = Podstawa("DU/1997/926", "art. 77 § 1 pkt 1")
+OP_77_1_PKT_2 = Podstawa("DU/1997/926", "art. 77 § 1 pkt 2")
+OP_77_1_PKT_3 = Podstawa("DU/1997/926", "art. 77 § 1 pkt 3")
+OP_77_1_PKT_4 = Podstawa("DU/1997/926", "art. 77 § 1 pkt 4")
+OP_77_1_PKT_4A = Podstawa("DU/1997/926", "art. 77 § 1 pkt 4a")
+OP_77_1_PKT_5 = Podstawa("DU/1997/926", "art. 77 § 1 pkt 5")
+OP_77_1_PKT_5A = Podstawa("DU/1997/926", "art. 77 § 1 pkt 5a")
+OP_77_1_PKT_6 = Podstawa("DU/1997/926", "art. 77 § 1 pkt 6")
+
+# Art. 78 § 1 i § 2: nadpłata podlega oprocentowaniu jak zaległość, a nie podlega, gdy nie przekracza progu.
+OP_78_1 = Podstawa("DU/1997/926", "art. 78 § 1")
+OP_78_2 = Podstawa("DU/1997/926", "art. 78 § 2")
+
+# Art. 78 § 3: od kiedy przysługuje oprocentowanie przy każdej przyczynie nadpłaty.
+OP_78_3_PKT_1 = Podstawa("DU/1997/926", "art. 78 § 3 pkt 1")
+OP_78_3_PKT_3_LIT_A = Podstawa("DU/1997/926", "art. 78 § 3 pkt 3 lit. a")
+OP_78_3_PKT_3_LIT_B = Podstawa("DU/1997/926", "art. 78 § 3 pkt 3 lit. b")
+OP_78_3_PKT_3A = Podstawa("DU/1997/926", "art. 78 § 3 pkt 3a")
+OP_78_3_PKT_3B_LIT_A = Podstawa("DU/1997/926", "art. 78 § 3 pkt 3b lit. a")
+OP_78_3_PKT_3B_LIT_B = Podstawa("DU/1997/926", "art. 78 § 3 pkt 3b lit. b")
+OP_78_3_PKT_4 = Podstawa("DU/1997/926", "art. 78 § 3 pkt 4")
+OP_78_3_PKT_4A = Podstawa("DU/1997/926", "art. 78 § 3 pkt 4a")
+
+# Art. 22 ustawy zmieniającej (DU/2026/846): nadpłata ze skorygowanej deklaracji sprzed 1.10.2026 ma stare zasady oprocentowania.
+OP_22_DU_2026_846 = Podstawa("DU/2026/846", "art. 22")
+
+# Art. 87 ustawy o VAT: zwrot VAT ma własne terminy i oprocentowanie, więc pierwszeństwo ma ta ustawa.
+ART_87_VAT = Podstawa("DU/2004/535", "art. 87")

@@ -1,0 +1,23 @@
+opis = "Udział 2/1 w przychodzie spółki 100 zł: licznik większy od całości, program odmawia liczenia."
+na_dzien = 2027-03-15
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+przychod = "100.00"
+udzial_licznik = "2"
+udzial_mianownik = "1"
+
+[odmowa]
+kod = "ryczalt.udzial_poza_zakresem"
+pole = "udzial_licznik"
+z = ["dane.przychod", "dane.udzial_licznik", "dane.udzial_mianownik"]
+podstawy = []
+
+[autor]
+sesja = "173-E5-PrzykladyRyczaltZus"
+dzien = 2027-01-02

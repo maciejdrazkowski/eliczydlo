@@ -1,0 +1,37 @@
+opis = "Faktura zwolniona na podstawie art. 113 dostaje tylko adnotację o podstawie zwolnienia."
+na_dzien = 2027-06-14
+brak = ["przepis", "numer_ex"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+metoda_kasowa = false
+zwolnienie = "ART_113"
+nabywca_z_numerem_ex = false
+
+[[pominiete]]
+pole = "metoda_kasowa"
+powod = "warunek wyboru adnotacji, nie wchodzi do wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "zwolnienie"
+powod = "wybiera podstawę zwolnienia, nie wchodzi do wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "nabywca_z_numerem_ex"
+powod = "warunek wyboru adnotacji, nie wchodzi do wyniku"
+podstawy = []
+
+[ustalenia]
+sa_adnotacje = true
+podstawa_zwolnienia = "art. 113 ust. 1 i 9 ustawy o VAT"
+
+[autor]
+sesja = "170-E2-PrzykladyVatB"
+dzien = 2027-01-02

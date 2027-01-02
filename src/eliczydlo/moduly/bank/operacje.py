@@ -1,9 +1,7 @@
-"""Operacje modułu bank. Wyciągi dopiero wejdą w kroku N17, więc na razie nie ma żadnej operacji."""
+"""Operacje modułu bank: rachunki z N17-1-1. Operacje wyciągów dopisują się tu obok w swoich krokach."""
 
 from __future__ import annotations
 
-from typing import Never
+from eliczydlo.moduly.bank.operacje_rachunek import OPERACJE_RACHUNKU, OperacjaRachunku
 
-from eliczydlo.operacje.deklaracja import Operacja
-
-OPERACJE: tuple[Operacja[Never, Never, Never, Never], ...] = ()
+OPERACJE: tuple[OperacjaRachunku, ...] = OPERACJE_RACHUNKU

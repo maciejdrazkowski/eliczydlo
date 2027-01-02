@@ -1,0 +1,18 @@
+pytanie = "Które faktury wystawione jako zwolnione po utracie zwolnienia trzeba skorygować? Stan liczy się na dzień utraty zwolnienia."
+dzien = "dzien_zdarzenia"
+
+[pola]
+kolejnosc_utraty = "kolejność faktury z dnia utraty zwolnienia, liczona od 1"
+faktury = "lista faktur: id, kolejnosc (numer na liście), zwolniona (prawda, gdy wystawiono ją jako zwolnioną)"
+
+[kwoty]
+
+[ustalenia]
+"faktura.1" = "faktura nr 1 do korekty"
+"faktura.2" = "faktura nr 2 do korekty"
+"faktura.3" = "faktura nr 3 do korekty"
+"faktura.4" = "faktura nr 4 do korekty"
+korekta_potrzebna = "są faktury do korekty"
+
+[odmowy]
+"vat.tylko_czynny" = "firma zwolniona z VAT, reguła dotyczy tylko czynnego podatnika; bez wyniku"

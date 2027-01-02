@@ -303,6 +303,20 @@ wartosc = "0.20"
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28o ust. 1 pkt 2" }]
 
 [[termin]]
+klucz = "cit.zeznanie_termin"
+nazwa = "Termin złożenia i zapłaty zeznania CIT"
+gdzie_szukac = "art. 27 ust. 1 ustawy o CIT (DU/1992/86): do końca trzeciego miesiąca roku następnego, a podatek płaci się w tym samym terminie. Ustawa nie mówi inaczej, więc termin przesuwa się na dzień roboczy wg art. 12 § 5 Ordynacji podatkowej (DU/1997/926)"
+
+# Stan prawny tekstu DU/2026/554 (t.j. 18.03.2026), od którego program zna art. 27 ust. 1.
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 3, dzien = "ostatni" }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 27 ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
 klucz = "cit.zaliczka_dzien"
 nazwa = "Termin zaliczki CIT"
 gdzie_szukac = "art. 25 ust. 1a ustawy o CIT (DU/1992/86)"
@@ -422,3 +436,477 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/554"
 wartosc = "23"
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 8 ust. 3" }]
+
+[[fakt]]
+klucz = "cit.przecietne_wynagrodzenie_iii_kwartalu"
+nazwa = "Przeciętne miesięczne wynagrodzenie w sektorze przedsiębiorstw w trzecim kwartale"
+jednostka = "ZL"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "rok_kalendarzowy"
+gdzie_szukac = "obwieszczenie Prezesa GUS o przeciętnym miesięcznym wynagrodzeniu w sektorze przedsiębiorstw w trzecim kwartale, Monitor Polski, październik"
+
+# Kwota z trzeciego kwartału roku poprzedzającego rok podatkowy, bo art. 28c pkt 2a mierzy próg tym kwartałem.
+[[fakt.wersja]]
+od = 2026-01-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1992/86", jednostka = "art. 28c pkt 2a" }
+wartosc = "8854.61"
+podstawy = [{ eli = "MP/2025/1118", jednostka = "poz. 1118" }, { eli = "DU/1992/86", jednostka = "art. 28c pkt 2a" }]
+zbior = ["S3-011"]
+
+[[fakt.wersja]]
+od = 2027-01-01
+do = 2027-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1992/86", jednostka = "art. 28c pkt 2a" }
+wartosc = "9386.28"
+podstawy = [{ eli = "MP/2026/1032", jednostka = "poz. 1032" }, { eli = "DU/1992/86", jednostka = "art. 28c pkt 2a" }]
+zbior = ["S3-010"]
+
+[[termin]]
+klucz = "cit.estonski_termin_zawiadomienia"
+nazwa = "Zawiadomienie o wyborze ryczałtu od dochodów spółek"
+gdzie_szukac = "art. 28j ust. 1 pkt 7 ustawy o CIT (do końca pierwszego miesiąca pierwszego roku podatkowego)"
+
+# Termin przypada na koniec pierwszego miesiąca, a art. 12 § 5 Ordynacji przesuwa go z dnia wolnego na następny roboczy.
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 0, dzien = "ostatni" }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28j ust. 1 pkt 7" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+zbior = ["S3-003", "S2b-070"]
+
+[[termin]]
+klucz = "cit.estonski_termin_cit8e"
+nazwa = "Deklaracja CIT-8E za rok ryczałtu"
+gdzie_szukac = "art. 28r ust. 1 ustawy o CIT (do końca trzeciego miesiąca roku podatkowego)"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 3, dzien = "ostatni" }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28r ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+zbior = ["S3-065", "S2b-071"]
+
+[[termin]]
+klucz = "cit.estonski_termin_podzialu"
+nazwa = "Ryczałt od podzielonego zysku"
+gdzie_szukac = "art. 28t ust. 1 pkt 1 ustawy o CIT (koniec trzeciego miesiąca roku następnego po uchwale)"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 3, dzien = "ostatni" }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28t ust. 1 pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+zbior = ["S3-068"]
+
+[[termin]]
+klucz = "cit.estonski_termin_rozdysponowania"
+nazwa = "Ryczałt od rozdysponowanego zysku netto"
+gdzie_szukac = "art. 28t ust. 1 pkt 2 i art. 28r ust. 3 ustawy o CIT (koniec trzeciego miesiąca roku następnego po rozdysponowaniu)"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 3, dzien = "ostatni" }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28t ust. 1 pkt 2" }, { eli = "DU/1992/86", jednostka = "art. 28r ust. 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+zbior = ["S3-067", "S3-069"]
+
+[[termin]]
+klucz = "cit.estonski_termin_nieujawnionych"
+nazwa = "Ryczałt od nieujawnionych operacji gospodarczych"
+gdzie_szukac = "art. 28t ust. 1 pkt 3 ustawy o CIT (koniec trzeciego miesiąca roku następnego po zarachowaniu)"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 3, dzien = "ostatni" }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28t ust. 1 pkt 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+zbior = ["S3-070"]
+
+[[termin]]
+klucz = "cit.estonski_termin_jednorazowy"
+nazwa = "Jednorazowa zapłata ryczałtu od rozdysponowanego zysku"
+gdzie_szukac = "art. 28t ust. 2 ustawy o CIT (koniec trzeciego miesiąca roku następnego po ostatnim roku ryczałtu)"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 3, dzien = "ostatni" }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28t ust. 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+zbior = ["S3-073"]
+
+[[termin]]
+klucz = "cit.estonski_termin_miesieczny"
+nazwa = "Ryczałt od ukrytych zysków i wydatków niezwiązanych z działalnością"
+gdzie_szukac = "art. 28t ust. 1 pkt 4 ustawy o CIT (do 20. dnia miesiąca następującego po wypłacie, wydatku albo świadczeniu)"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28t ust. 1 pkt 4" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+zbior = ["S3-071"]
+
+[[termin]]
+klucz = "cit.estonski_termin_zmiany_wartosci"
+nazwa = "Ryczałt od zmiany wartości składników majątku"
+gdzie_szukac = "art. 28t ust. 1 pkt 5 ustawy o CIT (do 20. dnia miesiąca następującego po przejęciu, przekształceniu albo wkładzie)"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28t ust. 1 pkt 5" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+zbior = ["S3-072"]
+
+[[termin]]
+klucz = "cit.estonski_termin_przyspieszony"
+nazwa = "Zapłata ryczałtu przed dniem likwidacji, upadłości, przejęcia, zaprzestania albo ograniczenia działalności"
+gdzie_szukac = "art. 28t ust. 3 ustawy o CIT (termin upływa dniem poprzedzającym zdarzenie)"
+
+# Dzień poprzedzający zdarzenie nie przesuwa się na dzień roboczy, bo przepis liczy go wprost od zdarzenia.
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "przed_dniach", liczba = 1 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28t ust. 3" }]
+
+[[termin]]
+klucz = "cit.estonski_termin_oswiadczenia"
+nazwa = "Oświadczenie wspólnika o podmiotach, w których ma udziały"
+gdzie_szukac = "art. 28s ust. 1 ustawy o CIT (do końca pierwszego miesiąca każdego roku podatkowego)"
+
+# Termin bez przesunięcia: założenie ostrożne, bo adresatem jest spółka, a wcześniejszy dzień jest bezpieczniejszy.
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 0, dzien = "ostatni" }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28s ust. 1" }]
+
+[[termin]]
+klucz = "cit.estonski_termin_zmiany_oswiadczenia"
+nazwa = "Zmiana oświadczenia wspólnika o podmiotach"
+gdzie_szukac = "art. 28s ust. 1 ustawy o CIT (w terminie 14 dni od dnia zmiany)"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "po_dniach", liczba = 14 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28s ust. 1" }]
+
+[[termin]]
+klucz = "cit.estonski_termin_informacji_o_wspolniku"
+nazwa = "Informacja o wspólniku, który nie złożył oświadczenia"
+gdzie_szukac = "art. 28s ust. 4 ustawy o CIT (w terminie 30 dni od upływu terminu na oświadczenie)"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "po_dniach", liczba = 30 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28s ust. 4" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+zbior = ["S3-076"]
+
+[[termin]]
+klucz = "cit.estonski_termin_podatku_przejscia"
+nazwa = "Podatek przy zakończeniu ryczałtu, zapłata na koniec pierwszego miesiąca po ostatnim roku"
+gdzie_szukac = "art. 7aa ust. 5 pkt 1 ustawy o CIT (z końcem pierwszego miesiąca następującego po ostatnim roku ryczałtu)"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = "ostatni" }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 7aa ust. 5 pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "cit.estonski_termin_przeksztalcenia"
+nazwa = "Zeznanie i podatek od dochodu z przekształcenia w pierwszym roku ryczałtu"
+gdzie_szukac = "art. 7aa ust. 9 pkt 2 i 4 oraz art. 27 ust. 1 ustawy o CIT (koniec trzeciego miesiąca pierwszego roku ryczałtu)"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 2, dzien = "ostatni" }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 7aa ust. 9 pkt 2" }, { eli = "DU/1992/86", jednostka = "art. 7aa ust. 9 pkt 4" }, { eli = "DU/1992/86", jednostka = "art. 27 ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Ustawa wchodzi w życie 1.01.2027, a zdarzenie to 31.12.2026, więc początek wersji bierze się z tekstu ustawy.
+[[termin]]
+klucz = "cit.estonski_sprawozdanie_przejsciowe"
+nazwa = "Sprawozdanie finansowe przy wyborze ryczałtu przed wejściem w życie zmian"
+gdzie_szukac = "art. 5 ust. 1 ustawy z 5.11.2026 r. (DU/2026/1585), do dnia 31 stycznia 2027 r."
+
+[[termin.wersja]]
+od = 2026-11-30
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1585"
+wzor = { typ = "data_roku", lat_po = 1, miesiac = 1, dzien = 31 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2026/1585", jednostka = "art. 5 ust. 1" }]
+
+[[termin]]
+klucz = "cit.estonski_wklad_dzien_kursu"
+nazwa = "Dzień kursu euro przy wkładzie niepieniężnym"
+gdzie_szukac = "art. 28k ust. 1 pkt 5 lit. c ustawy o CIT (pierwszy dzień roboczy miesiąca poprzedzającego wniesienie wkładu)"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = -1, dzien = 1 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28k ust. 1 pkt 5 lit. c" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[fakt]]
+klucz = "cit.estonski_krotnosc_wynagrodzenia"
+nazwa = "Krotność średniego wynagrodzenia wspólnika, do której nie liczy się ukrytego zysku"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 28m ust. 4 pkt 1 ustawy o CIT (pięciokrotność średniego miesięcznego wynagrodzenia)"
+
+# Stan prawny tekstu DU/2026/554 (t.j. 18.03.2026), w którym ust. 4 pkt 1 ma tę treść.
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "5"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28m ust. 4 pkt 1" }]
+
+[[fakt]]
+klucz = "cit.estonski_udzial_mieszany"
+nazwa = "Udział wydatków na składnik używany także poza firmą, który nie jest ukrytym zyskiem"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 28m ust. 4 pkt 2 lit. b i ust. 4a pkt 2 ustawy o CIT (50 %)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "0.50"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28m ust. 4 pkt 2 lit. b" }, { eli = "DU/1992/86", jednostka = "art. 28m ust. 4a pkt 2" }]
+
+[[okres]]
+klucz = "cit.estonski_nowe_brzmienie"
+nazwa = "Brzmienie przepisów o ukrytych zyskach i wydatkach ryczałtu od roku podatkowego 2027"
+gdzie_szukac = "art. 4 ust. 2 ustawy z 5.11.2026 r. (DU/2026/1585): rok podatkowy rozpoczynający się po 31.12.2026"
+
+[[okres.wersja]]
+od = 2027-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2026/1585", jednostka = "art. 4 ust. 2" }
+podstawy = [{ eli = "DU/2026/1585", jednostka = "art. 4 ust. 2" }, { eli = "DU/2026/1585", jednostka = "art. 2 pkt 16" }, { eli = "DU/2026/1585", jednostka = "art. 6" }]
+
+# Warunki ryczałtu od dochodów spółek, art. 28j i 28c. Wartości wpisane z tekstu DU/1992/86 (t.j. 2026 poz. 554).
+[[fakt]]
+klucz = "cit.estonski_prog_pasywnych"
+nazwa = "Próg przychodów pasywnych w przychodach z poprzedniego roku, ryczałt od dochodów spółek"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 28j ust. 1 pkt 2 ustawy o CIT (mniej niż 50 % przychodów z poprzedniego roku)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "0.50"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28j ust. 1 pkt 2" }]
+
+[[fakt]]
+klucz = "cit.estonski_prog_powiazania"
+nazwa = "Próg udziału w kapitale, głosach albo zysku dla podmiotów powiązanych, ryczałt od dochodów spółek"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 28c pkt 1 ustawy o CIT (co najmniej 5 %)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "0.05"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28c pkt 1" }]
+
+[[fakt]]
+klucz = "cit.estonski_etaty_dni"
+nazwa = "Liczba dni zatrudnienia co najmniej 3 etatów w roku podatkowym, ryczałt od dochodów spółek"
+jednostka = "DNI"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 28j ust. 1 pkt 3 lit. a ustawy o CIT (co najmniej 300 dni w roku podatkowym)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "300"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28j ust. 1 pkt 3 lit. a" }]
+
+[[fakt]]
+klucz = "cit.estonski_etaty_udzial_dni"
+nazwa = "Udział dni zatrudnienia w roku podatkowym, gdy rok nie jest dwunastoma miesiącami kalendarzowymi, ryczałt od dochodów spółek"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 28j ust. 1 pkt 3 lit. a ustawy o CIT (co najmniej 82 % dni przypadających w roku podatkowym)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "0.82"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28j ust. 1 pkt 3 lit. a" }]
+
+[[fakt]]
+klucz = "cit.estonski_etaty"
+nazwa = "Liczba etatów zatrudnionych na umowę o pracę, ryczałt od dochodów spółek"
+jednostka = "SZTUKI"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 28j ust. 1 pkt 3 lit. a ustawy o CIT (co najmniej 3 osoby w przeliczeniu na pełne etaty)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "3"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28j ust. 1 pkt 3 lit. a" }]
+
+[[fakt]]
+klucz = "cit.estonski_osoby"
+nazwa = "Liczba osób z wydatkami na wynagrodzenia, ryczałt od dochodów spółek"
+jednostka = "SZTUKI"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 28j ust. 1 pkt 3 lit. b ustawy o CIT (co najmniej 3 osoby fizyczne)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "3"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28j ust. 1 pkt 3 lit. b" }]
+
+[[fakt]]
+klucz = "cit.estonski_krotnosc"
+nazwa = "Krotność przeciętnego wynagrodzenia w miesięcznych wydatkach na wynagrodzenia, ryczałt od dochodów spółek"
+jednostka = "SZTUKI"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 28j ust. 1 pkt 3 lit. b ustawy o CIT (co najmniej trzykrotność przeciętnego wynagrodzenia)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "3"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28j ust. 1 pkt 3 lit. b" }]
+
+[[fakt]]
+klucz = "cit.estonski_wzrost_etatow"
+nazwa = "Roczny wzrost zatrudnienia w etatach w latach startu, ryczałt od dochodów spółek"
+jednostka = "SZTUKI"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 28j ust. 2 pkt 2 ustawy o CIT (co najmniej 1 etat w pełnym wymiarze czasu pracy rocznie)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "1"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28j ust. 2 pkt 2" }]
+
+[[fakt]]
+klucz = "cit.estonski_lata_startu"
+nazwa = "Liczba lat podatkowych po roku rozpoczęcia, w których rośnie zatrudnienie, ryczałt od dochodów spółek"
+jednostka = "LATA"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 28j ust. 2 pkt 2 ustawy o CIT (2 lata podatkowe bezpośrednio po roku rozpoczęcia)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "2"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28j ust. 2 pkt 2" }]
+
+[[fakt]]
+klucz = "cit.estonski_osoby_maly"
+nazwa = "Liczba osób z wydatkami na umowy inne niż o pracę, mały podatnik, ryczałt od dochodów spółek"
+jednostka = "SZTUKI"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 28j ust. 3 pkt 2 ustawy o CIT (co najmniej 1 osoba fizyczna)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "1"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28j ust. 3 pkt 2" }]
+
+[[fakt]]
+klucz = "cit.estonski_krotnosc_maly"
+nazwa = "Krotność przeciętnego wynagrodzenia w wydatkach, mały podatnik w pierwszym roku, ryczałt od dochodów spółek"
+jednostka = "SZTUKI"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 28j ust. 3 pkt 2 ustawy o CIT (co najmniej przeciętne miesięczne wynagrodzenie)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "1"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28j ust. 3 pkt 2" }]
+
+[[fakt]]
+klucz = "cit.estonski_etaty_maly"
+nazwa = "Liczba etatów zatrudnionych na umowę o pracę, mały podatnik w pierwszym roku, ryczałt od dochodów spółek"
+jednostka = "SZTUKI"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 28j ust. 3 pkt 1 ustawy o CIT (co najmniej 1 osoba w przeliczeniu na pełne etaty)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "1"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28j ust. 3 pkt 1" }]
+

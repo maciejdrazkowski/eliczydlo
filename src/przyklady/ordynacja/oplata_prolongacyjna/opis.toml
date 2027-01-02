@@ -1,0 +1,21 @@
+pytanie = "Ile wynosi opłata prolongacyjna za odroczoną kwotę albo ratę, liczona od dnia po pierwotnym terminie do terminu raty? Stan liczy się na dzień wydania decyzji z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+kwota = "należność główna raty albo odroczonej kwoty, bez odsetek, w złotych"
+rodzaj = "rodzaj ulgi: PODATEK, ZALEGLOSC albo SKLADKA"
+termin_pierwotny = "termin płatności przed przesunięciem"
+podanie = "dzień złożenia wniosku o ulgę"
+termin_raty = "termin płatności raty albo odroczonej kwoty"
+decyzja = "dzień wydania decyzji"
+kleska_albo_wypadek_losowy = "czy ulga wynika z klęski żywiołowej albo wypadku losowego"
+podatek_panstwowy = "czy należność to podatek państwowy, a nie lokalny"
+
+[kwoty]
+oplata = "opłata prolongacyjna zaokrąglona do złotych od 50 groszy, w złotych"
+
+[ustalenia]
+
+[odmowy]
+"ordynacja.oplata_lokalna" = "należność to podatek lokalny, którego stawkę ustala uchwała gminy"
+"ordynacja.termin_raty_za_wczesny" = "termin raty jest przed pierwszym dniem, od którego liczy się opłatę"

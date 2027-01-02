@@ -9,9 +9,10 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import Enum
 from types import UnionType
-from typing import Union, cast, get_args, get_origin, get_type_hints
+from typing import Union, assert_never, cast, get_args, get_origin, get_type_hints
 
-from eliczydlo.przepisy.kalendarz import dni_wolne
+from eliczydlo.przepisy.kalendarz import czy_roboczy, dni_wolne
+from eliczydlo.przepisy.terminy import DataRoku, DzienMiesiaca, JednostkaOdstepu, Odstep, Przesuniecie, TegoDnia, Wzor
 from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, Opodatkowanie, StatusVat
 from eliczydlo.silnik.kwoty import Jednostka
 from eliczydlo.silnik.licz import Przebieg, przebieg
@@ -20,7 +21,7 @@ from eliczydlo.silnik.okres import Okres
 from eliczydlo.silnik.podstawa import Brzmienie, Podstawa, Przepisy, Stosowanie, Tabela, Termin, Wartosc, WierszTabeli
 from eliczydlo.silnik.slad import Kwota, Ustalenie
 from eliczydlo.silnik.wybor import Brak, Wiersz, Wybor
-from przyklady.format import FaktPrzykladu, Przyklad
+from przyklady.format import KWOTA_NAPISU, FaktPrzykladu, Przyklad
 
 USTAWA_O_DNIACH_WOLNYCH = "DU/1951/28"
 
@@ -68,6 +69,10 @@ class PrzepisySledzone:
         stosowanie = self._bazowe.obowiazuje(klucz, dzien)
         self._zapamietaj(stosowanie.podstawy)
         return stosowanie
+
+    def wzor_terminu(self, klucz: str, dzien: date) -> tuple[Wzor, Przesuniecie, Wzor | None]:
+        # Wzór nie jest odczytem wartości, więc nie wchodzi do odczytów.
+        return self._bazowe.wzor_terminu(klucz, dzien)
 
     def brzmienie(self, podstawa: Podstawa, dzien: date) -> Brzmienie:
         # Brzmienie nie jest kluczem faktu, więc nie wchodzi do odczytów.
@@ -184,6 +189,9 @@ def _wartosc_pola(pole: str, wartosc: object, typ: object) -> object:
         if not isinstance(wartosc, Mapping):
             raise ValueError(f"Pole {pole} ma być tabelą, a jest {wartosc!r}.")
         return zbuduj_dane(typ, wartosc)
+    if typ in (Decimal, int) and isinstance(wartosc, str) and KWOTA_NAPISU.fullmatch(wartosc):
+        # Napis z liczbą zostaje napisem w `[dane]`, a pole liczbowe zamienia go tu, bo tu zna typ pola.
+        wartosc = Decimal(wartosc)
     if typ is Decimal and isinstance(wartosc, Decimal):
         return wartosc
     if typ is int and isinstance(wartosc, Decimal) and wartosc == wartosc.to_integral_value():
@@ -309,27 +317,91 @@ def _porownaj_czesc_terminu(p: Przyklad, fakt: FaktPrzykladu, dzien: date, przep
         return [f"{p.id}: fakt {fakt.klucz}: nieznana część terminu {fakt.czesc}"]
     try:
         termin = przepisy.termin(fakt.klucz, dzien)
+        wzor, _, _ = przepisy.wzor_terminu(fakt.klucz, dzien)
     except (KeyError, ValueError, Odmowa) as blad:
         return [f"{p.id}: fakt {fakt.klucz}: {blad}"]
-    ustawowy = termin.dzien_ustawowy
-    if fakt.czesc == "dzien":
-        prawda = ustawowy.day
-    elif fakt.czesc == "miesiac":
-        prawda = ustawowy.month
-    elif fakt.czesc == "miesiecy_po":
-        prawda = (ustawowy.year - dzien.year) * 12 + ustawowy.month - dzien.month
-    elif fakt.czesc == "lat_po":
-        prawda = ustawowy.year - dzien.year
-    else:
-        # Liczba dotyczy dni albo lat, zależnie od wzoru terminu, a `Termin` tej jednostki nie niesie.
-        # Zgodność z którąkolwiek z nich wystarcza, więc to jest ograniczenie kontroli.
-        dni, lata = (ustawowy - dzien).days, ustawowy.year - dzien.year
-        if Decimal(dni) == fakt.wartosc or Decimal(lata) == fakt.wartosc:
-            return []
-        return [f"{p.id}: fakt {fakt.klucz} część liczba ma {fakt.wartosc}, termin daje {dni} dni albo {lata} lat"]
-    if Decimal(prawda) != fakt.wartosc:
+    try:
+        prawda = _czesc_wzoru(wzor, fakt.czesc, dzien, termin.dzien_ustawowy)
+    except ValueError as blad:
+        return [f"{p.id}: fakt {fakt.klucz}: {blad}"]
+    if prawda != fakt.wartosc:
         return [f"{p.id}: fakt {fakt.klucz} część {fakt.czesc} ma {fakt.wartosc}, termin daje {prawda}"]
     return []
+
+
+def _czesc_wzoru(wzor: Wzor, czesc: str, zdarzenie: date, ustawowy: date) -> Decimal:
+    """Wielkość z czesci faktu policzona z dnia ustawowego wzoru i jego rodzaju.
+
+    Część musi być parametrem tego rodzaju wzoru. Liczba odstępu idzie w jednostce wzoru, np. tygodniach albo
+    dniach roboczych, a `Termin` jednostki nie niesie, więc bierze się ją z `wzor`.
+    """
+    if czesc == "dzien" and not isinstance(wzor, TegoDnia):
+        return Decimal(ustawowy.day)
+    if czesc == "miesiac" and isinstance(wzor, DzienMiesiaca | DataRoku):
+        return Decimal(ustawowy.month)
+    if czesc == "miesiecy_po" and isinstance(wzor, DzienMiesiaca):
+        return Decimal(_miesiecy_miedzy(zdarzenie, ustawowy))
+    if czesc == "lat_po" and isinstance(wzor, DataRoku):
+        return Decimal(ustawowy.year - zdarzenie.year)
+    if czesc == "liczba" and isinstance(wzor, Odstep):
+        return Decimal(_liczba_odstepu(wzor, zdarzenie, ustawowy))
+    raise ValueError(f"część {czesc} nie jest parametrem wzoru terminu {_rodzaj_wzoru(wzor)}")
+
+
+def _rodzaj_wzoru(wzor: Wzor) -> str:
+    match wzor:
+        case DzienMiesiaca():
+            return "dzień miesiąca"
+        case DataRoku():
+            return "data roku"
+        case Odstep():
+            return f"odstęp ({wzor.jednostka.value})"
+        case TegoDnia():
+            return "tego dnia"
+
+
+def _miesiecy_miedzy(zdarzenie: date, ustawowy: date) -> int:
+    return (ustawowy.year - zdarzenie.year) * 12 + ustawowy.month - zdarzenie.month
+
+
+def _liczba_odstepu(odstep: Odstep, zdarzenie: date, ustawowy: date) -> int:
+    """Liczba jednostek odstępu, zawsze dodatnia; kierunek `wstecz` zmienia tylko znak różnicy dat."""
+    kierunek = -1 if odstep.wstecz else 1
+    match odstep.jednostka:
+        case JednostkaOdstepu.DNI:
+            return (ustawowy - zdarzenie).days * kierunek
+        case JednostkaOdstepu.TYGODNIE:
+            dni = (ustawowy - zdarzenie).days
+            if dni % 7:
+                raise ValueError(f"termin {ustawowy} nie wypada w pełnych tygodniach od {zdarzenie}")
+            return dni // 7 * kierunek
+        case JednostkaOdstepu.MIESIACE:
+            return _miesiecy_miedzy(zdarzenie, ustawowy) * kierunek
+        case JednostkaOdstepu.LATA:
+            miesiace = _miesiecy_miedzy(zdarzenie, ustawowy)
+            if miesiace % 12:
+                raise ValueError(f"termin {ustawowy} nie wypada w pełnych latach od {zdarzenie}")
+            return miesiace // 12 * kierunek
+        case JednostkaOdstepu.DNI_ROBOCZE:
+            return _dni_miedzy(zdarzenie, ustawowy, czy_roboczy)
+        case JednostkaOdstepu.DNI_POWSZEDNIE:
+            return _dni_miedzy(zdarzenie, ustawowy, _czy_powszedni)
+        case _:
+            assert_never(odstep.jednostka)
+
+
+def _dni_miedzy(zdarzenie: date, ustawowy: date, liczony: Callable[[date], bool]) -> int:
+    """Liczba dni liczonych w kierunku terminu. Dzień ustawowy wchodzi do liczby, dzień zdarzenia nie."""
+    if ustawowy >= zdarzenie:
+        dni = [zdarzenie + timedelta(days=i) for i in range(1, (ustawowy - zdarzenie).days + 1)]
+    else:
+        dni = [ustawowy + timedelta(days=i) for i in range((zdarzenie - ustawowy).days)]
+    return sum(1 for dzien in dni if liczony(dzien))
+
+
+def _czy_powszedni(dzien: date) -> bool:
+    # Powszedni to poniedziałek do soboty poza świętem. Sobota się liczy, niedziela nie.
+    return dzien.weekday() < 6 and dzien not in dni_wolne(dzien.year)
 
 
 def _wartosc_przepisu(przepisy: Przepisy, klucz: str, dzien: date) -> object:
@@ -481,6 +553,9 @@ class PrzepisyZmienione:
         if klucz != self._klucz:
             return stosowanie
         return replace(stosowanie, obowiazuje=not stosowanie.obowiazuje)
+
+    def wzor_terminu(self, klucz: str, dzien: date) -> tuple[Wzor, Przesuniecie, Wzor | None]:
+        return self._bazowe.wzor_terminu(klucz, dzien)
 
     def brzmienie(self, podstawa: Podstawa, dzien: date) -> Brzmienie:
         return self._bazowe.brzmienie(podstawa, dzien)

@@ -259,3 +259,12 @@ kontrola_celno_skarbowa|KARTOTEKA|ordynacja
 doradca_odpowiedz|DZIENNIK|doradca
 doradca_decyzja|DZIENNIK|doradca
 doradca_dowod|DECYZJA|doradca
+rachunek_bankowy|KARTOTEKA|bank
+kontrahent_sprawdzenie|DZIENNIK|bank
+zawiadomienie_zaw_nr|DOKUMENT|bank
+wyciag|DZIENNIK|bank
+wyciag_pozycja|DZIENNIK|bank
+wyciag_rozjazd_decyzja|DECYZJA|bank
+wyciag_pozycja_decyzja|DECYZJA|bank
+wyciag_pozycja_wplata|DECYZJA|bank
+bank_regula|KARTOTEKA|bank

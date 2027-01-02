@@ -1,0 +1,27 @@
+opis = "Wpłaty na IKZE równe -1 zł: program odmawia, bo kwota wpłat nie może być ujemna."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+wplaty = "-1.00"
+prowadzi_dzialalnosc = false
+
+[[pominiete]]
+pole = "prowadzi_dzialalnosc"
+powod = "odmowa zapada przed liczeniem limitu"
+podstawy = []
+
+[odmowa]
+kod = "pit.kwota_ujemna"
+pole = "wplaty"
+z = ["dane.wplaty"]
+podstawy = []
+
+[autor]
+sesja = "172-E4-PrzykladyPitB"
+dzien = 2027-01-02

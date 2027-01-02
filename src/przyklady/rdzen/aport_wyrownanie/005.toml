@@ -1,0 +1,27 @@
+opis = "Jednoosobowa działalność nie wnosi wkładu do spółki z o.o., więc reguła nie ma zastosowania."
+na_dzien = 2027-03-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+wartosc_wkladu = "50000.00"
+wartosc_zbywcza = "30000.00"
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 175 § 1"
+cytat = "Jeżeli wartość wkładów niepieniężnych została znacznie zawyżona"
+tekst = "DU-2000-1037.tj-2024-18.txt:4105"
+
+[odmowa]
+kod = "rdzen.aport_tylko_spolka"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "133-P5-PrzykladyRdzen"
+dzien = 2027-01-02

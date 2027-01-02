@@ -1,0 +1,383 @@
+"""SQL kartoteki składek właściciela: okresy, zakresy, zmiany i podstawa etatu. Zapisy idą tylko przez te funkcje."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date, datetime
+from decimal import Decimal
+
+from eliczydlo.moduly.zus.dane_kartoteka import OkresOsoby, OkresWspolnika, RodzajWspolnika, Skladka
+from eliczydlo.silnik.baza.chwila import chwila_utc
+from eliczydlo.silnik.kwoty import z_groszy
+from eliczydlo.silnik.okres import Okres
+
+# Koniec okresu otwartego w porównaniach. Daty są tekstem RRRR-MM-DD, więc porządek tekstowy wystarcza.
+_BEZ_KONCA = "9999-12-31"
+
+# Wiersze tak jak je zwracają zapytania z tego pliku.
+type _SurowyOkres = tuple[int, int, str, str, str | None, str | None, int | None, int | None]
+type _SurowyOkresWspolnika = tuple[int, int, str, str | None, str, str | None, str | None, int | None, int | None, int | None]
+
+_KOLUMNY_OKRESU = 'id, osoba_id, kod_tytulu, od, "do", zgloszono, podstawa_deklarowana_gr, wspolpracuje_z_osoba_id'
+_KOLUMNY_WSPOLNIKA = 'id, osoba_id, rodzaj, kod_tytulu, od, "do", zgloszono, chorobowa, wniosek_er, podstawa_deklarowana_gr'
+
+
+def _data(tekst: str | None) -> date | None:
+    return None if tekst is None else date.fromisoformat(tekst)
+
+
+def _flaga(wartosc: int | None) -> bool | None:
+    return None if wartosc is None else wartosc == 1
+
+
+def _bit(wartosc: bool | None) -> int | None:
+    return None if wartosc is None else int(wartosc)
+
+
+def _kwota(grosze: int | None) -> Decimal | None:
+    return None if grosze is None else z_groszy(grosze)
+
+
+def _zakres(conn: sqlite3.Connection, okres_id: int) -> tuple[Skladka, ...]:
+    wiersze: list[tuple[str]] = conn.execute(
+        "SELECT skladka FROM zakres_skladek WHERE okres_ubezpieczenia_id = ? AND wycofano IS NULL ORDER BY id",
+        (okres_id,),
+    ).fetchall()
+    return tuple(Skladka(skladka) for (skladka,) in wiersze)
+
+
+def _okres_osoby(conn: sqlite3.Connection, wiersz: _SurowyOkres) -> OkresOsoby:
+    okres_id, osoba_id, kod, od, do, zgloszono, podstawa_gr, wspolpracuje_z = wiersz
+    return OkresOsoby(
+        id=okres_id,
+        osoba_id=osoba_id,
+        kod_tytulu=kod,
+        od=date.fromisoformat(od),
+        do=_data(do),
+        zgloszono=_data(zgloszono),
+        zakres=_zakres(conn, okres_id),
+        podstawa_deklarowana=_kwota(podstawa_gr),
+        wspolpracuje_z_osoba_id=wspolpracuje_z,
+    )
+
+
+def _okres_wspolnika(wiersz: _SurowyOkresWspolnika) -> OkresWspolnika:
+    okres_id, osoba_id, rodzaj, kod, od, do, zgloszono, chorobowa, wniosek_er, podstawa_gr = wiersz
+    return OkresWspolnika(
+        id=okres_id,
+        osoba_id=osoba_id,
+        rodzaj=RodzajWspolnika(rodzaj),
+        kod_tytulu=kod,
+        od=date.fromisoformat(od),
+        do=_data(do),
+        zgloszono=_data(zgloszono),
+        chorobowa=_flaga(chorobowa),
+        wniosek_er=_flaga(wniosek_er),
+        podstawa_deklarowana=_kwota(podstawa_gr),
+    )
+
+
+def wczytaj_okres(conn: sqlite3.Connection, okres_id: int) -> OkresOsoby | None:
+    wiersz: _SurowyOkres | None = conn.execute(
+        f"SELECT {_KOLUMNY_OKRESU} FROM okres_ubezpieczenia WHERE id = ?", (okres_id,)
+    ).fetchone()
+    return None if wiersz is None else _okres_osoby(conn, wiersz)
+
+
+def okresy_osoby(conn: sqlite3.Connection, osoba_id: int, okres: Okres) -> tuple[OkresOsoby, ...]:
+    wiersze: list[_SurowyOkres] = conn.execute(
+        f'SELECT {_KOLUMNY_OKRESU} FROM okres_ubezpieczenia '
+        'WHERE osoba_id = ? AND wycofano IS NULL AND od <= ? AND COALESCE("do", ?) >= ? ORDER BY od, id',
+        (osoba_id, okres.do.isoformat(), _BEZ_KONCA, okres.od.isoformat()),
+    ).fetchall()
+    return tuple(_okres_osoby(conn, wiersz) for wiersz in wiersze)
+
+
+def nakladajace_okresy(
+    conn: sqlite3.Connection, osoba_id: int, od: date, do: date | None, pomin_id: int | None
+) -> tuple[OkresOsoby, ...]:
+    wiersze: list[_SurowyOkres] = conn.execute(
+        f'SELECT {_KOLUMNY_OKRESU} FROM okres_ubezpieczenia '
+        'WHERE osoba_id = ? AND wycofano IS NULL AND id <> ? AND od <= ? AND COALESCE("do", ?) >= ? ORDER BY od, id',
+        (osoba_id, pomin_id or -1, do.isoformat() if do else _BEZ_KONCA, _BEZ_KONCA, od.isoformat()),
+    ).fetchall()
+    return tuple(_okres_osoby(conn, wiersz) for wiersz in wiersze)
+
+
+def drugi_wlasciciel_okresu(conn: sqlite3.Connection, osoba_id: int, od: date, do: date | None) -> int | None:
+    # Właściciel JDG to osoba z rolą `wlasciciel` z okresem ubezpieczenia w tych dniach (Y07-27).
+    wiersz: tuple[int] | None = conn.execute(
+        "SELECT ok.osoba_id FROM okres_ubezpieczenia ok JOIN osoba o ON o.id = ok.osoba_id "
+        "WHERE o.rola = 'wlasciciel' AND ok.osoba_id <> ? AND ok.wycofano IS NULL AND ok.od <= ? "
+        'AND COALESCE(ok."do", ?) >= ? ORDER BY ok.osoba_id LIMIT 1',
+        (osoba_id, do.isoformat() if do else _BEZ_KONCA, _BEZ_KONCA, od.isoformat()),
+    ).fetchone()
+    return None if wiersz is None else int(wiersz[0])
+
+
+def wspolnicy_nakladajace(conn: sqlite3.Connection, od: date, do: date | None) -> tuple[int, ...]:
+    # Wspólnik płaci za okres, którego dotyka jego okno, więc liczy się każdy z wspólnym dniem, a osoba raz.
+    wiersze: list[tuple[int]] = conn.execute(
+        'SELECT DISTINCT osoba_id FROM wspolnik WHERE osoba_id IS NOT NULL AND od <= ? AND COALESCE("do", ?) >= ? '
+        "ORDER BY osoba_id",
+        (do.isoformat() if do else _BEZ_KONCA, _BEZ_KONCA, od.isoformat()),
+    ).fetchall()
+    return tuple(osoba for (osoba,) in wiersze)
+
+
+def dodaj_okres(
+    conn: sqlite3.Connection,
+    *,
+    osoba_id: int,
+    kod_tytulu: str,
+    od: date,
+    do: date | None,
+    zgloszono: date | None,
+    podstawa_zdrowotnej: PodstawaZdrowotnej,
+    podstawa_gr: int | None,
+    wspolpracuje_z: int | None,
+    teraz: datetime,
+) -> int:
+    kursor = conn.execute(
+        'INSERT INTO okres_ubezpieczenia (osoba_id, kod_tytulu, od, "do", zgloszono, podstawa_zdrowotnej, '
+        "podstawa_deklarowana_gr, wspolpracuje_z_osoba_id, utworzono) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            osoba_id,
+            kod_tytulu,
+            od.isoformat(),
+            _iso(do),
+            _iso(zgloszono),
+            podstawa_zdrowotnej.value,
+            podstawa_gr,
+            wspolpracuje_z,
+            chwila_utc(teraz),
+        ),
+    )
+    return int(kursor.lastrowid or 0)
+
+
+def popraw_okres(
+    conn: sqlite3.Connection,
+    okres_id: int,
+    *,
+    osoba_id: int,
+    kod_tytulu: str,
+    od: date,
+    do: date | None,
+    zgloszono: date | None,
+    podstawa_zdrowotnej: PodstawaZdrowotnej,
+    podstawa_gr: int | None,
+    wspolpracuje_z: int | None,
+) -> None:
+    conn.execute(
+        'UPDATE okres_ubezpieczenia SET osoba_id = ?, kod_tytulu = ?, od = ?, "do" = ?, zgloszono = ?, '
+        "podstawa_zdrowotnej = ?, podstawa_deklarowana_gr = ?, wspolpracuje_z_osoba_id = ? WHERE id = ?",
+        (
+            osoba_id,
+            kod_tytulu,
+            od.isoformat(),
+            _iso(do),
+            _iso(zgloszono),
+            podstawa_zdrowotnej.value,
+            podstawa_gr,
+            wspolpracuje_z,
+            okres_id,
+        ),
+    )
+
+
+def ustaw_koniec_okresu(conn: sqlite3.Connection, okres_id: int, do: date) -> None:
+    conn.execute('UPDATE okres_ubezpieczenia SET "do" = ? WHERE id = ?', (do.isoformat(), okres_id))
+
+
+def wycofaj_zakres(conn: sqlite3.Connection, okres_id: int, teraz: datetime) -> None:
+    # Zakres nie usuwa się, więc poprawka zaznacza stare wiersze datą zamiast je kasować.
+    conn.execute(
+        "UPDATE zakres_skladek SET wycofano = ? WHERE okres_ubezpieczenia_id = ? AND wycofano IS NULL",
+        (chwila_utc(teraz), okres_id),
+    )
+
+
+def dodaj_zakres(conn: sqlite3.Connection, okres_id: int, skladka: Skladka, teraz: datetime) -> None:
+    conn.execute(
+        "INSERT INTO zakres_skladek (okres_ubezpieczenia_id, skladka, utworzono) VALUES (?, ?, ?)",
+        (okres_id, skladka.value, chwila_utc(teraz)),
+    )
+
+
+def wczytaj_okres_wspolnika(conn: sqlite3.Connection, okres_id: int) -> OkresWspolnika | None:
+    wiersz: _SurowyOkresWspolnika | None = conn.execute(
+        f"SELECT {_KOLUMNY_WSPOLNIKA} FROM okres_wspolnika WHERE id = ?", (okres_id,)
+    ).fetchone()
+    return None if wiersz is None else _okres_wspolnika(wiersz)
+
+
+def okresy_wspolnika(conn: sqlite3.Connection, osoba_id: int, okres: Okres) -> tuple[OkresWspolnika, ...]:
+    wiersze: list[_SurowyOkresWspolnika] = conn.execute(
+        f"SELECT {_KOLUMNY_WSPOLNIKA} FROM okres_wspolnika "
+        'WHERE osoba_id = ? AND wycofano IS NULL AND od <= ? AND COALESCE("do", ?) >= ? ORDER BY od, id',
+        (osoba_id, okres.do.isoformat(), _BEZ_KONCA, okres.od.isoformat()),
+    ).fetchall()
+    return tuple(_okres_wspolnika(wiersz) for wiersz in wiersze)
+
+
+def nakladajace_okresy_wspolnika(
+    conn: sqlite3.Connection,
+    osoba_id: int,
+    rodzaj: RodzajWspolnika,
+    od: date,
+    do: date | None,
+    pomin_id: int | None,
+) -> tuple[OkresWspolnika, ...]:
+    wiersze: list[_SurowyOkresWspolnika] = conn.execute(
+        f"SELECT {_KOLUMNY_WSPOLNIKA} FROM okres_wspolnika "
+        'WHERE osoba_id = ? AND rodzaj = ? AND wycofano IS NULL AND id <> ? AND od <= ? AND COALESCE("do", ?) >= ? '
+        "ORDER BY od, id",
+        (osoba_id, rodzaj.value, pomin_id or -1, do.isoformat() if do else _BEZ_KONCA, _BEZ_KONCA, od.isoformat()),
+    ).fetchall()
+    return tuple(_okres_wspolnika(wiersz) for wiersz in wiersze)
+
+
+def drugi_jednoosobowa_zoo(conn: sqlite3.Connection, osoba_id: int, od: date, do: date | None) -> int | None:
+    # Kontrola drugiego właściciela spółki z o.o.: inna osoba z jednoosobową zoo w tych dniach.
+    wiersz: tuple[int] | None = conn.execute(
+        "SELECT osoba_id FROM okres_wspolnika WHERE rodzaj = 'jednoosobowa_zoo' AND osoba_id <> ? "
+        'AND wycofano IS NULL AND od <= ? AND COALESCE("do", ?) >= ? ORDER BY osoba_id LIMIT 1',
+        (osoba_id, do.isoformat() if do else _BEZ_KONCA, _BEZ_KONCA, od.isoformat()),
+    ).fetchone()
+    return None if wiersz is None else int(wiersz[0])
+
+
+def dodaj_okres_wspolnika(
+    conn: sqlite3.Connection,
+    *,
+    osoba_id: int,
+    rodzaj: RodzajWspolnika,
+    kod_tytulu: str | None,
+    od: date,
+    do: date | None,
+    zgloszono: date | None,
+    chorobowa: bool | None,
+    wniosek_er: bool | None,
+    podstawa_gr: int | None,
+    teraz: datetime,
+) -> int:
+    kursor = conn.execute(
+        'INSERT INTO okres_wspolnika (osoba_id, rodzaj, kod_tytulu, od, "do", zgloszono, chorobowa, wniosek_er, '
+        "podstawa_deklarowana_gr, utworzono) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            osoba_id,
+            rodzaj.value,
+            kod_tytulu,
+            od.isoformat(),
+            _iso(do),
+            _iso(zgloszono),
+            _bit(chorobowa),
+            _bit(wniosek_er),
+            podstawa_gr,
+            chwila_utc(teraz),
+        ),
+    )
+    return int(kursor.lastrowid or 0)
+
+
+def popraw_okres_wspolnika(
+    conn: sqlite3.Connection,
+    okres_id: int,
+    *,
+    osoba_id: int,
+    rodzaj: RodzajWspolnika,
+    kod_tytulu: str | None,
+    od: date,
+    do: date | None,
+    zgloszono: date | None,
+    chorobowa: bool | None,
+    wniosek_er: bool | None,
+    podstawa_gr: int | None,
+) -> None:
+    conn.execute(
+        'UPDATE okres_wspolnika SET osoba_id = ?, rodzaj = ?, kod_tytulu = ?, od = ?, "do" = ?, zgloszono = ?, '
+        "chorobowa = ?, wniosek_er = ?, podstawa_deklarowana_gr = ? WHERE id = ?",
+        (
+            osoba_id,
+            rodzaj.value,
+            kod_tytulu,
+            od.isoformat(),
+            _iso(do),
+            _iso(zgloszono),
+            _bit(chorobowa),
+            _bit(wniosek_er),
+            podstawa_gr,
+            okres_id,
+        ),
+    )
+
+
+def dodaj_zmiane_chorobowej(conn: sqlite3.Connection, okres_id: int, od: date, chorobowa: bool, teraz: datetime) -> int:
+    kursor = conn.execute(
+        "INSERT INTO okres_wspolnika_chorobowa (okres_wspolnika_id, od, chorobowa, utworzono) VALUES (?, ?, ?, ?)",
+        (okres_id, od.isoformat(), int(chorobowa), chwila_utc(teraz)),
+    )
+    return int(kursor.lastrowid or 0)
+
+
+def ostatnia_zmiana_chorobowej(conn: sqlite3.Connection, okres_id: int, dzien: date) -> bool | None:
+    # Zmiana z cofnięciem i cofnięta zmiana się nie liczą. Zmiana działa od swojego pierwszego dnia.
+    wiersz: tuple[int] | None = conn.execute(
+        "SELECT c.chorobowa FROM okres_wspolnika_chorobowa c WHERE c.okres_wspolnika_id = ? AND c.od <= ? "
+        "AND c.cofa_id IS NULL AND NOT EXISTS (SELECT 1 FROM okres_wspolnika_chorobowa x WHERE x.cofa_id = c.id) "
+        "ORDER BY c.od DESC, c.id DESC LIMIT 1",
+        (okres_id, dzien.isoformat()),
+    ).fetchone()
+    return None if wiersz is None else wiersz[0] == 1
+
+
+def dodaj_zmiane_tytulu(conn: sqlite3.Connection, okres_id: int, od: date, tytul: TytulSkladek, teraz: datetime) -> int:
+    kursor = conn.execute(
+        "INSERT INTO okres_wspolnika_tytul (okres_wspolnika_id, od, tytul, utworzono) VALUES (?, ?, ?, ?)",
+        (okres_id, od.isoformat(), tytul.value, chwila_utc(teraz)),
+    )
+    return int(kursor.lastrowid or 0)
+
+
+def ostatni_tytul(conn: sqlite3.Connection, okres_id: int, dzien: date) -> TytulSkladek | None:
+    wiersz: tuple[str] | None = conn.execute(
+        "SELECT t.tytul FROM okres_wspolnika_tytul t WHERE t.okres_wspolnika_id = ? AND t.od <= ? "
+        "AND t.cofa_id IS NULL AND NOT EXISTS (SELECT 1 FROM okres_wspolnika_tytul x WHERE x.cofa_id = t.id) "
+        "ORDER BY t.od DESC, t.id DESC LIMIT 1",
+        (okres_id, dzien.isoformat()),
+    ).fetchone()
+    return None if wiersz is None else TytulSkladek(wiersz[0])
+
+
+def osoby_wspolpracujace(conn: sqlite3.Connection, platnik_id: int, miesiac: Okres) -> tuple[int, ...]:
+    wiersze: list[tuple[int]] = conn.execute(
+        "SELECT DISTINCT ok.osoba_id FROM okres_ubezpieczenia ok WHERE ok.wycofano IS NULL "
+        'AND ok.wspolpracuje_z_osoba_id = ? AND ok.od <= ? AND COALESCE(ok."do", ?) >= ? ORDER BY ok.osoba_id',
+        (platnik_id, miesiac.do.isoformat(), _BEZ_KONCA, miesiac.od.isoformat()),
+    ).fetchall()
+    return tuple(osoba for (osoba,) in wiersze)
+
+
+def bez_platnika_w_miesiacu(conn: sqlite3.Connection, miesiac: Okres) -> bool:
+    # Osoba współpracująca bez płatnika nie może wypaść po cichu z DRA, więc wykrycie jest odmową.
+    wiersz: tuple[int] | None = conn.execute(
+        "SELECT 1 FROM okres_ubezpieczenia ok JOIN osoba o ON o.id = ok.osoba_id "
+        "WHERE o.rola = 'osoba_wspolpracujaca' AND ok.wspolpracuje_z_osoba_id IS NULL AND ok.wycofano IS NULL "
+        'AND ok.od <= ? AND COALESCE(ok."do", ?) >= ? LIMIT 1',
+        (miesiac.do.isoformat(), _BEZ_KONCA, miesiac.od.isoformat()),
+    ).fetchone()
+    return wiersz is not None
+
+
+def podstawa_etatu_gr(conn: sqlite3.Connection, osoba_id: int, dzien: date) -> int | None:
+    wiersz: tuple[int] | None = conn.execute(
+        "SELECT kwota_gr FROM podstawa_etatu WHERE osoba_id = ? AND wycofano IS NULL AND od <= ? "
+        'AND COALESCE("do", ?) >= ? ORDER BY od DESC, id DESC LIMIT 1',
+        (osoba_id, dzien.isoformat(), _BEZ_KONCA, dzien.isoformat()),
+    ).fetchone()
+    return None if wiersz is None else int(wiersz[0])
+
+
+def _iso(dzien: date | None) -> str | None:
+    return None if dzien is None else dzien.isoformat()

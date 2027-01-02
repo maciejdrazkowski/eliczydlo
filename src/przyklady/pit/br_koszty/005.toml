@@ -1,5 +1,6 @@
 opis = "Centrum badawczo-rozwojowe, nie wiadomo, czy firma jest mała lub średnia, koszt patentu 1 000 zł: program odmawia, bo mnożnik zależy od tej odpowiedzi."
 na_dzien = 2026-12-31
+brak = ["msp"]
 
 [cechy]
 forma = "JDG"
@@ -8,7 +9,6 @@ opodatkowanie = "LINIOWY"
 vat = "CZYNNY"
 
 [dane]
-brak = ["msp"]
 pomoc_wykluczona = false
 przychod_dzialalnosci = "4000"
 limit_cbr_zuzyty = "0"
@@ -19,9 +19,14 @@ koszty = [
 [odmowa]
 kod = "pit.br_brak_msp"
 pole = "msp"
-z = []
+z = ["dane.msp"]
 podstawy = [1]
 
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26e ust. 7 pkt 1"
+cytat = "w przypadku gdy podatnik, o którym mowa w ust. 3a, jest mikroprzedsiębiorcą, małym lub średnim przedsiębiorcą"
+
 [autor]
-sesja = "95-W6-PrzykladyB"
+sesja = "171-E3-PrzykladyPitA"
 dzien = 2027-01-02

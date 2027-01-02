@@ -4,5 +4,7 @@ from __future__ import annotations
 
 from eliczydlo.moduly.ksiegi.operacje_konto import OPERACJE as OPERACJE_KONTA
 from eliczydlo.moduly.ksiegi.operacje_okres import OPERACJE as OPERACJE_OKRESU
+from eliczydlo.moduly.ksiegi.operacje_inwentaryzacja_zasady import OPERACJE as OPERACJE_INWENTARYZACJI_ZASAD
+from eliczydlo.moduly.ksiegi.operacje_polityka import OPERACJE as OPERACJE_POLITYKI
 
-OPERACJE = (*OPERACJE_OKRESU, *OPERACJE_KONTA)
+OPERACJE = (*OPERACJE_OKRESU, *OPERACJE_KONTA, *OPERACJE_POLITYKI, *OPERACJE_INWENTARYZACJI_ZASAD)

@@ -27,9 +27,9 @@ C1-025	N10-cykl-zycia-wspolnicy	E	pit	czeka		los w pliku paczki: regula; krok N0
 C1-026	N10-cykl-zycia-wspolnicy	E	kpir	regula	kpir.odpis_liniowy	planuje N03-2; okna z rdzen.usluga.zawieszenia
 C1-027	N10-cykl-zycia-wspolnicy	E	pit	regula	pit.termin_zeznania	planuje N01-2
 C1-028	N10-cykl-zycia-wspolnicy	J	kpir	fakt	kpir.termin_jpk_rocznego	planuje N03-1
-C1-029	N10-cykl-zycia-wspolnicy	E	pit	czeka		los w pliku paczki: regula; krok N01-1-8; planuje N01-1; terminy pit.wybor_formy i pit.wybor_formy_grudzien
-C1-030	N10-cykl-zycia-wspolnicy	E	pit	czeka		los w pliku paczki: regula; krok N01-1-8; planuje N01-1
-C1-031	N10-cykl-zycia-wspolnicy	E	pit	czeka		los w pliku paczki: regula; krok N01-1-8; planuje N01-1; przeliczenie zaliczek w N01-1-11
+C1-029	N10-cykl-zycia-wspolnicy	E	pit	regula	pit.forma_opodatkowania	los w pliku paczki: regula; krok N01-1-8; planuje N01-1; terminy pit.wybor_formy i pit.wybor_formy_grudzien
+C1-030	N10-cykl-zycia-wspolnicy	E	pit	regula	pit.forma_opodatkowania	los w pliku paczki: regula; krok N01-1-8; planuje N01-1
+C1-031	N10-cykl-zycia-wspolnicy	E	pit	regula	pit.forma_opodatkowania	los w pliku paczki: regula; krok N01-1-8; planuje N01-1; przeliczenie zaliczek w N01-1-11
 C1-032	N10-cykl-zycia-wspolnicy	B	vat	czeka		los w pliku paczki: regula; krok N04-1-7; planuje N04-1
 C1-033	N10-cykl-zycia-wspolnicy	G	vat	czeka		los w pliku paczki: regula; krok N04-1-7; planuje N04-1
 C1-034	N10-cykl-zycia-wspolnicy	D	vat	fakt	vat.remanent_bezczynnosc	planuje N04-1
@@ -415,16 +415,16 @@ O2-056	N11-ordynacja-terminy	A	ordynacja	czeka		los w pliku paczki: regula; krok
 O2-057	N11-ordynacja-terminy	J	place	fakt	place.termin_pit11_urzad;place.termin_pit11_podatnik	klucze potwierdzone przez IRC
 O2-058	N11-ordynacja-terminy	B	zus	regula	zus.termin_zgloszenia	zgłoszenia pracowników i zleceniobiorców w place; wyjątek z art. 36 ust. 4b ustawy o SUS ma N07-1-7
 P1a-001	N01-pit	F	pit	czeka		los w pliku paczki: regula; krok N01-1-8; brak uzasadnienia w pliku losów
-P1a-002	N01-pit	G	pit	czeka		los w pliku paczki: regula; krok N01-1-8; termin ryczałtu z ustawy o ryczałcie sprawdza ryczalt
+P1a-002	N01-pit	G	pit	regula	pit.forma_opodatkowania	los w pliku paczki: regula; krok N01-1-8; termin ryczałtu z ustawy o ryczałcie sprawdza ryczalt
 P1a-003	N01-pit	F	pit	fakt	pit.wybor_formy	brak uzasadnienia w pliku losów
 P1a-004	N01-pit	J	pit	fakt	pit.wybor_formy_grudzien	brak uzasadnienia w pliku losów
-P1a-005	N01-pit	F	pit	czeka		los w pliku paczki: regula; krok N01-1-8; brak uzasadnienia w pliku losów
-P1a-006	N01-pit	F	pit	czeka		los w pliku paczki: regula; krok N01-1-8; brak uzasadnienia w pliku losów
-P1a-007	N01-pit	B	pit	czeka		los w pliku paczki: regula; krok N01-1-8; droga przez CEIDG w tekście co_dalej, program nie wysyła
-P1a-008	N01-pit	F	pit	czeka		los w pliku paczki: regula; krok N01-1-8; pytanie na fakturze zadaje N05-2-9, krok czyta oświadczenie pit.utrata_liniowego
-P1a-009	N01-pit	G	pit	czeka		los w pliku paczki: regula; krok N01-1-8; przeliczenie zaliczek w N01-1-11b, zaległości i odsetki w N01-1-12
-P1a-010	N01-pit	G	pit	czeka		los w pliku paczki: regula; krok N01-1-8; brak uzasadnienia w pliku losów
-P1a-011	N01-pit	B	pit	czeka		los w pliku paczki: regula; krok N01-1-8; poprawiony termin, także grudzień
+P1a-005	N01-pit	F	pit	regula	pit.forma_opodatkowania	los w pliku paczki: regula; krok N01-1-8; brak uzasadnienia w pliku losów
+P1a-006	N01-pit	F	pit	regula	pit.forma_opodatkowania	los w pliku paczki: regula; krok N01-1-8; brak uzasadnienia w pliku losów
+P1a-007	N01-pit	B	pit	opis	pit.forma_oswiadczenie	los w pliku paczki: regula; krok N01-1-8; droga przez CEIDG w tekście co_dalej, program nie wysyła
+P1a-008	N01-pit	F	pit	regula	pit.forma_opodatkowania	los w pliku paczki: regula; krok N01-1-8; pytanie na fakturze zadaje N05-2-9, krok czyta oświadczenie pit.utrata_liniowego
+P1a-009	N01-pit	G	pit	regula	pit.forma_opodatkowania	los w pliku paczki: regula; krok N01-1-8; przeliczenie zaliczek w N01-1-11b, zaległości i odsetki w N01-1-12
+P1a-010	N01-pit	G	pit	regula	pit.forma_opodatkowania	los w pliku paczki: regula; krok N01-1-8; brak uzasadnienia w pliku losów
+P1a-011	N01-pit	B	pit	regula	pit.forma_opodatkowania	los w pliku paczki: regula; krok N01-1-8; poprawiony termin, także grudzień
 P1a-012	N01-pit	B	pit	czeka		los w pliku paczki: regula; krok N01-1-4; odmowę pit.zmiana_formy_w_roku rzuca usługa N01-1-11b
 P1a-013	N01-pit	D	pit	fakt	pit.skala	brak uzasadnienia w pliku losów
 P1a-014	N01-pit	D	pit	fakt	pit.skala	brak uzasadnienia w pliku losów

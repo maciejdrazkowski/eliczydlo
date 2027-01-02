@@ -1,0 +1,19 @@
+pytanie = "Który dzień jest dniem powstania obowiązku podatkowego z najmu, dzierżawy, leasingu, mediów i podobnych usług? Liczy się faktura wystawiona w terminie płatności albo sam termin płatności, gdy faktury brak albo jest spóźniona."
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "rodzaj usługi z art. 19a ust. 5 pkt 4; reguła tego nie czyta, brak rodzaju nie blokuje obliczenia"
+wykonanie = "dzień wykonania usługi; przy zwykłym najmie nie wchodzi do rachunku"
+faktura = "dzień wystawienia faktury; brak, gdy faktury nie ma"
+termin_platnosci = "termin płatności z umowy; brak, gdy go nie ma"
+import_uslug = "usługa kupiona za granicą, czyli import usług"
+procedura_szczegolna = "dostawa albo usługa objęta procedurą szczególną z art. 19a ust. 5a"
+
+[kwoty]
+
+[ustalenia]
+dzien_obowiazku = "dzień powstania obowiązku podatkowego"
+
+[odmowy]
+"vat.moment_brak_terminu" = "brak terminu płatności, bez niego nie ustala się dnia obowiązku"
+"vat.moment_import_uslug" = "usługa z importu ma inny dzień obowiązku"

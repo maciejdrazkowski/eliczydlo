@@ -1,0 +1,34 @@
+opis = "Nie wiadomo, czy zakaz odliczenia obejmuje zakup; bez tej odpowiedzi reguła nie liczy okresu."
+na_dzien = 2027-03-31
+brak = ["odliczenie_dozwolone", "zaplata_kasowa"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+obowiazek_u_sprzedawcy = 2027-03-31
+otrzymanie = 2027-03-31
+zwiazek_z_opodatkowana = true
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86 ust. 1"
+cytat = "przysługuje prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 88 ust. 1"
+cytat = "Obniżenia kwoty lub zwrotu różnicy podatku należnego nie stosuje się do nabywanych przez podatnika"
+
+[odmowa]
+kod = "vat.brak_odpowiedzi_o_zakazie"
+pole = "odliczenie_dozwolone"
+z = ["dane.odliczenie_dozwolone"]
+podstawy = [2]
+
+[autor]
+sesja = "206-V2-PrzykladyVat"
+dzien = 2027-01-02

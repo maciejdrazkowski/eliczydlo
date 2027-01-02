@@ -1,0 +1,92 @@
+opis = "Samodzielna działalność 8 600 001 zł przekracza limit 8 600 000 zł, więc nie mieści się w limicie."
+na_dzien = 2027-01-01
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+poczatek_roku = 2027-01-01
+rozpoczyna = false
+karta_teraz = false
+karta_rok_wczesniej = false
+przychod_samodzielny = "8600001.00"
+kurs = "4.30"
+dzien_kursu = 2026-10-01
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 6 ust. 4 pkt 1 lit. a"
+cytat = "uzyskali przychody z tej działalności, prowadzonej wyłącznie samodzielnie, w wysokości nieprzekraczającej 2 000 000 euro"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 4 ust. 2"
+cytat = "Kwoty wyrażone w euro przelicza się na walutę polską według średniego kursu euro ogłaszanego przez Narodowy Bank Polski na pierwszy dzień roboczy października roku poprzedzającego rok podatkowy."
+
+[[fakt]]
+id = "limit_eur"
+klucz = "ryczalt.limit_przychodu_eur"
+wartosc = "2000000"
+podstawy = [1]
+
+[[fakt]]
+id = "lat"
+klucz = "ryczalt.dzien_kursu_limitu"
+czesc = "lat_po"
+wartosc = "-1"
+podstawy = [2]
+
+[[fakt]]
+id = "miesiac"
+klucz = "ryczalt.dzien_kursu_limitu"
+czesc = "miesiac"
+wartosc = "10"
+podstawy = [2]
+
+[[fakt]]
+id = "dzien"
+klucz = "ryczalt.dzien_kursu_limitu"
+czesc = "dzien"
+wartosc = "1"
+podstawy = [2]
+
+[[rachunek]]
+krok = "dzien_kursu"
+dzialanie = "data_roku"
+z = ["dane.poczatek_roku", "fakt.lat", "fakt.miesiac", "fakt.dzien"]
+wynik = 2026-10-01
+podstawy = [2]
+
+[[rachunek]]
+krok = "dzien_kursu_roboczy"
+dzialanie = "nastepny_roboczy"
+z = ["krok.dzien_kursu"]
+wynik = 2026-10-01
+podstawy = [2]
+
+[[rachunek]]
+krok = "limit"
+dzialanie = "iloczyn"
+z = ["fakt.limit_eur", "dane.kurs"]
+wynik = "8600000.00"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "samodzielnie_miesci_sie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.przychod_samodzielny", "krok.limit"]
+wynik = false
+podstawy = [1]
+
+[wynik]
+limit = "8600000.00"
+
+[ustalenia]
+samodzielnie_miesci_sie = false
+
+[autor]
+sesja = "208-R1-PrzykladyRyczalt"
+dzien = 2027-01-02

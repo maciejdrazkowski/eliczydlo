@@ -1,0 +1,26 @@
+pytanie = "Czy plan połączenia spółki z o.o. jest ujawniony i czy zawiadomienia są w terminie? Stan liczy się na dzień zgromadzenia wspólników z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+tryb = "tryb połączenia: zwykły, małe spółki osób fizycznych albo inny uproszczony"
+zgromadzenie = "dzień zgromadzenia wspólników, od którego liczy się termin planu"
+sprzeciw_wspolnika = "czy wspólnik zgłosił sprzeciw, potrzebne tylko przy małych spółkach osób fizycznych"
+plan_na_stronie = "czy plan jest udostępniony na stronie internetowej, a nie ogłoszony"
+plan_jawny_od = "dzień ogłoszenia albo udostępnienia planu, brak gdy jeszcze nie ujawniono"
+pierwsze = "dzień pierwszego zawiadomienia wspólników, brak gdy nie wysłano"
+drugie = "dzień drugiego zawiadomienia wspólników, brak gdy nie wysłano"
+
+[kwoty]
+
+[ustalenia]
+ogloszenie_wymagane = "czy plan trzeba ogłosić"
+sposob_jawnosci = "strona internetowa albo ogłoszenie"
+plan_w_terminie = "czy plan jest ujawniony w terminie"
+pierwsze_w_terminie = "czy pierwsze zawiadomienie jest w terminie"
+odstep_zachowany = "czy między zawiadomieniami zachowano odstęp"
+drugie_przed_uchwala = "czy drugie zawiadomienie jest przed zgromadzeniem"
+
+[odmowy]
+"rdzen.brak_pierwszego_zawiadomienia" = "podano drugie zawiadomienie bez pierwszego"
+"rdzen.polaczenie_tylko_spolka" = "program planuje połączenie tylko dla spółki z o.o."
+"rdzen.polaczenie_uproszczone" = "tego uproszczonego połączenia program nie obsługuje"

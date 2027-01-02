@@ -21,6 +21,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from eliczydlo.operacje.srodowisko import srodowisko_programu
 from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 from eliczydlo.strona.dziennik import zabezpiecz_dziennik
+from eliczydlo.strona import stany
 from eliczydlo.strona.ekrany import EKRANY, Ekran
 from eliczydlo.strona.firmy import PrzekierowanieFirmy, podlacz_firmy, straz_firmy
 from eliczydlo.strona.logowanie.trasy import podlacz_logowanie, przedluz_sesje
@@ -214,6 +215,8 @@ def utworz(ust: UstawieniaStrony, sr: Srodowisko, *, ekrany: tuple[Ekran, ...] =
         raise ValueError(" ".join(uwagi))
     # Lokalna strona trzyma sesje w słowniku; serwer podmienia magazyn na bazę kont w `podlacz_logowanie`
     app.state.sesje = {}
+    # Nowa wersja sprawdza się raz przy starcie, a ramy czytają wynik z aplikacji, bez sieci przy każdej stronie
+    app.state.aktualizacja = stany.sprawdz_przy_starcie(sr, ust.config)
     app.add_exception_handler(Odmowa, _odmowa)
     app.add_exception_handler(HTTPException, _blad_http)
     app.add_exception_handler(WymaganeLogowanie, _brak_sesji)

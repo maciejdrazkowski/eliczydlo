@@ -1,0 +1,18 @@
+pytanie = "Ile wynosi odliczenie wpłat na IKZE od dochodu w roku i ile wpłat przekracza limit, przy prowadzeniu działalności albo bez niej, i kiedy program odmawia? Stan liczy się na na_dzien z wydruku, czyli 31 grudnia roku podatkowego."
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+wplaty = "suma wpłat na IKZE w roku bez wypłat transferowych"
+prowadzi_dzialalnosc = "czy osoba prowadziła pozarolniczą działalność choćby część roku, co daje wyższy limit"
+
+[kwoty]
+odliczenie = "Odliczenie z wpłat na IKZE"
+ponad_limit = "Wpłaty ponad limit"
+
+[ustalenia]
+
+[odmowy]
+"pit.kwota_ujemna" = "wpłaty na IKZE są ujemne"
+"pit.licz_dla_wspolnika" = "spółka cywilna bez wspólnika, program nie liczy podatku"
+"pit.podatnik_nie_osoba" = "podatnik to spółka z o.o., podatku dochodowego od osób fizycznych nie liczy się"
+"przepisy.brak_reguly" = "na ten dzień nie ma przepisu, bo dzień jest przed 1.04.2026"

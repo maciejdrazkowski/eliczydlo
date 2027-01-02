@@ -18,6 +18,7 @@ from eliczydlo.moduly.rdzen.dane_kurs import (
     CelKursu,
     CofnijKurs,
     KursNbp,
+    KursOss,
     KursRoku,
     ListaKursow,
     PobierzKurs,
@@ -31,6 +32,7 @@ from eliczydlo.silnik.baza.klasy import SqlWartosc
 from eliczydlo.silnik.baza.zapis import cofnij, dodaj_zapis
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.okres import Okres
 from eliczydlo.silnik.transakcja import transakcja
 
 KODY_ODMOW: tuple[str, ...] = (
@@ -62,6 +64,8 @@ MAX_DNI_WPISU = 19
 _JEDNOSTKI: dict[int, int] = {1: 0, 100: 2, 1000: 3, 10000: 4}
 _ZRODLO_ROCZNE = "EBC"
 _CELE_ROCZNE = (CelKursu.SME_EURO.value, CelKursu.SME_WALUTA.value)
+_CEL_OSS = "oss"
+_ZRODLO_OSS = "EBC"
 
 
 def _odmowa(kod: str, komunikat: str, co_dalej: str, pole: str | None = None) -> Odmowa:
@@ -411,3 +415,62 @@ def cofnij_kurs(k: Kontekst, kurs_id: int, powod: str) -> KursRoku:
         cofa_id = cofnij(k.conn, "kurs_waluty", kurs_id, powod=czysty_powod, teraz=k.zegar.teraz())
         dziennik.zapisz(k, "rdzen.kurs_roku_cofnij", "kurs_waluty", cofa_id, cofany, None, powod=czysty_powod)
     return cofany
+
+
+def _oss(wiersz: WierszKursu, okres: Okres) -> KursOss:
+    return KursOss(id=wiersz[0], okres=okres, data_kursu=date.fromisoformat(wiersz[5]), kurs=Decimal(wiersz[6]))
+
+
+def zapisz_kurs_oss(k: Kontekst, okres: Okres, data_kursu: date, kurs: Decimal) -> int:
+    """Zapisuje kurs EBC dla deklaracji OSS albo IOSS. Sam zapisuje i pisze dziennik, bez sieci."""
+    if kurs <= 0:
+        raise _odmowa(
+            "rdzen.kurs_niepoprawny", "Kurs musi być większy od zera.", "Przepisz kurs z tabeli EBC.", "kurs"
+        )
+    if data_kursu > k.zegar.dzis():
+        raise _odmowa(
+            "rdzen.kurs_data_z_przyszlosci",
+            "Ta data kursu jest z przyszłości.",
+            "Wpisz dzień, w którym kurs ogłoszono.",
+            "data_kursu",
+        )
+    with transakcja(k.conn):
+        if baza_kurs.czynny_oss(k.conn, okres.do) is not None:
+            raise _odmowa(
+                "rdzen.kurs_juz_jest",
+                "Kurs za ten okres jest już zapisany.",
+                "Cofnij go na liście i wpisz ponownie.",
+                "okres",
+            )
+        naglowek: dict[str, SqlWartosc] = {
+            "cel": _CEL_OSS,
+            "waluta": "EUR",
+            "w_walucie": "PLN",
+            "na": okres.do.isoformat(),
+            "data_kursu": data_kursu.isoformat(),
+            "kurs": str(kurs),
+            "tabela": None,
+            "data_publikacji": data_kursu.isoformat(),
+            "zrodlo": _ZRODLO_OSS,
+        }
+        kurs_id = dodaj_zapis(k.conn, "kurs_waluty", naglowek, teraz=k.zegar.teraz())
+        wpis = KursOss(id=kurs_id, okres=okres, data_kursu=data_kursu, kurs=kurs)
+        dziennik.zapisz(k, "rdzen.kurs_oss_zapisz", "kurs_waluty", kurs_id, None, wpis)
+    return kurs_id
+
+
+def kurs_oss(k: Kontekst, okres: Okres) -> KursOss | None:
+    """Czynny kurs OSS za okres, także IOSS za ostatni miesiąc kwartału. Brak wiersza to `None`."""
+    wiersz = baza_kurs.czynny_oss(k.conn, okres.do)
+    return None if wiersz is None else _oss(wiersz, okres)
+
+
+def cofnij_kurs_oss(k: Kontekst, kurs_id: int, powod: str) -> None:
+    wiersz = baza_kurs.czynny_po_id(k.conn, kurs_id)
+    if wiersz is None or wiersz[1] != _CEL_OSS:
+        raise _nieznany(kurs_id)
+    czysty_powod = _powod(powod)
+    with transakcja(k.conn):
+        cofa_id = cofnij(k.conn, "kurs_waluty", kurs_id, powod=czysty_powod, teraz=k.zegar.teraz())
+        # Wiersz cofnięcia kopiuje dane cofanego kursu, więc stan sprzed cofnięcia zostaje w tabeli.
+        dziennik.zapisz(k, "rdzen.kurs_oss_cofnij", "kurs_waluty", cofa_id, None, None, powod=czysty_powod)

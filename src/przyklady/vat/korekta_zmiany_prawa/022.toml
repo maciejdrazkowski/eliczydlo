@@ -1,0 +1,33 @@
+opis = "Środek bez wartości początkowej: program prosi o wpisanie wartości z ewidencji."
+na_dzien = 2027-06-14
+brak = ["wartosc_poczatkowa", "proporcja_roku_zmiany", "koniec_okresu_oddania", "niewykorzystany"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "SRODEK_RUCHOMY"
+kierunek = "NABYCIE_PRAWA"
+podatek = "4600.00"
+odliczono_przy_zakupie = false
+rok_oddania = "2026"
+rok_pierwszej_korekty = "2027"
+jednorazowo = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 91 ust. 7a"
+cytat = "z wyłączeniem tych, których wartość początkowa nie przekracza 15 000 zł"
+
+[odmowa]
+kod = "vat.brak_wartosci_poczatkowej"
+pole = "wartosc_poczatkowa"
+z = ["dane.wartosc_poczatkowa"]
+podstawy = [1]
+
+[autor]
+sesja = "207-V3-PrzykladyVat"
+dzien = 2027-01-02

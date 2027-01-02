@@ -1,0 +1,23 @@
+pytanie = "Czy wniosek o umorzenie został załatwiony milcząco, czyli czy termin minął bez decyzji? Jeżeli tak, kiedy kończy się termin, kiedy wniosek uznaje się za załatwiony i kiedy staje się ostateczny? Stan liczy się na dzień wniosku z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+wniosek = "dzień złożenia wniosku o umorzenie"
+rok_podatkowy_od = "pierwszy dzień roku podatkowego, którego dotyczy wniosek"
+kwota_w_roku = "suma wniosków podatnika do tego organu w tym podatku w roku, łącznie z tym wnioskiem, w złotych"
+wezwanie = "czy organ wezwał podatnika do uzupełnienia wniosku"
+odmowa_zgody = "czy podatnik odmówił zgody na przedłużenie terminu"
+stan_nadzwyczajny = "czy obowiązuje stan nadzwyczajny"
+dni_zawieszenia = "liczba dni zawieszenia postępowania"
+rozstrzygnieto = "dzień decyzji albo postanowienia, albo brak, gdy go nie ma"
+
+[kwoty]
+
+[ustalenia]
+milczaco = "czy wniosek załatwiono milcząco"
+koniec = "ostatni dzień terminu załatwienia wniosku"
+zalatwiono = "dzień milczącego załatwienia, gdy wniosek załatwiono milcząco"
+ostateczne = "dzień, w którym milczące załatwienie staje się ostateczne, gdy wniosek załatwiono milcząco"
+
+[odmowy]
+"ordynacja.dni_ujemne" = "liczba dni zawieszenia jest ujemna"

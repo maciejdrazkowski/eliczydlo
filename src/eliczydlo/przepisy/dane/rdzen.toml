@@ -620,7 +620,7 @@ odczytano_z = "DU/2024/497"
 wartosc = "0.0245"
 podstawy = [{ eli = "DU/1998/887", jednostka = "art. 22 ust. 1 pkt 3" }]
 
-# Zdrowotna z ustawy o świadczeniach: stan tekstu, który go zawiera, to 25.09.2025.
+# Zdrowotna z ustawy o świadczeniach: 9 % od 1.01.2025 wg DU/2024/146 (art. 79 ust. 1), od 25.09.2025 wg DU/2025/1461.
 [[fakt]]
 klucz = "rdzen.zdrowotna_stawka"
 nazwa = "Ogólna stawka składki zdrowotnej"
@@ -628,6 +628,15 @@ jednostka = "ULAMEK"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 79 ust. 1 ustawy o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych (9 %)"
+
+[[fakt.wersja]]
+od = 2025-01-01
+do = 2025-09-24
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/146"
+wartosc = "0.09"
+podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 79 ust. 1" }]
 
 [[fakt.wersja]]
 od = 2025-09-25
@@ -652,7 +661,7 @@ koniec = "nastepna_wartosc"
 od_rodzaj = "przepis"
 od_podstawa = { eli = "DU/2004/2135", jednostka = "art. 5 pkt 31" }
 wartosc = "8549.18"
-podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 5 pkt 31" }]
+podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 5 pkt 31" }, { eli = "MP/2025/84", jednostka = "poz. 84" }]
 
 [[fakt.wersja]]
 od = 2026-01-01
@@ -663,7 +672,7 @@ od_podstawa = { eli = "DU/2004/2135", jednostka = "art. 5 pkt 31" }
 wartosc = "9228.64"
 podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 5 pkt 31" }, { eli = "MP/2026/117", jednostka = "poz. 117" }]
 
-# Najniższa emerytura zmienia się od 1 marca. Tekst obwieszczeń MP dla 2024-2026 r. nie jest w akty.toml, więc wersji nie ma: program odmawia, aż opiekun aktów je doda.
+# Najniższa emerytura zmienia się od 1 marca. Kwoty z obwieszczeń Prezesa ZUS (MP/2024/133, MP/2025/152, MP/2026/220, pkt 1 lit. a); od 1.03.2027 brak wersji, więc program odmawia.
 [[fakt]]
 klucz = "rdzen.najnizsza_emerytura"
 nazwa = "Najniższa emerytura, od której liczy się limit przychodu przy zwolnieniu ze składki zdrowotnej"
@@ -671,6 +680,33 @@ jednostka = "ZL"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "rok_od_marca"
 gdzie_szukac = "komunikat Prezesa ZUS z lutego o najniższej emeryturze (obwieszczenie MP, pkt 1 lit. a): MP/2024/133, MP/2025/152, MP/2026/220; od 1 marca roku"
+
+[[fakt.wersja]]
+od = 2024-03-01
+do = 2025-02-28
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2024/133", jednostka = "pkt 1 lit. a" }
+wartosc = "1780.96"
+podstawy = [{ eli = "MP/2024/133", jednostka = "pkt 1 lit. a" }]
+
+[[fakt.wersja]]
+od = 2025-03-01
+do = 2026-02-28
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/152", jednostka = "pkt 1 lit. a" }
+wartosc = "1878.91"
+podstawy = [{ eli = "MP/2025/152", jednostka = "pkt 1 lit. a" }]
+
+[[fakt.wersja]]
+od = 2026-03-01
+do = 2027-02-28
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2026/220", jednostka = "pkt 1 lit. a" }
+wartosc = "1978.49"
+podstawy = [{ eli = "MP/2026/220", jednostka = "pkt 1 lit. a" }]
 
 [[fakt]]
 klucz = "rdzen.swiadczenie_rodzicielskie"
@@ -1178,15 +1214,71 @@ wiersze = [
 [[termin]]
 klucz = "rdzen.termin_zmiany_ceidg"
 nazwa = "Zgłoszenie zmiany danych w CEIDG"
-gdzie_szukac = "art. 6 ust. 3 pkt 2 ustawy o CEIDG (DU/2018/647): 7 dni od dnia zmiany"
+gdzie_szukac = "art. 15 ust. 1 pkt 1 lit. a ustawy o CEIDG (DU/2018/647): 7 dni od dnia zmiany danych"
 
 [[termin.wersja]]
 od = 2022-02-23
 od_rodzaj = "znany_od"
-odczytano_z = "DU/2022/541"
+odczytano_z = "DU/2018/647"
 wzor = { typ = "po_dniach", liczba = 7 }
 przesuniecie = "BRAK"
-podstawy = [{ eli = "DU/2018/647", jednostka = "art. 6 ust. 3 pkt 2" }]
+podstawy = [{ eli = "DU/2018/647", jednostka = "art. 15 ust. 1 pkt 1 lit. a" }]
+
+# Zgłoszenie spółki do sądu rejestrowego: 6 miesięcy od zawarcia umowy, art. 169 § 1 KSH. Stan prawny z tekstu DU/2024/18.
+[[termin]]
+klucz = "rdzen.termin_zgloszenia_spolki"
+nazwa = "Zgłoszenie spółki do sądu rejestrowego przy umowie notarialnej"
+gdzie_szukac = "art. 169 § 1 KSH (DU/2000/1037)"
+
+[[termin.wersja]]
+od = 2023-12-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/18"
+wzor = { typ = "po_miesiacach", liczba = 6 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 169 § 1" }]
+
+# Zgłoszenie spółki zawartej przy wzorcu umowy do sądu rejestrowego: 7 dni od zawarcia umowy, art. 169 § 2 KSH.
+[[termin]]
+klucz = "rdzen.termin_zgloszenia_spolki_s24"
+nazwa = "Zgłoszenie spółki do sądu rejestrowego przy wzorcu umowy"
+gdzie_szukac = "art. 169 § 2 KSH (DU/2000/1037)"
+
+[[termin.wersja]]
+od = 2023-12-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/18"
+wzor = { typ = "po_dniach", liczba = 7 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 169 § 2" }]
+
+# Pokrycie kapitału przy wzorcu umowy: wkłady pieniężne w 7 dni od wpisu, art. 158 § 1(1) KSH.
+[[termin]]
+klucz = "rdzen.termin_wkladow_s24"
+nazwa = "Pokrycie kapitału spółki zawartej przy wzorcu umowy"
+gdzie_szukac = "art. 158 § 1(1) KSH (DU/2000/1037)"
+
+[[termin.wersja]]
+od = 2023-12-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/18"
+wzor = { typ = "po_dniach", liczba = 7 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 158 § 1(1)" }]
+
+# Oświadczenie członków zarządu o wniesieniu wkładów: 7 dni od wpisu, art. 167 § 5 pkt 1 KSH.
+[[termin]]
+klucz = "rdzen.termin_oswiadczenia_wkladow"
+nazwa = "Oświadczenie zarządu o wniesieniu wkładów przy wzorcu umowy"
+gdzie_szukac = "art. 167 § 5 pkt 1 KSH (DU/2000/1037)"
+
+[[termin.wersja]]
+od = 2023-12-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/18"
+wzor = { typ = "po_dniach", liczba = 7 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 167 § 5 pkt 1" }]
 
 # Zgłoszenie aktualizacyjne do urzędu skarbowego: 7 dni od dnia zmiany danych (art. 9 ust. 1 ustawy o NIP).
 [[termin]]
@@ -1201,3 +1293,97 @@ odczytano_z = "DU/2024/375"
 wzor = { typ = "po_dniach", liczba = 7 }
 przesuniecie = "BRAK"
 podstawy = [{ eli = "DU/1995/702", jednostka = "art. 9 ust. 1" }]
+
+# Najkrótszy okres zawieszenia działalności: co najmniej 30 dni (art. 23 ust. 1 Prawa przedsiębiorców).
+[[fakt]]
+klucz = "rdzen.zawieszenie_minimum_dni"
+nazwa = "Najkrótszy okres zawieszenia działalności"
+jednostka = "DNI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 23 ust. 1 ustawy Prawo przedsiębiorców (DU/2018/646): nie krócej niż 30 dni"
+
+[[fakt.wersja]]
+od = 2024-02-07
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/236"
+wartosc = "30"
+podstawy = [{ eli = "DU/2018/646", jednostka = "art. 23 ust. 1" }]
+
+# Liczba miesięcy, po których zawieszenie w KRS wygasa (art. 23 ust. 2 Prawa przedsiębiorców).
+[[fakt]]
+klucz = "rdzen.zawieszenie_krs_miesiace"
+nazwa = "Najdłuższy okres zawieszenia działalności w KRS"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 23 ust. 2 ustawy Prawo przedsiębiorców (DU/2018/646): od 30 dni do 24 miesięcy"
+
+[[fakt.wersja]]
+od = 2024-02-07
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/236"
+wartosc = "24"
+podstawy = [{ eli = "DU/2018/646", jednostka = "art. 23 ust. 2" }]
+
+# Niewypłacalność: opóźnienie w zobowiązaniach pieniężnych, które domniemywa utratę zdolności do płacenia (art. 11 ust. 1a Prawa upadłościowego). Wersja od stanu prawnego DU/2026/913; dzień wejścia DU/2024/794 niepotwierdzony.
+[[fakt]]
+klucz = "rdzen.niewyplacalnosc_opoznienie"
+nazwa = "Opóźnienie w zobowiązaniach pieniężnych, które domniemywa utratę zdolności do płacenia"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 11 ust. 1a ustawy Prawo upadłościowe (DU/2003/535, tekst DU/2026/913)"
+
+[[fakt.wersja]]
+od = 2026-06-10
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/913"
+wartosc = "3"
+podstawy = [{ eli = "DU/2003/535", jednostka = "art. 11 ust. 1a" }]
+
+# Niewypłacalność spółki z o.o.: długi przewyższające majątek przez ponad 24 miesiące (art. 11 ust. 2 Prawa upadłościowego).
+[[fakt]]
+klucz = "rdzen.niewyplacalnosc_majatek"
+nazwa = "Czas, przez który długi przewyższają majątek spółki z o.o."
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 11 ust. 2 ustawy Prawo upadłościowe (DU/2003/535, tekst DU/2026/913)"
+
+[[fakt.wersja]]
+od = 2026-06-10
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/913"
+wartosc = "24"
+podstawy = [{ eli = "DU/2003/535", jednostka = "art. 11 ust. 2" }]
+
+# Wniosek o ogłoszenie upadłości: 30 dni od dnia, w którym wystąpiła podstawa (art. 21 ust. 1 Prawa upadłościowego).
+[[termin]]
+klucz = "rdzen.termin_wniosku_o_upadlosc"
+nazwa = "Wniosek o ogłoszenie upadłości przez dłużnika"
+gdzie_szukac = "art. 21 ust. 1 ustawy Prawo upadłościowe (DU/2003/535, tekst DU/2026/913): 30 dni"
+
+[[termin.wersja]]
+od = 2026-06-10
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/913"
+wzor = { typ = "po_dniach", liczba = 30 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2003/535", jednostka = "art. 21 ust. 1" }]
+
+# Decyzja o odpowiedzialności osoby trzeciej nie może zapaść po 5 latach od końca roku powstania zaległości (art. 118 § 1 Ordynacji podatkowej).
+[[fakt]]
+klucz = "rdzen.decyzja_osoby_trzeciej_lata"
+nazwa = "Termin na wydanie decyzji o odpowiedzialności osoby trzeciej"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 118 § 1 ustawy Ordynacja podatkowa (DU/1997/926, tekst DU/2023/2383): 5 lat"
+
+[[fakt.wersja]]
+od = 2023-10-11
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/2383"
+wartosc = "5"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 118 § 1" }]

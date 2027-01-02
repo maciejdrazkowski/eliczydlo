@@ -15,8 +15,11 @@ class DaneImportu33a:
     oswiadczenie: bool
     # Aktualne dokumenty u naczelnika zwalniają z zaświadczenia (art. 33a ust. 3).
     dokumenty_u_naczelnika: bool
-    # Zgłoszenie przez przedstawiciela bezpośredniego albo pośredniego (art. 33a ust. 2 pkt 3).
+    # Zgłoszenie celne przez przedstawiciela bezpośredniego albo pośredniego (art. 33a ust. 2 pkt 3).
     przedstawiciel: bool
     # Status upoważnionego przedsiębiorcy albo pozwolenie na uproszczenie
     # zastępuje przedstawiciela (art. 33a ust. 2d).
     aeo_lub_uproszczenie: bool
+    # Zgłoszenie uzupełniające albo rozliczenie zamknięcia przez przedstawiciela. Liczy się dopiero
+    # od 1.01.2027 (art. 33a ust. 2 pkt 3 w brzmieniu z DU/2026/1270), więc wcześniej go nie uwzględnia się.
+    przedstawiciel_uzupelnienie_lub_zamkniecie: bool

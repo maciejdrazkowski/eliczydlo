@@ -5,7 +5,8 @@ from __future__ import annotations
 from typing import Never
 
 from eliczydlo.moduly.rdzen import reguly_likwidacja, reguly_regon, reguly_reorganizacja, reguly_udzialy_podatek
-from eliczydlo.moduly.rdzen import reguly_firma, reguly_odpady, reguly_wycena, reguly_wystapienie
+from eliczydlo.moduly.rdzen import reguly_dzialalnosc, reguly_firma, reguly_odpady, reguly_wycena, reguly_wystapienie
+from eliczydlo.moduly.rdzen import reguly_niewyplacalnosc, reguly_obowiazki, reguly_zawiazanie
 from eliczydlo.silnik.wybor import Wybor
 
 WYBORY: tuple[Wybor[Never], ...] = (
@@ -18,7 +19,13 @@ WYBORY: tuple[Wybor[Never], ...] = (
     *reguly_wycena.WYBORY,
     *reguly_wystapienie.WYBORY,
     *reguly_odpady.WYBORY,
+    *reguly_obowiazki.WYBORY,
+    *reguly_niewyplacalnosc.WYBORY,
     *reguly_firma.WYBORY,
+    *reguly_dzialalnosc.WYBORY,
+    reguly_zawiazanie.W_ZOO,
+    reguly_zawiazanie.TERMIN_ZGLOSZENIA,
+    reguly_zawiazanie.TERMINY_WPISU,
 )
 
 KODY_ODMOW: tuple[str, ...] = (
@@ -27,6 +34,10 @@ KODY_ODMOW: tuple[str, ...] = (
     *reguly_reorganizacja.KODY_ODMOW_REORGANIZACJI,
     *reguly_udzialy_podatek.KODY_ODMOW,
     *reguly_odpady.KODY_ODMOW,
+    *reguly_obowiazki.KODY_ODMOW,
+    *reguly_niewyplacalnosc.KODY_ODMOW,
     *reguly_firma.KODY_ODMOW,
+    *reguly_dzialalnosc.KODY_ODMOW,
     *reguly_wycena.KODY_ODMOW,
+    *reguly_zawiazanie.KODY_ODMOW,
 )

@@ -36,8 +36,8 @@ class Pozycje:
     kwota: bool = True
 
 
-# Relacja w warunku częściowego indeksu. Generator zna tylko te trzy.
-Relacja: TypeAlias = Literal["IS NULL", "IS NOT NULL", "= 'storno'"]
+# Relacja w warunku częściowego indeksu. Generator zna te pięć.
+Relacja: TypeAlias = Literal["IS NULL", "IS NOT NULL", "= 'storno'", "= 'suma'", "= 1"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,6 +170,10 @@ TABELE: dict[str, OpisTabeli] = {
                 ("deklaracja_id",),
                 gdy=(("deklaracja_id", "IS NOT NULL"), ("zakonczono", "IS NULL")),
             ),
+            Klucz(
+                ("faktura_sprzedazy_id",),
+                gdy=(("faktura_sprzedazy_id", "IS NOT NULL"), ("zakonczono", "IS NULL")),
+            ),
         ),
     ),
     "zlozenie": OpisTabeli(Klasa.DECYZJA, "rdzen", klucze=(Klucz(("cofa_id",)),)),
@@ -207,10 +211,21 @@ TABELE: dict[str, OpisTabeli] = {
         klucz_czynny=("strata_id", "rok"),
         klucze=(Klucz(("cofa_id",)),),
     ),
-    "zakres_skladek": OpisTabeli(Klasa.KARTOTEKA, "rdzen"),
+    # Jeden czynny zakres na okres i składkę. Wycofany wiersz zostaje i nie blokuje nowego.
+    "zakres_skladek": OpisTabeli(
+        Klasa.KARTOTEKA,
+        "rdzen",
+        klucze=(Klucz(("okres_ubezpieczenia_id", "skladka"), gdy=(("wycofano", "IS NULL"),)),),
+    ),
     "odpad_roczny": OpisTabeli(
         Klasa.KARTOTEKA, "rdzen", klucze=(Klucz(("rok", "kod"), gdy=(("wycofano", "IS NULL"),)),)
     ),
+    # Najwyżej jedno czynne zawiązanie na umowę, bo wycofane wiersze zostają w tabeli.
+    "zawiazanie_spolki": OpisTabeli(
+        Klasa.KARTOTEKA, "rdzen", klucze=(Klucz(("umowa_id",), gdy=(("wycofano", "IS NULL"),)),)
+    ),
+    # Okno siedziby i sądu, bez klucza: jedna historia dla całej spółki.
+    "dane_spolki": OpisTabeli(Klasa.OKNO, "rdzen"),
     "dokument": OpisTabeli(Klasa.KARTOTEKA, "rdzen", klucze=(Klucz(("plik_id",)),)),
     "rozstrzygniecie_duplikatu": OpisTabeli(
         Klasa.DECYZJA,
@@ -256,12 +271,27 @@ TABELE: dict[str, OpisTabeli] = {
     "pcc_deklaracja_zbiorcza": OpisTabeli(Klasa.DECYZJA, "pcc", klucze=(Klucz(("cofa_id",)),)),
     "informacja_pit": OpisTabeli(Klasa.KARTOTEKA, "pit"),
     "postepowanie_podatkowe": OpisTabeli(Klasa.KARTOTEKA, "ordynacja"),
+    # Najwyżej jedna czynna odpowiedź na pismo, bo wycofane wiersze zostają w tabeli.
+    "pismo_organu": OpisTabeli(
+        Klasa.KARTOTEKA,
+        "ordynacja",
+        klucze=(Klucz(("odpowiedz_na_id",), gdy=(("odpowiedz_na_id", "IS NOT NULL"), ("wycofano", "IS NULL"))),),
+    ),
+    "kontrola_celno_skarbowa": OpisTabeli(Klasa.KARTOTEKA, "ordynacja"),
     "inwestycja_zwolniona": OpisTabeli(Klasa.KARTOTEKA, "pit"),
     "inwestycja_kwota": OpisTabeli(
         Klasa.DECYZJA, "pit", klucz_czynny=("inwestycja_id", "miesiac"), klucze=(Klucz(("cofa_id",)),)
     ),
     "inwestycja_pomoc": OpisTabeli(
         Klasa.DECYZJA, "pit", klucz_czynny=("inwestycja_id", "rok"), klucze=(Klucz(("cofa_id",)),)
+    ),
+    # Internet ma jeden czynny wpis na rok i osobę. Klucz działa tylko przy wpisie z rokiem pierwszym.
+    "zeznanie_odliczenie": OpisTabeli(
+        Klasa.DECYZJA,
+        "pit",
+        klucz_czynny=("rodzaj", "rok", "osoba_id"),
+        klucz_gdy="rok_pierwszego",
+        klucze=(Klucz(("cofa_id",)),),
     ),
     "inwestycja_utrata": OpisTabeli(
         Klasa.DECYZJA, "pit", klucz_czynny=("inwestycja_id", "osoba_id"), klucze=(Klucz(("cofa_id",)),)
@@ -278,6 +308,19 @@ TABELE: dict[str, OpisTabeli] = {
     ),
     "doradca_przyjecie": OpisTabeli(
         Klasa.DZIENNIK, "doradca", klucze=(Klucz(("wersja_id",)),)
+    ),
+    # Odpowiedź na pytanie karty. Liczy się ostatni wiersz faktu, więc zapis nie zmienia się po wstawieniu.
+    "doradca_odpowiedz": OpisTabeli(Klasa.DZIENNIK, "doradca"),
+    # Kolejny numer decyzji w sprawie jest unikalny w parze karta i klucz.
+    "doradca_decyzja": OpisTabeli(
+        Klasa.DZIENNIK, "doradca", klucze=(Klucz(("karta", "klucz", "nr")),)
+    ),
+    # Cofnięcie dowodu zostawia wiersz z `cofa_id`. Czynny jest jeden dowód kodu i pliku przy decyzji.
+    "doradca_dowod": OpisTabeli(
+        Klasa.DECYZJA,
+        "doradca",
+        klucz_czynny=("decyzja_id", "dowod", "plik_id"),
+        klucze=(Klucz(("cofa_id",)),),
     ),
     "vat_wpis": OpisTabeli(
         Klasa.ZAPIS,
@@ -304,6 +347,15 @@ TABELE: dict[str, OpisTabeli] = {
     ),
     "vat_wpis_kwota": OpisTabeli(Klasa.ZAPIS, "vat", klucze=(Klucz(("wpis_id", "pole")),)),
     "vat_wpis_oznaczenie": OpisTabeli(Klasa.ZAPIS, "vat", klucze=(Klucz(("wpis_id", "kod")),)),
+    # Ewidencja prezentów osób: storno i poprawka jak w zapisie, a wpis VAT dopina się raz.
+    "vat_prezent": OpisTabeli(
+        Klasa.ZAPIS,
+        "vat",
+        klucze=(Klucz(("koryguje_id",), gdy=(("rodzaj_zapisu", "= 'storno'"),)),),
+        ksiegi=("vat",),
+        data_okresu="data",
+        dopinane=("vat_wpis_id",),
+    ),
     "vat_srodek_korekty": OpisTabeli(Klasa.DECYZJA, "vat", klucze=(Klucz(("cofa_id",)),)),
     # Kartoteka pojazdu: jeden czynny wiersz na numer rejestracyjny, wycofanie to ustawienie `wycofano`.
     "vat_pojazd": OpisTabeli(
@@ -311,6 +363,9 @@ TABELE: dict[str, OpisTabeli] = {
     ),
     "vat_pojazd_faktura": OpisTabeli(Klasa.KARTOTEKA, "vat", klucze=(Klucz(("faktura_zakupu_id",)),)),
     "vat_zmiana_przeznaczenia": OpisTabeli(Klasa.DECYZJA, "vat", klucze=(Klucz(("cofa_id",)),)),
+    # Pozycje informacji VAT-UE zapisuje wydanie deklaracji jeden raz. Nie mają kolumny zatwierdzono,
+    # a poprawia je korekta deklaracji, nie storno, więc klasa DZIENNIK, jak `deklaracja_uzasadnienie`.
+    "deklaracja_vat_ue_pozycja": OpisTabeli(Klasa.DZIENNIK, "vat"),
     "osoba_status": OpisTabeli(
         Klasa.OKNO, "place", klucz_okna=("osoba_id", "rodzaj", "wycofany_nr")
     ),
@@ -327,6 +382,8 @@ TABELE: dict[str, OpisTabeli] = {
     ),
     # Konta nie usuwa się, bo usunięcie odbierałoby ślad konta w zapisach, a zostaje tylko wycofanie.
     "konto": OpisTabeli(Klasa.KARTOTEKA, "ksiegi", klucze=(Klucz(("numer",)),)),
+    # Wersje polityki zmienia się tylko przez okno, a dawna wersja zostaje w bazie, domknięta dniem przed zmianą.
+    "polityka_rachunkowosci": OpisTabeli(Klasa.OKNO, "ksiegi", ksiegi=("handlowe",), data_okresu="od"),
     "ryczalt_przychod": OpisTabeli(
         Klasa.ZAPIS,
         "ryczalt",
@@ -334,5 +391,157 @@ TABELE: dict[str, OpisTabeli] = {
         ksiegi=("ryczalt",),
         data_okresu="data_uzyskania",
         dopinane=("nr_ksef", "kontrahent_kraj", "kontrahent_numer", "bez_kontrahenta"),
+    ),
+    # Komunikat ministra przepisany przez użytkownika. Cofnięcie zostawia wiersz z `cofa_id`.
+    "ksef_komunikat": OpisTabeli(
+        Klasa.DECYZJA,
+        "faktury",
+        klucz_czynny=("rodzaj", "zamieszczono"),
+        klucze=(Klucz(("cofa_id",)),),
+        dopinane=("zakonczono",),
+    ),
+    "faktura_sprzedazy": OpisTabeli(
+        Klasa.DOKUMENT,
+        "faktury",
+        pozycje=(Pozycje("faktura_sprzedazy_pozycja", "faktura_id"),),
+        korekta="roznica",
+        dopinane=(
+            "nr_ksef",
+            "nr_ksef_nadano",
+            "otrzymano_poza_ksef",
+            "kod_ii_url",
+            "usluga_dla_pracodawcy",
+            "te_same_czynnosci",
+            "ujeta_na_kasie",
+            "gtu",
+            "tp",
+        ),
+        klucze=(
+            Klucz(("seria", "rok", "nr_w_roku")),
+            Klucz(("numer",)),
+            Klucz(("nr_ksef",)),
+        ),
+    ),
+    # Pozycje dokumentu: części `pozycja`, `stan_przed`, `zamowienie`, `zamowienie_przed` i `suma`.
+    "faktura_sprzedazy_pozycja": OpisTabeli(
+        Klasa.DOKUMENT,
+        "faktury",
+        klucze=(
+            Klucz(("faktura_id", "czesc", "lp")),
+            Klucz(("faktura_id", "stawka"), gdy=(("czesc", "= 'suma'"),)),
+        ),
+    ),
+    "faktura_zakupu": OpisTabeli(
+        Klasa.DOKUMENT,
+        "faktury",
+        korekta="roznica",
+        dopinane=(
+            "nr_ksef",
+            "nadano",
+            "trwaly_zapis",
+            "sha256",
+            "plik_id",
+            "stan_xsd",
+            "bledy_xsd",
+            "zbiorcze_sprawdzono",
+            "anulowano",
+            "powod_anulowania",
+        ),
+        klucze=(Klucz(("nr_ksef",)),),
+    ),
+    "ksef_identyfikator_zbiorczy": OpisTabeli(
+        Klasa.DZIENNIK,
+        "faktury",
+        klucze=(Klucz(("identyfikator", "nr_ksef")),),
+    ),
+    "faktura_historyczna": OpisTabeli(
+        Klasa.DZIENNIK,
+        "faktury",
+        klucze=(
+            Klucz(("sha256",)),
+            Klucz(("numer", "klucz_nabywcy", "data_wystawienia")),
+        ),
+    ),
+    # Jedna czynna decyzja na zobowiązanie, okres i osobę. Wycofanie ustawia `wycofano`, wiersz zostaje.
+    "decyzja_organu": OpisTabeli(
+        Klasa.KARTOTEKA,
+        "ordynacja",
+        klucze=(Klucz(("zobowiazanie", "okres", "COALESCE(osoba_id, 0)"), gdy=(("wycofano", "IS NULL"),)),),
+    ),
+    "decyzja_organu_wplata": OpisTabeli(Klasa.ZAPIS, "ordynacja"),
+    # Rata decyzji albo podatku lokalnego. Cofnięcie dopisuje wiersz z `cofa_id`, a rata nie zmienia się po zapisie.
+    "rata": OpisTabeli(
+        Klasa.DECYZJA,
+        "ordynacja",
+        klucz_czynny=("decyzja_organu_id", "podatek_lokalny_id", "nr"),
+        dopinane=("w_tym_odsetki_gr",),
+        klucze=(Klucz(("cofa_id",)),),
+    ),
+    # Kartoteka składek właściciela (N07). Okresy zmienia się w miejscu z dziennikiem, nie usuwa.
+    "okres_ubezpieczenia": OpisTabeli(Klasa.KARTOTEKA, "zus"),
+    "ulga_skladkowa": OpisTabeli(Klasa.KARTOTEKA, "zus"),
+    "okres_wspolnika": OpisTabeli(Klasa.KARTOTEKA, "zus"),
+    "podstawa_etatu": OpisTabeli(Klasa.KARTOTEKA, "zus"),
+    # Zmiany od pierwszego dnia miesiąca. Cofnięcie dopisuje wiersz z `cofa_id`.
+    "okres_wspolnika_chorobowa": OpisTabeli(
+        Klasa.DECYZJA,
+        "zus",
+        klucz_czynny=("okres_wspolnika_id", "od"),
+        klucze=(Klucz(("cofa_id",)),),
+    ),
+    "okres_wspolnika_tytul": OpisTabeli(
+        Klasa.DECYZJA,
+        "zus",
+        klucz_czynny=("okres_wspolnika_id", "od"),
+        klucze=(Klucz(("cofa_id",)),),
+    ),
+    "skladka_reczna": OpisTabeli(
+        Klasa.DECYZJA,
+        "zus",
+        klucz_czynny=("osoba_id", "wspolnik_id", "miesiac", "rodzaj"),
+        klucze=(Klucz(("cofa_id",)),),
+    ),
+    # Rachunki firmy i kontrahentów. Wycofanie ustawia `wycofano`, wiersz zostaje.
+    "rachunek_bankowy": OpisTabeli(
+        Klasa.KARTOTEKA,
+        "bank",
+        klucze=(
+            Klucz(("numer_norm",)),
+            # Najwyżej jeden rachunek domyślny na fakturach.
+            Klucz(("domyslny",), gdy=(("domyslny", "= 1"),)),
+        ),
+    ),
+    "kontrahent_sprawdzenie": OpisTabeli(Klasa.DZIENNIK, "bank"),
+    # Korekta całości: nowe zawiadomienie zastępuje poprzednie, więc jedna korekta na zatwierdzone.
+    "zawiadomienie_zaw_nr": OpisTabeli(
+        Klasa.DOKUMENT,
+        "bank",
+        korekta="calosc",
+        klucze=(
+            Klucz(("koryguje_id",), gdy=(("koryguje_id", "IS NOT NULL"), ("zatwierdzono", "IS NOT NULL"))),
+        ),
+    ),
+    "wyciag": OpisTabeli(Klasa.DZIENNIK, "bank", klucze=(Klucz(("skrot",)),)),
+    "wyciag_pozycja": OpisTabeli(Klasa.DZIENNIK, "bank", klucze=(Klucz(("skrot",)),)),
+    "wyciag_rozjazd_decyzja": OpisTabeli(
+        Klasa.DECYZJA,
+        "bank",
+        klucz_czynny=("wyciag_id", "poprzedni_wyciag_id"),
+        klucze=(Klucz(("cofa_id",)),),
+    ),
+    "wyciag_pozycja_decyzja": OpisTabeli(
+        Klasa.DECYZJA,
+        "bank",
+        klucz_czynny=("pozycja_id", "rodzaj", "faktura_sprzedazy_id", "faktura_zakupu_id"),
+        klucze=(Klucz(("cofa_id",)),),
+    ),
+    "wyciag_pozycja_wplata": OpisTabeli(
+        Klasa.DECYZJA,
+        "bank",
+        klucz_czynny=("wplata_id",),
+        klucze=(Klucz(("cofa_id",)),),
+    ),
+    "bank_regula": OpisTabeli(
+        Klasa.KARTOTEKA, "bank", klucze=(Klucz(("wzorzec",), gdy=(("wycofano", "IS NULL"),)),)
     ),
 }

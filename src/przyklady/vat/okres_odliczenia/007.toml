@@ -1,0 +1,49 @@
+opis = "Zakup bez związku ze sprzedażą opodatkowaną; odliczenia nie ma, więc daty nie wchodzą do rachunku."
+na_dzien = 2027-03-31
+brak = ["zaplata_kasowa"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+obowiazek_u_sprzedawcy = 2027-03-31
+otrzymanie = 2027-03-31
+zwiazek_z_opodatkowana = false
+odliczenie_dozwolone = true
+
+[[pominiete]]
+pole = "obowiazek_u_sprzedawcy"
+powod = "Bez związku ze sprzedażą opodatkowaną nie ma dnia odliczenia."
+podstawy = [1]
+
+[[pominiete]]
+pole = "otrzymanie"
+powod = "Bez związku ze sprzedażą opodatkowaną nie ma dnia odliczenia."
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86 ust. 1"
+cytat = "przysługuje prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 88 ust. 1"
+cytat = "Obniżenia kwoty lub zwrotu różnicy podatku należnego nie stosuje się do nabywanych przez podatnika"
+
+[[rachunek]]
+krok = "odliczenie"
+dzialanie = "ustal"
+z = ["dane.zwiazek_z_opodatkowana", "dane.odliczenie_dozwolone"]
+wynik = false
+podstawy = [1, 2]
+
+[ustalenia]
+odliczenie = false
+
+[autor]
+sesja = "206-V2-PrzykladyVat"
+dzien = 2027-01-02

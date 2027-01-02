@@ -1,0 +1,31 @@
+opis = "Firma zwolniona z VAT: z dowodu 1 230 zł przychód wynosi całą kwotę z dowodu, bo VAT nie istnieje."
+na_dzien = 2027-03-15
+brak = ["vat_nalezny"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+kwota_dowodu = "1230.00"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 1"
+cytat = "U podatników dokonujących sprzedaży towarów i usług opodatkowanych podatkiem od towarów i usług za przychód z tej sprzedaży uważa się przychód pomniejszony o należny podatek od towarów i usług."
+
+[[rachunek]]
+krok = "przychod"
+dzialanie = "przyjmij"
+z = ["dane.kwota_dowodu"]
+wynik = "1230.00"
+podstawy = [1]
+
+[wynik]
+przychod = "1230.00"
+
+[autor]
+sesja = "173-E5-PrzykladyRyczaltZus"
+dzien = 2027-01-02

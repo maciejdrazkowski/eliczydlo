@@ -1,0 +1,38 @@
+opis = "Przekształcenie 2.01.2025 w spółkę kapitałową, odpowiedzialność trzy lata."
+na_dzien = 2025-01-02
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dzien_przeksztalcenia = 2025-01-02
+docelowa = "KAPITALOWA"
+
+[[fakt]]
+id = "lata"
+klucz = "rdzen.odpowiedzialnosc_przeksztalcenie_lata"
+wartosc = "3"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 584(13)"
+cytat = "za zobowiązania przedsiębiorcy przekształcanego związane z prowadzoną działalnością"
+tekst = "DU-2000-1037.tj-2024-18.txt:21262"
+
+[[rachunek]]
+krok = "odpowiada_do"
+dzialanie = "przesunięcie dnia przekształcenia o lata"
+z = ["dane.dzien_przeksztalcenia", "fakt.lata"]
+wynik = 2028-01-02
+podstawy = [1]
+
+[ustalenia]
+odpowiada_do = 2028-01-02
+
+[autor]
+sesja = "133-P5-PrzykladyRdzen"
+dzien = 2027-01-02

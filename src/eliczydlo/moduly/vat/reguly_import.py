@@ -11,11 +11,14 @@ from eliczydlo.moduly.vat.podstawy import (
     ART_33A_2A,
     ART_33A_2D,
     ART_33A_3,
+    OD_2027,
     OD_D1,
+    USTAWA_2026_1270_ART_1_PKT_11_A,
 )
 from eliczydlo.silnik.firma import StatusVat
 from eliczydlo.silnik.odmowa import Odmowa
-from eliczydlo.silnik.okres import Okno
+from eliczydlo.silnik.okres import Okno, dzien_przed
+from eliczydlo.silnik.podstawa import Podstawa
 from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.wybor import Brak, Gdy, Stan, Wiersz, Wybor
@@ -33,7 +36,12 @@ def import_bez_warunkow() -> Odmowa:
     )
 
 
-def import_w_deklaracji(r: Rachunek, d: DaneImportu33a) -> Obliczenie:
+def _import_w_deklaracji(
+    r: Rachunek,
+    d: DaneImportu33a,
+    przedstawiciel: bool,
+    podstawy_przedstawiciela: tuple[Podstawa, ...],
+) -> Obliczenie:
     # Zaświadczenie wydane nie wcześniej niż 6 miesięcy przed importem jest aktualne.
     najwczesniej_aktualne = r.termin("vat.import_zaswiadczenia", d.dlug_celny).dzien
     zaswiadczenie = d.zaswiadczenia is not None and r.porownaj_dni(
@@ -53,13 +61,13 @@ def import_w_deklaracji(r: Rachunek, d: DaneImportu33a) -> Obliczenie:
         "albo zaświadczenie nie jest za stare.",
         (ART_33A_2_PKT_1, ART_33A_2A, ART_33A_3),
     )
-    zgloszenie = d.przedstawiciel or d.aeo_lub_uproszczenie
+    zgloszenie = przedstawiciel or d.aeo_lub_uproszczenie
     r.ustal(
         "zgloszenie",
         "Zgłoszenie przez przedstawiciela albo status AEO",
         zgloszenie,
         "Zgłoszenie robi przedstawiciel, a bez niego wystarcza status AEO albo pozwolenie na uproszczenie.",
-        (ART_33A_2_PKT_3, ART_33A_2D),
+        (*podstawy_przedstawiciela, ART_33A_2D),
     )
     r.ustal(
         "w_deklaracji",
@@ -70,6 +78,21 @@ def import_w_deklaracji(r: Rachunek, d: DaneImportu33a) -> Obliczenie:
     )
     r.termin("vat.import_korekta", d.dlug_celny)
     return r.wynik()
+
+
+# Do 31.12.2026 liczy się tylko zgłoszenie celne przedstawiciela (art. 33a ust. 2 pkt 3 w dawnym brzmieniu).
+def import_w_deklaracji(r: Rachunek, d: DaneImportu33a) -> Obliczenie:
+    return _import_w_deklaracji(r, d, d.przedstawiciel, (ART_33A_2_PKT_3,))
+
+
+# Od 1.01.2027 liczą się też zgłoszenie uzupełniające i rozliczenie zamknięcia przez przedstawiciela.
+def import_w_deklaracji_od_2027(r: Rachunek, d: DaneImportu33a) -> Obliczenie:
+    return _import_w_deklaracji(
+        r,
+        d,
+        d.przedstawiciel or d.przedstawiciel_uzupelnienie_lub_zamkniecie,
+        (ART_33A_2_PKT_3, USTAWA_2026_1270_ART_1_PKT_11_A),
+    )
 
 
 # Firma zwolniona nie rozlicza importu w deklaracji, bo art. 33a ust. 1 mówi o podatniku czynnym.
@@ -87,7 +110,16 @@ WYBOR_IMPORT_W_DEKLARACJI = Wybor(
     klucz="vat.import_w_deklaracji",
     od=OD_D1,
     wiersze=(
-        Wiersz(gdy=Gdy(vat=(StatusVat.CZYNNY,)), regula=import_w_deklaracji, okno=Okno(OD_D1, None)),
+        Wiersz(
+            gdy=Gdy(vat=(StatusVat.CZYNNY,)),
+            regula=import_w_deklaracji,
+            okno=Okno(OD_D1, dzien_przed(OD_2027)),
+        ),
+        Wiersz(
+            gdy=Gdy(vat=(StatusVat.CZYNNY,)),
+            regula=import_w_deklaracji_od_2027,
+            okno=Okno(OD_2027, None),
+        ),
         BRAK_IMPORTU_ZWOLNIONY,
     ),
 )

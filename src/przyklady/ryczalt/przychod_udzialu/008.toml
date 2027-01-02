@@ -1,0 +1,37 @@
+opis = "Spółka cywilna z opodatkowaniem U_WSPOLNIKOW: ryczałt nie liczy przychodu z udziału, odmowa u wspólnika."
+na_dzien = 2027-03-15
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "ZWOLNIONY"
+
+[dane]
+przychod = "100.00"
+udzial_licznik = "1"
+udzial_mianownik = "2"
+
+[[pominiete]]
+pole = "przychod"
+powod = "w tym stanie faktycznym przychód z udziału nie jest liczony, odmowa zapada przed rachunkiem"
+podstawy = []
+
+[[pominiete]]
+pole = "udzial_licznik"
+powod = "w tym stanie faktycznym udział nie jest liczony, odmowa zapada przed rachunkiem"
+podstawy = []
+
+[[pominiete]]
+pole = "udzial_mianownik"
+powod = "w tym stanie faktycznym udział nie jest liczony, odmowa zapada przed rachunkiem"
+podstawy = []
+
+[odmowa]
+kod = "ryczalt.u_wspolnika"
+z = []
+podstawy = []
+
+[autor]
+sesja = "173-E5-PrzykladyRyczaltZus"
+dzien = 2027-01-02

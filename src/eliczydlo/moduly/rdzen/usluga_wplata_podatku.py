@@ -135,4 +135,12 @@ def _osoba_platnika(k: Kontekst, p: ZapiszWplatePodatku) -> int | None:
             pole="rodzaj",
         )
     # JDG i spółka z o.o. nie mają wspólnika, więc wpłata idzie na firmę.
+    # Wskazany wspólnik to pomyłka w formularzu, więc program ją odrzuca zamiast pominąć.
+    if p.wspolnik_id is not None:
+        raise Odmowa(
+            kod="rdzen.wplata_wspolnik_zbedny",
+            komunikat="Ta forma firmy nie ma wspólnika, wpłata idzie na firmę.",
+            co_dalej="Zostaw wspólnika pustego.",
+            pole="wspolnik_id",
+        )
     return None

@@ -1,0 +1,83 @@
+opis = "Zmiana tytułu 1.04.2027 przy JDG bez Małego ZUS Plus: ZWUA i ZUA w 7 dni, do 8.04.2027."
+na_dzien = 2027-04-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zdarzenie = "ZMIANA_TYTULU"
+dzien = 2027-04-01
+mzp = false
+
+[[fakt]]
+id = "liczba"
+klucz = "zus.termin_zgloszenia"
+wartosc = "7"
+czesc = "liczba"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 36 ust. 14a pkt 2"
+cytat = "7 dni od zaistnienia zmiany – w pozostałych przypadkach"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 36b ust. 1"
+cytat = "Osoby, o których mowa w art. 6 ust. 1 pkt 5, będące przedsiębiorcami w rozumieniu ustawy z dnia 6 marca 2018 r. – Prawo przedsiębiorców, mogą dokonywać zgłoszeń"
+
+[[podstawa]]
+eli = "DU/2025/1691"
+jednostka = "art. 57 § 4"
+cytat = "Jeżeli koniec terminu do wykonania czynności przypada na dzień uznany ustawowo za wolny od pracy lub na sobotę, termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą."
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 123"
+cytat = "W sprawach uregulowanych ustawą stosuje się przepisy Kodeksu postępowania administracyjnego, chyba że ustawa stanowi inaczej."
+
+[[rachunek]]
+krok = "dokument"
+dzialanie = "ustal"
+z = ["dane.zdarzenie"]
+wynik = "ZWUA i ZUA"
+podstawy = [1]
+
+[[rachunek]]
+krok = "droga"
+dzialanie = "ustal"
+z = ["na_dzien"]
+wynik = "CEIDG_ALBO_ZUS"
+podstawy = [2]
+
+[[rachunek]]
+krok = "zus.termin_zgloszenia.ustawowy"
+dzialanie = "przesun:DNI"
+z = ["dane.dzien", "fakt.liczba"]
+wynik = 2027-04-08
+podstawy = [1]
+
+[[rachunek]]
+krok = "zus.termin_zgloszenia"
+dzialanie = "nastepny_roboczy"
+z = ["krok.zus.termin_zgloszenia.ustawowy"]
+wynik = 2027-04-08
+podstawy = [3, 4]
+
+[[pominiete]]
+pole = "mzp"
+powod = "bez Małego ZUS Plus termin liczy się od dnia zdarzenia, flaga nie zmienia wyniku"
+podstawy = [1]
+
+[ustalenia]
+dokument = "ZWUA i ZUA"
+droga = "CEIDG_ALBO_ZUS"
+"zus.termin_zgloszenia" = 2027-04-08
+"zus.termin_zgloszenia.ustawowy" = 2027-04-08
+
+[autor]
+sesja = "209-Z1-PrzykladyZus"
+dzien = 2027-01-02

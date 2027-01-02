@@ -707,3 +707,151 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2025/843"
 wartosc = "2"
 podstawy = [{ eli = "DU/1998/930", jednostka = "art. 11 ust. 10 pkt 2" }]
+
+# Stawka zastępcza z art. 12 ust. 3 ustawy o ryczałcie, gdy przychody są z kilku punktów. Od 2027 r. pkt 4 ma 15 %.
+[[tabela]]
+klucz = "ryczalt.stawka_zastepcza"
+nazwa = "Stawka bez podziału przychodów, gdy przychody są z kilku punktów"
+kolumny = { stawka = "ULAMEK" }
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 12 ust. 3 ustawy o zryczałtowanym podatku dochodowym (DU/1998/930): bez podziału stawka 8,5 %, przy punktach 1 do 4 stawka z tego punktu; od 2027 r. pkt 4 ma 15 % (DU/2026/1585 art. 3 pkt 3 lit. b)"
+
+[[tabela.wersja]]
+od = 2024-04-11
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/776"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 12 ust. 3" }]
+wiersze = [
+  { kod = "1", nazwa = "Punkt 1 i 1b, wolne zawody", stawka = "0.17" },
+  { kod = "2", nazwa = "Punkt 2", stawka = "0.15" },
+  { kod = "2a", nazwa = "Punkt 2a", stawka = "0.14" },
+  { kod = "2b", nazwa = "Punkt 2b", stawka = "0.12" },
+  { kod = "3", nazwa = "Punkt 3", stawka = "0.10" },
+  { kod = "4", nazwa = "Punkt 4", stawka = "0.125" },
+  { kod = "inne", nazwa = "Pozostałe punkty bez kodu", stawka = "0.085" },
+]
+
+[[tabela.wersja]]
+od = 2027-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/1585", jednostka = "art. 3 pkt 3 lit. b" }
+podstawy = [{ eli = "DU/2026/1585", jednostka = "art. 3 pkt 3 lit. b" }, { eli = "DU/1998/930", jednostka = "art. 12 ust. 3" }]
+wiersze = [
+  { kod = "1", nazwa = "Punkt 1 i 1b, wolne zawody", stawka = "0.17" },
+  { kod = "2", nazwa = "Punkt 2", stawka = "0.15" },
+  { kod = "2a", nazwa = "Punkt 2a", stawka = "0.14" },
+  { kod = "2b", nazwa = "Punkt 2b", stawka = "0.12" },
+  { kod = "3", nazwa = "Punkt 3", stawka = "0.10" },
+  { kod = "4", nazwa = "Punkt 4", stawka = "0.15" },
+  { kod = "inne", nazwa = "Pozostałe punkty bez kodu", stawka = "0.085" },
+]
+
+# Wolne zawody z art. 4 ust. 1 pkt 11 ustawy o ryczałcie. Lista nie zmienia się w czasie, więc jest jedna wersja.
+[[tabela]]
+klucz = "ryczalt.wolne_zawody"
+nazwa = "Wolne zawody z art. 4 ust. 1 pkt 11"
+kolumny = {}
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 4 ust. 1 pkt 11 ustawy o zryczałtowanym podatku dochodowym (DU/1998/930)"
+
+[[tabela.wersja]]
+od = 2024-04-11
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/776"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 4 ust. 1 pkt 11" }]
+wiersze = [
+  { kod = "tlumacz", nazwa = "Tłumacz" },
+  { kod = "adwokat", nazwa = "Adwokat" },
+  { kod = "notariusz", nazwa = "Notariusz" },
+  { kod = "radca_prawny", nazwa = "Radca prawny" },
+  { kod = "biegly_rewident", nazwa = "Biegły rewident" },
+  { kod = "ksiegowy", nazwa = "Księgowy" },
+  { kod = "agent_ubezpieczeniowy", nazwa = "Agent ubezpieczeniowy" },
+  { kod = "agent_ubezpieczen_uzupelniajacych", nazwa = "Agent ubezpieczeń uzupełniających" },
+  { kod = "broker_reasekuracyjny", nazwa = "Broker reasekuracyjny" },
+  { kod = "broker_ubezpieczeniowy", nazwa = "Broker ubezpieczeniowy" },
+  { kod = "doradca_podatkowy", nazwa = "Doradca podatkowy" },
+  { kod = "doradca_restrukturyzacyjny", nazwa = "Doradca restrukturyzacyjny" },
+  { kod = "makler", nazwa = "Makler papierów wartościowych" },
+  { kod = "doradca_inwestycyjny", nazwa = "Doradca inwestycyjny" },
+  { kod = "agent_firmy_inwestycyjnej", nazwa = "Agent firmy inwestycyjnej" },
+  { kod = "rzecznik_patentowy", nazwa = "Rzecznik patentowy" },
+]
+
+# Zwolnienia z art. 21 ust. 1 PIT stosowane do ryczałtu na podstawie art. 10 ustawy o ryczałcie.
+# Kod 160 dochodzi od 1.11.2024 według DU/2024/863 art. 9. Tekst tego aktu nie jest w akty.toml, więc data ma źródło w `zrodlo`, a nie ELI.
+[[tabela]]
+klucz = "ryczalt.zwolnienia_art10"
+nazwa = "Zwolnienia stosowane przy ryczałcie (art. 10)"
+kolumny = {}
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 10 ustawy o zryczałtowanym podatku dochodowym (DU/1998/930): zwolnienia z art. 21 ust. 1 PIT wymienione w tym przepisie"
+
+[[tabela.wersja]]
+od = 2024-04-11
+do = 2024-10-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/776"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 10" }]
+wiersze = [
+  { kod = "28a", nazwa = "Punkt 28a art. 21 ust. 1 PIT" },
+  { kod = "29", nazwa = "Punkt 29 art. 21 ust. 1 PIT" },
+  { kod = "29aa", nazwa = "Punkt 29aa art. 21 ust. 1 PIT" },
+  { kod = "29b", nazwa = "Punkt 29b art. 21 ust. 1 PIT" },
+  { kod = "43", nazwa = "Punkt 43 art. 21 ust. 1 PIT" },
+  { kod = "46", nazwa = "Punkt 46 art. 21 ust. 1 PIT" },
+  { kod = "46c", nazwa = "Punkt 46c art. 21 ust. 1 PIT" },
+  { kod = "47a", nazwa = "Punkt 47a art. 21 ust. 1 PIT" },
+  { kod = "71a", nazwa = "Punkt 71a art. 21 ust. 1 PIT" },
+  { kod = "102a", nazwa = "Punkt 102a art. 21 ust. 1 PIT" },
+  { kod = "111", nazwa = "Punkt 111 art. 21 ust. 1 PIT" },
+  { kod = "114", nazwa = "Punkt 114 art. 21 ust. 1 PIT" },
+  { kod = "121", nazwa = "Punkt 121 art. 21 ust. 1 PIT" },
+  { kod = "121a", nazwa = "Punkt 121a art. 21 ust. 1 PIT" },
+  { kod = "122", nazwa = "Punkt 122 art. 21 ust. 1 PIT" },
+  { kod = "125", nazwa = "Punkt 125 art. 21 ust. 1 PIT" },
+  { kod = "125a", nazwa = "Punkt 125a art. 21 ust. 1 PIT" },
+  { kod = "129", nazwa = "Punkt 129 art. 21 ust. 1 PIT" },
+  { kod = "131a", nazwa = "Punkt 131a art. 21 ust. 1 PIT" },
+  { kod = "136", nazwa = "Punkt 136 art. 21 ust. 1 PIT" },
+  { kod = "137", nazwa = "Punkt 137 art. 21 ust. 1 PIT" },
+  { kod = "155", nazwa = "Punkt 155 art. 21 ust. 1 PIT" },
+]
+
+[[tabela.wersja]]
+od = 2024-11-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1998/930", jednostka = "art. 10" }
+zrodlo = { nazwa = "DU/2024/863 art. 9: od 1.11.2024 dochodzi punkt 160", adres = "plan 64, N02-1-3; tekstu DU/2024/863 nie ma w akty.toml", odczytano = 2027-01-02 }
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 10" }]
+wiersze = [
+  { kod = "28a", nazwa = "Punkt 28a art. 21 ust. 1 PIT" },
+  { kod = "29", nazwa = "Punkt 29 art. 21 ust. 1 PIT" },
+  { kod = "29aa", nazwa = "Punkt 29aa art. 21 ust. 1 PIT" },
+  { kod = "29b", nazwa = "Punkt 29b art. 21 ust. 1 PIT" },
+  { kod = "43", nazwa = "Punkt 43 art. 21 ust. 1 PIT" },
+  { kod = "46", nazwa = "Punkt 46 art. 21 ust. 1 PIT" },
+  { kod = "46c", nazwa = "Punkt 46c art. 21 ust. 1 PIT" },
+  { kod = "47a", nazwa = "Punkt 47a art. 21 ust. 1 PIT" },
+  { kod = "71a", nazwa = "Punkt 71a art. 21 ust. 1 PIT" },
+  { kod = "102a", nazwa = "Punkt 102a art. 21 ust. 1 PIT" },
+  { kod = "111", nazwa = "Punkt 111 art. 21 ust. 1 PIT" },
+  { kod = "114", nazwa = "Punkt 114 art. 21 ust. 1 PIT" },
+  { kod = "121", nazwa = "Punkt 121 art. 21 ust. 1 PIT" },
+  { kod = "121a", nazwa = "Punkt 121a art. 21 ust. 1 PIT" },
+  { kod = "122", nazwa = "Punkt 122 art. 21 ust. 1 PIT" },
+  { kod = "125", nazwa = "Punkt 125 art. 21 ust. 1 PIT" },
+  { kod = "125a", nazwa = "Punkt 125a art. 21 ust. 1 PIT" },
+  { kod = "129", nazwa = "Punkt 129 art. 21 ust. 1 PIT" },
+  { kod = "131a", nazwa = "Punkt 131a art. 21 ust. 1 PIT" },
+  { kod = "136", nazwa = "Punkt 136 art. 21 ust. 1 PIT" },
+  { kod = "137", nazwa = "Punkt 137 art. 21 ust. 1 PIT" },
+  { kod = "155", nazwa = "Punkt 155 art. 21 ust. 1 PIT" },
+  { kod = "160", nazwa = "Punkt 160 art. 21 ust. 1 PIT" },
+]

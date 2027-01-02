@@ -1,0 +1,55 @@
+opis = "Rok 2026, działalność prowadzona, wpłaty 16 955 zł poniżej limitu 16 956 zł: odliczenie 16 955 zł, nadwyżki nie ma."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+wplaty = "16955.00"
+prowadzi_dzialalnosc = true
+
+[[fakt]]
+id = "limit"
+klucz = "pit.ikze_limit_dzialalnosc"
+wartosc = "16956.00"
+podstawy = [1]
+
+[[podstawa]]
+eli = "MP/2025/1156"
+jednostka = "pkt 2"
+cytat = "w roku 2026 wynosi 16 956 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26 ust. 1 pkt 2b"
+cytat = "wpłat na indywidualne konto zabezpieczenia emerytalnego dokonanych przez podatnika w roku podatkowym, do wysokości określonej w przepisach o indywidualnych kontach zabezpieczenia emerytalnego"
+
+[[pominiete]]
+pole = "prowadzi_dzialalnosc"
+powod = "wybiera limit, sama kwota wpłat go nie liczy"
+podstawy = [2]
+
+[[rachunek]]
+krok = "odliczenie"
+dzialanie = "mniejsza"
+z = ["dane.wplaty", "fakt.limit"]
+wynik = "16955.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "ponad_limit"
+dzialanie = "roznica"
+z = ["dane.wplaty", "krok.odliczenie"]
+wynik = "0.00"
+podstawy = [2]
+
+[wynik]
+odliczenie = "16955.00"
+ponad_limit = "0.00"
+
+[autor]
+sesja = "172-E4-PrzykladyPitB"
+dzien = 2027-01-02

@@ -1,0 +1,74 @@
+opis = "Towar z VAT 1 150 zł, niewykorzystany 14.06.2027 przy nabyciu prawa do odliczenia: korekta 1 150 zł tego dnia."
+na_dzien = 2027-06-14
+brak = ["wartosc_poczatkowa", "rok_oddania", "rok_pierwszej_korekty", "proporcja_roku_zmiany", "koniec_okresu_oddania"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "TOWAR_LUB_MATERIAL"
+kierunek = "NABYCIE_PRAWA"
+podatek = "1150.00"
+odliczono_przy_zakupie = false
+niewykorzystany = true
+jednorazowo = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 91 ust. 7d"
+cytat = "korekty podatku naliczonego dokonuje się w deklaracji podatkowej składanej za okresy rozliczeniowe, w których wystąpiła ta zmiana"
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "przyjmij"
+z = ["dane.podatek"]
+wynik = "1150.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "korekta"
+dzialanie = "ustal"
+z = ["dane.niewykorzystany", "dane.odliczono_przy_zakupie"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota_razem"
+dzialanie = "przyjmij"
+z = ["krok.podatek"]
+wynik = "1150.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "kierunek"
+dzialanie = "ustal"
+z = ["dane.kierunek"]
+wynik = "zwieksza"
+podstawy = [1]
+
+[[rachunek]]
+krok = "pierwszy_dzien_ujecia"
+dzialanie = "ustal"
+z = ["na_dzien", "dane.jednorazowo"]
+wynik = 2027-06-14
+podstawy = [1]
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera gałąź przepisu, kwota tej danej nie wchodzi do rachunku"
+podstawy = []
+
+[wynik]
+kwota_razem = "1150.00"
+
+[ustalenia]
+korekta = true
+kierunek = "zwieksza"
+pierwszy_dzien_ujecia = 2027-06-14
+
+[autor]
+sesja = "207-V3-PrzykladyVat"
+dzien = 2027-01-02

@@ -29,6 +29,17 @@ from eliczydlo.moduly.ksiegi.usluga_konto import (
     wczytaj_plan_wzorcowy,
     zmien_konto,
 )
+from eliczydlo.moduly.ksiegi.usluga_polityka import (
+    KODY_ODMOW as KODY_ODMOW_POLITYKI,
+    biezaca_polityka,
+    dokumentacja_polityki,
+    osoba_odpowiedzialna,
+    podglad_ustal_polityke,
+    polityka_na_dzien,
+    pokaz_polityke,
+    ustal_polityke,
+    ustaw_osobe,
+)
 
 # Kody odmów, które moduł zgłasza sam. Kod z bazy (`baza.okres_zamkniety`) należy do silnika bazy.
 KODY_ODMOW: tuple[str, ...] = (
@@ -48,11 +59,14 @@ KODY_ODMOW: tuple[str, ...] = (
     "ksiegi.konto_juz_jest",
     "ksiegi.brak_konta",
     "ksiegi.konto_pola",
+    *KODY_ODMOW_POLITYKI,
 )
 
 __all__ = [
     "KODY_ODMOW",
+    "biezaca_polityka",
     "dodaj_konto",
+    "dokumentacja_polityki",
     "konta",
     "konto",
     "konto_analityczne_w_transakcji",
@@ -60,16 +74,22 @@ __all__ = [
     "okres_obrotowy",
     "okres_obrotowy_na_dzien",
     "okresy_obrotowe",
+    "osoba_odpowiedzialna",
     "otworz_okres",
     "otworz_okres_w_transakcji",
     "podglad_usun_okres",
+    "podglad_ustal_polityke",
     "podglad_zakoncz_okres",
     "poczatek_okresu",
+    "polityka_na_dzien",
     "pokaz_konta",
     "pokaz_okresy",
+    "pokaz_polityke",
     "proponuj_okres",
     "usun_okres",
     "usun_okres_w_transakcji",
+    "ustal_polityke",
+    "ustaw_osobe",
     "wczytaj_plan_wzorcowy",
     "wymagaj_ksiag",
     "zakoncz_okres",

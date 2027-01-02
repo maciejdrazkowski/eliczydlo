@@ -1,0 +1,163 @@
+opis = "Firma zaczęła działać 20.10.2025 i sprzedała 48 000,00 zł, czyli tyle, ile wynosi proporcjonalny górny próg, więc powrót jest możliwy od 1.01.2026."
+na_dzien = 2026-09-01
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dzien_utraty = 2025-10-20
+przyczyna = "LIMIT"
+sprzedaz_roku_utraty = "48000.00"
+pierwsza_czynnosc = 2025-10-20
+
+[[fakt]]
+id = "lata"
+klucz = "vat.powrot_do_zwolnienia_lata"
+wartosc = "1"
+podstawy = [1]
+
+[[fakt]]
+id = "limit"
+klucz = "vat.limit_zwolnienia"
+wartosc = "240000"
+dzien = 2026-01-01
+podstawy = [4]
+
+[[fakt]]
+id = "przejscie"
+klucz = "vat.limit_zwolnienia_przejscie"
+wartosc = "200000"
+podstawy = [5]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 11"
+cytat = "niewcześniej niż po upływie roku, licząc od końca roku"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 11a"
+cytat = "Przepis ust. 11 stosuje się odpowiednio do podatnika będącego osobą fizyczną"
+
+[[podstawa]]
+eli = "DU/2025/896"
+jednostka = "art. 2 ust. 2"
+cytat = "u których wartość sprzedaży, w proporcji do okresu prowadzonej działalności gospodarczej, przekroczyła 200 000 zł i nie przekroczyła 240 000 zł"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 1"
+cytat = "nie przekroczyła w poprzednim ani bieżącym roku podatkowym kwoty 240 000 zł"
+
+[[podstawa]]
+eli = "DU/2025/896"
+jednostka = "art. 2 ust. 1"
+cytat = "u których wartość sprzedaży w 2025 r. była wyższa niż 200 000 zł i nie przekroczyła 240 000 zł"
+
+[[rachunek]]
+krok = "zero_lat"
+dzialanie = "zero"
+z = ["na_dzien"]
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [3]
+
+[[rachunek]]
+krok = "pierwszy_dzien_2025"
+dzialanie = "data_roku"
+z = ["dane.dzien_utraty", "krok.zero_lat", "krok.jeden", "krok.jeden"]
+wynik = 2025-01-01
+podstawy = [3]
+
+[[rachunek]]
+krok = "koniec_roku_2025"
+dzialanie = "koniec_roku"
+z = ["dane.dzien_utraty"]
+wynik = 2025-12-31
+podstawy = []
+
+[[rachunek]]
+krok = "dni_dzialalnosci_2025"
+dzialanie = "dni"
+z = ["dane.pierwsza_czynnosc", "krok.koniec_roku_2025"]
+wynik = "73"
+podstawy = [3]
+
+[[rachunek]]
+krok = "dni_roku_2025"
+dzialanie = "dni"
+z = ["krok.pierwszy_dzien_2025", "krok.koniec_roku_2025"]
+wynik = "365"
+podstawy = [3]
+
+[[rachunek]]
+krok = "limit_gorny_razy_dni"
+dzialanie = "iloczyn"
+z = ["fakt.limit", "krok.dni_dzialalnosci_2025"]
+wynik = "17520000"
+podstawy = [3]
+
+[[rachunek]]
+krok = "limit_gorny"
+dzialanie = "iloraz"
+z = ["krok.limit_gorny_razy_dni", "krok.dni_roku_2025"]
+wynik = "48000"
+podstawy = [3]
+
+[[rachunek]]
+krok = "limit_dolny_razy_dni"
+dzialanie = "iloczyn"
+z = ["fakt.przejscie", "krok.dni_dzialalnosci_2025"]
+wynik = "14600000"
+podstawy = [3]
+
+[[rachunek]]
+krok = "limit_dolny"
+dzialanie = "iloraz"
+z = ["krok.limit_dolny_razy_dni", "krok.dni_roku_2025"]
+wynik = "40000"
+podstawy = [3]
+
+[[rachunek]]
+krok = "miesci_sie_w_limicie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.sprzedaz_roku_utraty", "krok.limit_gorny"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "ponad_dawny_limit"
+dzialanie = "porownaj:WIEKSZE"
+z = ["dane.sprzedaz_roku_utraty", "krok.limit_dolny"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "najwczesniej"
+dzialanie = "ustal"
+z = ["krok.miesci_sie_w_limicie", "dane.przyczyna", "dane.dzien_utraty"]
+wynik = 2026-01-01
+podstawy = [3]
+
+[[rachunek]]
+krok = "moze_wrocic"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["na_dzien", "krok.najwczesniej"]
+wynik = true
+podstawy = [1, 2]
+
+[ustalenia]
+moze_wrocic = true
+najwczesniej = 2026-01-01
+
+[autor]
+sesja = "205-V1-PrzykladyVat"
+dzien = 2027-01-02

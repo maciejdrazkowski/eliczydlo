@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from eliczydlo.moduly.rdzen import usluga as rdzen_usluga
+from eliczydlo.moduly.rdzen import usluga_zapisy as rdzen_zapisy
 from eliczydlo.moduly.vat.dane import Zapisane
 from eliczydlo.moduly.vat.dane_przelew import DaneDniaWykazu, DaneRachunku, ZapiszRachunekBanku
 from eliczydlo.moduly.vat.reguly_przelew import WYBOR_PRZELEW, WYBOR_WYKAZ_DZIEN
@@ -33,7 +33,7 @@ def sprawdz_dzien_wykazu(k: Kontekst, dzien: date) -> Obliczenie:
 def zapisz_rachunek_banku(k: Kontekst, polecenie: ZapiszRachunekBanku) -> Zapisane:
     # Bez końca, bo odpowiedź banku dotyczy rachunku, a nie pojedynczego przelewu.
     wartosc = "tak" if polecenie.z_informacja else "nie"
-    oswiadczenie_id = rdzen_usluga.zapisz_oswiadczenie(
+    oswiadczenie_id = rdzen_zapisy.zapisz_oswiadczenie(
         k, RODZAJ_RACHUNKU_BANKU, polecenie.rachunek, Okres(polecenie.od, date.max), wartosc, None,
     )
     return Zapisane(id=oswiadczenie_id)
@@ -43,7 +43,7 @@ def rachunek_banku(k: Kontekst, rachunek: str, dzien: date) -> bool | None:
     # Rodzaj jest wspólny dla wszystkich rachunków firmy, więc odpowiedź wybiera się po numerze rachunku.
     pasujace = [
         wpis
-        for wpis in rdzen_usluga.oswiadczenia(k, RODZAJ_RACHUNKU_BANKU, Okres(dzien, dzien))
+        for wpis in rdzen_zapisy.oswiadczenia(k, RODZAJ_RACHUNKU_BANKU, Okres(dzien, dzien))
         if wpis.kod == rachunek
     ]
     if not pasujace:

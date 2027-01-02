@@ -1,0 +1,26 @@
+opis = "Firma nie odpowiedziała, czy sprzedaje towary albo usługi wyłączone ze zwolnienia, więc program nie może ustalić dostępności zwolnienia."
+na_dzien = 2027-06-30
+brak = ["sprawdzono"]
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+czynnosci = []
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 13"
+cytat = "Zwolnień, o których mowa w ust. 1 i 9, nie stosuje się do podatników:"
+
+[odmowa]
+kod = "vat.brak_odpowiedzi_o_wylaczeniach"
+pole = "sprawdzono"
+z = ["dane.sprawdzono"]
+podstawy = [1]
+
+[autor]
+sesja = "205-V1-PrzykladyVat"
+dzien = 2027-01-02

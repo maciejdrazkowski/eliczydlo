@@ -1,0 +1,31 @@
+opis = "Firma prowadząca KPiR nie wpisuje przychodu do ewidencji ryczałtu, więc termin wpisu nie ma tu zastosowania."
+na_dzien = 2027-01-15
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+data_uzyskania = 2027-01-15
+data_wpisu = 2027-02-21
+
+[[pominiete]]
+pole = "data_uzyskania"
+powod = "Termin wpisu do ewidencji ryczałtu nie jest liczony, bo firma prowadzi KPiR."
+podstawy = []
+
+[[pominiete]]
+pole = "data_wpisu"
+powod = "Data wpisu nie jest porównywana z terminem, bo firma prowadzi KPiR."
+podstawy = []
+
+[odmowa]
+kod = "ryczalt.inna_ksiega"
+z = []
+podstawy = []
+
+[autor]
+sesja = "208-R1-PrzykladyRyczalt"
+dzien = 2027-01-02

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 
 from eliczydlo.moduly.pit.dane_inwestycje import KwotyMiesiaca, PodstawaZwolnienia, RodzajPomocy
 from eliczydlo.silnik.baza.chwila import chwila_utc
+from eliczydlo.silnik.baza.klasy import SqlWartosc
 from eliczydlo.silnik.kwoty import na_grosze, z_groszy
 
 # Czynny wiersz decyzji to taki, którego nie cofa żaden wiersz z `cofa_id`.
@@ -242,3 +244,166 @@ def dzien_utraty(conn: sqlite3.Connection, inwestycja_id: int) -> date | None:
         (inwestycja_id,),
     ).fetchone()
     return None if wiersz is None or wiersz[0] is None else date.fromisoformat(wiersz[0])
+
+
+# Wpis odliczenia, cofnięcie i zapisany wiersz się nie zmieniają: zmiana to nowy wiersz z `cofa_id`.
+# Czynny wpis to taki, którego nie cofa żaden wiersz z `cofa_id`, a sam wiersz cofnięcia nie jest czynny.
+sql_czynne = "w.cofa_id IS NULL AND NOT EXISTS (SELECT 1 FROM zeznanie_odliczenie c WHERE c.cofa_id = w.id)"
+
+_KOLUMNY_ODLICZEN = (
+    "id, rok, osoba_id, rodzaj, data, kwota_gr, litry, rodzaj_darowizny, obdarowany, identyfikator_obdarowanego, "
+    "kraj, obdarowany_wylaczony, w_kosztach, rok_pierwszego, rodzaj_rehabilitacji, dofinansowanie_gr, orzeczenie, "
+    "dochod_osoby_w_limicie, cofa_id, powod_cofniecia"
+)
+
+_WierszOdliczen = tuple[
+    int,
+    int,
+    int | None,
+    str,
+    str | None,
+    int | None,
+    str | None,
+    str | None,
+    str | None,
+    str | None,
+    str | None,
+    int | None,
+    int | None,
+    int | None,
+    str | None,
+    int | None,
+    int | None,
+    int | None,
+    int | None,
+    str | None,
+]
+
+
+@dataclass(frozen=True, slots=True)
+class WpisOdliczenia:
+    id: int
+    rok: int
+    osoba_id: int | None
+    rodzaj: str
+    data: date | None
+    kwota_gr: int | None
+    # Litry krwi jako liczba dziesiętna zapisana tekstem.
+    litry: str | None
+    rodzaj_darowizny: str | None
+    obdarowany: str | None
+    identyfikator_obdarowanego: str | None
+    kraj: str | None
+    obdarowany_wylaczony: bool | None
+    w_kosztach: bool | None
+    rok_pierwszego: int | None
+    rodzaj_rehabilitacji: str | None
+    dofinansowanie_gr: int | None
+    orzeczenie: bool | None
+    dochod_osoby_w_limicie: bool | None
+    cofa_id: int | None
+    powod_cofniecia: str | None
+
+
+def _bool(wartosc: int | None) -> bool | None:
+    # NULL zostaje brakiem odpowiedzi, a nie „nie”.
+    return None if wartosc is None else bool(wartosc)
+
+
+def _wpis(wiersz: _WierszOdliczen) -> WpisOdliczenia:
+    (
+        id_,
+        rok,
+        osoba_id,
+        rodzaj,
+        data,
+        kwota_gr,
+        litry,
+        rodzaj_darowizny,
+        obdarowany,
+        identyfikator,
+        kraj,
+        obdarowany_wylaczony,
+        w_kosztach,
+        rok_pierwszego,
+        rodzaj_rehabilitacji,
+        dofinansowanie_gr,
+        orzeczenie,
+        dochod_osoby_w_limicie,
+        cofa_id,
+        powod_cofniecia,
+    ) = wiersz
+    return WpisOdliczenia(
+        id=id_,
+        rok=rok,
+        osoba_id=osoba_id,
+        rodzaj=rodzaj,
+        data=None if data is None else date.fromisoformat(data),
+        kwota_gr=kwota_gr,
+        litry=litry,
+        rodzaj_darowizny=rodzaj_darowizny,
+        obdarowany=obdarowany,
+        identyfikator_obdarowanego=identyfikator,
+        kraj=kraj,
+        obdarowany_wylaczony=_bool(obdarowany_wylaczony),
+        w_kosztach=_bool(w_kosztach),
+        rok_pierwszego=rok_pierwszego,
+        rodzaj_rehabilitacji=rodzaj_rehabilitacji,
+        dofinansowanie_gr=dofinansowanie_gr,
+        orzeczenie=_bool(orzeczenie),
+        dochod_osoby_w_limicie=_bool(dochod_osoby_w_limicie),
+        cofa_id=cofa_id,
+        powod_cofniecia=powod_cofniecia,
+    )
+
+
+def wiersze_roku(conn: sqlite3.Connection, rok: int, osoba_id: int | None) -> tuple[WpisOdliczenia, ...]:
+    # `IS` porównuje też NULL, więc właściciel JDG (osoba_id NULL) dostaje swoje wpisy.
+    wiersze: list[_WierszOdliczen] = conn.execute(
+        f"SELECT {_KOLUMNY_ODLICZEN} FROM zeznanie_odliczenie w "
+        f"WHERE w.rok = ? AND w.osoba_id IS ? AND {sql_czynne} ORDER BY w.id",
+        (rok, osoba_id),
+    ).fetchall()
+    return tuple(_wpis(wiersz) for wiersz in wiersze)
+
+
+def czynny_wpis(conn: sqlite3.Connection, wpis_id: int) -> WpisOdliczenia | None:
+    wiersz: _WierszOdliczen | None = conn.execute(
+        f"SELECT {_KOLUMNY_ODLICZEN} FROM zeznanie_odliczenie w WHERE w.id = ? AND {sql_czynne}",
+        (wpis_id,),
+    ).fetchone()
+    return None if wiersz is None else _wpis(wiersz)
+
+
+def wczytaj_wpis(conn: sqlite3.Connection, wpis_id: int) -> WpisOdliczenia | None:
+    # Także cofnięcie i cofnięty wpis, bo ślad w dzienniku pokazuje każdy wiersz.
+    wiersz: _WierszOdliczen | None = conn.execute(
+        f"SELECT {_KOLUMNY_ODLICZEN} FROM zeznanie_odliczenie w WHERE w.id = ?",
+        (wpis_id,),
+    ).fetchone()
+    return None if wiersz is None else _wpis(wiersz)
+
+
+def wstaw_wpis(conn: sqlite3.Connection, kolumny: Mapping[str, SqlWartosc], teraz: datetime) -> int:
+    # Nazwy kolumn idą z kodu, nigdy z danych użytkownika, więc składanie zapytania jest bezpieczne.
+    nazwy = (*kolumny, "utworzono")
+    znaki = ", ".join("?" for _ in nazwy)
+    kursor = conn.execute(
+        f"INSERT INTO zeznanie_odliczenie ({', '.join(nazwy)}) VALUES ({znaki})",
+        (*kolumny.values(), chwila_utc(teraz)),
+    )
+    return int(kursor.lastrowid or 0)
+
+
+def cofnij_wpis(conn: sqlite3.Connection, wpis_id: int, powod: str, teraz: datetime) -> int:
+    # Wiersz cofający powtarza wpis, żeby każdy CHECK i ślad nie zależały od wiersza, który już nie jest czynny.
+    kursor = conn.execute(
+        "INSERT INTO zeznanie_odliczenie (rok, osoba_id, rodzaj, data, kwota_gr, litry, rodzaj_darowizny, "
+        "obdarowany, identyfikator_obdarowanego, kraj, obdarowany_wylaczony, w_kosztach, rok_pierwszego, "
+        "rodzaj_rehabilitacji, dofinansowanie_gr, orzeczenie, dochod_osoby_w_limicie, cofa_id, powod_cofniecia, "
+        "utworzono) SELECT rok, osoba_id, rodzaj, data, kwota_gr, litry, rodzaj_darowizny, obdarowany, "
+        "identyfikator_obdarowanego, kraj, obdarowany_wylaczony, w_kosztach, rok_pierwszego, rodzaj_rehabilitacji, "
+        "dofinansowanie_gr, orzeczenie, dochod_osoby_w_limicie, id, ?, ? FROM zeznanie_odliczenie WHERE id = ?",
+        (powod, chwila_utc(teraz), wpis_id),
+    )
+    return int(kursor.lastrowid or 0)

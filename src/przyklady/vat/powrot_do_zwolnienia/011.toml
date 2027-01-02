@@ -1,0 +1,107 @@
+opis = "Rezygnacja z 1.05.2025 przy sprzedaży 199 999,99 zł nie przekracza dolnego progu 200 000 zł, więc przepis przejściowy nie działa i powrót czeka do 1.01.2027."
+na_dzien = 2026-09-01
+brak = ["pierwsza_czynnosc"]
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dzien_utraty = 2025-05-01
+przyczyna = "REZYGNACJA"
+sprzedaz_roku_utraty = "199999.99"
+
+[[fakt]]
+id = "lata"
+klucz = "vat.powrot_do_zwolnienia_lata"
+wartosc = "1"
+podstawy = [1]
+
+[[fakt]]
+id = "limit"
+klucz = "vat.limit_zwolnienia"
+wartosc = "240000"
+dzien = 2026-01-01
+podstawy = [4]
+
+[[fakt]]
+id = "przejscie"
+klucz = "vat.limit_zwolnienia_przejscie"
+wartosc = "200000"
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 11"
+cytat = "niewcześniej niż po upływie roku, licząc od końca roku"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 11a"
+cytat = "Przepis ust. 11 stosuje się odpowiednio do podatnika będącego osobą fizyczną"
+
+[[podstawa]]
+eli = "DU/2025/896"
+jednostka = "art. 2 ust. 1"
+cytat = "u których wartość sprzedaży w 2025 r. była wyższa niż 200 000 zł i nie przekroczyła 240 000 zł"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 1"
+cytat = "nie przekroczyła w poprzednim ani bieżącym roku podatkowym kwoty 240 000 zł"
+
+[[pominiete]]
+pole = "przyczyna"
+powod = "Rezygnacja w 2025 r. przy sprzedaży poniżej dolnego progu nie daje odmowy, więc przyczyna nie zmienia wyniku."
+podstawy = [3]
+
+[[rachunek]]
+krok = "miesci_sie_w_limicie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.sprzedaz_roku_utraty", "fakt.limit"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "ponad_dawny_limit"
+dzialanie = "porownaj:WIEKSZE"
+z = ["dane.sprzedaz_roku_utraty", "fakt.przejscie"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "koniec_roku_utraty"
+dzialanie = "koniec_roku"
+z = ["dane.dzien_utraty"]
+wynik = 2025-12-31
+podstawy = []
+
+[[rachunek]]
+krok = "koniec_czekania"
+dzialanie = "przesun:LATA"
+z = ["krok.koniec_roku_utraty", "fakt.lata"]
+wynik = 2026-12-31
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "najwczesniej"
+dzialanie = "poczatek_nastepnego_miesiaca"
+z = ["krok.koniec_czekania"]
+wynik = 2027-01-01
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "moze_wrocic"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["na_dzien", "krok.najwczesniej"]
+wynik = false
+podstawy = [1, 2]
+
+[ustalenia]
+moze_wrocic = false
+najwczesniej = 2027-01-01
+
+[autor]
+sesja = "205-V1-PrzykladyVat"
+dzien = 2027-01-02

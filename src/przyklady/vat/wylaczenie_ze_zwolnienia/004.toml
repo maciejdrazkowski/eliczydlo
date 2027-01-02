@@ -1,0 +1,68 @@
+opis = "Usługa prawnicza od 9.05.2027 wyłącza zwolnienie od tego dnia, choć sprzedaż elektroniki na odległość jest od 10.05.2027, a na 30.06.2027 zwolnienia nie ma."
+na_dzien = 2027-06-30
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+sprawdzono = true
+
+[[dane.czynnosci]]
+id = "C1"
+dzien = 2027-05-10
+do = 2027-12-31
+kod = "ODLEGLOSC_26"
+
+[[dane.czynnosci]]
+id = "C2"
+dzien = 2027-05-09
+do = 2027-12-31
+kod = "PRAWNICZE"
+
+[[fakt]]
+id = "wylaczenia"
+klucz = "vat.wylaczenia_zwolnienia"
+wartosc = "PRAWNICZE"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 13"
+cytat = "a) prawnicze"
+
+[[pominiete]]
+pole = "sprawdzono"
+powod = "Odpowiedź tylko potwierdza, że lista została sprawdzona, i nie zmienia wyniku."
+podstawy = [1]
+
+[[rachunek]]
+krok = "zwolnienie_dostepne"
+dzialanie = "ustal"
+z = ["dane.czynnosci.0.dzien", "dane.czynnosci.1.dzien", "dane.czynnosci.1.do", "na_dzien"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "pierwszy_dzien_bez_zwolnienia"
+dzialanie = "ustal"
+z = ["dane.czynnosci.0.dzien", "dane.czynnosci.1.dzien", "na_dzien"]
+wynik = 2027-05-09
+podstawy = [1]
+
+[[rachunek]]
+krok = "powod_wylaczenia"
+dzialanie = "ustal"
+z = ["dane.czynnosci.1.kod", "fakt.wylaczenia"]
+wynik = "Usługi prawnicze"
+podstawy = [1]
+
+[ustalenia]
+zwolnienie_dostepne = false
+pierwszy_dzien_bez_zwolnienia = 2027-05-09
+powod_wylaczenia = "Usługi prawnicze"
+
+[autor]
+sesja = "205-V1-PrzykladyVat"
+dzien = 2027-01-02

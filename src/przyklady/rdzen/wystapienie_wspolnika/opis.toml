@@ -1,0 +1,18 @@
+pytanie = "Ile przychodu i dochodu daje wystąpienie wspólnika ze spółki cywilnej? Stan liczy się na dzień otrzymania wypłaty z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+srodki = "środki otrzymane za wystąpienie w złotych z groszami"
+nadwyzka = "udział w nadwyżce przychodów nad kosztami w złotych z groszami"
+wyplaty = "pobrane wypłaty zysku w złotych z groszami"
+wydatki_niekosztowe = "wydatki niebędące kosztem uzyskania przychodów w złotych z groszami"
+wydatki_na_udzial = "wydatki na udział nieujęte w kosztach w złotych z groszami"
+
+[kwoty]
+przychod = "przychód z wystąpienia"
+dochod = "dochód z wystąpienia"
+
+[ustalenia]
+
+[odmowy]
+"rdzen.wystapienie_ryczalt" = "wspólnik na ryczałcie: program nie liczy wystąpienia"

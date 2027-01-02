@@ -86,6 +86,7 @@
   {% if rama.srodowisko_testowe %}<p class="pas pas-uwaga">Środowisko testowe. Wysyłka nie trafia do prawdziwego KSeF.</p>{% endif %}
   {% if rama.tylko_odczyt %}<p class="pas pas-uwaga">{{ rama.tylko_odczyt }}</p>{% endif %}
   {% if rama.alarm %}<p class="pas pas-blad">{{ rama.alarm }}</p>{% endif %}
+  {% if rama.aktualizacja %}<p class="pas pas-uwaga">{{ rama.aktualizacja }}</p>{% endif %}
 </header>
 <div id="ekran" class="ekran">
   <div id="komunikat" tabindex="-1">{% if e is defined and e.komunikat %}{{ komunikat(e.komunikat) }}{% endif %}</div>

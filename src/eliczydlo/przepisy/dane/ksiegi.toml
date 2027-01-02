@@ -214,3 +214,50 @@ odczytano_z = "DU/2024/979"
 wzor = { typ = "po_dniach", liczba = 7 }
 przesuniecie = "BRAK"
 podstawy = [{ eli = "DU/1997/769", jednostka = "art. 22" }]
+
+# Częstotliwość spisu zapasów w strzeżonych składowiskach: raz w ciągu 2 lat (art. 26 ust. 3 pkt 2 ustawy o rachunkowości).
+[[fakt]]
+klucz = "ksiegi.inwentaryzacja_zapasy_strzezone_lata"
+nazwa = "Częstotliwość inwentaryzacji zapasów w strzeżonych składowiskach"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 26 ust. 3 pkt 2 ustawy o rachunkowości (zapasy w strzeżonych składowiskach: raz w ciągu 2 lat)"
+
+[[fakt.wersja]]
+od = 2026-03-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/522"
+wartosc = "2"
+podstawy = [{ eli = "DU/1994/591", jednostka = "art. 26 ust. 3 pkt 2" }]
+
+# Częstotliwość inwentaryzacji nieruchomości, środków trwałych na terenie strzeżonym i maszyn w budowie: raz w ciągu 4 lat (art. 26 ust. 3 pkt 3).
+[[fakt]]
+klucz = "ksiegi.inwentaryzacja_srodki_strzezone_lata"
+nazwa = "Częstotliwość inwentaryzacji środków trwałych w strzeżonym terenie i nieruchomości"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 26 ust. 3 pkt 3 ustawy o rachunkowości (nieruchomości i środki trwałe na terenie strzeżonym: raz w ciągu 4 lat)"
+
+[[fakt.wersja]]
+od = 2026-03-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/522"
+wartosc = "4"
+podstawy = [{ eli = "DU/1994/591", jednostka = "art. 26 ust. 3 pkt 3" }]
+
+# Okno inwentaryzacji na koniec roku: rozpoczęcie niewcześniej niż 3 miesiące przed końcem roku, zakończenie do 15 dnia następnego roku (art. 26 ust. 3 pkt 1).
+[[termin]]
+klucz = "ksiegi.termin_inwentaryzacji"
+nazwa = "Okno inwentaryzacji na koniec roku obrotowego"
+gdzie_szukac = "art. 26 ust. 3 pkt 1 ustawy o rachunkowości: rozpoczęto niewcześniej niż 3 miesiące przed końcem roku, zakończono do 15 dnia następnego roku"
+
+[[termin.wersja]]
+od = 2026-03-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/522"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 15 }
+najwczesniej = { typ = "dzien_miesiaca", miesiecy_po = -2, dzien = 1 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1994/591", jednostka = "art. 26 ust. 3 pkt 1" }]

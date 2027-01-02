@@ -1,0 +1,14 @@
+pytanie = "Czy wpis przychodu do ewidencji ryczałtu jest w terminie, gdy termin przypada na sobotę albo dzień wolny? Stan liczy się na na_dzien z wydruku, czyli dzień uzyskania przychodu."
+dzien = "dzien_zdarzenia"
+
+[pola]
+data_uzyskania = "data uzyskania przychodu; od niej liczy się termin wpisu"
+data_wpisu = "data wpisu z kolumny ewidencji"
+
+[kwoty]
+
+[ustalenia]
+w_terminie = "Wpis jest w terminie"
+
+[odmowy]
+"ryczalt.inna_ksiega" = "firma prowadzi KPiR albo księgi rachunkowe, termin wpisu do ewidencji ryczałtu nie dotyczy tej księgi"

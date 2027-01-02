@@ -1,0 +1,308 @@
+"""Odczyty faktur dla innych modułów: sprzedaż w okresie, zakupy w okresie i faktura do ewidencji VAT.
+
+Wiersze faktur sprzedaży bierze się z `baza.py`. Listy po okresie (sprzedaż i zakupy) są tu, bo `baza.py` ma odczyt
+jednej faktury, a nie zbioru. Zakupy nie mają odczytu w `baza.py`, więc kolumny zakupów czyta się tutaj.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+from eliczydlo.moduly.faktury import baza
+from eliczydlo.moduly.faktury.dane import DokumentKasowy, SposobWystawienia
+from eliczydlo.moduly.faktury.dane_szkic import RodzajFaktury, RodzajIdNabywcy
+from eliczydlo.moduly.faktury.usluga_stan import (
+    data_wystawienia,
+    dzien_polski,
+    przeslano_do_ksef,
+    sposob_faktury,
+    wczytaj_fakture,
+    wymagane,
+)
+from eliczydlo.moduly.vat.dane import PodstawaZwolnienia
+from eliczydlo.silnik.kontekst import Kontekst
+from eliczydlo.silnik.kwoty import z_groszy
+from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.okres import Okres
+
+KODY_ODMOW: tuple[str, ...] = ("faktury.nie_do_vat",)
+
+
+@dataclass(frozen=True, slots=True)
+class SprzedazZFaktury:
+    faktura_id: int
+    # Dzień, który wybiera okres: data sprzedaży, potem koniec okresu, potem data wystawienia.
+    dzien: date | None
+    # Wartość netto w złotych, None gdy faktura w walucie bez kursu.
+    wartosc_netto: Decimal | None
+    # None, gdy faktura nie ma stawki zw.
+    zwolnienie: PodstawaZwolnienia | None
+    # None, dopóki faktura o to nie pyta.
+    srodek_trwaly: bool | None
+
+
+@dataclass(frozen=True, slots=True)
+class Zakup:
+    faktura_id: int
+    # Dzień, który wybiera okres: obowiązek podatkowy, potem wykonanie, potem wystawienie.
+    obowiazek: date
+    # Dzień w Polsce, w którym podatnik otrzymał fakturę z KSeF, a bez tego poza KSeF.
+    otrzymanie: date
+    vat: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class WierszStawki:
+    stawka: str
+    netto: Decimal
+    podatek: Decimal
+    netto_wal: Decimal | None
+    podatek_wal: Decimal | None
+
+
+@dataclass(frozen=True, slots=True)
+class PozycjaDoVat:
+    id: int
+    lp: int
+    nazwa: str
+    stawka: str
+    netto: Decimal
+    podatek: Decimal
+    zalacznik_15: bool
+    oss_rodzaj: str | None
+    oss_stawka: Decimal | None
+
+
+@dataclass(frozen=True, slots=True)
+class FakturaDoVat:
+    faktura_id: int
+    rodzaj: RodzajFaktury
+    numer: str
+    data_wystawienia: date
+    data_sprzedazy: date | None
+    okres: Okres | None
+    termin_platnosci: date | None
+    sposob: SposobWystawienia
+    dokument_kasowy: DokumentKasowy
+    nr_ksef: str | None
+    nabywca_rodzaj_id: RodzajIdNabywcy
+    nabywca_numer: str | None
+    nabywca_kraj: str
+    nabywca_nazwa: str | None
+    koryguje_id: int | None
+    dzien_przyczyny: date | None
+    wyjatek_potwierdzenia: str | None
+    waluta: str
+    kurs: Decimal | None
+    tabela_nbp: str | None
+    tryb_vat: str
+    metoda_kasowa: bool | None
+    mpp: bool | None
+    usluga_budowlana: bool
+    usluga_art19a_ust3_4: bool | None
+    usluga_art19a_5pkt4: bool | None
+    ujeta_na_kasie: bool | None
+    faktura_do_paragonu: bool
+    posrednik: bool
+    gtu: str | None
+    tp: bool | None
+    dzien_zaliczki: date | None
+    przeslano_do_ksef: date | None
+    nr_ksef_nadano: date | None
+    otrzymano_poza_ksef: date | None
+    srodek_trwaly: bool | None
+    stawki: tuple[WierszStawki, ...]
+    pozycje: tuple[PozycjaDoVat, ...]
+
+# Dzień faktury sprzedaży to data sprzedaży, potem koniec okresu, potem data wystawienia. Ta sama kolejność w SQL.
+_DZIEN_SPRZEDAZY_SQL = "COALESCE(f.data_sprzedazy, f.okres_do, f.data_wystawienia)"
+
+# Ostatnia próba odrzucona znaczy, że faktura do KSeF nie weszła, więc do ewidencji nie idzie. Zastępcza liczy się sama.
+_SPRZEDAZ_SQL = f"""
+SELECT f.id FROM faktura_sprzedazy AS f
+WHERE f.zatwierdzono IS NOT NULL
+  AND (f.srodowisko IS NULL OR f.srodowisko = 'prod')
+  AND {_DZIEN_SPRZEDAZY_SQL} BETWEEN ? AND ?
+  AND COALESCE((SELECT w.wynik FROM wysylka AS w WHERE w.faktura_sprzedazy_id = f.id
+                ORDER BY w.id DESC LIMIT 1), '') <> 'odrzucone'
+ORDER BY {_DZIEN_SPRZEDAZY_SQL}, f.id
+"""
+
+# Dzień zakupu to obowiązek podatkowy, potem wykonanie, potem wystawienie. Test i demo to nie prawdziwe faktury.
+_ZAKUPY_SQL = """
+SELECT z.id, z.data_obowiazku, z.data_wykonania, z.data_wystawienia, z.data_przyjecia, z.nadano, z.vat_gr
+FROM faktura_zakupu AS z
+WHERE z.zatwierdzono IS NOT NULL AND z.anulowano IS NULL AND z.vat_gr IS NOT NULL
+  AND (z.srodowisko IS NULL OR z.srodowisko = 'prod')
+  AND COALESCE(z.data_obowiazku, z.data_wykonania, z.data_wystawienia) BETWEEN ? AND ?
+ORDER BY COALESCE(z.data_obowiazku, z.data_wykonania, z.data_wystawienia), z.id
+"""
+
+
+def sprzedaz_wystawiona(k: Kontekst, okres: Okres) -> tuple[SprzedazZFaktury, ...]:
+    """Faktury sprzedaży z dniem w okresie, także krótszym niż miesiąc. Bez odrzuconych i bez środowisk test i demo."""
+    wiersze = k.conn.execute(_SPRZEDAZ_SQL, (okres.od.isoformat(), okres.do.isoformat())).fetchall()
+    return tuple(_sprzedaz(k, int(wiersz[0])) for wiersz in wiersze)
+
+
+def zakupy(k: Kontekst, okres: Okres) -> tuple[Zakup, ...]:
+    wiersze = k.conn.execute(_ZAKUPY_SQL, (okres.od.isoformat(), okres.do.isoformat())).fetchall()
+    return tuple(_zakup(*wiersz) for wiersz in wiersze)
+
+
+def faktura_do_vat(k: Kontekst, faktura_sprzedazy_id: int) -> FakturaDoVat:
+    wiersz = wczytaj_fakture(k, faktura_sprzedazy_id)
+    ostatnia = baza.ostatnia_wysylka(k.conn, faktura_sprzedazy_id)
+    if wiersz.zatwierdzono is None or (ostatnia is not None and ostatnia.wynik == "odrzucone"):
+        raise Odmowa(
+            "faktury.nie_do_vat",
+            "Tej faktury nie ujmuje się w ewidencji VAT.",
+            "Wybierz fakturę wystawioną.",
+            pole="faktura_sprzedazy_id",
+        )
+    sposob = sposob_faktury(wiersz)
+    rodzaj = RodzajFaktury[wymagane(wiersz.rodzaj, "rodzaj")]
+    return FakturaDoVat(
+        faktura_id=faktura_sprzedazy_id,
+        rodzaj=rodzaj,
+        numer=wymagane(wiersz.numer, "numer"),
+        data_wystawienia=data_wystawienia(wiersz),
+        data_sprzedazy=_data_opcjonalna(wiersz.data_sprzedazy),
+        okres=_okres(wiersz),
+        termin_platnosci=_data_opcjonalna(wiersz.termin_platnosci),
+        sposob=sposob,
+        dokument_kasowy=DokumentKasowy[wymagane(wiersz.dokument_kasowy, "dokument_kasowy")],
+        nr_ksef=wiersz.nr_ksef,
+        nabywca_rodzaj_id=RodzajIdNabywcy[wiersz.nabywca_rodzaj_id.upper()],
+        nabywca_numer=wiersz.nabywca_numer,
+        nabywca_kraj=wiersz.nabywca_kraj,
+        nabywca_nazwa=wiersz.nabywca_nazwa,
+        koryguje_id=wiersz.koryguje_id,
+        dzien_przyczyny=_data_opcjonalna(wiersz.dzien_przyczyny),
+        wyjatek_potwierdzenia=wiersz.wyjatek_potwierdzenia,
+        waluta=wiersz.waluta,
+        kurs=None if wiersz.kurs is None else Decimal(wiersz.kurs),
+        tabela_nbp=wiersz.tabela_nbp,
+        tryb_vat=wiersz.tryb_vat,
+        metoda_kasowa=_bool_opcjonalny(wiersz.metoda_kasowa),
+        mpp=_bool_opcjonalny(wiersz.mpp),
+        usluga_budowlana=bool(wiersz.usluga_budowlana),
+        usluga_art19a_ust3_4=_bool_opcjonalny(wiersz.usluga_art19a_ust3_4),
+        usluga_art19a_5pkt4=_bool_opcjonalny(wiersz.usluga_art19a_5pkt4),
+        ujeta_na_kasie=_bool_opcjonalny(wiersz.ujeta_na_kasie),
+        faktura_do_paragonu=bool(wiersz.faktura_do_paragonu),
+        posrednik=bool(wiersz.posrednik),
+        gtu=wiersz.gtu,
+        tp=_bool_opcjonalny(wiersz.tp),
+        dzien_zaliczki=_dzien_zaliczki(rodzaj, wiersz),
+        przeslano_do_ksef=przeslano_do_ksef(k, wiersz),
+        nr_ksef_nadano=None if wiersz.nr_ksef_nadano is None else dzien_polski(wiersz.nr_ksef_nadano),
+        otrzymano_poza_ksef=_data_opcjonalna(wiersz.otrzymano_poza_ksef),
+        # Odczyt nie zna jeszcze środka trwałego: kolumna wchodzi w kroku N18-1-2.
+        srodek_trwaly=None,
+        stawki=tuple(_wiersz_stawki(w) for w in baza.pozycje(k.conn, faktura_sprzedazy_id, "suma")),
+        pozycje=tuple(_pozycja(w) for w in baza.pozycje(k.conn, faktura_sprzedazy_id, "pozycja")),
+    )
+
+
+def _sprzedaz(k: Kontekst, faktura_id: int) -> SprzedazZFaktury:
+    wiersz = wczytaj_fakture(k, faktura_id)
+    dzien = _dzien_sprzedazy(wiersz)
+    return SprzedazZFaktury(
+        faktura_id=faktura_id,
+        dzien=dzien,
+        wartosc_netto=wiersz.netto_gr,
+        zwolnienie=_zwolnienie(wiersz, baza.pozycje(k.conn, faktura_id, "suma")),
+        # Odczyt nie zna jeszcze środka trwałego: kolumna wchodzi w kroku N18-1-2, a dziś zwraca None.
+        srodek_trwaly=None,
+    )
+
+
+def _zakup(
+    faktura_id: int,
+    data_obowiazku: str | None,
+    data_wykonania: str | None,
+    wystawienia: str,
+    data_przyjecia: str | None,
+    nadano: str | None,
+    vat_gr: int,
+) -> Zakup:
+    obowiazek = _pierwsza(data_obowiazku, data_wykonania, wystawienia)
+    # Zakup z numerem KSeF liczy dzień nadania w Polsce, a bez niego dzień przyjęcia albo wystawienia.
+    otrzymanie = dzien_polski(nadano) if nadano is not None else _pierwsza(data_przyjecia, wystawienia)
+    return Zakup(faktura_id=faktura_id, obowiazek=obowiazek, otrzymanie=otrzymanie, vat=z_groszy(vat_gr))
+
+
+def _okres(wiersz: baza.WierszFaktury) -> Okres | None:
+    if wiersz.okres_od is None:
+        return None
+    return Okres(date.fromisoformat(wiersz.okres_od), date.fromisoformat(wymagane(wiersz.okres_do, "okres_do")))
+
+
+def _dzien_sprzedazy(wiersz: baza.WierszFaktury) -> date | None:
+    return _pierwsza_opcjonalna(wiersz.data_sprzedazy, wiersz.okres_do, wiersz.data_wystawienia)
+
+
+def _zwolnienie(wiersz: baza.WierszFaktury, suma: tuple[baza.WierszPozycji, ...]) -> PodstawaZwolnienia | None:
+    if not any(pozycja.stawka == "zw" for pozycja in suma):
+        return None
+    if wiersz.tryb_vat == "zwolniony":
+        return PodstawaZwolnienia.ART_113
+    podstawa = wiersz.podstawa_zwolnienia or ""
+    if podstawa.startswith("art. 43"):
+        return PodstawaZwolnienia.ART_43
+    if podstawa.startswith("art. 113"):
+        return PodstawaZwolnienia.ART_113
+    return PodstawaZwolnienia.ROZPORZADZENIE
+
+
+def _dzien_zaliczki(rodzaj: RodzajFaktury, wiersz: baza.WierszFaktury) -> date | None:
+    # Przy zaliczce dzień zaliczki to data sprzedaży, bo wpłata już dotyczy tej dostawy; inaczej dzień zapłaty przed.
+    if rodzaj in (RodzajFaktury.ZAL, RodzajFaktury.KOR_ZAL):
+        return _data_opcjonalna(wiersz.data_sprzedazy)
+    return _data_opcjonalna(wiersz.zaplata_przed_sprzedaza)
+
+
+def _wiersz_stawki(wiersz: baza.WierszPozycji) -> WierszStawki:
+    return WierszStawki(
+        stawka=wiersz.stawka,
+        netto=wymagane(wiersz.netto_gr, "netto_gr"),
+        podatek=wymagane(wiersz.vat_gr, "vat_gr"),
+        netto_wal=None if wiersz.netto_wal is None else Decimal(wiersz.netto_wal),
+        podatek_wal=None if wiersz.vat_wal is None else Decimal(wiersz.vat_wal),
+    )
+
+
+def _pozycja(wiersz: baza.WierszPozycji) -> PozycjaDoVat:
+    return PozycjaDoVat(
+        id=wymagane(wiersz.id, "id"),
+        lp=wiersz.lp,
+        nazwa=wymagane(wiersz.nazwa, "nazwa"),
+        stawka=wiersz.stawka,
+        netto=wymagane(wiersz.netto_gr, "netto_gr"),
+        podatek=wymagane(wiersz.vat_gr, "vat_gr"),
+        zalacznik_15=bool(wiersz.zalacznik_15),
+        oss_rodzaj=wiersz.oss_rodzaj,
+        oss_stawka=None if wiersz.oss_stawka is None else Decimal(wiersz.oss_stawka),
+    )
+
+
+def _data_opcjonalna(wartosc: str | None) -> date | None:
+    return None if wartosc is None else date.fromisoformat(wartosc)
+
+
+def _bool_opcjonalny(wartosc: int | None) -> bool | None:
+    return None if wartosc is None else bool(wartosc)
+
+
+def _pierwsza(*wartosci: str | None) -> date:
+    return wymagane(_pierwsza_opcjonalna(*wartosci), "data")
+
+
+def _pierwsza_opcjonalna(*wartosci: str | None) -> date | None:
+    for wartosc in wartosci:
+        if wartosc is not None:
+            return date.fromisoformat(wartosc)
+    return None

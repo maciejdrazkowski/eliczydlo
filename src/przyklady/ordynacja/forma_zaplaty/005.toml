@@ -1,0 +1,33 @@
+opis = "Gotówka firmy niebędącej mikroprzedsiębiorcą na podatek związany z działalnością, bez opłaty skarbowej: forma niedozwolona."
+na_dzien = 2026-04-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+kanal = "GOTOWKA"
+mikroprzedsiebiorca = false
+oplata_skarbowa = false
+zwiazany_z_dzialalnoscia = true
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 61 § 1b"
+cytat = "Zapłata podatków przez mikroprzedsiębiorców w rozumieniu ustawy z dnia 6 marca 2018 r. – Prawo przedsiębiorców może nastąpić również w gotówce."
+
+[[rachunek]]
+krok = "dozwolona"
+dzialanie = "ustal"
+z = ["dane.kanal", "dane.mikroprzedsiebiorca", "dane.oplata_skarbowa", "dane.zwiazany_z_dzialalnoscia"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+dozwolona = false
+
+[autor]
+sesja = "174-E6-PrzykladyOrdKsiegi"
+dzien = 2027-01-02

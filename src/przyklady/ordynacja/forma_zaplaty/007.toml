@@ -1,0 +1,48 @@
+opis = "Gotówka na podatek niezwiązany z działalnością gospodarczą od firmy niebędącej mikroprzedsiębiorcą: forma dozwolona."
+na_dzien = 2026-04-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+kanal = "GOTOWKA"
+mikroprzedsiebiorca = false
+oplata_skarbowa = false
+zwiazany_z_dzialalnoscia = false
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 61 § 3 pkt 1"
+cytat = "do zapłaty podatków niezwiązanych z prowadzoną działalnością gospodarczą;"
+
+[[rachunek]]
+krok = "dozwolona"
+dzialanie = "ustal"
+z = ["dane.zwiazany_z_dzialalnoscia"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+dozwolona = true
+
+[[pominiete]]
+pole = "kanal"
+powod = "przy podatku niezwiązanym z działalnością każda forma jest dozwolona, więc kanał nie wpływa na wynik"
+podstawy = [1]
+
+[[pominiete]]
+pole = "mikroprzedsiebiorca"
+powod = "przy podatku niezwiązanym z działalnością status mikroprzedsiębiorcy nie wpływa na wynik"
+podstawy = []
+
+[[pominiete]]
+pole = "oplata_skarbowa"
+powod = "przy podatku niezwiązanym z działalnością rodzaj zapłaty nie wpływa na wynik"
+podstawy = []
+
+[autor]
+sesja = "174-E6-PrzykladyOrdKsiegi"
+dzien = 2027-01-02

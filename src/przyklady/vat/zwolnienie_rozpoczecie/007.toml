@@ -1,0 +1,37 @@
+opis = "Pierwsza sprzedaż z 20.10.2026 nie przypada w roku badania 2027, więc program odmawia wyliczenia limitu proporcjonalnego."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+pierwsza_czynnosc = 2026-10-20
+czynnosci = []
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 1"
+cytat = "nie przekroczyła w poprzednim ani bieżącym roku podatkowym kwoty 240 000 zł"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 9"
+cytat = "w proporcji do okresu prowadzonej działalności gospodarczej w roku podatkowym"
+
+[[pominiete]]
+pole = "czynnosci"
+powod = "Przy złym roku pierwszej sprzedaży lista czynności nie jest sprawdzana."
+podstawy = [2]
+
+[odmowa]
+kod = "vat.rozpoczecie_inny_rok"
+pole = "pierwsza_czynnosc"
+z = ["dane.pierwsza_czynnosc"]
+podstawy = [1, 2]
+
+[autor]
+sesja = "205-V1-PrzykladyVat"
+dzien = 2027-01-02

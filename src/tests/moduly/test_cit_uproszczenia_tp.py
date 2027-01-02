@@ -24,6 +24,12 @@ SPOLKA_ZOO = Cechy(
     opodatkowanie=Opodatkowanie.CIT,
     vat=StatusVat.CZYNNY,
 )
+JDG_SKALA = Cechy(
+    forma=Forma.JDG,
+    ksiega=Ksiega.KPIR,
+    opodatkowanie=Opodatkowanie.SKALA,
+    vat=StatusVat.CZYNNY,
+)
 
 # Progi z tekstu DU/2025/278 (t.j. stan 17.01.2025), stosowane do kroku bez zmian.
 _OD = date(2025, 1, 17)
@@ -251,3 +257,14 @@ def test_pozyczka_przyklad_009_brak_kraju_odmowa() -> None:
         _licz_pozyczke(_pozyczka(raj=None))
     assert blad.value.kod == "cit.tp_brak_kraju"
     assert blad.value.pole == "pozyczkodawca_z_raju"
+
+
+# JDG nie płaci CIT. Odmowa obowiązuje od 17.01.2025, a nie od roku podatkowego 2026, więc tabela nie ma dziury.
+@pytest.mark.parametrize("dzien", [date(2025, 1, 17), date(2026, 3, 17), date(2026, 3, 18)])
+def test_jdg_odmowa_uslugi_i_pozyczki_od_17_01_2025(dzien: date) -> None:
+    with pytest.raises(Odmowa) as blad_uslugi:
+        policz(WYBOR_USLUGI, _usluga(), cechy=JDG_SKALA, na_dzien=dzien, przepisy=PrzepisyTp())
+    assert blad_uslugi.value.kod == "cit.nie_podatnik"
+    with pytest.raises(Odmowa) as blad_pozyczki:
+        policz(WYBOR_POZYCZKI, _pozyczka(), cechy=JDG_SKALA, na_dzien=dzien, przepisy=PrzepisyTp())
+    assert blad_pozyczki.value.kod == "cit.nie_podatnik"

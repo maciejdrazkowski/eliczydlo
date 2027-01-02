@@ -1,0 +1,16 @@
+pytanie = "Czy zwrot ulgi B+R wykazany w zeznaniu trzeba oddać i w jakiej kwocie, czyli czy zdarzenie przypada przed upływem trzech lat podatkowych od końca roku zeznania; kiedy program odmawia? Stan liczy się na na_dzien z wydruku, czyli 31 grudnia roku zeznania."
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+kwota = "zwrot ulgi wykazany w zeznaniu, który może trzeba oddać"
+rok_zeznania = "rok zeznania, w którym wykazano zwrot"
+dzien_zdarzenia = "dzień likwidacji, upadłości albo likwidacji spółki, z którą był związany zwrot"
+
+[kwoty]
+do_oddania = "Zwrot ulgi do oddania"
+
+[ustalenia]
+
+[odmowy]
+"pit.br_zwrot_oddanie_spolka" = "spółka z o.o. nie odlicza ulgi B+R jako osoba fizyczna, więc zwrotu tej reguły nie liczy"
+"pit.br_zwrot_oddanie_u_wspolnika" = "spółka cywilna nie oddaje zwrotu sama, zwrot rozlicza wspólnik według udziału"

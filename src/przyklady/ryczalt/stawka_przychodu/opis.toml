@@ -1,0 +1,29 @@
+pytanie = "Jaka stawka ryczałtu obowiązuje od przychodu wpisu i jaka część przychodu idzie do stawki punktu 4 albo stawki nadwyżki, i kiedy program odmawia liczenia? Stan liczy się na na_dzien z wydruku, czyli dzień uzyskania przychodu."
+dzien = "dzien_zdarzenia"
+
+[pola]
+punkt = "punkt art. 12 ust. 1, według którego liczy się stawkę, np. 2a, 4 albo zbycie_praw"
+zrodlo = "źródło przychodu: dzialalnosc albo najem_prywatny"
+przychod = "przychód wpisu w złotych z groszami, po zmniejszeniach"
+wczesniej_punkt4 = "przychód punktu 4 od 1 stycznia przed tym wpisem, razem z kwotami spoza firmy, w złotych"
+powiazany = "czy płaci podmiot powiązany, tak albo nie"
+limit_malzonkow = "czy małżonkowie oświadczyli, że całość najmu rozlicza podatnik"
+
+[kwoty]
+przychod_podstawowy = "przychód objęty stawką do limitu"
+przychod_nadwyzka = "przychód ponad limit punktu 4"
+stawka = "stawka punktu albo stawka do limitu punktu 4"
+stawka_nadwyzki = "stawka przychodu ponad limit punktu 4"
+
+[ustalenia]
+
+[odmowy]
+"ryczalt.brak_powiazania" = "od 2027 r. przychód ponad limit punktu 4 wymaga wiedzy, czy płaci podmiot powiązany, a pole jest puste"
+"ryczalt.brak_sumy_punktu4" = "w punkcie 4 nie podano sumy wcześniejszych przychodów z tego roku, także gdy wynosi zero"
+"ryczalt.kwota_niedodatnia" = "przychód jest zerowy albo ujemny"
+"ryczalt.limit_malzonkow_nie_dotyczy" = "oświadczenie małżonków zaznaczono przy działalności, a limit małżonków dotyczy tylko najmu prywatnego"
+"ryczalt.najem_zly_punkt" = "najem prywatny podano w punkcie innym niż 4 albo 1b"
+"ryczalt.pkwiu_wygasla" = "punkt PKWiU 2015 po 31.12.2028, kiedy ta klasyfikacja przestaje obowiązywać"
+"ryczalt.spolka_zoo" = "spółka z o.o. na CIT, stawki ryczałtu nie liczy się"
+"ryczalt.tylko_najem" = "przy skali albo podatku liniowym ryczałtem rozlicza się tylko najem prywatny, a podano działalność"
+"ryczalt.u_wspolnika" = "wspólnik spółki cywilnej z opodatkowaniem U_WSPOLNIKOW, ryczałt liczy się u spółki"

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Never
 
-from eliczydlo.moduly.ryczalt import reguly_odliczenia, reguly_zatory
+from eliczydlo.moduly.ryczalt import reguly_odliczenia, reguly_zagranica, reguly_zatory, reguly_zwolnienie
 from eliczydlo.moduly.ryczalt.reguly_oswiadczenia import TERMIN_OSWIADCZENIA
 from eliczydlo.moduly.ryczalt.reguly_prawo import PRAWO_DO_RYCZALTU
 from eliczydlo.moduly.ryczalt.reguly_przychod import RZETELNOSC, TERMIN_WPISU, ZMNIEJSZENIE_PRZYCHODU
@@ -13,6 +13,7 @@ from eliczydlo.moduly.ryczalt.reguly_sankcja import SANKCJA
 from eliczydlo.moduly.ryczalt.reguly_skladniki import ZBYCIE
 from eliczydlo.moduly.ryczalt.reguly_wykaz import WYKAZ
 from eliczydlo.moduly.ryczalt.reguly_stawki import STAWKA_PRZYCHODU
+from eliczydlo.moduly.ryczalt.reguly_zastepcza import STAWKA_ZASTEPCZA, WOLNY_ZAWOD, ZWOLNIENIE_ART10
 from eliczydlo.silnik.wybor import Wybor
 
 WYBORY: tuple[Wybor[Never], ...] = (
@@ -29,12 +30,18 @@ WYBORY: tuple[Wybor[Never], ...] = (
     RZETELNOSC,
     SANKCJA,
     reguly_zatory.ZATORY,
+    reguly_zwolnienie.ZWOLNIENIE,
+    reguly_zagranica.ZAGRANICA,
+    STAWKA_ZASTEPCZA,
+    WOLNY_ZAWOD,
+    ZWOLNIENIE_ART10,
 )
 
 # Kody odmów z wierszy `Brak` dochodzą same w spisie, więc tu są tylko odmowy reguł.
 KODY_ODMOW: tuple[str, ...] = (
     *reguly_odliczenia.KODY_ODMOW,
     *reguly_zatory.KODY_ODMOW,
+    *reguly_zagranica.KODY_ODMOW,
     "ryczalt.brak_pierwszego_przychodu",
     "ryczalt.brak_przychodu_roku",
     "ryczalt.brak_kursu",
@@ -58,4 +65,10 @@ KODY_ODMOW: tuple[str, ...] = (
     "ryczalt.brak_wartosci_poczatkowej",
     "ryczalt.wykaz_brak_danych",
     "ryczalt.brak_odpowiedzi",
+    "ryczalt.jedna_stawka",
+    "ryczalt.punkt8_poza_ewidencja",
+    "ryczalt.zawod_spoza_listy",
+    "ryczalt.brak_odpowiedzi_zatrudnienie",
+    "ryczalt.zwolnienie_do_limitu",
+    "ryczalt.zwolnienie_spoza_art10",
 )

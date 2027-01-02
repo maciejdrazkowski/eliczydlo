@@ -136,6 +136,19 @@ RYCZ_11_20 = Podstawa("DU/1998/930", "art. 11 ust. 20")
 RYCZ_11_21 = Podstawa("DU/1998/930", "art. 11 ust. 21")
 RYCZ_21_3F = Podstawa("DU/1998/930", "art. 21 ust. 3f")
 
+# Zwolnienie przychodów z art. 21 ust. 1 pkt 148 i 152 do 154 PIT. Ust. 44 ogranicza sumę zwolnień do 85 528 zł.
+PIT_21_44 = Podstawa("DU/1991/350", "art. 21 ust. 44")
+
+# Dochody zagraniczne: wyłączenie z art. 27 ust. 8, odliczenie z ust. 9 i ulga abolicyjna z art. 27g ust. 1 i 2.
+PIT_27_8 = Podstawa("DU/1991/350", "art. 27 ust. 8")
+PIT_27_9 = Podstawa("DU/1991/350", "art. 27 ust. 9")
+PIT_27G_1 = Podstawa("DU/1991/350", "art. 27g ust. 1")
+PIT_27G_2 = Podstawa("DU/1991/350", "art. 27g ust. 2")
+
+# Wolne zawody, stawka zastępcza i zwolnienia z art. 10 ustawy o ryczałcie (N02-1-3).
+U_4_1_11 = Podstawa("DU/1998/930", "art. 4 ust. 1 pkt 11")
+U_12_3 = Podstawa("DU/1998/930", "art. 12 ust. 3")
+
 
 def odmowa_miesiace_otwarte(miesiace: tuple[Okres, ...]) -> Odmowa:
     lista = ", ".join(f"{miesiac.od.month:02d}.{miesiac.od.year}" for miesiac in miesiace)

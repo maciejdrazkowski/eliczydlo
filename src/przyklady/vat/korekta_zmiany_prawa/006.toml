@@ -1,0 +1,127 @@
+opis = "Środek za 14 999,99 zł, nabycie 30.06.2027 w granicy: próg nieprzekroczony, korekta 3 450 zł."
+na_dzien = 2027-06-30
+brak = ["rok_oddania", "rok_pierwszej_korekty", "proporcja_roku_zmiany", "niewykorzystany"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "SRODEK_RUCHOMY"
+kierunek = "NABYCIE_PRAWA"
+podatek = "3450.00"
+odliczono_przy_zakupie = false
+wartosc_poczatkowa = "14999.99"
+koniec_okresu_oddania = 2026-06-30
+jednorazowo = false
+
+[[fakt]]
+id = "prog"
+klucz = "vat.prog_korygowania_srodka"
+wartosc = "15000"
+podstawy = [1]
+
+[[fakt]]
+id = "miesiace"
+klucz = "vat.miesiecy_korekty_7c"
+wartosc = "12"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 91 ust. 7a"
+cytat = "z wyłączeniem tych, których wartość początkowa nie przekracza 15 000 zł"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 91 ust. 7c"
+cytat = "Korekty tej nie dokonuje się, jeżeli od końca okresu rozliczeniowego, w którym wydano towary lub usługi do użytkowania, upłynęło 12 miesięcy"
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc_poczatkowa"]
+wynik = "14999.99"
+podstawy = [1]
+
+[[rachunek]]
+krok = "prog"
+dzialanie = "przyjmij"
+z = ["fakt.prog"]
+wynik = "15000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "ponad_prog"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.wartosc", "krok.prog"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "przyjmij"
+z = ["dane.podatek"]
+wynik = "3450.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "granica"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.koniec_okresu_oddania", "fakt.miesiace"]
+wynik = 2027-06-30
+podstawy = [2]
+
+[[rachunek]]
+krok = "w_terminie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["na_dzien", "krok.granica"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "kwota_razem"
+dzialanie = "przyjmij"
+z = ["krok.podatek"]
+wynik = "3450.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "korekta"
+dzialanie = "ustal"
+z = ["dane.odliczono_przy_zakupie", "dane.kierunek"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "kierunek"
+dzialanie = "ustal"
+z = ["dane.kierunek"]
+wynik = "zwieksza"
+podstawy = [2]
+
+[[rachunek]]
+krok = "pierwszy_dzien_ujecia"
+dzialanie = "ustal"
+z = ["na_dzien", "dane.jednorazowo"]
+wynik = 2027-06-30
+podstawy = [2]
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera gałąź przepisu, kwota tej danej nie wchodzi do rachunku"
+podstawy = []
+
+[wynik]
+kwota_razem = "3450.00"
+
+[ustalenia]
+korekta = true
+kierunek = "zwieksza"
+pierwszy_dzien_ujecia = 2027-06-30
+
+[autor]
+sesja = "207-V3-PrzykladyVat"
+dzien = 2027-01-02

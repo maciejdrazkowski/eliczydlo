@@ -1,0 +1,83 @@
+opis = "Wspólnik spółki cywilnej na podatku liniowym, dochód 10 000 zł na 31.01.2026: podatek 19 %, czyli 1 900 zł, liczy program dla wspólnika."
+na_dzien = 2026-01-31
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dochod = "10000.00"
+inne_dochody = "0.00"
+odliczenia = "0.00"
+
+[[fakt]]
+id = "stawka"
+klucz = "pit.liniowy_stawka"
+wartosc = "0.19"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30c ust. 1"
+cytat = "wynosi 19 % podstawy obliczenia podatku"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "zaokrągla się do pełnych złotych"
+
+[[rachunek]]
+krok = "suma_dochodow"
+dzialanie = "suma"
+z = ["dane.dochod", "dane.inne_dochody"]
+wynik = "10000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "po_odliczeniach"
+dzialanie = "roznica"
+z = ["krok.suma_dochodow", "dane.odliczenia"]
+wynik = "10000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "dochod_do_opodatkowania"
+dzialanie = "przyjmij"
+z = ["krok.po_odliczeniach"]
+wynik = "10000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.dochod_do_opodatkowania"]
+wynik = "10000"
+podstawy = [2]
+
+[[rachunek]]
+krok = "podatek_przed_zaokragleniem"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "fakt.stawka"]
+wynik = "1900.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_przed_zaokragleniem"]
+wynik = "1900"
+podstawy = [2]
+
+[wynik]
+suma_dochodow = "10000.00"
+po_odliczeniach = "10000.00"
+dochod_do_opodatkowania = "10000.00"
+podstawa = "10000"
+podatek_przed_zaokragleniem = "1900.00"
+podatek = "1900"
+
+[autor]
+sesja = "171-E3-PrzykladyPitA"
+dzien = 2027-01-02

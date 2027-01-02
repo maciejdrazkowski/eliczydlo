@@ -1,0 +1,37 @@
+opis = "Nabywca z numerem EX dostaje na fakturze ten numer jako adnotację."
+na_dzien = 2027-06-14
+brak = ["zwolnienie", "przepis"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+metoda_kasowa = false
+nabywca_z_numerem_ex = true
+numer_ex = "FR123EX"
+
+[[pominiete]]
+pole = "metoda_kasowa"
+powod = "warunek wyboru adnotacji, nie wchodzi do wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "nabywca_z_numerem_ex"
+powod = "warunek wyboru adnotacji, nie wchodzi do wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "numer_ex"
+powod = "numer przepisywany na fakturę bez rachunku"
+podstawy = []
+
+[ustalenia]
+sa_adnotacje = true
+numer_ex_nabywcy = "FR123EX"
+
+[autor]
+sesja = "170-E2-PrzykladyVatB"
+dzien = 2027-01-02

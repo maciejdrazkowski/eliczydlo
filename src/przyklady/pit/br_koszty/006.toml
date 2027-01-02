@@ -1,5 +1,6 @@
 opis = "Firma bez statusu centrum odlicza koszt budynku B+R: program odmawia, bo ten koszt odlicza tylko centrum."
 na_dzien = 2026-12-31
+brak = ["msp"]
 
 [cechy]
 forma = "JDG"
@@ -8,7 +9,6 @@ opodatkowanie = "LINIOWY"
 vat = "CZYNNY"
 
 [dane]
-brak = ["msp"]
 pomoc_wykluczona = false
 przychod_dzialalnosci = "4000"
 limit_cbr_zuzyty = "0"

@@ -53,3 +53,13 @@ def kursy_nbp(conn: sqlite3.Connection, od: date, do: date) -> list[WierszKursu]
         (od.isoformat(), do.isoformat()),
     ).fetchall()
     return wiersze
+
+
+def czynny_oss(conn: sqlite3.Connection, koniec: date) -> WierszKursu | None:
+    """Czynny kurs OSS euro z ostatniego dnia okresu. Kwartał OSS i jego ostatni miesiąc IOSS mają ten sam dzień."""
+    wiersz: WierszKursu | None = conn.execute(
+        f"SELECT {_KOLUMNY} FROM kurs_waluty "
+        f"WHERE cel = 'oss' AND waluta = 'EUR' AND w_walucie = 'PLN' AND na = ? AND {_CZYNNY}",
+        (koniec.isoformat(),),
+    ).fetchone()
+    return wiersz

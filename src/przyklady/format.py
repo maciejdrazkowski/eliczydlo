@@ -53,10 +53,14 @@ OPIS_KLUCZE = frozenset(
 )
 OPIS_OPCJONALNE = frozenset({"nieosiagalne", "watpliwosc"})
 
-_KWOTA = re.compile(r"-?\d+(\.\d+)?")
+#: Napis zapisu kwoty albo liczby. W `[dane]` taki napis zostaje napisem; typ pola w regule decyduje, czy to liczba.
+KWOTA_NAPISU = re.compile(r"-?\d+(\.\d+)?")
 
 WartoscPrzykladu = Decimal | bool | date | str
-type WartoscDanej = Decimal | bool | date | str | tuple[Mapping[str, WartoscDanej], ...]
+# Pole dataclassy to pojedyncza tabela, pole listy to lista tabel.
+type WartoscDanej = (
+    Decimal | bool | date | str | Mapping[str, WartoscDanej] | tuple[Mapping[str, WartoscDanej], ...]
+)
 
 
 class BladPrzykladu(Exception):
@@ -612,7 +616,7 @@ def _unikalne(id: str, pole: str, klucze: list[str]) -> None:
 
 
 def _skalar(id: str, pole: str, v: object) -> Decimal | bool | date | str:
-    """Napis z liczbą staje się `Decimal`, bo kwoty w plikach są zapisane jako napisy."""
+    """Wynik i fakt: napis z liczbą staje się `Decimal`, bo kwoty w plikach są zapisane jako napisy."""
     if isinstance(v, bool):
         return v
     if isinstance(v, datetime):
@@ -620,14 +624,14 @@ def _skalar(id: str, pole: str, v: object) -> Decimal | bool | date | str:
     if isinstance(v, date):
         return v
     if isinstance(v, str):
-        return Decimal(v) if _KWOTA.fullmatch(v) else v
+        return Decimal(v) if KWOTA_NAPISU.fullmatch(v) else v
     if isinstance(v, int | float):
         raise BladPrzykladu(id, pole, "liczba musi być zapisana jako napis")
     raise BladPrzykladu(id, pole, "niedozwolona wartość")
 
 
 def _kwota(id: str, pole: str, v: object) -> Decimal:
-    if isinstance(v, str) and _KWOTA.fullmatch(v):
+    if isinstance(v, str) and KWOTA_NAPISU.fullmatch(v):
         return Decimal(v)
     raise BladPrzykladu(id, pole, "kwota musi być napisem z liczbą")
 
@@ -641,8 +645,13 @@ def _ustalenie(id: str, pole: str, v: object) -> date | bool | str:
 
 
 def _dana(id: str, pole: str, v: object) -> WartoscDanej:
+    # Napis zostaje napisem, bo numer taki jak REGON nie jest kwotą. Czy pole jest liczbą, ustala typ reguły.
+    if isinstance(v, str):
+        return v
     if isinstance(v, list):
         return tuple(_wiersz(id, pole, w) for w in v)
+    if isinstance(v, Mapping):
+        return _wiersz(id, pole, v)
     return _skalar(id, pole, v)
 
 

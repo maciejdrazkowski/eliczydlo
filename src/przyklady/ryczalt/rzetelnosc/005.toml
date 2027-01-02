@@ -1,0 +1,27 @@
+opis = "Błędy ujemne, na przykład minus 1 zł, nie tworzą granicy, więc program odmawia sprawdzenia rzetelności."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+bledne_wpisy = "-1.00"
+przychod_ewidencji = "200000.00"
+
+[[pominiete]]
+pole = "przychod_ewidencji"
+powod = "Przychód nie jest porównywany, bo odmowa zapada już na błędnych wpisach."
+podstawy = []
+
+[odmowa]
+kod = "ryczalt.kwota_ujemna"
+pole = "bledne_wpisy"
+z = ["dane.bledne_wpisy"]
+podstawy = []
+
+[autor]
+sesja = "208-R1-PrzykladyRyczalt"
+dzien = 2027-01-02

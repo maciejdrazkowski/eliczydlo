@@ -1,0 +1,216 @@
+opis = "Wpłata 1 200 zł ze wskazaniem CIT, którego firma nie ma w zaległościach: zalicza się najwcześniejszy termin, jak bez wskazania."
+na_dzien = 2026-04-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+wplata = "1200"
+dzien = 2026-04-01
+wskazany_podatek = "CIT"
+koszty_upomnienia = "0"
+dlugi = [
+  { id = "A", podatek = "VAT", termin = 2026-02-25, kwota = "1000", odsetki = "0" },
+  { id = "B", podatek = "PIT", termin = 2026-01-20, kwota = "500", odsetki = "0" },
+]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 62 § 1a"
+cytat = "Jeżeli na podatniku ciążą koszty doręczonego upomnienia, dokonaną wpłatę zalicza się w pierwszej kolejności na poczet tych kosztów."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 55 § 2"
+cytat = "wpłatę tę zalicza się proporcjonalnie na poczet kwoty zaległości podatkowej oraz kwoty odsetek za zwłokę"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 3"
+cytat = "przepisu § 1 nie stosuje się do części podatku i odsetek za zwłokę, pokrywanych zgodnie z art. 55 § 2"
+
+[[rachunek]]
+krok = "wplata"
+dzialanie = "przyjmij"
+z = ["dane.wplata"]
+wynik = "1200"
+podstawy = []
+
+[[rachunek]]
+krok = "koszty_upomnienia"
+dzialanie = "przyjmij"
+z = ["dane.koszty_upomnienia"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "na_koszty"
+dzialanie = "mniejsza"
+z = ["krok.koszty_upomnienia", "krok.wplata"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zostalo_po_kosztach"
+dzialanie = "roznica"
+z = ["krok.wplata", "krok.na_koszty"]
+wynik = "1200"
+podstawy = [1]
+
+[[rachunek]]
+krok = "naleznosc@B"
+dzialanie = "przyjmij"
+z = ["dane.dlugi.1.kwota"]
+wynik = "500"
+podstawy = []
+
+[[rachunek]]
+krok = "odsetki@B"
+dzialanie = "przyjmij"
+z = ["dane.dlugi.1.odsetki"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "calosc@B"
+dzialanie = "suma"
+z = ["krok.naleznosc@B", "krok.odsetki@B"]
+wynik = "500"
+podstawy = [2]
+
+[[rachunek]]
+krok = "pokrywa@B"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.calosc@B", "krok.zostalo_po_kosztach"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "na_naleznosc@B"
+dzialanie = "przyjmij"
+z = ["krok.naleznosc@B"]
+wynik = "500"
+podstawy = [2]
+
+[[rachunek]]
+krok = "na_odsetki@B"
+dzialanie = "przyjmij"
+z = ["krok.odsetki@B"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "zostalo_po_naleznosci@B"
+dzialanie = "roznica"
+z = ["krok.zostalo_po_kosztach", "krok.na_naleznosc@B"]
+wynik = "700"
+podstawy = [2]
+
+[[rachunek]]
+krok = "zostalo@B"
+dzialanie = "roznica"
+z = ["krok.zostalo_po_naleznosci@B", "krok.na_odsetki@B"]
+wynik = "700"
+podstawy = [2]
+
+[[rachunek]]
+krok = "naleznosc@A"
+dzialanie = "przyjmij"
+z = ["dane.dlugi.0.kwota"]
+wynik = "1000"
+podstawy = []
+
+[[rachunek]]
+krok = "odsetki@A"
+dzialanie = "przyjmij"
+z = ["dane.dlugi.0.odsetki"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "calosc@A"
+dzialanie = "suma"
+z = ["krok.naleznosc@A", "krok.odsetki@A"]
+wynik = "1000"
+podstawy = [2]
+
+[[rachunek]]
+krok = "pokrywa@A"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.calosc@A", "krok.zostalo@B"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "licznik_proporcji@A"
+dzialanie = "iloczyn"
+z = ["krok.zostalo@B", "krok.naleznosc@A"]
+wynik = "700000"
+podstawy = [2]
+
+[[rachunek]]
+krok = "na_naleznosc_surowa@A"
+dzialanie = "iloraz"
+z = ["krok.licznik_proporcji@A", "krok.calosc@A"]
+wynik = "700"
+podstawy = [2]
+
+[[rachunek]]
+krok = "na_naleznosc@A"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.na_naleznosc_surowa@A"]
+wynik = "700"
+podstawy = [3]
+
+[[rachunek]]
+krok = "na_odsetki@A"
+dzialanie = "roznica"
+z = ["krok.zostalo@B", "krok.na_naleznosc@A"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "zostalo_po_naleznosci@A"
+dzialanie = "roznica"
+z = ["krok.zostalo@B", "krok.na_naleznosc@A"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "zostalo@A"
+dzialanie = "roznica"
+z = ["krok.zostalo_po_naleznosci@A", "krok.na_odsetki@A"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "nadwyzka"
+dzialanie = "przyjmij"
+z = ["krok.zostalo@A"]
+wynik = "0"
+podstawy = []
+
+[wynik]
+na_koszty = "0"
+nadwyzka = "0"
+"na_naleznosc@A" = "700"
+"na_odsetki@A" = "0"
+"na_naleznosc@B" = "500"
+"na_odsetki@B" = "0"
+
+[[pominiete]]
+pole = "dzien"
+powod = "dzień wpłaty decyduje tylko o tym, który dług jest zaległością, a oba terminy są przed nim"
+podstawy = []
+
+[[pominiete]]
+pole = "wskazany_podatek"
+powod = "wskazanie ustala kolejność długów przed rachunkiem, sam wybór nie jest krokiem kwot"
+podstawy = []
+
+[autor]
+sesja = "174-E6-PrzykladyOrdKsiegi"
+dzien = 2027-01-02

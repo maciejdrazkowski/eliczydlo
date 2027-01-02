@@ -1,0 +1,19 @@
+pytanie = "W którym okresie rozliczeniowym można odliczyć VAT z zakupu? Odlicza się w okresie najpóźniejszego z dni: obowiązku u sprzedawcy, otrzymania faktury i zapłaty przy metodzie kasowej."
+dzien = "dzien_zdarzenia"
+
+[pola]
+obowiazek_u_sprzedawcy = "dzień powstania obowiązku podatkowego u sprzedawcy"
+otrzymanie = "dzień otrzymania faktury albo dokumentu celnego"
+zaplata_kasowa = "dzień zapłaty przy metodzie kasowej; brak, gdy zapłaty nie ma"
+zwiazek_z_opodatkowana = "zakup jest związany ze sprzedażą opodatkowaną"
+odliczenie_dozwolone = "zakaz odliczenia nie obejmuje zakupu; brak, gdy nie ma odpowiedzi o zakazie"
+
+[kwoty]
+
+[ustalenia]
+odliczenie = "VAT można odliczyć"
+najwczesniej = "najwcześniejszy dzień odliczenia, czyli najpóźniejszy z dni"
+
+[odmowy]
+"vat.brak_odpowiedzi_o_zakazie" = "nie wiadomo, czy zakaz odliczenia obejmuje zakup; odliczenie_dozwolone brak"
+"vat.tylko_czynny" = "firma zwolniona z VAT; reguła dotyczy tylko czynnego podatnika"

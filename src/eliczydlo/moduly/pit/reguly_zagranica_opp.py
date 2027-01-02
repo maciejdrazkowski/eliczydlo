@@ -100,6 +100,15 @@ def przekazanie_opp(r: Rachunek, d: DaneOpp) -> Obliczenie:
             "Wpisz kwotę bez minusa.",
             pole="wskazana_kwota",
         )
+    if d.podatek_nalezny < 0:
+        # 1,5 % liczy się od podatku, a z ujemnego podatku nie ma czego odliczyć na OPP.
+        raise Odmowa(
+            "pit.kwota_ujemna",
+            "Podatek należny jest ujemny, więc 1,5 % nie ma od czego liczyć.",
+            "Sprawdź podatek należny w zeznaniu.",
+            pole="podatek_nalezny",
+            przepisy=(PIT_45C_1,),
+        )
     podatek = r.dana("podatek_nalezny", "Podatek należny", d.podatek_nalezny, Jednostka.ZL)
     stawka = r.przepis("pit.opp_stawka")
     surowa = r.iloczyn("najwyzsza_surowa", "1,5 % podatku przed zaokrągleniem", podatek, stawka, przepisy=(PIT_45C_1,))

@@ -9,6 +9,7 @@ import sqlite3
 from datetime import date, datetime
 from decimal import Decimal
 
+from eliczydlo.moduly.rdzen.dane_wysylki import Wysylka
 from eliczydlo.moduly.rdzen.dane_zlozenia import (
     Deklaracja,
     FormaUmowy,
@@ -45,6 +46,11 @@ SELECT MIN(x.chwila) FROM (
     WHERE w.deklaracja_id = d.id AND w.wynik = 'przyjete'
 ) AS x
 """
+# Wspólny SELECT deklaracji: odczyt po numerze i lista wydanych dopisują tylko warunek.
+_SELEKT_DEKLARACJI = (
+    'SELECT d.id, d.rodzaj, d.od, d."do", d.osoba_id, d.numer_korekty, d.koryguje_id, d.powod_korekty, '
+    f"d.schemat, d.obliczenie_id, d.plik_id, d.zatwierdzono, ({_ZLOZONO_DEKLARACJI}) FROM deklaracja AS d"
+)
 
 type _WierszZdarzenia = tuple[int, str, str, str | None, int | None, int | None, int | None, str | None]
 type _WierszZlozenia = tuple[
@@ -70,6 +76,11 @@ _KOLUMNY_ZDARZENIA = "z.id, z.rodzaj, z.data, z.forma, z.kapital_gr, z.udzial_gr
 _KOLUMNY_ZLOZENIA = (
     "z.id, z.kanal, z.rodzaj, z.okres, z.zlozono, z.status, z.zrodlo, z.identyfikator, "
     "z.numer_dokumentu, z.kwota_gr, z.deklaracja_id, z.osoba_id, z.uwagi"
+)
+type _WierszWysylki = tuple[int, str, str, str, int | None, int | None, str, str | None, str | None, str | None, str | None]
+_KOLUMNY_WYSYLKI = (
+    "w.id, w.kanal, w.srodowisko, w.rodzaj, w.deklaracja_id, w.plik_id, w.rozpoczeto, "
+    "w.numer_referencyjny, w.zakonczono, w.wynik, w.komunikat"
 )
 
 
@@ -205,11 +216,7 @@ def deklaracje_wydane(
     conn: sqlite3.Connection, rodzaj: str, okres: Okres | None, osoba_id: int | None
 ) -> tuple[Deklaracja, ...]:
     """Wydane wersje deklaracji, rosnąco po numerze korekty i numerze wiersza."""
-    sql = (
-        f'SELECT d.id, d.rodzaj, d.od, d."do", d.osoba_id, d.numer_korekty, d.koryguje_id, d.powod_korekty, '
-        f"d.schemat, d.obliczenie_id, d.plik_id, d.zatwierdzono, ({_ZLOZONO_DEKLARACJI}) "
-        "FROM deklaracja AS d WHERE d.rodzaj = ? AND d.zatwierdzono IS NOT NULL AND d.osoba_id IS ?"
-    )
+    sql = f"{_SELEKT_DEKLARACJI} WHERE d.rodzaj = ? AND d.zatwierdzono IS NOT NULL AND d.osoba_id IS ?"
     parametry: list[str | int | None] = [rodzaj, osoba_id]
     if okres is not None:
         sql += ' AND d.od = ? AND d."do" = ?'
@@ -217,6 +224,143 @@ def deklaracje_wydane(
     sql += " ORDER BY d.numer_korekty, d.id"
     wiersze: list[_WierszDeklaracji] = conn.execute(sql, tuple(parametry)).fetchall()
     return tuple(_deklaracja(wiersz) for wiersz in wiersze)
+
+
+def wstaw_wysylke(
+    conn: sqlite3.Connection,
+    teraz: datetime,
+    *,
+    id_polecenia: str,
+    kanal: str,
+    srodowisko: str,
+    rodzaj: str,
+    odbiorcy: str | None,
+    deklaracja_id: int | None,
+    plik_id: int,
+    w_tym_do_zaplaty_gr: int | None,
+) -> int:
+    return dodaj_zapis(
+        conn,
+        "wysylka",
+        {
+            "id_polecenia": id_polecenia,
+            "kanal": kanal,
+            "srodowisko": srodowisko,
+            "rodzaj": rodzaj,
+            "odbiorcy": odbiorcy,
+            "deklaracja_id": deklaracja_id,
+            "plik_id": plik_id,
+            "w_tym_do_zaplaty_gr": w_tym_do_zaplaty_gr,
+            "rozpoczeto": chwila_utc(teraz),
+        },
+        teraz=teraz,
+    )
+
+
+def wysylka_po_id(conn: sqlite3.Connection, wysylka_id: int) -> Wysylka | None:
+    wiersz: _WierszWysylki | None = conn.execute(
+        f"SELECT {_KOLUMNY_WYSYLKI} FROM wysylka AS w WHERE w.id = ?", (wysylka_id,)
+    ).fetchone()
+    return None if wiersz is None else _wysylka(wiersz)
+
+
+def wysylka_po_polecenia(conn: sqlite3.Connection, id_polecenia: str) -> Wysylka | None:
+    wiersz: _WierszWysylki | None = conn.execute(
+        f"SELECT {_KOLUMNY_WYSYLKI} FROM wysylka AS w WHERE w.id_polecenia = ?", (id_polecenia,)
+    ).fetchone()
+    return None if wiersz is None else _wysylka(wiersz)
+
+
+def wysylki(conn: sqlite3.Connection, tylko_otwarte: bool) -> tuple[Wysylka, ...]:
+    """Próby od najstarszej. Bez wyniku to te bez `zakonczono`, bo baza trzyma oba pola razem."""
+    filtr = " WHERE w.zakonczono IS NULL" if tylko_otwarte else ""
+    wiersze: list[_WierszWysylki] = conn.execute(
+        f"SELECT {_KOLUMNY_WYSYLKI} FROM wysylka AS w{filtr} ORDER BY w.rozpoczeto, w.id"
+    ).fetchall()
+    return tuple(_wysylka(wiersz) for wiersz in wiersze)
+
+
+def otwarta_wysylka_deklaracji(conn: sqlite3.Connection, deklaracja_id: int) -> int | None:
+    wiersz: tuple[int] | None = conn.execute(
+        "SELECT id FROM wysylka WHERE deklaracja_id = ? AND zakonczono IS NULL", (deklaracja_id,)
+    ).fetchone()
+    return None if wiersz is None else wiersz[0]
+
+
+def ostatni_odbiorcy(conn: sqlite3.Connection, rodzaj: str) -> str | None:
+    wiersz: tuple[str | None] | None = conn.execute(
+        "SELECT w.odbiorcy FROM wysylka AS w WHERE w.rodzaj = ? AND w.wynik = 'przyjete' "
+        "ORDER BY w.rozpoczeto DESC, w.id DESC LIMIT 1",
+        (rodzaj,),
+    ).fetchone()
+    return None if wiersz is None else wiersz[0]
+
+
+def deklaracja(conn: sqlite3.Connection, deklaracja_id: int) -> Deklaracja | None:
+    wiersz: _WierszDeklaracji | None = conn.execute(
+        f"{_SELEKT_DEKLARACJI} WHERE d.id = ?", (deklaracja_id,)
+    ).fetchone()
+    return None if wiersz is None else _deklaracja(wiersz)
+
+
+def plik_po_id(conn: sqlite3.Connection, plik_id: int) -> tuple[str, str] | None:
+    wiersz: tuple[str, str] | None = conn.execute(
+        "SELECT klucz, sha256 FROM plik WHERE id = ?", (plik_id,)
+    ).fetchone()
+    return wiersz
+
+
+def wstaw_uzasadnienie(
+    conn: sqlite3.Connection,
+    teraz: datetime,
+    *,
+    rodzaj: str,
+    okres: str,
+    deklaracja_id: int,
+    nadplata_gr: int | None,
+    uzasadnienie: str,
+) -> int:
+    return dodaj_zapis(
+        conn,
+        "deklaracja_uzasadnienie",
+        {
+            "rodzaj": rodzaj,
+            "okres": okres,
+            "deklaracja_id": deklaracja_id,
+            "nadplata_gr": nadplata_gr,
+            "uzasadnienie": uzasadnienie,
+        },
+        teraz=teraz,
+    )
+
+
+def _wysylka(wiersz: _WierszWysylki) -> Wysylka:
+    (
+        id_,
+        kanal,
+        srodowisko,
+        rodzaj,
+        deklaracja_id,
+        plik_id,
+        rozpoczeto,
+        numer_referencyjny,
+        zakonczono,
+        wynik,
+        komunikat,
+    ) = wiersz
+    return Wysylka(
+        id=id_,
+        kanal=kanal,
+        srodowisko=srodowisko,
+        rodzaj=rodzaj,
+        deklaracja_id=deklaracja_id,
+        plik_id=plik_id,
+        rozpoczeto=datetime.fromisoformat(rozpoczeto),
+        numer_referencyjny=numer_referencyjny,
+        zakonczono=None if zakonczono is None else datetime.fromisoformat(zakonczono),
+        wynik=wynik,
+        komunikat=komunikat,
+    )
 
 
 def _grosze(kwota: Decimal | None) -> int | None:

@@ -1,0 +1,18 @@
+pytanie = "Ile dochodu daje zbycie udziałów spółki powstałej z przekształcenia JDG i jaki koszt się przyjmuje? Stan liczy się na dzień przeniesienia własności z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+przychod = "przychód ze zbycia udziałów w złotych z groszami"
+wartosc_podatkowa_majatku = "suma z wykazu majątku przyjęta dla celów podatkowych w złotych z groszami"
+wartosc_z_objecia = "wartość składników z dnia objęcia udziałów w złotych z groszami"
+udzialy_zbywane = "liczba zbywanych udziałów"
+udzialy_razem = "liczba udziałów objętych"
+
+[kwoty]
+dochod = "dochód ze zbycia udziałów"
+
+[ustalenia]
+zeznanie = "zeznanie, w którym wykazuje się dochód"
+
+[odmowy]
+"rdzen.zbycie_za_duzo" = "zbywane udziały są więcej niż objęte"

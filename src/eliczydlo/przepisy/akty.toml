@@ -284,6 +284,13 @@ stan_prawny = 2026-02-03
 plik = "akty/DU-1995-702/DU-2026-151-U/tekst.txt"
 uwzglednione = ["DU/2026/507", "DU/2026/1098", "DU/2026/1270"]
 
+[[akt.tekst]]
+eli_tekstu = "DU/2024/375"
+rodzaj = "T"
+stan_prawny = 2024-03-14
+plik = "akty/DU-1995-702/DU-2024-375-T/tekst.txt"
+uwzglednione = []
+
 [[akt]]
 eli = "DU/1997/14"
 skrot = "rozporządzenie o urlopach"
@@ -520,6 +527,13 @@ stan_prawny = 2025-09-25
 plik = "akty/DU-2004-2135/DU-2025-1461-U/tekst.txt"
 uwzglednione = ["DU/2025/1537", "DU/2025/1739", "DU/2026/26", "DU/2026/203", "DU/2026/791", "DU/2026/972", "DU/2026/986", "DU/2026/1007"]
 
+[[akt.tekst]]
+eli_tekstu = "DU/2024/146"
+rodzaj = "T"
+stan_prawny = 2024-02-06
+plik = "akty/DU-2004-2135/DU-2024-146-T/tekst.txt"
+uwzglednione = []
+
 [[akt]]
 eli = "DU/2006/1121"
 skrot = "ustawa o ochronie roszczeń pracowniczych"
@@ -592,6 +606,13 @@ rodzaj = "U"
 stan_prawny = 2025-12-31
 plik = "akty/DU-2018-647/DU-2026-30-U/tekst.txt"
 uwzglednione = ["DU/2026/507", "DU/2026/734"]
+
+[[akt.tekst]]
+eli_tekstu = "DU/2018/647"
+rodzaj = "T"
+stan_prawny = 2018-03-30
+plik = "akty/DU-2018-647/DU-2018-647-T/tekst.txt"
+uwzglednione = []
 
 [[akt]]
 eli = "DU/2018/723"
@@ -1352,6 +1373,13 @@ stan_prawny = 2026-10-28
 plik = "akty/DU-1997-769/DU-2026-1505-T/tekst.txt"
 uwzglednione = []
 
+[[akt.tekst]]
+eli_tekstu = "DU/2024/979"
+rodzaj = "T"
+stan_prawny = 2024-07-02
+plik = "akty/DU-1997-769/DU-2024-979-T/tekst.txt"
+uwzglednione = []
+
 [[akt]]
 eli = "DU/1999/930"
 skrot = "kodeks karny skarbowy"
@@ -1932,3 +1960,199 @@ rodzaj = "T"
 stan_prawny = 2025-11-03
 plik = "akty/DU-1960-168/DU-2025-1691-T/tekst.txt"
 uwzglednione = []
+
+[[akt]]
+eli = "MP/2025/1118"
+tytul = "Obwieszczenie Prezesa Głównego Urzędu Statystycznego z dnia 20 października 2025 r. w sprawie przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw, włącznie z wypłatami z zysku, w trzecim kwartale 2025 r."
+skrot = "przeciętne wynagrodzenie GUS, III kwartał 2025"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "MP/2025/1118"
+rodzaj = "T"
+stan_prawny = 2025-10-23
+plik = "akty/MP-2025-1118/MP-2025-1118-T/tekst.txt"
+uwzglednione = []
+
+
+[[akt]]
+eli = "MP/2026/1032"
+tytul = "Obwieszczenie Prezesa Głównego Urzędu Statystycznego z dnia 20 października 2026 r. w sprawie przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw, włącznie z wypłatami z zysku, w trzecim kwartale 2026 r."
+skrot = "przeciętne wynagrodzenie GUS, III kwartał 2026"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "MP/2026/1032"
+rodzaj = "T"
+stan_prawny = 2026-10-22
+plik = "akty/MP-2026-1032/MP-2026-1032-T/tekst.txt"
+uwzglednione = []
+
+
+[[akt]]
+eli = "DU/2003/1268"
+tytul = "Ustawa z dnia 27 czerwca 2003 r. o rencie socjalnej."
+skrot = "ustawa o rencie socjalnej"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2003/1268"
+rodzaj = "T"
+stan_prawny = 2003-08-01
+plik = "akty/DU-2003-1268/DU-2003-1268-T/tekst.txt"
+uwzglednione = []
+
+[[akt.tekst]]
+eli_tekstu = "DU/2026/377"
+rodzaj = "T"
+stan_prawny = 2026-03-20
+plik = "akty/DU-2003-1268/DU-2026-377-T/tekst.txt"
+uwzglednione = []
+
+
+[[akt]]
+eli = "DU/2018/2193"
+tytul = "Ustawa z dnia 23 października 2018 r. o zmianie ustawy o podatku dochodowym od osób fizycznych, ustawy o podatku dochodowym od osób prawnych, ustawy – Ordynacja podatkowa oraz niektórych innych ustaw."
+skrot = "nowelizacja PIT i CIT 2018 (IP Box)"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2018/2193"
+rodzaj = "T"
+stan_prawny = 2018-11-23
+plik = "akty/DU-2018-2193/DU-2018-2193-T/tekst.txt"
+uwzglednione = []
+
+
+[[akt]]
+eli = "DU/2017/235"
+tytul = "Rozporządzenie Ministra Zdrowia z dnia 6 lutego 2017 r. w sprawie określenia rzadkich grup krwi, rodzajów osocza i surowic diagnostycznych, których uzyskanie wymaga przed pobraniem krwi lub jej składników wykonania zabiegu uodpornienia dawcy lub innych zabiegów, oraz wysokości rekompensaty."
+skrot = "rozporządzenie o rzadkich grupach krwi (rekompensata)"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2017/235"
+rodzaj = "T"
+stan_prawny = 2017-02-09
+plik = "akty/DU-2017-235/DU-2017-235-T/tekst.txt"
+uwzglednione = []
+
+[[akt.tekst]]
+eli_tekstu = "DU/2025/196"
+rodzaj = "T"
+stan_prawny = 2025-02-14
+plik = "akty/DU-2017-235/DU-2025-196-T/tekst.txt"
+uwzglednione = []
+
+
+[[akt]]
+eli = "DU/2026/1676"
+tytul = "Rozporządzenie Rady Ministrów z dnia 3 grudnia 2026 r. w sprawie szczegółowego sposobu prowadzenia i aktualizacji rejestru REGON oraz wzorów formularzy wniosków i zaświadczeń"
+skrot = "rozporządzenie o rejestrze REGON 2026"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1676"
+rodzaj = "T"
+stan_prawny = 2026-12-14
+plik = "akty/DU-2026-1676/DU-2026-1676-T/tekst.txt"
+uwzglednione = []
+
+
+[[akt]]
+eli = "MP/2024/133"
+tytul = "Komunikat Prezesa Zakładu Ubezpieczeń Społecznych z dnia 14 lutego 2024 r. w sprawie kwoty najniższej emerytury i renty, dodatku pielęgnacyjnego i dodatku dla sierot zupełnych, kwot maksymalnych zmniejszeń emerytur i rent oraz kwot emerytur i rent wolnych od egzekucji i potrąceń"
+skrot = "najniższa emerytura 2024, poz. 133"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "MP/2024/133"
+rodzaj = "T"
+stan_prawny = 2024-02-19
+plik = "akty/MP-2024-133/MP-2024-133-T/tekst.txt"
+uwzglednione = []
+
+
+[[akt]]
+eli = "MP/2025/152"
+tytul = "Komunikat Prezesa Zakładu Ubezpieczeń Społecznych z dnia 18 lutego 2025 r. w sprawie kwoty najniższej emerytury i renty, dodatku pielęgnacyjnego i dodatku dla sierot zupełnych, kwot maksymalnych zmniejszeń emerytur i rent oraz kwot emerytur i rent wolnych od egzekucji i potrąceń"
+skrot = "najniższa emerytura 2025, poz. 152"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "MP/2025/152"
+rodzaj = "T"
+stan_prawny = 2025-02-20
+plik = "akty/MP-2025-152/MP-2025-152-T/tekst.txt"
+uwzglednione = []
+
+
+[[akt]]
+eli = "MP/2025/84"
+tytul = "Obwieszczenie Prezesa Głównego Urzędu Statystycznego z dnia 22 stycznia 2025 r. w sprawie przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw, włącznie z wypłatami z zysku, w czwartym kwartale 2024 r."
+skrot = "przeciętne wynagrodzenie GUS IV kw. 2024, poz. 84"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "MP/2025/84"
+rodzaj = "T"
+stan_prawny = 2025-01-24
+plik = "akty/MP-2025-84/MP-2025-84-T/tekst.txt"
+uwzglednione = []
+
+
+[[akt]]
+eli = "MP/2026/220"
+tytul = "Komunikat Prezesa Zakładu Ubezpieczeń Społecznych z dnia 17 lutego 2026 r. w sprawie kwoty najniższej emerytury i renty, dodatku pielęgnacyjnego i dodatku dla sierot zupełnych, kwot maksymalnych zmniejszeń emerytur i rent oraz kwot emerytur i rent wolnych od egzekucji i potrąceń"
+skrot = "najniższa emerytura 2026, poz. 220"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "MP/2026/220"
+rodzaj = "T"
+stan_prawny = 2026-02-18
+plik = "akty/MP-2026-220/MP-2026-220-T/tekst.txt"
+uwzglednione = []
+
+
+[[akt]]
+eli = "DU/1991/24"
+tytul = "Ustawa z dnia 20 grudnia 1990 r. o ubezpieczeniu społecznym rolników."
+skrot = "ustawa o KRUS"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2025/1770"
+rodzaj = "T"
+stan_prawny = 2025-11-20
+plik = "akty/DU-1991-24/DU-2025-1770-T/tekst.txt"
+uwzglednione = []
+
+
+[[akt]]
+eli = "MP/2026/451"
+tytul = "Obwieszczenie Ministra Rolnictwa i Rozwoju Wsi z dnia 7 maja 2026 r. w sprawie rocznej kwoty granicznej."
+skrot = "roczna kwota graniczna KRUS 2026"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "MP/2026/451"
+rodzaj = "T"
+stan_prawny = 2026-05-11
+plik = "akty/MP-2026-451/MP-2026-451-T/tekst.txt"
+uwzglednione = []
+
+
+[[akt]]
+eli = "DU/2026/875"
+tytul = "Ustawa z dnia 11 czerwca 2026 r. o zmianie niektórych ustaw w celu uproszczenia procedur administracyjnych w sprawach rozstrzyganych w drodze decyzji administracyjnych albo załatwianych milcząco."
+skrot = "ustawa o uproszczeniu procedur (milczące załatwienie)"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2026/875"
+rodzaj = "T"
+stan_prawny = 2026-06-30
+plik = "akty/DU-2026-875/DU-2026-875-T/tekst.txt"
+uwzglednione = []
+
+
+[[akt]]
+eli = "DU/2026/1510"
+tytul = "Rozporządzenie Ministra Finansów i Gospodarki z dnia 10 listopada 2026 r. w sprawie rodzajów podatków, opłat lub niepodatkowych należności budżetowych, których wpłata jest realizowana przy użyciu mikrorachunku podatkowego."
+skrot = "wykaz wpłat przez mikrorachunek od 2027"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1510"
+rodzaj = "T"
+stan_prawny = 2026-11-17
+plik = "akty/DU-2026-1510/DU-2026-1510-T/tekst.txt"
+uwzglednione = []
+

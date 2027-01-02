@@ -1,0 +1,26 @@
+opis = "Firma na KPiR: wpis do ewidencji ryczałtu nie dotyczy tej księgi, program odmawia."
+na_dzien = 2027-03-15
+brak = ["vat_nalezny"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+kwota_dowodu = "1230.00"
+
+[[pominiete]]
+pole = "kwota_dowodu"
+powod = "w tym stanie faktycznym wpis nie jest liczony, bo firma prowadzi KPiR"
+podstawy = []
+
+[odmowa]
+kod = "ryczalt.inna_ksiega"
+z = []
+podstawy = []
+
+[autor]
+sesja = "173-E5-PrzykladyRyczaltZus"
+dzien = 2027-01-02

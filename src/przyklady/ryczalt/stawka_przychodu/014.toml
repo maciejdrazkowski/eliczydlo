@@ -1,0 +1,41 @@
+opis = "Najem prywatny podany w punkcie 5 nie jest rozliczany ryczałtem, więc program odmawia liczenia."
+na_dzien = 2026-06-15
+brak = ["wczesniej_punkt4"]
+
+[[pominiete]]
+pole = "przychod"
+powod = "Przychód nie wchodzi do rachunku w tym przykładzie."
+podstawy = []
+
+[[pominiete]]
+pole = "powiazany"
+powod = "Czy płaci podmiot powiązany wpływa tylko na stawkę nadwyżki, a nie wchodzi do kwoty."
+podstawy = []
+
+[[pominiete]]
+pole = "limit_malzonkow"
+powod = "Oświadczenie małżonków wybiera limit, a nie wchodzi do kwoty."
+podstawy = []
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+punkt = "5"
+zrodlo = "najem_prywatny"
+przychod = "1000.00"
+powiazany = false
+limit_malzonkow = false
+
+[odmowa]
+kod = "ryczalt.najem_zly_punkt"
+pole = "punkt"
+z = ["dane.zrodlo", "dane.punkt"]
+podstawy = []
+
+[autor]
+sesja = "208-R1-PrzykladyRyczalt"
+dzien = 2027-01-02

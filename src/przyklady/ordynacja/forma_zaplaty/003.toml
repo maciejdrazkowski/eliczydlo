@@ -1,0 +1,43 @@
+opis = "Zapłata instrumentem płatniczym spoza konta w e-Urzędzie Skarbowym przy podatku związanym z działalnością: forma niedozwolona."
+na_dzien = 2026-04-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+kanal = "INSTRUMENT_POZA_E_URZEDEM"
+mikroprzedsiebiorca = false
+oplata_skarbowa = false
+zwiazany_z_dzialalnoscia = true
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 61 § 1"
+cytat = "Zapłata podatków przez podatników prowadzących działalność gospodarczą i obowiązanych do prowadzenia księgi rachunkowej lub podatkowej księgi przychodów i rozchodów następuje:"
+
+[[rachunek]]
+krok = "dozwolona"
+dzialanie = "ustal"
+z = ["dane.kanal", "dane.zwiazany_z_dzialalnoscia"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+dozwolona = false
+
+[[pominiete]]
+pole = "mikroprzedsiebiorca"
+powod = "instrument poza e-Urzędem jest niedozwolony niezależnie od statusu mikroprzedsiębiorcy"
+podstawy = []
+
+[[pominiete]]
+pole = "oplata_skarbowa"
+powod = "instrument poza e-Urzędem jest niedozwolony niezależnie od tego, czego dotyczy zapłata"
+podstawy = []
+
+[autor]
+sesja = "174-E6-PrzykladyOrdKsiegi"
+dzien = 2027-01-02

@@ -1,0 +1,222 @@
+klucz	nazwa	pochodzenie
+aktualizacja	Aktualizacja programu	stara
+backup	Kopia zapasowa	stara
+bank_regula	Reguła bankowa	stara
+bank_wyciag	Wyciąg bankowy	stara
+cit8	CIT-8	stara
+cit8_odpowiedz	Odpowiedź do CIT-8	stara
+cit_odliczenie_straty	Odliczenie straty CIT	stara
+cit_strata	Strata CIT	stara
+czynnosc_cywilnoprawna	Czynność cywilnoprawna	stara
+decyzja_organu	Decyzja organu	stara
+decyzja_organu_wplata	Wpłata z decyzji organu	stara
+dekret	Dekret	stara
+dokument	Dokument	stara
+dowod_wdt_eksportu	Dowód WDT/eksportu	stara
+dowod_wywozu_przemieszczenia	Dowód wywozu (przemieszczenie)	stara
+dywidenda	Dywidenda	stara
+dzialalnosc	Działalność	stara
+dziennik	Dziennik	stara
+edeklaracje_wysylka	Wysyłka e-Deklaracji	stara
+ekwiwalent_urlopu_listy	Ekwiwalent urlopu	stara
+estonski_cit8e	CIT-8E	stara
+estonski_oswiadczenie	Oświadczenie (estoński CIT)	stara
+estonski_podstawa	Podstawa (estoński CIT)	stara
+estonski_status_roku	Status roku (estoński CIT)	stara
+estonski_zawiadomienie	Zawiadomienie (estoński CIT)	stara
+ewidencja_czasu_pracy_listy	Ewidencja czasu pracy	stara
+faktura_import	Import faktury	stara
+faktura_rr	Faktura RR	stara
+faktura_sprzedazy	Faktura sprzedaży	stara
+faktura_zakupu	Faktura zakupu	stara
+informacja_pit	Informacja PIT	stara
+interpretacja_indywidualna	Interpretacja indywidualna	stara
+ioss_brak_sprzedazy	Brak sprzedaży IOSS	stara
+ioss_zestawienie	Zestawienie IOSS	stara
+iwa_ciaglosc_zgloszenia	Ciągłość zgłoszenia IWA	stara
+jpk_ewp	JPK EWP	stara
+jpk_kr_pd	JPK_KR_PD	stara
+jpk_kr_pd_zakres	Zakres JPK_KR_PD	stara
+jpk_kr_pd_zera	Zerowe pozycje JPK_KR_PD	stara
+jpk_nadwyzka_otwarcia	Nadwyżka otwarcia JPK	stara
+jpk_pkpir	JPK_PKPIR	stara
+jpk_st	JPK_ST	stara
+jpk_v7k	JPK_V7K	stara
+jpk_v7k_deklaracja	Deklaracja JPK_V7K	stara
+jpk_v7k_wysylka	Wysyłka JPK_V7K	stara
+jpk_v7m	JPK_V7M	stara
+jpk_v7m_deklaracja	Deklaracja JPK_V7M	stara
+jpk_v7m_wysylka	Wysyłka JPK_V7M	stara
+kalendarz	Kalendarz	stara
+kolejka_zadan	Zadanie w kolejce	stara
+konto	Konto	stara
+kontrahenci	Kontrahent	stara
+kontrahenci_cache	Pamięć kontrahentów	stara
+kontrahent_powiazany	Powiązany kontrahent	stara
+kontrola_miesiaca	Kontrola miesiąca	stara
+kpir_wpis	Wpis KPiR	stara
+ksef	KSeF	stara
+ksef_identyfikator_zbiorczy	Identyfikator zbiorczy KSeF	stara
+ksef_pull	Pobranie z KSeF	stara
+kurs_ebc_waluty	Kurs EBC	stara
+kurs_euro_sme	Kurs euro (SME)	stara
+kurs_nbp	Kurs NBP	stara
+likwidacja	Likwidacja	stara
+lista_plac	Lista płac	stara
+mail	E-mail	stara
+mdr_informacja	Informacja MDR	stara
+monitoring_potwierdzenia	Potwierdzenie monitoringu	stara
+nieobecnosc_listy_plac	Nieobecność na liście płac	stara
+nieobecnosc_zus_rsa	Nieobecność ZUS RSA	stara
+obnizenie_zobowiazania_vat	Obniżenie zobowiązania VAT	stara
+odrzucona_propozycja_reguly	Odrzucona propozycja reguły	stara
+odsetki_wspolnika	Odsetki wspólnika	stara
+okres_obrotowy	Okres obrotowy	stara
+okres_ubezpieczenia	Okres ubezpieczenia	stara
+okres_wspolnika	Okres wspólnika	stara
+okres_zawieszenia	Okres zawieszenia	stara
+oss_kurs_ebc	Kurs EBC (OSS)	stara
+oss_rejestracja	Rejestracja OSS	stara
+pelnomocnictwo	Pełnomocnictwo	stara
+pismo_organu	Pismo	stara
+pit4r	PIT-4R	stara
+pit8ar	PIT-8AR	stara
+pkd_potwierdzenie	Potwierdzenie PKD	stara
+plan_faktury	Plan faktury	stara
+plik_oczekujacy	Plik oczekujący na zapis	stara
+podatek_lokalny	Podatek lokalny	stara
+podmiot	Podmiot	stara
+podstawa_etatu	Podstawa etatu	stara
+podstawa_mzp_roku	Podstawa MZP roku	stara
+podsumowanie	Podsumowanie	stara
+polecenie_zdalne	Zlecenie z okna	stara
+polityka_rachunkowosci	Polityka rachunkowości	stara
+pominiecie_faktury_zakupu	Pominięcie faktury zakupu	stara
+postepowanie_podatkowe	Postępowanie podatkowe	stara
+pozycja_kartoteki	Pozycja kartoteki	stara
+pozycja_listy_plac	Pozycja listy płac	stara
+pozyczka_wspolnika	Pożyczka wspólnika	stara
+proba_wysylki_jpk	Próba wysyłki JPK_V7M	stara
+proba_wysylki_jpk_v7k	Próba wysyłki JPK_V7K	stara
+profil_cit	Profil CIT	stara
+profil_podatkowy	Profil podatkowy	stara
+profil_vat_spolki	Status VAT spółki	stara
+przeksztalcenie	Przekształcenie	stara
+przelew	Przelew	stara
+rachunek_bankowy	Rachunek bankowy	stara
+regula_zakupu	Reguła zakupu	stara
+rejestr_vat_call_off	Wysyłka call-off (rejestr VAT)	stara
+rejestr_vat_call_off_zdarzenie	Zdarzenie wysyłki call-off (rejestr VAT)	stara
+rejestr_vat_nabycie_towarow	Nabycie towarów (rejestr VAT)	stara
+rejestr_vat_przemieszczenie	Przemieszczenie (rejestr VAT)	stara
+rejestr_vat_raport_kasy	Raport kasy (rejestr VAT)	stara
+rejestr_vat_sprzedaz	Sprzedaż (rejestr VAT)	stara
+rejestr_vat_srodek_korekty	Korekta środka trwałego (rejestr VAT)	stara
+rejestr_vat_srodek_nabycia	Nabycie środka trwałego (rejestr VAT)	stara
+rejestr_vat_wewnetrzny	Dokument wewnętrzny (rejestr VAT)	stara
+rejestr_vat_zakup	Zakup (rejestr VAT)	stara
+remanent	Remanent	stara
+remanent_miesieczny	Remanent miesięczny	stara
+rezydencja_odbiorcy	Rezydencja odbiorcy	stara
+rok_podatkowy	Rok podatkowy	stara
+rolnik_ryczaltowy	Rolnik ryczałtowy	stara
+rozliczenie_miesiaca	Rozliczenie miesiąca	stara
+rozliczenie_rozrachunku	Rozliczenie rozrachunku	stara
+roznica_kursowa	Różnica kursowa	stara
+roznica_podatkowa	Różnica podatkowa	stara
+rozrachunek	Rozrachunek	stara
+rozstrzygniecie_duplikatu	Rozstrzygnięcie duplikatu	stara
+ryczalt_pit28	PIT-28 (ryczałt)	stara
+ryczalt_przychod	Przychód ryczałtu	stara
+schema_migrations	Migracja bazy	stara
+skladka_reczna_miesiaca	Składka ręczna za miesiąc	stara
+skladki_wspolnika_spolki	Składki wspólnika spółki	stara
+sme_informacja_zlozona	Informacja SME	stara
+sprawozdanie	Sprawozdanie	stara
+srodek_trwaly	Środek trwały	stara
+status_poprzedniego_roku	Status poprzedniego roku	stara
+stawka_krajowa_pozycji	Stawka krajowa pozycji	stara
+stopa_wypadkowa_platnika	Stopa wypadkowa płatnika	stara
+strata_odliczenie	Odliczenie straty	stara
+strata_z_lat	Strata z lat ubiegłych	stara
+szablon_cykliczny	Szablon cykliczny	stara
+teka_ksiegowa	Teka dla księgowej	stara
+ubezpieczony	Ubezpieczony	stara
+ubezpieczony_fep	Ubezpieczony (FEP)	stara
+ulga_skladkowa	Ulga składkowa	stara
+umowa	Umowa	stara
+umowa_placowa	Umowa płacowa	stara
+ustawienia	Ustawienia	stara
+vat_ue_informacja	Informacja VAT UE	stara
+weryfikacja_rachunku	Weryfikacja rachunku	stara
+wezwanie	Wezwanie	stara
+wniosek_rachunek_vat	Wniosek o rachunek VAT	stara
+wniosek_wyrownania_macierzynskiego	Wniosek o wyrównanie macierzyńskiego	stara
+wplata	Wpłata	stara
+wspolnik_spolki	Wspólnik spółki	stara
+wspolnik_zgloszenie	Zgłoszenie wspólnika	stara
+wycena_zobowiazania	Wycena zobowiązania	stara
+wyciag_bankowy	Wyciąg bankowy	stara
+wyciag_pozycja	Pozycja wyciągu	stara
+wynagrodzenie_platnika_dra	Wynagrodzenie płatnika (DRA)	stara
+wyposazenie	Wyposażenie	stara
+zakup_zwiazany_ze_sprzedaza	Zakup związany ze sprzedażą	stara
+zaliczka_wspolnika	Zaliczka wspólnika	stara
+zamkniecie_miesiaca	Zamknięcie miesiąca	stara
+zamkniecie_roku	Zamknięcie roku	stara
+zaplata_bez_rachunku	Zapłata bez rachunku	stara
+zawiadomienie_zaw_nr	Zawiadomienie ZAW-NR	stara
+zdarzenie_podmiotu	Zdarzenie spółki	stara
+zerowa_sprzedaz_vat	Zerowa sprzedaż VAT	stara
+zeznanie_pit36_dane	Dane zeznania PIT-36	stara
+zeznanie_pit36_dziecko	Dziecko w zeznaniu PIT-36	stara
+zeznanie_pit36_ulga	Ulga w zeznaniu PIT-36	stara
+zfss_fundusz	Fundusz ZFŚS	stara
+zgloszenie_zus	Zgłoszenie ZUS	stara
+zlozenie	Złożenie	stara
+zmiana_danych_podmiotu	Zmiana danych podmiotu	stara
+znacznik_niepelnosprawnosci	Znacznik niepełnosprawności	stara
+zus_brak_wyplat	Brak wypłat (ZUS)	stara
+zwolnienie_sme	Zwolnienie SME	stara
+dane_spolki	Dane spółki	nowa
+deklaracja	Deklaracja	nowa
+faktura_sprzedazy_pozycja	Pozycja faktury sprzedaży	nowa
+forma_prawna	Forma prawna	nowa
+inwestycja_kwota	Kwota zwolnienia inwestycyjnego	nowa
+inwestycja_pomoc	Pomoc inwestycyjna	nowa
+inwestycja_utrata	Utrata zwolnienia inwestycyjnego	nowa
+inwestycja_zwolniona	Zwolnienie inwestycyjne	nowa
+kontrahent	Kontrahent	nowa
+ksef_komunikat	Komunikat KSeF	nowa
+kurs_waluty	Kurs waluty	nowa
+kwota_wpisana	Kwota wpisana	nowa
+obliczenie_kwota	Kwota obliczenia	nowa
+obliczenie_zapisane	Obliczenie zapisane	nowa
+odpad_roczny	Odpady roczne	nowa
+osoba	Osoba	nowa
+osoba_status	Status osoby	nowa
+oswiadczenie	Oświadczenie	nowa
+pcc_deklaracja_zbiorcza	Deklaracja zbiorcza PCC	nowa
+profil_pit	Profil PIT	nowa
+profil_urzad	Urząd	nowa
+profil_vat	Profil VAT	nowa
+rata	Rata	nowa
+strata	Strata podatkowa	nowa
+ustawienie	Ustawienie	nowa
+vat_pojazd	Pojazd VAT	nowa
+vat_pojazd_faktura	Faktura zakupu pojazdu	nowa
+vat_srodek_korekty	Środek korekty VAT	nowa
+vat_wpis	Wpis VAT	nowa
+vat_wpis_kwota	Kwota wpisu VAT	nowa
+vat_wpis_oznaczenie	Oznaczenie wpisu VAT	nowa
+vat_zmiana_przeznaczenia	Zmiana przeznaczenia pojazdu	nowa
+wspolnik	Wspólnik	nowa
+zakres_skladek	Zakres składek	nowa
+zamkniecie	Zamknięcie ksiąg	nowa
+zaplata	Zapłata	nowa
+zawiazanie_spolki	Zawiązanie spółki	nowa
+zeznanie_odliczenie	Odliczenie w zeznaniu	nowa
+doradca_dowod	Dowód doradcy	nowa
+okres_wspolnika_chorobowa	Ubezpieczenie chorobowe wspólnika	nowa
+okres_wspolnika_tytul	Tytuł ubezpieczenia wspólnika	nowa
+skladka_reczna	Składka ręczna	nowa

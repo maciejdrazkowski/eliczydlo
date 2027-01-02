@@ -715,7 +715,7 @@ def _odmowa_dnia(klucz: str, gdzie_szukac: str, wersje: Sequence[_Wersja], dzien
 
 _ELI = re.compile(r"[A-Z]+/[0-9]{4}/[0-9]+")
 # Punkt, litera i tiret są częścią ustępu, więc brzmienie szuka się też bez nich.
-_OGON_JEDNOSTKI = re.compile(r" (?:lit\. [a-z]+|tiret [0-9]+|pkt [0-9]+[a-z]*)$")
+_OGON_JEDNOSTKI = re.compile(r" (?:lit\. [a-z]+|tiret [0-9]+|pkt [0-9]+[a-ząćęłńóśźż]*)$")
 
 
 @dataclass(frozen=True, slots=True)

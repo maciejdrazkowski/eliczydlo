@@ -1,0 +1,25 @@
+pytanie = "Czy plan podziału spółki z o.o. jest ujawniony i czy zawiadomienia są w terminie, a spółka dzielona przestaje istnieć? Stan liczy się na dzień uchwały z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "rodzaj podziału: przejęcie, nowe spółki, przejęcie i nowa spółka, wydzielenie albo wyodrębnienie"
+uchwala = "dzień uchwały o podziale"
+plan_na_stronie = "czy plan jest udostępniony na stronie internetowej, a nie ogłoszony"
+plan_jawny_od = "dzień ogłoszenia albo udostępnienia planu, brak gdy jeszcze nie ujawniono"
+pierwsze = "dzień pierwszego zawiadomienia, brak gdy nie wysłano"
+drugie = "dzień drugiego zawiadomienia, brak gdy nie wysłano"
+
+[kwoty]
+
+[ustalenia]
+plan_wymagany = "czy plan podziału jest wymagany"
+spolka_znika = "czy spółka dzielona przestaje istnieć"
+sposob_jawnosci = "strona internetowa albo ogłoszenie"
+plan_w_terminie = "czy plan jest ujawniony w terminie"
+pierwsze_w_terminie = "czy pierwsze zawiadomienie jest w terminie"
+odstep_zachowany = "czy między zawiadomieniami zachowano odstęp"
+drugie_przed_uchwala = "czy drugie zawiadomienie jest przed dniem uchwały"
+
+[odmowy]
+"rdzen.brak_pierwszego_zawiadomienia" = "podano drugie zawiadomienie bez pierwszego"
+"rdzen.podzial_spolki_tylko_spolka" = "program planuje podział tylko dla spółki z o.o."

@@ -1,0 +1,51 @@
+opis = "Przy punkcie 4 bez sumy wcześniejszych przychodów program nie ustali limitu, więc odmawia liczenia, nawet gdy suma wynosi zero."
+na_dzien = 2026-06-15
+brak = ["wczesniej_punkt4"]
+
+[[pominiete]]
+pole = "punkt"
+powod = "Punkt wybiera stawkę, a kwota w rachunku liczy się z przychodu."
+podstawy = []
+
+[[pominiete]]
+pole = "zrodlo"
+powod = "Źródło wybiera zasady stawki, a kwota w rachunku liczy się z przychodu."
+podstawy = []
+
+[[pominiete]]
+pole = "przychod"
+powod = "Przychód nie wchodzi do rachunku w tym przykładzie."
+podstawy = []
+
+[[pominiete]]
+pole = "powiazany"
+powod = "Czy płaci podmiot powiązany wpływa tylko na stawkę nadwyżki, a nie wchodzi do kwoty."
+podstawy = []
+
+[[pominiete]]
+pole = "limit_malzonkow"
+powod = "Oświadczenie małżonków wybiera limit, a nie wchodzi do kwoty."
+podstawy = []
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+punkt = "4"
+zrodlo = "dzialalnosc"
+przychod = "10000.00"
+powiazany = false
+limit_malzonkow = false
+
+[odmowa]
+kod = "ryczalt.brak_sumy_punktu4"
+pole = "wczesniej_punkt4"
+z = []
+podstawy = []
+
+[autor]
+sesja = "208-R1-PrzykladyRyczalt"
+dzien = 2027-01-02

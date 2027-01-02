@@ -1,0 +1,23 @@
+opis = "Spółka cywilna: zwrotu ulgi B+R nie oddaje sama spółka, program odmawia, bo rozlicza go wspólnik według udziału."
+na_dzien = 2026-12-31
+brak = ["kwota", "rok_zeznania", "dzien_zdarzenia"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[odmowa]
+kod = "pit.br_zwrot_oddanie_u_wspolnika"
+z = []
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 8 ust. 2 pkt 2"
+cytat = "ulg podatkowych związanych z prowadzoną działalnością w formie spółki niebędącej osobą prawną"
+
+[autor]
+sesja = "171-E3-PrzykladyPitA"
+dzien = 2027-01-02

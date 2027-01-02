@@ -1,0 +1,46 @@
+opis = "Rezygnacja z 1.05.2025 przy sprzedaży 200 000,01 zł, czyli ponad dolny próg i w granicach górnego progu, nie ma rozstrzygnięcia w przepisie przejściowym, więc program odmawia."
+na_dzien = 2026-09-01
+brak = ["pierwsza_czynnosc"]
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dzien_utraty = 2025-05-01
+przyczyna = "REZYGNACJA"
+sprzedaz_roku_utraty = "200000.01"
+
+[[fakt]]
+id = "limit"
+klucz = "vat.limit_zwolnienia"
+wartosc = "240000"
+dzien = 2026-01-01
+podstawy = [2]
+
+[[fakt]]
+id = "przejscie"
+klucz = "vat.limit_zwolnienia_przejscie"
+wartosc = "200000"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2025/896"
+jednostka = "art. 2 ust. 1"
+cytat = "u których wartość sprzedaży w 2025 r. była wyższa niż 200 000 zł i nie przekroczyła 240 000 zł"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 1"
+cytat = "nie przekroczyła w poprzednim ani bieżącym roku podatkowym kwoty 240 000 zł"
+
+[odmowa]
+kod = "vat.powrot_po_rezygnacji_2025"
+pole = "przyczyna"
+z = ["dane.przyczyna", "dane.dzien_utraty", "dane.sprzedaz_roku_utraty"]
+podstawy = [1]
+
+[autor]
+sesja = "205-V1-PrzykladyVat"
+dzien = 2027-01-02

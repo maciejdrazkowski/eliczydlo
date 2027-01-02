@@ -1,0 +1,55 @@
+opis = "Zmiana 1.06.2027 poza styczniem: zgłoszenie w 7 dni, do 8.06.2027."
+na_dzien = 2027-06-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zmiana = 2027-06-01
+
+[[fakt]]
+id = "siedem"
+klucz = "zus.termin_zgloszenia_mzp"
+wartosc = "7"
+czesc = "liczba"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 36 ust. 14a pkt 2"
+cytat = "7 dni od zaistnienia zmiany – w pozostałych przypadkach"
+
+[[podstawa]]
+eli = "DU/2025/1691"
+jednostka = "art. 57 § 4"
+cytat = "Jeżeli koniec terminu do wykonania czynności przypada na dzień uznany ustawowo za wolny od pracy lub na sobotę, termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą."
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 123"
+cytat = "W sprawach uregulowanych ustawą stosuje się przepisy Kodeksu postępowania administracyjnego, chyba że ustawa stanowi inaczej."
+
+[[rachunek]]
+krok = "zus.termin_zgloszenia.ustawowy"
+dzialanie = "przesun:DNI"
+z = ["dane.zmiana", "fakt.siedem"]
+wynik = 2027-06-08
+podstawy = [1]
+
+[[rachunek]]
+krok = "zus.termin_zgloszenia"
+dzialanie = "nastepny_roboczy"
+z = ["krok.zus.termin_zgloszenia.ustawowy"]
+wynik = 2027-06-08
+podstawy = [2, 3]
+
+[ustalenia]
+"zus.termin_zgloszenia" = 2027-06-08
+"zus.termin_zgloszenia.ustawowy" = 2027-06-08
+
+[autor]
+sesja = "209-Z1-PrzykladyZus"
+dzien = 2027-01-02

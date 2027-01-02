@@ -360,6 +360,23 @@ def test_o_36_data_1_stycznia_2027_odmowa_z_przyszlosci(conn: sqlite3.Connection
     assert blad.value.kod == "rdzen.wplata_z_przyszlosci"
 
 
+def test_o_39_wspolnik_w_jdg_odmowa_i_nic_nie_zapisuje(conn: sqlite3.Connection) -> None:
+    # JDG nie ma wspólnika, więc wskazany wspólnik to odmowa, a nie cicho pominięcie.
+    k = _w_firmie(kontekst_testowy(conn), Forma.JDG, Opodatkowanie.SKALA, Ksiega.KPIR)
+    with pytest.raises(Odmowa) as blad:
+        _wplata(k, PodatekWplaty.PIT_ZALICZKA, MAJ_2026, date(2026, 6, 20), "607.00", wspolnik_id="1")
+    assert (blad.value.kod, blad.value.pole) == ("rdzen.wplata_wspolnik_zbedny", "wspolnik_id")
+    assert wplaty(k, "pit_zaliczka", 2026) == ()
+
+
+def test_o_40_wspolnik_w_spolce_zoo_odmowa_i_nic_nie_zapisuje(conn: sqlite3.Connection) -> None:
+    k = _w_firmie(kontekst_testowy(conn), Forma.SPOLKA_ZOO, Opodatkowanie.CIT, Ksiega.KSIEGI_RACHUNKOWE)
+    with pytest.raises(Odmowa) as blad:
+        _wplata(k, PodatekWplaty.VAT, MAJ_2026, date(2026, 6, 20), "500.00", wspolnik_id="1")
+    assert (blad.value.kod, blad.value.pole) == ("rdzen.wplata_wspolnik_zbedny", "wspolnik_id")
+    assert wplaty(k, "vat", 2026) == ()
+
+
 def test_o_37_rodzaj_nie_ma_zus_spoleczne() -> None:
     # Pole rodzaj ma dokładnie rodzaje z PodatekWplaty, a składki ZUS idą przez zus.wplata_zapisz.
     nazwy = _pole("rodzaj").nazwy

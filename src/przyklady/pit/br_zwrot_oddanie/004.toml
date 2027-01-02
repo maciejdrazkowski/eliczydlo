@@ -1,0 +1,66 @@
+opis = "Ryczałt, zwrot 570,19 zł za 2026 r., zdarzenie 30.06.2028: przepis nie pyta o obecną formę, więc zwrot do oddania w całości."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "CZYNNY"
+
+[dane]
+kwota = "570.19"
+rok_zeznania = "2026"
+dzien_zdarzenia = 2028-06-30
+
+[[fakt]]
+id = "lata"
+klucz = "pit.br_zwrot_lata"
+wartosc = "3"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26ea ust. 5"
+cytat = "przed upływem trzech lat podatkowych, licząc od końca roku podatkowego, za który złożył to zeznanie"
+
+[[rachunek]]
+krok = "rok_zeznania"
+dzialanie = "przyjmij"
+z = ["dane.rok_zeznania"]
+wynik = "2026"
+podstawy = []
+
+[[rachunek]]
+krok = "koniec_roku_zeznania"
+dzialanie = "koniec_roku"
+z = ["na_dzien"]
+wynik = 2026-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "granica"
+dzialanie = "przesun:LATA"
+z = ["krok.koniec_roku_zeznania", "fakt.lata"]
+wynik = 2029-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "w_okresie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.dzien_zdarzenia", "krok.granica"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "do_oddania"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "570.19"
+podstawy = []
+
+[wynik]
+do_oddania = "570.19"
+
+[autor]
+sesja = "171-E3-PrzykladyPitA"
+dzien = 2027-01-02

@@ -1,0 +1,66 @@
+opis = "WDT 5.01.2027 z fakturą wystawioną 15.02.2027, w ostatnim dniu terminu; obowiązek z dnia faktury."
+na_dzien = 2027-01-05
+
+[[fakt]]
+id = "miesiace"
+klucz = "vat.wdt_najpozniej"
+wartosc = "1"
+czesc = "miesiecy_po"
+podstawy = [1]
+
+[[fakt]]
+id = "dzien_miesiaca"
+klucz = "vat.wdt_najpozniej"
+wartosc = "15"
+czesc = "dzien"
+podstawy = [1]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dostawa = 2027-01-05
+faktura = 2027-02-15
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 20 ust. 1"
+cytat = "obowiązek podatkowy powstaje z chwilą wystawienia faktury przez podatnika, niepóźniej jednak niż 15. dnia miesiąca następującego po miesiącu, w którym dokonano tej dostawy"
+
+[[rachunek]]
+krok = "najpozniej"
+dzialanie = "dzien_miesiaca"
+z = ["dane.dostawa", "fakt.miesiace", "fakt.dzien_miesiaca"]
+wynik = 2027-02-15
+podstawy = [1]
+
+[[rachunek]]
+krok = "faktura_przed_dostawa"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.faktura", "dane.dostawa"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "faktura_do_terminu"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.faktura", "krok.najpozniej"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "dzien_obowiazku"
+dzialanie = "ustal"
+z = ["krok.faktura_do_terminu", "dane.faktura", "krok.najpozniej"]
+wynik = 2027-02-15
+podstawy = [1]
+
+[ustalenia]
+dzien_obowiazku = 2027-02-15
+
+[autor]
+sesja = "206-V2-PrzykladyVat"
+dzien = 2027-01-02

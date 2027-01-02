@@ -1,0 +1,35 @@
+opis = "Mała spółka osób fizycznych bez sprzeciwu nie ogłasza planu połączenia."
+na_dzien = 2027-06-10
+brak = ["plan_jawny_od", "pierwsze", "drugie"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+tryb = "MALE_SPOLKI_OSOB_FIZYCZNYCH"
+zgromadzenie = 2027-06-10
+sprzeciw_wspolnika = false
+plan_na_stronie = false
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 516 § 7"
+cytat = "osoby fizyczne w liczbie nieprzekraczającej we wszystkich łączących się spółkach dziesięciu"
+tekst = "DU-2000-1037.tj-2024-18.txt:16716"
+
+[[rachunek]]
+krok = "ogloszenie_wymagane"
+dzialanie = "mała spółka bez sprzeciwu"
+z = ["dane.tryb", "dane.sprzeciw_wspolnika"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+ogloszenie_wymagane = false
+
+[autor]
+sesja = "133-P5-PrzykladyRdzen"
+dzien = 2027-01-02

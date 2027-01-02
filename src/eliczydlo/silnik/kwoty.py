@@ -30,6 +30,7 @@ class Jednostka(Enum):
     METRY_KWADRATOWE = auto()
     KILOMETRY = auto()
     KILOGRAMY = auto()
+    LITRY = auto()
 
 
 class Zaokraglenie(Enum):
@@ -152,6 +153,8 @@ def wartosc_tekst(wartosc: Decimal, jednostka: Jednostka) -> str:
             return f"{_liczba(wartosc)} km"
         case Jednostka.KILOGRAMY:
             return f"{_liczba(wartosc)} kg"
+        case Jednostka.LITRY:
+            return f"{_liczba(wartosc)} l"
         case _:
             assert_never(jednostka)
 

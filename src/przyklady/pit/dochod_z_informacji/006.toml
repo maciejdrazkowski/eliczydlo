@@ -1,0 +1,86 @@
+opis = "Inne źródła, zasiłek z ZUS: przychód 5 000 zł bez kosztów daje dochód 5 000 zł."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zrodlo = "INNE_ZRODLA"
+pozycje = [
+  { przychod = "5000.00", koszty = "0.00" },
+]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 9 ust. 2"
+cytat = "jest nadwyżka sumy przychodów z tego źródła nad kosztami ich uzyskania osiągnięta w roku podatkowym. Jeżeli koszty uzyskania przekraczają sumę przychodów, różnica jest stratą ze źródła przychodów."
+
+[[rachunek]]
+krok = "przychod_zrodla"
+dzialanie = "suma"
+z = ["dane.pozycje.0.przychod"]
+wynik = "5000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "koszty_zrodla"
+dzialanie = "suma"
+z = ["dane.pozycje.0.koszty"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "jest_dochod"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["krok.przychod_zrodla", "krok.koszty_zrodla"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "zero_wyniku"
+dzialanie = "zero"
+z = []
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "roznica_dochodu"
+dzialanie = "roznica"
+z = ["krok.przychod_zrodla", "krok.koszty_zrodla"]
+wynik = "5000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "roznica_straty"
+dzialanie = "roznica"
+z = ["krok.koszty_zrodla", "krok.przychod_zrodla"]
+wynik = "-5000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dochod"
+dzialanie = "wieksza"
+z = ["krok.roznica_dochodu", "krok.zero_wyniku"]
+wynik = "5000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "strata"
+dzialanie = "wieksza"
+z = ["krok.roznica_straty", "krok.zero_wyniku"]
+wynik = "0"
+podstawy = [1]
+
+[wynik]
+dochod = "5000.00"
+strata = "0.00"
+
+[ustalenia]
+jest_dochod = true
+
+[autor]
+sesja = "172-E4-PrzykladyPitB"
+dzien = 2027-01-02

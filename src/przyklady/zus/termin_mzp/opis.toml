@@ -1,0 +1,19 @@
+pytanie = "Do kiedy zgłosić zmianę tytułu albo początek działalności przy Małym ZUS Plus? W styczniu termin to późniejszy z końca stycznia i siódmego dnia. Stan liczy się na dzień zmiany z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+zmiana = "dzień zmiany tytułu albo powstania obowiązku, od którego liczy się termin"
+
+[kwoty]
+
+[ustalenia]
+"zus.mzp_koniec_stycznia" = "koniec stycznia po przesunięciu na dzień roboczy"
+"zus.mzp_koniec_stycznia.ustawowy" = "koniec stycznia przed przesunięciem"
+"zus.mzp_siedem_dni" = "siódmy dzień po przesunięciu na dzień roboczy"
+"zus.mzp_siedem_dni.ustawowy" = "siódmy dzień przed przesunięciem"
+styczen_krotszy_niz_7_dni = "czy koniec stycznia wypada wcześniej niż siódmy dzień"
+"zus.termin_zgloszenia" = "termin zgłoszenia po przesunięciu na dzień roboczy"
+"zus.termin_zgloszenia.ustawowy" = "termin zgłoszenia przed przesunięciem"
+
+[odmowy]
+"zus.mzp_nie_dla_wspolnika" = "płatnik jest wspólnikiem spółki z o.o., dla którego Mały ZUS Plus nie istnieje"

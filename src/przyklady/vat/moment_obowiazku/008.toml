@@ -1,0 +1,51 @@
+opis = "Zapłata 500,00 zł otrzymana w dniu wykonania 14.06.2027 nie jest wcześniejsza, więc obowiązek ma dzień wykonania."
+na_dzien = 2027-06-14
+brak = ["faktura"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "OGOLNA"
+wykonanie = 2027-06-14
+zaliczka = "500.00"
+dzien_zaliczki = 2027-06-14
+
+[[pominiete]]
+pole = "zaliczka"
+powod = "Zapłata w dniu wykonania nie jest wcześniejsza niż wykonanie, więc kwota nie wchodzi do rachunku."
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 19a ust. 8"
+cytat = "Jeżeli przed dokonaniem dostawy towaru lub wykonaniem usługi otrzymano całość lub część zapłaty"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 19a ust. 1"
+cytat = "Obowiązek podatkowy powstaje z chwilą dokonania dostawy towarów lub wykonania usługi"
+
+[[rachunek]]
+krok = "zaliczka_przed_wykonaniem"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.dzien_zaliczki", "dane.wykonanie"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "dzien_obowiazku"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "krok.zaliczka_przed_wykonaniem", "dane.wykonanie"]
+wynik = 2027-06-14
+podstawy = [2]
+
+[ustalenia]
+dzien_obowiazku = 2027-06-14
+
+[autor]
+sesja = "206-V2-PrzykladyVat"
+dzien = 2027-01-02

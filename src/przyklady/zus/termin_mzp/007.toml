@@ -1,0 +1,25 @@
+opis = "Wspólnik spółki z o.o. nie może objąć Małego ZUS Plus: odmowa, zmiana 1.06.2027."
+na_dzien = 2027-06-01
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+zmiana = 2027-06-01
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 18c ust. 1"
+cytat = "Podstawa wymiaru składek na ubezpieczenia emerytalne i rentowe ubezpieczonego, o którym mowa w art. 8 ust. 6 pkt 1"
+
+[odmowa]
+kod = "zus.mzp_nie_dla_wspolnika"
+z = ["dane.zmiana"]
+podstawy = [1]
+
+[autor]
+sesja = "209-Z1-PrzykladyZus"
+dzien = 2027-01-02

@@ -1,0 +1,88 @@
+opis = "Utrata przez limit 5.10.2025 przy sprzedaży 240 000,00 zł w 2025 r. mieści się w limicie przejściowym, więc powrót jest możliwy od 1.01.2026."
+na_dzien = 2026-09-01
+brak = ["pierwsza_czynnosc"]
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dzien_utraty = 2025-10-05
+przyczyna = "LIMIT"
+sprzedaz_roku_utraty = "240000.00"
+
+[[fakt]]
+id = "lata"
+klucz = "vat.powrot_do_zwolnienia_lata"
+wartosc = "1"
+podstawy = [1]
+
+[[fakt]]
+id = "limit"
+klucz = "vat.limit_zwolnienia"
+wartosc = "240000"
+dzien = 2026-01-01
+podstawy = [4]
+
+[[fakt]]
+id = "przejscie"
+klucz = "vat.limit_zwolnienia_przejscie"
+wartosc = "200000"
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 11"
+cytat = "niewcześniej niż po upływie roku, licząc od końca roku"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 11a"
+cytat = "Przepis ust. 11 stosuje się odpowiednio do podatnika będącego osobą fizyczną"
+
+[[podstawa]]
+eli = "DU/2025/896"
+jednostka = "art. 2 ust. 1"
+cytat = "u których wartość sprzedaży w 2025 r. była wyższa niż 200 000 zł i nie przekroczyła 240 000 zł"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 1"
+cytat = "nie przekroczyła w poprzednim ani bieżącym roku podatkowym kwoty 240 000 zł"
+
+[[rachunek]]
+krok = "miesci_sie_w_limicie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.sprzedaz_roku_utraty", "fakt.limit"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "ponad_dawny_limit"
+dzialanie = "porownaj:WIEKSZE"
+z = ["dane.sprzedaz_roku_utraty", "fakt.przejscie"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "najwczesniej"
+dzialanie = "ustal"
+z = ["krok.miesci_sie_w_limicie", "dane.przyczyna", "dane.dzien_utraty"]
+wynik = 2026-01-01
+podstawy = [3]
+
+[[rachunek]]
+krok = "moze_wrocic"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["na_dzien", "krok.najwczesniej"]
+wynik = true
+podstawy = [1, 2]
+
+[ustalenia]
+moze_wrocic = true
+najwczesniej = 2026-01-01
+
+[autor]
+sesja = "205-V1-PrzykladyVat"
+dzien = 2027-01-02

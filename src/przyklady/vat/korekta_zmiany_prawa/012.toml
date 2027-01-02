@@ -1,0 +1,78 @@
+opis = "Serwer Z z VAT nieodliczonym: po utracie prawa nic nie wraca, bo odliczenia nie było."
+na_dzien = 2028-12-31
+brak = ["proporcja_roku_zmiany", "koniec_okresu_oddania", "niewykorzystany"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "SRODEK_RUCHOMY"
+kierunek = "UTRATA_PRAWA"
+podatek = "4600.00"
+odliczono_przy_zakupie = false
+wartosc_poczatkowa = "20000.00"
+rok_oddania = "2026"
+rok_pierwszej_korekty = "2029"
+jednorazowo = true
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 91 ust. 7"
+cytat = "a następnie zmieniło się prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego od tego towaru lub usługi"
+
+[[rachunek]]
+krok = "korekta"
+dzialanie = "ustal"
+z = ["dane.odliczono_przy_zakupie", "dane.kierunek"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota_razem"
+dzialanie = "zero"
+z = ["dane.odliczono_przy_zakupie", "dane.kierunek"]
+wynik = "0.00"
+podstawy = [1]
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera gałąź przepisu, kwota tej danej nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "podatek"
+powod = "wybiera gałąź przepisu, kwota tej danej nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "wartosc_poczatkowa"
+powod = "wybiera gałąź przepisu, kwota tej danej nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "rok_oddania"
+powod = "wybiera gałąź przepisu, kwota tej danej nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "rok_pierwszej_korekty"
+powod = "wybiera gałąź przepisu, kwota tej danej nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "jednorazowo"
+powod = "wybiera gałąź przepisu, kwota tej danej nie wchodzi do rachunku"
+podstawy = []
+
+[wynik]
+kwota_razem = "0.00"
+
+[ustalenia]
+korekta = false
+
+[autor]
+sesja = "207-V3-PrzykladyVat"
+dzien = 2027-01-02

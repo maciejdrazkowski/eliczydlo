@@ -1,0 +1,51 @@
+opis = "Przychód 100 zł z punktu 5 z 1.01.2029 nie ma stawki, bo klasyfikacja PKWiU 2015 przestała obowiązywać, więc program odmawia liczenia."
+na_dzien = 2029-01-01
+brak = ["wczesniej_punkt4"]
+
+[[pominiete]]
+pole = "zrodlo"
+powod = "Źródło wybiera zasady stawki, a kwota w rachunku liczy się z przychodu."
+podstawy = [1]
+
+[[pominiete]]
+pole = "przychod"
+powod = "Przychód nie wchodzi do rachunku w tym przykładzie."
+podstawy = [1]
+
+[[pominiete]]
+pole = "powiazany"
+powod = "Czy płaci podmiot powiązany wpływa tylko na stawkę nadwyżki, a nie wchodzi do kwoty."
+podstawy = [1]
+
+[[pominiete]]
+pole = "limit_malzonkow"
+powod = "Oświadczenie małżonków wybiera limit, a nie wchodzi do kwoty."
+podstawy = [1]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+punkt = "5"
+zrodlo = "dzialalnosc"
+przychod = "100.00"
+powiazany = false
+limit_malzonkow = false
+
+[[podstawa]]
+eli = "DU/2025/1829"
+jednostka = "§ 2 pkt 2"
+cytat = "do dnia 31 grudnia 2028 r."
+
+[odmowa]
+kod = "ryczalt.pkwiu_wygasla"
+pole = "punkt"
+z = ["dane.punkt"]
+podstawy = []
+
+[autor]
+sesja = "208-R1-PrzykladyRyczalt"
+dzien = 2027-01-02

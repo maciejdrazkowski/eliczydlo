@@ -1,0 +1,25 @@
+opis = "Drugie zawiadomienie wysłano bez pierwszego."
+na_dzien = 2027-06-10
+brak = ["plan_jawny_od", "pierwsze"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+tryb = "ZWYKLY"
+zgromadzenie = 2027-06-10
+sprzeciw_wspolnika = false
+plan_na_stronie = false
+drugie = 2027-05-24
+
+[odmowa]
+kod = "rdzen.brak_pierwszego_zawiadomienia"
+z = ["dane.drugie"]
+podstawy = []
+
+[autor]
+sesja = "133-P5-PrzykladyRdzen"
+dzien = 2027-01-02

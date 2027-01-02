@@ -1,0 +1,51 @@
+opis = "Oświadczenie małżonków zaznaczono przy działalności, a limit 200 000 zł dotyczy tylko najmu, więc program odmawia liczenia."
+na_dzien = 2026-06-15
+
+[[pominiete]]
+pole = "punkt"
+powod = "Punkt wybiera stawkę, a kwota w rachunku liczy się z przychodu."
+podstawy = []
+
+[[pominiete]]
+pole = "zrodlo"
+powod = "Źródło wybiera zasady stawki, a kwota w rachunku liczy się z przychodu."
+podstawy = []
+
+[[pominiete]]
+pole = "przychod"
+powod = "Przychód nie wchodzi do rachunku w tym przykładzie."
+podstawy = []
+
+[[pominiete]]
+pole = "wczesniej_punkt4"
+powod = "Suma wcześniejszych przychodów wybiera limit, a nie wchodzi do kwoty tego wpisu."
+podstawy = []
+
+[[pominiete]]
+pole = "powiazany"
+powod = "Czy płaci podmiot powiązany wpływa tylko na stawkę nadwyżki, a nie wchodzi do kwoty."
+podstawy = []
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+punkt = "4"
+zrodlo = "dzialalnosc"
+przychod = "10000.00"
+wczesniej_punkt4 = "90000.00"
+powiazany = false
+limit_malzonkow = true
+
+[odmowa]
+kod = "ryczalt.limit_malzonkow_nie_dotyczy"
+pole = "limit_malzonkow"
+z = ["dane.limit_malzonkow"]
+podstawy = []
+
+[autor]
+sesja = "208-R1-PrzykladyRyczalt"
+dzien = 2027-01-02

@@ -70,6 +70,12 @@ def test_wartosc_tekst_pokazuje_stawke_jako_procent() -> None:
     assert wartosc_tekst(Decimal("0.055"), Jednostka.ULAMEK) == "5,5 %"
 
 
+# Litry z ułamkiem idą z przecinkiem, tak jak każda inna liczba w śladzie.
+def test_wartosc_tekst_pokazuje_litry_z_ulamkiem() -> None:
+    assert wartosc_tekst(Decimal("0.45"), Jednostka.LITRY) == "0,45 l"
+    assert wartosc_tekst(Decimal("2"), Jednostka.LITRY) == "2 l"
+
+
 def test_wartosc_tekst_pokazuje_miary() -> None:
     assert wartosc_tekst(Decimal("12"), Jednostka.METRY_KWADRATOWE) == "12 m²"
     assert wartosc_tekst(Decimal("120"), Jednostka.KILOMETRY) == "120 km"

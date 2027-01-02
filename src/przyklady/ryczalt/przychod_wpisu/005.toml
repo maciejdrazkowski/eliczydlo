@@ -1,0 +1,22 @@
+opis = "Firma czynna z VAT: z dowodu 100 zł VAT 100 zł równy kwocie, program odmawia wpisu."
+na_dzien = 2027-03-15
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "CZYNNY"
+
+[dane]
+kwota_dowodu = "100.00"
+vat_nalezny = "100.00"
+
+[odmowa]
+kod = "ryczalt.vat_za_duzy"
+pole = "vat_nalezny"
+z = ["dane.kwota_dowodu", "dane.vat_nalezny"]
+podstawy = []
+
+[autor]
+sesja = "173-E5-PrzykladyRyczaltZus"
+dzien = 2027-01-02

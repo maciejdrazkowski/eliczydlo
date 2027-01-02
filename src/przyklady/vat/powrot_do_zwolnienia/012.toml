@@ -1,0 +1,64 @@
+opis = "Spółka z o.o. na CIT, która zrezygnowała 1.05.2027, może wrócić do zwolnienia od 1.01.2029, bo dla spółki nie stosuje się ust. 11a."
+na_dzien = 2029-01-01
+brak = ["sprzedaz_roku_utraty", "pierwsza_czynnosc"]
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+dzien_utraty = 2027-05-01
+przyczyna = "REZYGNACJA"
+
+[[fakt]]
+id = "lata"
+klucz = "vat.powrot_do_zwolnienia_lata"
+wartosc = "1"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 11"
+cytat = "niewcześniej niż po upływie roku, licząc od końca roku"
+
+[[pominiete]]
+pole = "przyczyna"
+powod = "Po rezygnacji w innym roku niż 2025 przyczyna nie zmienia terminu czekania."
+podstawy = [1]
+
+[[rachunek]]
+krok = "koniec_roku_utraty"
+dzialanie = "koniec_roku"
+z = ["dane.dzien_utraty"]
+wynik = 2027-12-31
+podstawy = []
+
+[[rachunek]]
+krok = "koniec_czekania"
+dzialanie = "przesun:LATA"
+z = ["krok.koniec_roku_utraty", "fakt.lata"]
+wynik = 2028-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "najwczesniej"
+dzialanie = "poczatek_nastepnego_miesiaca"
+z = ["krok.koniec_czekania"]
+wynik = 2029-01-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "moze_wrocic"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["na_dzien", "krok.najwczesniej"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+moze_wrocic = true
+najwczesniej = 2029-01-01
+
+[autor]
+sesja = "205-V1-PrzykladyVat"
+dzien = 2027-01-02

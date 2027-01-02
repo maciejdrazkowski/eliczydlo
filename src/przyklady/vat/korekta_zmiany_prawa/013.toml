@@ -1,0 +1,229 @@
+opis = "Serwer C, prawo utracone 30.06.2028 z proporcją 0,40 za rok zmiany: korekta 2 392 zł, od 1.01.2029."
+na_dzien = 2028-06-30
+brak = ["koniec_okresu_oddania", "niewykorzystany"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "SRODEK_RUCHOMY"
+kierunek = "UTRATA_PRAWA"
+podatek = "4600.00"
+odliczono_przy_zakupie = true
+wartosc_poczatkowa = "20000.00"
+rok_oddania = "2026"
+rok_pierwszej_korekty = "2028"
+proporcja_roku_zmiany = "0.40"
+jednorazowo = false
+
+[[fakt]]
+id = "prog"
+klucz = "vat.prog_korygowania_srodka"
+wartosc = "15000"
+podstawy = [3]
+
+[[fakt]]
+id = "lata"
+klucz = "vat.lata_korekty_srodka"
+wartosc = "5"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 91 ust. 2"
+cytat = "podatnik dokonuje w ciągu 5 kolejnych lat, a w przypadku nieruchomości i praw wieczystego użytkowania gruntów – w ciągu 10 lat, licząc od roku, w którym zostały oddane do użytkowania"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 91 ust. 3"
+cytat = "Korekty, o której mowa w ust. 1 i 2, dokonuje się w deklaracji podatkowej składanej za pierwszy okres rozliczeniowy roku następującego po roku podatkowym, za który dokonuje się korekty"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 91 ust. 7a"
+cytat = "z wyłączeniem tych, których wartość początkowa nie przekracza 15 000 zł"
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc_poczatkowa"]
+wynik = "20000.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "prog"
+dzialanie = "przyjmij"
+z = ["fakt.prog"]
+wynik = "15000"
+podstawy = [3]
+
+[[rachunek]]
+krok = "ponad_prog"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.wartosc", "krok.prog"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "przyjmij"
+z = ["dane.podatek"]
+wynik = "4600.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rok_oddania"
+dzialanie = "przyjmij"
+z = ["dane.rok_oddania"]
+wynik = "2026"
+podstawy = [1]
+
+[[rachunek]]
+krok = "lata"
+dzialanie = "przyjmij"
+z = ["fakt.lata"]
+wynik = "5"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rok_konca"
+dzialanie = "suma"
+z = ["krok.rok_oddania", "krok.lata"]
+wynik = "2031"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rok_zmiany"
+dzialanie = "przyjmij"
+z = ["dane.rok_pierwszej_korekty"]
+wynik = "2028"
+podstawy = [1]
+
+[[rachunek]]
+krok = "okres_korekty_trwa"
+dzialanie = "porownaj:MNIEJSZE"
+z = ["krok.rok_zmiany", "krok.rok_konca"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "lata_pozostale"
+dzialanie = "roznica"
+z = ["krok.rok_konca", "krok.rok_zmiany"]
+wynik = "3"
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota_roczna_dokladna"
+dzialanie = "iloraz"
+z = ["krok.podatek", "krok.lata"]
+wynik = "920"
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota_roczna"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.kwota_roczna_dokladna"]
+wynik = "920.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota_pelna"
+dzialanie = "iloczyn"
+z = ["krok.kwota_roczna", "krok.lata_pozostale"]
+wynik = "2760.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "pelny_rok_zmiany"
+dzialanie = "ustal"
+z = ["na_dzien", "dane.kierunek"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "proporcja_roku_zmiany"
+dzialanie = "przyjmij"
+z = ["dane.proporcja_roku_zmiany"]
+wynik = "0.40"
+podstawy = [1]
+
+[[rachunek]]
+krok = "czesc_roku_zmiany_dokladna"
+dzialanie = "iloczyn"
+z = ["krok.kwota_roczna", "krok.proporcja_roku_zmiany"]
+wynik = "368.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "czesc_roku_zmiany"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.czesc_roku_zmiany_dokladna"]
+wynik = "368.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rata_roku_zmiany"
+dzialanie = "roznica"
+z = ["krok.kwota_roczna", "krok.czesc_roku_zmiany"]
+wynik = "552.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "korekta_poza_rokiem_zmiany"
+dzialanie = "roznica"
+z = ["krok.kwota_pelna", "krok.kwota_roczna"]
+wynik = "1840.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota_razem"
+dzialanie = "suma"
+z = ["krok.korekta_poza_rokiem_zmiany", "krok.rata_roku_zmiany"]
+wynik = "2392.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "korekta"
+dzialanie = "ustal"
+z = ["dane.odliczono_przy_zakupie", "dane.kierunek"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "kierunek"
+dzialanie = "ustal"
+z = ["dane.kierunek"]
+wynik = "zmniejsza"
+podstawy = [1]
+
+[[rachunek]]
+krok = "pierwszy_dzien_ujecia"
+dzialanie = "ustal"
+z = ["dane.rok_pierwszej_korekty", "dane.jednorazowo"]
+wynik = 2029-01-01
+podstawy = [2]
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera gałąź przepisu, kwota tej danej nie wchodzi do rachunku"
+podstawy = []
+
+[wynik]
+kwota_razem = "2392.00"
+kwota_roczna = "920.00"
+lata_pozostale = "3"
+czesc_roku_zmiany = "368.00"
+rata_roku_zmiany = "552.00"
+
+[ustalenia]
+korekta = true
+kierunek = "zmniejsza"
+pierwszy_dzien_ujecia = 2029-01-01
+
+[autor]
+sesja = "207-V3-PrzykladyVat"
+dzien = 2027-01-02

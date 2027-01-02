@@ -1,0 +1,66 @@
+opis = "Usługa najmu kupiona za granicą, czyli import usług; moment obowiązku ma inną zasadę i reguła odrzuca obliczenie."
+na_dzien = 2027-03-10
+brak = ["faktura"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "NAJEM_LEASING"
+wykonanie = 2027-03-01
+termin_platnosci = 2027-03-10
+import_uslug = true
+procedura_szczegolna = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Import usług odrzuca regułę przed odczytem rodzaju usługi."
+podstawy = [1]
+
+[[pominiete]]
+pole = "wykonanie"
+powod = "Import usług odrzuca regułę przed liczeniem dnia obowiązku."
+podstawy = [1]
+
+[[pominiete]]
+pole = "termin_platnosci"
+powod = "Import usług odrzuca regułę przed liczeniem dnia obowiązku z terminu płatności."
+podstawy = [3]
+
+[[pominiete]]
+pole = "procedura_szczegolna"
+powod = "Import usług odrzuca regułę przed sprawdzeniem procedury szczególnej."
+podstawy = [4]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 19a ust. 5 pkt 4 lit. b"
+cytat = "najmu, dzierżawy, leasingu lub usług o podobnym charakterze"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 19a ust. 5 pkt 4"
+cytat = "z wyjątkiem usług, do których stosuje się art. 28b, stanowiących import usług"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106i ust. 3 pkt 4"
+cytat = "z upływem terminu płatności – w przypadku, o którym mowa w art. 19a ust. 5 pkt 4"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 19a ust. 5a pkt 1"
+cytat = "objętych procedurą szczególną, o której mowa w dziale XII w rozdziale 6a"
+
+[odmowa]
+kod = "vat.moment_import_uslug"
+pole = "import_uslug"
+z = ["dane.import_uslug"]
+podstawy = [2]
+
+[autor]
+sesja = "206-V2-PrzykladyVat"
+dzien = 2027-01-02

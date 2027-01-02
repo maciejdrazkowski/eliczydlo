@@ -1,0 +1,21 @@
+pytanie = "Jakie adnotacje musi mieć faktura sprzedaży: metoda kasowa, podstawa zwolnienia, numer EX nabywcy? Stan liczy się na dzień czynności."
+dzien = "dzien_zdarzenia"
+
+[pola]
+metoda_kasowa = "sprzedaż rozlicza się metodą kasową, prawda albo fałsz"
+zwolnienie = "podstawa zwolnienia z VAT: ART_113, ART_43 albo ROZPORZADZENIE, BRAK gdy faktura nie jest zwolniona"
+przepis = "przepis wpisany przez użytkownika przy ART_43 albo ROZPORZADZENIE, BRAK przy ART_113 i przy fakturze niezwolnionej"
+nabywca_z_numerem_ex = "nabywca ma numer EX, prawda albo fałsz"
+numer_ex = "numer EX nabywcy, BRAK gdy nabywca go nie ma"
+
+[kwoty]
+
+[ustalenia]
+sa_adnotacje = "faktura wymaga adnotacji"
+metoda_kasowa = "adnotacja o metodzie kasowej"
+podstawa_zwolnienia = "podstawa zwolnienia wpisana na fakturze"
+numer_ex_nabywcy = "numer EX nabywcy wpisany na fakturze"
+
+[odmowy]
+"vat.brak_numeru_ex" = "nabywca z numerem EX, a numer nie został podany; pole numer_ex"
+"vat.brak_podstawy_zwolnienia" = "faktura zwolniona z art. 43 albo z rozporządzenia bez podanego przepisu; pole przepis"

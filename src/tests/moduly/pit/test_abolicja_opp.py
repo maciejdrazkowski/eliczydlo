@@ -204,3 +204,9 @@ def test_b10_wskazana_ujemna_to_odmowa(przepisy: Przepisy) -> None:
     wyjatek = _odmowa(lambda: _opp(przepisy, podatek="10000", wskazana="-1"))
     assert wyjatek.kod == "pit.kwota_ujemna"
     assert wyjatek.pole == "wskazana_kwota"
+
+
+def test_b11_ujemny_podatek_to_odmowa(przepisy: Przepisy) -> None:
+    wyjatek = _odmowa(lambda: _opp(przepisy, podatek="-1", wskazana=None))
+    assert wyjatek.kod == "pit.kwota_ujemna"
+    assert wyjatek.pole == "podatek_nalezny"

@@ -1,0 +1,43 @@
+opis = "Zaliczka 500,00 zł otrzymana 10.03.2027 przed wykonaniem, które jeszcze nie nastąpiło; obowiązek z dnia zaliczki, bez ustalenia o reszcie."
+na_dzien = 2027-03-10
+brak = ["wykonanie", "faktura"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "OGOLNA"
+zaliczka = "500.00"
+dzien_zaliczki = 2027-03-10
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 19a ust. 8"
+cytat = "obowiązek podatkowy powstaje z chwilą jej otrzymania w odniesieniu do otrzymanej kwoty"
+
+[[rachunek]]
+krok = "kwota_obowiazku"
+dzialanie = "przyjmij"
+z = ["dane.zaliczka"]
+wynik = "500.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dzien_obowiazku"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.dzien_zaliczki"]
+wynik = 2027-03-10
+podstawy = [1]
+
+[wynik]
+kwota_obowiazku = "500.00"
+
+[ustalenia]
+dzien_obowiazku = 2027-03-10
+
+[autor]
+sesja = "206-V2-PrzykladyVat"
+dzien = 2027-01-02

@@ -1,0 +1,53 @@
+opis = "Rodzicowi nie przysługuje prawo pobierania pożytków z dochodu dziecka: do dochodu rodzica nie doliczy się nic, zero."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dochod_dzieci = "10000.00"
+prawo_pobierania_pozytkow = false
+rozliczenie_wspolne = false
+separacja = false
+
+[[pominiete]]
+pole = "prawo_pobierania_pozytkow"
+powod = "to jest przyczyna zera, sama wartość nie wchodzi do rachunku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "dochod_dzieci"
+powod = "bez prawa pobierania pożytków dochód dziecka nie wchodzi do rachunku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "rozliczenie_wspolne"
+powod = "bez prawa pobierania pożytków nie ma znaczenia, jak małżonkowie się rozliczają"
+podstawy = [1]
+
+[[pominiete]]
+pole = "separacja"
+powod = "bez prawa pobierania pożytków separacja nie zmienia wyniku"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 7 ust. 1"
+cytat = "chyba że rodzicom nie przysługuje prawo pobierania pożytków ze źródeł przychodów dzieci."
+
+[[rachunek]]
+krok = "doliczenie"
+dzialanie = "zero"
+z = []
+wynik = "0"
+podstawy = [1]
+
+[wynik]
+doliczenie = "0.00"
+
+[autor]
+sesja = "172-E4-PrzykladyPitB"
+dzien = 2027-01-02

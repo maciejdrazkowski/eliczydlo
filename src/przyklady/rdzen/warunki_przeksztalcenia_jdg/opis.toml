@@ -1,0 +1,18 @@
+pytanie = "Których warunków przekształcenia działalności w spółkę kapitałową brakuje i czy są wszystkie? Stan liczy się na planowany dzień wpisu z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+plan = "czy jest plan przekształcenia"
+opinia_bieglego = "czy jest opinia biegłego"
+oswiadczenie = "czy jest oświadczenie o przekształceniu"
+organy = "czy powołano organy spółki"
+akt_zalozycielski = "czy jest akt założycielski"
+
+[kwoty]
+
+[ustalenia]
+brakuje = "nazwy niespełnionych warunków po przecinku, albo nic"
+komplet = "czy wszystkie warunki są spełnione"
+
+[odmowy]
+"rdzen.warunki_tylko_jdg" = "spółka z o.o. albo spółka cywilna: te warunki dotyczą jednoosobowej działalności"

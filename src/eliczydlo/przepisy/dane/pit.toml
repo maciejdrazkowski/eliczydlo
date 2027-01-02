@@ -698,6 +698,16 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 21 ust. 1 pkt 153 ustawy o PIT (co najmniej czworo dzieci)"
 
+# Od 9 stycznia 2025 r. do 31 marca 2026 r. liczba dzieci z pkt 153 też wynosi cztery (DU/2025/163).
+[[fakt.wersja]]
+od = 2025-01-09
+do = 2026-03-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "4"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 21 ust. 1 pkt 153" }]
+
 # Stary rejestr: od 2022-01-01 do bez końca.
 [[fakt.wersja]]
 od = 2026-04-01
@@ -1434,6 +1444,82 @@ wzor = { typ = "data_roku", lat_po = 1, miesiac = 4, dzien = 30 }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1991/350", jednostka = "art. 14 ust. 9" }, { eli = "DU/1991/350", jednostka = "art. 45 ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
+[[fakt]]
+klucz = "pit.kasowa_limit_przychodu"
+nazwa = "Limit przychodów z działalności prowadzonej samodzielnie, przy którym stosuje się metodę kasową"
+jednostka = "ZL"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 14c ust. 1 pkt 1 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2025-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "1000000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 14c ust. 1 pkt 1" }]
+do = 2025-12-31
+koniec = "nastepna_wartosc"
+
+[[fakt.wersja]]
+od = 2026-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "2000000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 14c ust. 1 pkt 1" }]
+
+[[termin]]
+klucz = "pit.kasowa_wybor"
+nazwa = "Oświadczenie o wyborze metody kasowej, gdy działalność trwa z poprzednich lat"
+gdzie_szukac = "art. 14c ust. 1 pkt 3 ustawy o PIT (DU/1991/350) oraz art. 12 § 5 Ordynacji podatkowej (DU/1997/926)"
+
+[[termin.wersja]]
+od = 2025-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wzor = { typ = "data_roku", lat_po = 0, miesiac = 2, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 14c ust. 1 pkt 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "pit.kasowa_wybor_start"
+nazwa = "Oświadczenie o wyborze metody kasowej przy rozpoczęciu działalności w roku"
+gdzie_szukac = "art. 14c ust. 1 pkt 3 ustawy o PIT (DU/1991/350) oraz art. 12 § 5 Ordynacji podatkowej (DU/1997/926)"
+
+[[termin.wersja]]
+od = 2025-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 14c ust. 1 pkt 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+[[termin]]
+klucz = "pit.kasowa_wybor_grudzien"
+nazwa = "Oświadczenie o wyborze metody kasowej przy rozpoczęciu działalności w grudniu"
+gdzie_szukac = "art. 14c ust. 1 pkt 3 ustawy o PIT (DU/1991/350): w grudniu do końca roku podatkowego"
+
+[[termin.wersja]]
+od = 2025-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wzor = { typ = "data_roku", lat_po = 0, miesiac = 12, dzien = 31 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 14c ust. 1 pkt 3" }]
+
+[[termin]]
+klucz = "pit.kasowa_rezygnacja"
+nazwa = "Zawiadomienie o rezygnacji z metody kasowej"
+gdzie_szukac = "art. 14c ust. 11 ustawy o PIT (DU/1991/350) oraz art. 12 § 5 Ordynacji podatkowej (DU/1997/926)"
+
+[[termin.wersja]]
+od = 2025-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wzor = { typ = "data_roku", lat_po = 0, miesiac = 2, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 14c ust. 11" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
 [[termin]]
 klucz = "pit.koszt_po_roku"
 nazwa = "Koniec roku podatkowego dla kosztu bezpośredniego: zeznanie za rok, w którym osiągnięto przychody"
@@ -1913,3 +1999,201 @@ od_rodzaj = "przepis"
 od_podstawa = { eli = "DU/1991/350", jednostka = "art. 30ca ust. 1" }
 wartosc = "5"
 podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30ca ust. 10" }]
+
+# Próg z art. 44 ust. 15: podatek pomniejszony o wpłacone zaliczki do 1000 zł nie musi być wpłacony. Tekst z 6.02.2024.
+[[fakt]]
+klucz = "pit.prog_niewplacania"
+nazwa = "Próg, do którego zaliczki PIT można nie wpłacać"
+jednostka = "ZL"
+czytaj_na = "koniec_okresu"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2024-02-06
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/226"
+wartosc = "1000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 44 ust. 15" }]
+
+# Limit z art. 5a pkt 20: 2 000 000 euro, przeliczany kursem z pierwszego dnia roboczego października. Tekst z 6.02.2024.
+[[fakt]]
+klucz = "pit.maly_podatnik_limit"
+nazwa = "Limit przychodu małego podatnika w poprzednim roku"
+jednostka = "EUR"
+czytaj_na = "koniec_okresu"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2024-02-06
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/226"
+wartosc = "2000000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 5a pkt 20" }]
+
+# Zaliczka za miesiąc do 20. dnia następnego miesiąca. Przesunięcie z art. 12 § 5 Ordynacji; najpóźniejszy początek to tekst z 17.12.2024.
+[[termin]]
+klucz = "pit.zaliczka_miesieczna"
+nazwa = "Termin zaliczki miesięcznej PIT za miesiąc"
+gdzie_szukac = "art. 44 ust. 6 ustawy o PIT (DU/1991/350) zdanie pierwsze; art. 12 § 5 Ordynacji podatkowej (DU/1997/926)"
+
+[[termin.wersja]]
+od = 2024-12-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/111"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 44 ust. 6" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Zaliczka kwartalna do 20. dnia miesiąca następującego po kwartale; za ostatni kwartał roku do 20 stycznia. Te same zasady co miesięczna.
+[[termin]]
+klucz = "pit.zaliczka_kwartalna"
+nazwa = "Termin zaliczki kwartalnej PIT za kwartał"
+gdzie_szukac = "art. 44 ust. 6 ustawy o PIT (DU/1991/350) zdanie drugie i trzecie; art. 12 § 5 Ordynacji podatkowej (DU/1997/926)"
+
+[[termin.wersja]]
+od = 2024-12-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/111"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 44 ust. 6" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Kurs euro do limitu małego podatnika: pierwszy dzień roboczy października roku poprzedniego, czyli 1 października, a w weekend następny dzień roboczy.
+[[termin]]
+klucz = "pit.dzien_kursu_limitu"
+nazwa = "Dzień kursu NBP do przeliczenia limitu małego podatnika"
+gdzie_szukac = "art. 5a pkt 20 ustawy o PIT (DU/1991/350) oraz art. 22k ust. 12 tej ustawy; art. 12 § 5 Ordynacji podatkowej (DU/1997/926)"
+
+[[termin.wersja]]
+od = 2024-12-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/111"
+wzor = { typ = "data_roku", lat_po = -1, miesiac = 10, dzien = 1 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 5a pkt 20" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Wybór skali albo podatku liniowego: do 20. dnia miesiąca po pierwszym przychodzie w roku, art. 9a ust. 2.
+[[termin]]
+klucz = "pit.wybor_formy"
+nazwa = "Oświadczenie o wyborze skali albo podatku liniowego, pierwszy przychód nie w grudniu"
+gdzie_szukac = "art. 9a ust. 2 ustawy o PIT (DU/1991/350): do 20. dnia miesiąca następującego po miesiącu pierwszego przychodu w roku podatkowym"
+
+[[termin.wersja]]
+od = 2024-02-06
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/226"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 9a ust. 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Wybór skali albo podatku liniowego, pierwszy przychód w grudniu: do końca roku podatkowego, art. 9a ust. 2.
+[[termin]]
+klucz = "pit.wybor_formy_grudzien"
+nazwa = "Oświadczenie o wyborze skali albo podatku liniowego, pierwszy przychód w grudniu"
+gdzie_szukac = "art. 9a ust. 2 ustawy o PIT (DU/1991/350): gdy pierwszy przychód jest w grudniu, termin to koniec roku podatkowego"
+
+[[termin.wersja]]
+od = 2024-02-06
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/226"
+wzor = { typ = "data_roku", lat_po = 0, miesiac = 12, dzien = 31 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 9a ust. 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Liczba miesięcy na korektę zeznania z 1,5 %: korekta w ciągu miesiąca od terminu zeznania, art. 45c ust. 1 pkt 2.
+[[fakt]]
+klucz = "pit.opp_korekta_miesiace"
+nazwa = "Liczba miesięcy na korektę zeznania z przekazaniem 1,5 % podatku"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 45c ust. 1 pkt 2 ustawy o PIT (DU/1991/350): korekta zeznania dokonana w ciągu miesiąca od upływu terminu na zeznanie"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "1"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 45c ust. 1 pkt 2" }]
+
+# Zeznanie PIT-36 (skala): 30 kwietnia roku następnego, najwcześniej 15 lutego, art. 45 ust. 1.
+[[termin]]
+klucz = "pit.zeznanie_skala_termin"
+nazwa = "Zeznanie PIT-36"
+gdzie_szukac = "art. 45 ust. 1 ustawy o PIT (DU/1991/350) oraz art. 12 § 5 Ordynacji podatkowej (DU/1997/926)"
+
+[[termin.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wzor = { typ = "data_roku", lat_po = 1, miesiac = 4, dzien = 30 }
+najwczesniej = { typ = "data_roku", lat_po = 1, miesiac = 2, dzien = 15 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 45 ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Zeznanie PIT-36L (liniowy): ten sam termin co PIT-36, art. 45 ust. 1 i 1a.
+[[termin]]
+klucz = "pit.zeznanie_liniowe"
+nazwa = "Zeznanie PIT-36L"
+gdzie_szukac = "art. 45 ust. 1 i 1a ustawy o PIT (DU/1991/350) oraz art. 12 § 5 Ordynacji podatkowej (DU/1997/926)"
+
+[[termin.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wzor = { typ = "data_roku", lat_po = 1, miesiac = 4, dzien = 30 }
+najwczesniej = { typ = "data_roku", lat_po = 1, miesiac = 2, dzien = 15 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 45 ust. 1" }, { eli = "DU/1991/350", jednostka = "art. 45 ust. 1a" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Renta socjalna: 100 % kwoty najniższej renty z tytułu całkowitej niezdolności do pracy (art. 6 ust. 1 DU/2003/1268). Kwotę zmienia obwieszczenie ZUS od 1 marca.
+[[fakt]]
+klucz = "pit.renta_socjalna"
+nazwa = "Kwota renty socjalnej (100 % najniższej renty z tytułu całkowitej niezdolności do pracy)"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "rok_od_marca"
+gdzie_szukac = "art. 6 ust. 1 ustawy o rencie socjalnej (DU/2003/1268); kwota najniższej renty z komunikatu Prezesa ZUS (MP, pkt 1 lit. a)"
+
+[[fakt.wersja]]
+od = 2024-03-01
+do = 2025-02-28
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2024/133", jednostka = "pkt 1 lit. a" }
+wartosc = "1780.96"
+podstawy = [{ eli = "DU/2003/1268", jednostka = "art. 6 ust. 1" }, { eli = "MP/2024/133", jednostka = "pkt 1 lit. a" }]
+
+[[fakt.wersja]]
+od = 2025-03-01
+do = 2026-02-28
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/152", jednostka = "pkt 1 lit. a" }
+wartosc = "1878.91"
+podstawy = [{ eli = "DU/2003/1268", jednostka = "art. 6 ust. 1" }, { eli = "MP/2025/152", jednostka = "pkt 1 lit. a" }]
+
+[[fakt.wersja]]
+od = 2026-03-01
+do = 2027-02-28
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2026/220", jednostka = "pkt 1 lit. a" }
+wartosc = "1978.49"
+podstawy = [{ eli = "DU/2003/1268", jednostka = "art. 6 ust. 1" }, { eli = "MP/2026/220", jednostka = "pkt 1 lit. a" }]
+
+# Nierezydent: przychody z Polski co najmniej 75 % całkowitego przychodu (art. 6 ust. 3a i 4g ustawy o PIT, tekst DU/2024/226).
+[[fakt]]
+klucz = "pit.nierezydent_udzial"
+nazwa = "Udział przychodów ze źródeł w Polsce w całkowitym przychodzie nierezydenta, od którego zależy wybór opodatkowania (75 %)"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 6 ust. 3a i 4g ustawy o PIT (co najmniej 75 % całkowitego przychodu)"
+
+[[fakt.wersja]]
+od = 2024-02-06
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/226"
+wartosc = "0.75"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 6 ust. 3a" }, { eli = "DU/1991/350", jednostka = "art. 6 ust. 4g" }]

@@ -1,0 +1,90 @@
+opis = "Przychód 9 999 zł przy 90 000 zł wcześniej mieści się w limicie 100 000 zł, więc cała kwota idzie po 8,5 %."
+na_dzien = 2026-06-15
+
+[[pominiete]]
+pole = "punkt"
+powod = "Punkt wybiera stawkę, a kwota w rachunku liczy się z przychodu."
+podstawy = [1]
+
+[[pominiete]]
+pole = "zrodlo"
+powod = "Źródło wybiera zasady stawki, a kwota w rachunku liczy się z przychodu."
+podstawy = [1]
+
+[[pominiete]]
+pole = "powiazany"
+powod = "Czy płaci podmiot powiązany wpływa tylko na stawkę nadwyżki, a nie wchodzi do kwoty."
+podstawy = [1]
+
+[[pominiete]]
+pole = "limit_malzonkow"
+powod = "Oświadczenie małżonków wybiera limit, a nie wchodzi do kwoty."
+podstawy = [1]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+punkt = "4"
+zrodlo = "dzialalnosc"
+przychod = "9999.00"
+wczesniej_punkt4 = "90000.00"
+powiazany = false
+limit_malzonkow = false
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 1 pkt 4"
+cytat = "8,5 % przychodów do kwoty 100 000 zł oraz 12,5 % przychodów od nadwyżki ponad kwotę 100 000 zł z tytułu:"
+
+[[fakt]]
+id = "limit"
+klucz = "ryczalt.punkt4_limit"
+wartosc = "100000"
+podstawy = [1]
+
+[[fakt]]
+id = "stawka"
+klucz = "ryczalt.punkt4_stawka"
+wartosc = "0.085"
+podstawy = [1]
+
+[[rachunek]]
+krok = "narastajaco"
+dzialanie = "suma"
+z = ["dane.wczesniej_punkt4", "dane.przychod"]
+wynik = "99999.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przychod_podstawowy"
+dzialanie = "przyjmij"
+z = ["dane.przychod"]
+wynik = "9999.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przychod_nadwyzka"
+dzialanie = "zero"
+z = ["dane.przychod"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "stawka"
+dzialanie = "przyjmij"
+z = ["fakt.stawka"]
+wynik = "0.085"
+podstawy = [1]
+
+[wynik]
+przychod_podstawowy = "9999.00"
+przychod_nadwyzka = "0.00"
+stawka = "0.085"
+
+[autor]
+sesja = "208-R1-PrzykladyRyczalt"
+dzien = 2027-01-02

@@ -1,0 +1,43 @@
+opis = "Ten sam dług VAT wpisany na liście dwa razy: zaliczenie odmówione, dopóki lista nie jest poprawiona."
+na_dzien = 2026-04-01
+brak = ["wskazany_podatek"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+wplata = "525"
+dzien = 2026-04-01
+koszty_upomnienia = "0"
+dlugi = [
+  { id = "A", podatek = "VAT", termin = 2026-02-25, kwota = "1000", odsetki = "50" },
+  { id = "A", podatek = "VAT", termin = 2026-02-25, kwota = "1000", odsetki = "50" },
+]
+
+[odmowa]
+kod = "ordynacja.dlug_powtorzony"
+pole = "dlugi"
+z = ["dane.dlugi.1.id"]
+podstawy = []
+
+[[pominiete]]
+pole = "dzien"
+powod = "odmowa zapada przed podziałem wpłaty, więc dzień wpłaty nie jest czytany"
+podstawy = []
+
+[[pominiete]]
+pole = "koszty_upomnienia"
+powod = "odmowa zapada przed podziałem wpłaty, więc koszty upomnienia nie są czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "wplata"
+powod = "wpłata jest dodatnia, więc sprawdzenie przechodzi, a kwota nie wchodzi do odmowy"
+podstawy = []
+
+[autor]
+sesja = "174-E6-PrzykladyOrdKsiegi"
+dzien = 2027-01-02

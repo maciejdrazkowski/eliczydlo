@@ -1,0 +1,64 @@
+opis = "Usługa ogólna za 1 230,00 zł z zaliczką 500,00 zł otrzymaną 10.03.2027; reszta ceny ma dzień wykonania 14.06.2027."
+na_dzien = 2027-03-10
+brak = ["faktura"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "OGOLNA"
+wykonanie = 2027-06-14
+zaliczka = "500.00"
+dzien_zaliczki = 2027-03-10
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 19a ust. 8"
+cytat = "obowiązek podatkowy powstaje z chwilą jej otrzymania w odniesieniu do otrzymanej kwoty"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 19a ust. 1"
+cytat = "Obowiązek podatkowy powstaje z chwilą dokonania dostawy towarów lub wykonania usługi"
+
+[[rachunek]]
+krok = "zaliczka_przed_wykonaniem"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.dzien_zaliczki", "dane.wykonanie"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota_obowiazku"
+dzialanie = "przyjmij"
+z = ["dane.zaliczka"]
+wynik = "500.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dzien_obowiazku"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "krok.zaliczka_przed_wykonaniem", "dane.dzien_zaliczki"]
+wynik = 2027-03-10
+podstawy = [1]
+
+[[rachunek]]
+krok = "zostaje_reszta"
+dzialanie = "ustal"
+z = ["dane.wykonanie", "krok.zaliczka_przed_wykonaniem"]
+wynik = true
+podstawy = [1]
+
+[wynik]
+kwota_obowiazku = "500.00"
+
+[ustalenia]
+dzien_obowiazku = 2027-03-10
+zostaje_reszta = true
+
+[autor]
+sesja = "206-V2-PrzykladyVat"
+dzien = 2027-01-02

@@ -1,0 +1,191 @@
+opis = "Środek za 20 000 zł, VAT 1 234,56 zł, oddany w 2026 r., nabyty 1.01.2027: korekta 987,64 zł, roczna 246,91 zł."
+na_dzien = 2027-01-01
+brak = ["proporcja_roku_zmiany", "koniec_okresu_oddania", "niewykorzystany"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "SRODEK_RUCHOMY"
+kierunek = "NABYCIE_PRAWA"
+podatek = "1234.56"
+odliczono_przy_zakupie = false
+wartosc_poczatkowa = "20000.00"
+rok_oddania = "2026"
+rok_pierwszej_korekty = "2027"
+jednorazowo = false
+
+[[fakt]]
+id = "prog"
+klucz = "vat.prog_korygowania_srodka"
+wartosc = "15000"
+podstawy = [3]
+
+[[fakt]]
+id = "lata"
+klucz = "vat.lata_korekty_srodka"
+wartosc = "5"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 91 ust. 2"
+cytat = "podatnik dokonuje w ciągu 5 kolejnych lat, a w przypadku nieruchomości i praw wieczystego użytkowania gruntów – w ciągu 10 lat, licząc od roku, w którym zostały oddane do użytkowania"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 91 ust. 3"
+cytat = "Korekty, o której mowa w ust. 1 i 2, dokonuje się w deklaracji podatkowej składanej za pierwszy okres rozliczeniowy roku następującego po roku podatkowym, za który dokonuje się korekty"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 91 ust. 7a"
+cytat = "z wyłączeniem tych, których wartość początkowa nie przekracza 15 000 zł"
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc_poczatkowa"]
+wynik = "20000.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "prog"
+dzialanie = "przyjmij"
+z = ["fakt.prog"]
+wynik = "15000"
+podstawy = [3]
+
+[[rachunek]]
+krok = "ponad_prog"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.wartosc", "krok.prog"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "przyjmij"
+z = ["dane.podatek"]
+wynik = "1234.56"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rok_oddania"
+dzialanie = "przyjmij"
+z = ["dane.rok_oddania"]
+wynik = "2026"
+podstawy = [1]
+
+[[rachunek]]
+krok = "lata"
+dzialanie = "przyjmij"
+z = ["fakt.lata"]
+wynik = "5"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rok_konca"
+dzialanie = "suma"
+z = ["krok.rok_oddania", "krok.lata"]
+wynik = "2031"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rok_zmiany"
+dzialanie = "przyjmij"
+z = ["dane.rok_pierwszej_korekty"]
+wynik = "2027"
+podstawy = [1]
+
+[[rachunek]]
+krok = "okres_korekty_trwa"
+dzialanie = "porownaj:MNIEJSZE"
+z = ["krok.rok_zmiany", "krok.rok_konca"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "lata_pozostale"
+dzialanie = "roznica"
+z = ["krok.rok_konca", "krok.rok_zmiany"]
+wynik = "4"
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota_roczna_dokladna"
+dzialanie = "iloraz"
+z = ["krok.podatek", "krok.lata"]
+wynik = "246.912"
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota_roczna"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.kwota_roczna_dokladna"]
+wynik = "246.91"
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota_pelna"
+dzialanie = "iloczyn"
+z = ["krok.kwota_roczna", "krok.lata_pozostale"]
+wynik = "987.64"
+podstawy = [1]
+
+[[rachunek]]
+krok = "pelny_rok_zmiany"
+dzialanie = "ustal"
+z = ["na_dzien", "dane.kierunek"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwota_razem"
+dzialanie = "przyjmij"
+z = ["krok.kwota_pelna"]
+wynik = "987.64"
+podstawy = [1]
+
+[[rachunek]]
+krok = "korekta"
+dzialanie = "ustal"
+z = ["dane.odliczono_przy_zakupie", "dane.kierunek"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "kierunek"
+dzialanie = "ustal"
+z = ["dane.kierunek"]
+wynik = "zwieksza"
+podstawy = [1]
+
+[[rachunek]]
+krok = "pierwszy_dzien_ujecia"
+dzialanie = "ustal"
+z = ["dane.rok_pierwszej_korekty", "dane.jednorazowo"]
+wynik = 2028-01-01
+podstawy = [2]
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera gałąź przepisu, kwota tej danej nie wchodzi do rachunku"
+podstawy = []
+
+[wynik]
+kwota_razem = "987.64"
+kwota_roczna = "246.91"
+lata_pozostale = "4"
+
+[ustalenia]
+korekta = true
+kierunek = "zwieksza"
+pierwszy_dzien_ujecia = 2028-01-01
+
+[autor]
+sesja = "207-V3-PrzykladyVat"
+dzien = 2027-01-02

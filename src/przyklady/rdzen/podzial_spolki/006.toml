@@ -1,0 +1,23 @@
+opis = "Spółka cywilna nie dzieli się tym trybem, bo program planuje podział tylko dla spółki z o.o."
+na_dzien = 2027-06-10
+brak = ["plan_jawny_od", "pierwsze", "drugie"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "PRZEJECIE"
+uchwala = 2027-06-10
+plan_na_stronie = false
+
+[odmowa]
+kod = "rdzen.podzial_spolki_tylko_spolka"
+z = []
+podstawy = []
+
+[autor]
+sesja = "133-P5-PrzykladyRdzen"
+dzien = 2027-01-02

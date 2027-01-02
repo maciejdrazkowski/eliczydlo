@@ -1,0 +1,37 @@
+opis = "Sprzedaż z 19.10.2027 jest wcześniejsza niż podany pierwszy dzień działalności 20.10.2027, więc program odmawia."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+pierwsza_czynnosc = 2027-10-20
+
+[[dane.czynnosci]]
+id = "C1"
+dzien = 2027-10-19
+rodzaj = "SPRZEDAZ_KRAJOWA"
+wartosc_bez_podatku = "1000.00"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 1"
+cytat = "nie przekroczyła w poprzednim ani bieżącym roku podatkowym kwoty 240 000 zł"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 9"
+cytat = "w proporcji do okresu prowadzonej działalności gospodarczej w roku podatkowym"
+
+[odmowa]
+kod = "vat.czynnosc_przed_pierwsza"
+pole = "pierwsza_czynnosc"
+z = ["dane.pierwsza_czynnosc", "dane.czynnosci.0.dzien"]
+podstawy = [1, 2]
+
+[autor]
+sesja = "205-V1-PrzykladyVat"
+dzien = 2027-01-02

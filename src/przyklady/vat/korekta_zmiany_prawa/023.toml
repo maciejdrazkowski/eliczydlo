@@ -1,0 +1,33 @@
+opis = "Środek za 20 000 zł bez roku oddania: korekty nie da się policzyć."
+na_dzien = 2027-06-14
+brak = ["rok_oddania", "proporcja_roku_zmiany", "koniec_okresu_oddania", "niewykorzystany"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "SRODEK_RUCHOMY"
+kierunek = "NABYCIE_PRAWA"
+podatek = "4600.00"
+odliczono_przy_zakupie = false
+wartosc_poczatkowa = "20000.00"
+rok_pierwszej_korekty = "2027"
+jednorazowo = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 91 ust. 2"
+cytat = "podatnik dokonuje w ciągu 5 kolejnych lat, a w przypadku nieruchomości i praw wieczystego użytkowania gruntów – w ciągu 10 lat, licząc od roku, w którym zostały oddane do użytkowania"
+
+[odmowa]
+kod = "vat.brak_dnia_oddania"
+pole = "rok_oddania"
+z = ["dane.rok_oddania"]
+podstawy = [1]
+
+[autor]
+sesja = "207-V3-PrzykladyVat"
+dzien = 2027-01-02

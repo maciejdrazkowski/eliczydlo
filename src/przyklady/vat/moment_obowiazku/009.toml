@@ -1,0 +1,32 @@
+opis = "Firma zwolniona z VAT wykonała usługę ogólną 2.01.2026; obowiązek powstaje tego dnia, bo od niego zależy utrata zwolnienia."
+na_dzien = 2026-01-02
+brak = ["faktura", "zaliczka", "dzien_zaliczki"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "OGOLNA"
+wykonanie = 2026-01-02
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 19a ust. 1"
+cytat = "Obowiązek podatkowy powstaje z chwilą dokonania dostawy towarów lub wykonania usługi"
+
+[[rachunek]]
+krok = "dzien_obowiazku"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.wykonanie"]
+wynik = 2026-01-02
+podstawy = [1]
+
+[ustalenia]
+dzien_obowiazku = 2026-01-02
+
+[autor]
+sesja = "206-V2-PrzykladyVat"
+dzien = 2027-01-02

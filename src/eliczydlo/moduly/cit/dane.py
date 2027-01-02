@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import calendar
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
@@ -135,3 +136,20 @@ def ostatni_dzien_miesiaca(dzien: date) -> date:
 
 def _caly_miesiac(czesc: Okres) -> bool:
     return czesc.od.day == 1 and czesc.do == ostatni_dzien_miesiaca(czesc.do)
+
+
+@dataclass(frozen=True, slots=True)
+class Temat[D]:
+    """Formularz odpowiedzi jednego tematu. `kod` to część rodzaju `cit.<kod>`, `typ` to dataklasa odpowiedzi,
+    a `kwoty` to pola trzymane jako kwoty wpisane. Pozostałe pola idą do oświadczeń.
+    """
+
+    kod: str
+    # `Callable` zamiast `type`, bo tylko tak wywołanie konstruktora z nazwami pól przechodzi `mypy --strict` bez `Any`.
+    typ: Callable[..., D]
+    kwoty: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class DaneTerminuZeznania:
+    koniec_roku: date

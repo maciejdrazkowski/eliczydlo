@@ -6,8 +6,9 @@ więc żadne z nich nie ma własnej.
 
 import re
 
-# Numer z literą albo literami, np. `146ef`, `3za`. Zakresów, słowa „i” i `zd.` zapis nie ma.
-_NUMER = r"[0-9]+[a-z]*"
+# Numer z literą albo literami, np. `146ef`, `3za`, `1ł`. Polskie litery są w tekście ustaw, więc zapis je przyjmuje.
+# Zakresów, słowa „i” i `zd.` zapis nie ma.
+_NUMER = r"[0-9]+[a-ząćęłńóśźż]*"
 # Indeks górny stoi w nawiasie, np. `94(3a)`, `270 pkt 2(1)`.
 _X = rf"{_NUMER}(?:\({_NUMER}\))?"
 _LITERA = r"[a-z]+"

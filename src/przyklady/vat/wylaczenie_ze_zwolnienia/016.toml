@@ -1,0 +1,40 @@
+opis = "Doradztwo z 2027 r. kończy się 31.12.2027, więc na 1.01.2029 nie wyłącza zwolnienia, bo powrót w tym czasie reguluje art. 113 ust. 11."
+na_dzien = 2029-01-01
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+sprawdzono = true
+
+[[dane.czynnosci]]
+id = "C1"
+dzien = 2027-03-03
+do = 2027-12-31
+kod = "DORADZTWO"
+
+[[pominiete]]
+pole = "sprawdzono"
+powod = "Odpowiedź tylko potwierdza, że lista została sprawdzona, i nie zmienia wyniku."
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 13"
+cytat = "w zakresie doradztwa, z wyjątkiem doradztwa rolniczego związanego z uprawą i hodowlą roślin oraz chowem i hodowlą zwierząt"
+
+[[rachunek]]
+krok = "zwolnienie_dostepne"
+dzialanie = "ustal"
+z = ["dane.czynnosci.0.do", "na_dzien"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+zwolnienie_dostepne = true
+
+[autor]
+sesja = "205-V1-PrzykladyVat"
+dzien = 2027-01-02

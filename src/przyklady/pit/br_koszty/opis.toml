@@ -1,5 +1,5 @@
 pytanie = "Ile kosztów kwalifikowanych B+R odlicza się w roku od podstawy, z mnożnikiem 100 %, 200 % albo limitem centrum, i kiedy program odmawia? Stan liczy się na na_dzien z wydruku, czyli 31 grudnia roku podatkowego."
-dzien = "koniec_roku"
+dzien = "koniec_roku_podatkowego"
 
 [pola]
 koszty = "koszty kwalifikowane B+R w roku, każdy z rodzajem, kwotą, częścią na B+R, udziałem i wyłączeniami"
@@ -31,3 +31,6 @@ pomoc_wykluczona = "Bez wyższej ulgi centrum"
 [odmowy]
 "pit.br_brak_msp" = "firma jest w ulgi centrum z kosztem patentu, a nie wiadomo, czy jest mała lub średnia"
 "pit.br_koszt_tylko_cbr" = "koszt z rodzaju budynki albo usługi centrum, a firma nie miała statusu centrum"
+"pit.br_koszty_ryczalt" = "ryczałt: ulga B+R nie działa przy ryczałcie"
+"pit.br_koszty_spolka" = "spółka z o.o.: ulga B+R jest dla osób fizycznych"
+"pit.br_koszty_u_wspolnika" = "spółka cywilna nie rozlicza ulgi sama, rozlicza ją wspólnik według udziału"

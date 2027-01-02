@@ -423,9 +423,8 @@ def _krew(r: Rachunek, nr: int, litry: Decimal | None) -> Kwota:
         )
     _sprawdz_nieujemna(litry, f"darowizny.{nr}.litry")
     podstawy = _podstawy(r, RYCZALT_11_1, PIT_26_1_9C)
-    # Krew nie ma obdarowanego ani kosztu, więc o nie się nie pyta. Silnik nie zna jednostki litra, a kilogram
-    # ma tę samą postać liczby, więc ilość idzie jako kilogramy. Etykieta w śladzie wymaga jednostki litra.
-    ilosc = r.dana(f"darowizna.{nr}.litry", "Litry oddanej krwi", litry, Jednostka.KILOGRAMY)
+    # Krew nie ma obdarowanego ani kosztu, więc o nie się nie pyta.
+    ilosc = r.dana(f"darowizna.{nr}.litry", "Litry oddanej krwi", litry, Jednostka.LITRY)
     # Rok oddania krwi jest rokiem zeznania, więc rekompensatę i mnożnik czyta się z dnia zeznania.
     rekompensata = r.przepis("pit.krew_rekompensata", jako=f"darowizna.{nr}.rekompensata")
     mnoznik = r.przepis("pit.krew_mnoznik", jako=f"darowizna.{nr}.mnoznik")

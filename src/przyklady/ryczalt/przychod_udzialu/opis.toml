@@ -1,0 +1,18 @@
+pytanie = "Ile wynosi przychód podatnika z udziału w spółce, gdy udział to licznik i mianownik, i kiedy program odmawia liczenia? Stan liczy się na na_dzien z wydruku, czyli ostatni dzień okresu."
+dzien = "koniec_okresu"
+
+[pola]
+przychod = "przychód spółki w złotych z groszami, przed podziałem na wspólników"
+udzial_licznik = "licznik udziału w zysku, liczba całkowita"
+udzial_mianownik = "mianownik udziału w zysku, liczba całkowita"
+
+[kwoty]
+iloczyn_udzialu = "przychód spółki razy licznik udziału, przed dzieleniem przez mianownik"
+przychod_podatnika = "przychód podatnika z udziału w spółce"
+
+[ustalenia]
+
+[odmowy]
+"ryczalt.spolka_zoo" = "spółka z o.o. na CIT, przychodu z udziału nie liczy się w ryczałcie"
+"ryczalt.u_wspolnika" = "wspólnik spółki cywilnej z opodatkowaniem U_WSPOLNIKOW, ryczałt liczy się u spółki, nie u wspólnika"
+"ryczalt.udzial_poza_zakresem" = "licznik udziału jest zerowy albo większy od mianownika"

@@ -1,0 +1,22 @@
+opis = "Firma czynna z VAT, VAT nie wpisano: program odmawia wpisu, dopóki nie podano VAT należnego."
+na_dzien = 2027-03-15
+brak = ["vat_nalezny"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "CZYNNY"
+
+[dane]
+kwota_dowodu = "1230.00"
+
+[odmowa]
+kod = "ryczalt.brak_vat"
+pole = "vat_nalezny"
+z = ["dane.kwota_dowodu"]
+podstawy = []
+
+[autor]
+sesja = "173-E5-PrzykladyRyczaltZus"
+dzien = 2027-01-02

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from eliczydlo.moduly.rdzen import usluga as rdzen_usluga
+from eliczydlo.moduly.rdzen import usluga_zapisy as rdzen_zapisy
 from eliczydlo.moduly.vat.dane import Zapisane, ZapiszPrzyczyne, ZapiszWylaczenie
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.odmowa import Odmowa
@@ -35,13 +35,13 @@ def zapisz_wylaczenie(k: Kontekst, polecenie: ZapiszWylaczenie) -> Zapisane:
             )
         okres = Okres(polecenie.od, koniec)
         kod = polecenie.kod.name
-    oswiadczenie_id = rdzen_usluga.zapisz_oswiadczenie(k, RODZAJ_WYLACZENIE, kod, okres, kod, None)
+    oswiadczenie_id = rdzen_zapisy.zapisz_oswiadczenie(k, RODZAJ_WYLACZENIE, kod, okres, kod, None)
     return Zapisane(id=oswiadczenie_id)
 
 
 def zapisz_przyczyne(k: Kontekst, polecenie: ZapiszPrzyczyne) -> Zapisane:
     okres = Okres(polecenie.dzien, polecenie.dzien)
-    oswiadczenie_id = rdzen_usluga.zapisz_oswiadczenie(
+    oswiadczenie_id = rdzen_zapisy.zapisz_oswiadczenie(
         k, RODZAJ_PRZYCZYNA, KOD_UTRATA, okres, polecenie.przyczyna.name, None
     )
     return Zapisane(id=oswiadczenie_id)

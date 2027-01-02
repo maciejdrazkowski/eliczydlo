@@ -1,0 +1,24 @@
+pytanie = "Ile dochodu daje wniesienie wkładu niepieniężnego przy przekształceniu działalności i czy wkład jest zwolniony z podatku? Stan liczy się na dzień wpisu spółki z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+przedmiot = "rodzaj wniesionego przedmiotu: środek trwały, inny składnik, przedsiębiorstwo albo wierzytelność lub udziały"
+wartosc_z_umowy = "wartość wkładu z umowy, brak gdy umowa tej wartości nie podaje"
+wartosc_rynkowa = "wartość rynkowa na dzień przeniesienia własności w złotych z groszami"
+podstawa_kosztu = "wartość początkowa, wydatki albo wartość z ksiąg w złotych z groszami"
+odpisy = "odpisy amortyzacyjne, tylko dla środka trwałego, w innych przypadkach zero"
+przejete_wartosci_z_ksiag = "czy przejęto wartości z ksiąg"
+spolka_opodatkowana_w_ue = "czy spółka jest opodatkowana w UE lub EOG"
+uzasadnienie_ekonomiczne = "czy wkład ma uzasadnienie gospodarcze, brak gdy nie odpowiedziano"
+
+[kwoty]
+dochod = "dochód z wkładu, 0 gdy wkład jest zwolniony"
+
+[ustalenia]
+zwolnienie = "czy wkład jest zwolniony z art. 21 ust. 1 pkt 109"
+zeznanie = "zeznanie, w którym wykazuje się dochód"
+
+[odmowy]
+"rdzen.aport_brak_uzasadnienia" = "przy przedsiębiorstwie z przejętymi wartościami nie wiadomo, czy wkład ma uzasadnienie gospodarcze"
+"rdzen.aport_nieobslugiwany" = "wkładu z wierzytelności albo udziałów program nie liczy"
+"rdzen.aport_odpisy_za_duze" = "odpisy są większe niż wartość początkowa środka trwałego"

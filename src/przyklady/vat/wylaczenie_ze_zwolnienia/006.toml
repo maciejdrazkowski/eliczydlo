@@ -1,0 +1,62 @@
+opis = "Sprzedaż metali szlachetnych z załącznika nr 12 od 1.06.2027 wyłącza zwolnienie od tego dnia, a na 30.06.2027 zwolnienia nie ma."
+na_dzien = 2027-06-30
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+sprawdzono = true
+
+[[dane.czynnosci]]
+id = "C1"
+dzien = 2027-06-01
+do = 2027-12-31
+kod = "ZAL_12"
+
+[[fakt]]
+id = "wylaczenia"
+klucz = "vat.wylaczenia_zwolnienia"
+wartosc = "ZAL_12"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 13"
+cytat = "towarów wymienionych w załączniku nr 12 do ustawy"
+
+[[pominiete]]
+pole = "sprawdzono"
+powod = "Odpowiedź tylko potwierdza, że lista została sprawdzona, i nie zmienia wyniku."
+podstawy = [1]
+
+[[rachunek]]
+krok = "zwolnienie_dostepne"
+dzialanie = "ustal"
+z = ["dane.czynnosci.0.dzien", "dane.czynnosci.0.do", "na_dzien"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "pierwszy_dzien_bez_zwolnienia"
+dzialanie = "ustal"
+z = ["dane.czynnosci.0.dzien", "dane.czynnosci.0.do", "na_dzien"]
+wynik = 2027-06-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "powod_wylaczenia"
+dzialanie = "ustal"
+z = ["dane.czynnosci.0.kod", "fakt.wylaczenia"]
+wynik = "Metale szlachetne i inne towary z załącznika nr 12"
+podstawy = [1]
+
+[ustalenia]
+zwolnienie_dostepne = false
+pierwszy_dzien_bez_zwolnienia = 2027-06-01
+powod_wylaczenia = "Metale szlachetne i inne towary z załącznika nr 12"
+
+[autor]
+sesja = "205-V1-PrzykladyVat"
+dzien = 2027-01-02

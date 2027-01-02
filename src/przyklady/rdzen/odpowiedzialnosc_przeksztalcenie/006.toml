@@ -1,0 +1,21 @@
+opis = "Wspólnicy spółki z o.o. nie mają odpowiedzialności, o której mówi ten przepis."
+na_dzien = 2027-03-01
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+dzien_przeksztalcenia = 2027-03-01
+docelowa = "KAPITALOWA"
+
+[odmowa]
+kod = "rdzen.odpowiedzialnosc_nie_dotyczy"
+z = []
+podstawy = []
+
+[autor]
+sesja = "133-P5-PrzykladyRdzen"
+dzien = 2027-01-02

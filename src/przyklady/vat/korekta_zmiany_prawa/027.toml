@@ -1,0 +1,23 @@
+opis = "Firma zwolniona z VAT: reguła korekty zmiany prawa dotyczy tylko czynnego podatnika."
+na_dzien = 2027-06-14
+brak = ["rodzaj", "kierunek", "podatek", "odliczono_przy_zakupie", "wartosc_poczatkowa", "rok_oddania", "rok_pierwszej_korekty", "proporcja_roku_zmiany", "koniec_okresu_oddania", "niewykorzystany", "jednorazowo"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 91 ust. 2"
+cytat = "podatnik dokonuje w ciągu 5 kolejnych lat, a w przypadku nieruchomości i praw wieczystego użytkowania gruntów – w ciągu 10 lat, licząc od roku, w którym zostały oddane do użytkowania"
+
+[odmowa]
+kod = "vat.tylko_czynny"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "207-V3-PrzykladyVat"
+dzien = 2027-01-02

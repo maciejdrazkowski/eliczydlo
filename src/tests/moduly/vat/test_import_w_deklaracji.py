@@ -1,6 +1,7 @@
 """Import towarów w deklaracji (art. 33a ustawy o VAT): warunki, termin korekty, odmowy i operacja sprawdzenia.
 
-Oczekiwane wartości są policzone ręcznie z tekstu art. 33a ustawy o VAT (DU/2004/535, t.j. DU/2026/1263).
+Oczekiwane wartości są policzone ręcznie z tekstu art. 33a ustawy o VAT (DU/2004/535, t.j. DU/2026/1263)
+oraz z brzmienia od 1.01.2027 według DU/2026/1270 art. 1 pkt 11.
 Daty i wyniki zapisane w testach nie są wyliczone funkcją testowaną.
 """
 
@@ -40,6 +41,7 @@ def _dane(
     dokumenty_u_naczelnika: bool = False,
     przedstawiciel: bool = False,
     aeo_lub_uproszczenie: bool = False,
+    przedstawiciel_uzupelnienie_lub_zamkniecie: bool = False,
 ) -> DaneImportu33a:
     return DaneImportu33a(
         dlug_celny=dlug_celny,
@@ -48,6 +50,7 @@ def _dane(
         dokumenty_u_naczelnika=dokumenty_u_naczelnika,
         przedstawiciel=przedstawiciel,
         aeo_lub_uproszczenie=aeo_lub_uproszczenie,
+        przedstawiciel_uzupelnienie_lub_zamkniecie=przedstawiciel_uzupelnienie_lub_zamkniecie,
     )
 
 
@@ -147,6 +150,60 @@ def test_dzien_przed_1_02_2026_nie_ma_reguly() -> None:
     with pytest.raises(Odmowa) as info:
         _licz(d)
     assert info.value.kod == "przepisy.brak_reguly"
+
+
+# Ostatni dzień przed zmianą: zgłoszenie celne przedstawiciela nadal wystarcza, korekta do 30.04.2027.
+def test_zgloszenie_celne_przedstawiciela_do_31_12_2026() -> None:
+    d = _dane(date(2026, 12, 31), oswiadczenie=True, przedstawiciel=True)
+    o = _licz(d)
+    assert czy_w_deklaracji(o) is True
+    # Grudzień plus 4 miesiące to kwiecień, więc korekta do 30.04.2027.
+    assert o.termin("vat.import_korekta").dzien == date(2027, 4, 30)
+
+
+# Ten sam stan faktyczny co wyżej: zgłoszenie uzupełniające albo rozliczenie zamknięcia przez przedstawiciela
+# nie liczą się przy imporcie 31.12.2026, bo art. 33a ust. 2 pkt 3 mówił wtedy tylko o zgłoszeniach celnych.
+def test_zgloszenie_uzupelniajace_albo_rozliczenie_zamkniecia_do_31_12_2026_nie_wystarcza() -> None:
+    d = _dane(
+        date(2026, 12, 31),
+        oswiadczenie=True,
+        przedstawiciel_uzupelnienie_lub_zamkniecie=True,
+    )
+    assert czy_w_deklaracji(_licz(d)) is False
+
+
+# Ten sam stan faktyczny dzień później: od 1.01.2027 zgłoszenie uzupełniające albo rozliczenie zamknięcia liczą się.
+def test_zgloszenie_uzupelniajace_albo_rozliczenie_zamkniecia_od_1_01_2027_wystarcza() -> None:
+    d = _dane(
+        date(2027, 1, 1),
+        oswiadczenie=True,
+        przedstawiciel_uzupelnienie_lub_zamkniecie=True,
+    )
+    assert czy_w_deklaracji(_licz(d)) is True
+
+
+# Warunek przedstawiciela od 1.01.2027: bez przedstawiciela, AEO i uproszczenia import nie wchodzi do deklaracji.
+def test_bez_przedstawiciela_i_aeo_od_1_01_2027_nie_wystarcza() -> None:
+    d = _dane(date(2027, 1, 1), oswiadczenie=True)
+    assert czy_w_deklaracji(_licz(d)) is False
+
+
+# Zaświadczenie z 1.07.2026 jest dokładnie 6 miesięcy przed importem z 1.01.2027, więc się liczy.
+def test_zaswiadczenie_rowno_6_miesiecy_przed_1_01_2027() -> None:
+    d = _dane(date(2027, 1, 1), date(2026, 7, 1), przedstawiciel=True)
+    assert czy_w_deklaracji(_licz(d)) is True
+
+
+# Zaświadczenie z 30.06.2026 jest o dzień za stare przy imporcie z 1.01.2027.
+def test_zaswiadczenie_o_dzien_za_stare_przed_1_01_2027() -> None:
+    d = _dane(date(2027, 1, 1), date(2026, 6, 30), przedstawiciel=True)
+    assert czy_w_deklaracji(_licz(d)) is False
+
+
+# Dług celny 1.01.2027: korekta do 31.05.2027, po lutym, marcu, kwietniu i maju.
+def test_korekta_przy_dlugu_1_01_2027_do_31_05_2027() -> None:
+    d = _dane(date(2027, 1, 1), oswiadczenie=True, przedstawiciel=True)
+    assert _licz(d).termin("vat.import_korekta").dzien == date(2027, 5, 31)
 
 
 def test_operacja_sprawdz_jest_odczytem_z_polami_danych_importu() -> None:

@@ -1,0 +1,34 @@
+opis = "Małżonkowie w separacji, rozliczają się osobno, dziecko ma 10 000 zł dochodu: program odmawia, bo przepis nie mówi, któremu z rodziców doliczyć dochód."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dochod_dzieci = "10000.00"
+prawo_pobierania_pozytkow = true
+rozliczenie_wspolne = false
+separacja = true
+
+[[pominiete]]
+pole = "dochod_dzieci"
+powod = "przy separacji odmowa zapada przed rachunkiem dochodu"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 7 ust. 3"
+cytat = "Przepis ust. 2 nie ma zastosowania do małżonków, w stosunku do których orzeczono separację w rozumieniu odrębnych przepisów."
+
+[odmowa]
+kod = "pit.dzieci_separacja"
+pole = "separacja"
+z = ["dane.prawo_pobierania_pozytkow", "dane.rozliczenie_wspolne", "dane.separacja"]
+podstawy = [1]
+
+[autor]
+sesja = "172-E4-PrzykladyPitB"
+dzien = 2027-01-02

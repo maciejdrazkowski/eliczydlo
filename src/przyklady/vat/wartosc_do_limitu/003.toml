@@ -1,0 +1,32 @@
+opis = "Sprzedaż 800 zł bez powiązania z kontrahentem, wartość rynkowa nie jest potrzebna: do limitu wchodzi 800 zł."
+na_dzien = 2027-06-14
+brak = ["wartosc_rynkowa"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+wartosc = "800.00"
+powiazany_zaniza = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 12"
+cytat = "uwzględnia się wartość rynkową tych transakcji"
+
+[[rachunek]]
+krok = "wartosc_do_limitu"
+dzialanie = "przyjmij"
+z = ["dane.wartosc"]
+wynik = "800.00"
+podstawy = [1]
+
+[wynik]
+wartosc_do_limitu = "800.00"
+
+[autor]
+sesja = "169-E1-PrzykladyVatA"
+dzien = 2027-01-02

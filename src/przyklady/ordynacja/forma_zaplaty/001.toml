@@ -1,0 +1,43 @@
+opis = "Przelew z konta firmy JDG prowadzącej KPiR na podatek związany z działalnością: forma dozwolona."
+na_dzien = 2026-04-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+kanal = "PRZELEW"
+mikroprzedsiebiorca = false
+oplata_skarbowa = false
+zwiazany_z_dzialalnoscia = true
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 61 § 1"
+cytat = "Zapłata podatków przez podatników prowadzących działalność gospodarczą i obowiązanych do prowadzenia księgi rachunkowej lub podatkowej księgi przychodów i rozchodów następuje:"
+
+[[rachunek]]
+krok = "dozwolona"
+dzialanie = "ustal"
+z = ["dane.kanal", "dane.zwiazany_z_dzialalnoscia"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+dozwolona = true
+
+[[pominiete]]
+pole = "mikroprzedsiebiorca"
+powod = "przelew jest dozwolony niezależnie od statusu mikroprzedsiębiorcy"
+podstawy = []
+
+[[pominiete]]
+pole = "oplata_skarbowa"
+powod = "przelew jest dozwolony niezależnie od tego, czego dotyczy zapłata"
+podstawy = []
+
+[autor]
+sesja = "174-E6-PrzykladyOrdKsiegi"
+dzien = 2027-01-02

@@ -62,8 +62,9 @@ def _analityczne(k: Kontekst, syntetyka: str, symbol: str, nazwa: str) -> None:
         usluga.konto_analityczne_w_transakcji(k, syntetyka, symbol, nazwa)
 
 
-def test_wzorzec_daje_55_kont(plan: Kontekst) -> None:
-    assert len(usluga.konta(plan)) == 55
+# Wzorzec ma 54 konta. Wiersz nagłówka CSV nie jest kontem, więc liczy się tylko dane.
+def test_wzorzec_daje_54_kont(plan: Kontekst) -> None:
+    assert len(usluga.konta(plan)) == 54
 
 
 def test_wzorzec_860_bilansowe_dwustronne_870_wynikowe_po_stronie_wn(plan: Kontekst) -> None:

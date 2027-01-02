@@ -1,0 +1,24 @@
+opis = "Dane z przykładu 001 na 31 grudnia 2024, przed pierwszym przepisem o dochodzie z informacji: program odmawia."
+na_dzien = 2024-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zrodlo = "STOSUNEK_PRACY"
+pozycje = [
+  { przychod = "60000.00", koszty = "3000.00" },
+  { przychod = "10000.00", koszty = "500.00" },
+]
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = []
+podstawy = []
+
+[autor]
+sesja = "172-E4-PrzykladyPitB"
+dzien = 2027-01-02

@@ -7,6 +7,10 @@ from datetime import date
 from decimal import Decimal
 from enum import Enum, auto
 
+from eliczydlo.moduly.rdzen.dane_firma import Czestotliwosc, StatusRejestracji
+from eliczydlo.silnik.okres import Okres
+from eliczydlo.silnik.slad import Obliczenie
+
 
 class RodzajCzynnosci(Enum):
     SPRZEDAZ_KRAJOWA = auto()
@@ -214,3 +218,154 @@ class DaneKorektyZakupu:
     dzien_przyczyny: date | None
     prawo_do_odliczenia: bool | None
     odliczono_oryginal: bool | None
+
+
+class ZdarzenieVatR(Enum):
+    PIERWSZA_SPRZEDAZ_OPODATKOWANA = auto()
+    UTRATA_ZWOLNIENIA = auto()
+    REZYGNACJA = auto()
+    REZYGNACJA_OD_PIERWSZEJ = auto()
+    DOBROWOLNIE_ZWOLNIONY = auto()
+    ZAMIAR_SME = auto()
+
+
+class RodzajZgloszenia(Enum):
+    VAT_R = "VAT-R"
+    VAT_Z = "VAT-Z"
+
+
+@dataclass(frozen=True, slots=True)
+class DaneVatR:
+    zdarzenie: ZdarzenieVatR
+    zarejestrowany: bool
+
+
+@dataclass(frozen=True, slots=True)
+class DaneZmiany:
+    zarejestrowany: bool
+    tylko_dane_z_nip: bool | None
+    zmiana_urzedu: bool | None
+
+
+@dataclass(frozen=True, slots=True)
+class SprawdzVatR:
+    zdarzenie: ZdarzenieVatR
+    dzien: date
+
+
+@dataclass(frozen=True, slots=True)
+class SprawdzZmianeDanych:
+    dzien: date
+    tylko_dane_z_nip: bool | None
+    zmiana_urzedu: bool | None
+
+
+@dataclass(frozen=True, slots=True)
+class ZapiszZdarzenie:
+    zdarzenie: ZdarzenieVatR
+    dzien: date
+
+
+@dataclass(frozen=True, slots=True)
+class ZmianaStatusu:
+    status: StatusRejestracji
+    od: date
+    czestotliwosc: Czestotliwosc | None
+    podstawa: str
+
+
+@dataclass(frozen=True, slots=True)
+class WynikStatusu:
+    profil_id: int
+    status: StatusRejestracji
+    od: date
+
+
+@dataclass(frozen=True, slots=True)
+class OdnotujZgloszenie:
+    rodzaj: RodzajZgloszenia
+    dzien: date
+    zdarzenie_id: int | None
+    sposob: str
+
+
+@dataclass(frozen=True, slots=True)
+class PokazLimit:
+    rok: int
+
+
+@dataclass(frozen=True, slots=True)
+class SprzedazMiesiaca:
+    okres: Okres
+    wartosc: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class StanLimitu:
+    rok: int
+    obliczenie: Obliczenie
+    zwolnienie: bool
+    dzien_utraty: date | None
+    czynnosc: Czynnosc | None
+    wartosc_sprzedazy: Decimal | None
+    limit: Decimal
+    miesiace: tuple[SprzedazMiesiaca, ...]
+    wylaczenia_sprawdzone: bool
+    uwagi: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class CzynnosciRoku:
+    rok: int
+    czynnosci: tuple[Czynnosc, ...]
+    # Identyfikatory czynności z dni, w których firma była czynna.
+    czynne: tuple[str, ...]
+    uwagi: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SprzedazBezFaktur:
+    dzien: date
+    rodzaj: RodzajCzynnosci
+    kwota: Decimal
+    powiazany_zaniza: bool
+    wartosc_rynkowa: Decimal | None
+
+
+@dataclass(frozen=True, slots=True)
+class SprzedazRoku:
+    rok: int
+    # Suma od 1 stycznia do tego dnia. `None` znaczy 31 grudnia.
+    do: date | None
+    kwota: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class PierwszaCzynnosc:
+    # `None` znaczy, że firma sprzedawała już wcześniej, niż program zna początek roku.
+    dzien: date | None
+
+
+@dataclass(frozen=True, slots=True)
+class OznaczSprzedaz:
+    # `faktura:<id>` albo `wpis:<id>:<pole>`.
+    zrodlo: str
+    rodzaj: RodzajCzynnosci
+
+
+@dataclass(frozen=True, slots=True)
+class CofnijOznaczenie:
+    oznaczenie_id: int
+    powod: str
+
+
+@dataclass(frozen=True, slots=True)
+class PokazPowrot:
+    dzien: date
+
+
+@dataclass(frozen=True, slots=True)
+class StanPowrotu:
+    czekanie: Obliczenie
+    wylaczenie: Obliczenie
+    uwagi: tuple[str, ...]

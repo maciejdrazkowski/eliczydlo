@@ -1,0 +1,38 @@
+opis = "Wspólnik spółki cywilnej przekształconej w kapitałową odpowiada trzy lata na dotychczasowych zasadach."
+na_dzien = 2027-03-01
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+dzien_przeksztalcenia = 2027-03-01
+docelowa = "KAPITALOWA"
+
+[[fakt]]
+id = "lata"
+klucz = "rdzen.odpowiedzialnosc_przeksztalcenie_lata"
+wartosc = "3"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 574"
+cytat = "Wspólnicy przekształcanej spółki osobowej odpowiadają na dotychczasowych zasadach"
+tekst = "DU-2000-1037.tj-2024-18.txt:20084"
+
+[[rachunek]]
+krok = "odpowiada_do"
+dzialanie = "przesunięcie dnia przekształcenia o lata"
+z = ["dane.dzien_przeksztalcenia", "fakt.lata"]
+wynik = 2030-03-01
+podstawy = [1]
+
+[ustalenia]
+odpowiada_do = 2030-03-01
+
+[autor]
+sesja = "133-P5-PrzykladyRdzen"
+dzien = 2027-01-02

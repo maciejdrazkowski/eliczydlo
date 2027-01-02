@@ -1,0 +1,24 @@
+opis = "Spółka cywilna, w której nie wiadomo, czy wszyscy wspólnicy prowadzą sprawy."
+na_dzien = 2027-06-10
+brak = ["pierwsze", "drugie", "wszyscy_prowadza_sprawy"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+uchwala = 2027-06-10
+dzieli_majatek_w_likwidacji = false
+w_upadlosci = false
+
+[odmowa]
+kod = "rdzen.brak_odpowiedzi_prowadzenie"
+pole = "wszyscy_prowadza_sprawy"
+z = ["dane.wszyscy_prowadza_sprawy"]
+podstawy = []
+
+[autor]
+sesja = "133-P5-PrzykladyRdzen"
+dzien = 2027-01-02

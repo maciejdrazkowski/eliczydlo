@@ -1,0 +1,20 @@
+pytanie = "Który dzień jest dniem powstania obowiązku podatkowego z dostawy albo usługi, gdy jest zaliczka, faktura albo budowlany termin wystawienia? Stan liczy się na dzień wykonania albo dzień zaliczki."
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "OGOLNA albo BUDOWLANA_DLA_PODATNIKA; INNY_MOMENT ma osobną zasadę i odrzuca regułę"
+wykonanie = "dzień dostawy towaru albo wykonania usługi; brak, gdy jeszcze nie wykonano albo nie dotyczy"
+faktura = "dzień wystawienia faktury; brak, gdy faktury nie ma"
+zaliczka = "kwota zaliczki otrzymanej przed wykonaniem; brak, gdy zaliczki nie było"
+dzien_zaliczki = "dzień otrzymania zaliczki; brak, gdy zaliczki nie było"
+
+[kwoty]
+kwota_obowiazku = "kwota zaliczki, w odniesieniu do której powstaje obowiązek"
+
+[ustalenia]
+dzien_obowiazku = "dzień powstania obowiązku podatkowego"
+zostaje_reszta = "reszta ceny ma osobny dzień obowiązku, bo usługa została już wykonana"
+
+[odmowy]
+"vat.brak_dnia_wykonania" = "brak dnia dostawy albo wykonania i nie ma zaliczki przed wykonaniem"
+"vat.moment_nieobslugiwany" = "rodzaj INNY_MOMENT: sprzedaż ma osobną zasadę daty podatku"

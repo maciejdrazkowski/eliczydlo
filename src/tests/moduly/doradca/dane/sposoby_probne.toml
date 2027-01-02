@@ -1,0 +1,29 @@
+# Próbny sposób do testów N15-3-1. Dane są fikcyjne.
+[G901]
+nazwa = "Próbny sposób"
+werdykt = "DZIALA_WARUNKOWO"
+dotyczy_opis = "Próbna firma na skali podatkowej."
+zdanie = "Próbny sposób działa pod warunkami."
+warunki = ["Firma ma próbny warunek."]
+kroki = ["Pierwszy próbny krok.", "Drugi próbny krok.", "Trzeci próbny krok."]
+ile_daje = "Próbna kwota przy przykładzie."
+co_moze_pojsc_zle = "Próbny urząd może mieć inne zdanie."
+co_mowia_zle = "Próbne źródło mówi inaczej."
+na_2027 = "BEZ ZMIAN. Próbny sposób."
+dlaczego = "Próbny powód."
+karty = ["B01"]
+sprawdzono = 2026-12-27
+koniec_wedlug = "KALENDARZ"
+przyklad = { dzien = 2026-12-31, klucze = [{ klucz = "pit.liniowy_stawka" }] }
+za = [{ zrodlo = "Próbny art. 1", teza = "Próbna teza za." }]
+przeciw = [{ zrodlo = "Próbny art. 2", teza = "Próbna teza przeciw." }]
+orzeczenia = [{ sygnatura = "I SA/Wa 1/26", teza = "Próbne orzeczenie." }]
+
+[[G901.dotyczy]]
+opodatkowanie = ["SKALA", "LINIOWY"]
+
+[[G901.podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26gb ust. 1"
+cytat = "Próbny cytat."
+sha256 = ["sha-stare"]

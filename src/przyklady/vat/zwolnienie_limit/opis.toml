@@ -1,19 +1,24 @@
-pytanie = "Czy sprzedaż podatnika z siedzibą w kraju w roku badania i w poprzednim roku mieści się w limicie 240 000 zł z art. 113 ust. 1, a jeśli nie, od której czynności zwolnienie traci moc? Stan liczy się na na_dzien z wydruku, czyli ostatni dzień roku badania."
+pytanie = "Czy wartość sprzedaży zwolnionej z VAT przekroczyła limit z art. 113 ust. 1 i czy zwolnienie traci moc? Stan liczy się na na_dzien z wydruku, czyli ostatni dzień roku badania."
 dzien = "koniec_okresu"
 
 [pola]
-czynnosci = "lista sprzedaży z datą, rodzajem i wartością bez podatku; korekta zmniejszająca ma wartość ujemną"
+czynnosci = "lista sprzedaży z datą, rodzajem i wartością bez podatku; zawiera czynności roku poprzedniego i bieżącego do dnia na_dzien; korekta zmniejszająca ma wartość ujemną"
 
 [kwoty]
 wartosc_poprzedniego_roku = "Sprzedaż w poprzednim roku"
 wartosc_sprzedazy = "Sprzedaż w tym roku do limitu"
-nadwyzka = "Kwota ponad limit"
+nadwyzka = "Kwota ponad limit; klucza nie ma, gdy sprzedaż mieści się w limicie albo poprzedni rok przekroczył limit"
 
 [ustalenia]
 zwolnienie = "Zwolnienie z VAT przysługuje"
 poprzedni_rok_ponad_limit = "Poprzedni rok przekroczył limit"
-czynnosc_przekraczajaca = "Sprzedaż, która przekroczyła limit"
+czynnosc_przekraczajaca = "Sprzedaż, która przekroczyła limit; klucz pominięty, gdy takiej czynności nie ma"
 
 [odmowy]
 "vat.czynnosc_poza_latami" = "sprzedaż ma datę po dniu badania albo przed rokiem poprzednim"
 "vat.limit_czynny" = "podatnik jest czynny, zwolnienie z limitu nie dotyczy"
+
+[[watpliwosc]]
+pole = "czynnosci"
+jednostka = "art. 113 ust. 9"
+opis = "Proporcja dla podatnika rozpoczynającego działalność w trakcie roku nie została rozstrzygnięta. Wzorce jej nie dotyczą."

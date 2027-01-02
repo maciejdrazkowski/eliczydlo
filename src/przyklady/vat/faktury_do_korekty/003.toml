@@ -1,0 +1,40 @@
+opis = "Faktura 3 opodatkowana nie wymaga korekty, a zwolniona faktura 4 po utracie już tak."
+na_dzien = 2027-06-14
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+kolejnosc_utraty = "3"
+
+[[dane.faktury]]
+id = "3"
+kolejnosc = "3"
+zwolniona = false
+
+[[dane.faktury]]
+id = "4"
+kolejnosc = "4"
+zwolniona = true
+
+[[pominiete]]
+pole = "kolejnosc_utraty"
+powod = "kolejność z wejścia, bez rachunku przepisów"
+podstawy = []
+
+[[pominiete]]
+pole = "faktury"
+powod = "lista faktur z wejścia, bez rachunku przepisów"
+podstawy = []
+
+[ustalenia]
+"faktura.3" = false
+"faktura.4" = true
+korekta_potrzebna = true
+
+[autor]
+sesja = "170-E2-PrzykladyVatB"
+dzien = 2027-01-02

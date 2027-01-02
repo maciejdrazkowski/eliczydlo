@@ -1,0 +1,88 @@
+opis = "Powstanie obowiązku 7.02.2025: zgłoszenie do 14.02.2025."
+na_dzien = 2025-02-07
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zdarzenie = "POWSTANIE_OBOWIAZKU"
+dzien = 2025-02-07
+mzp = false
+
+[[fakt]]
+id = "liczba"
+klucz = "zus.termin_zgloszenia"
+wartosc = "7"
+czesc = "liczba"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 36 ust. 4"
+cytat = "dokonuje się w terminie 7 dni od daty powstania obowiązku ubezpieczenia"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 43 ust. 1"
+cytat = "w terminie 7 dni od:"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 36b ust. 1"
+cytat = "Osoby, o których mowa w art. 6 ust. 1 pkt 5, będące przedsiębiorcami w rozumieniu ustawy z dnia 6 marca 2018 r. – Prawo przedsiębiorców, mogą dokonywać zgłoszeń"
+
+[[podstawa]]
+eli = "DU/2025/1691"
+jednostka = "art. 57 § 4"
+cytat = "Jeżeli koniec terminu do wykonania czynności przypada na dzień uznany ustawowo za wolny od pracy lub na sobotę, termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą."
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 123"
+cytat = "W sprawach uregulowanych ustawą stosuje się przepisy Kodeksu postępowania administracyjnego, chyba że ustawa stanowi inaczej."
+
+[[rachunek]]
+krok = "dokument"
+dzialanie = "ustal"
+z = ["dane.zdarzenie"]
+wynik = "ZUA albo ZZA"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "droga"
+dzialanie = "ustal"
+z = ["na_dzien"]
+wynik = "CEIDG_ALBO_ZUS"
+podstawy = [3]
+
+[[rachunek]]
+krok = "zus.termin_zgloszenia.ustawowy"
+dzialanie = "przesun:DNI"
+z = ["dane.dzien", "fakt.liczba"]
+wynik = 2025-02-14
+podstawy = [1]
+
+[[rachunek]]
+krok = "zus.termin_zgloszenia"
+dzialanie = "nastepny_roboczy"
+z = ["krok.zus.termin_zgloszenia.ustawowy"]
+wynik = 2025-02-14
+podstawy = [4, 5]
+
+[[pominiete]]
+pole = "mzp"
+powod = "bez Małego ZUS Plus termin liczy się od dnia zdarzenia, flaga nie zmienia wyniku"
+podstawy = [1]
+
+[ustalenia]
+dokument = "ZUA albo ZZA"
+droga = "CEIDG_ALBO_ZUS"
+"zus.termin_zgloszenia" = 2025-02-14
+"zus.termin_zgloszenia.ustawowy" = 2025-02-14
+
+[autor]
+sesja = "209-Z1-PrzykladyZus"
+dzien = 2027-01-02

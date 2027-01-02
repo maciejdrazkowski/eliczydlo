@@ -57,6 +57,24 @@ def brak_kosztow_ryczalt(od: date) -> Brak:
     )
 
 
+def f_liniowy[D](od: date, regula: Regula[D]) -> tuple[Wiersz[D] | Brak, ...]:
+    # PIT-36L obejmuje tylko podatek liniowy, a osoba na skali składa PIT-36, więc jej odmowa wskazuje inną formę.
+    return (
+        Wiersz(Gdy(opodatkowanie=(Opodatkowanie.LINIOWY,)), regula, Okno(od, None)),
+        Brak(
+            gdy=Gdy(opodatkowanie=(Opodatkowanie.SKALA,)),
+            stan=Stan.NIE_DOTYCZY,
+            kod="pit.zeznanie_inna_forma",
+            komunikat="Ta osoba rozlicza się według skali, więc nie składa PIT-36L.",
+            co_dalej="Otwórz zeznanie PIT-36.",
+            okno=Okno(od, None),
+        ),
+        brak_ryczalt(od),
+        brak_spolka(od),
+        brak_nie_osoba(od),
+    )
+
+
 def f_osoba[D](
     od: date, skala: Regula[D], liniowy: Regula[D], ryczalt: Regula[D] | None
 ) -> tuple[Wiersz[D] | Brak, ...]:

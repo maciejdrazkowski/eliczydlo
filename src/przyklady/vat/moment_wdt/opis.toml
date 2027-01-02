@@ -1,0 +1,15 @@
+pytanie = "Kiedy powstaje obowiązek podatkowy z wewnątrzwspólnotowej dostawy towarów: z chwilą wystawienia faktury czy najpóźniej 15. dnia następnego miesiąca? Stan liczy się na dzień dostawy."
+dzien = "dzien_zdarzenia"
+
+[pola]
+dostawa = "dzień dostawy wewnątrzwspólnotowej"
+faktura = "dzień wystawienia faktury; brak, gdy faktury nie wystawiono"
+
+[kwoty]
+
+[ustalenia]
+dzien_obowiazku = "dzień powstania obowiązku podatkowego"
+
+[odmowy]
+"vat.wdt_faktura_przed_dostawa" = "faktura wystawiona przed dostawą; program nie wybiera skutku"
+"vat.wdt_tylko_czynny" = "firma zwolniona z VAT nie wykazuje WDT; reguła dotyczy tylko czynnego podatnika"

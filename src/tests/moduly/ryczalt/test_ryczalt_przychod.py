@@ -164,7 +164,7 @@ def test_v6_zerowa_kwota_to_kwota_niedodatnia_nawet_bez_vat() -> None:
     # Kwota idzie przed VAT, więc zerowy wpis bez VAT dostaje odmowę o kwocie, a nie o braku VAT.
     odmowa = _odmowa(_wpis(DaneWpisu(Decimal("0"), None)))
     assert odmowa.kod == "ryczalt.kwota_niedodatnia"
-    assert odmowa.pole == "kwota"
+    assert odmowa.pole == "kwota_dowodu"
 
 
 def test_v7_ujemny_vat_to_vat_ujemny() -> None:

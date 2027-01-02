@@ -1,0 +1,22 @@
+opis = "Jednoosobowa działalność nie może przekształcić się w spółkę osobową."
+na_dzien = 2027-03-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dzien_przeksztalcenia = 2027-03-01
+docelowa = "OSOBOWA"
+
+[odmowa]
+kod = "rdzen.jdg_tylko_kapitalowa"
+pole = "docelowa"
+z = ["dane.docelowa"]
+podstawy = []
+
+[autor]
+sesja = "133-P5-PrzykladyRdzen"
+dzien = 2027-01-02

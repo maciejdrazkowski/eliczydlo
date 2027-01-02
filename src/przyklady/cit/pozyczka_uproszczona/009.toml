@@ -22,7 +22,7 @@ id = "stopa_od_2027"
 klucz = "cit.tp_pozyczka_stopa_zmienna"
 wartosc = true
 dzien = 2027-01-01
-podstawy = [6]
+podstawy = [1]
 
 [[podstawa]]
 eli = "DU/2026/1585"

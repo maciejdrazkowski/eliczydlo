@@ -1,0 +1,104 @@
+opis = "Najem prywatny małżonków: przychód 10 000 zł przy 195 000 zł wcześniej mieści się w limicie 200 000 zł po 8,5 % w 5 000 zł, a reszta idzie po 12,5 %."
+na_dzien = 2026-06-15
+
+[[pominiete]]
+pole = "punkt"
+powod = "Punkt wybiera stawkę, a kwota w rachunku liczy się z przychodu."
+podstawy = [1]
+
+[[pominiete]]
+pole = "zrodlo"
+powod = "Źródło wybiera zasady stawki, a kwota w rachunku liczy się z przychodu."
+podstawy = [1]
+
+[[pominiete]]
+pole = "powiazany"
+powod = "Czy płaci podmiot powiązany wpływa tylko na stawkę nadwyżki, a nie wchodzi do kwoty."
+podstawy = [1]
+
+[[pominiete]]
+pole = "limit_malzonkow"
+powod = "Oświadczenie małżonków wybiera limit, a nie wchodzi do kwoty."
+podstawy = [1]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+punkt = "4"
+zrodlo = "najem_prywatny"
+przychod = "10000.00"
+wczesniej_punkt4 = "195000.00"
+powiazany = false
+limit_malzonkow = true
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 13"
+cytat = "W przypadku małżonków, którzy złożyli oświadczenie określone w ust. 6, kwota przychodów, o której mowa w ust. 1 pkt 4, wynosi 200 000 zł."
+
+[[fakt]]
+id = "limit"
+klucz = "ryczalt.punkt4_limit_malzonkow"
+wartosc = "200000"
+podstawy = [1]
+
+[[fakt]]
+id = "stawka"
+klucz = "ryczalt.punkt4_stawka"
+wartosc = "0.085"
+podstawy = [1]
+
+[[fakt]]
+id = "stawka_nadwyzki"
+klucz = "ryczalt.punkt4_stawka_nadwyzki"
+wartosc = "0.125"
+podstawy = [1]
+
+[[rachunek]]
+krok = "narastajaco"
+dzialanie = "suma"
+z = ["dane.wczesniej_punkt4", "dane.przychod"]
+wynik = "205000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przychod_podstawowy"
+dzialanie = "roznica"
+z = ["fakt.limit", "dane.wczesniej_punkt4"]
+wynik = "5000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przychod_nadwyzka"
+dzialanie = "roznica"
+z = ["krok.narastajaco", "fakt.limit"]
+wynik = "5000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "stawka"
+dzialanie = "przyjmij"
+z = ["fakt.stawka"]
+wynik = "0.085"
+podstawy = [1]
+
+[[rachunek]]
+krok = "stawka_nadwyzki"
+dzialanie = "przyjmij"
+z = ["fakt.stawka_nadwyzki"]
+wynik = "0.125"
+podstawy = [1]
+
+[wynik]
+przychod_podstawowy = "5000.00"
+przychod_nadwyzka = "5000.00"
+stawka = "0.085"
+stawka_nadwyzki = "0.125"
+
+[autor]
+sesja = "208-R1-PrzykladyRyczalt"
+dzien = 2027-01-02

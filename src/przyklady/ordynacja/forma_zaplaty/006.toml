@@ -1,0 +1,33 @@
+opis = "Gotówka na opłatę skarbową od firmy niebędącej mikroprzedsiębiorcą przy podatku związanym z działalnością: forma dozwolona."
+na_dzien = 2026-04-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+kanal = "GOTOWKA"
+mikroprzedsiebiorca = false
+oplata_skarbowa = true
+zwiazany_z_dzialalnoscia = true
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 61 § 1a"
+cytat = "Zapłata opłaty skarbowej przez podatników, o których mowa w § 1, może nastąpić w gotówce."
+
+[[rachunek]]
+krok = "dozwolona"
+dzialanie = "ustal"
+z = ["dane.kanal", "dane.mikroprzedsiebiorca", "dane.oplata_skarbowa", "dane.zwiazany_z_dzialalnoscia"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+dozwolona = true
+
+[autor]
+sesja = "174-E6-PrzykladyOrdKsiegi"
+dzien = 2027-01-02

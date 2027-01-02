@@ -1,0 +1,82 @@
+opis = "Usługa budowlana wykonana 1.04.2027 z fakturą 30.04.2027, przed terminem 4.05.2027; obowiązek z dnia faktury."
+na_dzien = 2027-04-01
+dni_wolne = [2027-05-03]
+brak = ["zaliczka", "dzien_zaliczki"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "BUDOWLANA_DLA_PODATNIKA"
+wykonanie = 2027-04-01
+faktura = 2027-04-30
+
+[[fakt]]
+id = "dni"
+klucz = "vat.faktura_budowlana_dni"
+wartosc = "30"
+czesc = "liczba"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106i ust. 3 pkt 1"
+cytat = "30. dnia od dnia wykonania usług – w przypadku, o którym mowa w art. 19a ust. 5 pkt 3 lit. a"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 1"
+cytat = "przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 19a ust. 5 pkt 3 lit. a"
+cytat = "świadczenia usług budowlanych lub budowlano-montażowych"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 19a ust. 7"
+cytat = "gdy podatnik nie wystawił faktury lub wystawił ją z opóźnieniem, obowiązek podatkowy powstaje z chwilą upływu terminów wystawienia faktury określonych w art. 106i ust. 3 i 4"
+
+[[rachunek]]
+krok = "termin_ustawowy"
+dzialanie = "przesun:DNI"
+z = ["dane.wykonanie", "fakt.dni"]
+wynik = 2027-05-01
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_ustawowy"]
+wynik = 2027-05-04
+podstawy = [3]
+
+[[rachunek]]
+krok = "faktura_w_terminie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.faktura", "krok.termin"]
+wynik = true
+podstawy = [4]
+
+[[rachunek]]
+krok = "dzien_obowiazku"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "krok.faktura_w_terminie", "dane.faktura", "krok.termin"]
+wynik = 2027-04-30
+podstawy = [4]
+
+[ustalenia]
+dzien_obowiazku = 2027-04-30
+
+[autor]
+sesja = "206-V2-PrzykladyVat"
+dzien = 2027-01-02
