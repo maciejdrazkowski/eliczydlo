@@ -1,4 +1,4 @@
-opis = "Reszta 100 zł obniża wskazaną stawkę tylko o 50 zł, a 50 zł przechodzi dalej."
+opis = "Reszta 100 zł zdejmuje z innych stawek 50 zł, a 50 zł przechodzi dalej."
 na_dzien = 2027-03-31
 
 [cechy]
@@ -12,6 +12,11 @@ zmniejszenie = "300"
 przychod_punktu = "200"
 przychod_innych_punktow = "50"
 przychod_punktu_reszty = "50"
+
+[[pominiete]]
+pole = "przychod_punktu_reszty"
+powod = "reszta obejmuje cały przychód z innych stawek"
+podstawy = [2]
 
 [[rachunek]]
 krok = "miesci_sie_w_punkcie"
@@ -51,7 +56,7 @@ podstawy = [2]
 [[rachunek]]
 krok = "z_punktu_reszty"
 dzialanie = "mniejsza"
-z = ["krok.reszta", "dane.przychod_punktu_reszty"]
+z = ["krok.reszta", "dane.przychod_innych_punktow"]
 wynik = "50"
 podstawy = [2]
 
@@ -80,15 +85,3 @@ cytat = "Jeżeli korekta przychodu nie jest spowodowana błędem rachunkowym lub
 eli = "DU/1998/930"
 jednostka = "art. 6 ust. 1e"
 cytat = "Jeżeli w okresie rozliczeniowym, w którym podatnik ma obowiązek dokonać zmniejszenia przychodów na podstawie art. 14 ust. 1m ustawy o podatku dochodowym, podatnik nie osiągnął przychodów lub osiągnięte przychody są niższe od kwoty zmniejszenia, podatnik dokonuje zmniejszenia w kolejnych okresach rozliczeniowych."
-
-[sprawdzenie]
-sesja = "B51"
-dzien = 2027-01-02
-skrot = "24e8880cae2e82f417154aec40cb2ea457ad463f790045edf4781944d913cf65"
-podstawy = ["DU/1998/930 art. 6 ust. 1e", "DU/1991/350 art. 14 ust. 1m"]
-rachunek = "Z=300 - z_punktu=min(300;200)=200 = reszta 100; reszta - z_punktu_reszty=50 = do_przeniesienia 50"
-
-[sprawdzenie.wynik]
-"z_punktu" = "200"
-"z_punktu_reszty" = "50"
-"do_przeniesienia" = "50"

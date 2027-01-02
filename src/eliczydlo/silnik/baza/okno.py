@@ -53,8 +53,10 @@ def zmien_od(
 
     Okno zaczynające się `od` dostaje nowe wartości. Okno obejmujące dzień `od` przed
     zmianą kończy się dzień wcześniej, a nowe okno przejmuje jego koniec, żeby zmiana
-    nie wydłużyła ani nie skróciła obowiązywania. Późniejsze okno albo zamknięty okres
-    odrzucają zmianę, zanim cokolwiek zostanie zapisane.
+    nie wydłużyła ani nie skróciła obowiązywania. Gdy nic nie obejmuje dnia `od`, nowe okno
+    kończy się dzień przed najbliższym późniejszym. Późniejsze okno z innymi wartościami albo
+    zamknięty okres odrzucają zmianę, zanim cokolwiek zostanie zapisane. Późniejsze okna z tymi
+    samymi wartościami co okno obejmujące `od` są zapisem cofniętej zmiany i przejmuje je nowa.
     """
     opis = _sprawdz_tabele(tabela, klucz)
     zakazane = sorted({"od", "do", *opis.klucz_okna} & set(wartosci))
@@ -63,13 +65,21 @@ def zmien_od(
     if not wartosci:
         raise ValueError(f"Tabela {tabela}: zmiana okna wymaga wartości.")
     warunki, wartosci_klucza = _warunki_klucza(klucz)
-    _sprawdz_brak_pozniejszego(conn, tabela, od, warunki, wartosci_klucza)
+    pozniejsze = _pozniejsze(conn, tabela, od, warunki, wartosci_klucza)
     _sprawdz_zamkniete_okresy(conn, opis, od)
 
     obecne = na_dzien(conn, tabela, od, klucz)
     chwila = chwila_utc(teraz)
     if obecne is None:
-        return _wstaw(conn, tabela, od, None, klucz, wartosci, chwila)
+        # Nic nie obejmuje dnia `od`, więc nowe okno nie może zachodzić na późniejsze.
+        do: str | None = None
+        if pozniejsze:
+            do = (date.fromisoformat(pozniejsze[0]["od"]) - timedelta(days=1)).isoformat()
+        return _wstaw(conn, tabela, od, do, klucz, wartosci, chwila)
+    if pozniejsze:
+        if not _przejmuje_pozniejsze(obecne, pozniejsze, wartosci):
+            raise _pozniejsze_odmowa(od)
+        return _przejmij_pozniejsze(conn, tabela, od, obecne, pozniejsze, wartosci)
     wiersz_id: int = obecne["id"]
     if obecne["od"] == od.isoformat():
         _zmien_wartosci(conn, tabela, wiersz_id, wartosci)
@@ -103,26 +113,78 @@ def _warunki_klucza(
     return warunki, tuple(wartosc for _, wartosc in pary)
 
 
-def _sprawdz_brak_pozniejszego(
+def _pozniejsze(
     conn: sqlite3.Connection,
     tabela: str,
     od: date,
     warunki: str,
     wartosci_klucza: tuple[SqlWartosc, ...],
-) -> None:
-    kursor = conn.execute(
-        f"SELECT 1 FROM {_cytuj(tabela)} WHERE od > ?{warunki} LIMIT 1",
+) -> list[sqlite3.Row]:
+    """Okna zaczynające się po `od`, od najwcześniejszego."""
+    kursor = conn.cursor()
+    kursor.row_factory = sqlite3.Row
+    kursor.execute(
+        f"SELECT * FROM {_cytuj(tabela)} WHERE od > ?{warunki} ORDER BY od",
         (od.isoformat(), *wartosci_klucza),
     )
-    if kursor.fetchone() is not None:
-        raise Odmowa(
-            kod="baza.okno_pozniejsze",
-            komunikat=(
-                f"Istnieje okno zaczynające się po {od:%d.%m.%Y}, więc zmiany nie da się"
-                " wstawić."
-            ),
-            co_dalej="Najpierw popraw późniejsze okno, a potem zmień wcześniejszy dzień.",
+    wiersze: list[sqlite3.Row] = kursor.fetchall()
+    return wiersze
+
+
+def _przejmuje_pozniejsze(
+    obecne: sqlite3.Row,
+    pozniejsze: list[sqlite3.Row],
+    wartosci: Mapping[str, SqlWartosc],
+) -> bool:
+    """Czy zmiana może przejąć późniejsze okna: mają wartości okna obejmującego dzień i idą bez przerwy."""
+    if any(wiersz[nazwa] != obecne[nazwa] for wiersz in pozniejsze for nazwa in wartosci):
+        return False
+    poprzedni_do: str | None = obecne["do"]
+    for wiersz in pozniejsze:
+        if poprzedni_do is None:
+            return False
+        if date.fromisoformat(poprzedni_do) + timedelta(days=1) != date.fromisoformat(wiersz["od"]):
+            return False
+        poprzedni_do = wiersz["do"]
+    return True
+
+
+def _przejmij_pozniejsze(
+    conn: sqlite3.Connection,
+    tabela: str,
+    od: date,
+    obecne: sqlite3.Row,
+    pozniejsze: list[sqlite3.Row],
+    wartosci: Mapping[str, SqlWartosc],
+) -> int:
+    """Zmiana przejmuje ciąg późniejszych okien cofniętej zmiany: od `od` do ich końca mają nowe wartości."""
+    wiersz_id: int
+    if obecne["od"] == od.isoformat():
+        _zmien_wartosci(conn, tabela, obecne["id"], wartosci)
+        wiersz_id = obecne["id"]
+        reszta = pozniejsze
+    else:
+        conn.execute(
+            f'UPDATE {_cytuj(tabela)} SET "do" = ? WHERE id = ?',
+            ((od - timedelta(days=1)).isoformat(), obecne["id"]),
         )
+        wiersz_id = pozniejsze[0]["id"]
+        _zmien_wartosci(conn, tabela, wiersz_id, {"od": od.isoformat(), **wartosci})
+        reszta = pozniejsze[1:]
+    for wiersz in reszta:
+        _zmien_wartosci(conn, tabela, wiersz["id"], wartosci)
+    return wiersz_id
+
+
+def _pozniejsze_odmowa(od: date) -> Odmowa:
+    return Odmowa(
+        kod="baza.okno_pozniejsze",
+        komunikat=(
+            f"Istnieje okno zaczynające się po {od:%d.%m.%Y}, więc zmiany nie da się"
+            " wstawić."
+        ),
+        co_dalej="Najpierw popraw późniejsze okno, a potem zmień wcześniejszy dzień.",
+    )
 
 
 def _sprawdz_zamkniete_okresy(conn: sqlite3.Connection, opis: OpisTabeli, od: date) -> None:

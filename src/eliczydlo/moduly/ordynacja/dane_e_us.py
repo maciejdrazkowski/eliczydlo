@@ -28,6 +28,8 @@ class DanePismaAutomatycznego:
 @dataclass(frozen=True, slots=True)
 class DaneWplatyPoAkceptacji:
     termin_platnosci: date
+    # Okres bez odsetek z art. 35cc dotyczy tylko pisma zaakceptowanego automatycznie, a nie zatwierdzonego przez podatnika.
+    zaakceptowane_automatycznie: bool
     # `None`, gdy informacja o wpłacie jeszcze nie została doręczona.
     doreczono_informacje: date | None
     # `None`, gdy podatnik jeszcze nie zapłacił.
@@ -39,6 +41,8 @@ class DaneKorektyOrganu:
     termin_platnosci: date
     doreczono_korekte: date | None
     wlasna_korekta: date | None
+    # Własna korekta zwalnia z odsetek tylko wtedy, gdy poprawia błąd urzędu w piśmie z e-US (art. 35cb ust. 1 i 3).
+    korekta_poprawia_blad_organu: bool
 
 
 @dataclass(frozen=True, slots=True)

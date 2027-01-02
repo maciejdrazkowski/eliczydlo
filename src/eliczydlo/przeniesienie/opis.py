@@ -13,6 +13,7 @@ import tomllib
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 
@@ -20,6 +21,7 @@ from eliczydlo.przeniesienie import gotowosc
 from eliczydlo.przeniesienie.kwoty import na_gr
 from eliczydlo.silnik.kwoty import z_groszy
 from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.zegar import WARSZAWA
 
 
 class TypKolumny(StrEnum):
@@ -195,9 +197,10 @@ def sprawdz_kompletnosc(
 
 
 def zarejestruj(conn: sqlite3.Connection) -> None:
-    """Rejestruje `grosze`, `kwota_tekst` i `skrot_base64` na połączeniu. Wołający robi to na obu bazach przed odtworzeniem."""
+    """Rejestruje `grosze`, `kwota_tekst`, `chwila_stara` i `skrot_base64` na połączeniu. Wołający robi to na obu bazach przed odtworzeniem."""
     conn.create_function("grosze", 1, _grosze_sql, deterministic=True)
     conn.create_function("kwota_tekst", 1, _kwota_tekst_sql, deterministic=True)
+    conn.create_function("chwila_stara", 1, _chwila_stara_sql, deterministic=True)
     conn.create_function("skrot_base64", 1, _skrot_base64_sql, deterministic=True)
 
 
@@ -213,6 +216,16 @@ def _kwota_tekst_sql(grosze: int | None) -> str | None:
     if grosze is None:
         return None
     return format(z_groszy(grosze), "f")
+
+
+def _chwila_stara_sql(chwila: str | None) -> str | None:
+    # Nowa baza trzyma chwilę w UTC z `Z`, a stara zapisuje czas warszawski bez strefy. Odtworzenie wraca do zapisu starej bazy.
+    if chwila is None:
+        return None
+    czas = datetime.fromisoformat(chwila)
+    if czas.utcoffset() is None:
+        raise ValueError("Chwila w nowej bazie bez strefy to błąd programu.")
+    return czas.astimezone(WARSZAWA).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def _skrot_base64_sql(skrot_hex: str | None) -> str | None:

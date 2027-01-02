@@ -38,17 +38,6 @@ eli = "DU/1998/930"
 jednostka = "art. 6 ust. 1e"
 cytat = "Jeżeli w okresie rozliczeniowym, w którym podatnik ma obowiązek dokonać zmniejszenia przychodów na podstawie art. 14 ust. 1m ustawy o podatku dochodowym, podatnik nie osiągnął przychodów lub osiągnięte przychody są niższe od kwoty zmniejszenia, podatnik dokonuje zmniejszenia w kolejnych okresach rozliczeniowych."
 
-[sprawdzenie]
-sesja = "B51"
-dzien = 2027-01-02
-skrot = "fd0771a5d8fb20e941ef542c08171694ab7ee596d60eb6c3ead47181a2146783"
-podstawy = ["DU/1991/350 art. 14 ust. 1m", "DU/1998/930 art. 6 ust. 1e"]
-rachunek = "Przychód z tej stawki -1 jest ujemny: odmowa."
-
-[sprawdzenie.odmowa]
-kod = "ryczalt.kwota_ujemna"
-pole = "przychod_punktu"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 14 ust. 1m."

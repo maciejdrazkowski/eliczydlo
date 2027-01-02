@@ -42,6 +42,11 @@ eli = "DU/1991/350"
 jednostka = "art. 30b ust. 2 pkt 5"
 cytat = "różnica pomiędzy przychodem określonym zgodnie z art. 17 ust. 1 pkt 9 a kosztami uzyskania przychodów określonymi na podstawie art. 22 ust. 1e"
 
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30b ust. 6"
+cytat = "podatnik jest obowiązany w zeznaniu, o którym mowa w art. 45 ust. 1a pkt 1, wykazać uzyskane w roku podatkowym dochody, o których mowa w ust. 1 i 1a"
+
 [[rachunek]]
 krok = "przychod"
 dzialanie = "wieksza"
@@ -82,7 +87,7 @@ krok = "zeznanie"
 dzialanie = "ustal"
 z = ["krok.dochod"]
 wynik = "PIT-38"
-podstawy = [5]
+podstawy = [5, 6]
 
 [wynik]
 dochod = "100000.00"

@@ -69,3 +69,18 @@ podstawy = [1]
 [autor]
 sesja = "573-G6-Zus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B131"
+dzien = 2027-01-02
+skrot = "35beab4159473e1784bccd2166297e4b7ccc084376b4d0308e1720e305f1f8c5"
+podstawy = ["DU/1998/887 art. 47 ust. 1 pkt 4"]
+rachunek = "Składki za 2026-09: art. 47 ust. 1 pkt 4 (pozostali płatnicy (JDG)) -> 20. dzień miesiąca następnego = 2026-10-20."
+
+[sprawdzenie.ustalenia]
+"zus.termin_skladek" = 2026-10-20
+"zus.termin_skladek.ustawowy" = 2026-10-20
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5; DU/1998/887 art. 31."

@@ -35,7 +35,12 @@ def _zdanie_zlozenia(_: int) -> str:
 
 def _zdanie_bdo(w: WynikBdo) -> str:
     czesci = [
-        "Wpis do rejestru BDO jest wymagany." if w.wpis_wymagany else "Wpisu do rejestru BDO nie trzeba.",
+        (
+            "Wpis do rejestru BDO z tytułu wytwarzania i transportu odpadów jest wymagany."
+            if w.wpis_wymagany
+            else "Z tytułu wytwarzania i transportu odpadów wpisu do rejestru BDO nie trzeba."
+        ),
+        "Program nie sprawdza wpisu z tytułu opakowań, toreb, sprzętu, baterii i pojazdów.",
         "Prowadzi się ewidencję wytwórcy." if w.ewidencja_wytworcy else "Ewidencji wytwórcy nie ma.",
         "Prowadzi się ewidencję transportu." if w.ewidencja_transportu else "Ewidencji transportu nie ma.",
     ]
@@ -111,7 +116,10 @@ OPERACJE_ODPADOW: tuple[OperacjaOdpadow, ...] = (
     Operacja(
         klucz="rdzen.bdo_sprawdz",
         nazwa="Obowiązki BDO",
-        opis="Sprawdza, czy firma ma wpis do BDO, ewidencję i sprawozdanie roczne za wybrany rok.",
+        opis=(
+            "Sprawdza, czy firma ma wpis do BDO z tytułu wytwarzania i transportu odpadów, ewidencję i sprawozdanie "
+            "roczne za wybrany rok. Wpisu z tytułu opakowań, toreb, sprzętu, baterii i pojazdów program nie sprawdza."
+        ),
         skutek=Skutek.ODCZYT,
         polecenie=SprawdzBdo,
         wykonaj=usluga_odpady.sprawdz_bdo,

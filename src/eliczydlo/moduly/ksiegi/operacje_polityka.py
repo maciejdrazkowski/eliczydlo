@@ -137,7 +137,7 @@ OPERACJE: tuple[OperacjaPolityki, ...] = (
             pola=(KolumnaWyniku(nazwa="osoba", naglowek="Osoba odpowiedzialna", brak="brak"),),
         ),
         dzien=_dzien_pokazu,
-        menu=Menu("Księgi", 20),
+        menu=Menu("Księgi", 20, widoczne=usluga.prowadzi_ksiegi_dzis),
     ),
     Operacja(
         klucz="ksiegi.polityka_ustal",
@@ -207,7 +207,7 @@ OPERACJE: tuple[OperacjaPolityki, ...] = (
     Operacja(
         klucz="ksiegi.polityka_dokument",
         nazwa="Dokumentacja polityki rachunkowości",
-        opis="Plik HTML z polityką na dzień: lata, metody, plan kont, zbiory i opis systemu",
+        opis="Plik HTML z polityką na dzień: rok i okresy sprawozdawcze, metody, zasady klasyfikacji, plan kont, zbiory, opis systemu i braki",
         skutek=Skutek.ODCZYT,
         polecenie=DokumentacjaPolityki,
         wykonaj=usluga.dokumentacja_polityki,

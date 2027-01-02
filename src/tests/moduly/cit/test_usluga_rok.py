@@ -22,7 +22,7 @@ from eliczydlo.moduly.cit.dane import (
 )
 from eliczydlo.moduly.cit.operacje_rok import OPERACJE_ROK
 from eliczydlo.moduly.ksiegi import usluga as ksiegi_usluga
-from eliczydlo.moduly.ksiegi.dane_okres import OtworzOkres, RodzajOkresu
+from eliczydlo.moduly.ksiegi.dane_okres import OtworzOkres, PodstawaZamkniecia, RodzajOkresu
 from eliczydlo.przepisy.zbior import wczytaj as wczytaj_przepisy
 from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, OkresCech, Opodatkowanie, StatusVat
 from eliczydlo.silnik.kontekst import Kontekst
@@ -168,6 +168,70 @@ def test_popraw_profil_zmienia_istniejacy_wiersz(k: Kontekst) -> None:
     assert profil.zaliczki is SposobZaliczek.KWARTALNA
 
 
+def test_zmiana_od_przesuwa_koniec_poprzedniego_profilu_w_przod(k: Kontekst) -> None:
+    _profil(k, date(2026, 1, 1), StatusCit.MALY)
+    wynik = usluga.zapisz_profil(
+        k,
+        ZapiszProfil(od=date(2027, 1, 1), status=StatusCit.POZOSTALY, zaliczki=SposobZaliczek.MIESIECZNA, podstawa="Z ksiąg"),
+    )
+    usluga.popraw_profil(
+        k,
+        PoprawProfil(
+            profil_id=wynik.id,
+            od=date(2027, 4, 1),
+            status=StatusCit.POZOSTALY,
+            zaliczki=SposobZaliczek.MIESIECZNA,
+            podstawa="Z ksiąg",
+        ),
+    )
+    # Dni od 1.01 do 31.03.2027 zostają przy poprzednim ustawieniu, a nie wypadają bez profilu.
+    assert usluga.profil(k, date(2027, 3, 31)).status is StatusCit.MALY
+    assert usluga.profil(k, date(2027, 4, 1)).status is StatusCit.POZOSTALY
+
+
+def test_zmiana_od_cofa_poczatek_przy_dwoch_oknach_bez_odmowy_bazy(k: Kontekst) -> None:
+    # Pomyłka: ustawienia od 1.01.2028 zamiast 1.01.2027. Poprawka cofa początek, a poprzednie okno dostaje nowy koniec.
+    _profil(k, date(2026, 1, 1), StatusCit.MALY)
+    wynik = usluga.zapisz_profil(
+        k,
+        ZapiszProfil(od=date(2028, 1, 1), status=StatusCit.POZOSTALY, zaliczki=SposobZaliczek.MIESIECZNA, podstawa="Z ksiąg"),
+    )
+    usluga.popraw_profil(
+        k,
+        PoprawProfil(
+            profil_id=wynik.id,
+            od=date(2027, 1, 1),
+            status=StatusCit.POZOSTALY,
+            zaliczki=SposobZaliczek.MIESIECZNA,
+            podstawa="Z ksiąg",
+        ),
+    )
+    assert usluga.profil(k, date(2026, 12, 31)).status is StatusCit.MALY
+    assert usluga.profil(k, date(2027, 1, 1)).status is StatusCit.POZOSTALY
+
+
+def test_poczatek_poprawianego_profilu_przed_poprzednim_to_odmowa(k: Kontekst) -> None:
+    _profil(k, date(2026, 1, 1), StatusCit.MALY)
+    wynik = usluga.zapisz_profil(
+        k,
+        ZapiszProfil(od=date(2027, 1, 1), status=StatusCit.POZOSTALY, zaliczki=SposobZaliczek.MIESIECZNA, podstawa="Z ksiąg"),
+    )
+    with pytest.raises(Odmowa) as blad:
+        usluga.popraw_profil(
+            k,
+            PoprawProfil(
+                profil_id=wynik.id,
+                od=date(2026, 1, 1),
+                status=StatusCit.POZOSTALY,
+                zaliczki=SposobZaliczek.MIESIECZNA,
+                podstawa="Z ksiąg",
+            ),
+        )
+    assert blad.value.kod == "cit.profil_poczatek_przed_poprzednim"
+    assert blad.value.pole == "od"
+    assert usluga.profil(k, date(2026, 12, 31)).status is StatusCit.MALY
+
+
 def test_bank_w_odpowiedziach_to_odmowa_przed_kwotami(k: Kontekst) -> None:
     _otworz(k, "2027", date(2027, 1, 1), date(2027, 12, 31))
     usluga.opisz_rok(
@@ -186,8 +250,30 @@ def test_bank_w_odpowiedziach_to_odmowa_przed_kwotami(k: Kontekst) -> None:
 
 
 def test_dwa_zeznania_tego_samego_formularza_w_jednym_roku_to_odmowa(k: Kontekst) -> None:
-    _otworz(k, "2026 I", date(2026, 1, 1), date(2026, 6, 30))
-    _otworz(k, "2026 II", date(2026, 7, 1), date(2026, 12, 31))
+    # Rok zwykły trwa 12 miesięcy, więc dwa lata kończące się w 2026 r. to rok pierwszy od 1.07.2025 i rok zakończony 31.12.2026.
+    k = replace(
+        k,
+        firma=Firma(
+            id="spolka-testowa",
+            nazwa="Spółka testowa",
+            okresy=(OkresCech(okno=Okno(od=date(2025, 7, 1), do=None), cechy=SPOLKA_CIT),),
+        ),
+    )
+    ksiegi_usluga.otworz_okres(
+        k,
+        OtworzOkres("2025/2026", date(2025, 7, 1), date(2026, 6, 30), RodzajOkresu.PIERWSZY, date(2025, 7, 1), None),
+    )
+    ksiegi_usluga.otworz_okres(
+        k,
+        OtworzOkres(
+            "2026 II",
+            date(2026, 7, 1),
+            date(2026, 12, 31),
+            RodzajOkresu.KONIEC_KSIAG,
+            None,
+            PodstawaZamkniecia.ZAKONCZENIE_DZIALALNOSCI,
+        ),
+    )
     with pytest.raises(Odmowa) as blad:
         usluga.sprawdz_jeden_rok_w_roku(k, 2026)
     assert blad.value.kod == "cit.dwa_lata_w_roku"

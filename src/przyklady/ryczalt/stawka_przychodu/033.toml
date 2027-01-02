@@ -61,17 +61,6 @@ podstawy = []
 sesja = "208-R1-PrzykladyRyczalt"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B45"
-dzien = 2027-01-02
-skrot = "38de8db9849cb130eb04d28fb083679681b9f1c8f8f8596d3a2c7ba99d43d0b6"
-podstawy = ["DU/1998/930 art. 12 ust. 1 pkt 4", "DU/2026/1585 art. 3 pkt 3 lit. a tiret drugie; art. 4 ust. 1"]
-rachunek = "Wczesniej 100000.00 = limit; nadwyżka 1000.00 wymaga wiedzy, czy płaci podmiot powiązany (12.5 % albo 15 %)."
-
-[sprawdzenie.odmowa]
-kod = "ryczalt.brak_powiazania"
-pole = "powiazany"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2026/1585 art. 3 pkt 3 lit. a tiret drugie; art. 4 ust. 1."

@@ -95,3 +95,17 @@ eli = "DU/1994/591"
 jednostka = "art. 3 ust. 1 pkt 9"
 cytat = "rok kalendarzowy lub inny okres trwający 12 kolejnych pełnych miesięcy kalendarzowych"
 
+[sprawdzenie]
+sesja = "B128"
+dzien = 2027-01-02
+skrot = "8fa5c34beca56b4f2cdc508b240cc93e71e02c80b3d87022db876d52ee763760"
+podstawy = ["DU/1994/591 art. 3 pkt 9"]
+rachunek = "2026-01-01 do 2026-12-31 = rok kalendarzowy (12 pelnych miesiecy)."
+
+[sprawdzenie.ustalenia]
+"granice_zgodne" = true
+"ostatni_dzien" = 2026-12-31
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1994/591 art. 3 ust. 1 pkt 9. Tylko drugi rachunek podaje: DU/1994/591 art. 3 pkt 9."

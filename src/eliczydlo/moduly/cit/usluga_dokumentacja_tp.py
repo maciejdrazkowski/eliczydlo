@@ -40,11 +40,11 @@ from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.transakcja import transakcja
 
 _TABELA = "transakcja_tp"
-_KOLUMNY = "t.id, t.rodzaj, t.strona, t.wartosc_gr, t.powiazany, t.raj, t.zwolnienie"
+_KOLUMNY = "t.id, t.nazwa, t.rodzaj, t.strona, t.wartosc_gr, t.powiazany, t.raj, t.zwolnienie"
 _GROSZ = Decimal("0.01")
 _PLN = "PLN"
 
-type _Surowy = tuple[int, str, str, int, int, int | None, int]
+type _Surowy = tuple[int, str, str, str, int, int, int | None, int]
 
 
 def dokumentacja_tp(k: Kontekst, rok: Okres) -> Obliczenie:
@@ -53,7 +53,7 @@ def dokumentacja_tp(k: Kontekst, rok: Okres) -> Obliczenie:
 
 
 def lista_transakcji_tp(k: Kontekst, p: PokazTransakcjeTp) -> ListaTransakcjiTp:
-    return ListaTransakcjiTp(_czynne(k.conn, Okres(od=p.od, do=p.do)))
+    return ListaTransakcjiTp(_czynne(k.conn, Okres(od=p.od, do=p.do)), uwagi=())
 
 
 def dodaj_transakcje_tp(k: Kontekst, p: DodajTransakcjeTp) -> TransakcjaTp:
@@ -81,6 +81,7 @@ def dodaj_transakcje_tp(k: Kontekst, p: DodajTransakcjeTp) -> TransakcjaTp:
         transakcja_id = _wstaw(k.conn, p, nazwa, wartosc, teraz)
         wynik = TransakcjaTp(
             id=transakcja_id,
+            nazwa=nazwa,
             rodzaj=p.rodzaj,
             strona=p.strona,
             wartosc=wartosc,
@@ -229,9 +230,10 @@ def _cofnij(conn: sqlite3.Connection, transakcja_id: int, powod: str, teraz: dat
 
 
 def _transakcja(wiersz: _Surowy) -> TransakcjaTp:
-    id_, rodzaj, strona, wartosc_gr, powiazany, raj, zwolnienie = wiersz
+    id_, nazwa, rodzaj, strona, wartosc_gr, powiazany, raj, zwolnienie = wiersz
     return TransakcjaTp(
         id=id_,
+        nazwa=nazwa,
         rodzaj=RodzajTransakcji(rodzaj),
         strona=StronaTransakcji(strona),
         wartosc=z_groszy(wartosc_gr),

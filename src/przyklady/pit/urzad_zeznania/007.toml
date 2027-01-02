@@ -25,3 +25,18 @@ podstawy = [1]
 [autor]
 sesja = "334-E43-PitZaliczki"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B143"
+dzien = 2027-01-02
+skrot = "a30c00df825290ae930493531726aea78830f5663a2241354b2434583097bf7e"
+podstawy = ["DU/1991/350 art. 45 ust. 1", "DU/1991/350 art. 45 ust. 1b"]
+rachunek = "Brak kodu urzad_w_dniu dla rezydencji POLSKA (odmowa z wydruku)."
+
+[sprawdzenie.odmowa]
+kod = "pit.zeznanie_brak_urzedu"
+pole = "urzad_w_dniu"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 45 ust. 1."

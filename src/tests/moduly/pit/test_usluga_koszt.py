@@ -280,6 +280,18 @@ def test_odpowiedz_z_poprzedniego_roku_obowiazuje_w_nastepnym(k: Kontekst) -> No
     assert usluga_koszt.rozliczenie_memorialowe(k, 2027) is False
 
 
+# Przypadek z uwagi: koszt 3650 z 1.07.2026, okres do 30.06.2027. Odpowiedź za rok poniesienia (uproszczone) obowiązuje
+# dla całego kosztu, więc odpowiedź za 2027 (memorialowe) nie tworzy drugiej części ani nie zmienia pierwszej.
+# Podstawa: art. 22 ust. 4 PIT, koszt potrąca się tylko w roku poniesienia. Ust. 5c dzieli go proporcjonalnie do długości okresu
+# tylko przy rozliczeniu memoriałowym, gdy nie da się ustalić, która część dotyczy którego roku.
+def test_koszt_okresu_uzywa_odpowiedzi_z_roku_poniesienia(k: Kontekst) -> None:
+    usluga_koszt.zapisz_rozliczenie_kosztow(k, ZapiszRozliczenieKosztow(rok=2026, memorialowe=False))
+    usluga_koszt.zapisz_rozliczenie_kosztow(k, ZapiszRozliczenieKosztow(rok=2027, memorialowe=True))
+    dane = _dane(RodzajKosztu.POSREDNI, kwota="3650", okres=OKRES_2026_2027, memorialowe=None)
+    czesci = usluga_koszt.czesci_kosztu(k, dane, date(2026, 7, 1))
+    assert czesci == (CzescKosztu(czesc=1, data=date(2026, 7, 1), kwota=Decimal("3650")),)
+
+
 # Dostępność operacji: w KPiR liczy się, w księgach rachunkowych nie dotyczy.
 def test_dostepnosc_tylko_przy_kpir(k: Kontekst) -> None:
     assert usluga_koszt.dostepnosc(k, DZIEN).stan is Stan.LICZY

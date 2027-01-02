@@ -30,6 +30,7 @@ from eliczydlo.moduly.ryczalt.usluga import (
     dodaj_przychod,
     popraw_przychod,
     popraw_przychod_w_transakcji,
+    podglad_popraw,
     podglad_zmniejsz,
     uzupelnij_nabywce,
     zmniejsz_przychod,
@@ -458,3 +459,62 @@ def test_podglad_zmniejszenia_nie_zapisuje(conn: sqlite3.Connection) -> None:
     assert podglad.razem == Decimal("-400")
     assert [w.id for w in podglad.wpisy] == [wpis_id]
     assert _wiersze(conn, "zmniejszenie") == []
+
+
+# F31: dowód wpisany z błędną datą, storno i ponowne wpisanie z dobrą datą. Numer nie jest już zajęty po storno.
+def test_f31_dowod_po_storno_wpisuje_sie_od_nowa(conn: sqlite3.Connection) -> None:
+    k = _kontekst(conn, _firma(JDG_RYCZALT_ZWOLNIONY))
+    wpis_id = dodaj_przychod(k, _wpis(_poz(Punkt.P5, "5000"), data=date(2027, 5, 4))).wpisy[0]
+    popraw_przychod(k, _popraw(wpis_id, kwota=None))
+    dodaj_przychod(k, _wpis(_poz(Punkt.P5, "5000"), data=DATA_WPISU))
+    assert _suma_czynnych(conn) == 500000
+
+
+# F32: zmniejszenie z 2.01.2027 poprawione na 246 zł z VAT 46. VAT z dnia sprzedaży 10.11.2026 (firma czynna).
+# Zapis to −200 zł, a nie odmowa `vat_u_zwolnionego` z dnia zmniejszenia.
+def test_f32_poprawka_zmniejszenia_bierze_vat_z_dnia_sprzedazy(conn: sqlite3.Connection) -> None:
+    firma = Firma(
+        id="firma-testowa",
+        nazwa="Firma testowa",
+        okresy=(
+            OkresCech(okno=Okno(date(2026, 1, 1), date(2026, 12, 31)), cechy=JDG_RYCZALT_CZYNNY),
+            OkresCech(okno=Okno(date(2027, 1, 1), None), cechy=JDG_RYCZALT_ZWOLNIONY),
+        ),
+    )
+    k = _kontekst(conn, firma)
+    wpis_id = dodaj_przychod(k, _wpis(_poz(Punkt.P5, "2000", "230"), data=date(2026, 11, 10))).wpisy[0]
+    zmn_id = zmniejsz_przychod(k, _zmniejsz(_rabat(wpis_id, "123", "23"), dzien=date(2027, 1, 2))).wpisy[0]
+    assert _suma_czynnych(conn, "zmniejszenie") == -10000
+    popraw = PoprawPrzychod(
+        wpis_id=zmn_id,
+        powod="Omyłka",
+        kwota=Decimal("246"),
+        vat_nalezny=Decimal("46"),
+        punkt=None,
+        powiazany=None,
+        zrodlo=None,
+        kontrahent_kraj=None,
+        kontrahent_numer=None,
+    )
+    popraw_przychod(k, popraw)
+    assert _suma_czynnych(conn, "zmniejszenie") == -20000
+
+
+# F33: poprawka wpisu działalności na najem prywatny w punkcie 5 to `ryczalt.najem_zly_punkt`, a wpis zostaje bez zmian.
+def test_f33_poprawka_na_najem_w_zlym_punkcie_odmawia(conn: sqlite3.Connection) -> None:
+    k = _kontekst(conn, _firma(JDG_RYCZALT_ZWOLNIONY))
+    wpis_id = dodaj_przychod(k, _wpis(_poz(Punkt.P5, "3000"))).wpisy[0]
+    blad = _odmowa_popraw(k, _popraw(wpis_id, kwota=Decimal("3000"), zrodlo=ZrodloPrzychodu.NAJEM_PRYWATNY))
+    assert blad.kod == "ryczalt.najem_zly_punkt"
+    assert _wiersze(conn) == [(300000, "pierwotny", "2027-05-05")]
+
+
+# F34: firma przeszła na podatek liniowy wstecz. Podgląd storna pokazuje punkt wpisu, a samo storno przechodzi.
+def test_f34_podglad_po_zmianie_formy_wstecz_pokazuje_punkt(conn: sqlite3.Connection) -> None:
+    wpis_id = dodaj_przychod(_kontekst(conn, _firma(JDG_RYCZALT_ZWOLNIONY)), _wpis(_poz(Punkt.P5, "10000"))).wpisy[0]
+    liniowy = Cechy(Forma.JDG, Ksiega.KPIR, Opodatkowanie.LINIOWY, StatusVat.ZWOLNIONY)
+    k_liniowy = _kontekst(conn, _firma(liniowy))
+    podglad = podglad_popraw(k_liniowy, _popraw(wpis_id, kwota=None))
+    assert podglad.wpis.stawka == "punkt 5"
+    popraw_przychod(k_liniowy, _popraw(wpis_id, kwota=None))
+    assert _suma_czynnych(conn) == 0

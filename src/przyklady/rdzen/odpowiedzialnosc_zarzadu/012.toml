@@ -1,0 +1,125 @@
+opis = "Cywilny dług, bezskuteczna egzekucja, wierzyciel nie poniósł szkody: 0 zł."
+na_dzien = 2026-12-20
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "CYWILNY"
+kwota = "50000.00"
+egzekucja_bezskuteczna = true
+w_kadencji = true
+byly_czlonek = false
+wniosek_albo_restrukturyzacja_w_czasie = false
+bez_winy = false
+bez_szkody = true
+wskazano_mienie = false
+egzekucja_przez_zarzad = false
+postepowanie_po_odejsciu = false
+dlug_nie_istnieje = false
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 299 § 1"
+cytat = "Jeżeli egzekucja przeciwko spółce okaże się bezskuteczna, członkowie zarządu odpowiadają solidarnie za jej zobowiązania."
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 299 § 2"
+cytat = "Członek zarządu może się uwolnić od odpowiedzialności, o której mowa w § 1, jeżeli wykaże, że we właściwym czasie zgłoszono wniosek o ogłoszenie upadłości lub w tym samym czasie wydano postanowienie o otwarciu postępowania restrukturyzacyjnego albo o zatwierdzeniu układu w postępowaniu w przedmiocie zatwierdzenia układu, albo że niezgłoszenie wniosku o ogłoszenie upadłości nastąpiło nie z jego winy, albo że pomimo niezgłoszenia wniosku o ogłoszenie upadłości oraz niewydania postanowienia o otwarciu postępowania restrukturyzacyjnego albo niezatwierdzenia układu w postępowaniu w przedmiocie zatwierdzenia układu wierzyciel nie poniósł szkody."
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 299 § 4"
+cytat = "Osoby, o których mowa w § 1, nie ponoszą odpowiedzialności za niezłożenie wniosku o ogłoszenie upadłości w czasie, gdy prowadzona jest egzekucja przez zarząd przymusowy albo przez sprzedaż przedsiębiorstwa, na podstawie przepisów Kodeksu postępowania cywilnego, jeżeli obowiązek złożenia wniosku o ogłoszenie upadłości powstał w czasie prowadzenia egzekucji."
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 299 § 1"
+cytat = "Uznany za niezgodny z Konstytucją z dniem 19 kwietnia 2023 r. w zakresie, w jakim nie przewiduje możliwości, aby pozwany były członek zarządu spółki z ograniczoną odpowiedzialnością uwolnił się od odpowiedzialności poprzez wykazanie, że wierzytelność, stwierdzona orzeczeniem, na podstawie którego wszczęto przeciwko spółce bezskuteczną egzekucję, nie istnieje, w sytuacji, w której orzeczenie zapadło w postępowaniu wszczętym po dacie utraty przez pozwanego statusu członka zarządu spółki, na podstawie wyroku Trybunału Konstytucyjnego z dnia 12 kwietnia 2023 r. sygn. akt P 5/19 (Dz. U. poz. 739)."
+
+[[rachunek]]
+krok = "bezskutecznosc"
+dzialanie = "ustal"
+z = ["dane.egzekucja_bezskuteczna"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "w_kadencji"
+dzialanie = "ustal"
+z = ["dane.w_kadencji"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "wniosek_w_czasie"
+dzialanie = "ustal"
+z = ["dane.wniosek_albo_restrukturyzacja_w_czasie"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "brak_winy"
+dzialanie = "ustal"
+z = ["dane.bez_winy"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "brak_szkody"
+dzialanie = "ustal"
+z = ["dane.bez_szkody"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "egzekucja_przez_zarzad"
+dzialanie = "ustal"
+z = ["dane.egzekucja_przez_zarzad"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "dlug_nie_istnieje"
+dzialanie = "ustal"
+z = ["dane.dlug_nie_istnieje", "dane.byly_czlonek", "dane.postepowanie_po_odejsciu"]
+wynik = false
+podstawy = [1, 4]
+
+[[rachunek]]
+krok = "do_zaplaty"
+dzialanie = "zero"
+z = ["dane.kwota"]
+wynik = "0"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "solidarnie"
+dzialanie = "ustal"
+z = ["krok.do_zaplaty"]
+wynik = false
+podstawy = [1]
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera zestaw przepisów KSH, sam nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "wskazano_mienie"
+powod = "przy długu cywilnym wskazanie mienia nie zwalnia, KSH art. 299 § 2 go nie przewiduje"
+podstawy = []
+
+[wynik]
+do_zaplaty = "0"
+
+[ustalenia]
+solidarnie = false
+
+[autor]
+sesja = "307-E27-RdzenA"
+dzien = 2027-01-02

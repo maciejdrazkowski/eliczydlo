@@ -82,7 +82,7 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
         opis="W roku nie ma transakcji do dokumentacji: lista jest pusta, a strona pokazuje zdanie stanu pustego.",
         przygotuj=_bez_stanu,
         teksty=(("od", "2026-01-01"), ("do", "2026-12-31")),
-        wynik=ListaTransakcjiTp(wiersze=()),
+        wynik=ListaTransakcjiTp(wiersze=(), uwagi=()),
     ),
     PrzykladOperacji(
         klucz="cit.transakcja_tp_dodaj",
@@ -103,6 +103,7 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
         ),
         wynik=TransakcjaTp(
             id=1,
+            nazwa="Usługa doradcza",
             rodzaj=RodzajTransakcji.USLUGOWA,
             strona=StronaTransakcji.KOSZTOWA,
             wartosc=Decimal("1200.00"),
@@ -156,6 +157,7 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
         teksty=(("id", "1"), ("powod", "Pomyłka przy wpisie.")),
         wynik=TransakcjaTp(
             id=1,
+            nazwa="Usługa doradcza",
             rodzaj=RodzajTransakcji.USLUGOWA,
             strona=StronaTransakcji.KOSZTOWA,
             wartosc=Decimal("1200.00"),
@@ -271,7 +273,7 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
         opis="Odpowiedzi o roku, który nie ma okresu obrotowego w księgach: zapis odmawia, bo roku podatkowego nie ma.",
         przygotuj=_bez_stanu,
         teksty=(
-            ("rok", "2025-06-30"),
+            ("rok", "2026-06-30"),
             ("rodzaj_roku", "ZWYKLY"),
             ("rodzaj_podatnika", "ZWYKLY"),
             ("dzien_rozpoczecia", "2026-01-01"),

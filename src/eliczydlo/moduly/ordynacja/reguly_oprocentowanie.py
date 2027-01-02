@@ -33,8 +33,10 @@ from eliczydlo.moduly.ordynacja.podstawy import (
     OP_78_3_PKT_3B_LIT_B,
     OP_78_3_PKT_4,
     OP_78_3_PKT_4A,
+    PIT_45_1,
 )
 from eliczydlo.moduly.ordynacja.reguly_odsetki import kwota_za_dni
+from eliczydlo.silnik.firma import Forma
 from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno, Okres
@@ -60,6 +62,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "ordynacja.zwrot_vat",
     "ordynacja.oprocentowanie_dawne",
     "ordynacja.brak_daty_nadplaty",
+    "ordynacja.brak_roku_zeznania",
 )
 
 
@@ -119,8 +122,8 @@ def _podstawy(r: Rachunek, d: DaneOprocentowania) -> tuple[Podstawa, ...]:
 
 
 def _podstawy_oprocentowania(r: Rachunek, d: DaneOprocentowania) -> tuple[Podstawa, ...]:
-    # Art. 78 § 4: oprocentowanie nadpłaty przysługuje do dnia zwrotu, więc ta podstawa dotyczy każdego ustalenia.
-    # Zwrot podatku ma odesłanie w art. 76b § 1d, które nie wymienia § 4.
+    # Oprocentowanie nadpłaty przysługuje do dnia zwrotu, więc ta podstawa dotyczy każdego ustalenia.
+    # Zwrot podatku ma odesłanie w art. 76b, które nie wymienia tej podstawy.
     if d.zrodlo is ZrodloNadplaty.ZWROT_PODATKU:
         return _podstawy(r, d)
     return (*_podstawy(r, d), OP_78_4)
@@ -129,8 +132,8 @@ def _podstawy_oprocentowania(r: Rachunek, d: DaneOprocentowania) -> tuple[Podsta
 def _sprawdz_przed_liczeniem(d: DaneOprocentowania) -> None:
     if d.zrodlo is ZrodloNadplaty.ZWROT_VAT:
         raise _odmowa_vat()
-    # Zwrot podatku (art. 76b § 1a-1d) i interpretacje (art. 78 § 3 pkt 3b) zmieniły się od 1.10.2026 (art. 35). Art. 22
-    # obejmuje tylko korektę, więc orzeczenia TK i TSUE (art. 77 § 1 pkt 4 i 4a) nie mają dawnego brzmienia i nie są odmawiane.
+    # Zwrot podatku (art. 76b) i interpretacje (art. 78) zmieniły się od 1.10.2026 (art. 35). Art. 22
+    # obejmuje tylko korektę, więc orzeczenia TK i TSUE (art. 77) nie mają dawnego brzmienia i nie są odmawiane.
     dawne = d.zrodlo in (ZrodloNadplaty.INTERPRETACJA, ZrodloNadplaty.ZWROT_PODATKU)
     if dawne and d.wniosek is not None and d.wniosek < DATA_ZMIANY:
         raise Odmowa(
@@ -142,6 +145,43 @@ def _sprawdz_przed_liczeniem(d: DaneOprocentowania) -> None:
         )
 
 
+def _przesuniete_zeznanie(r: Rachunek, d: DaneOprocentowania, zeznanie: date) -> date | None:
+    """15 lutego, na który przesuwa się zeznanie PIT albo ryczałtu złożone przed tym dniem; None, gdy zasada nie działa.
+
+    Zasada dotyczy zeznania za rok poprzedzający rok złożenia (art. 45 ust. 1 PIT). CIT tej zasady nie ma, a spóźńiony
+    zeznanie za starszy rok też nie, więc bez roku zeznania program nie może jej zastosować.
+    """
+    if r.cechy.forma not in (Forma.JDG, Forma.SPOLKA_CYWILNA):
+        return None
+    dzien_15_lutego = date(zeznanie.year, 2, 15)
+    if zeznanie >= dzien_15_lutego:
+        return None
+    if d.rok_zeznania is None:
+        raise Odmowa(
+            "ordynacja.brak_roku_zeznania",
+            "Zeznanie złożone przed 15 lutego liczy się od 15 lutego, a to zależy od roku, za który złożono zeznanie.",
+            "Wpisz rok podatkowy zeznania.",
+            pole="rok_zeznania",
+            przepisy=(PIT_45_1,),
+        )
+    if d.rok_zeznania != zeznanie.year - 1:
+        return None
+    return dzien_15_lutego
+
+
+def _ustal_zdarzenie_zeznania(r: Rachunek, zeznanie: date, przesuniete: date | None, opis: str) -> None:
+    if przesuniete is None:
+        r.ustal(
+            "zdarzenie_terminu", "Dzień złożenia zeznania, od którego liczy się termin", zeznanie, opis,
+            (OP_73_2_PKT_1,),
+        )
+        return
+    r.ustal(
+        "zdarzenie_terminu", "Dzień złożenia zeznania, od którego liczy się termin", przesuniete,
+        f"{opis} Zeznanie przed 15 lutego uznaje się za złożone 15 lutego.", (OP_73_2_PKT_1, PIT_45_1),
+    )
+
+
 def _termin_bez_decyzji(r: Rachunek, d: DaneOprocentowania, wniosek: date) -> date:
     # Bez decyzji termin to 2 miesiące od korekty. Przy podatku dochodowym nie może wypaść wcześniej niż termin od zeznania.
     od_korekty = r.termin("ordynacja.decyzja_nadplaty", wniosek, jako="termin_od_korekty")
@@ -149,7 +189,7 @@ def _termin_bez_decyzji(r: Rachunek, d: DaneOprocentowania, wniosek: date) -> da
         return od_korekty.dzien
     zeznanie = _wymagana(d.zeznanie, "zeznanie", _podstawy(r, d))
     klucz = "ordynacja.zwrot_pit_elektroniczny" if d.zeznanie_elektroniczne_pit else "ordynacja.zwrot_zeznania"
-    od_zeznania = r.termin(klucz, zeznanie, jako="termin_od_zeznania")
+    od_zeznania = r.termin(klucz, _przesuniete_zeznanie(r, d, zeznanie) or zeznanie, jako="termin_od_zeznania")
     return max(od_korekty.dzien, od_zeznania.dzien)
 
 
@@ -158,20 +198,19 @@ def _termin_i_od(r: Rachunek, d: DaneOprocentowania) -> tuple[date, date]:
     match d.zrodlo:
         case ZrodloNadplaty.ZEZNANIE:
             zeznanie = _wymagana(d.zeznanie, "zeznanie", _podstawy(r, d))
-            r.ustal(
-                "zdarzenie_terminu", "Dzień złożenia zeznania, od którego liczy się termin", zeznanie,
-                "Zeznanie roczne, art. 73 § 2 pkt 1.", (OP_73_2_PKT_1,),
-            )
-            termin = r.termin("ordynacja.zwrot_zeznania", zeznanie, jako="termin_zwrotu")
-            return termin.dzien, d.powstanie
+            przesuniete = _przesuniete_zeznanie(r, d, zeznanie)
+            _ustal_zdarzenie_zeznania(r, zeznanie, przesuniete, "Zeznanie roczne, art. 73 § 2 pkt 1.")
+            termin = r.termin("ordynacja.zwrot_zeznania", przesuniete or zeznanie, jako="termin_zwrotu")
+            # Nadpłata powstaje z dniem złożenia zeznania (art. 73 § 2 pkt 1), więc po przesunięciu liczy się od 15 lutego.
+            return termin.dzien, przesuniete or d.powstanie
         case ZrodloNadplaty.ZEZNANIE_ELEKTRONICZNE_PIT:
             zeznanie = _wymagana(d.zeznanie, "zeznanie", _podstawy(r, d))
-            r.ustal(
-                "zdarzenie_terminu", "Dzień złożenia zeznania, od którego liczy się termin", zeznanie,
-                "Zeznanie roczne elektroniczne, art. 73 § 2 pkt 1.", (OP_73_2_PKT_1,),
+            przesuniete = _przesuniete_zeznanie(r, d, zeznanie)
+            _ustal_zdarzenie_zeznania(
+                r, zeznanie, przesuniete, "Zeznanie roczne elektroniczne, art. 73 § 2 pkt 1.",
             )
-            termin = r.termin("ordynacja.zwrot_pit_elektroniczny", zeznanie, jako="termin_zwrotu")
-            return termin.dzien, d.powstanie
+            termin = r.termin("ordynacja.zwrot_pit_elektroniczny", przesuniete or zeznanie, jako="termin_zwrotu")
+            return termin.dzien, przesuniete or d.powstanie
         case ZrodloNadplaty.KOREKTA_W_TERMINIE:
             wniosek = _wymagana(d.wniosek, "wniosek", _podstawy(r, d))
             klucz = (

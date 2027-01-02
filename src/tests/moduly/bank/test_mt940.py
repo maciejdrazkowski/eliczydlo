@@ -131,3 +131,61 @@ def test_pusty_plik_odmawia() -> None:
         czytaj_mt940(b"")
     assert blad.value.kod == "bank.plik_pusty"
     assert blad.value.komunikat == "W pliku nie ma żadnej operacji ani salda."
+
+
+@pytest.mark.parametrize(
+    ("linie", "rachunek"),
+    [
+        ([":25:PL61109010140000071219812874", "JAN KOWALSKI"], "61109010140000071219812874"),
+        ([":25:PL61109010140000071219812874PLN"], "61109010140000071219812874"),
+        ([":25:DE89370400440532013000/EUR"], "DE89370400440532013000"),
+    ],
+)
+def test_rachunek_z_pola_25_to_sam_numer(linie: list[str], rachunek: str) -> None:
+    (wyciag,) = czytaj_mt940(_plik(*linie, ":61:2611031103C10,00NTRF"))
+    assert wyciag.rachunek == rachunek
+    (pozycja,) = wyciag.pozycje
+    assert pozycja.rachunek == rachunek
+
+
+def test_nierozpoznany_rachunek_w_polu_25_odmawia() -> None:
+    with pytest.raises(Odmowa) as blad:
+        czytaj_mt940(_plik(":25:NIE-WIEM", ":61:2611031103C10,00NTRF"))
+    assert blad.value.kod == "bank.mt940_linia"
+    assert blad.value.komunikat == "Nie rozumiem linii 1: „:25:NIE-WIEM”."
+
+
+def test_opis_po_saldzie_zamkniecia_nie_trafia_do_pozycji() -> None:
+    (wyciag,) = czytaj_mt940(
+        _plik(
+            f":25:{RACHUNEK}",
+            ":61:2611031103C10,00NTRF",
+            ":86:Zaplata FV/1",
+            ":62F:C261103PLN1010,00",
+            ":86:Wyciag miesieczny, infolinia, rachunek 22222222222222222222222222",
+        )
+    )
+    (pozycja,) = wyciag.pozycje
+    assert pozycja.opis == "Zaplata FV/1"
+    assert pozycja.kontrahent_rachunek is None
+
+
+def test_opis_po_saldzie_w_wyciagu_bez_operacji_nie_odrzuca_pliku() -> None:
+    (wyciag,) = czytaj_mt940(
+        _plik(":60F:C261101PLN1000,00", ":62F:C261101PLN1000,00", ":86:Wyciag miesieczny")
+    )
+    assert wyciag.pozycje == ()
+    assert wyciag.saldo_zamkniecia == Decimal("1000.00")
+
+
+def test_numer_kontrahenta_z_odstepami_w_opisie() -> None:
+    (wyciag,) = czytaj_mt940(
+        _plik(
+            f":25:{RACHUNEK}",
+            ":61:2611031103D10,00NTRF",
+            ":86:Zaplata FV/2026/1 27 1140 2004 0000 3002 0135 5387",
+            ":61:2611041104D20,00NTRF",
+            ":86:Zaplata 27 1140 2004 0000 3002 0135 5387 2026-09-01",
+        )
+    )
+    assert [pozycja.kontrahent_rachunek for pozycja in wyciag.pozycje] == ["27114020040000300201355387"] * 2

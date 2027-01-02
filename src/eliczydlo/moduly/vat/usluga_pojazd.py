@@ -12,6 +12,7 @@ from decimal import Decimal
 from eliczydlo.moduly.vat import baza_pojazd as baza
 from eliczydlo.moduly.vat import usluga_wpis
 from eliczydlo.moduly.vat.dane_pojazd import (
+    PREFIKS_DOWODU_ZMIANY,
     DaneKorektyPojazdu,
     DanePojazdu,
     PodstawaPelnego,
@@ -19,6 +20,8 @@ from eliczydlo.moduly.vat.dane_pojazd import (
     PojazdNaDzien,
     PytanieOPojazd,
     StatusPojazdu,
+    WycofajPojazd,
+    WycofajZmiane,
     ZapiszPojazd,
     ZapiszVat26,
     ZmienPrzeznaczenie,
@@ -38,7 +41,6 @@ from eliczydlo.silnik.transakcja import transakcja
 
 # Korekta zmiany przeznaczenia idzie do kolumny K_44 (środki trwałe), a dowód ma konwencję korekt zmiany prawa.
 _POLE_KOREKTY = "K_44"
-_PREFIKS_DOWODU = "KOR-ZMIANA"
 _ZNAK_SRODKA = "S"
 
 # Kody odmów zgłaszane w tym pliku; test granic wymaga, żeby każdy kod z `Odmowa` stał tu wprost.
@@ -49,7 +51,24 @@ KODY_ODMOW: tuple[str, ...] = (
     "vat.pojazd_bez_nazwy",
     "vat.pojazd_numer_zajety",
     "vat.pojazd_bez_zakupu",
+    "vat.pojazd_wycofany",
+    "vat.zmiana_nie_istnieje",
+    "vat.zmiana_nie_czynna",
+    "vat.zmiana_nie_ostatnia",
+    "vat.zmiana_w_miesiacu",
 )
+
+
+def _dowod(faktura_zakupu_id: int, okres: Okres) -> str:
+    return f"{PREFIKS_DOWODU_ZMIANY}-{faktura_zakupu_id}-{_ZNAK_SRODKA}-{okres.od.year:04d}-{okres.od.month:02d}"
+
+
+def _udzial_z_prawa(prawo: PrawoOdliczenia) -> Decimal:
+    if prawo is PrawoOdliczenia.PELNE:
+        return Decimal(1)
+    if prawo is PrawoOdliczenia.CZESCIOWE:
+        return Decimal("0.5")
+    return Decimal(0)
 
 
 def _wiersz(k: Kontekst, pojazd_id: int) -> baza.PojazdWiersz:
@@ -96,6 +115,7 @@ def _policz_odliczenie(
         pierwszy_wydatek=wiersz.pierwszy_wydatek,
         przeslanie_jpk=przeslanie,
         zlozenie_vat26=wiersz.data_vat26,
+        prawo_po_zmianie=baza.prawo_zmiany(k.conn, wiersz.id, dzien),
     )
     return policz(WYBOR_ODLICZENIE, dane, cechy=k.firma.na_dzien(dzien), na_dzien=dzien, przepisy=k.przepisy)
 
@@ -150,12 +170,13 @@ def status_pojazdu(k: Kontekst, p: PytanieOPojazd) -> StatusPojazdu:
     wiersz = _wiersz(k, p.pojazd_id)
     if k.firma.na_dzien(p.dzien).vat is StatusVat.ZWOLNIONY:
         return StatusPojazdu(ewidencja_wymagana=False, podstawa_braku_ewidencji=VAT_86A_5_2B, prawo_do_pelnego=False)
+    # Pełne prawo idzie z udziału, bo czynna zmiana przeznaczenia może je zmienić przy każdej podstawie.
+    prawo = _udzial_dla_listy(k, wiersz, p.dzien).kwota("udzial").wartosc == Decimal(1)
     if wiersz.podstawa is PodstawaPelnego.EWIDENCJA:
-        prawo = _udzial_dla_listy(k, wiersz, p.dzien).kwota("udzial").wartosc == Decimal(1)
         return StatusPojazdu(ewidencja_wymagana=True, podstawa_braku_ewidencji=None, prawo_do_pelnego=prawo)
     if wiersz.podstawa is PodstawaPelnego.BRAK:
-        return StatusPojazdu(ewidencja_wymagana=False, podstawa_braku_ewidencji=VAT_86A_5_2A, prawo_do_pelnego=False)
-    return StatusPojazdu(ewidencja_wymagana=False, podstawa_braku_ewidencji=VAT_86A_5_1, prawo_do_pelnego=True)
+        return StatusPojazdu(ewidencja_wymagana=False, podstawa_braku_ewidencji=VAT_86A_5_2A, prawo_do_pelnego=prawo)
+    return StatusPojazdu(ewidencja_wymagana=False, podstawa_braku_ewidencji=VAT_86A_5_1, prawo_do_pelnego=prawo)
 
 
 def policz_korekte_pojazdu(k: Kontekst, d: DaneKorektyPojazdu) -> Obliczenie:
@@ -226,7 +247,7 @@ def zmien_przeznaczenie(k: Kontekst, z: ZmienPrzeznaczenie) -> int:
         wartosc_poczatkowa=z.wartosc_poczatkowa,
         miesiac_nabycia=zakup.okres,
         miesiac_zmiany=Okres.miesiac(z.dzien.year, z.dzien.month),
-        udzial_przed=zakup.udzial,
+        udzial_przed=_udzial_przed(k, z.pojazd_id, zakup.udzial),
         proporcja=Decimal(1) if zakup.proporcja is None else zakup.proporcja,
     )
     korekta = policz_korekte_pojazdu(k, dane).kwota("korekta").wartosc
@@ -249,7 +270,7 @@ def zmien_przeznaczenie(k: Kontekst, z: ZmienPrzeznaczenie) -> int:
                 NowyWpis(
                     rodzaj=RodzajWpisu.KOREKTA_NALICZONEGO,
                     okres=okres,
-                    dowod=f"{_PREFIKS_DOWODU}-{zakup.faktura_zakupu_id}-{_ZNAK_SRODKA}-{okres.od.year:04d}-{okres.od.month:02d}",
+                    dowod=_dowod(zakup.faktura_zakupu_id, okres),
                     data_wystawienia=okres.od,
                     data_sprzedazy=None,
                     data_obowiazku=None,
@@ -289,3 +310,67 @@ def zmien_przeznaczenie(k: Kontekst, z: ZmienPrzeznaczenie) -> int:
             )
         dziennik.zapisz(k, "vat.pojazd_zmiana", "vat_zmiana_przeznaczenia", zmiana_id, None, dane)
     return zmiana_id
+
+
+def _udzial_przed(k: Kontekst, pojazd_id: int, udzial_zakupu: Decimal) -> Decimal:
+    # Przed pierwszą zmianą liczy się udział z zakupu, a po niej udział z ostatniej czynnej zmiany.
+    prawo = baza.prawo_zmiany(k.conn, pojazd_id, None)
+    return udzial_zakupu if prawo is None else _udzial_z_prawa(prawo)
+
+
+def wycofaj_pojazd(k: Kontekst, p: WycofajPojazd) -> None:
+    # Wycofanie zwalnia numer rejestracyjny, a pojazd z zakupem i korektami zostaje w ewidencji.
+    wiersz = _wiersz(k, p.pojazd_id)
+    with transakcja(k.conn):
+        if not baza.wycofaj(k.conn, p.pojazd_id, k.zegar.teraz()):
+            raise Odmowa(
+                "vat.pojazd_wycofany",
+                "Ten samochód jest już wycofany.",
+                "Odśwież listę samochodów.",
+                pole="pojazd_id",
+            )
+        po = baza.wiersz(k.conn, p.pojazd_id)
+        dziennik.zapisz(k, "vat.pojazd_wycofaj", "vat_pojazd", p.pojazd_id, wiersz, po)
+
+
+def cofnij_zmiane(k: Kontekst, p: WycofajZmiane) -> None:
+    # Cofnięcie zmiany cofa decyzję i korektę K_44 w jednej transakcji. Cofnięcie zostawia wiersz z `cofa_id`.
+    zmiana = baza.zmiana(k.conn, p.zmiana_id)
+    if zmiana is None:
+        raise Odmowa(
+            "vat.zmiana_nie_istnieje",
+            "Nie ma takiej zmiany przeznaczenia.",
+            "Odśwież listę zmian.",
+            pole="zmiana_id",
+        )
+    if not zmiana.czynna:
+        raise Odmowa(
+            "vat.zmiana_nie_czynna",
+            "Ta zmiana przeznaczenia jest już cofnięta albo jest cofnięciem.",
+            "Wybierz czynną zmianę.",
+            pole="zmiana_id",
+        )
+    if not baza.czy_ostatnia_czynna(k.conn, zmiana):
+        raise Odmowa(
+            "vat.zmiana_nie_ostatnia",
+            "Późniejsza zmiana tego samochodu liczy się od udziału po tej zmianie.",
+            "Najpierw cofnij późniejszą zmianę.",
+            pole="zmiana_id",
+        )
+    if baza.czynne_zmiany_w_miesiacu(k.conn, zmiana) > 1:
+        raise Odmowa(
+            "vat.zmiana_w_miesiacu",
+            "W tym miesiącu są dwie czynne zmiany tego samochodu, więc korekt nie da się przypisać jednej.",
+            "Zostaw tę zmianę i zgłoś, że w miesiącu są dwie zmiany.",
+            pole="zmiana_id",
+        )
+    okres = Okres.miesiac(zmiana.data_zmiany.year, zmiana.data_zmiany.month)
+    wpisy = baza.korekty_zmiany(k.conn, zmiana, _dowod(zmiana.faktura_zakupu_id, okres))
+    if len(wpisy) > 1:
+        raise ValueError("Jedna zmiana przeznaczenia ma więcej niż jedną czynną korektę, to błąd programu.")
+    with transakcja(k.conn):
+        for wpis in wpisy:
+            usluga_wpis.stornuj_wpis(k, wpis, p.powod)
+        cofniecie = baza.zapisz_cofniecie(k.conn, zmiana, p.powod, k.zegar.teraz())
+        po = baza.zmiana(k.conn, cofniecie)
+        dziennik.zapisz(k, "vat.pojazd_zmiana_wycofaj", "vat_zmiana_przeznaczenia", cofniecie, zmiana, po, powod=p.powod)

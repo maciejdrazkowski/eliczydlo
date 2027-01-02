@@ -48,3 +48,14 @@ podstawy = [1]
 eli = "DU/1992/86"
 jednostka = "art. 8 ust. 6"
 cytat = "za rok podatkowy uważa się okres od pierwszego dnia miesiąca następującego po zakończeniu poprzedniego roku podatkowego do dnia zamknięcia ksiąg rachunkowych"
+
+[sprawdzenie]
+sesja = "B128"
+dzien = 2027-01-02
+skrot = "94b801231e716039057193fdd35d0bf9afd6973f0d54ae442329f5eccad63fb4"
+podstawy = ["DU/1992/86 art. 8 ust. 6"]
+rachunek = "Zamkniecie ksiag 2029-01-01 jest po koncu przyjetego roku 2028-12-31; zamkniecie z przyczyny likwidacji moze byc tylko przed koncem roku (CIT art. 8 ust. 6)."
+
+[sprawdzenie.odmowa]
+kod = "ksiegi.zle_granice_roku"
+pole = "okres.do"

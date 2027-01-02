@@ -96,12 +96,16 @@ jednostka = "art. 3 ust. 1 pkt 9"
 cytat = "rok kalendarzowy lub inny okres trwający 12 kolejnych pełnych miesięcy kalendarzowych"
 
 [sprawdzenie]
-sesja = "B106"
+sesja = "B128"
 dzien = 2027-01-02
-skrot = "9d1a3d1dd6308834fc965ac7fa097781333b21b55224aa77d46f3a1fe9946943"
-podstawy = ["DU/1994/591 art. 3 ust. 1 pkt 9"]
-rachunek = "Rok zwykly 2026-01-01 do 2026-12-31 to rok kalendarzowy (12 kolejnych pelnych miesiecy), ostatni dzien 2026-12-31; granice zgodne z art. 3 ust. 1 pkt 9."
+skrot = "872b27dea48e0c460d7a812e14f7f510bba81951a9950f5c1bee38382f5719df"
+podstawy = ["DU/1994/591 art. 3 pkt 9"]
+rachunek = "2026-01-01 do 2026-12-31 = rok kalendarzowy (12 pelnych miesiecy)."
 
 [sprawdzenie.ustalenia]
 "granice_zgodne" = true
 "ostatni_dzien" = 2026-12-31
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1994/591 art. 3 ust. 1 pkt 9. Tylko drugi rachunek podaje: DU/1994/591 art. 3 pkt 9."

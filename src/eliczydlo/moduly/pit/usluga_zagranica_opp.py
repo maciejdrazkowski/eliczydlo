@@ -5,7 +5,9 @@ from __future__ import annotations
 from datetime import date
 
 from eliczydlo.moduly.pit.dane_zagranica_opp import DaneAbolicji, DaneOpp, PytanieAbolicji, PytanieOpp
+from eliczydlo.moduly.pit.dostepnosc import dostepnosc_osoby
 from eliczydlo.moduly.pit.reguly_zagranica_opp import PRZEKAZANIE_OPP, ULGA_ABOLICYJNA
+from eliczydlo.moduly.pit.usluga_zeznanie_termin import dzien_cech
 from eliczydlo.silnik.firma import Cechy
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.licz import policz
@@ -24,23 +26,33 @@ def abolicyjna_roku(k: Kontekst, p: PytanieAbolicji) -> Obliczenie:
         praca_poza_ladem=p.odpowiedzi.praca_poza_ladem,
     )
     return policz(
-        ULGA_ABOLICYJNA, dane, cechy=_cechy(k, p.wspolnik_id, dzien), na_dzien=dzien, przepisy=k.przepisy
+        ULGA_ABOLICYJNA,
+        dane,
+        cechy=_cechy(k, p.wspolnik_id, dzien_cech(k, p.wspolnik_id, p.rok)),
+        na_dzien=dzien,
+        przepisy=k.przepisy,
     )
 
 
 def kwota_opp(k: Kontekst, p: PytanieOpp) -> Obliczenie:
     dzien = date(p.rok, 12, 31)
     dane = DaneOpp(podatek_nalezny=p.podatek_nalezny, krs=p.krs, wskazana_kwota=p.wskazana_kwota)
-    return policz(PRZEKAZANIE_OPP, dane, cechy=_cechy(k, p.wspolnik_id, dzien), na_dzien=dzien, przepisy=k.przepisy)
+    return policz(
+        PRZEKAZANIE_OPP,
+        dane,
+        cechy=_cechy(k, p.wspolnik_id, dzien_cech(k, p.wspolnik_id, p.rok)),
+        na_dzien=dzien,
+        przepisy=k.przepisy,
+    )
 
 
 def dostepnosc_abolicji(k: Kontekst, dzien: date) -> Dostepnosc:
     # Dostępność liczy ta sama tabela co wynik, więc ekran nie pokaże operacji, której program nie policzy.
-    return ULGA_ABOLICYJNA.dostepnosc(k.firma.na_dzien(dzien), dzien)
+    return dostepnosc_osoby(ULGA_ABOLICYJNA, k.firma.na_dzien(dzien), dzien)
 
 
 def dostepnosc_opp(k: Kontekst, dzien: date) -> Dostepnosc:
-    return PRZEKAZANIE_OPP.dostepnosc(k.firma.na_dzien(dzien), dzien)
+    return dostepnosc_osoby(PRZEKAZANIE_OPP, k.firma.na_dzien(dzien), dzien)
 
 
 def _cechy(k: Kontekst, wspolnik_id: str | None, dzien: date) -> Cechy:

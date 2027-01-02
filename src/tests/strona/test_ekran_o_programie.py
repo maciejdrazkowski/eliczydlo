@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 import eliczydlo
 from eliczydlo.operacje.rejestr import REJESTR
 from eliczydlo.operacje.srodowisko import Srodowisko, baza_firmy
+from eliczydlo.silnik.baza import otworz
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.zegar import WARSZAWA, Zegar
 from eliczydlo.strona import operacje, pliki
@@ -74,13 +75,16 @@ def zbuduj(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[Tryb, s
         k: Kontekst = replace(kontekst_testowy(conn), config=config, zegar=ZEGAR)
         otwarte: list[Path] = []
 
+        # Połączenie otwiera się w wątku obsługi żądania, jak w prawdziwej sesji, bo SQLite nie przechodzi między wątkami
         @contextmanager
         def sesja_falszywa(sr: object, cfg: Path, wykonawca: object, *, tylko_odczyt: bool, **_: object) -> Iterator[Kontekst]:
-            yield k
+            with closing(otworz(tmp_path / "eliczydlo.sqlite")) as polaczenie:
+                yield replace(k, conn=polaczenie)
 
         @contextmanager
         def firma_falszywa(request: object) -> Iterator[Kontekst]:
-            yield k
+            with closing(otworz(tmp_path / "eliczydlo.sqlite")) as polaczenie:
+                yield replace(k, conn=polaczenie)
 
         monkeypatch.setattr(operacje, "tozsamosc", lambda request: SimpleNamespace(osoba="Test", firma_id="1", csrf=CSRF))
         monkeypatch.setattr(

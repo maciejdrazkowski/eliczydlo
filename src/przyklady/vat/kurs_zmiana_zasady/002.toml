@@ -1,5 +1,6 @@
-opis = "Firma zasad dochodowych od lutego 2027 r. składa wniosek o rezygnację 31 grudnia 2027 r.; nowa zasada nie może obowiązywać przed upływem 12 miesięcy."
+opis = "Firma zasad dochodowych od lutego 2027 r. składa wniosek o rezygnację 31 grudnia 2027 r.; rezygnacja działa od 1 stycznia 2028 r., a nowa zasada nie może obowiązywać przed 1 lutego 2028 r., więc odmowa."
 na_dzien = 2027-12-31
+brak = ["poczatek_po_dochodowej"]
 
 [cechy]
 forma = "JDG"
@@ -10,8 +11,7 @@ vat = "CZYNNY"
 [dane]
 obecna = "PODATEK_DOCHODOWY"
 nowa = "NBP"
-obecna_od = 2027-02-10
-byla_dochodowa = false
+obecna_od = 2027-02-01
 wniosek = 2027-12-31
 
 [[fakt]]
@@ -38,7 +38,7 @@ cytat = "Podatnik, który wybrał zasady przeliczania, o których mowa w ust. 2a
 [[rachunek]]
 krok = "tryb"
 dzialanie = "ustal"
-z = ["dane.obecna", "dane.nowa", "dane.obecna_od", "dane.byla_dochodowa"]
+z = ["dane.obecna", "dane.nowa", "dane.obecna_od"]
 wynik = "REZYGNACJA"
 podstawy = [1]
 
@@ -46,7 +46,7 @@ podstawy = [1]
 krok = "obowiazuje_od"
 dzialanie = "ustal"
 z = ["dane.wniosek"]
-wynik = 2027-12-31
+wynik = 2028-01-01
 podstawy = [2]
 
 [[rachunek]]
@@ -72,18 +72,3 @@ podstawy = [2, 3]
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B96"
-dzien = 2027-01-02
-skrot = "7d4fb3ea745abc41d0ef3ba47c898ff8abc901ae2d1bca2b8142854e61d26a00"
-podstawy = ["DU/2004/535 art. 31a ust. 2b"]
-rachunek = "Wybór PDOF w lutym 2027 wiąże 12 kolejnych miesięcy, czyli do stycznia 2028 (ust. 2b); rezygnacja z 2027-12-31 wypada w tym okresie, najwcześniej 2028-02-01."
-
-[sprawdzenie.odmowa]
-kod = "vat.kurs_zasada_wiaze"
-pole = "wniosek"
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 31a ust. 2a; DU/2004/535 art. 31a ust. 2c."

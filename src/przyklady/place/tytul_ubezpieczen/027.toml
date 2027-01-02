@@ -1,0 +1,148 @@
+opis = "Zleceniobiorca z prawem do emerytury i działalnością pełną, zlecenie 3000 zł poniżej progu działalności: zlecenie obowiązkowe."
+na_dzien = 2026-03-31
+brak = ["podstawa_innego_tytulu", "dzialalnosc_wczesniejsza"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "UMOWA_ZLECENIA"
+wynagradzany = false
+podstawa = "3000.00"
+wlasny_pracodawca = false
+uczen_lub_student = false
+umowa_uaktywniajaca = false
+data_urodzenia = 1990-06-15
+prawo_do_emerytury = true
+tytul_obcy = "DZIALALNOSC"
+dzialalnosc_ulgowa = false
+dobrowolne_er = false
+dobrowolne_chorobowe = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Pole rodzaj nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "wynagradzany"
+powod = "Pole wynagradzany nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "podstawa"
+powod = "Pole podstawa nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "wlasny_pracodawca"
+powod = "Pole wlasny_pracodawca nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "uczen_lub_student"
+powod = "Pole uczen_lub_student nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "umowa_uaktywniajaca"
+powod = "Pole umowa_uaktywniajaca nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "data_urodzenia"
+powod = "Pole data_urodzenia nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "dzialalnosc_ulgowa"
+powod = "Pole dzialalnosc_ulgowa nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "dobrowolne_er"
+powod = "Pole dobrowolne_er nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 9 ust. 4a"
+cytat = "podlegają obowiązkowo ubezpieczeniom emerytalnemu i rentowym, jeżeli równocześnie nie pozostają w stosunku pracy"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 6 ust. 1 pkt 4"
+cytat = "osobami wykonującymi pracę na podstawie umowy agencyjnej lub umowy zlecenia"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 12 ust. 1"
+cytat = "Obowiązkowo ubezpieczeniu wypadkowemu podlegają osoby podlegające ubezpieczeniom emerytalnemu i rentowym."
+
+[[rachunek]]
+krok = "emerytalne_rentowe"
+dzialanie = "ustal"
+z = ["dane.tytul_obcy", "dane.prawo_do_emerytury"]
+wynik = "OBOWIAZKOWE"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "chorobowe"
+dzialanie = "ustal"
+z = ["krok.emerytalne_rentowe", "dane.dobrowolne_chorobowe"]
+wynik = "BRAK"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "wypadkowe"
+dzialanie = "ustal"
+z = ["krok.emerytalne_rentowe"]
+wynik = true
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "zdrowotne"
+dzialanie = "ustal"
+z = ["dane.tytul_obcy", "dane.prawo_do_emerytury"]
+wynik = true
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "jak_pracownik"
+dzialanie = "ustal"
+z = ["dane.tytul_obcy", "dane.prawo_do_emerytury"]
+wynik = false
+podstawy = [1, 2]
+
+[ustalenia]
+emerytalne_rentowe = "OBOWIAZKOWE"
+chorobowe = "BRAK"
+wypadkowe = true
+zdrowotne = true
+jak_pracownik = false
+
+[autor]
+sesja = "115-U1-Place"
+dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B130"
+dzien = 2027-01-02
+skrot = "b918fd01a87872ad151eca64a9bf8ab7b168efb90623458bd4b9cfc8e8ebf449"
+podstawy = ["DU/1998/887 art. 9 ust. 4a", "DU/1998/887 art. 9 ust. 2c", "DU/1998/887 art. 6 ust. 1 pkt 4", "DU/1998/887 art. 12 ust. 1", "DU/2004/2135 art. 66 ust. 1 pkt 1 lit. e", "DU/2004/2135 art. 69 ust. 1"]
+rachunek = "zleceniobiorca z prawem do emerytury, bez stosunku pracy (tytul_obcy DZIALALNOSC, wlasny_pracodawca = false): emerytalne i rentowe z tej umowy OBOWIAZKOWE (art. 9 ust. 4a); chorobowe BRAK (brak wniosku); wypadkowe i zdrowotne z tej umowy."
+
+[sprawdzenie.ustalenia]
+"emerytalne_rentowe" = "OBOWIAZKOWE"
+"chorobowe" = "BRAK"
+"wypadkowe" = true
+"zdrowotne" = true
+"jak_pracownik" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/887 art. 9 ust. 2c; DU/2004/2135 art. 66 ust. 1 pkt 1 lit. e; DU/2004/2135 art. 69 ust. 1."

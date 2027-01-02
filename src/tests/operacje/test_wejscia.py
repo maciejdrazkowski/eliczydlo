@@ -55,6 +55,10 @@ from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.stan_firmy import sciezka_starej, sciezka_znacznika
 from eliczydlo.strona.aplikacja import utworz
 from eliczydlo.strona.ekrany import EKRANY, Ekran
+from eliczydlo.strona.ekrany.firma_dane import EKRAN_FIRMA_DANE
+from eliczydlo.strona.ekrany.o_programie import EKRAN as EKRAN_O_PROGRAMIE
+from eliczydlo.strona.ekrany.wspolnicy import EKRAN_OSOBY, EKRAN_WSPOLNICY
+from eliczydlo.strona.ekrany.wspolnik_wystapil import EKRAN as EKRAN_WSPOLNIK_WYSTAPIL
 from eliczydlo.strona.firmy import srodowisko_strony
 from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
 from eliczydlo.strona.operacje import _tekst_komorki, podlacz_operacje
@@ -81,6 +85,8 @@ from tests.operacje.przyklad import PrzykladOperacji
 from tests.silnik.przepisy_testowe import PrzepisyTestowe
 
 ID = modul_probny.ID_PRZYKLADU
+# Przygotowanie firmy zapisuje dziennik pod własnym identyfikatorem. Gdyby było pod ID wejścia, odmowa wejścia wyglądałaby jak zapisany skutek.
+ID_PRZYGOTOWANIA = "fedcba9876543210fedcba9876543210"
 CHWILA = datetime(2026, 12, 31, 23, 30, tzinfo=ZoneInfo("Europe/Warsaw"))
 NIP = "1234563218"
 WYKONAWCA = Wykonawca(osoba="Test", wejscie=Wejscie.CLI)
@@ -109,7 +115,20 @@ ZESTAW_PROBNY = Zestaw(
     przyklady=modul_probny.PRZYKLADY,
     ekrany=modul_probny.EKRANY,
 )
-ZESTAW_RDZENU = Zestaw(rejestr=Rejestr(moduly=(rdzen_operacje,)), schemat=None, przyklady=PRZYKLADY_RDZENU)
+# Ekrany rdzenia z programu; każdy ma operację tylko z rdzenia, więc mieszczą się w tym rejestrze
+EKRANY_RDZENU: tuple[Ekran, ...] = (
+    EKRAN_FIRMA_DANE,
+    EKRAN_OSOBY,
+    EKRAN_WSPOLNICY,
+    EKRAN_WSPOLNIK_WYSTAPIL,
+    EKRAN_O_PROGRAMIE,
+)
+ZESTAW_RDZENU = Zestaw(
+    rejestr=Rejestr(moduly=(rdzen_operacje,)),
+    schemat=None,
+    przyklady=PRZYKLADY_RDZENU,
+    ekrany=EKRANY_RDZENU,
+)
 ZESTAW_PRZENIESIENIA = Zestaw(
     rejestr=Rejestr(moduly=(przeniesienie_operacje,)),
     schemat=None,
@@ -220,7 +239,7 @@ _BEZ_NOWEJ_BAZY = frozenset(op.klucz for op in przeniesienie_operacje.OPERACJE)
 def _wzorzec(przyklad: PrzykladOperacji, zestaw: Zestaw, katalog: Path) -> Path:
     config = _zaloz_firme(katalog / "wzorzec" / "firma", zestaw.schemat)
     sr = _srodowisko(przyklad, katalog / "wzorzec", zestaw.rejestr)
-    with sesja(sr, config, WYKONAWCA, tylko_odczyt=False, id_polecenia=ID) as k:
+    with sesja(sr, config, WYKONAWCA, tylko_odczyt=False, id_polecenia=ID_PRZYGOTOWANIA) as k:
         przyklad.przygotuj(k)
         k.conn.commit()
     if przyklad.klucz in _BEZ_NOWEJ_BAZY:
@@ -1234,7 +1253,14 @@ def test_kazdy_modul_spisu_ma_plik_przykladow(modul: types.ModuleType) -> None:
         if blad.name is None or not nazwa.startswith(blad.name):
             raise
         pytest.fail(f"Moduł {modul.__name__} nie ma pliku przykładów {nazwa}")
-    brakujace = _brakujace_przyklady(Rejestr(moduly=(modul,)), cast("tuple[PrzykladOperacji, ...]", przyklady.PRZYKLADY))
+    # Ryczałt cofa wpis przez rdzen.wpis_cofnij, więc jego rejestr musi znać moduł rdzenia. Brakujące przykłady
+    # liczy się tylko dla operacji tego modułu, bo przykłady rdzenia leżą w jego pakiecie.
+    prefiks = modul.__name__.rpartition(".")[0].removeprefix("eliczydlo.moduly.")
+    moduly = (modul, rdzen_operacje) if prefiks == "ryczalt" else (modul,)
+    przyklady_modulu = cast("tuple[PrzykladOperacji, ...]", przyklady.PRZYKLADY)
+    brakujace = tuple(
+        klucz for klucz in _brakujace_przyklady(Rejestr(moduly=moduly), przyklady_modulu) if klucz.startswith(f"{prefiks}.")
+    )
     assert brakujace == (), f"Moduł {modul.__name__}: brak przykładów dla {brakujace}"
 
 

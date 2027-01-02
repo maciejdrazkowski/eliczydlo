@@ -184,8 +184,11 @@ def test_drugie_storno_odmawia_indeks(k: Kontekst) -> None:
     with transakcja(k.conn):
         usluga.stornuj_wpis(k, wpis_id, "pierwsze")
 
-    with pytest.raises(sqlite3.IntegrityError), transakcja(k.conn):
+    # Wyzwalacz odmawia zamiany chronionego wpisu, a usługa zgłasza to jako Odmowa z kodem wyzwalacza.
+    with pytest.raises(Odmowa) as blad, transakcja(k.conn):
         usluga.stornuj_wpis(k, wpis_id, "drugie")
+
+    assert blad.value.kod == "baza.podmiana"
 
 
 def test_brak_pola_w_przepisach_odmawia(k: Kontekst) -> None:

@@ -564,6 +564,12 @@ rodzaj = "T"
 stan_prawny = 2025-08-13
 plik = "akty/DU-2003-2255/DU-2025-1208-T/tekst.txt"
 uwzglednione = []
+[[akt.tekst]]
+eli_tekstu = "DU/2024/323"
+rodzaj = "T"
+stan_prawny = 2024-02-15
+plik = "akty/DU-2003-2255/DU-2024-323-T/tekst.txt"
+uwzglednione = []
 
 [[akt]]
 eli = "DU/2004/1001"

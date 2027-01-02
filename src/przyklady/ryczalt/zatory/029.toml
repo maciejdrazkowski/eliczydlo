@@ -83,17 +83,6 @@ podstawy = []
 sesja = "329-E38-Zatory"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B49"
-dzien = 2027-01-02
-skrot = "d9875aacf2ff87711ed554aed7e53bb6043f5119c49705a8133d976d04106563"
-podstawy = ["DU/1998/930 art. 11 ust. 10 pkt 3"]
-rachunek = "Odmowa: nie ustalam kwot."
-
-[sprawdzenie.odmowa]
-kod = "ryczalt.zator_brak_odpowiedzi"
-pole = "pozycje.0.dzialalnosc_w_polsce"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 11 ust. 10; DU/1998/930 art. 11 ust. 11; DU/1998/930 art. 11 ust. 4; DU/1998/930 art. 11 ust. 5. Tylko drugi rachunek podaje: DU/1998/930 art. 11 ust. 10 pkt 3."

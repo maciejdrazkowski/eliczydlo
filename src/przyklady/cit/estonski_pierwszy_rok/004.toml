@@ -30,6 +30,11 @@ eli = "DU/2026/1585"
 jednostka = "art. 5 ust. 1"
 cytat = "w terminie do dnia 31 stycznia 2027 r."
 
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "§ 5. Jeżeli ostatni dzień terminu przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy, chyba że ustawy podatkowe stanowią inaczej."
+
 [[fakt]]
 id = "sprawozdanie_lat"
 klucz = "cit.estonski_sprawozdanie_przejsciowe"
@@ -80,11 +85,18 @@ wynik = true
 podstawy = [1]
 
 [[rachunek]]
-krok = "termin_sprawozdania"
+krok = "termin_ustawowy"
 dzialanie = "data_roku"
 z = ["na_dzien", "fakt.sprawozdanie_lat", "fakt.sprawozdanie_miesiac", "fakt.sprawozdanie_dzien"]
 wynik = 2027-01-31
 podstawy = [3]
+
+[[rachunek]]
+krok = "termin_sprawozdania"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_ustawowy"]
+wynik = 2027-02-01
+podstawy = [4]
 
 [[rachunek]]
 krok = "przekazane_do_terminu"
@@ -122,17 +134,17 @@ rok_do = 2026-12-31
 sesja = "302-E22-CitEst3"
 dzien = 2027-01-02
 
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2026/1585 art. 4 ust. 2. Tylko drugi rachunek podaje: DU/1992/86 art. 28e ust. 1; DU/1992/86 art. 28e ust. 2; DU/1992/86 art. 28j ust. 1 pkt 7."
+
 [sprawdzenie]
-sesja = "B01"
+sesja = "B136"
 dzien = 2027-01-02
-skrot = "8ffdbbc6b47b81898aaf07457c604377421fda271db2e5c8bb78f533df755a39"
-podstawy = ["DU/1992/86 art. 28e ust. 1", "DU/1992/86 art. 28j ust. 1 pkt 7", "DU/1992/86 art. 28j ust. 5", "DU/1992/86 art. 28e ust. 2", "DU/2026/1585 art. 5 ust. 1"]
-rachunek = "Rok ryczaltu 2026-12-01 - 2026-12-31; warunki wyboru spelnione."
+skrot = "a2a0646f6c7db93e968c7e86c5c128e59f92dda4d1368fc7deaf1ad7c433de04"
+podstawy = ["DU/1992/86 art. 28e ust. 2 (brzmienie sprzed DU/2026/1585)", "DU/1992/86 art. 28j ust. 5 (brzmienie sprzed DU/2026/1585)", "DU/2026/1585 art. 4 ust. 2", "DU/2026/1585 art. 5 ust. 1"]
+rachunek = "wybór od 2026-12-01: księgi zamknięte 2026-11-30, rok ryczałtu 2026-12-01–2026-12-31 (art. 28e ust. 2)."
 
 [sprawdzenie.ustalenia]
 "rok_od" = 2026-12-01
 "rok_do" = 2026-12-31
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2026/1585 art. 4 ust. 2. Tylko drugi rachunek podaje: DU/1992/86 art. 28e ust. 1; DU/1992/86 art. 28e ust. 2; DU/1992/86 art. 28j ust. 1 pkt 7."

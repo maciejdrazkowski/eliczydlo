@@ -38,6 +38,16 @@ bank.rachunek_zmien	nazwa	Nazwa rachunku	nowa
 bank.rachunek_zmien	waluta	Waluta, trzy litery	nowa
 bank.rachunek_zus_ustaw	numer	Numer rachunku	nowa
 bank.rachunek_zus_ustaw	od	Od dnia	nowa
+cit.dokumentacja_tp_dane	od	Początek roku podatkowego	nowa
+cit.dokumentacja_tp_dane	do	Koniec roku podatkowego	nowa
+cit.dokumentacja_tp_dane	mikro_lub_maly	Czy firma jest mikroprzedsiębiorcą albo małym przedsiębiorcą	nowa
+cit.dokumentacja_tp_dane	konsolidacja	Czy sprawozdanie grupy jest konsolidowane	nowa
+cit.dokumentacja_tp_dane	skonsolidowane_sprawozdanie	Czy grupa ma skonsolidowane sprawozdanie finansowe	nowa
+cit.dokumentacja_tp_dane	przychody_grupy	Skonsolidowane przychody grupy w złotych	nowa
+cit.dokumentacja_tp_dane	dzien_ostatniej_analizy	Dzień ostatniej analizy porównawczej	nowa
+cit.dokumentacja_tp_zadanie	od	Początek roku podatkowego	nowa
+cit.dokumentacja_tp_zadanie	do	Koniec roku podatkowego	nowa
+cit.dokumentacja_tp_zadanie	dzien_zadania	Dzień doręczenia żądania	nowa
 cit.pozyczka_dodaj	kierunek	Kierunek pożyczki	nowa
 cit.pozyczka_dodaj	wspolnik_nazwa	Wspólnik	nowa
 cit.pozyczka_dodaj	data	Dzień zawarcia umowy	nowa
@@ -59,6 +69,20 @@ cit.rok_opisz	rodzaj_roku	Rodzaj roku	nowa
 cit.rok_opisz	rodzaj_podatnika	Rodzaj podatnika	nowa
 cit.rok_opisz	dzien_rozpoczecia	Dzień rozpoczęcia działalności	nowa
 cit.rok_opisz	numer_roku	Numer roku od rozpoczęcia działalności	nowa
+cit.transakcja_tp_cofnij	id	Numer transakcji	nowa
+cit.transakcja_tp_cofnij	powod	Powód cofnięcia	nowa
+cit.transakcja_tp_dodaj	od	Początek roku podatkowego	nowa
+cit.transakcja_tp_dodaj	do	Koniec roku podatkowego	nowa
+cit.transakcja_tp_dodaj	nazwa	Nazwa transakcji	nowa
+cit.transakcja_tp_dodaj	rodzaj	Rodzaj transakcji	nowa
+cit.transakcja_tp_dodaj	strona	Strona transakcji	nowa
+cit.transakcja_tp_dodaj	kwota	Kwota bez VAT w walucie dokumentu	nowa
+cit.transakcja_tp_dodaj	waluta	Kod waluty albo PLN	nowa
+cit.transakcja_tp_dodaj	dzien_operacji	Dzień operacji	nowa
+cit.transakcja_tp_dodaj	powiazany	Czy kontrahent jest podmiotem powiązanym	nowa
+cit.transakcja_tp_dodaj	raj	Czy kontrahent jest z kraju stosującego szkodliwą konkurencję podatkową	nowa
+cit.transakcja_tp_dodaj	zwolnienie	Czy transakcja jest zwolniona z dokumentacji	nowa
+cit.transakcja_tp_dodaj	podstawa_zwolnienia	Podstawa zwolnienia	nowa
 faktury.komunikat_cofnij	komunikat_id	Nr komunikatu	nowa
 faktury.komunikat_cofnij	powod	Powód cofnięcia	nowa
 faktury.komunikat_dodaj	rodzaj	Rodzaj komunikatu	nowa
@@ -268,8 +292,8 @@ pit.inwestycja_kwota_cofnij	kwota_id	Numer wpisu kwot	nowa
 pit.inwestycja_kwota_cofnij	powod	Powód cofnięcia	nowa
 pit.inwestycja_kwota_zapisz	inwestycja_id	Numer inwestycji	nowa
 pit.inwestycja_kwota_zapisz	miesiac	Miesiąc, RRRR-MM	nowa
-pit.inwestycja_kwota_zapisz	przychod	Przychód firmy w miesiącu, w złotych z groszami	nowa
-pit.inwestycja_kwota_zapisz	koszty	Koszty firmy w miesiącu, w złotych z groszami	nowa
+pit.inwestycja_kwota_zapisz	przychod	Przychód z działalności objętej decyzją w miesiącu, w złotych z groszami	nowa
+pit.inwestycja_kwota_zapisz	koszty	Koszty z działalności objętej decyzją w miesiącu, w złotych z groszami	nowa
 pit.inwestycja_kwota_zapisz	podatek_zwolniony	Podatek, którego przez zwolnienie nie zapłacą wszyscy wspólnicy, w złotych z groszami	nowa
 pit.inwestycja_kwota_zapisz	na_terenie_z_decyzji	Działalność była na terenie z decyzji	nowa
 pit.inwestycja_kwota_zapisz	obejscie_prawa	Działalność była obejściem prawa	nowa
@@ -327,7 +351,6 @@ pit.zeznanie_kwota_zapisz	wspolnik_id	Wspólnik	nowa
 pit.zeznanie_kwota_zapisz	rodzaj	Rodzaj kwoty	nowa
 pit.zeznanie_kwota_zapisz	kraj	Kraj	nowa
 pit.zeznanie_kwota_zapisz	kwota	Kwota w złotych z groszami	nowa
-pit.zeznanie_kwota_zapisz	zrodlo	Źródło kwoty	nowa
 pit.zeznanie_wyjazd_zapisz	rok	Rok podatkowy	nowa
 pit.zeznanie_wyjazd_zapisz	wspolnik_id	Wspólnik	nowa
 pit.zeznanie_wyjazd_zapisz	dzien	Dzień wyjazdu z Polski	nowa
@@ -514,6 +537,7 @@ rdzen.zawiazanie_zapisz	podpisali_wszyscy	Wniosek podpisali wszyscy członkowie 
 rdzen.zawiazanie_zapisz	odmowa_prawomocna	Dzień prawomocnej odmowy rejestracji	nowa
 rdzen.zawiazanie_zapisz	wklady_wniesione	Dzień ostatniego wkładu pieniężnego	nowa
 rdzen.zawiazanie_zapisz	oswiadczenie	Dzień złożenia oświadczenia zarządu do sądu	nowa
+rdzen.zawiazanie_zapisz	oswiadczenie_dolaczono	Oświadczenie o wkładach dołączono do zgłoszenia, przy wzorcu z dniem wpisu wymagane	nowa
 rdzen.zawies	od	Pierwszy dzień zawieszenia	nowa
 rdzen.zawies	zatrudnienie	Pracownicy w firmie	nowa
 rdzen.zawies	dzien_wznowienia	Pierwszy dzień działania po przerwie	nowa
@@ -600,6 +624,7 @@ vat.kurs_zasada_zmien	zasada	Nowa zasada kursu	nowa
 vat.kurs_zasada_zmien	wniosek	Dzień wyboru albo rezygnacji	nowa
 vat.pojazd_vat26_zapisz	pojazd_id	Pojazd	nowa
 vat.pojazd_vat26_zapisz	dzien	Dzień złożenia VAT-26	nowa
+vat.pojazd_wycofaj	pojazd_id	Pojazd	nowa
 vat.pojazd_zapisz	nr_rejestracyjny	Numer rejestracyjny	nowa
 vat.pojazd_zapisz	nazwa	Marka i model	nowa
 vat.pojazd_zapisz	prywatny	Pojazd jest też używany prywatnie	nowa
@@ -609,6 +634,8 @@ vat.pojazd_zmiana	pojazd_id	Pojazd	nowa
 vat.pojazd_zmiana	zmiana	Zmiana przeznaczenia	nowa
 vat.pojazd_zmiana	dzien	Dzień zmiany	nowa
 vat.pojazd_zmiana	wartosc_poczatkowa	Wartość początkowa pojazdu	nowa
+vat.pojazd_zmiana_wycofaj	zmiana_id	Numer zmiany przeznaczenia	nowa
+vat.pojazd_zmiana_wycofaj	powod	Powód cofnięcia	nowa
 vat.proporcja_zapisz	rok	Rok, za który liczy się proporcja	nowa
 vat.proporcja_zapisz	rodzaj	Rodzaj proporcji	nowa
 vat.proporcja_zapisz	cel	Cel proporcji	nowa
@@ -616,7 +643,7 @@ vat.proporcja_zapisz	licznik	Licznik: obrót z prawem do odliczenia albo wybrana
 vat.proporcja_zapisz	mianownik	Mianownik: cały obrót albo cała miara	nowa
 vat.proporcja_zapisz	niereprezentatywna	Czy dane roku poprzedniego są niereprezentatywne	nowa
 vat.proporcja_zapisz	szacunkowa	Proporcja szacunkowa, tylko przy szacunku	nowa
-vat.proporcja_zapisz	uproszczenie	Czy stosować uproszczenie z art. 90 ust. 10, tylko sprzedaż	nowa
+vat.proporcja_zapisz	uproszczenie	Czy stosować uproszczenie z art. 90 ust. 10	nowa
 vat.proporcja_zapisz	nieodliczony_rok	Podatek naliczony niepodlegający odliczeniu w skali roku, tylko przy uproszczeniu	nowa
 vat.proporcja_zapisz	pierwsze_zastosowanie	Dzień pierwszego zastosowania proporcji szacunkowej	nowa
 vat.proporcja_zapisz	przeslanie_jpk	Dzień przesłania ewidencji, jeżeli jest znany	nowa

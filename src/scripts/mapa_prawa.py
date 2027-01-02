@@ -162,8 +162,8 @@ def bledy_wzmianek(katalog: Path, pominiete: tuple[Pominiete, ...]) -> tuple[str
     for p in pominiete:
         if not p.powod.strip():
             bledy.append(f"{p.plik}: {p.jednostka} w mapa_pominiete.toml bez powodu")
-        numer = numer_jednostki(p.jednostka)
-        if numer is None or numer not in _numery_w_pliku(moduly / p.plik):
+        numer_pominiety = numer_jednostki(p.jednostka)
+        if numer_pominiety is None or numer_pominiety not in _numery_w_pliku(moduly / p.plik):
             bledy.append(f"{p.plik}: {p.jednostka} w mapa_pominiete.toml nie ma już w pliku")
     return tuple(bledy)
 

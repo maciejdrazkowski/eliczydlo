@@ -31,8 +31,10 @@ POWOD_ZMIANY_ODPOWIEDZI = "zmiana odpowiedzi"
 
 def czesci_kosztu(k: Kontekst, dane: DaneKosztu, na_dzien: date) -> tuple[CzescKosztu, ...]:
     cechy = k.firma.na_dzien(na_dzien)
+    # Odpowiedź o rozliczeniu ustala się raz, za rok poniesienia, i obowiązuje wszystkie części. Inaczej lata z innym zapisem zmieniałyby kwotę tego samego kosztu.
+    dane = _z_odpowiedzia(k, cechy, dane, na_dzien.year)
     # Pierwszy wynik pokazuje, od którego roku koszt się potrąca, a okres mówi, dokąd sięga podział.
-    pierwszy_wynik = _licz(k, cechy, _z_rokiem(k, cechy, dane, dane.rok), na_dzien)
+    pierwszy_wynik = _licz(k, cechy, _z_rokiem(dane, dane.rok), na_dzien)
     if not _jest_kosztem(pierwszy_wynik):
         return ()
     if dane.rodzaj is RodzajKosztu.ZANIECHANA_INWESTYCJA and dane.data_zbycia_inwestycji is None:
@@ -99,13 +101,17 @@ def _licz(k: Kontekst, cechy: Cechy, dane: DaneKosztu, dzien: date) -> Obliczeni
 
 
 def _kwota_roku(k: Kontekst, cechy: Cechy, dane: DaneKosztu, rok: int, dzien: date) -> Decimal:
-    return _licz(k, cechy, _z_rokiem(k, cechy, dane, rok), dzien).kwota("koszt_roku").wartosc
+    return _licz(k, cechy, _z_rokiem(dane, rok), dzien).kwota("koszt_roku").wartosc
 
 
-def _z_rokiem(k: Kontekst, cechy: Cechy, dane: DaneKosztu, rok: int) -> DaneKosztu:
-    # Brak odpowiedzi w danych uzupełnia się z zapisu za ten rok, bo odpowiedź dotyczy roku odliczenia.
+def _z_odpowiedzia(k: Kontekst, cechy: Cechy, dane: DaneKosztu, rok: int) -> DaneKosztu:
+    # Brak odpowiedzi w danych uzupełnia się z zapisu za rok poniesienia, a nie za każdy rok części.
     if cechy.ksiega is Ksiega.KPIR and dane.rozliczenie_memorialowe is None:
-        return replace(dane, rok=rok, rozliczenie_memorialowe=rozliczenie_memorialowe(k, rok))
+        return replace(dane, rozliczenie_memorialowe=rozliczenie_memorialowe(k, rok))
+    return dane
+
+
+def _z_rokiem(dane: DaneKosztu, rok: int) -> DaneKosztu:
     return replace(dane, rok=rok)
 
 

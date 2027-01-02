@@ -1,6 +1,6 @@
 """Przykłady jako przypadki porównania. Nie liczy niczego, tylko przekłada kształt."""
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from datetime import date
 from decimal import Decimal
 
@@ -41,11 +41,14 @@ def _pola(p: Przyklad) -> tuple[str, ...]:
 
 
 def _splaszcz(klucz: str, wartosc: WartoscDanej) -> Iterator[tuple[str, str]]:
-    """Lista tabel dostaje numer od zera, bo pozycje są po kolei i tak je czyta nowy silnik."""
+    """Tabela dostaje kropkę przed polami, a lista numer od zera, bo pozycje są po kolei i tak je czyta nowy silnik."""
+    if isinstance(wartosc, Mapping):
+        for pole, w in wartosc.items():
+            yield from _splaszcz(f"{klucz}.{pole}", w)
+        return
     if isinstance(wartosc, tuple):
-        for numer, wiersz in enumerate(wartosc):
-            for pole, w in wiersz.items():
-                yield from _splaszcz(f"{klucz}.{numer}.{pole}", w)
+        for numer, element in enumerate(wartosc):
+            yield from _splaszcz(f"{klucz}.{numer}", element)
         return
     yield klucz, _tekst(wartosc)
 

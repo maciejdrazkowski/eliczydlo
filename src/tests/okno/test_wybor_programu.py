@@ -89,16 +89,34 @@ def test_wiersz_1_flaga_nowe_ksiegi_daje_ekran_ksiag(srodowisko: dict[str, str],
     assert wybierz(("--nowe-ksiegi",), srodowisko, stan) == WyborProgramu(Program.NOWY, None, nowe_ksiegi=True)
 
 
-def test_wiersz_1_wynik_ksiag_daje_ekran_ksiag(srodowisko: dict[str, str], stan: Path) -> None:
+def test_wiersz_1_wynik_ksiag_daje_ekran_ksiag(tmp_path: Path, srodowisko: dict[str, str], stan: Path) -> None:
+    firma = _firma(tmp_path, "a")
+    _rejestr(tmp_path, ((FIRMA_A, firma),))
     stan.mkdir()
-    (stan / "wynik-ksiag.json").write_text("{}", encoding="utf-8")
-    assert wybierz((), srodowisko, stan) == WyborProgramu(Program.NOWY, None, nowe_ksiegi=True)
+    (stan / "wynik-ksiag.json").write_text(json.dumps({"config": str(firma)}), encoding="utf-8")
+    assert wybierz((), srodowisko, stan) == WyborProgramu(Program.NOWY, firma, nowe_ksiegi=True)
 
 
-def test_wiersz_1_zlecenie_ksiag_daje_ekran_ksiag(srodowisko: dict[str, str], stan: Path) -> None:
+def test_wiersz_1_zlecenie_ksiag_daje_ekran_ksiag(tmp_path: Path, srodowisko: dict[str, str], stan: Path) -> None:
+    firma = _firma(tmp_path, "a")
+    _rejestr(tmp_path, ((FIRMA_A, firma),))
     stan.mkdir()
-    (stan / "zlecenie-ksiag.json").write_text("{}", encoding="utf-8")
-    assert wybierz((), srodowisko, stan) == WyborProgramu(Program.NOWY, None, nowe_ksiegi=True)
+    (stan / "zlecenie-ksiag.json").write_text(json.dumps({"config": str(firma)}), encoding="utf-8")
+    assert wybierz((), srodowisko, stan) == WyborProgramu(Program.NOWY, firma, nowe_ksiegi=True)
+
+
+def test_wynik_cudzej_firmy_nie_otwiera_nowego_programu(
+    tmp_path: Path, srodowisko: dict[str, str], stan: Path
+) -> None:
+    # Wynik ksiąg leży w stanie okna dla wszystkich firm. Firma B w starym programie ma dalej stary program.
+    firma_a = _firma(tmp_path, "a")
+    firma_b = _firma(tmp_path, "b", nip=FIRMA_B)
+    _stara_baza(firma_b)
+    _rejestr(tmp_path, ((FIRMA_A, firma_a), (FIRMA_B, firma_b)))
+    stan.mkdir()
+    (stan / "wynik-ksiag.json").write_text(json.dumps({"config": str(firma_a)}), encoding="utf-8")
+    assert wybierz(("--config", str(firma_b)), srodowisko, stan) == WyborProgramu(Program.STARY, firma_b, False)
+    assert wybierz(("--config", str(firma_a)), srodowisko, stan) == WyborProgramu(Program.NOWY, firma_a, True)
 
 
 def test_wiersz_2_serwer_w_oknie_toml_daje_nowy_program(

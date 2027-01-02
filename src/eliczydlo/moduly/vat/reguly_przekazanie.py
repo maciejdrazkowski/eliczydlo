@@ -64,8 +64,10 @@ def _wymagana(wartosc: Decimal | None, pole: str) -> Decimal:
 
 
 def _podstawa_przepis(d: DanePrzekazania) -> Podstawa:
-    # Towar bierze cenę nabycia z art. 29a ust. 2, a usługa koszt świadczenia z art. 29a ust. 5.
-    return VAT_29A_5 if d.rodzaj in _USLUGI else VAT_29A_2
+    # Towar bierze cenę nabycia z art. 29a ust. 2, a usługa i użycie towaru z art. 8 ust. 2 pkt 1 koszt z art. 29a ust. 5.
+    if d.rodzaj in _USLUGI or d.rodzaj is RodzajPrzekazania.UZYCIE_TOWARU:
+        return VAT_29A_5
+    return VAT_29A_2
 
 
 def _sprawdz(d: DanePrzekazania) -> None:
@@ -138,8 +140,9 @@ def _opodatkowane(r: Rachunek, d: DanePrzekazania) -> bool:
                 return False
             return _ma_prawo(d)
         case RodzajPrzekazania.UZYCIE_TOWARU:
+            # Użycie na cele związane z działalnością nie jest użyciem z art. 8 ust. 2 pkt 1, więc VAT nie powstaje.
             # Pojazd z odliczeniem według art. 86a ust. 1 nie podlega opodatkowaniu użycia (art. 8 ust. 5).
-            return _ma_prawo(d) and not d.pojazd_50
+            return _ma_prawo(d) and not d.cel_firmowy and not d.pojazd_50
         case RodzajPrzekazania.USLUGA_CELE_OSOBISTE:
             return True
         case RodzajPrzekazania.USLUGA_INNA:
@@ -165,7 +168,7 @@ def _przepisy(d: DanePrzekazania) -> tuple[Podstawa, ...]:
         case RodzajPrzekazania.USLUGA_CELE_OSOBISTE | RodzajPrzekazania.USLUGA_INNA:
             return (VAT_8_2, _podstawa_przepis(d))
         case RodzajPrzekazania.UZYCIE_TOWARU:
-            return (VAT_7_2, VAT_8_5, _podstawa_przepis(d))
+            return (VAT_7_2, VAT_8_2, VAT_8_5, _podstawa_przepis(d))
         case RodzajPrzekazania.PROBKA:
             return (VAT_7_7, _podstawa_przepis(d))
         case RodzajPrzekazania.PREZENT:

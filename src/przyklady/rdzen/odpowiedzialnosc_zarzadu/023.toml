@@ -1,0 +1,143 @@
+opis = "Podatkowy dług z terminem płatności w czasie członkostwa, egzekucja po odejściu: członek odpowiada 50 000 zł (art. 116 § 2 OP)."
+na_dzien = 2026-11-10
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "PODATKOWY"
+kwota = "50000.00"
+egzekucja_bezskuteczna = true
+w_kadencji = true
+byly_czlonek = true
+wniosek_albo_restrukturyzacja_w_czasie = false
+bez_winy = false
+bez_szkody = false
+wskazano_mienie = false
+egzekucja_przez_zarzad = false
+postepowanie_po_odejsciu = false
+dlug_nie_istnieje = false
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 116 § 1"
+cytat = "odpowiadają solidarnie całym swoim majątkiem członkowie jej zarządu, jeżeli egzekucja z majątku spółki okazała się w całości lub w części bezskuteczna, a członek zarządu:"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 116 § 1"
+cytat = "niezgłoszenie wniosku o ogłoszenie upadłości nastąpiło bez jego winy;"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 116 § 1"
+cytat = "nie wskazuje mienia spółki, z którego egzekucja umożliwi zaspokojenie zaległości podatkowych spółki w znacznej części."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 116 § 1a"
+cytat = "Jeżeli obowiązek zgłoszenia wniosku o ogłoszenie upadłości powstał i istniał wyłącznie w czasie, gdy prowadzona była egzekucja przez zarząd przymusowy albo przez sprzedaż przedsiębiorstwa na podstawie przepisów Kodeksu postępowania cywilnego, uznaje się, że niezgłoszenie wniosku o ogłoszenie upadłości nastąpiło bez winy członka zarządu, o którym mowa w § 1."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 116 § 2"
+cytat = "Odpowiedzialność członków zarządu obejmuje zaległości podatkowe z tytułu zobowiązań, których termin płatności upływał w czasie pełnienia przez nich obowiązków członka zarządu"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 116 § 4"
+cytat = "Przepisy § 1–3 stosuje się również do byłego członka zarządu oraz byłego pełnomocnika lub wspólnika spółki w organizacji."
+
+[[rachunek]]
+krok = "bezskutecznosc"
+dzialanie = "ustal"
+z = ["dane.egzekucja_bezskuteczna"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "w_kadencji"
+dzialanie = "ustal"
+z = ["dane.w_kadencji"]
+wynik = true
+podstawy = [5]
+
+[[rachunek]]
+krok = "wniosek_w_czasie"
+dzialanie = "ustal"
+z = ["dane.wniosek_albo_restrukturyzacja_w_czasie"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "brak_winy"
+dzialanie = "ustal"
+z = ["dane.bez_winy"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "egzekucja_przez_zarzad"
+dzialanie = "ustal"
+z = ["dane.egzekucja_przez_zarzad"]
+wynik = false
+podstawy = [4]
+
+[[rachunek]]
+krok = "wskazano_mienie"
+dzialanie = "ustal"
+z = ["dane.wskazano_mienie"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "do_zaplaty"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "50000.00"
+podstawy = [1, 5, 6]
+
+[[rachunek]]
+krok = "solidarnie"
+dzialanie = "ustal"
+z = ["krok.do_zaplaty"]
+wynik = true
+podstawy = [1]
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera zestaw przepisów Ordynacji, sam nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "byly_czlonek"
+powod = "art. 116 § 4 stosuje te same zasady do byłego członka, więc pole nie zmienia wyniku"
+podstawy = [6]
+
+[[pominiete]]
+pole = "bez_szkody"
+powod = "przy długu podatkowym brak szkody wierzyciela nie zwalnia, art. 116 § 1 tego nie przewiduje"
+podstawy = [1]
+
+[[pominiete]]
+pole = "postepowanie_po_odejsciu"
+powod = "dotyczy tylko długu cywilnego z KSH art. 299"
+podstawy = []
+
+[[pominiete]]
+pole = "dlug_nie_istnieje"
+powod = "dotyczy tylko długu cywilnego z KSH art. 299"
+podstawy = []
+
+[wynik]
+do_zaplaty = "50000.00"
+
+[ustalenia]
+solidarnie = true
+
+[autor]
+sesja = "135-U1-Rdzen2"
+dzien = 2027-01-02

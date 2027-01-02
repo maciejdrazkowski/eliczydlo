@@ -69,21 +69,6 @@ sposob = "ryczalt"
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B50"
-dzien = 2027-01-02
-skrot = "ec9d60cee9a27eeb904099f4c57b1bf74108717063640c5af63b28535edf1766"
-podstawy = ["DU/1998/930 art. 12 ust. 1 pkt 7 lit. f, trzeci tiret"]
-rachunek = "500.00 x 0.03; składnik krótkotrwały (rok lub krócej), bez wycofania"
-
-[sprawdzenie.wynik]
-"przychod_zbycia" = "500.00"
-"stawka" = "0.03"
-
-[sprawdzenie.ustalenia]
-"punkt" = "P7"
-"sposob" = "ryczalt"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 12 ust. 1 pkt 7; DU/1998/930 art. 12 ust. 1 pkt 7 lit. f. Tylko drugi rachunek podaje: DU/1998/930 art. 12 ust. 1 pkt 7 lit. f, trzeci tiret."

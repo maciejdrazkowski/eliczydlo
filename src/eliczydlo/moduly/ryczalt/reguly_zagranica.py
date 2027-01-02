@@ -32,7 +32,9 @@ def dochody_zagraniczne(r: Rachunek, d: DaneZagranicy) -> Obliczenie:
     _sprawdz_kraje(d, powiazanie)
     zero = r.zero("zero", "Zero", _POWOD_ZERA, ())
     ryczalt = r.dana("ryczalt", "Ryczałt przed doliczeniami", d.ryczalt, Jednostka.ZL)
-    razem = r.dana("przychod_razem", "Przychód razem po zatorach", d.przychod_razem, Jednostka.ZL)
+    razem = r.dana(
+        "przychod_przed_odliczeniami", "Przychód razem przed odliczeniami, po zatorach", d.przychod_przed_odliczeniami, Jednostka.ZL
+    )
     doliczenie_dzialalnosci = _wylaczenie(r, d, ZrodloPrzychodu.DZIALALNOSC)
     doliczenie_najmu = _wylaczenie(r, d, ZrodloPrzychodu.NAJEM_PRYWATNY)
     doliczenie = r.suma("doliczenie", "Doliczenie z wyłączenia", doliczenie_dzialalnosci, doliczenie_najmu)
@@ -53,19 +55,13 @@ def dochody_zagraniczne(r: Rachunek, d: DaneZagranicy) -> Obliczenie:
         odliczenie_zagraniczne = r.zero(
             "odliczenie_zagraniczne", "Odliczenie podatku zapłaconego za granicą", _POWOD_BRAK_ODLICZENIA, (PIT_27_9,)
         )
-    # Art. 27g ust. 2 liczy jedną różnicę z całego dochodu, więc doliczenie odejmuje się raz od sumy krajów.
+    # Art. 27g ust. 2 porównuje dwa podatki od tych samych dochodów. Doliczenie z wyłączenia kraju ryczałtu wchodzi
+    # do obu, więc się znosi i nie odejmuje się go od różnicy krajów z odliczeniem.
     if roznice:
-        suma_roznic = r.suma("suma_roznic", "Suma różnic z krajów przed doliczeniem", *roznice)
+        suma_roznic = r.suma("suma_roznic", "Suma różnic z krajów z odliczeniem", *roznice, przepisy=(PIT_27G_1,))
     else:
-        suma_roznic = r.zero("suma_roznic", "Suma różnic z krajów przed doliczeniem", _POWOD_BRAK_ROZNICY, (PIT_27G_2,))
-    roznica_do_ulgi = r.roznica(
-        "roznica_do_ulgi",
-        "Różnica do ulgi po doliczeniu z wyłączenia",
-        suma_roznic,
-        doliczenie_dzialalnosci,
-        przepisy=(PIT_27G_1,),
-    )
-    nieujemna = r.wieksza("roznica_nieujemna", "Różnica do ulgi, nie mniej niż zero", roznica_do_ulgi, zero)
+        suma_roznic = r.zero("suma_roznic", "Suma różnic z krajów z odliczeniem", _POWOD_BRAK_ROZNICY, (PIT_27G_2,))
+    nieujemna = r.wieksza("roznica_nieujemna", "Różnica do ulgi, nie mniej niż zero", suma_roznic, zero)
     limit = r.przepis("pit.ulga_abolicyjna_limit")
     abolicja = r.mniejsza("abolicja", "Ulga abolicyjna", nieujemna, limit, przepisy=(PIT_27G_2,))
     return r.wynik(doliczenie, odliczenie_zagraniczne, abolicja)
@@ -86,7 +82,7 @@ def _sprawdz_kraje(d: DaneZagranicy, powiazanie: bool) -> None:
                     "Sprawdź kraj w rozporządzeniu i odpowiedz.",
                     pole=f"kraje.{indeks}.raj",
                 )
-            if kraj.przychod > d.przychod_razem:
+            if kraj.przychod > d.przychod_przed_odliczeniami:
                 raise ValueError(f"Przychód kraju {kraj.kraj} jest większy niż przychód razem, to błąd programu.")
         elif powiazanie and kraj.punkt4 > 0 and kraj.punkt4_powiazany is not False:
             # Od 2027 r. nadwyżka punktu 4 od podmiotu powiązanego ma własną stawkę, a reguła jej nie dzieli.

@@ -148,6 +148,37 @@ def test_x11_dzialalnosc_zaokragla_w_gore_i_zerowy_mianownik_to_odmowa(k: Kontek
     assert blad.value.kod == "vat.proporcja_bez_obrotu"
 
 
+def test_x13_miara_dzialalnosci_z_groszami_i_ulamkiem_liczy_sie(k: Kontekst) -> None:
+    # Przykład z recenzji: obrót z groszami i miara z ułamkiem. 150 000,50 z 200 000 to 75,00025 %, w górę 76 %.
+    assert _proporcja(k, _dane("150000.50", "200000", rodzaj=RodzajProporcji.DZIALALNOSC)) == Decimal("0.76")
+    assert _proporcja(k, _dane("2.5", "10", rodzaj=RodzajProporcji.DZIALALNOSC)) == Decimal("0.25")
+
+
+@pytest.mark.parametrize(
+    ("licznik", "mianownik", "szacunkowa", "pole"),
+    [
+        ("150000", "100000", None, "licznik"),
+        ("-1", "100000", None, "licznik"),
+        ("1000", "-100000", None, "mianownik"),
+        ("50", "100", "75", "szacunkowa"),
+        ("50", "100", "-0.1", "szacunkowa"),
+    ],
+)
+def test_x14_wartosci_spoza_zakresu_to_odmowa_z_polem(
+    k: Kontekst, licznik: str, mianownik: str, szacunkowa: str | None, pole: str
+) -> None:
+    # Proporcja przekracza 100 %, gdy licznik jest większy od mianownika; szacunek podany jako 75 zamiast 0,75 też.
+    with pytest.raises(Odmowa) as blad:
+        usluga.proporcja(k, _dane(licznik, mianownik, szacunkowa=szacunkowa), DZIEN)
+    assert blad.value.kod == "vat.proporcja_poza_zakresem"
+    assert blad.value.pole == pole
+
+
+def test_x15_szacunek_jako_ulamek_od_zera_do_jednego_przechodzi(k: Kontekst) -> None:
+    assert _proporcja(k, _dane("50", "100", szacunkowa="0.75")) == Decimal("0.75")
+    assert _proporcja(k, _dane("50", "100", szacunkowa="1")) == Decimal("1")
+
+
 def test_x12_firma_zwolniona_nie_liczy_proporcji_za_rok(k: Kontekst) -> None:
     zwolniona = replace(
         k,
@@ -238,3 +269,25 @@ def test_x17_bez_obrotu_za_zakonczony_rok_zostaje_bez_szacunku(k: Kontekst) -> N
         usluga.proporcja(k, d, DZIEN)
     assert blad.value.kod == "vat.proporcja_bez_obrotu"
     assert blad.value.co_dalej == "Podaj dane, z których liczy się proporcję."
+
+
+# Dzień przed 26.08.2026 czyta tekst z 2025 r., który ma te same progi i terminy co tekst z sierpnia 2026 r.
+def test_x18_zawiadomienie_po_pierwszym_zastosowaniu_w_2026_przed_26_08(k: Kontekst) -> None:
+    # Pierwsze zastosowanie 31.01.2026: zawiadomienie do 25. dnia następnego miesiąca, czyli 25.02.2026 (art. 90 ust. 8).
+    d = _dane("50000", "100000", niereprezentatywna=True, szacunkowa="0.60", pierwsze=date(2026, 1, 31))
+    o = usluga.proporcja(k, d, DZIEN)
+    assert o.kwota("proporcja").wartosc == Decimal("0.60")
+    assert o.ustalenie("termin_zawiadomienia").wartosc == date(2026, 2, 25)
+
+
+def test_x19_prog_obrotu_przed_26_08_2026_daje_szacunek(k: Kontekst) -> None:
+    # Obrót 29 999 zł w 2026 r. jest poniżej 30 000 zł z art. 90 ust. 8, więc przyjmuje się proporcję szacunkową.
+    o = usluga.proporcja(k, _dane("15000", "29999", szacunkowa="0.60"), date(2026, 3, 31))
+    assert o.kwota("proporcja").wartosc == Decimal("0.60")
+    assert o.ustalenie("szacunek").wartosc is True
+
+
+def test_x20_uproszczenie_przed_26_08_2026_daje_100_procent_za_zakonczony_rok(k: Kontekst) -> None:
+    # Proporcja 98,001 % z nieodliczonym VAT 9 999 zł jest powyżej 98 % i poniżej 10 000 zł, więc przyjmuje się 100 % (art. 90 ust. 10 pkt 1).
+    d = _dane("98001", "100000", uproszczenie=True, nieodliczony="9999.00", cel=CelProporcji.ZAKONCZONY_ROK)
+    assert usluga.proporcja(k, d, date(2026, 3, 31)).kwota("proporcja").wartosc == Decimal("1")

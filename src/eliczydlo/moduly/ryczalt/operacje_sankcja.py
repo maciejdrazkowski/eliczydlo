@@ -41,7 +41,17 @@ OPERACJE_SANKCJA: tuple[OperacjaSankcji, ...] = (
         wykonaj=usluga_sankcja.pokaz_sankcje,
         pola=(
             PoleWejscia(nazwa="dzien", etykieta="Dzień uzyskania przychodu"),
-            PoleWejscia(nazwa="przychod", etykieta="Przychód, który organ może określić, w złotych z groszami"),
+            PoleWejscia(
+                nazwa="wspolnik_id",
+                etykieta="Wspólnik, tylko w spółce cywilnej",
+                podpowiedz="Bez wskazania podgląd dotyczy firmy.",
+                nieobowiazkowe=True,
+            ),
+            PoleWejscia(
+                nazwa="przychod",
+                etykieta="Przychód, który organ może określić, w złotych z groszami",
+                podpowiedz="Przy wspólniku wpisz jego część przychodu, a ryczałt liczy się od niej.",
+            ),
             PoleWejscia(
                 nazwa="punkt",
                 etykieta="Punkt art. 12 ust. 1",

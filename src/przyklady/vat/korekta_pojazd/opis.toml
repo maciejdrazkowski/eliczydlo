@@ -7,7 +7,7 @@ podatek = "podatek z faktury zakupu pojazdu"
 wartosc_poczatkowa = "wartość początkowa pojazdu; decyduje o progu 15 000 zł"
 miesiac_nabycia = "pierwszy dzień miesiąca nabycia, importu albo oddania do używania"
 miesiac_zmiany = "pierwszy dzień miesiąca zmiany; przykład liczy się na jej koniec"
-udzial_przed = "część podatku odliczona przed zmianą: 1 przy używaniu wyłącznie w działalności, 0,50 przy użytku mieszanym"
+udzial_przed = "część podatku odliczona przed zmianą: 1 przy używaniu wyłącznie w działalności, 0,50 przy użytku mieszanym; przy drugiej i kolejnej zmianie udział po poprzedniej zmianie"
 proporcja = "proporcja z art. 90 zastosowana przy odliczeniu, 1 gdy pełna"
 
 [kwoty]

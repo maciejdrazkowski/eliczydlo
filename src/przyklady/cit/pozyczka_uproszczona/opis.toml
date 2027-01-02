@@ -3,7 +3,7 @@ dzien = "koniec_okresu"
 
 [pola]
 poczatek_roku = "pierwszy dzień roku podatkowego, od którego sprawdza się obowiązek stopy zmiennej"
-dzien_umowy = "dzień zawarcia pożyczki, od którego liczy się okres i limit"
+dzien_umowy = "dzień zawarcia pożyczki, od którego liczy się pięcioletni okres. Limit poziomu liczy się w roku, więc na koniec roku niezależnie od dnia umowy"
 dzien_splaty = "dzień, w którym pożyczka ma być spłacona"
 oprocentowanie_z_obwieszczenia = "czy oprocentowanie ustalono z obwieszczenia ministra finansów"
 stopa_zmienna_co_3_miesiace = "czy stopa jest aktualizowana co najmniej co 3 miesiące, brak gdy nie wiadomo"

@@ -31,7 +31,8 @@ POS_284_1 = Podstawa("DU/2001/627", "art. 284 ust. 1")
 POS_284_2 = Podstawa("DU/2001/627", "art. 284 ust. 2")
 POS_286_1 = Podstawa("DU/2001/627", "art. 286 ust. 1")
 POS_289_1 = Podstawa("DU/2001/627", "art. 289 ust. 1")
-POS_289_1_ZD2 = Podstawa("DU/2001/627", "art. 289 ust. 1 zdanie drugie")
+# Zdanie drugie art. 289 ust. 1 zwalnia z wykazu, gdy każdy rodzaj nie przekracza 100 zł; jednostka to sam ust. 1.
+POS_289_1_ZD2 = Podstawa("DU/2001/627", "art. 289 ust. 1")
 POS_289_2 = Podstawa("DU/2001/627", "art. 289 ust. 2")
 
 # Ustawa o przeciwdziałaniu praniu pieniędzy, DU/2018/723: płatności za towary w gotówce.
@@ -50,7 +51,9 @@ OPL_2_1_1_B = Podstawa("DU/2006/1635", "art. 2 ust. 1 pkt 1 lit. b")
 OPL_6_1_4 = Podstawa("DU/2006/1635", "art. 6 ust. 1 pkt 4")
 OPL_6_2 = Podstawa("DU/2006/1635", "art. 6 ust. 2")
 OPL_ZAL_CZ_IV = Podstawa("DU/2006/1635", "zał. 1 cz. IV")
-OPL_ZAL_CZ_IV_3 = Podstawa("DU/2006/1635", "zał. 1 cz. IV pkt 3")
+# Zwolnienie pełnomocnictwa dla małżonka, wstępnego, zstępnego i rodzeństwa to pkt 3 części IV załącznika.
+# Gramatyka nie zna punktu po części, więc jednostką jest cała część IV.
+OPL_ZAL_CZ_IV_3 = Podstawa("DU/2006/1635", "zał. 1 cz. IV")
 OPL_ZAL_CZ_IV_5 = Podstawa("DU/2006/1635", "zał. 1 cz. IV pkt 5")
 OPL_ZAL_CZ_IV_6 = Podstawa("DU/2006/1635", "zał. 1 cz. IV pkt 6")
 
@@ -61,6 +64,7 @@ DZIEN_OPLATY_PELNOMOCNICTWA_OD = date(2023, 8, 30)
 
 # Kody odmów zgłaszane przez reguły. Rodzaj podany dwa razy nie może się po cichu zsumować.
 KODY_ODMOW: tuple[str, ...] = (
+    "rdzen.prog_srodowiska_za_niski",
     "rdzen.prog_srodowiska_za_wysoki",
     "rdzen.srodowisko_rodzaj_powtorzony",
     "rdzen.brak_pelnomocnika",
@@ -91,6 +95,22 @@ def oplata_srodowiskowa(r: Rachunek, d: DaneSrodowiska) -> Obliczenie:
     prog = prog_ustawowy
     if d.prog_uchwaly is not None:
         uchwala = r.dana("prog_uchwaly", "Próg z uchwały sejmiku", d.prog_uchwaly, Jednostka.ZL)
+        # Sejmik może tylko podnieść próg, więc uchwała niższa od progu ustawowego nie zmienia go i jest odmową.
+        if r.porownaj(
+            "prog_uchwaly_za_niski",
+            "Próg z uchwały poniżej progu ustawowego",
+            uchwala,
+            Relacja.MNIEJSZE,
+            prog_ustawowy,
+            przepisy=(POS_289_2,),
+        ):
+            raise Odmowa(
+                kod="rdzen.prog_srodowiska_za_niski",
+                komunikat="Sejmik może tylko podnieść próg, nie obniżyć go.",
+                co_dalej="Zostaw pole puste albo sprawdź uchwałę sejmiku.",
+                pole="prog_uchwaly",
+                przepisy=(POS_289_2,),
+            )
         podwyzszenie = r.przepis("rdzen.srodowisko_podwyzszenie")
         dodatek = r.iloczyn("prog_podwyzszenie", "Podwyżka progu", prog_ustawowy, podwyzszenie, przepisy=(POS_289_2,))
         prog_maks = r.suma("prog_maks", "Największy dozwolony próg", prog_ustawowy, dodatek, przepisy=(POS_289_2,))
@@ -196,7 +216,7 @@ def gotowka_aml(r: Rachunek, d: DaneGotowki) -> Obliczenie:
             prog,
             przepisy=(AML_2_1_23,),
         ),
-        "Próg jest włączny: od kwoty równej progowi płatność się zgłasza.",
+        "Próg jest włączny: od kwoty równej progowi firma jest instytucją obowiązaną i stosuje środki bezpieczeństwa finansowego.",
         (AML_2_1_23,),
     )
     return r.wynik(euro)

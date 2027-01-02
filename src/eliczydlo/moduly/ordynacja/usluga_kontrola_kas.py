@@ -87,6 +87,7 @@ def lista(k: Kontekst, p: PokazKontroleKas) -> ListaKontroliKas:
     dzis = k.zegar.dzis()
     return ListaKontroliKas(
         wiersze=tuple(_wiersz(kontrola, _prawo(k, kontrola, dzis)) for kontrola in baza.wszystkie(k.conn)),
+        uwagi=(),
     )
 
 

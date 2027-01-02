@@ -187,7 +187,9 @@ def test_10_7_nieodczytany_punkt_jest_w_ostatnim_dziale() -> None:
 
 
 def test_10_8_wejscie_w_zycie_przed_pierwszym_dzialem() -> None:
-    wynik = zu.raport(TYTUL_PROBNY, TEKST_WEJSCIE, AKTY_PROBNE, ())
+    # Zmiana art. 27 ma miejsce w programie, więc trafia do „Do poprawy”; bez miejsca poszłaby do nowych przepisów.
+    miejsce = (Miejsce(RodzajMiejsca.WARTOSC, "pit.k1", PIT_ELI, "art. 27 ust. 1"),)
+    wynik = zu.raport(TYTUL_PROBNY, TEKST_WEJSCIE, AKTY_PROBNE, miejsce)
     linie = wynik.tresc.splitlines()
     assert linie[0] == "Ustawa wchodzi w życie z dniem 1 stycznia 2027 r."
     assert linie[1] == NAGLOWEK_POPRAWA

@@ -41,13 +41,3 @@ dzien = 2027-01-02
 eli = "DU/1998/930"
 jednostka = "art. 8 ust. 1 pkt 4"
 cytat = "wytwarzających wyroby opodatkowane podatkiem akcyzowym, na podstawie odrębnych przepisów, z wyjątkiem wytwarzania energii elektrycznej z odnawialnych źródeł energii;"
-
-[sprawdzenie]
-sesja = "B47"
-dzien = 2027-01-02
-skrot = "194dd9f18db70d5d49b3e9ecea3a56a272eb102f8ce8fe95e530953aacdf3eae"
-podstawy = ["DU/1998/930 art. 8 ust. 1 pkt 4"]
-rachunek = "Wytwarzanie wyłącznie energii z odnawialnych źródeł jest wyjątkiem z art. 8 ust. 1 pkt 4, więc wyłączenia nie ma i ryczałt przysługuje."
-
-[sprawdzenie.ustalenia]
-"przysluguje" = true

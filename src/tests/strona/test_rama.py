@@ -42,6 +42,8 @@ def _pelna_rama() -> Rama:
         tylko_odczyt="Tylko do odczytu.",
         alarm="Stary program dopisał zmiany.",
         srodowisko_testowe=True,
+        # Odsyłacz Więcej jest tylko przy zalogowanej sesji, więc pełna rama jest ramą zalogowanego użytkownika
+        zalogowana=True,
     )
 
 

@@ -22,6 +22,7 @@ from eliczydlo.moduly.ordynacja.dane_decyzja import (
 from eliczydlo.moduly.ordynacja.dane_ulgi import RodzajUlgi
 from eliczydlo.moduly.ordynacja.operacje import OPERACJE
 from eliczydlo.moduly.rdzen import usluga_osoby
+from eliczydlo.moduly.rdzen.dane_osoby import Adres, Rola, ZapiszOsobe
 from eliczydlo.przepisy.zbior import wczytaj
 from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, OkresCech, Opodatkowanie, StatusVat
 from eliczydlo.silnik.kontekst import Kontekst
@@ -38,6 +39,11 @@ RATY_TRZY = (
     NowaRata(nr=2, termin_podany=date(2026, 7, 20), kwota=Decimal("1000")),
     NowaRata(nr=3, termin_podany=date(2026, 8, 20), kwota=Decimal("1000")),
 )
+
+
+BRAK_ADRESU = Adres(None, None, None, None, None, None, None, None)
+PESEL_ANNY = "85030700009"
+PESEL_BEATY = "44051401458"
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,6 +123,25 @@ def _zapisz(
         osoba_id=osoba_id,
     )
     return usluga.zapisz_decyzje(k, polecenie)
+
+
+def _osoba(k: Kontekst, imie: str, pesel: str) -> int:
+    # Decyzja wskazuje osobę kluczem obcym, więc osoba musi leżeć w bazie, a nie tylko w podmianie odczytu.
+    return usluga_osoby.zapisz_osobe(
+        k,
+        ZapiszOsobe(
+            id=None,
+            imie=imie,
+            nazwisko="Testowa",
+            pesel=pesel,
+            data_urodzenia=None,
+            kobieta=None,
+            nip=None,
+            rola=Rola.WSPOLNIK,
+            adres=BRAK_ADRESU,
+            kod_urzedu_skarbowego=None,
+        ),
+    )
 
 
 def _wplac(conn: sqlite3.Connection, rata_id: int, dzien: date, kwota: str, koryguje: int | None = None) -> int:
@@ -344,8 +369,14 @@ def test_5_25_zaleglosc_z_odsetkami_w_racie(conn: sqlite3.Connection) -> None:
 
 
 # 5-26: spółka cywilna, dwóch wspólników, ZALICZKA_PIT 2026-01: obie decyzje zapisane, każda objęta osobno.
-def test_5_26_dwoch_wspolnikow_ma_osobne_decyzje(conn: sqlite3.Connection) -> None:
+def test_5_26_dwoch_wspolnikow_ma_osobne_decyzje(conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch) -> None:
     spolka = _spolka_cywilna(conn)
+    osoby_wspolnikow = {"1": _osoba(spolka, "Anna", PESEL_ANNY), "2": _osoba(spolka, "Beata", PESEL_BEATY)}
+
+    def osoba_wspolnika(_k: Kontekst, wspolnik_id: str | None) -> int | None:
+        return None if wspolnik_id is None else osoby_wspolnikow[wspolnik_id]
+
+    monkeypatch.setattr(usluga, "osoba_wspolnika", osoba_wspolnika)
     raty = (NowaRata(nr=1, termin_podany=date(2026, 5, 20), kwota=Decimal("1000")),)
     for wspolnik in ("1", "2"):
         _zapisz(
@@ -461,6 +492,7 @@ def test_5_32_jedna_rata_objeta_cala_kwota(conn: sqlite3.Connection) -> None:
 # 5-33: sp. z o.o., jedyny wspólnik osoba_id=7, składka 400 w racie; wspolnik_id i osoba_id naraz to odmowa.
 def test_5_33_osoba_skladek_jedynego_wspolnika(conn: sqlite3.Connection) -> None:
     k = _zoo(conn)
+    osoba_id = _osoba(k, "Anna", PESEL_ANNY)
     _zapisz(
         k,
         zobowiazanie=Zobowiazanie67a.SKLADKA_ZDROWOTNA,
@@ -468,14 +500,14 @@ def test_5_33_osoba_skladek_jedynego_wspolnika(conn: sqlite3.Connection) -> None
         kwota=Decimal("400"),
         raty=(NowaRata(nr=1, termin_podany=date(2026, 5, 20), kwota=Decimal("400")),),
         rodzaj=RodzajUlgi.SKLADKA,
-        osoba_id=7,
+        osoba_id=osoba_id,
         termin_pierwotny=date(2026, 5, 20),
     )
     marzec = Okres.miesiac(2026, 3)
-    assert usluga.objete_decyzja(k, Zobowiazanie67a.SKLADKA_ZDROWOTNA, marzec, osoba_id=7) == Decimal("400")
+    assert usluga.objete_decyzja(k, Zobowiazanie67a.SKLADKA_ZDROWOTNA, marzec, osoba_id=osoba_id) == Decimal("400")
     assert usluga.objete_decyzja(k, Zobowiazanie67a.SKLADKA_ZDROWOTNA, marzec) == Decimal("0")
     with pytest.raises(Odmowa) as odczyt:
-        usluga.objete_decyzja(k, Zobowiazanie67a.SKLADKA_ZDROWOTNA, marzec, wspolnik_id="1", osoba_id=7)
+        usluga.objete_decyzja(k, Zobowiazanie67a.SKLADKA_ZDROWOTNA, marzec, wspolnik_id="1", osoba_id=osoba_id)
     assert odczyt.value.kod == "ordynacja.decyzja_dwie_osoby"
     with pytest.raises(Odmowa) as zapis:
         _zapisz(
@@ -486,7 +518,7 @@ def test_5_33_osoba_skladek_jedynego_wspolnika(conn: sqlite3.Connection) -> None
             raty=(NowaRata(nr=1, termin_podany=date(2026, 5, 20), kwota=Decimal("400")),),
             rodzaj=RodzajUlgi.SKLADKA,
             wspolnik_id="1",
-            osoba_id=7,
+            osoba_id=osoba_id,
         )
     assert zapis.value.kod == "ordynacja.decyzja_dwie_osoby"
 

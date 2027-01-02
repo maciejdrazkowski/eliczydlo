@@ -34,7 +34,8 @@ _CZYNNE_ZDARZENIA = (
 )
 _CZYNNE_ZLOZENIA = "z.cofa_id IS NULL AND NOT EXISTS (SELECT 1 FROM zlozenie AS c WHERE c.cofa_id = z.id)"
 
-# Dzień złożenia deklaracji: wcześniejsze z czynnego, nieodrzuconego złożenia i przyjętej wysyłki.
+# Dzień złożenia deklaracji: wcześniejsze z czynnego, nieodrzuconego złożenia i przyjętej wysyłki na produkcji.
+# Z wysyłki to chwila wysłania, a wynik przychodzi później i nie jest chwilą złożenia. Test nie składa deklaracji.
 # Oba zapisy mają chwilę w tym samym formacie UTC, więc MIN wybiera wcześniejszą chwilę.
 _ZLOZONO_DEKLARACJI = """
 SELECT MIN(x.chwila) FROM (
@@ -42,8 +43,9 @@ SELECT MIN(x.chwila) FROM (
     WHERE z.deklaracja_id = d.id AND z.status <> 'odrzucone'
       AND z.cofa_id IS NULL AND NOT EXISTS (SELECT 1 FROM zlozenie AS c WHERE c.cofa_id = z.id)
     UNION ALL
-    SELECT w.zakonczono AS chwila FROM wysylka AS w
+    SELECT COALESCE(w.wyslano, w.zakonczono) AS chwila FROM wysylka AS w
     WHERE w.deklaracja_id = d.id AND w.wynik = 'przyjete'
+      AND w.srodowisko = 'prod' AND w.kanal IN ('JPK', 'EDEKLARACJE', 'ZUS')
 ) AS x
 """
 # Wspólny SELECT deklaracji: odczyt po numerze i lista wydanych dopisują tylko warunek.
@@ -77,9 +79,11 @@ _KOLUMNY_ZLOZENIA = (
     "z.id, z.kanal, z.rodzaj, z.okres, z.zlozono, z.status, z.zrodlo, z.identyfikator, "
     "z.numer_dokumentu, z.kwota_gr, z.deklaracja_id, z.osoba_id, z.uwagi"
 )
-type _WierszWysylki = tuple[int, str, str, str, int | None, int | None, str, str | None, str | None, str | None, str | None]
+type _WierszWysylki = tuple[
+    int, str, str, str, int | None, int | None, str, str | None, str | None, str | None, str | None, str | None
+]
 _KOLUMNY_WYSYLKI = (
-    "w.id, w.kanal, w.srodowisko, w.rodzaj, w.deklaracja_id, w.plik_id, w.rozpoczeto, "
+    "w.id, w.kanal, w.srodowisko, w.rodzaj, w.deklaracja_id, w.plik_id, w.rozpoczeto, w.wyslano, "
     "w.numer_referencyjny, w.zakonczono, w.wynik, w.komunikat"
 )
 
@@ -343,6 +347,7 @@ def _wysylka(wiersz: _WierszWysylki) -> Wysylka:
         deklaracja_id,
         plik_id,
         rozpoczeto,
+        wyslano,
         numer_referencyjny,
         zakonczono,
         wynik,
@@ -356,6 +361,7 @@ def _wysylka(wiersz: _WierszWysylki) -> Wysylka:
         deklaracja_id=deklaracja_id,
         plik_id=plik_id,
         rozpoczeto=datetime.fromisoformat(rozpoczeto),
+        wyslano=None if wyslano is None else datetime.fromisoformat(wyslano),
         numer_referencyjny=numer_referencyjny,
         zakonczono=None if zakonczono is None else datetime.fromisoformat(zakonczono),
         wynik=wynik,
@@ -402,7 +408,7 @@ def _zlozenie(wiersz: _WierszZlozenia) -> Zlozenie:
         kanal=KanalZlozenia(kanal),
         rodzaj=rodzaj,
         okres=okres,
-        zlozono=datetime.fromisoformat(zlozono),
+        zlozono=datetime.fromisoformat(zlozono).astimezone(WARSZAWA),
         status=StatusZlozenia(status),
         zrodlo=ZrodloZlozenia(zrodlo),
         identyfikator=identyfikator,

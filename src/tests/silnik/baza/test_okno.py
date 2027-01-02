@@ -285,3 +285,55 @@ def test_zmien_od_nie_przyjmuje_dat_w_wartosciach(conn: sqlite3.Connection) -> N
 def test_zmien_od_tabeli_spoza_okien_to_blad(conn: sqlite3.Connection) -> None:
     with pytest.raises(ValueError):
         zmien_od(conn, "podmiot", date(2027, 4, 1), {"nip": "1234567890"}, teraz=TERAZ)
+
+
+SPOLKA = {"siedziba": "Kraków", "sad": None, "wklady_niewniesione": 0, "grupa_spolek": None}
+
+
+def _okna_dane_spolki(conn: sqlite3.Connection) -> list[tuple[str, str | None, str]]:
+    wiersze: list[tuple[str, str | None, str]] = conn.execute(
+        'SELECT od, "do", siedziba FROM dane_spolki ORDER BY od'
+    ).fetchall()
+    return wiersze
+
+
+def test_umowa_z_wczesniejsza_data_po_cofnieciu_pozniejszej_zapisuje_sie(conn: sqlite3.Connection) -> None:
+    # Umowa z 10.03 (pomyłka) zostawia okno od 10.03. Po cofnięciu umowa z 1.03 zapisuje siedzibę i kończy się dzień przed oknem.
+    zmien_od(conn, "dane_spolki", date(2026, 3, 10), {**SPOLKA, "siedziba": "Gdańsk"}, teraz=TERAZ)
+
+    numer = zmien_od(conn, "dane_spolki", date(2026, 3, 1), {**SPOLKA, "siedziba": "Kraków"}, teraz=TERAZ)
+
+    assert _okna_dane_spolki(conn) == [
+        ("2026-03-01", "2026-03-09", "Kraków"),
+        ("2026-03-10", None, "Gdańsk"),
+    ]
+    assert numer == conn.execute("SELECT id FROM dane_spolki WHERE od = '2026-03-01'").fetchone()[0]
+
+
+def test_cofnieta_zmiana_nie_blokuje_zmiany_z_wczesniejsza_data(conn: sqlite3.Connection) -> None:
+    # Zmiana na Beta od 1.06 i jej wycofanie zostawiają okno od 1.06 z wartością Alfa.
+    _ustawienie(conn, "firma.nazwa", "2027-01-01", "2027-05-31", "Alfa")
+    wycofana = _ustawienie(conn, "firma.nazwa", "2027-06-01", None, "Alfa")
+
+    numer = zmien_od(conn, "ustawienie", date(2027, 5, 1), {"wartosc": "Beta"}, NAZWA, teraz=TERAZ)
+
+    assert _okna_ustawienia(conn, "firma.nazwa") == [
+        ("2027-01-01", "2027-04-30", "Alfa"),
+        ("2027-05-01", None, "Beta"),
+    ]
+    assert numer == wycofana
+
+
+def test_dwie_cofniete_zmiany_po_kolei_nie_blokuja_cofniecia_pierwszej(conn: sqlite3.Connection) -> None:
+    # Beta od 1.03, Gamma od 1.06; Gamma wycofana zostawia okno od 1.06 z Beta. Wycofanie Bety wraca do Alfa.
+    _ustawienie(conn, "firma.nazwa", "2027-01-01", "2027-02-28", "Alfa")
+    _ustawienie(conn, "firma.nazwa", "2027-03-01", "2027-05-31", "Beta")
+    _ustawienie(conn, "firma.nazwa", "2027-06-01", None, "Beta")
+
+    zmien_od(conn, "ustawienie", date(2027, 3, 1), {"wartosc": "Alfa"}, NAZWA, teraz=TERAZ)
+
+    assert _okna_ustawienia(conn, "firma.nazwa") == [
+        ("2027-01-01", "2027-02-28", "Alfa"),
+        ("2027-03-01", "2027-05-31", "Alfa"),
+        ("2027-06-01", None, "Alfa"),
+    ]

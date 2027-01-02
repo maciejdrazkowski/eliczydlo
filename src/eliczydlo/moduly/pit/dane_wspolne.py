@@ -36,6 +36,8 @@ class Nierezydent:
     przychody_calkowite: Decimal
     certyfikat: bool
     wymiana_informacji: bool
+    # Wspólne rozliczenie (art. 6 ust. 3a i 4g) wymaga zamieszkania w UE, EOG albo Szwajcarii.
+    ue_eog_szwajcaria: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,3 +77,7 @@ class DaneDzieci:
     prawo_pobierania_pozytkow: bool
     rozliczenie_wspolne: bool
     separacja: bool
+    # Jedyny rodzic w rozliczeniu dolicza dochód dziecka w całości (art. 7 ust. 1), bo drugiego rodzica nie ma.
+    jedyny_rodzic: bool
+    # Rodzice będący małżonkami, rozliczani osobno, dzielą dochód dziecka po połowie (art. 7 ust. 2).
+    rodzice_sa_malzonkami: bool

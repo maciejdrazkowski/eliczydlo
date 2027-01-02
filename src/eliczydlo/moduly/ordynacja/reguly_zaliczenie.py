@@ -31,7 +31,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "ordynacja.kwota_ujemna",
 )
 
-# Wpłaty wskazane na te podatki idą tylko na długi tego podatku (art. 62 § 6).
+# Wpłaty wskazane na te podatki idą tylko na długi tego podatku (art. 62).
 _PODATKI_Z_ART_62_6: tuple[PodatekWplaty, ...] = (
     PodatekWplaty.VAT_IMPORT,
     PodatekWplaty.AKCYZA_IMPORT,
@@ -78,7 +78,7 @@ def _termin(dlug: Dlug) -> date:
 
 
 def _kolejnosc(d: DaneZaliczenia) -> tuple[Dlug, ...]:
-    # Zaległości idą przed zobowiązaniami (art. 62 § 1 zdanie drugie i pierwsze), a w każdej grupie wskazany podatek
+    # Zaległości idą przed zobowiązaniami (art. 62), a w każdej grupie wskazany podatek
     # pierwszy. Równe terminy zostają w kolejności z listy, bo sortowanie jest stabilne.
     wskazany = d.wskazany_podatek
     if wskazany in _PODATKI_Z_ART_62_6:
@@ -131,7 +131,7 @@ def _splac(r: Rachunek, dlug: Dlug, zostalo: Kwota) -> tuple[Kwota, Kwota, Kwota
 
 
 def _zero_dlugu(r: Rachunek, dlug: Dlug) -> tuple[Kwota, Kwota]:
-    # Dług na innym podatku niż wskazany w wpłacie nie dostaje nic, więc jego kwoty są zerem z podstawą z art. 62 § 6.
+    # Dług na innym podatku niż wskazany w wpłacie nie dostaje nic, więc jego kwoty są zerem z podstawą z art. 62.
     ident = dlug.id
     na_naleznosc = r.zero(
         f"na_naleznosc@{ident}", f"Należność {ident} bez zaliczenia", "wpłata nie idzie na ten podatek", (OP_62_6,)
@@ -146,7 +146,7 @@ def zaliczenie_wplaty(r: Rachunek, d: DaneZaliczenia) -> Obliczenie:
     _sprawdz(d)
     wplata = r.dana("wplata", "Wpłata", d.wplata, Jednostka.ZL)
     koszty = r.dana("koszty_upomnienia", "Koszty doręczonego upomnienia", d.koszty_upomnienia, Jednostka.ZL)
-    # Koszty upomnienia idą pierwsze (art. 62 § 1a).
+    # Koszty upomnienia idą pierwsze (art. 62).
     na_koszty = r.mniejsza("na_koszty", "Koszty upomnienia z wpłaty", koszty, wplata, przepisy=(OP_62_1A,))
     zostalo = r.roznica("zostalo_po_kosztach", "Wpłata po kosztach upomnienia", wplata, na_koszty, przepisy=(OP_62_1A,))
     rozdzial: dict[str, tuple[Kwota, Kwota]] = {}
@@ -199,7 +199,7 @@ def forma_przy_ksiegach(r: Rachunek, d: DaneFormyZaplaty) -> Obliczenie:
 
 
 def forma_dowolna(r: Rachunek, d: DaneFormyZaplaty) -> Obliczenie:
-    # Ewidencja ryczałtu nie jest księgą rachunkową ani KPiR, więc art. 61 § 1 jej nie obejmuje.
+    # Ewidencja ryczałtu nie jest księgą rachunkową ani KPiR, więc art. 61 jej nie obejmuje.
     r.ustal(
         "dozwolona", "Forma zapłaty dozwolona", True, "Ryczałt z ewidencji nie ma ograniczenia formy zapłaty.", (OP_61_1,)
     )

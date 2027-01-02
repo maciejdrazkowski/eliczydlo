@@ -18,7 +18,7 @@ sposob = "sposób opodatkowania: ryczalt, art_30e albo poza_ryczaltem. Mieszkani
 punkt = "punkt ewidencji, według którego liczy się stawka: P7 albo ZBYCIE_PRAW"
 przed_uplywem = "zbycie mieszkania nastąpiło przed upływem pięciu lat"
 niskocenny_wylaczony = "wartość początkowa nie przekracza 1500 zł, więc składnik jest poza ryczałtem"
-nabyte_przed_2022 = "rzecz po leasingu nabyta do 31.12.2021 r."
+nabyte_przed_2022 = "rzecz po leasingu nabyta do 31.12.2021 r. włącznie; jej zbycie jest poza ryczałtem, bo art. 14 ust. 2 pkt 19 PIT działa dla składników nabytych po tym dniu (DU/2021/2105 art. 51)"
 szesc_lat_trwa = "od pierwszego dnia miesiąca po wycofaniu do zbycia nie upłynęło sześć lat"
 
 [odmowy]

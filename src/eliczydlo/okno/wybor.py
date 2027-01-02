@@ -78,7 +78,7 @@ def wybierz(argv: tuple[str, ...], srodowisko: Mapping[str, str], stan: Path) ->
     wpisy = _wpisy_rejestru(katalog / NAZWA_REJESTRU)
     config = _config_do_otwarcia(_wskazany_config(wynik.config, srodowisko), ostatnia, wpisy)
 
-    if wynik.nowe_ksiegi or (stan / NAZWA_WYNIKU_KSIEG).exists() or (stan / NAZWA_ZLECENIA_KSIEG).exists():
+    if wynik.nowe_ksiegi or _ksiegi_tej_firmy(stan, config):
         return WyborProgramu(Program.NOWY, config, nowe_ksiegi=True)
     if tryb == TRYB_SERWER:
         return WyborProgramu(Program.NOWY, config, nowe_ksiegi=False)
@@ -88,6 +88,23 @@ def wybierz(argv: tuple[str, ...], srodowisko: Mapping[str, str], stan: Path) ->
         return WyborProgramu(Program.STARY, config, nowe_ksiegi=False)
     # Nowa, zagubiona albo bez bazy: nowa strona sama pokaże, co z tą firmą zrobić.
     return WyborProgramu(Program.NOWY, config, nowe_ksiegi=False)
+
+
+def _ksiegi_tej_firmy(stan: Path, config: Path | None) -> bool:
+    # Wynik i zlecenie ksiąg są jedne na stan okna, więc otwierają nowy program tylko firmie, której config zapisano w nich
+    if config is None:
+        return False
+    dla_firmy = config.resolve()
+    return any(_config_ksiegi(stan / nazwa) == dla_firmy for nazwa in (NAZWA_WYNIKU_KSIEG, NAZWA_ZLECENIA_KSIEG))
+
+
+def _config_ksiegi(plik: Path) -> Path | None:
+    try:
+        dane: object = json.loads(plik.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    config = dane.get("config") if isinstance(dane, dict) else None
+    return Path(config).resolve() if isinstance(config, str) and config != "" else None
 
 
 def _parser() -> argparse.ArgumentParser:

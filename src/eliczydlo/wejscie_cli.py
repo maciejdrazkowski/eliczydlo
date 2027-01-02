@@ -297,6 +297,7 @@ def _odmow_zagubiona(config: Path) -> int:
         print(_OPIS_ZAGUBIONEJ)
         print(blad.komunikat)
         print(f"{blad.co_dalej} {_CO_DALEJ_SPRAWDZ_KOPIE} Kopię nowych ksiąg odtworzysz albo zwrócisz plik na miejsce, gdy katalog będzie wskazany.")
+        print(f"Kod: {KOD_ZAGUBIONA}")
         return KOD_ODMOWA
     odmowa = Odmowa(
         kod=KOD_ZAGUBIONA,
@@ -307,6 +308,7 @@ def _odmow_zagubiona(config: Path) -> int:
     )
     print(odmowa.komunikat)
     print(odmowa.co_dalej)
+    print(f"Kod: {odmowa.kod}")
     # Tylko kopie nowych ksiąg. Stare zrzuty starego programu mogą leżeć w tym samym katalogu.
     nazwy = [kopia.nazwa for kopia in kopie(katalog)]
     if nazwy:

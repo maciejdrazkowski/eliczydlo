@@ -1,6 +1,6 @@
 opis = "Oprocentowanie z równą połową złotego przy parzystej części całkowitej: zaokrąglenie w górę."
 na_dzien = 2026-06-15
-brak = ["decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "zeznanie"]
+brak = ["decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "zeznanie", "rok_zeznania"]
 
 [cechy]
 forma = "SPOLKA_ZOO"

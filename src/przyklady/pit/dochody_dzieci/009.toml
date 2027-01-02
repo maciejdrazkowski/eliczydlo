@@ -12,6 +12,8 @@ dochod_dzieci = "10000.00"
 prawo_pobierania_pozytkow = true
 rozliczenie_wspolne = false
 separacja = false
+jedyny_rodzic = false
+rodzice_sa_malzonkami = true
 
 [[pominiete]]
 pole = "dochod_dzieci"
@@ -33,6 +35,16 @@ pole = "separacja"
 powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
 podstawy = []
 
+[[pominiete]]
+pole = "jedyny_rodzic"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "rodzice_sa_malzonkami"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
 [odmowa]
 kod = "przepisy.brak_reguly"
 z = []
@@ -41,17 +53,3 @@ podstawy = []
 [autor]
 sesja = "557-G3-PitB"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B107"
-dzien = 2027-01-02
-skrot = "62658d2c4b22279bac4b888fcc504156df5529452c84573912c457a27a9f4140"
-podstawy = ["DU/1991/350 art. 7 ust. 1–2"]
-rachunek = "Dzień 2025-12-31 przed 2026-01-01; program nie zna przepisu na ten dzień, bez liczenia."
-
-[sprawdzenie.odmowa]
-kod = "przepisy.brak_reguly"
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 7 ust. 1–2."

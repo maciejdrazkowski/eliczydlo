@@ -16,7 +16,9 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from eliczydlo.moduly.rdzen.dane_osoby import Adres, Rola, ZapiszOsobe
+from eliczydlo.moduly.rdzen.dane_zapisy import NowaWplata, RodzajWplaty
 from eliczydlo.moduly.rdzen.usluga_osoby import zapisz_osobe
+from eliczydlo.moduly.rdzen.usluga_zapisy import zapisz_wplate
 from eliczydlo.moduly.zus import usluga_kartoteka
 from eliczydlo.moduly.zus.dane_kartoteka import (
     PodstawaZdrowotnej,
@@ -29,6 +31,7 @@ from eliczydlo.moduly.zus.dane_kartoteka import (
     ZapiszOkresWspolnika,
     ZmianaPodstawy,
 )
+from eliczydlo.moduly.zus.usluga_zaplata import miesiace_rozliczone
 from eliczydlo.przepisy.zbior import ZbiorPrzepisow, wczytaj
 from eliczydlo.silnik import potwierdzenie
 from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, OkresCech, Opodatkowanie, StatusVat
@@ -295,6 +298,113 @@ def test_wspolnik_bez_konca_okresu_jest_odmowa(k: Kontekst) -> None:
             k, _wspolnik_zoo(wlasciciel, trwa=True, do=date(2026, 12, 31))
         )
     assert blad_obu.value.kod == "zus.wspolnik_koniec_okresu"
+
+
+def test_wspolnik_jednoosobowej_zoo_przyjmuje_kod_0543_od_2027(k: Kontekst) -> None:
+    # Kod 0543 (wspólnik jednoosobowej spółki z o.o., załącznik nr 24 do DU/2026/518) był poza wykazem, więc zapis odmawiał kodu.
+    k, wlasciciel = _jdg(k)
+    k = _w_firmie(k, SPOLKA_ZOO)
+    wspolnik = replace(_wspolnik_zoo(wlasciciel), kod_tytulu="0543", od=date(2027, 1, 1))
+    assert _zapisz_wspolnika(k, wspolnik) > 0
+
+
+def _wplac_spolecznych(k: Kontekst, osoba_id: int, miesiace: tuple[str, ...]) -> None:
+    for okres in miesiace:
+        zapisz_wplate(
+            k,
+            NowaWplata(
+                rodzaj=RodzajWplaty.ZUS_SPOLECZNE.value,
+                data=date(2026, 2, 10),
+                okres=okres,
+                kwota=Decimal("1000.00"),
+                osoba_id=osoba_id,
+            ),
+        )
+
+
+def test_zmiana_okresu_wspolnika_sprawdza_miesiace_starego_okresu(k: Kontekst) -> None:
+    # Wspólnik od 1.01.2026 ma wpłaty za 01-05.2026. Poprawka od 1.06.2026 musi je wskazać do korekty.
+    k = _w_firmie(k, SPOLKA_ZOO)
+    wspolnik = _osoba(k, "Anna", PESEL_WLASCICIELA, Rola.WSPOLNIK)
+    okres_id = _zapisz_wspolnika(k, _wspolnik_zoo(wspolnik))
+    _wplac_spolecznych(k, wspolnik, ("2026-01", "2026-02", "2026-03", "2026-04", "2026-05"))
+    podglad = usluga_kartoteka.podglad_zapisz_okres_wspolnika(
+        k, replace(_wspolnik_zoo(wspolnik), id=okres_id, od=date(2026, 6, 1))
+    )
+    assert podglad.do_korekty == tuple(Okres.miesiac(2026, miesiac) for miesiac in range(1, 6))
+    assert podglad.uwagi == ("Za ten miesiąc trzeba złożyć korektę DRA w 7 dni.",)
+
+
+def test_zmiana_osoby_wspolnika_sprawdza_miesiace_poprzedniej_osoby(k: Kontekst) -> None:
+    # Okres przepisany z Anny na Bartosza nie może zgubić miesięcy, które Anna ma opłacone przed zmianą.
+    k = _w_firmie(k, SPOLKA_CYWILNA)
+    anna = _osoba(k, "Anna", PESEL_WLASCICIELA, Rola.WSPOLNIK)
+    bartosz = _osoba(k, "Bartosz", PESEL_WSPOLPRACUJACEJ, Rola.WSPOLNIK)
+    okres_id = _zapisz_wspolnika(k, _wspolnik_zoo(anna))
+    _wplac_spolecznych(k, anna, ("2026-01", "2026-02"))
+    podglad = usluga_kartoteka.podglad_zapisz_okres_wspolnika(
+        k, replace(_wspolnik_zoo(bartosz), id=okres_id)
+    )
+    assert podglad.do_korekty == (Okres.miesiac(2026, 1), Okres.miesiac(2026, 2))
+
+
+# W2: okres sprzed najstarszego tekstu przepisów zapisuje się z uwagą, a dla dni objętych przepisem nic się nie zmienia.
+
+
+def test_okres_sprzed_reguly_chorobowego_zapisuje_sie_z_uwaga(k: Kontekst) -> None:
+    # Firma działa od 1.03.2019. Chorobowe nie ma reguły sprzed 3.04.2024, więc terminu nie sprawdza się, tylko mówi o tym uwaga.
+    k, wlasciciel = _jdg(k)
+    okres = _okres(wlasciciel, od=date(2019, 3, 1), zgloszono=date(2019, 3, 1), zakres=ZAKRES_PELNY)
+    podglad = usluga_kartoteka.podglad_zapisz_okres(k, okres)
+    assert podglad.uwagi == (
+        "Dla 1.03.2019 program nie sprawdza terminu zgłoszenia ani początku chorobowego, bo nie ma tekstu przepisu na ten dzień. "
+        "Najstarszy tekst w programie jest z 3.04.2024.",
+    )
+    assert _zapisz_okres(k, okres) > 0
+
+
+def test_okres_od_2019_bez_konca_zostaje_i_liczy_styczen_2027(k: Kontekst) -> None:
+    # Okres od 1.03.2019 bez końca zapisuje się, a styczeń 2027 z wpłatą liczy się przy nim jak zwykle.
+    k, wlasciciel = _jdg(k)
+    okres_id = _zapisz_okres(k, _okres(wlasciciel, od=date(2019, 3, 1), zgloszono=date(2019, 3, 1), zakres=ZAKRES_PELNY))
+    _wplac_spolecznych(k, wlasciciel, ("2027-01",))
+    styczen = Okres.miesiac(2027, 1)
+    assert [okres.id for okres in usluga_kartoteka.okresy(k, wlasciciel, styczen)] == [okres_id]
+    assert miesiace_rozliczone(k, wlasciciel, styczen) == (styczen,)
+
+
+def test_kod_sprzed_wykazu_zapisuje_sie_tak_jak_podano(k: Kontekst) -> None:
+    # Wykaz kodów zaczyna się 9.01.2025, więc dla okresu zamkniętego w 2023 program nie zna nazwy kodu 0570. Kod zostaje bez zmiany.
+    k, wlasciciel = _jdg(k)
+    okres = _okres(wlasciciel, od=date(2022, 1, 1), do=date(2023, 12, 31), kod_tytulu="0570", zakres=ZAKRES_SPOLECZNY)
+    assert usluga_kartoteka.podglad_zapisz_okres(k, okres).uwagi == (
+        "Wykazu kodów tytułu z dnia 31.12.2023 program nie ma, więc kod 0570 zapisano tak, jak podano, bez sprawdzenia nazwy.",
+    )
+    okres_id = _zapisz_okres(k, okres)
+    zapisane = usluga_kartoteka.okresy(k, wlasciciel, Okres(date(2022, 1, 1), date(2023, 12, 31)))
+    assert [(zapisany.id, zapisany.kod_tytulu) for zapisany in zapisane] == [(okres_id, "0570")]
+
+
+def test_bledny_kod_dnia_objetego_wykazem_jest_odmowa(k: Kontekst) -> None:
+    # Od 9.01.2025 wykaz istnieje, więc kod 9999 spoza niego to nadal odmowa.
+    k, wlasciciel = _jdg(k)
+    blad = _odmowa(k, _okres(wlasciciel, od=date(2025, 3, 1), do=date(2025, 12, 31), kod_tytulu="9999"))
+    assert blad.kod == "zus.kod_tytulu"
+
+
+def test_wspolnik_z_chorobowym_sprzed_reguly_zapisuje_sie_z_uwaga(k: Kontekst) -> None:
+    k, wlasciciel = _jdg(k)
+    k = _w_firmie(k, SPOLKA_ZOO)
+    wspolnik = replace(
+        _wspolnik_zoo(wlasciciel),
+        od=date(2019, 3, 1),
+        chorobowa=True,
+        zgloszono=date(2019, 3, 1),
+    )
+    podglad = usluga_kartoteka.podglad_zapisz_okres_wspolnika(k, wspolnik)
+    assert len(podglad.uwagi) == 1
+    assert podglad.uwagi[0].startswith("Dla 1.03.2019 program nie sprawdza terminu zgłoszenia")
+    assert _zapisz_wspolnika(k, wspolnik) > 0
 
 
 def test_podstawa_kwota_bez_wartosci_jest_odmowa(k: Kontekst) -> None:

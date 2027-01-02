@@ -10,7 +10,7 @@ wyjazd = "dzień wyjazdu i wybór z art. 45 ust. 7a, brak gdy nie wyjeżdża"
 [kwoty]
 
 [ustalenia]
-uznane_za_zlozone = "Dzień uznany za dzień złożenia, gdy zeznanie złożono przed początkiem terminu"
+uznane_za_zlozone = "Dzień, w którym zeznanie uznaje się za złożone. Podaje się go zawsze, gdy w danych jest dzień złożenia, także gdy to ten sam dzień"
 ostatni_dzien = "Ostatni dzień złożenia i zapłaty"
 w_terminie = "Czy zeznanie złożono w terminie"
 termin_korekty_opp = "Ostatni dzień korekty z 1,5 %"

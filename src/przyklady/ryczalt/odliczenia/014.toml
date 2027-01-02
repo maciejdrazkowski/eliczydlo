@@ -119,17 +119,6 @@ eli = "DU/1998/930"
 jednostka = "art. 21 ust. 3"
 cytat = "mogą uwzględniać odliczenia i obniżki, o których mowa w art. 11, z zastrzeżeniem art. 26 ust. 6g, art. 26h ust. 6, art. 26hb ust. 7 i art. 26hd ust. 12"
 
-[sprawdzenie]
-sesja = "B44"
-dzien = 2027-01-02
-skrot = "34a656230eee5e9e65269a501164be1fde0ab9c38ac40593d1eb7760395e86a1"
-podstawy = ["DU/1998/930 art. 11 ust. 3"]
-rachunek = "przychód z części ujemny: D_85 -10"
-
-[sprawdzenie.odmowa]
-kod = "ryczalt.przychod_ujemny"
-pole = "czesci.0.przychod"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 21 ust. 3."

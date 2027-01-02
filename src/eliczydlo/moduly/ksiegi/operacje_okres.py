@@ -48,7 +48,7 @@ _NAZWY_PODSTAWY = (
     (PodstawaZamkniecia.OTWARCIE_LIKWIDACJI, "Otwarcie likwidacji"),
 )
 
-_DANE_OKRESU = (
+_DANE_OKRESU: tuple[KolumnaWyniku[OkresObrotowy], ...] = (
     KolumnaWyniku(nazwa="nazwa", naglowek="Rok"),
     KolumnaWyniku(nazwa="od", naglowek="Od"),
     KolumnaWyniku(nazwa="do", naglowek="Do"),
@@ -227,6 +227,6 @@ OPERACJE: tuple[OperacjaKsiegi, ...] = (
                 ),
             ),
         ),
-        menu=Menu("Księgi", 10),
+        menu=Menu("Księgi", 10, widoczne=usluga.prowadzi_ksiegi_dzis),
     ),
 )

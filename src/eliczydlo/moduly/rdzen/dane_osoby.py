@@ -47,8 +47,9 @@ class DaneOsoby:
     pesel: str | None
     nip: str | None
     rola: Rola
-    data_urodzenia: date
-    kobieta: bool
+    # NULL = nie podano. Osoba z PESEL ma je z numeru, a osoba ze starej bazy bez PESEL nie ma ich wcale.
+    data_urodzenia: date | None
+    kobieta: bool | None
     adres: Adres
     kod_urzedu_skarbowego: str | None
     wycofana: bool
@@ -76,6 +77,8 @@ class ZapiszOsobe:
     adres_zagraniczny: AdresZagraniczny | None = None
     nr_zagraniczny: str | None = None
     kraj_wydania_numeru: str | None = None
+    # Pusta wartość przy zmianie nie kasuje zapisanej. Kasuje ją tylko ta flaga, jak `usun_pkd_pozostale` w firmie.
+    usun_nieobowiazkowe: bool = False
 
 
 @dataclass(frozen=True, slots=True)

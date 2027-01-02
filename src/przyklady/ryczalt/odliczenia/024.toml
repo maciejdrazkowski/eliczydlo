@@ -1,4 +1,4 @@
-opis = "Strata z działalności 500 i terminal 400 zabierają część przychodu z działalności; termomodernizacja 300 mieści się po podziale według art. 11 ust. 3: 100 z działalności i 200 z najmu."
+opis = "Strata z działalności 500 i terminal 400 zabierają część przychodu z działalności. Termomodernizacja 300 zostaje ograniczona do 200: po podziale według przychodów przed stratą (po 1000 zł) na działalność przypada 100, bo tyle zostało po stracie i terminalu, a na najem 100."
 na_dzien = 2026-12-31
 
 [[pominiete]]
@@ -191,15 +191,15 @@ podstawy = [6]
 [[rachunek]]
 krok = "dostepne_ogolne.a"
 dzialanie = "iloczyn"
-z = ["krok.przychod_razem_po_stracie", "krok.przychod_d_bez_tylko"]
-wynik = "150000"
+z = ["krok.przychod_razem", "krok.przychod_d_bez_tylko"]
+wynik = "200000"
 podstawy = [6]
 
 [[rachunek]]
 krok = "dostepne_ogolne"
 dzialanie = "iloraz"
-z = ["krok.dostepne_ogolne.a", "krok.przychod_dzialalnosci_po_stracie"]
-wynik = "300"
+z = ["krok.dostepne_ogolne.a", "krok.przychod_dzialalnosci"]
+wynik = "200"
 podstawy = [6]
 
 [[rachunek]]
@@ -213,34 +213,34 @@ podstawy = [3]
 krok = "termo.reszta"
 dzialanie = "roznica"
 z = ["krok.dostepne_ogolne", "krok.uzyte.zabytki"]
-wynik = "300"
+wynik = "200"
 podstawy = [3]
 
 [[rachunek]]
 krok = "uzyte.termomodernizacja"
 dzialanie = "mniejsza"
 z = ["dane.termomodernizacja", "krok.termo.reszta"]
-wynik = "300"
+wynik = "200"
 podstawy = [3]
 
 [[rachunek]]
 krok = "odliczenia_ogolne"
 dzialanie = "suma"
 z = ["krok.uzyte.zabytki", "krok.uzyte.termomodernizacja"]
-wynik = "300"
+wynik = "200"
 podstawy = []
 
 [[rachunek]]
 krok = "ogolne.D_170.licznik"
 dzialanie = "iloczyn"
-z = ["krok.odliczenia_ogolne", "krok.przychod_dzialalnosci_po_stracie"]
-wynik = "150000"
+z = ["krok.odliczenia_ogolne", "krok.przychod_dzialalnosci"]
+wynik = "200000"
 podstawy = [6]
 
 [[rachunek]]
 krok = "ogolne.D_170.udzial"
 dzialanie = "iloraz"
-z = ["krok.ogolne.D_170.licznik", "krok.przychod_razem_po_stracie"]
+z = ["krok.ogolne.D_170.licznik", "krok.przychod_razem"]
 wynik = "100"
 podstawy = [6]
 
@@ -255,14 +255,14 @@ podstawy = [6]
 krok = "ogolne.N_85.udzial"
 dzialanie = "roznica"
 z = ["krok.odliczenia_ogolne", "krok.ogolne.D_170.udzial"]
-wynik = "200"
+wynik = "100"
 podstawy = [6]
 
 [[rachunek]]
 krok = "ogolne.N_85"
 dzialanie = "suma"
 z = ["krok.uzyte.strata_najmu", "krok.ogolne.N_85.udzial"]
-wynik = "200"
+wynik = "100"
 podstawy = [6]
 
 [[rachunek]]
@@ -290,7 +290,7 @@ podstawy = []
 krok = "po_odliczeniach.N_85"
 dzialanie = "roznica"
 z = ["dane.czesci.1.przychod", "krok.ogolne.N_85"]
-wynik = "800"
+wynik = "900"
 podstawy = []
 
 [wynik]
@@ -303,11 +303,11 @@ podstawy = []
 "uzyte.zdrowotna" = "0"
 "uzyte.terminal" = "400"
 "uzyte.zabytki" = "0"
-"uzyte.termomodernizacja" = "300"
+"uzyte.termomodernizacja" = "200"
 "dostepne_dzialalnosci" = "500"
-"dostepne_ogolne" = "300"
+"dostepne_ogolne" = "200"
 "po_odliczeniach.D_170" = "0"
-"po_odliczeniach.N_85" = "800"
+"po_odliczeniach.N_85" = "900"
 
 [autor]
 sesja = "678-678-R16-S19Przyklady"

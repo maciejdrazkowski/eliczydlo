@@ -9,6 +9,7 @@ import sqlite3
 from datetime import date
 
 from eliczydlo.moduly.vat import baza_wpis as baza
+from eliczydlo.moduly.vat.dane_pojazd import PREFIKS_DOWODU_ZMIANY
 from eliczydlo.moduly.vat.dane_wpis import (
     EwidencjaOkresu,
     KorektaNaliczonego,
@@ -33,13 +34,20 @@ _TABELA = "vat_wpis"
 # Wpis z przekazania cofa się operacją przekazania, bo samo storno zostawiłoby prezent z numerem wystornowanego wpisu.
 _PREFIKS_PREZENTU = "PREZENT-"
 _ZDANIE_PREZENT = "To opodatkowane przekazanie. Cofnij je operacją vat.przekazanie_cofnij."
+# Korekta zmiany przeznaczenia pojazdu cofa się razem z decyzją, bo samo storno zostawiłoby decyzję bez korekty.
+_PREFIKS_ZMIANY = f"{PREFIKS_DOWODU_ZMIANY}-"
+_ZDANIE_ZMIANA = "To korekta zmiany przeznaczenia pojazdu. Cofnij zmianę operacją vat.pojazd_zmiana_wycofaj."
 _ZDANIE_NIE_CZYNNY = "Ten wpis jest już wycofany."
 _RODZAJE_SPRZEDAZY = (RodzajWpisu.SPRZEDAZ, RodzajWpisu.RAPORT_KASY, RodzajWpisu.WEWNETRZNY, RodzajWpisu.DOSTAWA_ART17)
+# Pola podstawy sprzedaży w limicie (art. 113 ust. 1 i 2 ustawy o VAT): bez podatku (K_16, K_18, K_20, K_32) i bez
+# K_11 i K_12, czyli sprzedaży poza terytorium kraju, która nie jest sprzedażą z art. 2 pkt 22. K_10 wchodzi, żeby
+# odmowa rodzaju działała także wtedy, gdy nie ma oznaczenia.
+_POLA_PODSTAWY_SPRZEDAZY = ("K_10", "K_13", "K_14", "K_15", "K_17", "K_19", "K_21", "K_22", "K_31")
 # Zaliczka, reszta po zaliczce i wpisy zbiorcze nie powtarzają faktury, więc nie są sprawdzane.
 _TYPY_BEZ_POWTORKI = ("ZAL", "ROZ")
 _RODZAJE_BEZ_POWTORKI = (RodzajWpisu.ZLE_DLUGI, RodzajWpisu.KOREKTA_NALICZONEGO)
-# Kody oznaczeń tabel sprzedaży i zakupu; wpis może mieć oznaczenie z obu.
-_TABELE_OZNACZEN = ("vat.oznaczenie_sprzedaz", "vat.oznaczenie_zakup")
+# Kody oznaczeń tabel sprzedaży i zakupu oraz GTU; wpis może mieć oznaczenie z każdej z nich.
+_TABELE_OZNACZEN = ("vat.oznaczenie_sprzedaz", "vat.oznaczenie_zakup", "vat.gtu")
 
 
 def _miesiac_tekst(okres: Okres) -> str:
@@ -160,6 +168,8 @@ def powod_nie_wycofac(k: Kontekst, wpis_id: int) -> str | None:
     wpis = _naglowek(k, wpis_id)
     if wpis.dowod.startswith(_PREFIKS_PREZENTU):
         return _ZDANIE_PREZENT
+    if wpis.dowod.startswith(_PREFIKS_ZMIANY):
+        return _ZDANIE_ZMIANA
     if not wpis.czynny:
         return _ZDANIE_NIE_CZYNNY
     return None
@@ -188,6 +198,13 @@ def wycofaj_wpis(k: Kontekst, p: WycofajWpis) -> ZapisanyWpis:
             "Cofnij przekazanie operacją vat.przekazanie_cofnij.",
             pole="wpis_id",
         )
+    if wpis.dowod.startswith(_PREFIKS_ZMIANY):
+        raise Odmowa(
+            "vat.wpis_zmiany_przeznaczenia",
+            "Ten wpis należy do zmiany przeznaczenia pojazdu.",
+            "Cofnij zmianę operacją vat.pojazd_zmiana_wycofaj.",
+            pole="wpis_id",
+        )
     if not wpis.czynny:
         raise Odmowa(
             "vat.wpis_nie_czynny",
@@ -212,7 +229,7 @@ def ewidencja_okresu(k: Kontekst, okres: Okres) -> EwidencjaOkresu:
 
 
 def sprzedaz_wpisana(k: Kontekst, okres: Okres) -> tuple[SprzedazWpisana, ...]:
-    wiersze = baza.sprzedaz_okresu(k.conn, okres, _RODZAJE_SPRZEDAZY)
+    wiersze = baza.sprzedaz_okresu(k.conn, okres, _RODZAJE_SPRZEDAZY, _POLA_PODSTAWY_SPRZEDAZY)
     return tuple(
         SprzedazWpisana(
             wpis_id=wpis_id,

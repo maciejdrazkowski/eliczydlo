@@ -64,15 +64,3 @@ ryczalt_od = 2027-05-10
 [autor]
 sesja = "208-R1-PrzykladyRyczalt"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B14"
-dzien = 2027-01-02
-skrot = "fa34b4aaa6429a9ecd2849b40e13925ec9a96ce1ef71f3c8ebd719b73b659975"
-podstawy = ["DU/1998/930 art. 6 ust. 4 pkt 2", "DU/1998/930 art. 7 ust. 1"]
-rachunek = "Rozpoczęcie działalności bez karty: bez względu na przychody (art. 6 ust. 4 pkt 2); ryczałt od 2027-05-10 (art. 7 ust. 1)."
-
-[sprawdzenie.ustalenia]
-"bez_limitu" = true
-"przysluguje" = true
-"ryczalt_od" = 2027-05-10

@@ -27,7 +27,7 @@ from eliczydlo.przeniesienie.zlecenie import ZlecenieKsiag
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
 from eliczydlo.silnik.zegar import Zegar
-from eliczydlo.strona import nowe_ksiegi, nowe_ksiegi_przelaczenie as przelaczenie
+from eliczydlo.strona import aplikacja, nowe_ksiegi, nowe_ksiegi_przelaczenie as przelaczenie
 from eliczydlo.strona.aplikacja import utworz
 from eliczydlo.strona.straze import Tozsamosc, nazwa_ciastka
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
@@ -361,6 +361,27 @@ def test_serwer_ma_aktualizacje_i_nie_ma_zgody_ani_przelaczenia(tmp_path: Path) 
     assert "/firmy/{id}/nowe-ksiegi/zatwierdz" not in sciezki
     assert "/firmy/{id}/nowe-ksiegi/cofnij" not in sciezki
     assert "/firmy/{id}/nowe-ksiegi/dalej" not in sciezki
+
+
+def test_fabryka_serwera_sklada_trase_aktualizacji_bazy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Przycisk „Zrób kopię i zaktualizuj” na serwerze idzie przez fabrykę dla uvicorn, więc trasa musi być też tam
+    sr = srodowisko_bez_operacji(tmp_path)
+    prawdziwa = aplikacja.utworz
+    monkeypatch.setattr(aplikacja, "zabezpiecz_dziennik", lambda: None)
+    monkeypatch.setattr(aplikacja, "srodowisko_programu", lambda: sr)
+    monkeypatch.setattr(
+        aplikacja, "czytaj_sekcje_strona", lambda _config: SimpleNamespace(origin="https://ksiegi.example")
+    )
+    # Ekrany programowe czytają rejestr z modułami, a ten test sprawdza tylko trasy, więc ekranów nie ma
+    monkeypatch.setattr(aplikacja, "utworz", lambda ust, srodowisko: prawdziwa(ust, srodowisko, ekrany=()))
+    monkeypatch.setenv("ELICZYDLO_REJESTR", str(tmp_path / "podmioty.toml"))
+    monkeypatch.setenv("ELICZYDLO_CONFIG", str(tmp_path / "config.toml"))
+
+    app = aplikacja.utworz_serwerowa()
+
+    sciezki = {getattr(trasa, "path", "") for trasa in app.routes}
+    assert "/firmy/{id}/nowe-ksiegi/aktualizuj" in sciezki
+    assert "/firmy/{id}/nowe-ksiegi/zatwierdz" not in sciezki
 
 
 def test_polecenia_administratora_niosa_skrot_i_id(tmp_path: Path) -> None:

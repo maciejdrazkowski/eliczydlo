@@ -75,3 +75,18 @@ def test_przeksztalcenie_bez_zakazu_zdanie_o_pierwszym_zawiadomieniu_001(k: Kont
     assert wynik.zdanie == "Pierwsze zawiadomienie wysłać najpóźniej 10.05.2027."
     assert _wartosc(wynik, "przeksztalcenie_dozwolone") is True
     assert _wartosc(wynik, "zawiadomienia_wymagane") is True
+
+
+def test_przeksztalcenie_spozniony_pierwsze_i_za_krotki_odstep_pisze_to_w_zdaniu(k: Kontekst) -> None:
+    # KSH art. 560 § 1: pierwsze najpóźniej miesiąc przed uchwałą (10.05.2027), drugie co najmniej dwa tygodnie po pierwszym.
+    # Pierwsze 30.05 jest po terminie, a drugie 31.05 jest przed upływem dwóch tygodni od 30.05 (13.06).
+    wynik = usluga_reorganizacja.przeksztalcenie_plan(
+        k, replace(_dane(), pierwsze=date(2027, 5, 30), drugie=date(2027, 5, 31))
+    )
+    assert wynik.zdanie == (
+        "Pierwsze zawiadomienie wysłać najpóźniej 10.05.2027. "
+        "Pierwsze zawiadomienie przyszło po terminie. "
+        "Drugie zawiadomienie przyszło przed upływem odstępu."
+    )
+    assert _wartosc(wynik, "pierwsze_w_terminie") is False
+    assert _wartosc(wynik, "odstep_zachowany") is False

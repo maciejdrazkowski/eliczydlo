@@ -6,7 +6,8 @@ from datetime import date
 
 from eliczydlo.silnik.podstawa import Podstawa
 
-# Od tej daty znane są przepisy ustawy o rachunkowości, na które powołują się reguły korekt i uproszczeń formy.
+# Od tej daty znane są przepisy ustawy o rachunkowości, na które powołują się reguły korekt i inwentaryzacji.
+# Polityka, ostrożność, uproszczenia formy i dekret zaczynają się wcześniej, od 2.11.2022, i mają własne stałe OD.
 OD = date(2026, 3, 26)
 
 ROK = Podstawa("DU/1994/591", "art. 3 ust. 1 pkt 9")

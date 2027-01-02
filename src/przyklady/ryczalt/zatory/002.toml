@@ -198,20 +198,6 @@ nierozliczone = "0"
 sesja = "329-E38-Zatory"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B49"
-dzien = 2027-01-02
-skrot = "72d708ad397337d4b08299cbb97e8a3da6b0d89b62946ee959611de9bea9001b"
-podstawy = ["DU/1998/930 art. 11 ust. 4 pkt 1", "DU/1998/930 art. 11 ust. 6", "DU/1998/930 art. 11 ust. 10", "DU/1998/930 art. 11 ust. 11"]
-rachunek = "Termin 2026-10-02, 90. dzień 2026-12-31 (rok 2026); nieuregulowana do 2027-04-30: 5000.00 - 1000.00 = 4000.00."
-
-[sprawdzenie.wynik]
-"po_zatorach.D_170" = "4000"
-"zwiekszenia" = "0"
-"zmniejszenia_uzyte" = "1000"
-"reszty_uzyte" = "0"
-"nierozliczone" = "0"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 11 ust. 4; DU/1998/930 art. 11 ust. 5; DU/1998/930 art. 11 ust. 8. Tylko drugi rachunek podaje: DU/1998/930 art. 11 ust. 4 pkt 1."

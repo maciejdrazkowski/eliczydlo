@@ -1,4 +1,4 @@
-opis = "Firma wraca do zasad dochodowych po rezygnacji z 1 lutego 2028 r. i wybiera je ponownie 31 stycznia 2029 r.; nowa zasada wiąże przed upływem 12 miesięcy od obecnej."
+opis = "Firma wraca do zasad dochodowych po rezygnacji z 1 lutego 2028 r., która działa od 1 marca 2028 r., i wybiera je ponownie 31 stycznia 2029 r.; wybór działa od 1 stycznia 2029 r., a wiązanie po rezygnacji trwa do 28 lutego 2029 r., więc odmowa."
 na_dzien = 2029-01-31
 
 [cechy]
@@ -10,8 +10,8 @@ vat = "CZYNNY"
 [dane]
 obecna = "NBP"
 nowa = "PODATEK_DOCHODOWY"
-obecna_od = 2028-02-01
-byla_dochodowa = true
+obecna_od = 2028-03-01
+poczatek_po_dochodowej = 2028-03-01
 wniosek = 2029-01-31
 
 [[fakt]]
@@ -38,7 +38,7 @@ cytat = "W przypadku rezygnacji z zasad przeliczania, o których mowa w ust. 2a,
 [[rachunek]]
 krok = "tryb"
 dzialanie = "ustal"
-z = ["dane.obecna", "dane.nowa", "dane.obecna_od", "dane.byla_dochodowa"]
+z = ["dane.obecna", "dane.nowa", "dane.obecna_od", "dane.poczatek_po_dochodowej"]
 wynik = "WYBOR"
 podstawy = [1]
 
@@ -46,13 +46,13 @@ podstawy = [1]
 krok = "obowiazuje_od"
 dzialanie = "ustal"
 z = ["dane.wniosek"]
-wynik = 2029-01-31
+wynik = 2029-01-01
 podstawy = [2]
 
 [[rachunek]]
 krok = "najwczesniejsza_zmiana"
 dzialanie = "ustal"
-z = ["dane.obecna_od", "fakt.minimum"]
+z = ["dane.poczatek_po_dochodowej", "fakt.minimum"]
 wynik = 2029-03-01
 podstawy = [3]
 
@@ -72,18 +72,3 @@ podstawy = [2, 3]
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B96"
-dzien = 2027-01-02
-skrot = "271da228f435206684e4758298fd16b0fefc235313e056a2e8cebd1e028a1376"
-podstawy = ["DU/2004/535 art. 31a ust. 2c"]
-rachunek = "NBP od 2028-02-01 po rezygnacji: ust. 2c wiąże 12 kolejnych miesięcy od marca 2028 do lutego 2029; wniosek z 2029-01-31 wypada w tym okresie."
-
-[sprawdzenie.odmowa]
-kod = "vat.kurs_zasada_wiaze"
-pole = "wniosek"
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 31a ust. 2a; DU/2004/535 art. 31a ust. 2b."

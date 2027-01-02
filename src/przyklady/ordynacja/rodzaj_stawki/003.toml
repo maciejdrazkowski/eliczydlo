@@ -1,6 +1,6 @@
 opis = "Korekta własna VAT 27.07.2026, zapłata 4.08.2026: korekta w terminie, ale zapłata po 7 dniach, więc stawka podstawowa."
 na_dzien = 2026-08-04
-brak = ["zanizenie", "nalezna"]
+brak = ["zanizenie", "nalezna", "podzielona_platnosc"]
 
 [cechy]
 forma = "JDG"
@@ -112,17 +112,3 @@ dzien = 2027-01-02
 
 [ustalenia]
 rodzaj = "PODSTAWOWA"
-
-[sprawdzenie]
-sesja = "B27"
-dzien = 2027-01-02
-skrot = "88affec71833e8c4f4f99d2f28a4e0047c04fed321339ca606404cd72f4279b5"
-podstawy = ["DU/1997/926 art. 56 § 1 (stawka podstawowa)", "DU/1997/926 art. 56a § 1 pkt 1 (korekta po 6 miesiącach)"]
-rachunek = "termin 2026-01-26 + 6 mies. = 2026-07-26; korekta 2026-07-27 > 2026-07-26; zaplata 2026-08-04 > korekta + 7 dni (2026-08-03) -> PODSTAWOWA"
-
-[sprawdzenie.ustalenia]
-"rodzaj" = "PODSTAWOWA"
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5; DU/1997/926 art. 56a § 1 pkt 1; DU/1997/926 art. 56a § 1 pkt 2. Tylko drugi rachunek podaje: DU/1997/926 art. 56 § 1 (stawka podstawowa); DU/1997/926 art. 56a § 1 pkt 1 (korekta po 6 miesiącach)."

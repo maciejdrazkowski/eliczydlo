@@ -32,6 +32,14 @@ def _zdanie(w: WynikKomunikatu) -> str:
     return w.zdanie
 
 
+_KOLUMNY_KOMUNIKATOW: tuple[KolumnaWyniku[WierszKomunikatu], ...] = (
+    KolumnaWyniku(nazwa="id", naglowek="Nr"),
+    KolumnaWyniku(nazwa="rodzaj", naglowek="Rodzaj", nazwy=_NAZWY_RODZAJU),
+    KolumnaWyniku(nazwa="zamieszczono", naglowek="Zamieszczono"),
+    KolumnaWyniku(nazwa="zakonczono", naglowek="Zakończono", brak="trwa"),
+    KolumnaWyniku(nazwa="zrodlo", naglowek="Źródło"),
+)
+
 # Bez jawnego typu mypy nie wnioskuje typu operacji, której R albo P zostaje Never.
 type OperacjaKomunikatu = (
     Operacja[PokazKomunikaty, ListaKomunikatow, WierszKomunikatu, Never]
@@ -50,13 +58,7 @@ OPERACJE: tuple[OperacjaKomunikatu, ...] = (
         wykonaj=usluga.pokaz,
         pola=(),
         wynik=WynikLista(
-            kolumny=(
-                KolumnaWyniku(nazwa="id", naglowek="Nr"),
-                KolumnaWyniku(nazwa="rodzaj", naglowek="Rodzaj", nazwy=_NAZWY_RODZAJU),
-                KolumnaWyniku(nazwa="zamieszczono", naglowek="Zamieszczono"),
-                KolumnaWyniku(nazwa="zakonczono", naglowek="Zakończono", brak="trwa"),
-                KolumnaWyniku(nazwa="zrodlo", naglowek="Źródło"),
-            ),
+            kolumny=_KOLUMNY_KOMUNIKATOW,
             pusto="Nie ma czynnych komunikatów o awarii KSeF.",
             dodaj="faktury.komunikat_dodaj",
         ),

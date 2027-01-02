@@ -109,7 +109,7 @@ def test_zdanie_pokazu_mowi_wartosc_podstawe_i_stan_prawny(sr: Srodowisko, confi
     wynik = odczytaj(sr, config, WYKONAWCA, op, _pokaz("pit.liniowy_stawka", None, None, date(2026, 12, 31)))
     assert isinstance(op.wynik, WynikKarta)
     zdanie = op.wynik.zdanie(wynik)
-    assert "Wartość 19 % wynika z: art. 30c ust. 1 (DU/1991/350)." in zdanie
+    assert "Wartość 19 % wynika z: art. 30c ust. 1 (DU/1991/350); art. 24 (DU/2003/1956)." in zdanie
     assert f"Stan prawny na {wynik.stan_prawny:%d.%m.%Y}." in zdanie
 
 

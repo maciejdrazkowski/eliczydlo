@@ -5,6 +5,7 @@ dzien = "dzien_zdarzenia"
 termin_platnosci = "ostatni dzień terminu płatności podatku z pisma, przed korektą"
 doreczono_korekte = "dzień doręczenia informacji o korekcie organu; brak, gdy organ nie skorygował pisma"
 wlasna_korekta = "dzień własnej korekty podatnika; brak, gdy podatnik nie korygował"
+korekta_poprawia_blad_organu = "czy własna korekta poprawia błąd z przyczyn po stronie organu (art. 35cb ust. 1 i 3); bez tego własna korekta nie zwalnia z odsetek"
 
 [kwoty]
 

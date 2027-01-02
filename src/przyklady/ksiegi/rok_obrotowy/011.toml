@@ -114,3 +114,18 @@ cytat = "rok kalendarzowy lub inny okres trwający 12 kolejnych pełnych miesię
 eli = "DU/1992/86"
 jednostka = "art. 8 ust. 3"
 cytat = "Okres ten nie może być krótszy niż dwanaście i dłuższy niż dwadzieścia trzy kolejne miesiące kalendarzowe."
+
+[sprawdzenie]
+sesja = "B128"
+dzien = 2027-01-02
+skrot = "4981d7ecd610e19f3b1aa5478da1474a3bbb9c567f8652e692d188a0d5646f70"
+podstawy = ["DU/1994/591 art. 3 pkt 9", "DU/1992/86 art. 8 ust. 3"]
+rachunek = "2027-01-01 do 2027-12-31 = 12 miesiecy; UoR wymaga, aby pierwszy rok po zmianie byl dluzszy niz 12 miesiecy."
+
+[sprawdzenie.odmowa]
+kod = "ksiegi.zle_granice_roku"
+pole = "okres.do"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1994/591 art. 3 ust. 1 pkt 9. Tylko drugi rachunek podaje: DU/1994/591 art. 3 pkt 9."

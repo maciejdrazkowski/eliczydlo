@@ -56,7 +56,8 @@ class PoliczOdsetki:
     termin: date
     zaplata: date
     rodzaj: RodzajStawki
-    bez_odsetek: tuple[OkresBezOdsetek, ...]
+    # Pole nieobowiązkowe musi mieć wartość domyślną, inaczej wejście wymaga go bez względu na `nieobowiazkowe`.
+    bez_odsetek: tuple[OkresBezOdsetek, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

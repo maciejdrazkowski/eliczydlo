@@ -1127,7 +1127,8 @@ def _sprawdz_wejscie[D: DataclassInstance, W, R, P](
             # Rejestr odrzuca `gdy` i `dostepnosc` bez `dzien`, więc nie ma tu czego sprawdzać.
             return None
         dzien = op.dzien(dane)
-        cechy = k.firma.na_dzien(dzien)
+        dzien_cech = dzien if op.dzien_firmy is None else op.dzien_firmy(k, dane)
+        cechy = k.firma.na_dzien(dzien_cech)
         opis = _sprawdz_pola(op.pola, dane, cechy, w_podgladzie=w_podgladzie)
         if opis is not None:
             return opis

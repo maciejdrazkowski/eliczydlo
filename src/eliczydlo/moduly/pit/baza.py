@@ -1,4 +1,4 @@
-"""SQL modułu PIT dla inwestycji zwolnionych: kartoteka decyzji, kwoty miesięczne, pomoc i utrata. Zapisy idą tylko przez te funkcje."""
+"""SQL modułu PIT dla inwestycji zwolnionych i informacji o dochodach: kartoteka decyzji, kwoty miesięczne, pomoc, utrata i informacje. Zapisy idą tylko przez te funkcje."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 
+from eliczydlo.moduly.pit.dane_informacje import DodajInformacje, InformacjaPit, RodzajInformacji, ZrodloInformacji
 from eliczydlo.moduly.pit.dane_inwestycje import KwotyMiesiaca, PodstawaZwolnienia, RodzajPomocy
 from eliczydlo.silnik.baza.chwila import chwila_utc
 from eliczydlo.silnik.baza.klasy import SqlWartosc
@@ -244,6 +245,74 @@ def dzien_utraty(conn: sqlite3.Connection, inwestycja_id: int) -> date | None:
         (inwestycja_id,),
     ).fetchone()
     return None if wiersz is None or wiersz[0] is None else date.fromisoformat(wiersz[0])
+
+
+_WierszInformacji = tuple[int, int, str, str, str, str, int, int, int, int, int | None, str | None]
+
+
+def _informacja(wiersz: _WierszInformacji) -> InformacjaPit:
+    (id_, rok, rodzaj, platnik_nazwa, platnik_nip, zrodlo, przychod, koszty, zaliczka, skladki, zwolnione, uwagi) = wiersz
+    przychod_zl = z_groszy(przychod)
+    koszty_zl = z_groszy(koszty)
+    return InformacjaPit(
+        id=id_,
+        rok=rok,
+        rodzaj=RodzajInformacji(rodzaj),
+        platnik_nazwa=platnik_nazwa,
+        platnik_nip=platnik_nip,
+        zrodlo=ZrodloInformacji(zrodlo),
+        przychod=przychod_zl,
+        koszty=koszty_zl,
+        # Dochód przed zwolnieniem, może być ujemny.
+        dochod=przychod_zl - koszty_zl,
+        zaliczka=z_groszy(zaliczka),
+        skladki_spoleczne=z_groszy(skladki),
+        zwolnione=None if zwolnione is None else z_groszy(zwolnione),
+        uwagi=uwagi,
+    )
+
+
+def dodaj_informacje(conn: sqlite3.Connection, osoba_id: int | None, p: DodajInformacje, teraz: datetime) -> int:
+    kursor = conn.execute(
+        "INSERT INTO informacja_pit (rok, osoba_id, rodzaj, platnik_nazwa, platnik_nip, zrodlo, przychod_gr, "
+        "koszty_gr, zaliczka_gr, skladki_spoleczne_gr, zwolnione_gr, uwagi, utworzono) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            p.rok,
+            osoba_id,
+            p.rodzaj.value,
+            p.platnik_nazwa,
+            p.platnik_nip,
+            p.zrodlo.value,
+            na_grosze(p.przychod),
+            na_grosze(p.koszty),
+            na_grosze(p.zaliczka),
+            na_grosze(p.skladki_spoleczne),
+            None if p.zwolnione is None else na_grosze(p.zwolnione),
+            p.uwagi,
+            chwila_utc(teraz),
+        ),
+    )
+    return int(kursor.lastrowid or 0)
+
+
+def wycofaj_informacje(conn: sqlite3.Connection, informacja_id: int, teraz: datetime) -> bool:
+    # Warunek `wycofano IS NULL` nie pozwala wycofać dwa razy. Wiersz zostaje w bazie.
+    kursor = conn.execute(
+        "UPDATE informacja_pit SET wycofano = ? WHERE id = ? AND wycofano IS NULL",
+        (chwila_utc(teraz), informacja_id),
+    )
+    return kursor.rowcount > 0
+
+
+def czynne_informacje(conn: sqlite3.Connection, rok: int, osoba_id: int | None) -> tuple[InformacjaPit, ...]:
+    wiersze: list[_WierszInformacji] = conn.execute(
+        "SELECT id, rok, rodzaj, platnik_nazwa, platnik_nip, zrodlo, przychod_gr, koszty_gr, zaliczka_gr, "
+        "skladki_spoleczne_gr, zwolnione_gr, uwagi FROM informacja_pit "
+        "WHERE rok = ? AND osoba_id IS ? AND wycofano IS NULL ORDER BY id",
+        (rok, osoba_id),
+    ).fetchall()
+    return tuple(_informacja(wiersz) for wiersz in wiersze)
 
 
 # Wpis odliczenia, cofnięcie i zapisany wiersz się nie zmieniają: zmiana to nowy wiersz z `cofa_id`.

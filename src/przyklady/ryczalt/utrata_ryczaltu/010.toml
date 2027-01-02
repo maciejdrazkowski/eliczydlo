@@ -41,13 +41,3 @@ dzien = 2027-01-02
 eli = "DU/1998/930"
 jednostka = "art. 8 ust. 1 pkt 5"
 cytat = "jeżeli małżonek lub małżonkowie przed zmianą opłacali z tytułu prowadzenia tej działalności podatek dochodowy na ogólnych zasadach."
-
-[sprawdzenie]
-sesja = "B47"
-dzien = 2027-01-02
-skrot = "a327116e981054f56cec9bd05f98b85f70e8997ec26511886eb2e8322d3a9e20"
-podstawy = ["DU/1998/930 art. 8 ust. 1 pkt 5"]
-rachunek = "Małżonek przed zmianą nie płacił podatku na ogólnych zasadach, więc art. 8 ust. 1 pkt 5 nie wyłącza ryczałtu."
-
-[sprawdzenie.ustalenia]
-"przysluguje" = true

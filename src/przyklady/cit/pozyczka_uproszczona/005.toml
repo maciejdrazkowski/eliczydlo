@@ -139,12 +139,16 @@ uproszczenie = true
 sesja = "94-W5-PrzykladyA"
 dzien = 2027-01-02
 
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 11n pkt 12; DU/2026/1585 art. 4 ust. 2 pkt 1."
+
 [sprawdzenie]
-sesja = "B62"
+sesja = "B136"
 dzien = 2027-01-02
-skrot = "9d896b43aa57c1fa03d0f751849eadc1b0ddef2ed5bc2696a17a11706aaf33b8"
-podstawy = ["DU/1992/86 art. 11g ust. 1 pkt 1", "DU/1992/86 art. 11g ust. 1 pkt 2", "DU/1992/86 art. 11g ust. 1 pkt 3", "DU/1992/86 art. 11g ust. 1 pkt 4", "DU/1992/86 art. 11g ust. 1 pkt 5"]
-rachunek = "Pkt 3: spłata 2031-05-31 przypada przed końcem 5 lat od 2026-06-01; pkt 1, 2, 4, 5 spełnione. Uproszczenie tak."
+skrot = "7b71900c063ba5d9c5db608e2c616279f201648e7bd93b022c9a58d33dc28c92"
+podstawy = ["DU/1992/86 art. 11g ust. 1 pkt 1–5"]
+rachunek = "poziom 20000000 zł ≤ 20000000; spłata 2031-05-31 ≤ 2031-06-01 (5 lat od 2026-06-01); inne opłaty: nie; pożyczkodawca z raju: nie → uproszczenie tak."
 
 [sprawdzenie.ustalenia]
 "okres_w_granicy" = true
@@ -153,7 +157,3 @@ rachunek = "Pkt 3: spłata 2031-05-31 przypada przed końcem 5 lat od 2026-06-01
 "oprocentowanie_z_obwieszczenia" = true
 "pozyczkodawca_spoza_raju" = true
 "uproszczenie" = true
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 11n pkt 12; DU/2026/1585 art. 4 ust. 2 pkt 1."

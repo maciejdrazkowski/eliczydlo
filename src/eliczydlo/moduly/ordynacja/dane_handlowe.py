@@ -30,12 +30,13 @@ class PoliczDlugHandlowy:
     swiadczenie: Decimal
     wymagalne_od: date
     zaplacono: date
-    wplaty: tuple[WplataDluznika, ...]
     dluznik: RodzajDluznika
     spelniono_swiadczenie: bool
     obie_strony_objete: bool
     upadlosc_lub_restrukturyzacja: bool
     wyzsza_stopa_umowna: bool
+    # Wpłaty są nieobowiązkowe, więc mają wartość domyślną i stoją na końcu, po polach wymaganych.
+    wplaty: tuple[WplataDluznika, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

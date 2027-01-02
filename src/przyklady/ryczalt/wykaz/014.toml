@@ -22,7 +22,7 @@ wartosc_poczatkowa = "20000.00"
 stawka_amortyzacji = "0.14"
 numer_dokumentu = "PT 2"
 rodzaj_dokumentu = "protokół"
-data_uzyskania = 2026-01-02
+data_uzyskania = 2026-01-01
 
 [[podstawa]]
 eli = "DU/2025/1294"
@@ -110,16 +110,6 @@ podlega = true
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B48"
-dzien = 2027-01-02
-skrot = "2d7ff38deb48e1714f658bddd9d971be37a19c660ec6b6fd721e5e0dc8b9c304"
-podstawy = ["DU/2025/1294 § 8 ust. 1 pkt 2 lit. c–e, pkt 3–6", "DU/1991/350 art. 22a ust. 1"]
-rachunek = "wytworzenie, wartość 20000.00 zł; dane kompletne; wprowadzono 2026-01-01 – pierwszy dzień DU/2025/1294 (§ 12) → podlega."
-
-[sprawdzenie.ustalenia]
-"podlega" = true
 
 [uzgodnienie]
 sesja = "0-Main"

@@ -22,6 +22,7 @@ from eliczydlo.moduly.pit.dane_inwestycje import (
     WierszZwolnienia,
 )
 from eliczydlo.moduly.pit.reguly_inwestycje import ZWOLNIENIE_PSI, ZWOLNIENIE_SSE
+from eliczydlo.moduly.pit.usluga_zeznanie_termin import dzien_cech
 from eliczydlo.moduly.rdzen import usluga_osoby
 from eliczydlo.silnik import dziennik
 from eliczydlo.silnik.firma import Cechy
@@ -73,7 +74,7 @@ def zwolnienie_roku_inwestycji(
         return ()
     rok = okres.od.year
     na_dzien = date(rok, 12, 31)
-    cechy = _cechy(k, wspolnik_id, na_dzien)
+    cechy = _cechy(k, wspolnik_id, rok)
     udzial = _udzial_na(k, wspolnik_id, rok)
     sse_obowiazuje = k.przepisy.obowiazuje("pit.sse_okres", na_dzien).obowiazuje
     wynik: list[ZwolnienieInwestycji] = []
@@ -321,18 +322,24 @@ def _udzial_na(k: Kontekst, wspolnik_id: str | None, rok: int) -> Callable[[date
     okna = usluga_osoby.okna_osoby(k, osoba_id, rok)
 
     def udzial(koniec: date) -> tuple[int, int]:
+        # Okno na koniec miesiąca ma pierwszeństwo. Gdy wspólnik odszedł w połowie miesiąca, miesiąc liczy się według okna, które obejmuje jego początek.
         for okno in okna:
             if okno.od <= koniec and (okno.do is None or koniec <= okno.do):
+                return okno.licznik, okno.mianownik
+        poczatek_miesiaca = koniec.replace(day=1)
+        for okno in okna:
+            if okno.od <= koniec and okno.do is not None and okno.do >= poczatek_miesiaca:
                 return okno.licznik, okno.mianownik
         return 0, 1
 
     return udzial
 
 
-def _cechy(k: Kontekst, wspolnik_id: str | None, dzien: date) -> Cechy:
+def _cechy(k: Kontekst, wspolnik_id: str | None, rok: int) -> Cechy:
+    # Wspólnik, który odszedł w roku, nie ma cech na koniec roku, więc cechy bierze się z dnia jego członkostwa.
     if wspolnik_id is None:
-        return k.firma.na_dzien(dzien)
-    return k.firma.cechy_wspolnika(wspolnik_id, dzien)
+        return k.firma.na_dzien(date(rok, 12, 31))
+    return k.firma.cechy_wspolnika(wspolnik_id, dzien_cech(k, wspolnik_id, rok))
 
 
 def _sprawdz_okres(okres: Okres) -> None:

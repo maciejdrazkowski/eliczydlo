@@ -1,4 +1,4 @@
-opis = "Składnik niskocenny bez wartości początkowej nie wchodzi do wykazu, jak dotychczas; próg się nie sprawdza."
+opis = "Składnik niskocenny bez wartości początkowej: nie wiadomo, czy mieści się w 10 000 zł, więc program odmawia."
 na_dzien = 2026-03-31
 brak = ["wartosc_z_art_22g_ust_10", "wartosc_poczatkowa"]
 
@@ -28,17 +28,10 @@ eli = "DU/1991/350"
 jednostka = "art. 22d ust. 1"
 cytat = "Podatnicy mogą nie dokonywać odpisów amortyzacyjnych od składników majątku, o których mowa w art. 22a i 22b, których wartość początkowa, określona zgodnie z art. 22g, nie przekracza 10 000 zł"
 
-[[podstawa]]
-eli = "DU/1991/350"
-jednostka = "art. 22d ust. 2"
-cytat = "Składniki majątku, o których mowa w art. 22a–22c, z wyłączeniem składników wymienionych w ust. 1, wprowadza się do ewidencji środków trwałych oraz wartości niematerialnych i prawnych zgodnie z art. 22n"
-
-[[rachunek]]
-krok = "podlega"
-dzialanie = "ustal"
-z = ["dane.grupa"]
-wynik = false
-podstawy = [1, 2]
+[[pominiete]]
+pole = "grupa"
+powod = "grupę podał podatnik, a o wyłączeniu decyduje wartość"
+podstawy = []
 
 [[pominiete]]
 pole = "rodzaj"
@@ -100,8 +93,11 @@ pole = "data_uzyskania"
 powod = "nie wchodzi do wyniku tego przykładu"
 podstawy = []
 
-[ustalenia]
-podlega = false
+[odmowa]
+kod = "ryczalt.wykaz_brak_danych"
+pole = "wartosc_poczatkowa"
+z = ["dane.wartosc_poczatkowa"]
+podstawy = [1]
 
 [autor]
 sesja = "517-P47-Ryczalt"

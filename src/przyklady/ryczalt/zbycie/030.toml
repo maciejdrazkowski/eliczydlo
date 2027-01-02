@@ -69,21 +69,6 @@ sposob = "ryczalt"
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B50"
-dzien = 2027-01-02
-skrot = "b7cbe2f24b52846a0a72959417e995b05f41fbbdcf242413db406cd296956da9"
-podstawy = ["DU/1998/930 art. 12 ust. 1 pkt 7 lit. f", "DU/1998/930 art. 12 ust. 5 i ust. 14"]
-rachunek = "40000.00 x 0.03 dla całej spółki cywilnej; udział każdego wspólnika proporcjonalnie do prawa do zysku"
-
-[sprawdzenie.wynik]
-"przychod_zbycia" = "40000.00"
-"stawka" = "0.03"
-
-[sprawdzenie.ustalenia]
-"punkt" = "P7"
-"sposob" = "ryczalt"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 12 ust. 1 pkt 7. Tylko drugi rachunek podaje: DU/1998/930 art. 12 ust. 5 i ust. 14."

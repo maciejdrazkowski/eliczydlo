@@ -72,20 +72,6 @@ sposob = "poza_ryczaltem"
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B50"
-dzien = 2027-01-02
-skrot = "fcb1d22e7aefa7ab9ad111adf0932118be69b50ed2bc8e6ad0fc605699417ff4"
-podstawy = ["DU/1998/930 art. 12 ust. 1 pkt 7 lit. f, drugi tiret"]
-rachunek = "Wartość początkowa 1500.00 nie przekracza 1500 zł, składnik poza ryczałtem; kwoty 0.00"
-
-[sprawdzenie.wynik]
-"przychod_zbycia" = "0.00"
-
-[sprawdzenie.ustalenia]
-"niskocenny_wylaczony" = true
-"sposob" = "poza_ryczaltem"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 12 ust. 1 pkt 7 lit. f. Tylko drugi rachunek podaje: DU/1998/930 art. 12 ust. 1 pkt 7 lit. f, drugi tiret."

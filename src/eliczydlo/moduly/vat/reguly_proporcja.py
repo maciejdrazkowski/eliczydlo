@@ -30,6 +30,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "vat.proporcja_szacunkowa_brak",
     "vat.proporcja_bez_obrotu",
     "vat.nieodliczony_nieznany",
+    "vat.proporcja_poza_zakresem",
 )
 
 
@@ -44,12 +45,13 @@ def _podstawa(rodzaj: RodzajProporcji) -> Podstawa:
 
 
 def _jednostka_miary(rodzaj: RodzajProporcji) -> Jednostka:
-    # Sprzedaż liczy się w złotych. Miara działalności z art. 86 ust. 2c nie ma jednostki w danych, więc idzie jako liczba.
+    # Sprzedaż liczy się w złotych. Miara działalności z art. 86 ust. 2c to liczba osób, godzin, obrót albo powierzchnia,
+    # więc nie ma jednej jednostki; liczba bez jednostki przyjmuje zarówno kwoty z groszami, jak i ułamki.
     match rodzaj:
         case RodzajProporcji.SPRZEDAZ:
             return Jednostka.ZL
         case RodzajProporcji.DZIALALNOSC:
-            return Jednostka.SZTUKI
+            return Jednostka.LICZBA
         case _:
             raise ValueError(f"Rodzaj proporcji {rodzaj.name} nie ma jednostki miary.")
 
@@ -101,6 +103,38 @@ def _nieodliczony_nieznany(d: DaneProporcji) -> Odmowa:
         pole="nieodliczony_rok",
         przepisy=_przepisy_uproszczenia(d, VAT_90_10_1),
     )
+
+
+def _poza_zakresem(pole: str, komunikat: str, co_dalej: str, przepisy: tuple[Podstawa, ...]) -> Odmowa:
+    return Odmowa(
+        kod="vat.proporcja_poza_zakresem", komunikat=komunikat, co_dalej=co_dalej, pole=pole, przepisy=przepisy,
+    )
+
+
+def _sprawdz_zakres(d: DaneProporcji, podstawa: Podstawa) -> None:
+    # Licznik jest częścią mianownika, więc proporcja nie przekracza 100 %, a miary i szacunek nie są ujemne.
+    if d.licznik < 0:
+        raise _poza_zakresem(
+            "licznik", "Licznik proporcji nie może być ujemny.", "Popraw dane obrotu albo miary.", (podstawa,),
+        )
+    if d.mianownik < 0:
+        raise _poza_zakresem(
+            "mianownik", "Mianownik proporcji nie może być ujemny.", "Popraw dane obrotu albo miary.", (podstawa,),
+        )
+    if d.mianownik > 0 and d.licznik > d.mianownik:
+        raise _poza_zakresem(
+            "licznik",
+            "Licznik jest większy od mianownika, a proporcja nie może przekroczyć 100 %.",
+            "Sprawdź, czy licznik jest częścią mianownika.",
+            (podstawa,),
+        )
+    if d.szacunkowa is not None and not 0 <= d.szacunkowa <= 1:
+        raise _poza_zakresem(
+            "szacunkowa",
+            "Proporcja szacunkowa jest ułamkiem od 0 do 1, np. 0,75.",
+            "Podaj ułamek, np. 0,75 dla 75 %.",
+            _podstawy_szacunku(d),
+        )
 
 
 def _szacunek(r: Rachunek, d: DaneProporcji, mianownik: Kwota) -> bool:
@@ -178,6 +212,7 @@ def _uproszczenie(r: Rachunek, d: DaneProporcji, zaokraglona: Kwota) -> Obliczen
 
 def proporcja(r: Rachunek, d: DaneProporcji) -> Obliczenie:
     podstawa = _podstawa(d.rodzaj)
+    _sprawdz_zakres(d, podstawa)
     licznik = r.dana("licznik", "Licznik proporcji", d.licznik, _jednostka_miary(d.rodzaj))
     mianownik = r.dana("mianownik", "Mianownik proporcji", d.mianownik, _jednostka_miary(d.rodzaj))
     szacunek = _szacunek(r, d, mianownik)

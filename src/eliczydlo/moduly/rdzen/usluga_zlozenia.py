@@ -13,10 +13,11 @@ from contextlib import contextmanager
 from datetime import date
 from typing import assert_never
 
-from eliczydlo.moduly.rdzen import baza_zlozenia
+from eliczydlo.moduly.rdzen import baza_zawiazanie, baza_zlozenia
 from eliczydlo.moduly.rdzen.dane_zlozenia import (
     COFA_WLASCICIEL,
     NAZWY_ZDARZEN,
+    ROKIEM_ZLOZENIA,
     ZALEZNE,
     CofnijZdarzenie,
     Deklaracja,
@@ -53,6 +54,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "rdzen.zdarzenia_nie_ma",
     "rdzen.zdarzenie_ma_nastepne",
     "rdzen.zdarzenie_z_zapisu",
+    "rdzen.umowa_ma_zawiazanie",
     "rdzen.korekta_bez_powodu",
     "rdzen.zlozenia_nie_ma",
     "rdzen.zlozenie_okres",
@@ -63,6 +65,7 @@ KODY_ODMOW: tuple[str, ...] = (
 # Typ pliku deklaracji. Wszystkie wzory, które program wydaje urzędom, są XML.
 TYP_PLIKU_DEKLARACJI = "application/xml"
 ZAPIS_RAZEM_Z_INNYM = "To zdarzenie powstało razem z innym zapisem."
+ZAWIAZANIE_ZAPISANE = "Do tej umowy są zapisane dane zawiązania."
 _POWOD_ZMIANY_STATUSU = "Zmiana statusu"
 
 _ROK = re.compile(r"[0-9]{4}")
@@ -104,13 +107,24 @@ def zdarzenie(k: Kontekst, zdarzenie_id: int) -> Zdarzenie:
 
 
 def zdarzenie_do_wycofania(k: Kontekst, zdarzenie_id: int) -> Zdarzenie:
-    """Zdarzenie, które wolno wycofać z poziomu zdarzeń firmy. Zapisane razem z innym zapisem cofa tylko ten zapis."""
+    """Zdarzenie, które wolno wycofać z poziomu zdarzeń firmy.
+
+    Zapisane razem z innym zapisem cofa tylko ten zapis. Umowy z zapisanym zawiązaniem nie cofa się, dopóki zawiązanie
+    nie jest wycofane, bo dane zawiązania zostałyby bez umowy.
+    """
     wynik = zdarzenie(k, zdarzenie_id)
     if powstalo_razem_z_zapisem(wynik):
         raise Odmowa(
             kod="rdzen.zdarzenie_z_zapisu",
             komunikat=ZAPIS_RAZEM_Z_INNYM,
             co_dalej=co_dalej_wlasciciela(wynik),
+            pole="zdarzenie_id",
+        )
+    if _ma_zawiazanie(k.conn, wynik):
+        raise Odmowa(
+            kod="rdzen.umowa_ma_zawiazanie",
+            komunikat=ZAWIAZANIE_ZAPISANE,
+            co_dalej="Najpierw wycofaj dane zawiązania.",
             pole="zdarzenie_id",
         )
     return wynik
@@ -156,7 +170,7 @@ def lista_zdarzen(k: Kontekst, polecenie: PokazZdarzenia) -> ListaZdarzen:
     czynne = baza_zlozenia.zdarzenia_czynne(k.conn)
     wiersze: list[WierszZdarzenia] = []
     for z in czynne:
-        powod = _powod_blokady(czynne, z)
+        powod = _powod_blokady(k.conn, czynne, z)
         wiersze.append(
             WierszZdarzenia(
                 id=z.id,
@@ -171,7 +185,7 @@ def lista_zdarzen(k: Kontekst, polecenie: PokazZdarzenia) -> ListaZdarzen:
 
 
 def zapisz_zlozenie(k: Kontekst, z: NoweZlozenie) -> int:
-    _sprawdz_okres(z.okres)
+    _sprawdz_okres(z.rodzaj, z.okres)
     with _zapis(k):
         wymagaj_aktywnej(k.conn, "rdzen.zapisz_zlozenie")
         zlozenie_id = baza_zlozenia.wstaw_zlozenie(k.conn, k.zegar.teraz(), z)
@@ -340,9 +354,11 @@ def _jako_zlozenie(zlozenie_id: int, z: NoweZlozenie) -> Zlozenie:
     )
 
 
-def _powod_blokady(czynne: tuple[Zdarzenie, ...], z: Zdarzenie) -> str:
+def _powod_blokady(conn: sqlite3.Connection, czynne: tuple[Zdarzenie, ...], z: Zdarzenie) -> str:
     if powstalo_razem_z_zapisem(z):
         return ZAPIS_RAZEM_Z_INNYM
+    if _ma_zawiazanie(conn, z):
+        return ZAWIAZANIE_ZAPISANE
     nastepne = _nastepne(czynne, z)
     if nastepne is None:
         return ""
@@ -430,8 +446,24 @@ def _dozwolone_pola(rodzaj: RodzajZdarzenia) -> tuple[str, ...]:
             assert_never(nieznany)
 
 
-def _sprawdz_okres(okres: str | None) -> None:
-    if okres is None or _poprawny_okres(okres):
+def _ma_zawiazanie(conn: sqlite3.Connection, z: Zdarzenie) -> bool:
+    return z.rodzaj is RodzajZdarzenia.UMOWA_SPOLKI and baza_zawiazanie.czynne_zawiazanie(conn, z.id) is not None
+
+
+def _sprawdz_okres(rodzaj: str, okres: str | None) -> None:
+    if okres is None:
+        return
+    if rodzaj in ROKIEM_ZLOZENIA:
+        # Okres tego rodzaju to sam rok, bo tak zapisuje przeniesienie. Dzień albo miesiąc to inny zapis tego samego złożenia.
+        if _ROK.fullmatch(okres):
+            return
+        raise Odmowa(
+            kod="rdzen.zlozenie_okres",
+            komunikat="Ten rodzaj zapisuje się samym rokiem.",
+            co_dalej="Wpisz rok, np. 2026.",
+            pole="okres",
+        )
+    if _poprawny_okres(okres):
         return
     raise Odmowa(
         kod="rdzen.zlozenie_okres",

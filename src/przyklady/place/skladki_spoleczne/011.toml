@@ -532,3 +532,31 @@ ponad_limit_chorobowej = false
 [autor]
 sesja = "619-619-G12-PlacePrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B129"
+dzien = 2027-01-02
+skrot = "0f6bc47202b4dcc807cc297fe5c843262a398b5549384ad0e7873d0e6fc34808"
+podstawy = ["DU/1998/887 art. 19 ust. 1", "MP/2026/1098 kwota ograniczenia i prognoza", "DU/2017/1831 par. 5 ust. 2", "DU/1998/887 art. 16 ust. 1 i 1b", "DU/1998/887 art. 22 ust. 1 pkt 1-2", "DU/1998/887 art. 22 ust. 1 pkt 3", "DU/1998/887 art. 20 ust. 3", "DU/1998/887 art. 22 ust. 1 pkt 4"]
+rachunek = "ER/R: podstawa 25000.00, w limicie 300990.00 -> 25000.00; podstawa ER/R miesiaca 25000.00: emerytalna 25000.00 x 0,1952 x 0,5 = 2440.00 -> 2440.00 minus wczesniej 0.00 = 2440.00 (ub. i platnik); rentowa ub. 25000.00 x 0,015 = 375.00 -> 375.00 minus 0.00 = 375.00; rentowa pl. 25000.00 x 0,065 = 1625.00 -> 1625.00 minus 0.00 = 1625.00; chorobowa: 25000.00 x 0,0245 = 612.50 -> 612.50 minus 0.00 = 612.50; wypadkowa: 25000.00 x 0.0167 = 417.50 -> 417.50 minus 0.00 = 417.50; skladki ubezpieczonego 3427.50, platnika 4482.50."
+
+[sprawdzenie.wynik]
+"podstawa_er" = "25000.00"
+"podstawa_chorobowa" = "25000.00"
+"podstawa_wypadkowa" = "25000.00"
+"emerytalna_ubezpieczony" = "2440.00"
+"emerytalna_platnik" = "2440.00"
+"rentowa_ubezpieczony" = "375.00"
+"rentowa_platnik" = "1625.00"
+"chorobowa" = "612.50"
+"wypadkowa" = "417.50"
+"skladki_ubezpieczonego" = "3427.50"
+"skladki_platnika" = "4482.50"
+
+[sprawdzenie.ustalenia]
+"przekroczono_limit" = false
+"ponad_limit_chorobowej" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/887 art. 16 ust. 1; DU/1998/887 art. 16 ust. 1b; DU/1998/887 art. 16 ust. 3; DU/1998/887 art. 20 ust. 2; DU/1998/887 art. 22 ust. 1 pkt 1; DU/2017/1831 § 5 ust. 2; MP/2026/1098 poz. 1098. Tylko drugi rachunek podaje: DU/1998/887 art. 16 ust. 1 i 1b; DU/1998/887 art. 22 ust. 1 pkt 1-2; DU/1998/887 art. 22 ust. 1 pkt 4; DU/2017/1831 par. 5 ust. 2; MP/2026/1098 kwota ograniczenia i prognoza."

@@ -90,3 +90,18 @@ cytat = "pierwszy rok podatkowy trwa od dnia rozpoczęcia działalności do koń
 eli = "DU/1992/86"
 jednostka = "art. 8 ust. 2a"
 cytat = "pierwszy rok podatkowy może trwać od dnia rozpoczęcia działalności do końca roku kalendarzowego następującego po roku, w którym rozpoczęto działalność"
+
+[sprawdzenie]
+sesja = "B128"
+dzien = 2027-01-02
+skrot = "6a76463787e209a5471aff036f36d0037eee27341c44b999371d70f36f2ec8cd"
+podstawy = ["DU/1994/591 art. 3 pkt 9", "DU/1992/86 art. 8 ust. 2a"]
+rachunek = "Rok laczony zaczyna sie 2028-01-01, czyli po koncu przyjetego roku 2027; laczenie jest dopuszczone tylko z rokiem, w ktorym dzialalnosc zaczeto w drugiej polowie."
+
+[sprawdzenie.odmowa]
+kod = "ksiegi.nie_druga_polowa"
+pole = "okres.od"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 8 ust. 2; DU/1994/591 art. 3 ust. 1 pkt 9. Tylko drugi rachunek podaje: DU/1994/591 art. 3 pkt 9."

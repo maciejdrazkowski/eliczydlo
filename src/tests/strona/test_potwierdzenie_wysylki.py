@@ -172,7 +172,13 @@ def test_nieznany_wynik_nie_ma_ponownej_wysylki() -> None:
 
 
 def test_nieznany_ma_slowo_uwaga_a_odrzucony_slowo_blad() -> None:
-    nieznane = WynikWysylki(stan=StanWysylki.NIEZNANE, odbiorca=Odbiorca.KSEF, co="fakturę FV/2026/17")
+    # Wynik nieznany ma sprawdzenie stanu, bo bez niego nie wiadomo, czy faktura doszła do KSeF
+    nieznane = WynikWysylki(
+        stan=StanWysylki.NIEZNANE,
+        odbiorca=Odbiorca.KSEF,
+        co="fakturę FV/2026/17",
+        sprawdz=Czynnosc(etykieta="Sprawdź stan", adres="/wykonania/17"),
+    )
     html = _strona("wynik_wysylki.html", _Ekran(tytul="Wynik wysyłki", wynik=nieznane))
     assert '<p class="slowo-tonu">Uwaga</p>' in html
     odrzucone = WynikWysylki(stan=StanWysylki.ODRZUCONE, odbiorca=Odbiorca.KSEF, co="fakturę FV/2026/17")

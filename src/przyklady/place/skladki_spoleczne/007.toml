@@ -532,3 +532,31 @@ ponad_limit_chorobowej = false
 [autor]
 sesja = "619-619-G12-PlacePrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B129"
+dzien = 2027-01-02
+skrot = "aac9a8ad94b9336b16d569d73b494f1004454794529252918a2d8869174df505"
+podstawy = ["DU/1998/887 art. 19 ust. 1", "MP/2025/1206 kwota ograniczenia i prognoza", "DU/2017/1831 par. 5 ust. 2", "DU/1998/887 art. 16 ust. 1 i 1b", "DU/1998/887 art. 22 ust. 1 pkt 1-2", "DU/1998/887 art. 22 ust. 1 pkt 3", "DU/1998/887 art. 20 ust. 3", "DU/1998/887 art. 22 ust. 1 pkt 4"]
+rachunek = "ER/R: podstawa 23550.00, w limicie 282600.00 -> 23550.00; podstawa ER/R miesiaca 23550.00: emerytalna 23550.00 x 0,1952 x 0,5 = 2298.48 -> 2298.48 minus wczesniej 0.00 = 2298.48 (ub. i platnik); rentowa ub. 23550.00 x 0,015 = 353.25 -> 353.25 minus 0.00 = 353.25; rentowa pl. 23550.00 x 0,065 = 1530.75 -> 1530.75 minus 0.00 = 1530.75; chorobowa: 23550.00 x 0,0245 = 576.975 -> 576.98 minus 0.00 = 576.98; wypadkowa: 23550.00 x 0.0167 = 393.285 -> 393.29 minus 0.00 = 393.29; skladki ubezpieczonego 3228.71, platnika 4222.52."
+
+[sprawdzenie.wynik]
+"podstawa_er" = "23550.00"
+"podstawa_chorobowa" = "23550.00"
+"podstawa_wypadkowa" = "23550.00"
+"emerytalna_ubezpieczony" = "2298.48"
+"emerytalna_platnik" = "2298.48"
+"rentowa_ubezpieczony" = "353.25"
+"rentowa_platnik" = "1530.75"
+"chorobowa" = "576.98"
+"wypadkowa" = "393.29"
+"skladki_ubezpieczonego" = "3228.71"
+"skladki_platnika" = "4222.52"
+
+[sprawdzenie.ustalenia]
+"przekroczono_limit" = false
+"ponad_limit_chorobowej" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/887 art. 16 ust. 1; DU/1998/887 art. 16 ust. 1b; DU/1998/887 art. 16 ust. 3; DU/1998/887 art. 20 ust. 2; DU/1998/887 art. 22 ust. 1 pkt 1; DU/2017/1831 § 5 ust. 2; MP/2025/1206 poz. 1206. Tylko drugi rachunek podaje: DU/1998/887 art. 16 ust. 1 i 1b; DU/1998/887 art. 22 ust. 1 pkt 1-2; DU/1998/887 art. 22 ust. 1 pkt 4; DU/2017/1831 par. 5 ust. 2; MP/2025/1206 kwota ograniczenia i prognoza."

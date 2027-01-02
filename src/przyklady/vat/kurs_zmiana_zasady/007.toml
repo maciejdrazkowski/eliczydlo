@@ -1,0 +1,72 @@
+opis = "Firma zrezygnowała z zasad dochodowych 15 lutego 2028 r.; rezygnacja działa od 1 marca 2028 r. Zmiana NBP na EBC 1 grudnia 2028 r. nie zaczyna nowego okresu, więc wybór zasad dochodowych 5 kwietnia 2029 r. działa od 1 kwietnia 2029 r. i jest dozwolony."
+na_dzien = 2029-04-05
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+obecna = "EBC"
+nowa = "PODATEK_DOCHODOWY"
+obecna_od = 2028-12-01
+poczatek_po_dochodowej = 2028-03-01
+wniosek = 2029-04-05
+
+[[fakt]]
+id = "minimum"
+klucz = "vat.kurs_zasada_minimum"
+wartosc = "12"
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31a ust. 2a"
+cytat = "Kwoty stosowane do określenia podstawy opodatkowania określone w walucie obcej mogą być przeliczane przez podatnika na złote zgodnie z zasadami przeliczania przychodu określonego w walucie obcej wynikającymi z przepisów o podatku dochodowym, obowiązującymi tego podatnika na potrzeby rozliczania danej transakcji."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31a ust. 2b"
+cytat = "Podatnik, który wybrał zasady przeliczania, o których mowa w ust. 2a, jest obowiązany do ich stosowania przez co najmniej 12 kolejnych miesięcy, licząc od miesiąca, w którym je wybrał."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31a ust. 2c"
+cytat = "W przypadku rezygnacji z zasad przeliczania, o których mowa w ust. 2a, podatnik jest obowiązany do stosowania zasad przeliczania, o których mowa w ust. 1 lub 2, przez co najmniej 12 kolejnych miesięcy, licząc od miesiąca następującego po miesiącu, w którym zrezygnował z zasad przeliczania, o których mowa w ust. 2a."
+
+[[rachunek]]
+krok = "tryb"
+dzialanie = "ustal"
+z = ["dane.obecna", "dane.nowa", "dane.obecna_od", "dane.poczatek_po_dochodowej"]
+wynik = "WYBOR"
+podstawy = [1]
+
+[[rachunek]]
+krok = "obowiazuje_od"
+dzialanie = "ustal"
+z = ["dane.wniosek"]
+wynik = 2029-04-01
+podstawy = [2]
+
+[[rachunek]]
+krok = "najwczesniejsza_zmiana"
+dzialanie = "ustal"
+z = ["dane.poczatek_po_dochodowej", "fakt.minimum"]
+wynik = 2029-03-01
+podstawy = [3]
+
+[[rachunek]]
+krok = "wiaze"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["krok.obowiazuje_od", "krok.najwczesniejsza_zmiana"]
+wynik = false
+podstawy = [3]
+
+[ustalenia]
+obowiazuje_od = 2029-04-01
+najwczesniejsza_zmiana = 2029-03-01
+
+[autor]
+sesja = "170-U1-Vat"
+dzien = 2027-01-02

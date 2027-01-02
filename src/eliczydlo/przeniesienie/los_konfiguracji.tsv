@@ -12,7 +12,7 @@ faktura.kontakt	firma	ustawienie	faktura.kontakt
 podatnik.imie	firma	ustawienie	podatnik.imie	
 podatnik.nazwisko	firma	ustawienie	podatnik.nazwisko	
 podatnik.data_urodzenia	firma	ustawienie	podatnik.data_urodzenia	
-podatnik.email	firma	ustawienie	podatnik.email	
+podatnik.email	firma	ustawienie	firma.email	
 podatnik.adres_zamieszkania	firma	ustawienie	podatnik.adres_zamieszkania	
 dzialalnosc.data_rozpoczecia	firma	podmiot	data_rozpoczecia	
 spolka.krs	firma	podmiot	krs	
@@ -60,7 +60,7 @@ firma.siedziba_nr_domu	firma	ustawienie	firma.siedziba_nr_domu
 firma.siedziba_nr_lokalu	firma	ustawienie	firma.siedziba_nr_lokalu	
 firma.siedziba_kod_pocztowy	firma	ustawienie	firma.siedziba_kod_pocztowy	
 firma.osoba_odpowiedzialna	firma	ustawienie	firma.osoba_odpowiedzialna	
-spolka.email	firma	ustawienie	spolka.email	
+spolka.email	firma	ustawienie	firma.email	
 spolka.kapital_zakladowy	firma	ustawienie	spolka.kapital_zakladowy	
 rok_obrotowy.poczatek	modul:ksiegi	okres_obrotowy	data_od	Początek roku obrotowego należy do tabeli okres_obrotowy, którą przenosi moduł ksiegi.
 rok_obrotowy.koniec	modul:ksiegi	okres_obrotowy	data_do	Koniec roku obrotowego należy do tabeli okres_obrotowy, którą przenosi moduł ksiegi.

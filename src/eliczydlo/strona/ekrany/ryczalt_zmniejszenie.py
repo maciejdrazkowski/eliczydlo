@@ -54,5 +54,6 @@ EKRAN = Ekran(
     nazwa="Zmniejsz przychód",
     operacje=(OPERACJA,),
     widok=_widok,
-    menu=Menu("Ryczałt", 30),
+    # Pozycja tylko dla firmy, która prowadzi ewidencję ryczałtu. Adres dalej odmawia usługa, a nie menu
+    menu=Menu("Ryczałt", 30, widoczne=usluga.ewidencja_dzis),
 )

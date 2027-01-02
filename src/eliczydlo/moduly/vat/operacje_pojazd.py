@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Never
+
 from eliczydlo.moduly.vat import usluga_pojazd as usluga
 from eliczydlo.moduly.vat.dane_pojazd import (
     PodstawaPelnego,
@@ -9,13 +11,15 @@ from eliczydlo.moduly.vat.dane_pojazd import (
     PolecenieDnia,
     ListaPojazdow,
     PolecenieKorekty,
+    WycofajPojazd,
+    WycofajZmiane,
     WynikZapisuPojazdu,
     Zmiana,
     ZapiszPojazd,
     ZapiszVat26,
     ZmienPrzeznaczenie,
 )
-from eliczydlo.operacje.deklaracja import Operacja, PoleWejscia, Skutek, WynikKarta, WynikLista, KolumnaWyniku
+from eliczydlo.operacje.deklaracja import CofaOperacja, KolumnaWyniku, Operacja, PoleWejscia, Skutek, WynikKarta, WynikLista
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.kwoty import Jednostka, wartosc_tekst
 from eliczydlo.silnik.slad import Obliczenie
@@ -60,6 +64,13 @@ _POLA_ZMIANY = (
     PoleWejscia(nazwa="wartosc_poczatkowa", etykieta="Wartość początkowa pojazdu"),
 )
 
+_POLA_WYCOFANIA = (PoleWejscia(nazwa="pojazd_id", etykieta="Pojazd"),)
+
+_POLA_COFNIECIA_ZMIANY = (
+    PoleWejscia(nazwa="zmiana_id", etykieta="Numer zmiany przeznaczenia"),
+    PoleWejscia(nazwa="powod", etykieta="Powód cofnięcia"),
+)
+
 _POLA_KOREKTY = (
     PoleWejscia(nazwa="zmiana", etykieta="Zmiana przeznaczenia", nazwy=_NAZWY_ZMIANY),
     PoleWejscia(nazwa="podatek", etykieta="Podatek naliczony z zakupu"),
@@ -77,6 +88,16 @@ def _pojazdy(k: Kontekst, p: PolecenieDnia) -> ListaPojazdow:
 def _zapisz_pojazd(k: Kontekst, p: ZapiszPojazd) -> WynikZapisuPojazdu:
     numer = usluga.zapisz_pojazd(k, p)
     return WynikZapisuPojazdu(id=numer, zdanie=f"Zapisano pojazd {p.nr_rejestracyjny}.")
+
+
+def _wycofaj_pojazd(k: Kontekst, p: WycofajPojazd) -> WynikZapisuPojazdu:
+    usluga.wycofaj_pojazd(k, p)
+    return WynikZapisuPojazdu(id=p.pojazd_id, zdanie="Wycofano samochód. Jego numer rejestracyjny jest wolny.")
+
+
+def _cofnij_zmiane(k: Kontekst, p: WycofajZmiane) -> WynikZapisuPojazdu:
+    usluga.cofnij_zmiane(k, p)
+    return WynikZapisuPojazdu(id=p.zmiana_id, zdanie="Cofnięto zmianę przeznaczenia i korektę K_44.")
 
 
 def _zapisz_vat26(k: Kontekst, p: ZapiszVat26) -> WynikZapisuPojazdu:
@@ -115,7 +136,18 @@ def _lista_kolumny() -> tuple[KolumnaWyniku[PojazdNaDzien], ...]:
     )
 
 
-OPERACJE = (
+# Bez jawnego typu mypy nie wnioskuje typu operacji, której R albo P zostaje Never.
+type OperacjaPojazdu = (
+    Operacja[PolecenieDnia, ListaPojazdow, PojazdNaDzien, Never]
+    | Operacja[ZapiszPojazd, WynikZapisuPojazdu, Never, Never]
+    | Operacja[ZapiszVat26, WynikZapisuPojazdu, Never, Never]
+    | Operacja[ZmienPrzeznaczenie, WynikZapisuPojazdu, Never, Never]
+    | Operacja[WycofajPojazd, WynikZapisuPojazdu, Never, Never]
+    | Operacja[WycofajZmiane, WynikZapisuPojazdu, Never, Never]
+    | Operacja[PolecenieKorekty, Obliczenie, Never, Never]
+)
+
+OPERACJE: tuple[OperacjaPojazdu, ...] = (
     Operacja(
         klucz="vat.pojazdy",
         nazwa="Samochody i udział VAT",
@@ -139,7 +171,19 @@ OPERACJE = (
         wykonaj=_zapisz_pojazd,
         pola=_POLA_ZAPISU,
         wynik=WynikKarta(zdanie=_zdanie_zapisu),
-        cofniecie="Wycofaj pojazd i dodaj go ponownie.",
+        cofniecie="Wycofaj samochód operacją vat.pojazd_wycofaj. Zapisany zakup zostaje w ewidencji.",
+        cofa_operacja=CofaOperacja(operacja="vat.pojazd_wycofaj", pole_polecenia="pojazd_id", pole_wyniku="id"),
+    ),
+    Operacja(
+        klucz="vat.pojazd_wycofaj",
+        nazwa="Wycofaj pojazd",
+        opis="Wycofuje samochód z ewidencji. Numer rejestracyjny jest wolny, zakup i korekty zostają.",
+        skutek=Skutek.ZAPIS,
+        polecenie=WycofajPojazd,
+        wykonaj=_wycofaj_pojazd,
+        pola=_POLA_WYCOFANIA,
+        wynik=WynikKarta(zdanie=_zdanie_zapisu),
+        cofniecie="Zapisz samochód ponownie operacją vat.pojazd_zapisz.",
     ),
     Operacja(
         klucz="vat.pojazd_vat26_zapisz",
@@ -161,7 +205,19 @@ OPERACJE = (
         wykonaj=_zmien,
         pola=_POLA_ZMIANY,
         wynik=WynikKarta(zdanie=_zdanie_zapisu),
-        cofniecie="vat.wpis_wycofaj",
+        cofniecie="Cofnij zmianę operacją vat.pojazd_zmiana_wycofaj.",
+        cofa_operacja=CofaOperacja(operacja="vat.pojazd_zmiana_wycofaj", pole_polecenia="zmiana_id", pole_wyniku="id"),
+    ),
+    Operacja(
+        klucz="vat.pojazd_zmiana_wycofaj",
+        nazwa="Cofnij zmianę przeznaczenia pojazdu",
+        opis="Cofa ostatnią czynną zmianę przeznaczenia i jej korektę K_44 w jednej transakcji. Zmiana zostaje w dzienniku.",
+        skutek=Skutek.ZAPIS,
+        polecenie=WycofajZmiane,
+        wykonaj=_cofnij_zmiane,
+        pola=_POLA_COFNIECIA_ZMIANY,
+        wynik=WynikKarta(zdanie=_zdanie_zapisu),
+        cofniecie="Zmień przeznaczenie pojazdu operacją vat.pojazd_zmiana.",
     ),
     Operacja(
         klucz="vat.korekta_pojazdu_policz",

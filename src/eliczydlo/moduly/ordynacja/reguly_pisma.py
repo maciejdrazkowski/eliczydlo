@@ -30,9 +30,10 @@ from eliczydlo.moduly.ordynacja.podstawy_pisma import (
     OP_150_4,
     OP_153_2,
 )
+from eliczydlo.silnik.kwoty import Jednostka
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno, dzien_przed
-from eliczydlo.silnik.podstawa import Jednostka, Podstawa
+from eliczydlo.silnik.podstawa import Podstawa
 from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.wybor import Gdy, Wiersz, Wybor
@@ -137,7 +138,7 @@ def doreczenie_papierowe(r: Rachunek, d: DaneDoreczeniaPapierowego) -> Obliczeni
     match d.sposob:
         case SposobPapierowy.DO_RAK | SposobPapierowy.ODMOWA_PRZYJECIA:
             # Pismo wręczone albo odmowa przyjęcia doręcza się tego dnia, więc fikcja nie działa.
-            # Odmowa przyjęcia ma podstawę w art. 153 § 2, wręczenie pod adresem w art. 148 § 1.
+            # Odmowa przyjęcia ma podstawę w art. 153, wręczenie pod adresem w art. 148.
             przepisy = (OP_153_2,) if d.sposob is SposobPapierowy.ODMOWA_PRZYJECIA else (OP_148_1,)
             r.ustal("fikcja", "Dzień doręczenia", d.zdarzenie, "Doręczenie w dniu zdarzenia.", przepisy)
             r.ustal("doreczono", "Dzień doręczenia", d.zdarzenie, "Doręczenie w dniu zdarzenia.", przepisy)

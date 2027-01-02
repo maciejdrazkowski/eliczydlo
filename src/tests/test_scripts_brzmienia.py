@@ -199,7 +199,9 @@ def test_klucz_z_literowka_nie_zapisuje_niczego(tmp_path: Path) -> None:
     assert not _plik_jednostek(pakiet).exists()
 
 
-def test_podstawa_z_regul_bez_brzmienia_jest_sprawa(tmp_path: Path) -> None:
+def test_podstawa_z_regul_bez_brzmienia_jest_sprawa(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Karty i sposoby doradcy program czyta z własnego kodu, nie z pakietu, więc fikcyjny pakiet liczy tylko swoje podstawy.
+    monkeypatch.setattr(akty_eli, "podstawy_doradcy", lambda: ())
     pakiet, korzen = _swiat(
         tmp_path,
         wykaz=_wykaz(ELI, TEKST, PLIK),

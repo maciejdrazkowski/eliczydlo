@@ -219,3 +219,17 @@ podstawy = []
 [autor]
 sesja = "619-619-G12-PlacePrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B129"
+dzien = 2027-01-02
+skrot = "57cad40f0bd94b2e0f31ace4ba801bd472752737857de1eee36953554f007a8c"
+podstawy = ["DU/2025/620 art. 260", "DU/2018/2192 art. 4 ust. 2", "DU/2006/1121 art. 29 ust. 2"]
+rachunek = "Stawka FGS (i FP/FS) na 2027 nie ma w zbiorze: art. 29 ust. 2 ustawy o ochronie roszczen odsyla do ustawy budzetowej, ktorej brak. Kwoty nie wyliczone."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_wartosci"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2006/1121 art. 9b ust. 2; DU/2025/620 art. 2 pkt 28; DU/2025/620 art. 259 ust. 2; DU/2025/620 art. 261; DU/2026/1213 § 1. Tylko drugi rachunek podaje: DU/2006/1121 art. 29 ust. 2; DU/2018/2192 art. 4 ust. 2; DU/2025/620 art. 260."

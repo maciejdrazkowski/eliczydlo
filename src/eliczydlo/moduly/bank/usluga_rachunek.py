@@ -36,6 +36,7 @@ _TABELA = "rachunek_bankowy"
 _ZRODLO_WYCIAG = ZrodloRachunku.WYCIAG.value
 _ZRODLO_RECZNIE = ZrodloRachunku.RECZNIE.value
 _SKUTKI_DOMYSLNEGO = ("Na fakturach będzie drukowany ten numer.",)
+_SKUTKI_DODANIA = ("Rachunek trafi na listę rachunków firmy.",)
 
 
 def rachunki_lista(k: Kontekst, p: PokazRachunki) -> ListaRachunkow:
@@ -52,9 +53,7 @@ def rachunki_lista(k: Kontekst, p: PokazRachunki) -> ListaRachunkow:
     return ListaRachunkow(wiersze=wiersze, uwagi=uwagi)
 
 
-def dodaj_rachunek(k: Kontekst, p: DodajRachunek) -> ZapisanyRachunek:
-    numer = _numer(p.iban)
-    waluta = _waluta(p.waluta, p.rodzaj)
+def _sprawdz_nowego(k: Kontekst, numer: str) -> None:
     if baza.wiersz_po_numerze(k.conn, numer) is not None:
         raise Odmowa(
             "bank.rachunek_jest",
@@ -62,6 +61,12 @@ def dodaj_rachunek(k: Kontekst, p: DodajRachunek) -> ZapisanyRachunek:
             "Otwórz go na liście rachunków.",
             pole="iban",
         )
+
+
+def dodaj_rachunek(k: Kontekst, p: DodajRachunek) -> ZapisanyRachunek:
+    numer = _numer(p.iban)
+    waluta = _waluta(p.waluta, p.rodzaj)
+    _sprawdz_nowego(k, numer)
     with transakcja(k.conn):
         if p.domyslny:
             baza.zdejmij_domyslny(k.conn)
@@ -90,12 +95,14 @@ def dodaj_rachunek(k: Kontekst, p: DodajRachunek) -> ZapisanyRachunek:
 def podglad_dodania(k: Kontekst, p: DodajRachunek) -> PodgladRachunku:
     numer = _numer(p.iban)
     waluta = _waluta(p.waluta, p.rodzaj)
+    # Podgląd odmawia tak samo jak zapis, a każdy rachunek dopisany na listę ma skutek
+    _sprawdz_nowego(k, numer)
     return PodgladRachunku(
         iban=numer,
         waluta=waluta,
         domyslny=p.domyslny,
         dotad_domyslny=_nazwa_domyslnego(k),
-        skutki=_SKUTKI_DOMYSLNEGO if p.domyslny else (),
+        skutki=_SKUTKI_DOMYSLNEGO if p.domyslny else _SKUTKI_DODANIA,
     )
 
 

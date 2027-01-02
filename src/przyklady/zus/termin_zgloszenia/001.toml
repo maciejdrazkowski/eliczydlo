@@ -32,7 +32,7 @@ cytat = "w terminie 7 dni od:"
 [[podstawa]]
 eli = "DU/1998/887"
 jednostka = "art. 36b ust. 1"
-cytat = "Osoby, o których mowa w art. 6 ust. 1 pkt 5, będące przedsiębiorcami w rozumieniu ustawy z dnia 6 marca 2018 r. – Prawo przedsiębiorców, mogą dokonywać zgłoszeń"
+cytat = "mogą dokonywać zgłoszeń, o których mowa w art. 36 ust. 1 i 11"
 
 [[podstawa]]
 eli = "DU/1960/168"
@@ -86,3 +86,20 @@ droga = "CEIDG_ALBO_ZUS"
 [autor]
 sesja = "209-Z1-PrzykladyZus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B132"
+dzien = 2027-01-02
+skrot = "df59a7da10d8ccdbff4407380cd94e0f7d219e7206828cd38dff67cef0781047"
+podstawy = ["DU/1998/887 art. 36 ust. 3", "DU/1998/887 art. 36 ust. 4", "DU/1960/168 art. 57 § 1"]
+rachunek = "2026-10-01 + 7 dni = 2026-10-08 (czwartek), bez przesunięcia."
+
+[sprawdzenie.ustalenia]
+"dokument" = "ZUA albo ZZA"
+"droga" = "CEIDG_ALBO_ZUS"
+"zus.termin_zgloszenia" = 2026-10-08
+"zus.termin_zgloszenia.ustawowy" = 2026-10-08
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1960/168 art. 57 § 4; DU/1998/887 art. 123; DU/1998/887 art. 36b ust. 1; DU/1998/887 art. 43 ust. 1. Tylko drugi rachunek podaje: DU/1960/168 art. 57 § 1; DU/1998/887 art. 36 ust. 3."

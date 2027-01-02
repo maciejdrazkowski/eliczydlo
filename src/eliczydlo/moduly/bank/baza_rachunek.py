@@ -25,13 +25,17 @@ def wiersze(conn: sqlite3.Connection, czyj: str | None) -> list[Wiersz]:
 
 
 def wiersz_po_id(conn: sqlite3.Connection, rachunek_id: int) -> Wiersz | None:
-    return conn.execute(f"SELECT {_KOLUMNY} FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)).fetchone()
+    wiersz: Wiersz | None = conn.execute(
+        f"SELECT {_KOLUMNY} FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)
+    ).fetchone()
+    return wiersz
 
 
 def wiersz_po_numerze(conn: sqlite3.Connection, numer_norm: str) -> Wiersz | None:
-    return conn.execute(
+    wiersz: Wiersz | None = conn.execute(
         f"SELECT {_KOLUMNY} FROM rachunek_bankowy WHERE numer_norm = ?", (numer_norm,)
     ).fetchone()
+    return wiersz
 
 
 def rachunki_firmy(conn: sqlite3.Connection) -> list[Wiersz]:

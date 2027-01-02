@@ -12,6 +12,7 @@ zanizenie = "kwota zaniżenia zobowiązania w złotych, wymagana przy progu z ar
 nalezna = "kwota należna w złotych, wymagana przy progu z art. 56b"
 dzien_po_terminie = "dzień po terminie płatności, na który czyta się płacę minimalną"
 sankcja_vat = "czy ustalono dodatkowe zobowiązanie z art. 112b albo 112c ustawy o VAT"
+podzielona_platnosc = "przy zaległości VAT, gdy deklaracja wykazuje co najmniej 95 % naliczonego z faktur zapłaconych mechanizmem podzielonej płatności, zaległość nie przekracza dwukrotności naliczonego i nie ma przesłanek z art. 108c ust. 3 ustawy o VAT; wymagana, gdy zaległość VAT nie jest z braku deklaracji"
 
 [kwoty]
 
@@ -19,4 +20,4 @@ sankcja_vat = "czy ustalono dodatkowe zobowiązanie z art. 112b albo 112c ustawy
 rodzaj = "rodzaj stawki odsetek: PODSTAWOWA, OBNIZONA albo PODWYZSZONA"
 
 [odmowy]
-"ordynacja.brak_danych_stawki" = "brakuje korekty, terminu deklaracji, zaniżenia albo kwoty należnej, gdy gałąź ich potrzebuje"
+"ordynacja.brak_danych_stawki" = "brakuje korekty, terminu deklaracji, zaniżenia, kwoty należnej albo informacji o podzielonej płatności, gdy gałąź ich potrzebuje"

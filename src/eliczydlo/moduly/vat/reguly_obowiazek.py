@@ -23,6 +23,7 @@ from eliczydlo.moduly.vat.podstawy import (
 from eliczydlo.moduly.vat.reguly_moment import WYBOR_MOMENT
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno
+from eliczydlo.silnik.podstawa import Podstawa
 from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.wybor import Gdy, Wiersz, Wybor
@@ -90,6 +91,7 @@ def moment_media_najem(r: Rachunek, d: DaneMediaNajem) -> Obliczenie:
     termin = d.termin_platnosci
     if termin is None:
         raise _brak_terminu()
+    podstawa: tuple[Podstawa, ...]
     if d.faktura is not None and r.porownaj_dni(
         "faktura_w_terminie", "Faktura wystawiona w terminie płatności", d.faktura, Relacja.NIE_WIEKSZE, termin,
         (ART_19A_5, ART_106I_3_PKT_4),

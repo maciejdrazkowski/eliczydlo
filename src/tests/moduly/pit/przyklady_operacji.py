@@ -202,11 +202,11 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
     ),
     PrzykladOperacji(
         klucz="pit.odliczenia",
-        opis="Rok 1800 nie ma cyfr roku zeznania: odmowa zamiast listy.",
+        opis="Rok 1800 jest przed założeniem firmy: odmowa firma.brak_cech, zanim sprawdzi się rok.",
         przygotuj=_bez_stanu,
         teksty=(("rok", "1800"),),
         wynik=None,
-        kod_odmowy="pit.odliczenie_rok_zly",
+        kod_odmowy="firma.brak_cech",
     ),
     _bez_configu(
         "pit.wydatek_koszt",

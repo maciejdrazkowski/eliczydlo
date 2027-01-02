@@ -41,7 +41,9 @@ class DaneCzynnegoZalu:
     organ_finansowy: bool
     uszczuplenie: Decimal
     zaplacono_w_terminie_organu: bool
-    # Sprawca z art. 16 § 6, który kierował czynem albo nakłaniał do niego.
+    # Bez tego nie wiadomo, czy brak zapłaty da się jeszcze naprawić, więc pole jest zawsze wymagane.
+    termin_organu_minal: bool
+    # Sprawca, który kierował czynem albo nakłaniał do niego, nie korzysta z czynnego żalu.
     wylaczony_sprawca: bool
 
 

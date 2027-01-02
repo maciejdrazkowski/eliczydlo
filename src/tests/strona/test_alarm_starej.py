@@ -66,7 +66,8 @@ def _przelaczona_firma(tmp_path: Path) -> tuple[Path, sqlite3.Connection]:
 
 
 def _rama(tmp_path: Path, tryb: Tryb, conn: sqlite3.Connection | None, config: Path, monkeypatch: pytest.MonkeyPatch) -> Rama:
-    monkeypatch.setattr(rama, "menu", lambda *_: ())
+    # Menu dostaje `tylko_lokalnie` od ramy, więc atrapa przyjmuje też słowa kluczowe
+    monkeypatch.setattr(rama, "menu", lambda *_, **__: ())
     app = FastAPI()
     app.state.rejestr = Rejestr(moduly=())
     app.state.ekrany = ()

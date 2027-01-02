@@ -36,6 +36,7 @@ NIP = "1234563218"
 ZEGAR_ZALOZENIA = Zegar(datetime(2027, 1, 1, 12, 0, tzinfo=UTC))
 ZEGAR_LISTY = datetime(2027, 3, 31, 10, 0, tzinfo=WARSZAWA)
 BRAK_CELU = "W config.toml nie ma celu wysyłki."
+OBEJMIE = "Wysyłka obejmie bazę i katalogi: biezace, eksport. Cel: google-drive."
 
 
 @pytest.fixture(autouse=True)
@@ -95,6 +96,13 @@ def _kontekst(
         ),
     )
     config = Path(zalozona.config)
+    # Firma ma katalogi, które idą do kopii, bo inaczej lista dopisuje uwagę o błędzie konfiguracji zamiast kopii.
+    for katalog in ("biezace", "eksport"):
+        (config.parent / katalog).mkdir()
+    tresc = config.read_text(encoding="utf-8").replace(
+        "[sciezki]\n", '[sciezki]\nbiezace = "biezace"\neksport = "eksport"\n', 1
+    )
+    config.write_text(tresc, encoding="utf-8")
     with config.open("a", encoding="utf-8") as plik:
         plik.write(cele)
     conn = otworz(config.parent / NAZWA_NOWEJ_BAZY)
@@ -176,7 +184,7 @@ def test_plik_bez_wpisu_ma_ujemny_numer_uwage_z_nazwa_i_blokade(k: Kontekst) -> 
     assert obcy.id < 0
     assert obcy.na_dysku is True
     assert obcy.powod_blokady == "Ta kopia nie ma wpisu w księgach."
-    assert stan.uwagi == (f"Kopia {nazwa_obca} nie ma wpisu w księgach.",)
+    assert stan.uwagi == (OBEJMIE, f"Kopia {nazwa_obca} nie ma wpisu w księgach.")
 
 
 # C10: ostatnia próba i ostatnia kopia
@@ -334,4 +342,6 @@ def test_tysiac_wpisow_daje_jedno_zapytanie_z_limit_1(k: Kontekst) -> None:
 
 
 def test_przy_zadnej_kopii_lista_jest_pusta(k: Kontekst) -> None:
-    assert kopie(k, PokazKopie()) == StanKopii(wiersze=(), uwagi=(), ostatnie_odtworzenie=None, powod_blokady_wysylki="")
+    assert kopie(k, PokazKopie()) == StanKopii(
+        wiersze=(), uwagi=(OBEJMIE,), ostatnie_odtworzenie=None, powod_blokady_wysylki=""
+    )

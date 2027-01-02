@@ -90,7 +90,7 @@ def _unikanie(r: Rachunek, p: Postepowanie, d: DaneKorekty81b) -> tuple[Przyczyn
     ):
         return PrzyczynaKorekty.TRWA, False
     termin = r.termin("ordynacja.korekta_119g_termin_dni", doreczono, jako=f"termin_119g.{p.id}", wersja_na=r.dzien)
-    # Jedna korekta z § 1a wyczerpuje prawo, więc kolejna po doręczeniu zawiadomienia jest po terminie.
+    # Jedna korekta wyczerpuje prawo, więc kolejna po doręczeniu zawiadomienia jest po terminie.
     korekta_byla = any(dzien >= doreczono for dzien in d.korekty_zlozone)
     r.ustal(
         f"korekta_byla.{p.id}",

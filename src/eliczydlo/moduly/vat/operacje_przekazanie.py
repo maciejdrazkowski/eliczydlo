@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+from typing import Never
+
 from eliczydlo.moduly.vat import usluga_przekazanie as usluga
 from eliczydlo.moduly.vat.dane_przekazanie import (
     CofnijPrzekazanie,
     ListaSumOsob,
+    PodgladCofniecia,
+    PodgladPrzekazania,
     PolecenieRoku,
     RodzajPrzekazania,
+    SumaOsoby,
     WyborStawki,
     WynikCofniecia,
     WynikPrzekazania,
@@ -87,7 +92,20 @@ def _zdanie_cofniecia(w: WynikCofniecia) -> str:
     return zdanie
 
 
-OPERACJE = (
+_KOLUMNY_PREZENTOW: tuple[KolumnaWyniku[SumaOsoby], ...] = (
+    KolumnaWyniku(nazwa="osoba", naglowek="Osoba"),
+    KolumnaWyniku(nazwa="suma_roku", naglowek="Suma roku"),
+    KolumnaWyniku(nazwa="liczba", naglowek="Liczba prezentów"),
+)
+
+# Bez jawnego typu mypy nie wnioskuje typu operacji, której R albo P zostaje Never.
+type OperacjaPrzekazania = (
+    Operacja[ZapiszPrzekazanie, WynikPrzekazania, Never, PodgladPrzekazania]
+    | Operacja[CofnijPrzekazanie, WynikCofniecia, Never, PodgladCofniecia]
+    | Operacja[PolecenieRoku, ListaSumOsob, SumaOsoby, Never]
+)
+
+OPERACJE: tuple[OperacjaPrzekazania, ...] = (
         Operacja(
         klucz="vat.przekazanie_dodaj",
         nazwa="Zapisz nieodpłatne przekazanie",
@@ -139,11 +157,7 @@ OPERACJE = (
         wykonaj=_prezenty,
         pola=_POLA_ROKU,
         wynik=WynikLista(
-            kolumny=(
-                KolumnaWyniku(nazwa="osoba", naglowek="Osoba"),
-                KolumnaWyniku(nazwa="suma_roku", naglowek="Suma roku"),
-                KolumnaWyniku(nazwa="liczba", naglowek="Liczba prezentów"),
-            ),
+            kolumny=_KOLUMNY_PREZENTOW,
             pusto="Nie ma prezentów w ewidencji osób za ten rok.",
         ),
     ),

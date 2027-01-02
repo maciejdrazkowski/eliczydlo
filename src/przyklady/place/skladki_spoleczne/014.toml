@@ -148,3 +148,17 @@ przekroczono_limit = false
 [autor]
 sesja = "619-619-G12-PlacePrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B129"
+dzien = 2027-01-02
+skrot = "0f88afc4b7529ff98ad2aaea0d8082c97f0a7d3f0d1206402db6f03604f77850"
+podstawy = ["DU/1998/887 art. 19 ust. 1", "MP/2025/1206 kwota ograniczenia i prognoza", "DU/2017/1831 par. 5 ust. 2"]
+rachunek = "brak tytulu ER/R, chorobowego i wypadkowej: skladki 0; skladki ubezpieczonego 0.00, platnika 0.00."
+
+[sprawdzenie.ustalenia]
+"przekroczono_limit" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: MP/2025/1206 poz. 1206. Tylko drugi rachunek podaje: DU/2017/1831 par. 5 ust. 2; MP/2025/1206 kwota ograniczenia i prognoza."

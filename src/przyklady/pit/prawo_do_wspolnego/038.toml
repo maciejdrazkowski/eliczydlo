@@ -1,0 +1,160 @@
+opis = "Małżonkowie, nierezydent mieszkający w Wielkiej Brytanii, czyli poza UE, EOG i Szwajcarią, z 80 % przychodów w Polsce, certyfikatem i wymianą informacji: mimo udziału powyżej 75 % wspólne rozliczenie nie przysługuje."
+na_dzien = 2026-12-31
+brak = ["slub", "zgon", "zeznanie"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+sposob = "MALZONKOWIE"
+rok = "2026"
+wspolnosc = true
+stan_samotny = false
+wychowuje_z_drugim_rodzicem = false
+dzieci = []
+liniowy_lub_ryczalt = false
+tonazowy_lub_okretowy = false
+nierezydent = { przychody_w_polsce = "80000.00", przychody_calkowite = "100000.00", certyfikat = true, wymiana_informacji = true, ue_eog_szwajcaria = false }
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 2"
+cytat = "mogą być, z zastrzeżeniem ust. 8, na wspólny wniosek wyrażony w zeznaniu podatkowym, opodatkowani łącznie od sumy swoich dochodów"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 3a"
+cytat = "przychody w wysokości stanowiącej łącznie co najmniej 75 % całkowitego przychodu"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 4g"
+cytat = "przychody w wysokości stanowiącej co najmniej 75 % całkowitego przychodu"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 8 pkt 1"
+cytat = "a) art. 30c lub"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 8 pkt 2"
+cytat = "podlega opodatkowaniu na zasadach wynikających z ustawy z dnia 24 sierpnia 2006 r. o podatku tonażowym"
+
+[[fakt]]
+id = "udzial"
+klucz = "pit.nierezydent_udzial"
+wartosc = "0.75"
+podstawy = [4, 5]
+
+[[pominiete]]
+pole = "sposob"
+powod = "wybiera gałąź małżonków, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "rok"
+powod = "służy tylko do wyboru roku przy zgonie i ślubie, w tym przykładzie nie jest porównywany"
+podstawy = []
+
+[[pominiete]]
+pole = "stan_samotny"
+powod = "czytany tylko przy samotnym rodzicu"
+podstawy = []
+
+[[pominiete]]
+pole = "wychowuje_z_drugim_rodzicem"
+powod = "czytany tylko przy samotnym rodzicu"
+podstawy = []
+
+[[pominiete]]
+pole = "dzieci"
+powod = "czytane tylko przy samotnym rodzicu"
+podstawy = []
+
+[[rachunek]]
+krok = "wspolnosc"
+dzialanie = "ustal"
+z = ["dane.wspolnosc"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "liniowy_lub_ryczalt"
+dzialanie = "ustal"
+z = ["dane.liniowy_lub_ryczalt"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "tonazowy_lub_okretowy"
+dzialanie = "ustal"
+z = ["dane.tonazowy_lub_okretowy"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "nierezydent_prog_udzialu"
+dzialanie = "iloczyn"
+z = ["dane.nierezydent.przychody_calkowite", "fakt.udzial"]
+wynik = "75000.00"
+podstawy = [4, 5]
+
+[[rachunek]]
+krok = "nierezydent_udzial_spelniony"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["dane.nierezydent.przychody_w_polsce", "krok.nierezydent_prog_udzialu"]
+wynik = true
+podstawy = [4, 5]
+
+[[rachunek]]
+krok = "nierezydent_ue_eog_szwajcaria"
+dzialanie = "ustal"
+z = ["dane.nierezydent.ue_eog_szwajcaria"]
+wynik = false
+podstawy = [4, 5]
+
+[[rachunek]]
+krok = "nierezydent_certyfikat"
+dzialanie = "ustal"
+z = ["dane.nierezydent.certyfikat"]
+wynik = true
+podstawy = [5]
+
+[[rachunek]]
+krok = "nierezydent_wymiana_informacji"
+dzialanie = "ustal"
+z = ["dane.nierezydent.wymiana_informacji"]
+wynik = true
+podstawy = [5]
+
+[[rachunek]]
+krok = "przysluguje"
+dzialanie = "ustal"
+z = ["krok.wspolnosc", "krok.liniowy_lub_ryczalt", "krok.tonazowy_lub_okretowy", "krok.nierezydent_udzial_spelniony", "krok.nierezydent_ue_eog_szwajcaria", "krok.nierezydent_certyfikat", "krok.nierezydent_wymiana_informacji"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+przysluguje = false
+
+[autor]
+sesja = "102-U1-Pit2"
+dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B141"
+dzien = 2027-01-02
+skrot = "b4df44106b43942b6c2a9e0122668d6de043c9e85d99360ad2f10189a614205d"
+podstawy = ["DU/1991/350 art. 6 ust. 3a pkt 1", "DU/1991/350 art. 6 ust. 11 i 12"]
+rachunek = "przychody w PL 80000.00 / całkowite 100000.00 = 0.8 (≥ 0,75); certyfikat=true, wymiana=true, UE/EOG/CH=false."
+
+[sprawdzenie.ustalenia]
+"przysluguje" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 6 ust. 2; DU/1991/350 art. 6 ust. 3a; DU/1991/350 art. 6 ust. 4g; DU/1991/350 art. 6 ust. 8 pkt 1; DU/1991/350 art. 6 ust. 8 pkt 2. Tylko drugi rachunek podaje: DU/1991/350 art. 6 ust. 11 i 12; DU/1991/350 art. 6 ust. 3a pkt 1."

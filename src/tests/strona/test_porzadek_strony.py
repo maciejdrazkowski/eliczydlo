@@ -197,7 +197,7 @@ def test_rama_bierze_rejestr_i_ekrany_z_app_state(tmp_path: Path, monkeypatch: p
     app.state.ekrany = ()
     wywolania: list[tuple[object, ...]] = []
 
-    def menu_probne(*argumenty: object) -> tuple[()]:
+    def menu_probne(*argumenty: object, **_nazwane: object) -> tuple[()]:
         wywolania.append(argumenty)
         return ()
 

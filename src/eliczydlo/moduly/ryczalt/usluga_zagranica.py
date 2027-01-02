@@ -5,10 +5,13 @@ Wpis to cztery wiersze: odpowiedzi jako oświadczenie i trzy kwoty. Cofa się je
 
 from __future__ import annotations
 
+import re
+
 from eliczydlo.moduly.rdzen import usluga_osoby as rdzen_osoby
 from eliczydlo.moduly.rdzen import usluga_zapisy as rdzen_zapisy
 from eliczydlo.moduly.ryczalt.dane_zagranica import (
     CofnijZagranice,
+    MetodaZagraniczna,
     OdpowiedziZagranicy,
     WynikZagranicy,
     ZapiszZagranice,
@@ -20,7 +23,10 @@ from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okres
 from eliczydlo.silnik.transakcja import transakcja
 
-KODY_ODMOW: tuple[str, ...] = ("ryczalt.zagranica_zapisana", "ryczalt.zagranica_brak_wpisu")
+KODY_ODMOW: tuple[str, ...] = ("ryczalt.zagranica_zapisana", "ryczalt.zagranica_brak_wpisu", "ryczalt.zagranica_kraj")
+
+# Kod kraju to dwie wielkie litery, bo kod wpisu i reguła rozliczają kraje właśnie po nim.
+_KRAJ = re.compile(r"[A-Z]{2}")
 
 RODZAJ_ODPOWIEDZI = "ryczalt.zagranica"
 RODZAJ_PRZYCHODU = "ryczalt.zagr_przychod"
@@ -32,18 +38,27 @@ ZRODLO_ZAPISU = "ręcznie"
 
 
 def zapisz_zagranice(k: Kontekst, p: ZapiszZagranice) -> WynikZagranicy:
+    if _KRAJ.fullmatch(p.kraj) is None:
+        raise Odmowa(
+            "ryczalt.zagranica_kraj",
+            "Kod kraju to dwie wielkie litery, np. DE.",
+            "Popraw kod kraju.",
+            pole="kraj",
+        )
     osoba_id = rdzen_osoby.osoba_wspolnika(k, p.wspolnik_id)
     okres = Okres.rok(p.rok)
     kod = kod_wpisu(p.kraj, p.metoda, p.zrodlo)
     with transakcja(k.conn):
-        # Drugi wpis o tym samym kodzie rozjechałby się z pierwszym przy odczycie, więc najpierw trzeba go cofnąć.
-        if rdzen_zapisy.oswiadczenie(k, RODZAJ_ODPOWIEDZI, kod, okres, osoba_id) is not None:
-            raise Odmowa(
-                "ryczalt.zagranica_zapisana",
-                f"Kraj {p.kraj} za {p.rok} rok jest już zapisany dla tego źródła.",
-                "Cofnij wpis, zanim zapiszesz go ponownie.",
-                pole="kraj",
-            )
+        # Kraj z jednym źródłem zapisuje się raz, także inną metodą: drugi wpis dałby temu krajowi drugą część ulgi.
+        for metoda in MetodaZagraniczna:
+            kod_metody = kod_wpisu(p.kraj, metoda, p.zrodlo)
+            if rdzen_zapisy.oswiadczenie(k, RODZAJ_ODPOWIEDZI, kod_metody, okres, osoba_id) is not None:
+                raise Odmowa(
+                    "ryczalt.zagranica_zapisana",
+                    f"Kraj {p.kraj} za {p.rok} rok jest już zapisany dla tego źródła.",
+                    "Cofnij wpis, zanim zapiszesz go ponownie.",
+                    pole="kraj",
+                )
         odpowiedzi = OdpowiedziZagranicy(p.raj, p.punkt4_powiazany)
         rdzen_zapisy.zapisz_oswiadczenie(k, RODZAJ_ODPOWIEDZI, kod, okres, do_json(odpowiedzi), None, osoba_id)
         for rodzaj, kwota in (

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from eliczydlo.przeniesienie.cel import OdmowaPrzeniesienia, PrzyjetaRoznica, SprawaPrzeniesienia
+from eliczydlo.przeniesienie.cel import OdmowaPrzeniesienia, PrzyjetaRoznica, SprawaPrzeniesienia, WyborSprawy
 from eliczydlo.przeniesienie.dowod import DowodTabeli, Suma
 from eliczydlo.przeniesienie.liczenie import ZmianaLiczenia
 
@@ -30,3 +30,5 @@ class Raport:
     odmowy: tuple[OdmowaPrzeniesienia, ...] = ()
     # Tabele z danymi, których moduł nie jest gotowy. Nie są w `tabele`, bo nie zostały porównane.
     niesprawdzone: tuple[str, ...] = ()
+    # Odpowiedzi na sprawy, z którymi zbudowano raport. Zgoda bierze je stąd, więc zgoda i skrót mówią o tym samym.
+    wybory: tuple[WyborSprawy, ...] = ()

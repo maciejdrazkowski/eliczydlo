@@ -164,10 +164,10 @@ def _kwota_wiersza(wiersz: list[str], kolumny: dict[str, int], kwota: tuple[str,
     wplyw = _komorka(wiersz, kolumny, kwota[0])
     wyplyw = _komorka(wiersz, kolumny, kwota[1])
     if wplyw and not wyplyw:
-        return _kwota(wplyw)
+        return _kwota_nieujemna(wplyw)
     # Wypływ zapisany w pliku jako dodatni ma zmniejszać saldo.
     if wyplyw and not wplyw:
-        return -_kwota(wyplyw)
+        return -_kwota_nieujemna(wyplyw)
     # Pusta obie albo wypełniona obie kolumny: z takiego wiersza nie wiadomo, jaka to kwota.
     raise ValueError("wiersz bez jednej kwoty")
 
@@ -189,6 +189,14 @@ def _kwota(tekst: str) -> Decimal:
     if _KWOTA.fullmatch(bez_odstepow) is None:
         raise ValueError(tekst)
     return Decimal(bez_odstepow.replace(",", "."))
+
+
+def _kwota_nieujemna(tekst: str) -> Decimal:
+    # Wpływ i wypływ mają znak w nazwie kolumny. Minus w komórce zmieniłby kierunek kwoty, więc odmawiamy.
+    kwota = _kwota(tekst)
+    if kwota < 0:
+        raise ValueError(tekst)
+    return kwota
 
 
 def _numer(tekst: str | None) -> str | None:

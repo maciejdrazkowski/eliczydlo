@@ -98,7 +98,10 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
             ("od", "2027-02-01"),
             ("do", "2027-02-01"),
         ),
-        wynik=WynikOdsetekNaleznosci(odsetki=Decimal("10.00"), uwagi=()),
+        wynik=WynikOdsetekNaleznosci(
+            odsetki=Decimal("10.00"),
+            uwagi=("Nie sprawdzono, czy stopa mieści się w odsetkach maksymalnych.",),
+        ),
     ),
     PrzykladOperacji(
         klucz="ordynacja.odsetki_stale",
@@ -128,7 +131,10 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
             oplata_manipulacyjna=Decimal("100.00"),
             oplata_egzekucyjna=Decimal("1021.60"),
             razem=Decimal("1121.60"),
-            uwagi=(),
+            uwagi=(
+                "Nie doliczono wydatków egzekucyjnych ani opłat za protokoły.",
+                "Gdy część wyegzekwowano, a część zapłacono, limit liczy się według art. 64 § 5a, czego tu nie policzono.",
+            ),
         ),
     ),
     PrzykladOperacji(
@@ -198,7 +204,7 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
     ),
     PrzykladOperacji(
         klucz="ordynacja.oprocentowanie",
-        opis="Orzeczenie TSUE z wnioskiem 30.09.2026: odmowa, wnioski sprzed 1.10.2026 liczy urząd.",
+        opis="Orzeczenie TSUE z wnioskiem 30.09.2026 bez daty publikacji: odmowa, termin biegnie od późniejszej z dat.",
         przygotuj=_bez_stanu,
         teksty=(
             ("zrodlo", "ORZECZENIE_TK_TSUE"),
@@ -207,13 +213,12 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
             ("wniosek", "2026-09-30"),
             ("podatek_dochodowy", "nie"),
             ("zeznanie_elektroniczne_pit", "nie"),
-            ("publikacja_orzeczenia", "2026-10-02"),
             ("zwrot", "2026-10-10"),
             ("opoznil_podatnik", "nie"),
             ("przyczynil_sie_organ", "nie"),
         ),
         wynik=None,
-        kod_odmowy="ordynacja.oprocentowanie_dawne",
+        kod_odmowy="ordynacja.brak_daty_nadplaty",
     ),
     PrzykladOperacji(
         klucz="ordynacja.milczace_umorzenie",

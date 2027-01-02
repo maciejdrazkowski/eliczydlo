@@ -86,6 +86,16 @@ def test_pusty_plik_odmawia() -> None:
     assert blad.value.komunikat == "W pliku nie ma żadnej operacji ani salda."
 
 
+@pytest.mark.parametrize(("wplyw", "wyplyw"), [("", "-250,00"), ("-100,00", "")])
+def test_ujemna_kwota_w_kolumnie_wplywu_lub_wyplywu_odmawia(wplyw: str, wyplyw: str) -> None:
+    plik = _plik("Data operacji;Wpływ;Wypływ;Opis operacji", f"2026-11-03;{wplyw};{wyplyw};Opłata")
+    with pytest.raises(Odmowa) as blad:
+        czytaj_csv(plik, PROFIL_DWIE_KOLUMNY)
+    assert blad.value.kod == "bank.csv_wiersz"
+    assert blad.value.komunikat == "Nie rozumiem wiersza 2."
+    assert blad.value.pole == "plik"
+
+
 def test_plik_cp1250_czyta_polskie_litery() -> None:
     plik = "\n".join([NAGLOWEK, "2026-11-03;2026-11-03;Przelew dla Żółw;-10,00;;;;REF3"]).encode("cp1250")
     (wyciag,) = czytaj_csv(plik, PROFIL_DOMYSLNY)

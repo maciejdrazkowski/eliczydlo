@@ -234,3 +234,31 @@ def test_dokument_oznacza_brakujace_wartosci_i_wpisuje_je_do_listy_brakow(k: Kon
     assert plik.typ_mime == "text/html"
     assert "<li>metoda wyceny</li>" in tresc
     assert "DO UZUPEŁNIENIA" in tresc
+
+
+def test_dokument_podaje_okresy_i_wpisuje_braki_klasyfikacji(k: Kontekst) -> None:
+    # Art. 10 ust. 1 pkt 1 i pkt 3 lit. a: dokumentacja podaje rok z okresami sprawozdawczymi i zasady klasyfikacji.
+    # Czego program nie ma, drukuje się jako DO UZUPEŁNIENIA i wpisuje do listy braków, a nie pomija.
+    usluga.ustal_polityke(k, _ustal())
+
+    plik = usluga.dokumentacja_polityki(k, DokumentacjaPolityki(dzien=date(2027, 5, 5)))
+
+    tresc = plik.tresc.decode("utf-8")
+    assert "Okresy sprawozdawcze</th><td>miesiące: 01.2027, 02.2027" in tresc
+    assert "12.2027</td>" in tresc
+    assert "Brak braków." not in tresc
+    assert "<li>zasady klasyfikacji zdarzeń</li>" in tresc
+    assert "<li>zasady prowadzenia kont ksiąg pomocniczych</li>" in tresc
+    assert "<li>metody zabezpieczenia dostępu do danych</li>" in tresc
+
+
+def test_polityka_od_1_01_2026_zapisuje_sie_w_roku_2026(k: Kontekst) -> None:
+    # Przypadek z recenzji: rok 2026 zaczyna się przed 26.03.2026, więc polityka na ten rok nie może dostać brak_reguly.
+    usluga.otworz_okres(
+        k,
+        OtworzOkres("2026", date(2026, 1, 1), date(2026, 12, 31), RodzajOkresu.ZWYKLY, None, None),
+    )
+    usluga.ustal_polityke(k, _ustal(od=date(2026, 1, 1), uchwala_data=date(2025, 12, 15)))
+
+    polityka = usluga.polityka_na_dzien(k, date(2026, 6, 30))
+    assert polityka.okno.od == date(2026, 1, 1)

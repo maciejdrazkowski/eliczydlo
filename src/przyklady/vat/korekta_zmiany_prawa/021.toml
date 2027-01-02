@@ -14,7 +14,7 @@ podatek = "1000.00"
 rok_pierwszej_korekty = "2027"
 kierunek = "NABYCIE_PRAWA"
 jednorazowo = true
-odliczono_przy_zakupie = false
+odliczono_przed_zmiana = false
 wartosc_poczatkowa = "20000.00"
 rok_oddania = "2026"
 proporcja_roku_zmiany = "0.60"
@@ -50,7 +50,7 @@ powod = "rok zmiany to rok dnia zdarzenia, ta gałąź reguly go nie czyta, wię
 podstawy = []
 
 [[pominiete]]
-pole = "odliczono_przy_zakupie"
+pole = "odliczono_przed_zmiana"
 powod = "odmowa pada wcześniej, ta gałąź reguły pola nie czyta"
 podstawy = []
 
@@ -68,14 +68,3 @@ podstawy = []
 pole = "proporcja_roku_zmiany"
 powod = "odmowa pada wcześniej, ta gałąź reguły pola nie czyta"
 podstawy = []
-
-[sprawdzenie]
-sesja = "B122"
-dzien = 2027-01-02
-skrot = "4722f3eab24caf3c334fec38d66b0420ed15af9e4491e9caa1c1269ca53debf7"
-podstawy = ["DU/2004/535 art. 91 ust. 7e"]
-rachunek = "Korekta jednorazowa (ust. 7e) jest tylko przy utracie prawa; przy nabyciu odmowa."
-
-[sprawdzenie.odmowa]
-kod = "vat.jednorazowo_tylko_utrata"
-pole = "jednorazowo"

@@ -717,6 +717,15 @@ odnawiane = "nie"
 gdzie_szukac = "art. 17c ust. 5 ustawy z 2003 r. o świadczeniach rodzinnych"
 
 [[fakt.wersja]]
+od = 2024-02-15
+do = 2025-08-12
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/323"
+wartosc = "1000"
+podstawy = [{ eli = "DU/2003/2255", jednostka = "art. 17c ust. 5" }]
+
+[[fakt.wersja]]
 od = 2025-08-13
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2025/1208"
@@ -754,13 +763,14 @@ odczytano_z = "DU/2024/54"
 wartosc = "800"
 podstawy = [{ eli = "DU/2001/627", jednostka = "art. 289 ust. 1" }]
 
+# Zdanie drugie art. 289 ust. 1 ustawy Prawo ochrony środowiska (DU/2001/627) zwalnia z wykazu, gdy każdy rodzaj nie przekracza tej kwoty.
 [[fakt]]
 klucz = "rdzen.srodowisko_prog_wykazu"
 nazwa = "Kwota rocznej opłaty za każdy rodzaj korzystania, której nieprzekroczenie zwalnia z wykazu"
 jednostka = "ZL"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
-gdzie_szukac = "art. 289 ust. 1 zdanie drugie ustawy Prawo ochrony środowiska (DU/2001/627)"
+gdzie_szukac = "art. 289 ust. 1 ustawy Prawo ochrony środowiska (DU/2001/627)"
 
 [[fakt.wersja]]
 od = 2023-12-07
@@ -1016,6 +1026,7 @@ wiersze = [
   { kod = "0511", nazwa = "osoba współpracująca z prowadzącym działalność" },
   { kod = "0512", nazwa = "jak 0510, z prawem do renty" },
   { kod = "0540", nazwa = "działalność, tylko zdrowotne (ulga na start)" },
+  { kod = "0543", nazwa = "wspólnik jednoosobowej spółki z o.o. oraz wspólnik spółki jawnej, komandytowej lub partnerskiej" },
   { kod = "0570", nazwa = "działalność, podstawa preferencyjna, bez prawa do renty" },
   { kod = "0572", nazwa = "działalność, podstawa preferencyjna, z prawem do renty" },
   { kod = "0590", nazwa = "działalność, podstawa zależna od dochodu, bez prawa do renty" },
@@ -1035,6 +1046,7 @@ wiersze = [
   { kod = "0511", nazwa = "osoba współpracująca z prowadzącym działalność" },
   { kod = "0512", nazwa = "jak 0510, z prawem do renty" },
   { kod = "0540", nazwa = "działalność, tylko zdrowotne (ulga na start)" },
+  { kod = "0543", nazwa = "wspólnik jednoosobowej spółki z o.o. oraz wspólnik spółki jawnej, komandytowej lub partnerskiej" },
   { kod = "0570", nazwa = "działalność, podstawa preferencyjna, bez prawa do renty" },
   { kod = "0572", nazwa = "działalność, podstawa preferencyjna, z prawem do renty" },
   { kod = "0590", nazwa = "działalność, podstawa zależna od dochodu, bez prawa do renty" },
@@ -1361,33 +1373,33 @@ wzor = { typ = "po_dniach", liczba = 7 }
 przesuniecie = "BRAK"
 podstawy = [{ eli = "DU/2018/647", jednostka = "art. 15 ust. 1 pkt 1 lit. a" }]
 
-# Zgłoszenie spółki do sądu rejestrowego: 6 miesięcy od zawarcia umowy, art. 169 § 1 KSH. Stan prawny z tekstu DU/2024/18.
+# Zgłoszenie spółki do sądu rejestrowego: 6 miesięcy od zawarcia umowy, art. 169 § 1 KSH. Art. 2 KSH odsyła do k.c., a art. 115 k.c. przesuwa koniec terminu przypadającego na sobotę albo dzień wolny na następny dzień roboczy. Stan prawny z tekstu DU/2024/18.
 [[termin]]
 klucz = "rdzen.termin_zgloszenia_spolki"
 nazwa = "Zgłoszenie spółki do sądu rejestrowego przy umowie notarialnej"
-gdzie_szukac = "art. 169 § 1 KSH (DU/2000/1037)"
+gdzie_szukac = "art. 169 § 1 KSH (DU/2000/1037); art. 2 KSH i art. 115 k.c. (następny dzień roboczy)"
 
 [[termin.wersja]]
 od = 2023-12-05
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2024/18"
 wzor = { typ = "po_miesiacach", liczba = 6 }
-przesuniecie = "BRAK"
-podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 169 § 1" }]
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 169 § 1" }, { eli = "DU/1964/93", jednostka = "art. 115" }]
 
-# Zgłoszenie spółki zawartej przy wzorcu umowy do sądu rejestrowego: 7 dni od zawarcia umowy, art. 169 § 2 KSH.
+# Zgłoszenie spółki zawartej przy wzorcu umowy do sądu rejestrowego: 7 dni od zawarcia umowy, art. 169 § 2 KSH. Art. 2 KSH odsyła do k.c., a art. 115 k.c. przesuwa koniec terminu przypadającego na sobotę albo dzień wolny na następny dzień roboczy.
 [[termin]]
 klucz = "rdzen.termin_zgloszenia_spolki_s24"
 nazwa = "Zgłoszenie spółki do sądu rejestrowego przy wzorcu umowy"
-gdzie_szukac = "art. 169 § 2 KSH (DU/2000/1037)"
+gdzie_szukac = "art. 169 § 2 KSH (DU/2000/1037); art. 2 KSH i art. 115 k.c. (następny dzień roboczy)"
 
 [[termin.wersja]]
 od = 2023-12-05
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2024/18"
 wzor = { typ = "po_dniach", liczba = 7 }
-przesuniecie = "BRAK"
-podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 169 § 2" }]
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 169 § 2" }, { eli = "DU/1964/93", jednostka = "art. 115" }]
 
 # Pokrycie kapitału przy wzorcu umowy: wkłady pieniężne w 7 dni od wpisu, art. 158 § 1(1) KSH. KSH nie podaje sposobu liczenia, a art. 2 KSH odsyła do k.c., więc termin przesuwa się według art. 115 k.c.
 [[termin]]

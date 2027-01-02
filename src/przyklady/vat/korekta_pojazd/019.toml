@@ -1,0 +1,160 @@
+opis = "Druga zmiana przeznaczenia: po zmianie na firmowe udział wynosi 1, więc zmiana na mieszane 10.09.2028 cofa 0,50 z 23 000 zł VAT: korekta w dół o 36/60 z 0,50 od udziału sprzed zmiany."
+na_dzien = 2028-09-30
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zmiana = "NA_MIESZANE"
+podatek = "23000"
+wartosc_poczatkowa = "80000"
+udzial_przed = "1"
+proporcja = "1"
+
+[dane.miesiac_nabycia]
+od = 2026-09-01
+do = 2026-09-30
+
+[dane.miesiac_zmiany]
+od = 2028-09-01
+do = 2028-09-30
+
+[[fakt]]
+id = "okres"
+klucz = "vat.pojazd_korekta_miesiace"
+wartosc = "60"
+podstawy = [2]
+
+[[fakt]]
+id = "prog"
+klucz = "vat.korekta_prog_srodka"
+wartosc = "15000"
+podstawy = [5]
+
+[[fakt]]
+id = "udzial_po"
+klucz = "vat.pojazd_odliczenie_udzial"
+wartosc = "0.50"
+podstawy = [6]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 90b ust. 1 pkt 1"
+cytat = "podatnik jest obowiązany do dokonania korekty kwoty podatku naliczonego odliczonej przy nabyciu, imporcie lub wytworzeniu tego pojazdu"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 90b ust. 1"
+cytat = "w ciągu 60 miesięcy, licząc od miesiąca, w którym odpowiednio nabyto, dokonano importu lub oddano do używania pojazd samochodowy"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 90b ust. 4"
+cytat = "w kwocie proporcjonalnej do pozostałego okresu korekty"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 90b ust. 5"
+cytat = "kwota korekty, o której mowa w ust. 1, powinna uwzględniać proporcję określoną w art. 90"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 90b ust. 6"
+cytat = "W przypadku pojazdów samochodowych o wartości początkowej nieprzekraczającej 15 000 zł korekty, o której mowa w ust. 1, dokonuje się, jeżeli zmiana ich wykorzystywania nastąpiła w okresie 12 miesięcy"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86a ust. 1"
+cytat = "stanowi 50 % kwoty podatku"
+
+[[pominiete]]
+pole = "zmiana"
+powod = "Rodzaj zmiany wybiera krok udzial_po; tutaj udział po zmianie bierze się z faktu, bo zmiana jest na mieszane."
+podstawy = [6]
+
+[[rachunek]]
+krok = "koniec_okna"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.miesiac_nabycia.od", "fakt.okres"]
+wynik = 2031-09-01
+podstawy = [2]
+
+[[rachunek]]
+krok = "w_oknie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["na_dzien", "krok.koniec_okna"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "wartosc_do_progu"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.wartosc_poczatkowa", "fakt.prog"]
+wynik = false
+podstawy = [5]
+
+[[rachunek]]
+krok = "miesiace_przed_zmiana"
+dzialanie = "ustal"
+z = ["dane.miesiac_nabycia.od", "dane.miesiac_zmiany.od"]
+wynik = "24"
+podstawy = [2]
+
+[[rachunek]]
+krok = "pozostale"
+dzialanie = "roznica"
+z = ["fakt.okres", "krok.miesiace_przed_zmiana"]
+wynik = "36"
+podstawy = [3]
+
+[[rachunek]]
+krok = "udzial_po"
+dzialanie = "przyjmij"
+z = ["fakt.udzial_po"]
+wynik = "0.50"
+podstawy = [6]
+
+[[rachunek]]
+krok = "roznica_udzialow"
+dzialanie = "roznica"
+z = ["krok.udzial_po", "dane.udzial_przed"]
+wynik = "-0.50"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatek_zmiany"
+dzialanie = "iloczyn"
+z = ["dane.podatek", "krok.roznica_udzialow", "dane.proporcja"]
+wynik = "-11500.00"
+podstawy = [4]
+
+[[rachunek]]
+krok = "licznik"
+dzialanie = "iloczyn"
+z = ["krok.podatek_zmiany", "krok.pozostale"]
+wynik = "-414000.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "korekta_surowa"
+dzialanie = "iloraz"
+z = ["krok.licznik", "fakt.okres"]
+wynik = "-6900.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "korekta"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.korekta_surowa"]
+wynik = "-6900.00"
+podstawy = [2]
+
+[wynik]
+korekta = "-6900.00"
+
+[autor]
+sesja = "177-U1-VatPojazd"
+dzien = 2027-01-02

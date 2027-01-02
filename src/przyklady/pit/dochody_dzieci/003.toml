@@ -12,6 +12,8 @@ dochod_dzieci = "10000.00"
 prawo_pobierania_pozytkow = false
 rozliczenie_wspolne = false
 separacja = false
+jedyny_rodzic = false
+rodzice_sa_malzonkami = true
 
 [[pominiete]]
 pole = "prawo_pobierania_pozytkow"
@@ -26,6 +28,16 @@ podstawy = [1]
 [[pominiete]]
 pole = "separacja"
 powod = "bez prawa pobierania pożytków separacja nie zmienia wyniku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "jedyny_rodzic"
+powod = "bez prawa pobierania pożytków nie ma znaczenia, kto jest jedynym rodzicem"
+podstawy = [1]
+
+[[pominiete]]
+pole = "rodzice_sa_malzonkami"
+powod = "bez prawa pobierania pożytków nie ma znaczenia, czy rodzice są małżonkami"
 podstawy = [1]
 
 [[podstawa]]
@@ -46,13 +58,3 @@ doliczenie = "0.00"
 [autor]
 sesja = "172-E4-PrzykladyPitB"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B30"
-dzien = 2027-01-02
-skrot = "b3bd0a1ad665fb31e85050ab5149bd1ccee34ae22a2e80a2030238e481b5c0e2"
-podstawy = ["DU/1991/350 art. 7 ust. 1"]
-rachunek = "rodzicowi nie przysługuje prawo pobierania pożytków: nic nie dolicza się (0.00)."
-
-[sprawdzenie.wynik]
-"doliczenie" = "0.00"

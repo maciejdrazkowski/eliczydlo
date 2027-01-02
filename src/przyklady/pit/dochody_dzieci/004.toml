@@ -12,10 +12,22 @@ dochod_dzieci = "10000.00"
 prawo_pobierania_pozytkow = true
 rozliczenie_wspolne = false
 separacja = true
+jedyny_rodzic = false
+rodzice_sa_malzonkami = true
 
 [[pominiete]]
 pole = "dochod_dzieci"
 powod = "przy separacji odmowa zapada przed rachunkiem dochodu"
+podstawy = [1]
+
+[[pominiete]]
+pole = "jedyny_rodzic"
+powod = "rodzic w separacji nie rozlicza się sam, gałąź odmowy nie czyta tego pola"
+podstawy = [1]
+
+[[pominiete]]
+pole = "rodzice_sa_malzonkami"
+powod = "małżonkowie przechodzą dalej, odmowa zapada na separacji"
 podstawy = [1]
 
 [[podstawa]]
@@ -32,14 +44,3 @@ podstawy = [1]
 [autor]
 sesja = "172-E4-PrzykladyPitB"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B30"
-dzien = 2027-01-02
-skrot = "4cf48ddd5e83ee238fb6a955268d765de55820dea72fbe849520768288833dfc"
-podstawy = ["DU/1991/350 art. 7 ust. 3"]
-rachunek = "małżonkowie w separacji rozliczają się osobno: art. 7 ust. 2 nie ma zastosowania, a ust. 1 nie wskazuje rodzica."
-
-[sprawdzenie.odmowa]
-kod = "pit.dzieci_separacja"
-pole = "separacja"

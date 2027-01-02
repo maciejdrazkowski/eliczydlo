@@ -1,6 +1,6 @@
 opis = "Oprocentowanie z końcówką 0,40–0,50 zł przy stawce 10,5 %: zaokrąglenie w dół."
 na_dzien = 2026-06-11
-brak = ["decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "zeznanie"]
+brak = ["decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "zeznanie", "rok_zeznania"]
 
 [cechy]
 forma = "SPOLKA_ZOO"

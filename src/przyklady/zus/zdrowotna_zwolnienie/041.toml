@@ -117,3 +117,18 @@ zwolnienie_przepis = "art. 82 ust. 8 pkt 1"
 [autor]
 sesja = "573-G6-Zus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B134"
+dzien = 2027-01-02
+skrot = "3860147be932bbe8e89ddfab4e658df92b8362a28e91aa63fae5d992275b462b"
+podstawy = ["DU/2004/2135 art. 82 ust. 8-9b", "DU/2024/1362 par. 1 rozp. RM z 12.09.2024", "MP/2025/152 pkt 1 lit. a; 50 % kwoty najnizszej emerytury"]
+rachunek = "Swiadczenie 4000.00 zl <= minimalne wynagrodzenie 4666 zl; przychod 939.00 zl <= 50 % x 1878.91 zl = 939.455 zl (dzien odczytu 2025-03-31): zwolnienie tak."
+
+[sprawdzenie.ustalenia]
+"zwolnienie" = true
+"zwolnienie_przepis" = "art. 82 ust. 8 pkt 1"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/2135 art. 82 ust. 8; DU/2004/2135 art. 82 ust. 8 pkt 1; DU/2024/1362 § 1; MP/2025/152 pkt 1 lit. a. Tylko drugi rachunek podaje: DU/2004/2135 art. 82 ust. 8-9b; DU/2024/1362 par. 1 rozp. RM z 12.09.2024; MP/2025/152 pkt 1 lit. a; 50 % kwoty najnizszej emerytury."

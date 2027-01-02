@@ -241,3 +241,19 @@ dochod_zwolniony = "0.00"
 [autor]
 sesja = "332-E41-PitZwolnienia"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B149"
+dzien = 2027-01-02
+skrot = "896874d8dfe6b1388ac7a99a34666eaef1e168ab2f608d519939c1a9f1619acc"
+podstawy = ["DU/1991/350 art. 21 ust. 1 pkt 63b", "DU/2018/1162 art. 13 ust. 3", "DU/2026/1542 art. 4 pkt 1 lit. a-b (PIT art. 21 ust. 1 pkt 63b, ust. 5a-5aa)"]
+rachunek = "0.00 - 0.00 = 0.00"
+
+[sprawdzenie.wynik]
+"przychod" = "0.00"
+"koszty" = "0.00"
+"dochod_zwolniony" = "0.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 21 ust. 5aa; DU/2025/469 art. 19; DU/2026/1542 art. 26 ust. 1. Tylko drugi rachunek podaje: DU/2026/1542 art. 4 pkt 1 lit. a-b (PIT art. 21 ust. 1 pkt 63b, ust. 5a-5aa)."

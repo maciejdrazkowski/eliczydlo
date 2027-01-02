@@ -67,6 +67,12 @@ def komunikat(conn: sqlite3.Connection, komunikat_id: int) -> WierszKomunikatu |
     return None if not wiersze else _komunikat(wiersze[0])
 
 
+def jest_czynny(conn: sqlite3.Connection, komunikat_id: int) -> bool:
+    """Prawda, gdy komunikat o tym numerze nie został cofnięty. Brak wiersza daje fałsz."""
+    wiersze = _wiersze(conn, f"SELECT k.id FROM ksef_komunikat AS k WHERE k.id = ? AND {_CZYNNY}", (komunikat_id,))
+    return bool(wiersze)
+
+
 def czynne_komunikaty(conn: sqlite3.Connection) -> tuple[WierszKomunikatu, ...]:
     wiersze = _wiersze(
         conn,

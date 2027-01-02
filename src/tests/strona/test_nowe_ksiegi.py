@@ -8,6 +8,7 @@ blokada idą z prawdziwych plików, które zostawia sprawdzenie.
 from __future__ import annotations
 
 import hashlib
+import json
 import sqlite3
 from pathlib import Path
 from typing import cast
@@ -15,6 +16,7 @@ from typing import cast
 import pytest
 from fastapi.testclient import TestClient
 
+from eliczydlo.okno.wybor import NAZWA_WYNIKU_KSIEG
 from eliczydlo.operacje.blokada import zajmij, zwolnij
 from eliczydlo.przeniesienie.dowod import DowodTabeli, RoznicaKomorki, Suma
 from eliczydlo.przeniesienie.przelaczenie import BLOKADA_SPRAWDZENIA, NAZWA_PODGLADU, NAZWA_RAPORTU, katalog_przeniesienia
@@ -135,6 +137,27 @@ def _zapisz_raport(firma: Path, raport: Raport) -> None:
 
 def _skrot(plik: Path) -> str:
     return hashlib.sha256(plik.read_bytes()).hexdigest()
+
+
+def test_wynik_ksiag_pokazuje_sie_tylko_firmie_z_tym_configiem(tmp_path: Path) -> None:
+    # Stan okna jest wspolny dla firm, wiec wynik firmy A nie moze pojawic sie na ekranie firmy B
+    ust = _ustawienia(tmp_path)
+    firma = _firma(ust, tmp_path)
+    (tmp_path / "stan").mkdir()
+    wynik: dict[str, object] = {
+        "czynnosc": "wykonaj",
+        "config": str(tmp_path / "inna" / "config.toml"),
+        "stan": "wykonane",
+        "id_polecenia": None,
+        "wynik": {"stan_firmy": "NOWA", "powtorzone": False, "ostrzezenia": []},
+    }
+    plik = tmp_path / "stan" / NAZWA_WYNIKU_KSIEG
+    plik.write_text(json.dumps(wynik), encoding="utf-8")
+    assert "Przełączenie się udało." not in _klient(ust).get(BAZA).text
+
+    wynik["config"] = str(firma / "config.toml")
+    plik.write_text(json.dumps(wynik), encoding="utf-8")
+    assert "Przełączenie się udało." in _klient(ust).get(BAZA).text
 
 
 def test_brak_starej_bazy_pokazuje_odmowe_i_dotychczasowy_program(

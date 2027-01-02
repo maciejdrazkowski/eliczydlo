@@ -30,8 +30,6 @@ wspolnik = "TEKST"
 kwota_grosze = "KWOTA_GR"
 utworzono_ts = "CHWILA"
 entity_id = "ENTITY_ID"
-[tabela.chwile]
-utworzono_ts = "0162"
 
 # Suma kwot osobno dla każdego kierunku po obu stronach. Obie wartości muszą się zgadzać co do grosza.
 [[kontrola]]
@@ -51,3 +49,25 @@ nowy = "SELECT SUM(kwota_gr) FROM pozyczka_wspolnika WHERE kierunek = 'dla_wspol
 tabela = "pozyczka_wspolnika"
 warunek = "id > 0"
 opis = "pożyczka dopisana po przełączeniu"
+
+# Profil CIT: okna przenoszą się bez zmian. Odpowiedź o art. 38ae nie ma miejsca w nowym układzie, więc wiersz z nią odmawia.
+[[tabela]]
+stara = "profil_cit"
+nowe = ["profil_cit"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, p.od AS obowiazuje_od, p."do" AS obowiazuje_do,
+  p.status AS status_podatnika, p.zaliczki AS czestotliwosc_zaliczek, p.podstawa, p.utworzono
+  FROM profil_cit p
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'profil_cit' AND m.nowe_id = p.id AND m.stara_tabela = 'profil_cit'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+obowiazuje_od = "DATA"
+obowiazuje_do = "DATA"
+status_podatnika = "TEKST"
+czestotliwosc_zaliczek = "TEKST"
+podstawa = "TEKST"
+utworzono = "TEKST"
+entity_id = "ENTITY_ID"
+dzialalnosc_38ae = "TEKST"
+[tabela.nieodtworzone]
+dzialalnosc_38ae = "moduł cit odmawia profilu z niepustą odpowiedzią art. 38ae, bo nowy układ nie ma na nią miejsca; pusta wartość przechodzi bez zmian"

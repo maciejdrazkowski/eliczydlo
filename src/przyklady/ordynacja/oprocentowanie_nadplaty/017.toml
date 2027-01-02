@@ -1,6 +1,6 @@
 opis = "Wniosek 30.09.2026 przed publikacją: art. 22 DU/2026/846 nie obejmuje tego wniosku, liczy się wg nowych zasad, 29 zł (plan 4-14 odmawia)."
 na_dzien = 2026-10-10
-brak = ["zeznanie", "decyzja", "uchylenie", "poczatek_terminu"]
+brak = ["zeznanie", "decyzja", "uchylenie", "poczatek_terminu", "rok_zeznania"]
 
 [cechy]
 forma = "JDG"

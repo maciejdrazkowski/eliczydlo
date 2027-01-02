@@ -22,6 +22,7 @@ forma = "PISMO"
 organ_finansowy = false
 uszczuplenie = "-1"
 zaplacono_w_terminie_organu = false
+termin_organu_minal = false
 wylaczony_sprawca = false
 
 [[pominiete]]
@@ -90,6 +91,11 @@ powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
 podstawy = []
 
 [[pominiete]]
+pole = "termin_organu_minal"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
 pole = "wylaczony_sprawca"
 powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
 podstawy = []
@@ -103,18 +109,3 @@ podstawy = []
 [autor]
 sesja = "324-E35-OrdC"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B64"
-dzien = 2027-01-02
-skrot = "1040502d8c1f57456dbfc7b82848bb45e92be21b817e55a2525c903987ae0694"
-podstawy = ["DU/1999/930 art. 16 § 2"]
-rachunek = "Uszczuplenie w wydruku jest ujemne (-1 zł): brak odpowiedzi programu."
-
-[sprawdzenie.odmowa]
-kod = "ordynacja.kwota_kks_ujemna"
-pole = "uszczuplenie"
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1999/930 art. 16 § 2."

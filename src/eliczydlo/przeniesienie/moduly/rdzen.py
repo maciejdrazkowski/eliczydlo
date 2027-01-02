@@ -18,7 +18,9 @@ from decimal import Decimal
 from pathlib import Path
 from typing import TypeVar
 
+from eliczydlo.moduly.rdzen.dane_firma import AdresFirmy, PkdFirmy, adres_do_json, pkd_do_json
 from eliczydlo.moduly.rdzen.dane_zapisy import RODZAJE_WPLAT
+from eliczydlo.moduly.rdzen.numery import dane_z_pesel
 from eliczydlo.przeniesienie import wartosci as odczyt
 from eliczydlo.przeniesienie.budowa import CO_DALEJ_OBCY_PODMIOT
 from eliczydlo.przeniesienie.cel import Cel, Pochodzenie, id_sprawy
@@ -55,6 +57,14 @@ _T = TypeVar("_T")
 # Migracja 0044 zapisuje `umowa.utworzono` przez datetime('now'), czyli bez strefy. Zamiana na UTC wymaga tej migracji.
 _MIGRACJA_UTWORZONO_UMOWY = "0044"
 _KLUCZ_STATUS_VAT = "dzialalnosc.status_vat"
+# Adres i PKD usługa firmy czyta jako JSON, więc z configu nie przenoszą się jako goły tekst.
+_KLUCZE_JSON_FIRMY = ("firma.adres", "firma.pkd")
+# Usługa firmy czyta jedno pole `firma.email`, a stary config ma e-mail osobno dla każdej formy.
+_KLUCZE_EMAILU = ("podatnik.email", "spolka.email")
+_SIEDZIBA_WYMAGANE = ("wojewodztwo", "powiat", "gmina", "miejscowosc", "kod_pocztowy", "nr_domu")
+_SIEDZIBA_OPCJONALNE = ("ulica", "nr_lokalu")
+# Config nie ma kraju siedziby, bo KodKraju schemat ustala jako PL. Przyjęta nazwa to ta sama, co w przykładach adresu firmy w testach.
+_KRAJ_SIEDZIBY = "Polska"
 # Pola osoby, które w starej i nowej tabeli nazywają się tak samo.
 _OSOBA_TAKIE_SAME = (
     "imie",
@@ -397,6 +407,14 @@ def _ustawienia(z: Zrodlo, c: Cel) -> None:
         elif wpis.tabela in _TABELE_PODMIOTU:
             # Te klucze zapisuje `_podmiot` albo `_forma_prawna`, nie ustawienie.
             pass
+        elif klucz in _KLUCZE_EMAILU:
+            # E-mail bierze się z formy: obcy klucz formy nie trafia do bazy, więc dwa wiersze `firma.email` się nie zderzają.
+            if klucz == _klucz_emailu_formy(z):
+                _firmowy(z, c, klucz, wpis, wartosc, zrodlo)
+        elif klucz in _KLUCZE_JSON_FIRMY:
+            zapis = _zapis_json_firmy(z, c, klucz, zrodlo)
+            if zapis is not None:
+                _firmowy(z, c, klucz, wpis, zapis, zrodlo)
         elif wpis.los == "firma":
             _firmowy(z, c, klucz, wpis, wartosc, zrodlo)
         # Klucze `komputer` zostają w pliku, a `znika` nie wchodzą do bazy.
@@ -477,6 +495,76 @@ def _firmowy(
         )
     else:
         c.wstaw("profil_vat", {wpis.kolumna: tekst, "od": dzien.isoformat()}, zrodla=zrodlo)
+
+
+def _klucz_emailu_formy(z: Zrodlo) -> str:
+    # Spółka z o.o. ma e-mail w `spolka.email`, pozostałe formy w `podatnik.email`.
+    return "spolka.email" if _tekst_konfiguracji(z, "firma.forma_prawna") == "sp_zoo" else "podatnik.email"
+
+
+def _zapis_json_firmy(z: Zrodlo, c: Cel, klucz: str, zrodlo: tuple[Pochodzenie, ...]) -> str | None:
+    """Zapis `firma.adres` albo `firma.pkd` w kształcie, który czyta usługa firmy.
+
+    Adres składa się z kluczy `[firma] siedziba_*`, PKD z `[firma] pkd`. Zwykły tekst `adres` ze starego configu
+    nie jest źródłem. Brak albo zły kod to odmowa do uzupełnienia, a zapisu wtedy nie ma, więc nic nie zgadujemy.
+    """
+    if klucz == "firma.adres":
+        return _adres_siedziby(z, c, zrodlo)
+    return _pkd_firmy(z, c, zrodlo)
+
+
+def _adres_siedziby(z: Zrodlo, c: Cel, zrodlo: tuple[Pochodzenie, ...]) -> str | None:
+    pola = {pole: _czysty(_tekst_konfiguracji(z, f"firma.siedziba_{pole}")) for pole in (*_SIEDZIBA_WYMAGANE, *_SIEDZIBA_OPCJONALNE)}
+    brak = [pole for pole in _SIEDZIBA_WYMAGANE if pola[pole] is None]
+    if brak:
+        c.odmowa(
+            "rdzen.adres_siedziby_brak",
+            zrodlo,
+            "Config nie podaje adresu siedziby: " + ", ".join(f"siedziba_{pole}" for pole in brak)
+            + ". Adres firmy nie przechodzi do nowej bazy.",
+            "Uzupełnij klucze [firma] siedziba_* w starym configu i ponów przeniesienie.",
+        )
+        return None
+    adres = AdresFirmy(
+        kraj=_KRAJ_SIEDZIBY,
+        wojewodztwo=pola["wojewodztwo"],
+        powiat=pola["powiat"],
+        gmina=pola["gmina"],
+        miejscowosc=pola["miejscowosc"] or "",
+        ulica=pola["ulica"],
+        nr_domu=pola["nr_domu"] or "",
+        nr_lokalu=pola["nr_lokalu"],
+        kod_pocztowy=pola["kod_pocztowy"] or "",
+    )
+    return adres_do_json(adres)
+
+
+def _pkd_firmy(z: Zrodlo, c: Cel, zrodlo: tuple[Pochodzenie, ...]) -> str | None:
+    glowny = _czysty(_tekst_konfiguracji(z, "firma.pkd"))
+    if glowny is None:
+        c.odmowa(
+            "rdzen.pkd_brak",
+            zrodlo,
+            "Config nie podaje kodu PKD firmy. Firma nie przechodzi do nowej bazy bez PKD.",
+            "Dopisz pkd w sekcji [firma] starego configu i ponów przeniesienie.",
+        )
+        return None
+    # Ten sam wzór co w formularzu firmy (NN.NN.L). Zły kod odmawia, zamiast wejść do bazy.
+    if re.fullmatch(r"[0-9]{2}\.[0-9]{2}\.[A-Z]", glowny) is None:
+        c.odmowa(
+            "rdzen.pkd_bledny",
+            zrodlo,
+            f"Kod PKD {glowny!r} w configu nie ma postaci NN.NN.L.",
+            "Popraw pkd w sekcji [firma] starego configu i ponów przeniesienie.",
+        )
+        return None
+    return pkd_do_json(PkdFirmy(glowny=glowny, pozostale=()))
+
+
+def _czysty(wartosc: str | None) -> str | None:
+    if wartosc is None:
+        return None
+    return wartosc.strip() or None
 
 
 def _ma_profil_vat(z: Zrodlo) -> bool:
@@ -1354,6 +1442,11 @@ def _osoby(z: Zrodlo, c: Cel) -> None:
             if utworzono is None:
                 continue
             wiersz: dict[str, SqlWartosc] = {pole: odczyt.tekst(w[pole]) for pole in _OSOBA_TAKIE_SAME}
+            # Osoba z PESEL ma datę urodzenia i płeć z numeru, bo stara kartoteka ich nie przenosi. Bez PESEL zostają puste.
+            dane_pesel = None if wiersz["pesel"] is None else dane_z_pesel(str(wiersz["pesel"]))
+            if dane_pesel is not None:
+                wiersz["data_urodzenia"] = dane_pesel.data_urodzenia.isoformat()
+                wiersz["kobieta"] = int(dane_pesel.kobieta)
             # Stare `prawo_emerytury_renty` i `stopien_niepelnosprawnosci` nie mają kolumny w osoba. Odtworzenie zwraca '0'.
             wiersz["wycofano"] = wycofano
             wiersz["utworzono"] = utworzono
@@ -1395,10 +1488,15 @@ def _wspolnicy(z: Zrodlo, c: Cel) -> None:
             if utworzono is None:
                 continue
             od, do = _okres_wspolnika(w)
+            nazwa = odczyt.tekst(w["nazwa"])
+            # Wspólnik ma numer osoby, gdy jego nazwa jest imieniem i nazwiskiem dokładnie jednej osoby w kartotece.
+            # Bez tego zeznanie i zapis składu nie znajdą okna. Dwie albo zero osób zostawiają numer pusty.
+            osoby = c.osoby_o_nazwie(nazwa) if nazwa is not None else ()
             c.wstaw(
                 "wspolnik",
                 {
-                    "nazwa": odczyt.tekst(w["nazwa"]),
+                    "nazwa": nazwa,
+                    "osoba_id": osoby[0] if len(osoby) == 1 else None,
                     "udzial_licznik": odczyt.calkowita("udzial_licznik", w["udzial_licznik"]),
                     "udzial_mianownik": odczyt.calkowita("udzial_mianownik", w["udzial_mianownik"]),
                     "forma": forma,

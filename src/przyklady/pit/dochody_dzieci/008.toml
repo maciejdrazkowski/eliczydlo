@@ -12,6 +12,8 @@ dochod_dzieci = "10000.00"
 prawo_pobierania_pozytkow = true
 rozliczenie_wspolne = false
 separacja = false
+jedyny_rodzic = false
+rodzice_sa_malzonkami = true
 
 [[pominiete]]
 pole = "dochod_dzieci"
@@ -33,6 +35,16 @@ pole = "separacja"
 powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
 podstawy = []
 
+[[pominiete]]
+pole = "jedyny_rodzic"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "rodzice_sa_malzonkami"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
 [odmowa]
 kod = "pit.podatnik_nie_osoba"
 z = []
@@ -41,17 +53,3 @@ podstawy = []
 [autor]
 sesja = "557-G3-PitB"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B107"
-dzien = 2027-01-02
-skrot = "f4e5d67faff4b527f3ab8adbf4719e83073e5eba8e74414ee2a852f3e96e9913"
-podstawy = ["DU/1991/350 art. 1"]
-rachunek = "Spółka z o.o. (CIT), PIT nie dotyczy; bez liczenia."
-
-[sprawdzenie.odmowa]
-kod = "pit.podatnik_nie_osoba"
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 1."

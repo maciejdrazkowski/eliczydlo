@@ -87,3 +87,20 @@ chorobowe_od = 2026-10-04
 [autor]
 sesja = "573-G6-Zus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B131"
+dzien = 2027-01-02
+skrot = "dc3128525fb2a6f399cc4ac8dc1c6b32885ce2192b1ad5f7e367be95fe43bce1"
+podstawy = ["DU/1998/887 art. 36 ust. 4", "DU/1998/887 art. 14 ust. 1a", "DU/1960/168 art. 57 § 4", "DU/1998/887 art. 123"]
+rachunek = "Powstanie 2026-10-04, termin zgłoszenia 2026-10-11 -> 2026-10-12 (KPA art. 57 § 4); złożono 2026-10-12: w terminie. Zgłoszenie w terminie: art. 14 ust. 1a, objęcie od dnia wskazanego 2026-10-04, z wyjątkiem od zasady z ust. 1 (z zastrzeżeniem ust. 1a)."
+
+[sprawdzenie.ustalenia]
+"w_terminie" = true
+"zus.termin_zgloszenia" = 2026-10-12
+"zus.termin_zgloszenia.ustawowy" = 2026-10-11
+"chorobowe_od" = 2026-10-04
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/887 art. 14 ust. 1."

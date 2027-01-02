@@ -9,7 +9,7 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.moduly.pit.dane_platnosci import DanePlatnosci, PoPlatnosci
-from eliczydlo.moduly.pit.podstawy import PIT_22P_4_2, PIT_22P_4_3, PIT_22P_4_4
+from eliczydlo.moduly.pit.podstawy import PIT_22P_1, PIT_22P_4_2, PIT_22P_4_3, PIT_22P_4_4, PIT_22P_DAWNE_BRZMIENIE
 from eliczydlo.moduly.pit.reguly_platnosci import KODY_ODMOW, PLATNOSC_POZA_RACHUNKIEM
 from eliczydlo.przepisy.zbior import wczytaj
 from eliczydlo.silnik.firma import DOPUSZCZALNE, Cechy, Forma, Ksiega, Opodatkowanie, StatusVat
@@ -259,6 +259,23 @@ def test_brzmienie_wedlug_wczesniejszej_z_dat_platnosci_i_faktury(
     obliczenie = _licz(przepisy, _dane(**{**PRZELEW_BEZ_ZAWIADOMIENIA, "data_faktury": data_faktury}), dzien)
     assert obliczenie.ustalenie("pit.platnosci_brzmienie_2027").wartosc is nowe
     assert any(ustalenie.klucz == "dawne_brzmienie" for ustalenie in obliczenie.ustalenia) is not nowe
+
+
+# Przed 1.01.2027 r. podstawą jest sam art. 22p ust. 1; art. 3 ust. 2 ustawy zmieniającej dotyczy dopiero płatności z 2027 r.
+@pytest.mark.parametrize(
+    ("dzien", "data_faktury", "podstawa"),
+    [
+        (date(2026, 3, 2), None, PIT_22P_1),
+        (date(2026, 12, 30), date(2027, 1, 4), PIT_22P_1),
+        (date(2027, 1, 5), date(2026, 12, 31), PIT_22P_DAWNE_BRZMIENIE),
+    ],
+)
+def test_dawne_brzmienie_cytuje_podstawe_wedlug_roku_platnosci(
+    przepisy: Przepisy, dzien: date, data_faktury: date | None, podstawa: Podstawa,
+) -> None:
+    obliczenie = _licz(przepisy, _dane(**{**PRZELEW_BEZ_ZAWIADOMIENIA, "data_faktury": data_faktury}), dzien)
+    ustalenie = next(u for u in obliczenie.ustalenia if u.klucz == "dawne_brzmienie")
+    assert ustalenie.przepisy == (podstawa,)
 
 
 def test_p01_zmiana_daty_na_2025_korekta_za_miesiac_platnosci(przepisy: Przepisy) -> None:

@@ -30,16 +30,6 @@ podstawy = []
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B52"
-dzien = 2027-01-02
-skrot = "beb0405d3491316e8e47474646e213f6dcf4f3aab96d9c0d8bd0baa9177af5d0"
-podstawy = ["DU/1998/930 art. 6 ust. 1"]
-rachunek = "odmowa: spolka z o.o. na CIT"
-
-[sprawdzenie.odmowa]
-kod = "ryczalt.spolka_zoo"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 6 ust. 1."

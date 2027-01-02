@@ -155,6 +155,8 @@ def _sprawdz_pod_blokada(
 ) -> Raport:
     # Blokada jest nasza, więc katalog pracy zostawiony po przerwanym sprawdzeniu nikt nie używa i można go usunąć
     katalog = katalog_przeniesienia(stara)
+    # Odpowiedź raz podana zostaje do końca, więc sprawdzenie bierze odpowiedzi poprzedniego raportu; nowe zastępują je na tę samą sprawę
+    wybory = _scal_wybory(_wybory_raportu(katalog), wybory)
     pracy = katalog / KATALOG_SPRAWDZENIA
     _usun_katalog(pracy)
     _usun_plik(stara.parent / NAZWA_PODGLADU)
@@ -173,7 +175,10 @@ def _sprawdz_pod_blokada(
 
 
 def zatwierdz(k: KontekstProgramu, skrot: str, wybory: tuple[WyborSprawy, ...]) -> None:
-    """Zapisuje zgodę na raport o tym skrócie. Inny skrót albo otwarta sprawa nic nie zapisują."""
+    """Zapisuje zgodę na raport o tym skrócie. Inny skrót albo otwarta sprawa nic nie zapisują.
+
+    Zgoda bierze odpowiedzi z raportu, bo to z nimi liczono skrót. Podane w zgodzie muszą się z nimi zgadzać.
+    """
     _wymagaj_lokalnej(k)
     stara = stara_firmy(k)
     _wymagaj_starej(k, stara)
@@ -193,9 +198,15 @@ def zatwierdz(k: KontekstProgramu, skrot: str, wybory: tuple[WyborSprawy, ...]) 
         )
     _odmowa_raportu(raport)
     _odmowa_niegotowych(raport)
+    if wybory and pary_wyborow(wybory) != pary_wyborow(raport.wybory):
+        raise Odmowa(
+            kod="przeniesienie.raport_nieaktualny",
+            komunikat="Odpowiedzi na sprawy nie zgadzają się z ostatnim sprawdzeniem.",
+            co_dalej="Uruchom sprawdzenie jeszcze raz i zatwierdź raport z ekranu.",
+        )
     zatwierdzenie = Zatwierdzenie(
         skrot=skrot,
-        wybory=wybory,
+        wybory=raport.wybory,
         osoba=k.wykonawca.osoba,
         czas=k.zegar.teraz(),
         id_polecenia=id_polecenia_programu(k),
@@ -645,6 +656,26 @@ def _czytaj_raport(katalog: Path) -> Raport:
             co_dalej="Uruchom sprawdzenie przeniesienia.",
         ) from None
     return z_json(Raport, tekst)
+
+
+def _wybory_raportu(katalog: Path) -> tuple[WyborSprawy, ...]:
+    # Pierwsze sprawdzenie nie ma raportu, więc nie ma też odpowiedzi do zachowania
+    if not (katalog / NAZWA_RAPORTU).is_file():
+        return ()
+    return _czytaj_raport(katalog).wybory
+
+
+def _scal_wybory(dawne: tuple[WyborSprawy, ...], nowe: tuple[WyborSprawy, ...]) -> tuple[WyborSprawy, ...]:
+    # Odpowiedź z tego sprawdzenia zastępuje dawną na tę samą sprawę, a pozostałe dawne zostają.
+    # Powtórzenie w samych `nowe` zostawiamy Celowi, który odrzuca je jako błąd programu.
+    nowe_sprawy = {wybor.sprawa for wybor in nowe}
+    zostale = tuple(wybor for wybor in dawne if wybor.sprawa not in nowe_sprawy)
+    return tuple(sorted((*zostale, *nowe), key=lambda wybor: wybor.sprawa))
+
+
+def pary_wyborow(wybory: tuple[WyborSprawy, ...]) -> tuple[tuple[str, str], ...]:
+    # Skrót raportu liczy sprawę i wybór bez powodu, więc zgodność odpowiedzi sprawdza się tak samo.
+    return tuple(sorted((wybor.sprawa, wybor.wybor) for wybor in wybory))
 
 
 def _czytaj_zatwierdzenie(katalog: Path) -> Zatwierdzenie:

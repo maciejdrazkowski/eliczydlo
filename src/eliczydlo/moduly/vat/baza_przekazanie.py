@@ -48,6 +48,7 @@ def dodaj(
         "opis": opis,
         "wartosc_gr": na_grosze(wartosc),
         "stawka": stawka.name.lower(),
+        "rodzaj_zapisu": "pierwotny",
         "prawo_do_odliczenia": int(prawo),
     }
     return zapis.dodaj_zapis(conn, _TABELA, naglowek, teraz=teraz)

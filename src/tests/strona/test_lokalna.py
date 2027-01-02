@@ -479,6 +479,16 @@ def test_firma_stara_i_zagubiona_dostaje_wlasciwy_ekran(tmp_path: Path, stan: st
         _zakoncz(serwer)
 
 
+def test_start_z_nowe_ksiegi_idzie_na_ekran_ksiag_firmy(tmp_path: Path) -> None:
+    # Ramka po przełączeniu otwiera stronę z --nowe-ksiegi. Wynik stoi na ekranie Nowe księgi, więc start tam idzie,
+    # także gdy firma jest już w nowych księgach i jej przekierowanie nie ma dokąd prowadzić.
+    ust = _ustawienia(tmp_path / "stan", tmp_path)
+    wpis = WpisFirmy(id=NIP, nazwa="Firma Testowa", config=tmp_path / "config.toml")
+    firma = modul_lokalnej.FirmaStartowa(wpis=wpis, powod="")
+
+    assert modul_lokalnej._adres_po_starcie(ust, firma, True) == f"/firmy/{NIP}/nowe-ksiegi"
+
+
 def test_zamkniecie_wejscia_w_trakcie_zadania_zapisuje_wynik_i_konczy_kodem_0(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

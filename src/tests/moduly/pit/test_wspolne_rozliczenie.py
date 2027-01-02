@@ -107,16 +107,20 @@ def _dzieci(
     pobieranie: bool = True,
     wspolne: bool = False,
     separacja: bool = False,
+    jedyny: bool = False,
+    malzonkowie: bool = True,
 ) -> DaneDzieci:
     return DaneDzieci(
         dochod_dzieci=Decimal(dochod),
         prawo_pobierania_pozytkow=pobieranie,
         rozliczenie_wspolne=wspolne,
         separacja=separacja,
+        jedyny_rodzic=jedyny,
+        rodzice_sa_malzonkami=malzonkowie,
     )
 
 
-# Małżonkowie: prawo zależy od wspólności, a ślub w roku wystarcza (ust. 2 pkt 2).
+# Małżonkowie: prawo zależy od wspólności od ślubu do końca roku (art. 6 ust. 2 pkt 2). Sam ślub w roku nie wystarcza.
 
 
 def test_malzonkowie_ze_wspolnoscia_maja_prawo(przepisy: Przepisy) -> None:
@@ -127,8 +131,9 @@ def test_malzonkowie_bez_wspolnosci_nie_maja_prawa(przepisy: Przepisy) -> None:
     assert _prawo(przepisy, _prawa(wspolnosc=False)) is False
 
 
-def test_slub_w_roku_wystarcza_nawet_bez_pelnej_wspolnosci(przepisy: Przepisy) -> None:
-    assert _prawo(przepisy, _prawa(wspolnosc=False, slub=date(2026, 11, 20))) is True
+def test_slub_w_roku_bez_wspolnosci_nie_daje_prawa(przepisy: Przepisy) -> None:
+    # Intercyza przed ślubem: wspólność nie powstaje, więc sam ślub w roku nie daje prawa (art. 6 ust. 2 pkt 2).
+    assert _prawo(przepisy, _prawa(wspolnosc=False, slub=date(2026, 6, 15))) is False
 
 
 def test_slub_w_poprzednim_roku_nie_daje_prawa_bez_wspolnosci(przepisy: Przepisy) -> None:
@@ -264,12 +269,13 @@ def test_uczace_dochod_powyzej_dwunastu_rent_nie_miesci_sie_w_limicie(przepisy: 
 # Nierezydent: przychody w Polsce co najmniej 75 %, certyfikat i wymiana informacji.
 
 
-def _nierezydent(w_polsce: str, calkowite: str, certyfikat: bool = True) -> Nierezydent:
+def _nierezydent(w_polsce: str, calkowite: str, certyfikat: bool = True, ue: bool = True) -> Nierezydent:
     return Nierezydent(
         przychody_w_polsce=Decimal(w_polsce),
         przychody_calkowite=Decimal(calkowite),
         certyfikat=certyfikat,
         wymiana_informacji=True,
+        ue_eog_szwajcaria=ue,
     )
 
 
@@ -291,6 +297,11 @@ def test_nierezydent_ponizej_75_procent_nie_ma_prawa(przepisy: Przepisy) -> None
 
 def test_nierezydent_bez_certyfikatu_nie_ma_prawa(przepisy: Przepisy) -> None:
     assert _prawo(przepisy, _prawa(nierezydent=_nierezydent("1000", "1000", certyfikat=False))) is False
+
+
+# Małżonkowie mieszkający w Wielkiej Brytanii: 80 % przychodów w Polsce, a prawa nie ma, bo państwo jest spoza UE, EOG i Szwajcarii.
+def test_nierezydent_spoza_ue_eog_i_szwajcarii_nie_ma_prawa(przepisy: Przepisy) -> None:
+    assert _prawo(przepisy, _prawa(nierezydent=_nierezydent("800", "1000", ue=False))) is False
 
 
 # Podatek od połowy sumy dochodów małżonków. Połowę zaokrągla się jak podstawę, podatek po podwojeniu.
@@ -337,6 +348,23 @@ def test_dochod_dziecka_przy_rozliczeniu_osobnym_idzie_po_polowie(przepisy: Prze
     # Połowę nie zaokrągla się, bo przepis o dochodach dzieci milczy, więc 5001 zł daje 2500,5 zł.
     o = policz(DOCHODY_DZIECI, _dzieci("5001"), cechy=JDG_SKALA, na_dzien=DZIEN, przepisy=przepisy)
     assert o.kwota("doliczenie").wartosc == Decimal("2500.5")
+
+
+# Wdowa na skali: jedyny rodzic dolicza dochód dziecka w całości, bo drugiego rodzica w rozliczeniu nie ma (art. 7 ust. 1).
+def test_jedyny_rodzic_dolicza_caly_dochod_dziecka(przepisy: Przepisy) -> None:
+    o = policz(DOCHODY_DZIECI, _dzieci("20000", jedyny=True), cechy=JDG_SKALA, na_dzien=DZIEN, przepisy=przepisy)
+    assert o.kwota("doliczenie").wartosc == Decimal("20000")
+    assert o.kwota("doliczenie").przepisy == (PIT_7_1,)
+
+
+# Rodzice bez małżeństwa: połowa z art. 7 ust. 2 ich nie obejmuje, więc program nie dzieli dochodu sam.
+def test_rodzice_bez_malzenstwa_bez_jedynego_rodzica_to_odmowa(przepisy: Przepisy) -> None:
+    with pytest.raises(Odmowa) as blad:
+        policz(DOCHODY_DZIECI, _dzieci("20000", malzonkowie=False), cechy=JDG_SKALA, na_dzien=DZIEN, przepisy=przepisy)
+    assert blad.value.kod == "pit.dzieci_separacja"
+    assert blad.value.pole == "rodzice_sa_malzonkami"
+    # Art. 7 ust. 2 nie obejmuje rodziców bez małżeństwa, a ust. 1 nie mówi, któremu z nich doliczyć dochód.
+    assert blad.value.przepisy == (PIT_7_1, PIT_7_2)
 
 
 def test_separacja_przy_rozliczeniu_osobnym_to_odmowa(przepisy: Przepisy) -> None:

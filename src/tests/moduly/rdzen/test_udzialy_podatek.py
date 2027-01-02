@@ -150,6 +150,20 @@ def test_aport_dochod_odmowy(
     assert (blad.kod, blad.pole) == (kod, pole)
 
 
+def test_aport_wartosci_niematerialnej_i_prawnej_liczy_sie_jak_srodek_trwaly() -> None:
+    # Licencja: wartość początkowa 100 000 zł, odpisy 60 000 zł, wartość w umowie i rynkowa po 150 000 zł.
+    # Ręcznie: przychód 150 000 (art. 17 ust. 1 pkt 9), koszt 100 000 minus 60 000, czyli 40 000 (art. 22 ust. 1e pkt 1), dochód 110 000.
+    dane = _aport(SRODEK, "150000", "150000", "100000", odpisy="60000")
+    ob = _licz(APORT_DOCHOD, dane, JDG, DZIEN)
+    assert ob.kwota("dochod").wartosc == Decimal("110000")
+    assert ob.ustalenie("zeznanie").wartosc == "PIT-38"
+
+
+def test_aport_innego_skladnika_z_odpisami_odmawia_zamiast_je_pomijac() -> None:
+    blad = _odmowa(APORT_DOCHOD, _aport(INNY, "150000", "150000", "100000", odpisy="60000"), JDG, DZIEN)
+    assert (blad.kod, blad.pole) == ("rdzen.aport_odpisy_przy_innym", "odpisy")
+
+
 def test_aport_dochod_przed_poczatkiem_przepisu_odmawia() -> None:
     blad = _odmowa(APORT_DOCHOD, _aport(INNY, "90000", "100000", "60000"), ZOO, date(2026, 3, 31))
     assert blad.kod == "przepisy.brak_reguly"

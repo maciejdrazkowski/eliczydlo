@@ -221,3 +221,10 @@ okres_wspolnika_chorobowa	Ubezpieczenie chorobowe wspólnika	nowa
 okres_wspolnika_tytul	Tytuł ubezpieczenia wspólnika	nowa
 skladka_reczna	Składka ręczna	nowa
 wykonanie_operacji	Wykonanie operacji	nowa
+kontrola_celno_skarbowa	Kontrola celno-skarbowa	nowa
+transakcja_tp	Transakcja w dokumentacji cen transferowych	nowa
+vat_prezent	Ewidencja prezentu w VAT	nowa
+vat_sprzedaz_rodzaj	Oznaczenie rodzaju sprzedaży w VAT	nowa
+wyciag_pozycja_decyzja	Decyzja o pozycji wyciągu	nowa
+wyciag_pozycja_wplata	Wpłata z pozycji wyciągu	nowa
+wyciag_rozjazd_decyzja	Decyzja o rozjeździe wyciągu	nowa

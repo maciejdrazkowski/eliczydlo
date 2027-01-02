@@ -47,3 +47,17 @@ podstawy = []
 [autor]
 sesja = "615-615-G9-PitInwestycje"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B141"
+dzien = 2027-01-02
+skrot = "fbf0639e0bfeea05ee648c5205d2605c7a11b5fe0912ed6229719aabba9de395"
+podstawy = ["DU/1991/350 art. 11a ust. 1"]
+rachunek = "SPOLKA_ZOO/CIT: PIT nie dotyczy; brak przeliczenia do PIT."
+
+[sprawdzenie.odmowa]
+kod = "pit.podatnik_nie_osoba"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 11a ust. 1."

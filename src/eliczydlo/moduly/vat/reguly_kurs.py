@@ -39,6 +39,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "vat.kurs_brak_przychodu",
     "vat.kurs_brak_faktury",
     "vat.kurs_zasada_wiaze",
+    "vat.kurs_zasada_bez_zmiany",
 )
 
 
@@ -105,6 +106,17 @@ def _zasada_wiaze(najwczesniej: date) -> Odmowa:
         co_dalej=f"Zmień zasadę od dnia {_dzien_tekst(najwczesniej)}.",
         pole="wniosek",
         przepisy=(VAT_31A_2B, VAT_31A_2C),
+    )
+
+
+def _bez_zmiany() -> Odmowa:
+    # Ponowny zapis tej samej zasady nie zaczyna nowego okresu, ale zerowałby licznik z art. 31a ust. 2b.
+    return Odmowa(
+        kod="vat.kurs_zasada_bez_zmiany",
+        komunikat="Ta zasada kursu już obowiązuje, więc zmiana nie ma skutku.",
+        co_dalej="Zostaw obecną zasadę albo wybierz inną, różną od obecnej.",
+        pole="nowa",
+        przepisy=(VAT_31A_2B,),
     )
 
 
@@ -191,28 +203,35 @@ def _pierwszy_dzien_nastepnego(dzien: date) -> date:
 
 
 def zmiana_zasady(r: Rachunek, d: DaneZmianyZasady) -> Obliczenie:
-    # Zmiana zasady działa od dnia wniosku (decyzja programu). Okresy 12 miesięcy liczą się od miesiąca.
-    obowiazuje_od = d.wniosek
+    if d.nowa is d.obecna:
+        raise _bez_zmiany()
     if d.nowa is ZasadaKursu.PODATEK_DOCHODOWY:
         # Wybór zasad dochodowych, art. 31a ust. 2a; wiąże 12 miesięcy od miesiąca wyboru, ust. 2b.
+        # Ustawa liczy okres od miesiąca wyboru i nie podaje dnia skutku, więc wybór działa od początku tego miesiąca.
+        obowiazuje_od = _pierwszy_dzien_miesiaca(d.wniosek)
         r.ustal(
             "obowiazuje_od", "Zasada obowiązuje od", obowiazuje_od,
-            "Zasada obowiązuje od dnia wniosku.", (VAT_31A_2A, VAT_31A_2B),
+            "Zasada obowiązuje od pierwszego dnia miesiąca wyboru.", (VAT_31A_2A, VAT_31A_2B),
         )
         # Po rezygnacji zasada NBP albo EBC wiąże 12 miesięcy od miesiąca następującego po rezygnacji, ust. 2c.
+        # Liczą się od pierwszego dnia po ostatniej zasadzie dochodowej, a nie od obecnej zasady NBP albo EBC,
+        # bo zmiana między NBP a EBC nie zaczyna nowego okresu wiążącego.
         najwczesniejsza = (
-            _najwczesniejsza(r, _pierwszy_dzien_nastepnego(d.obecna_od), (VAT_31A_2C,))
-            if d.byla_dochodowa else None
+            _najwczesniejsza(r, _pierwszy_dzien_miesiaca(d.poczatek_po_dochodowej), (VAT_31A_2C,))
+            if d.poczatek_po_dochodowej is not None else None
         )
     elif d.obecna is ZasadaKursu.PODATEK_DOCHODOWY:
         # Rezygnacja z zasad dochodowych, art. 31a ust. 2a i 2c; zasada dochodowa wiąże, ust. 2b.
+        # Rezygnacja działa od pierwszego dnia miesiąca następującego po wniosku, bo wiążące 12 miesięcy liczy się od miesiąca następującego po rezygnacji.
+        obowiazuje_od = _pierwszy_dzien_nastepnego(d.wniosek)
         r.ustal(
             "obowiazuje_od", "Zasada obowiązuje od", obowiazuje_od,
-            "Zasada obowiązuje od dnia wniosku.", (VAT_31A_2A, VAT_31A_2C),
+            "Rezygnacja działa od pierwszego dnia następnego miesiąca.", (VAT_31A_2A, VAT_31A_2C),
         )
         najwczesniejsza = _najwczesniejsza(r, _pierwszy_dzien_miesiaca(d.obecna_od), (VAT_31A_2B,))
     else:
         # Zmiana między NBP a EBC nie ma okresu wiążącego, więc działa od dnia wniosku.
+        obowiazuje_od = d.wniosek
         r.ustal(
             "obowiazuje_od", "Zasada obowiązuje od", obowiazuje_od,
             "Zmiana między NBP a EBC działa od dnia wniosku.", (VAT_31A_1,),

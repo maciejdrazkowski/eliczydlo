@@ -155,3 +155,18 @@ skladka_zdrowotna = "1350.00"
 [autor]
 sesja = "269-E17-Zus-Zdrowotna"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B133"
+dzien = 2027-01-02
+skrot = "d456fee478a9107654a01f48037250288c09913bf80d2d1be59a747ed1b5f480"
+podstawy = ["DU/2004/2135 art. 79 ust. 1", "DU/2004/2135 art. 81 ust. 2c pkt 3", "DU/2004/2135 art. 81 ust. 2d", "DU/2023/1893 § 1"]
+rachunek = "2024-12: (15000.00 − 0.00) − (0.00 − 0.00) + inne 0.00 − 0.00 − składki 0.00 − odpisy 0.00 + remanent 0.00 = 15000.00; podstawa = max(15000.00; 4242.00) = 15000.00; składka = 9% × 15000.00 = 1350.00."
+
+[sprawdzenie.wynik]
+"podstawa_zdrowotna" = "15000.00"
+"skladka_zdrowotna" = "1350.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/2135 art. 81 ust. 2c; DU/2004/2135 art. 81 ust. 2zd pkt 3; DU/2017/1831 § 5 ust. 2. Tylko drugi rachunek podaje: DU/2004/2135 art. 81 ust. 2c pkt 3."

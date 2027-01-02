@@ -1,5 +1,6 @@
-opis = "Firma przeliczająca po kursie NBP wybiera zasady dochodowe 10 lutego 2027 r.; wybór obowiązuje od dnia wniosku."
+opis = "Firma przeliczająca po kursie NBP wybiera zasady dochodowe 10 lutego 2027 r.; wybór działa od pierwszego dnia miesiąca wniosku, czyli od 1 lutego 2027 r."
 na_dzien = 2027-02-10
+brak = ["poczatek_po_dochodowej"]
 
 [cechy]
 forma = "JDG"
@@ -11,7 +12,6 @@ vat = "CZYNNY"
 obecna = "NBP"
 nowa = "PODATEK_DOCHODOWY"
 obecna_od = 2026-02-01
-byla_dochodowa = false
 wniosek = 2027-02-10
 
 [[podstawa]]
@@ -27,7 +27,7 @@ cytat = "Podatnik, który wybrał zasady przeliczania, o których mowa w ust. 2a
 [[rachunek]]
 krok = "tryb"
 dzialanie = "ustal"
-z = ["dane.obecna", "dane.nowa", "dane.obecna_od", "dane.byla_dochodowa"]
+z = ["dane.obecna", "dane.nowa", "dane.obecna_od"]
 wynik = "WYBOR"
 podstawy = [1]
 
@@ -35,22 +35,12 @@ podstawy = [1]
 krok = "obowiazuje_od"
 dzialanie = "ustal"
 z = ["dane.wniosek"]
-wynik = 2027-02-10
+wynik = 2027-02-01
 podstawy = [2]
 
 [ustalenia]
-obowiazuje_od = 2027-02-10
+obowiazuje_od = 2027-02-01
 
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B96"
-dzien = 2027-01-02
-skrot = "62bd58f5f90b18ac1de36ebf26e69fb024ec22cbe6faaddc67e29e095d0a245a"
-podstawy = ["DU/2004/535 art. 31a ust. 2a", "DU/2004/535 art. 31a ust. 2b"]
-rachunek = "Wybór zasad PDOF z NBP: brak wcześniejszego wyboru i blokady, NBP był zasadą domyślną; zasada obowiązuje od dnia wniosku i przez 12 kolejnych miesięcy od lutego 2027 (ust. 2b)."
-
-[sprawdzenie.ustalenia]
-"obowiazuje_od" = 2027-02-10

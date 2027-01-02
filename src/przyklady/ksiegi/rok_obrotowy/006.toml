@@ -145,17 +145,17 @@ eli = "DU/1992/86"
 jednostka = "art. 8 ust. 2a"
 cytat = "pierwszy rok podatkowy może trwać od dnia rozpoczęcia działalności do końca roku kalendarzowego następującego po roku, w którym rozpoczęto działalność"
 
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 8 ust. 2."
+
 [sprawdzenie]
-sesja = "B22"
+sesja = "B128"
 dzien = 2027-01-02
-skrot = "c28c127cfcc910b55cabd6be499eb006ba8a2ab90959a5fe87009f7ea7b953c0"
-podstawy = ["DU/1994/591 art. 3 ust. 1 pkt 9", "DU/1992/86 art. 8 ust. 2a"]
-rachunek = "Pierwszy połączony: przyjęty początek 2027-01-01; start 2027-07-01 w drugiej połowie przyjętego roku; koniec 2028-12-31 = koniec roku następnego (art. 3 ust. 1 pkt 9 zd. 3; CIT art. 8 ust. 2a)."
+skrot = "dc057e8d6e854d6aad748de84679fc30ec878355a11301093774e8c7689ec794"
+podstawy = ["DU/1994/591 art. 3 pkt 9", "DU/1992/86 art. 8 ust. 2a"]
+rachunek = "Start 2027-07-01 w drugiej polowie 2027 przy przyjetym roku kalendarzowym 2027; koniec 2028-12-31 = koniec roku kalendarzowego nastepujacego po roku startu (CIT art. 8 ust. 2a)."
 
 [sprawdzenie.ustalenia]
 "granice_zgodne" = true
 "ostatni_dzien" = 2028-12-31
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 8 ust. 2."

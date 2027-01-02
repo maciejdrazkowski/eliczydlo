@@ -37,10 +37,13 @@ _NA_WSPOLNIKA: frozenset[PodatekWplaty] = frozenset(
     }
 )
 # Spółka z o.o. płaci za siebie tylko podatki, które nie są podatkiem od dochodu osób fizycznych.
-_SPOLKA_ZOO: frozenset[PodatekWplaty] = frozenset({PodatekWplaty.VAT, PodatekWplaty.PIT4, PodatekWplaty.PIT8AR})
+_SPOLKA_ZOO: frozenset[PodatekWplaty] = frozenset(
+    {PodatekWplaty.VAT, PodatekWplaty.PIT4, PodatekWplaty.PIT8AR, PodatekWplaty.SRODOWISKO}
+)
 # Te podatki płaci się raz w roku, więc okres wpłaty to grudzień roku z okresu, a nie jego ostatni miesiąc.
+# Opłatę za środowisko wnosi się raz za cały rok kalendarzowy, więc okres to grudzień tego roku.
 _ROCZNE: frozenset[PodatekWplaty] = frozenset(
-    {PodatekWplaty.PIT_ROCZNY, PodatekWplaty.RYCZALT_ROCZNY, PodatekWplaty.PIT_DANINA}
+    {PodatekWplaty.PIT_ROCZNY, PodatekWplaty.RYCZALT_ROCZNY, PodatekWplaty.PIT_DANINA, PodatekWplaty.SRODOWISKO}
 )
 
 
@@ -98,6 +101,8 @@ def _rodzaj_wplaty(rodzaj: PodatekWplaty) -> RodzajWplaty:
             return RodzajWplaty.PIT_DANINA
         case PodatekWplaty.PIT_ZALICZKA_ODSETKI:
             return RodzajWplaty.PIT_ZALICZKA_ODSETKI
+        case PodatekWplaty.SRODOWISKO:
+            return RodzajWplaty.SRODOWISKO
     assert_never(rodzaj)
 
 

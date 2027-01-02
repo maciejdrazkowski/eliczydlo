@@ -26,7 +26,7 @@ from eliczydlo.moduly.rdzen.dane_niewyplacalnosc import (
     SprawdzTerminDecyzji,
     ZamknijOstrzezenie,
 )
-from eliczydlo.moduly.rdzen.podstawy import KC_864, KSH_270_3, PU_21_2
+from eliczydlo.moduly.rdzen.podstawy import KC_864, KSH_270_3, OP_116_2, PU_21_2
 from eliczydlo.moduly.rdzen.reguly_likwidacja import UPADLOSC
 from eliczydlo.przepisy.zbior import wczytaj
 from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, Opodatkowanie, OkresCech, StatusVat
@@ -128,7 +128,7 @@ def _termin_wniosku(o: Obliczenie) -> date:
 
 
 def _odpowiedzialnosc(rodzaj: RodzajDlugu, **zmiany: bool | str) -> SprawdzOdpowiedzialnosc:
-    # Domyślnie: bezskuteczna egzekucja w kadencji, bez żadnego zwolnienia. Kwota 50 000 zł.
+    # Domyślnie: dług przypada na czas pełnienia funkcji, bez żadnego zwolnienia. Kwota 50 000 zł.
     pola: dict[str, bool | str] = {
         "egzekucja_bezskuteczna": True,
         "w_kadencji": True,
@@ -260,6 +260,14 @@ def test_niewyplacalnosc_009_przed_wersja_przepisu_odmawia_odstepstwo_od_planu(j
     assert blad.value.kod == "przepisy.brak_reguly"
 
 
+def test_niewyplacalnosc_010_podstawa_przed_znanym_brzmieniem_odmawia_terminem(jdg: Kontekst) -> None:
+    # Najstarszy termin 15.01.2026 daje podstawę 16.04.2026. Termin liczy się z dnia podstawy, a znane brzmienie
+    # art. 21 ust. 1 zaczyna się 10.06.2026. Dzień badania tego nie zmienia, więc odmowa jest zamierzona.
+    with pytest.raises(Odmowa) as blad:
+        usluga_niewyplacalnosc.sprawdz_niewyplacalnosc(jdg, _sprawdz(date(2027, 1, 2), termin=date(2026, 1, 15)))
+    assert blad.value.kod == "przepisy.brak_wartosci"
+
+
 # upadlosc: ogłoszenie rozwiązuje spółkę, a zakończenie z art. 289 § 2 KSH to jedyny wyjątek.
 
 
@@ -375,6 +383,27 @@ def test_odpowiedzialnosc_007_restrukturyzacja_w_czasie_zwalnia_cywilny_i_podatk
     )
     assert _do_zaplaty(cywilny) == Decimal("0")
     assert _do_zaplaty(podatkowy) == Decimal("0")
+
+
+def test_odpowiedzialnosc_008_podatkowy_termin_w_kadencji_odpowiada_mimo_egzekucji_po_odejsciu(zoo: Kontekst) -> None:
+    # Termin płatności 25.03.2024 przypada na kadencję od 2020 do 2025, egzekucja jest po odejściu. Art. 116 § 2 i § 4 OP.
+    o = usluga_niewyplacalnosc.sprawdz_odpowiedzialnosc(
+        zoo, _odpowiedzialnosc(RodzajDlugu.PODATKOWY, w_kadencji=True, byly_czlonek=True)
+    )
+    assert _do_zaplaty(o) == Decimal("50000")
+    assert OP_116_2 in o.ustalenie("w_kadencji").przepisy
+
+
+def test_odpowiedzialnosc_009_podatkowy_termin_przed_kadencja_nie_odpowiada_mimo_egzekucji_w_kadencji(
+    zoo: Kontekst,
+) -> None:
+    # Członek od 1.01.2026, dług z terminem płatności 25.03.2024, egzekucja w 2026.
+    # Sama egzekucja w kadencji nie wystarcza, bo art. 116 § 2 OP patrzy na termin płatności.
+    o = usluga_niewyplacalnosc.sprawdz_odpowiedzialnosc(
+        zoo, _odpowiedzialnosc(RodzajDlugu.PODATKOWY, w_kadencji=False)
+    )
+    assert o.ustalenie("bezskutecznosc").wartosc is True
+    assert _do_zaplaty(o) == Decimal("0")
 
 
 def test_odpowiedzialnosc_slad_pokazuje_bezskutecznosc_i_kadencje(zoo: Kontekst) -> None:

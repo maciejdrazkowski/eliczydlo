@@ -53,7 +53,10 @@ def _zdanie_srodowiska(o: Obliczenie) -> str:
 
 def _zdanie_gotowki(o: Obliczenie) -> str:
     if o.ustalenie("instytucja_obowiazana").wartosc is True:
-        return "Płatność trzeba zgłosić jako transakcję o wartości progowej."
+        return (
+            "Firma jest instytucją obowiązaną przy tej płatności i stosuje środki bezpieczeństwa finansowego. "
+            "Zgłoszenie do GIIF dotyczy wpłaty albo wypłaty ponad 15 000 euro i trzeba je złożyć w ciągu 7 dni."
+        )
     return "Płatność nie wymaga zgłoszenia."
 
 
@@ -116,7 +119,10 @@ OPERACJE_OBOWIAZKOW: tuple[OperacjaObowiazkow, ...] = (
     Operacja(
         klucz="rdzen.gotowka_sprawdz",
         nazwa="Gotówka a obowiązek AML",
-        opis="Sprawdza, czy płatność gotówkowa za towar osiąga próg zgłoszenia.",
+        opis=(
+            "Sprawdza, czy płatność gotówkowa za towar czyni firmę instytucją obowiązaną "
+            "i czy trzeba ją zgłosić do GIIF."
+        ),
         skutek=Skutek.ODCZYT,
         polecenie=SprawdzGotowke,
         wykonaj=usluga_obowiazki.sprawdz_gotowke,

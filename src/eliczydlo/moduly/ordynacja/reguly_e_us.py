@@ -38,7 +38,7 @@ KODY_ODMOW: tuple[str, ...] = ("ordynacja.brak_doreczenia_korekty",)
 # Przepisy o pismach automatycznych w e-US obowiązują od 1.01.2027, bo art. 35ca mówi o podatnikach.
 _OD_AUTOMATU = date(2027, 1, 1)
 # Żądanie JPK liczy się od najstarszego tekstu w akty.toml (stan 17.12.2024). Wyłączenie faktur ustrukturyzowanych
-# w § 1a od 1.02.2026 ma punkty, a wcześniej jest w § 1a bez punktów. Data stanu 21.04.2026 nie jest początkiem przepisu.
+# w przepisie o wyłączeniu ma punkty od 1.02.2026, a wcześniej przepis nie ma ich wcale. Data stanu 21.04.2026 nie jest początkiem przepisu.
 _OD_JPK = date(2024, 12, 17)
 _OD_PUNKTU_1_JPK = date(2026, 2, 1)
 
@@ -81,7 +81,7 @@ def pismo_automatyczne(r: Rachunek, d: DanePismaAutomatycznego) -> Obliczenie:
 
 
 def _termin_przesuniety(r: Rachunek, termin: date, jako: str) -> date:
-    # Termin przypadający na sobotę albo dzień wolny przechodzi na następny dzień roboczy (art. 12 § 5 Ordynacji).
+    # Termin przypadający na sobotę albo dzień wolny przechodzi na następny dzień roboczy (art. 12 Ordynacji).
     # Tabela liczy dzień po dniu przed terminem, więc termin roboczy wychodzi bez zmiany.
     return r.termin("ordynacja.dzien_nastepny_roboczy", dzien_przed(termin), jako=jako, wersja_na=r.dzien).dzien
 
@@ -94,11 +94,15 @@ def wplata_po_akceptacji(r: Rachunek, d: DaneWplatyPoAkceptacji) -> Obliczenie:
         zaplac_do = r.termin("ordynacja.wplata_po_informacji", d.doreczono_informacje, jako="zaplac_do").dzien
     zaplacono = d.zaplacono
     # Zapłata do końca terminu z informacji, a gdy informacji nie ma, także przed nią,
-    # nie rodzi odsetek za zwłokę (art. 35cc ust. 3).
-    bez = zaplacono is not None and (zaplac_do is None or zaplacono <= zaplac_do)
+    # nie rodzi odsetek za zwłokę (art. 35cc ust. 3), ale tylko przy piśmie zaakceptowanym automatycznie (ust. 1).
+    bez = (
+        d.zaakceptowane_automatycznie
+        and zaplacono is not None
+        and (zaplac_do is None or zaplacono <= zaplac_do)
+    )
     r.ustal(
         "bez_odsetek", "Wpłata bez odsetek", bez,
-        "Zapłata w terminie z informacji albo przed nią.", (KAS_35CC_3,),
+        "Pismo zaakceptowane automatycznie, a zapłata w terminie z informacji albo przed nią.", (KAS_35CC_3,),
     )
     # Okres zaczyna się dnia po terminie płatności, więc zapłata w tym dniu albo wcześniej okresu nie ma.
     if bez and zaplacono is not None and zaplacono > platnosc:
@@ -114,29 +118,38 @@ def korekta_organu(r: Rachunek, d: DaneKorektyOrganu) -> Obliczenie:
     od = dzien_po(_termin_przesuniety(r, d.termin_platnosci, "termin_platnosci"))
     do: date | None
     przepisy: tuple[Podstawa, ...]
+    # Własna korekta zwalnia z odsetek tylko wtedy, gdy poprawia błąd urzędu (art. 35cb ust. 3 w zw. z ust. 1).
+    wlasna = d.wlasna_korekta if d.korekta_poprawia_blad_organu else None
     if d.doreczono_korekte is None:
         # Bez informacji o korekcie liczy się tylko własna korekta złożona przed terminem (ust. 3).
-        do, przepisy = d.wlasna_korekta, (KAS_35CB_3,)
+        do, przepisy = wlasna, (KAS_35CB_3,)
     else:
         sprzeciw = r.termin("ordynacja.sprzeciw_od_korekty", d.doreczono_korekte, jako="sprzeciw").dzien
         # Gdy są obie daty, liczy się własna korekta złożona przed doręczeniem korekty organu (ust. 3).
-        przed_doreczeniem = d.wlasna_korekta is not None and r.porownaj_dni(
+        przed_doreczeniem = wlasna is not None and r.porownaj_dni(
             "przed_doreczeniem", "Własna korekta przed doręczeniem korekty organu",
-            d.wlasna_korekta, Relacja.MNIEJSZE, d.doreczono_korekte, (KAS_35CB_3,),
+            wlasna, Relacja.MNIEJSZE, d.doreczono_korekte, (KAS_35CB_3,),
         )
         if przed_doreczeniem:
             # Własna korekta kończy okres zamiast końca sprzeciwu z ust. 2, więc oba przepisy są w śladzie.
-            do, przepisy = d.wlasna_korekta, (KAS_35CB_3, KAS_35CB_2)
+            do, przepisy = wlasna, (KAS_35CB_3, KAS_35CB_2)
         else:
             do, przepisy = sprzeciw, (KAS_35CB_2,)
     if do is None:
-        raise Odmowa(
-            "ordynacja.brak_doreczenia_korekty",
-            "Podaj dzień doręczenia informacji o korekcie albo dzień własnej korekty.",
-            "Dzień jest w poświadczeniu doręczenia.",
-            pole="doreczono_korekte",
-            przepisy=(OP_274_2,),
+        if d.doreczono_korekte is None and d.wlasna_korekta is None:
+            raise Odmowa(
+                "ordynacja.brak_doreczenia_korekty",
+                "Podaj dzień doręczenia informacji o korekcie albo dzień własnej korekty.",
+                "Dzień jest w poświadczeniu doręczenia.",
+                pole="doreczono_korekte",
+                przepisy=(OP_274_2,),
+            )
+        # Własna korekta bez błędu urzędu nie tworzy okresu bez odsetek, więc to nie jest odmowa, tylko brak okresu.
+        r.ustal(
+            "bez_odsetek", "Korekta organu bez odsetek", False,
+            "Własna korekta nie poprawia błędu urzędu, więc nie zwalnia z odsetek.", (KAS_35CB_3,),
         )
+        return r.wynik()
     bez = do >= od
     r.ustal(
         "bez_odsetek", "Korekta organu bez odsetek", bez,
@@ -152,7 +165,7 @@ def korekta_organu(r: Rachunek, d: DaneKorektyOrganu) -> Obliczenie:
 
 
 def zadanie_jpk(r: Rachunek, d: DaneZadaniaJpk) -> Obliczenie:
-    # Faktury ustrukturyzowane w KSeF są wyłączone z żądania (art. 193a § 1a), a pozostałe dokumenty tylko z programu.
+    # Faktury ustrukturyzowane w KSeF są wyłączone z żądania (art. 193a), a pozostałe dokumenty tylko z programu.
     moze = d.prowadzone_programem and d.dokument is not DokumentZadany.FAKTURA_KSEF
     wylaczenie = OP_193A_1A_1 if r.dzien >= _OD_PUNKTU_1_JPK else OP_193A_1A
     r.ustal(

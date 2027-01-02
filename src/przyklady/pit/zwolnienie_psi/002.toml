@@ -130,3 +130,18 @@ podstawy = [3]
 [autor]
 sesja = "332-E41-PitZwolnienia"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B149"
+dzien = 2027-01-02
+skrot = "a61829df045fab736c8d484aec3b4305a9415ee37773b3742a2c64c327394fca"
+podstawy = ["DU/1991/350 art. 21 ust. 1 pkt 63b", "DU/2018/1162 art. 13 ust. 3"]
+rachunek = "odmowa pit.psi_zly_czas: brak obliczenia zwolnienia"
+
+[sprawdzenie.odmowa]
+kod = "pit.psi_zly_czas"
+pole = "dzien_konca"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2025/469 art. 19; DU/2026/1542 art. 26 ust. 1."

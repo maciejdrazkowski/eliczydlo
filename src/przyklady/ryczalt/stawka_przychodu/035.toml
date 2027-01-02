@@ -45,17 +45,6 @@ podstawy = []
 sesja = "574-G7-RyczPlace"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B114"
-dzien = 2027-01-02
-skrot = "2764bf6c5166c95b6018eefb7a60ceadf707bb40ade6cbcffd8e347e9d3bbe46"
-podstawy = ["DU/1998/930 art. 12 ust. 1 pkt 6"]
-rachunek = "przychód -0.50 ≤ 0: brak kwoty do stawki."
-
-[sprawdzenie.odmowa]
-kod = "ryczalt.kwota_niedodatnia"
-pole = "przychod"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 12 ust. 1 pkt 6."

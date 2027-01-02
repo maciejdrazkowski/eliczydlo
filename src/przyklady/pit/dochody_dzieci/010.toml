@@ -1,0 +1,60 @@
+opis = "Samotny rodzic, jedyny rodzic w rozliczeniu, dziecko ma 20 000 zł dochodu i rodzic pobiera pożytki: dolicza się cały dochód dziecka, 20 000 zł."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dochod_dzieci = "20000.00"
+prawo_pobierania_pozytkow = true
+rozliczenie_wspolne = false
+separacja = false
+jedyny_rodzic = true
+rodzice_sa_malzonkami = false
+
+[[pominiete]]
+pole = "prawo_pobierania_pozytkow"
+powod = "prawo jest warunkiem gałęzi, sama wartość nie wchodzi do kwoty"
+podstawy = [1]
+
+[[pominiete]]
+pole = "rozliczenie_wspolne"
+powod = "wybiera gałąź całości, sama wartość nie wchodzi do kwoty"
+podstawy = [1]
+
+[[pominiete]]
+pole = "jedyny_rodzic"
+powod = "wybiera gałąź jedynego rodzica, sama wartość nie wchodzi do kwoty"
+podstawy = [1]
+
+[[pominiete]]
+pole = "separacja"
+powod = "przy jedynym rodzicu separacja nie jest czytana"
+podstawy = [1]
+
+[[pominiete]]
+pole = "rodzice_sa_malzonkami"
+powod = "jedyny rodzic dolicza całość, więc stan małżeński rodziców nie wchodzi do kwoty"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 7 ust. 1"
+cytat = "dolicza się do dochodów rodziców, chyba że rodzicom nie przysługuje prawo pobierania pożytków ze źródeł przychodów dzieci."
+
+[[rachunek]]
+krok = "doliczenie"
+dzialanie = "suma"
+z = ["dane.dochod_dzieci"]
+wynik = "20000.00"
+podstawy = [1]
+
+[wynik]
+doliczenie = "20000.00"
+
+[autor]
+sesja = "102-U1-Pit2"
+dzien = 2027-01-02

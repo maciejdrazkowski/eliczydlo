@@ -1,4 +1,4 @@
-opis = "Zmiana oświadczenia wspólnika z 10.05.2027: termin 14 dni od zmiany, czyli 24.05.2027, bez przesunięcia na dzień roboczy."
+opis = "Zmiana oświadczenia wspólnika z 10.05.2027: termin 14 dni od zmiany, czyli 24.05.2027 (poniedziałek), więc już jest dniem roboczym."
 na_dzien = 2027-05-10
 brak = ["zdarzenie_przyspieszajace"]
 
@@ -18,6 +18,11 @@ jednostka = "art. 28s ust. 1"
 cytat = "w terminie 14 dni od dnia zaistnienia tych zmian"
 tekst = "DU-1992-86.tj-2026-554.txt:3921"
 
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "§ 5. Jeżeli ostatni dzień terminu przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy, chyba że ustawy podatkowe stanowią inaczej."
+
 [[fakt]]
 id = "liczba"
 klucz = "cit.estonski_termin_zmiany_oswiadczenia"
@@ -33,11 +38,18 @@ wynik = "ZMIANA_OSWIADCZENIA"
 podstawy = []
 
 [[rachunek]]
-krok = "termin"
+krok = "termin_ustawowy"
 dzialanie = "przesun:DNI"
 z = ["dane.zdarzenie", "fakt.liczba"]
 wynik = 2027-05-24
 podstawy = [1]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_ustawowy"]
+wynik = 2027-05-24
+podstawy = [2]
 
 [ustalenia]
 termin = 2027-05-24
@@ -46,16 +58,16 @@ termin = 2027-05-24
 sesja = "300-E20-CitEst1"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B17"
-dzien = 2027-01-02
-skrot = "ee51bacec288f558dba98fb866d341a416bf5fcca207dc58855e9ef45049ae67"
-podstawy = ["DU/1992/86 art. 28s ust. 1", "DU/1997/926 art. 12 § 1"]
-rachunek = "ZMIANA_OSWIADCZENIA, zdarzenie 2027-05-10: 14 dni od zmiany stanu faktycznego (art. 28s ust. 1) → 2027-05-24."
-
-[sprawdzenie.ustalenia]
-"termin" = 2027-05-24
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 1."
+
+[sprawdzenie]
+sesja = "B136"
+dzien = 2027-01-02
+skrot = "848c3b85dc1693b906e8080483c87a89a13fb6fb74d5b09a17325f5f4a36ca98"
+podstawy = ["DU/1992/86 art. 28s ust. 1 (zmiana stanu faktycznego: 14 dni)", "DU/1997/926 art. 12 § 1"]
+rachunek = "zdarzenie 2027-05-10 + 14 dni = 2027-05-24 (poniedziałek); termin 2027-05-24."
+
+[sprawdzenie.ustalenia]
+"termin" = 2027-05-24

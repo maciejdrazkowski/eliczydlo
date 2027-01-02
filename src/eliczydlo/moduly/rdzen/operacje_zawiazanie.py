@@ -15,7 +15,7 @@ from eliczydlo.moduly.rdzen.dane_zawiazanie import (
     ZapiszZawiazanie,
 )
 from eliczydlo.moduly.rdzen.dane_zlozenia import FormaUmowy
-from eliczydlo.moduly.rdzen.usluga_spolka import dostepnosc
+from eliczydlo.moduly.rdzen.usluga_spolka import dostepnosc, spolka_zoo_dzis
 from eliczydlo.moduly.rdzen.usluga_zawiazanie import (
     cofnij_zdarzenie_spolki,
     wycofaj_zawiazanie,
@@ -125,7 +125,7 @@ OPERACJE_ZAWIAZANIA: tuple[OperacjaZawiazania, ...] = (
         wykonaj=zawiazanie,
         pola=(),
         wynik=WynikKarta(zdanie=_zdanie_zawiazania),
-        menu=Menu("Firma", 60),
+        menu=Menu("Firma", 60, widoczne=spolka_zoo_dzis),
     ),
     Operacja(
         klucz="rdzen.zawiazanie_zapisz",

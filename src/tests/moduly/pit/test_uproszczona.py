@@ -5,22 +5,29 @@ Wartości oczekiwane liczone ręcznie z art. 44 ust. 6, bez użycia funkcji test
 
 from __future__ import annotations
 
-from datetime import date
+from dataclasses import replace
+from datetime import date, datetime
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
-from eliczydlo.moduly.pit.dane_uproszczone import DaneUproszczonej, ZlozoneZeznanie
+from eliczydlo.moduly.pit import usluga_uproszczona
+from eliczydlo.moduly.pit.dane_uproszczone import DaneUproszczonej, ZapiszPodstaweUproszczonej, ZlozoneZeznanie
+from eliczydlo.moduly.pit.dostepnosc import dostepnosc_osoby
+from eliczydlo.moduly.pit.operacje_uproszczone import OPERACJE_UPROSZCZONE
 from eliczydlo.moduly.pit.reguly_uproszczone import UPROSZCZONA
+from eliczydlo.moduly.rdzen.dane_zlozenia import Deklaracja, KanalZlozenia, StatusZlozenia, Zlozenie, ZrodloZlozenia
 from eliczydlo.przepisy.zbior import wczytaj
-from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, Opodatkowanie, StatusVat
+from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, OkresCech, Opodatkowanie, StatusVat
 from eliczydlo.silnik.kwoty import Jednostka, wartosc_tekst
 from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa
-from eliczydlo.silnik.okres import Okres
+from eliczydlo.silnik.okres import Okno, Okres
 from eliczydlo.silnik.podstawa import Przepisy
 from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.wybor import Stan
+from tests.atrapy.kontekst import baza_testowa, kontekst_testowy
 
 # Zaliczka za styczeń 2026 r. liczona na koniec stycznia, jak pozostałe zaliczki miesięczne.
 DZIEN = date(2026, 1, 31)
@@ -131,7 +138,7 @@ def test_rozpoczecie_w_roku_poprzednim_odmawia(przepisy: Przepisy) -> None:
     with pytest.raises(Odmowa) as blad:
         _policz(przepisy, _dane(pierwszy_rok_dzialalnosci=2025))
     assert blad.value.kod == "pit.uproszczone_za_wczesnie"
-    assert blad.value.pole == "zaliczki"
+    assert blad.value.pole == "pierwszy_rok_dzialalnosci"
 
 
 def test_rozpoczecie_dwa_lata_wczesniej_jeszcze_pozwala(przepisy: Przepisy) -> None:
@@ -179,3 +186,118 @@ def test_ryczalt_nie_ma_zaliczki_uproszczonej() -> None:
     assert dostepnosc.stan is Stan.NIE_DOTYCZY
     assert dostepnosc.odmowa is not None
     assert dostepnosc.odmowa.kod == "pit.przy_ryczalcie"
+
+
+# R039 W1: spółka cywilna nie jest blokowana przez cechy spółki, bo zaliczkę liczy wspólnik.
+def test_r039_w1_spolka_cywilna_nie_blokuje_zaliczki_uproszczonej() -> None:
+    cechy = Cechy(
+        forma=Forma.SPOLKA_CYWILNA,
+        ksiega=Ksiega.KPIR,
+        opodatkowanie=Opodatkowanie.U_WSPOLNIKOW,
+        vat=StatusVat.CZYNNY,
+    )
+    assert dostepnosc_osoby(UPROSZCZONA, cechy, DZIEN).stan is Stan.LICZY
+
+
+# R039 W2: zeznanie złożone w 2025 r. nie może odmawiać brakiem reguły, bo dzień operacji to co najmniej 1.01.2026.
+def test_r039_w2_zeznanie_zlozone_w_2025_nie_odmawia_brakiem_reguly(tmp_path: Path) -> None:
+    conn = baza_testowa(tmp_path / "uproszczona_dzien.sqlite")
+    try:
+        k = replace(
+            kontekst_testowy(conn),
+            firma=Firma(
+                id="firma-testowa",
+                nazwa="Firma testowa",
+                okresy=(OkresCech(okno=Okno(od=date(2020, 1, 1), do=None), cechy=SKALA),),
+                wspolnicy=(),
+            ),
+        )
+        operacja = OPERACJE_UPROSZCZONE[0]
+        assert operacja.dzien is not None
+        assert operacja.dostepnosc is not None
+        p = ZapiszPodstaweUproszczonej(
+            rok_dochodu=2024,
+            zlozono=date(2025, 4, 25),
+            korekta=False,
+            dochod=Decimal("150000"),
+            wspolnik_id=None,
+        )
+        dzien = operacja.dzien(p)
+        assert dzien == date(2026, 1, 1)
+        assert operacja.dostepnosc(k, dzien).stan is Stan.LICZY
+    finally:
+        conn.close()
+
+
+# R039 W3: pierwotne zeznanie roku to najwcześniej przyjęte złożenie, a nie deklaracja o najmniejszym numerze.
+def test_r039_w3_pierwotne_to_najwczesniej_przyjete_nie_najmniejszy_numer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conn = baza_testowa(tmp_path / "uproszczona_pierwotne.sqlite")
+    try:
+        k = kontekst_testowy(conn)
+        # Deklaracja 1 wydana przed złożeniem i zastąpiona deklaracją 2, którą złożono 20.04.2027.
+        wydane = (
+            Deklaracja(
+                id=1,
+                rodzaj="PIT-36",
+                okres=Okres.rok(2026),
+                osoba_id=None,
+                numer_korekty=0,
+                koryguje_id=None,
+                powod_korekty=None,
+                schemat=None,
+                obliczenie_id=None,
+                plik_id=None,
+                zatwierdzono=None,
+                zlozono=None,
+            ),
+            Deklaracja(
+                id=2,
+                rodzaj="PIT-36",
+                okres=Okres.rok(2026),
+                osoba_id=None,
+                numer_korekty=0,
+                koryguje_id=None,
+                powod_korekty=None,
+                schemat=None,
+                obliczenie_id=None,
+                plik_id=None,
+                zatwierdzono=None,
+                zlozono=date(2027, 4, 20),
+            ),
+        )
+        zlozenia_pit36 = (
+            Zlozenie(
+                id=1,
+                kanal=KanalZlozenia.URZAD,
+                rodzaj="PIT-36",
+                okres="2026",
+                zlozono=datetime(2027, 4, 20, 10, 0),
+                status=StatusZlozenia.PRZYJETE,
+                zrodlo=ZrodloZlozenia.PROGRAM,
+                identyfikator=None,
+                numer_dokumentu=None,
+                kwota=None,
+                deklaracja_id=2,
+                osoba_id=None,
+                uwagi=None,
+            ),
+        )
+        monkeypatch.setattr(
+            usluga_uproszczona,
+            "deklaracje",
+            lambda _k, rodzaj, _okres, _osoba: tuple(d for d in wydane if d.rodzaj == rodzaj),
+        )
+        monkeypatch.setattr(
+            usluga_uproszczona,
+            "zlozenia",
+            lambda _k, _kanal, rodzaj, _okres: tuple(z for z in zlozenia_pit36 if z.rodzaj == rodzaj),
+        )
+        monkeypatch.setattr(usluga_uproszczona, "_dochod_zeznania", lambda _k, _obliczenie_id: Decimal("100000"))
+        rok_wczesniej, _ = usluga_uproszczona.zeznania_do_uproszczonej(k, Okres.miesiac(2028, 1), None)
+        assert len(rok_wczesniej) == 1
+        assert rok_wczesniej[0].rok_dochodu == 2026
+        assert rok_wczesniej[0].zlozono == date(2027, 4, 20)
+    finally:
+        conn.close()

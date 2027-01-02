@@ -1,0 +1,46 @@
+opis = "Rodzice nie są małżonkami i rozliczają się osobno, dziecko ma 20 000 zł dochodu: program odmawia, bo art. 7 ust. 2 dotyczy tylko małżonków, a ust. 1 nie mówi, któremu z rodziców doliczyć dochód."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dochod_dzieci = "20000.00"
+prawo_pobierania_pozytkow = true
+rozliczenie_wspolne = false
+separacja = false
+jedyny_rodzic = false
+rodzice_sa_malzonkami = false
+
+[[pominiete]]
+pole = "dochod_dzieci"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "separacja"
+powod = "odmowa zapada przed separacją, bo rodzice nie są małżonkami"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 7 ust. 1"
+cytat = "dolicza się do dochodów rodziców, chyba że rodzicom nie przysługuje prawo pobierania pożytków ze źródeł przychodów dzieci."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 7 ust. 2"
+cytat = "Jeżeli małżonkowie podlegają odrębnemu opodatkowaniu, dochody małoletnich dzieci dolicza się po połowie do dochodu każdego z małżonków."
+
+[odmowa]
+kod = "pit.dzieci_separacja"
+pole = "rodzice_sa_malzonkami"
+z = ["dane.prawo_pobierania_pozytkow", "dane.rozliczenie_wspolne", "dane.jedyny_rodzic", "dane.rodzice_sa_malzonkami"]
+podstawy = [1, 2]
+
+[autor]
+sesja = "102-U1-Pit2"
+dzien = 2027-01-02

@@ -259,6 +259,34 @@ def test_1_21_pierwszy_rok_po_skroceniu_od_otwarcia_ksiag_zgodny() -> None:
     assert wynik.ustalenie("ostatni_dzien").wartosc == date(2028, 12, 31)
 
 
+def test_1_23_laczony_pierwszy_rok_od_15_09_2025_do_31_12_2026_zgodny() -> None:
+    # Przypadek z recenzji: spółka z o.o. rozpoczęła działalność 15.09.2025 i łączy rok z następnym. Druga połowa
+    # roku zaczyna się 1.07.2025, więc fakt połowy roku (6 miesięcy) musi sięgać 2022 roku, nie tylko 26.03.2026.
+    wynik = _policz(
+        date(2025, 9, 15),
+        date(2026, 12, 31),
+        RodzajOkresu.PIERWSZY_POLACZONY,
+        przyjety_od=date(2025, 1, 1),
+    )
+    assert wynik.ustalenie("granice_zgodne").wartosc is True
+    assert wynik.ustalenie("ostatni_dzien").wartosc == date(2026, 12, 31)
+
+
+def test_1_24_rok_po_zmianie_od_1_01_2026_osiemnascie_miesiecy_zgodny() -> None:
+    # Przypadek z recenzji r048: rok po zmianie od 1.01.2026 do 30.06.2027 trwa 18 miesięcy. Początek jest przed
+    # 1.04.2026, więc limit 23 miesięcy musi być znany już od 29.12.2023 (DU/2023/2805, art. 8 ust. 3 CIT).
+    wynik = _policz(date(2026, 1, 1), date(2027, 6, 30), RodzajOkresu.PO_ZMIANIE)
+    assert wynik.ustalenie("granice_zgodne").wartosc is True
+    assert wynik.ustalenie("ostatni_dzien").wartosc == date(2027, 6, 30)
+
+
+def test_1_25_rok_po_zmianie_od_1_01_2026_dwadziescia_cztery_miesiace_zle_granice() -> None:
+    # Ten sam początek co w przypadku z recenzji, ale 24 miesiące przekraczają limit 23 miesięcy z DU/2023/2805.
+    blad = _odmowa(date(2026, 1, 1), date(2027, 12, 31), RodzajOkresu.PO_ZMIANIE)
+    assert blad.kod == "ksiegi.zle_granice_roku"
+    assert blad.pole == "okres.do"
+
+
 def test_1_22_rok_po_zmianie_jdg_rok_nie_kalendarzowy() -> None:
     blad = _odmowa(date(2027, 1, 1), date(2028, 11, 30), RodzajOkresu.PO_ZMIANIE, cechy=JDG_SKALA)
     assert blad.kod == "ksiegi.rok_nie_kalendarzowy"

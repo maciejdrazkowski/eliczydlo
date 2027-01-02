@@ -9,12 +9,18 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from eliczydlo.moduly.rdzen import baza_zlozenia, usluga_zlozenia
 from eliczydlo.moduly.rdzen.dane_wysylki import ListaWysylek, PokazWysylki, Wysylka
-from eliczydlo.moduly.rdzen.dane_zlozenia import KanalZlozenia, NoweZlozenie, StatusZlozenia, ZrodloZlozenia
+from eliczydlo.moduly.rdzen.dane_zlozenia import (
+    ROKIEM_ZLOZENIA,
+    KanalZlozenia,
+    NoweZlozenie,
+    StatusZlozenia,
+    ZrodloZlozenia,
+)
 from eliczydlo.moduly.rdzen.usluga_deklaracje_odczyt import deklaracja_albo_odmowa
 from eliczydlo.silnik import dziennik
 from eliczydlo.silnik.baza.bledy import jako_odmowa
@@ -39,8 +45,8 @@ _KANAL_ZLOZENIA: dict[str, KanalZlozenia] = {
     "ZUS": KanalZlozenia.ZUS,
 }
 
-# Te rodzaje zapisuje się z dniem końca okresu. Pozostałe z miesiącem albo rokiem.
-_RODZAJE_Z_DNIEM = ("CIT-8", "CIT-8E")
+# Te rodzaje zapisuje się z dniem końca okresu. CIT-8 idzie rokiem (`ROKIEM_ZLOZENIA`), pozostałe miesiącem albo rokiem.
+_RODZAJE_Z_DNIEM = ("CIT-8E",)
 
 
 def zacznij_wysylke(
@@ -115,7 +121,13 @@ def zakoncz_wysylke(k: Kontekst, wysylka_id: int, wynik: str, komunikat: str) ->
         )
         po = _wysylka_albo_blad(k, wysylka_id)
         dziennik.zapisz(k, "rdzen.zakoncz_wysylke", "wysylka", wysylka_id, przed, po)
-        if po.wynik == "przyjete" and po.deklaracja_id is not None and po.kanal in _KANAL_ZLOZENIA:
+        # Test nie składa deklaracji, więc złożenie zapisuje tylko przyjęcie na produkcji.
+        if (
+            po.wynik == "przyjete"
+            and po.srodowisko == "prod"
+            and po.deklaracja_id is not None
+            and po.kanal in _KANAL_ZLOZENIA
+        ):
             _zloz_z_wysylki(k, po, po.deklaracja_id)
 
 
@@ -183,7 +195,7 @@ def _zloz_z_wysylki(k: Kontekst, wysylka: Wysylka, deklaracja_id: int) -> None:
             kanal=_KANAL_ZLOZENIA[wysylka.kanal],
             rodzaj=wysylka.rodzaj,
             okres=_okres_tekst(deklaracja.rodzaj, deklaracja.okres),
-            zlozono=k.zegar.teraz(),
+            zlozono=_chwila_zlozenia(wysylka),
             status=StatusZlozenia.PRZYJETE,
             zrodlo=ZrodloZlozenia.PROGRAM,
             identyfikator=wysylka.numer_referencyjny,
@@ -191,6 +203,18 @@ def _zloz_z_wysylki(k: Kontekst, wysylka: Wysylka, deklaracja_id: int) -> None:
             osoba_id=deklaracja.osoba_id,
         ),
     )
+
+
+def _chwila_zlozenia(wysylka: Wysylka) -> datetime:
+    """Chwila złożenia z przyjętej wysyłki: wysłanie, a gdy go nie zapisano, koniec wysyłki.
+
+    Wynik przychodzi później, więc jego chwila zawyżyłaby spóźnienie, którego nie było.
+    """
+    if wysylka.wyslano is not None:
+        return wysylka.wyslano
+    if wysylka.zakonczono is None:
+        raise ValueError("Przyjęta wysyłka bez chwili wysłania i zakończenia to błąd programu.")
+    return wysylka.zakonczono
 
 
 def _wysylka_albo_blad(k: Kontekst, wysylka_id: int) -> Wysylka:
@@ -217,6 +241,9 @@ def _odbiorcy_tekst(kanal: str, odbiorcy: tuple[str, ...]) -> str | None:
 def _okres_tekst(rodzaj: str, okres: Okres) -> str:
     if rodzaj in _RODZAJE_Z_DNIEM:
         return okres.do.isoformat()
+    if rodzaj in ROKIEM_ZLOZENIA:
+        # Rok końca okresu, tak jak `data_zlozenia_zeznania` szuka złożeń CIT-8 po roku.
+        return f"{okres.do.year:04d}"
     if okres.od == date(okres.od.year, 1, 1) and okres.do == date(okres.od.year, 12, 31):
         return f"{okres.od.year:04d}"
     jeden_miesiac = (

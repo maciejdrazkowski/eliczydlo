@@ -68,7 +68,7 @@ def _dane(
         rodzaj=rodzaj,
         kierunek=kierunek,
         podatek=Decimal(podatek),
-        odliczono_przy_zakupie=odliczono,
+        odliczono_przed_zmiana=odliczono,
         wartosc_poczatkowa=None if wartosc is None else Decimal(wartosc),
         rok_oddania=None if rok_oddania is None else Decimal(rok_oddania),
         rok_pierwszej_korekty=Decimal(rok_zmiany),
@@ -301,6 +301,41 @@ def test_korekta_zmiany_prawa_027_zwolniony_tylko_czynny() -> None:
 
 
 # Faktury po utracie zwolnienia, dzień utraty 14.06.2027, kolejność utraty 3, CZYNNY (art. 106j ust. 1 pkt 1).
+
+
+def test_korekta_zmiany_prawa_w1_zmiana_przed_rokiem_oddania_odmawia() -> None:
+    # Środek za 100 000 zł kupiony bez odliczenia, oddany w 2027 r., prawo od 1.12.2026 r. Bez odmowy wychodziło
+    # 6 lat po 4 600 zł, czyli 27 600 zł ponad VAT 23 000 zł z faktury, a ustawa daje 5 lat od roku oddania.
+    with pytest.raises(Odmowa) as blad:
+        _zmiana(
+            _dane(N, wartosc="100000", podatek="23000", rok_oddania="2027", rok_zmiany="2026", odliczono=False),
+            date(2026, 12, 1),
+        )
+    assert _kod(blad.value) == "vat.korekta_zmiana_przed_oddaniem"
+    assert blad.value.pole == "rok_pierwszej_korekty"
+
+
+def test_korekta_zmiany_prawa_w2_druga_zmiana_liczy_od_stanu_po_pierwszej() -> None:
+    # Maszyna za 23 000 zł odliczona w 2025 r., na zwolnieniu od 2026 r. (utrata), czynny od 1.01.2027 r. (nabycie).
+    # Przed tą zmianą VAT nie był odliczony, więc korekta to 3 lata po 4 600 zł, razem 13 800 zł (art. 91 ust. 7a).
+    obliczenie = _zmiana(
+        _dane(N, wartosc="20000", podatek="23000", rok_oddania="2025", rok_zmiany="2027", odliczono=False),
+        date(2027, 1, 1),
+    )
+    assert obliczenie.ustalenie("korekta").wartosc is True
+    assert obliczenie.kwota("kwota_roczna").wartosc == Decimal("4600.00")
+    assert obliczenie.kwota("lata_pozostale").wartosc == Decimal("3")
+    assert obliczenie.kwota("kwota_razem").wartosc == Decimal("13800.00")
+
+
+def test_korekta_zmiany_prawa_w2_utrata_po_nabyciu_nie_daje_zera() -> None:
+    # Ta sama maszyna po nabyciu z odliczeniem: przed utratą VAT był odliczony, więc utrata ma korektę, a nie zero.
+    obliczenie = _zmiana(
+        _dane(U, wartosc="20000", podatek="23000", rok_oddania="2025", rok_zmiany="2027", odliczono=True),
+        date(2027, 12, 31),
+    )
+    assert obliczenie.ustalenie("korekta").wartosc is True
+    assert obliczenie.ustalenie("kierunek").wartosc == "zmniejsza"
 
 
 def _faktury(kolejnosc_utraty: str, *faktury: FakturaPoUtracie) -> DaneFaktur:

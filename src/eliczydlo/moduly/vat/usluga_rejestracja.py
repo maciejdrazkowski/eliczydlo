@@ -117,6 +117,8 @@ def _metoda_kasowa(k: Kontekst, od: date, czestotliwosc: Czestotliwosc) -> bool 
     # Firma, która była czynna, zachowuje metodę kasową z poprzedniego okna.
     profil = usluga_firma.profil_vat_na_dzien(k, _dzien_przed(od))
     if profil is not None and profil.status is StatusRejestracji.CZYNNY:
+        if czestotliwosc is Czestotliwosc.KWARTALNA:
+            _sprawdz_kwartal_po_rejestracji(k, od)
         return profil.metoda_kasowa
     # Nowy czynny podatnik rozlicza się miesięcznie przez pierwszych 12 miesięcy i bez metody kasowej.
     if czestotliwosc is Czestotliwosc.KWARTALNA:
@@ -127,6 +129,27 @@ def _metoda_kasowa(k: Kontekst, od: date, czestotliwosc: Czestotliwosc) -> bool 
             pole="czestotliwosc",
         )
     return False
+
+
+def _sprawdz_kwartal_po_rejestracji(k: Kontekst, od: date) -> None:
+    # Przez 12 miesięcy od miesiąca rejestracji jako czynny nie stosuje się rozliczenia kwartalnego, art. 99 ust. 3a pkt 1.
+    # Zmiana okna czynnego na kwartały nie jest nową rejestracją, więc szukamy początku ciągłego czynnego okresu.
+    poczatek = od
+    while True:
+        wczesniej = usluga_firma.profil_vat_na_dzien(k, _dzien_przed(poczatek))
+        if wczesniej is None:
+            # Historia zaczyna się od okna czynnego sprzed programu, więc dnia rejestracji nie znamy i nie blokujemy.
+            return
+        if wczesniej.status is not StatusRejestracji.CZYNNY:
+            break
+        poczatek = wczesniej.od
+    if od < date(poczatek.year + 1, poczatek.month, 1):
+        raise Odmowa(
+            kod="vat.kwartal_po_rejestracji",
+            komunikat="Nowy czynny podatnik rozlicza VAT co miesiąc przez pierwszych 12 miesięcy.",
+            co_dalej="Wybierz rozliczenie miesięczne.",
+            pole="czestotliwosc",
+        )
 
 
 def zmien_status_vat(k: Kontekst, z: ZmianaStatusu) -> WynikStatusu:

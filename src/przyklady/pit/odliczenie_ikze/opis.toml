@@ -1,4 +1,4 @@
-pytanie = "Ile wynosi odliczenie wpłat na IKZE od dochodu w roku i ile wpłat przekracza limit, przy prowadzeniu działalności albo bez niej, i kiedy program odmawia? Stan liczy się na na_dzien z wydruku, czyli 31 grudnia roku podatkowego."
+pytanie = "Ile wynosi odliczenie wpłat na IKZE od dochodu w roku i ile wpłat przekracza limit, przy prowadzeniu działalności albo bez niej, i kiedy program odmawia? Rok podatkowy to rok kalendarzowy, w którym leży na_dzien z wydruku, także gdy to inny dzień niż 31 grudnia. Limit bierze się z obwieszczenia na ten rok."
 dzien = "koniec_roku_podatkowego"
 
 [pola]

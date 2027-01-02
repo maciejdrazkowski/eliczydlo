@@ -86,20 +86,6 @@ sposob = "art_30e"
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B50"
-dzien = 2027-01-02
-skrot = "79039dcf805ec46c8d6132f05db4c53ac3d70b788bc2a96dc755db6f7c0e9465"
-podstawy = ["DU/1998/930 art. 12 ust. 10a", "DU/1991/350 art. 30e", "DU/1997/926 art. 12 § 4"]
-rachunek = "Nabycie 2021-06-10, pięć lat kończy się z upływem 2026-12-31; zbycie 2026-12-31 przed upływem, poza ryczałtem; kwoty 0.00"
-
-[sprawdzenie.wynik]
-"przychod_zbycia" = "0.00"
-
-[sprawdzenie.ustalenia]
-"przed_uplywem" = true
-"sposob" = "art_30e"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 30e; DU/1997/926 art. 12 § 4."

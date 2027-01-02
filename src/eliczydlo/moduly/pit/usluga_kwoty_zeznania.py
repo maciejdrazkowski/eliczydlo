@@ -70,6 +70,14 @@ def zapisz_kwote_zeznania(k: Kontekst, p: ZapiszKwoteZeznania) -> KwotaZeznania:
             "Nie wpisuj składki zdrowotnej przy tej formie.",
             pole="rodzaj",
         )
+    if p.rodzaj is RodzajKwotyZeznania.DAROWIZNA_ZAWODOWA and opodatkowanie is Opodatkowanie.SKALA:
+        # Darowizna z art. 26 ust. 1 pkt 9 lit. d odlicza się od dochodu tylko w podatku liniowym. Przy skali skala bierze darowizny z odliczeń, więc ta kwota przepadłaby.
+        raise Odmowa(
+            "pit.darowizna_zawodowa_tylko_liniowy",
+            "Ta darowizna wchodzi tylko do podatku liniowego. Przy skali nie wchodzi w tej pozycji.",
+            "Wpisz ją w odliczeniach: pit.darowizna_dodaj, rodzaj Kształcenie zawodowe.",
+            pole="rodzaj",
+        )
     try:
         kwota_id = wpisz_kwote(
             k,

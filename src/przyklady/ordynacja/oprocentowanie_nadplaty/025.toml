@@ -1,6 +1,6 @@
 opis = "Wniosek przed publikacją 20.10.2026: 30 dni od publikacji, termin 19.11.2026 (plan 4-22)."
 na_dzien = 2026-11-19
-brak = ["zeznanie", "decyzja", "uchylenie", "poczatek_terminu", "zwrot"]
+brak = ["zeznanie", "decyzja", "uchylenie", "poczatek_terminu", "zwrot", "rok_zeznania"]
 
 [cechy]
 forma = "JDG"

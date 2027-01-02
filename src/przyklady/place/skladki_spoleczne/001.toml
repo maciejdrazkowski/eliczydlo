@@ -486,3 +486,30 @@ przekroczono_limit = false
 [autor]
 sesja = "619-619-G12-PlacePrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B129"
+dzien = 2027-01-02
+skrot = "0920b2dc84c4096ff21b3994d0af449c8043807678cba826a4590d7b1c0e5dea"
+podstawy = ["DU/1998/887 art. 19 ust. 1", "MP/2025/1206 kwota ograniczenia i prognoza", "DU/2017/1831 par. 5 ust. 2", "DU/1998/887 art. 16 ust. 1 i 1b", "DU/1998/887 art. 22 ust. 1 pkt 1-2", "DU/1998/887 art. 22 ust. 1 pkt 3", "DU/1998/887 art. 20 ust. 1", "DU/1998/887 art. 22 ust. 1 pkt 4"]
+rachunek = "ER/R: podstawa 5000.00, w limicie 282600.00 -> 5000.00; podstawa ER/R miesiaca 5000.00: emerytalna 5000.00 x 0,1952 x 0,5 = 488.00 -> 488.00 minus wczesniej 0.00 = 488.00 (ub. i platnik); rentowa ub. 5000.00 x 0,015 = 75.00 -> 75.00 minus 0.00 = 75.00; rentowa pl. 5000.00 x 0,065 = 325.00 -> 325.00 minus 0.00 = 325.00; chorobowa: 5000.00 x 0,0245 = 122.50 -> 122.50 minus 0.00 = 122.50; wypadkowa: 5000.00 x 0.0167 = 83.50 -> 83.50 minus 0.00 = 83.50; skladki ubezpieczonego 685.50, platnika 896.50."
+
+[sprawdzenie.wynik]
+"podstawa_er" = "5000.00"
+"podstawa_chorobowa" = "5000.00"
+"podstawa_wypadkowa" = "5000.00"
+"emerytalna_ubezpieczony" = "488.00"
+"emerytalna_platnik" = "488.00"
+"rentowa_ubezpieczony" = "75.00"
+"rentowa_platnik" = "325.00"
+"chorobowa" = "122.50"
+"wypadkowa" = "83.50"
+"skladki_ubezpieczonego" = "685.50"
+"skladki_platnika" = "896.50"
+
+[sprawdzenie.ustalenia]
+"przekroczono_limit" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/887 art. 16 ust. 1; DU/1998/887 art. 16 ust. 1b; DU/1998/887 art. 16 ust. 3; DU/1998/887 art. 20 ust. 2; DU/1998/887 art. 22 ust. 1 pkt 1; DU/2017/1831 § 5 ust. 2; MP/2025/1206 poz. 1206. Tylko drugi rachunek podaje: DU/1998/887 art. 16 ust. 1 i 1b; DU/1998/887 art. 20 ust. 1; DU/1998/887 art. 22 ust. 1 pkt 1-2; DU/1998/887 art. 22 ust. 1 pkt 4; DU/2017/1831 par. 5 ust. 2; MP/2025/1206 kwota ograniczenia i prognoza."

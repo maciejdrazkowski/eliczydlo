@@ -148,8 +148,8 @@ def przetworz(u: Ustawienia, kody: list[str]) -> Raport:
         except (BladKarty, ValueError, KeyError, Odmowa) as blad:
             bledy = (str(blad),)
         if bledy:
-            for blad in bledy:
-                raport.wiersz(f"BŁĄD {blad}")
+            for komunikat in bledy:
+                raport.wiersz(f"BŁĄD {komunikat}")
             raport.karty_niezgodne += 1
             if (u.katalog_kart / f"{kod}.toml").is_file():
                 raport.wiersz(f"{kod}: stary plik karty zostaje w katalogu, bo nowy nie powstał.")

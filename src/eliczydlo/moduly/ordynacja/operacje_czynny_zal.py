@@ -45,7 +45,16 @@ def _dzien_widelek(d: DaneWidelek) -> date:
 def _zdanie_zalu(w: Obliczenie) -> str:
     skuteczny = w.ustalenie("skuteczne").wartosc is True
     droga = w.ustalenie("droga").wartosc
-    stan = "skuteczny" if skuteczny else "nieskuteczny"
+    if w.ustalenie("oczekuje_zaplaty").wartosc is True:
+        # Art. 16 § 2 i art. 16a § 2: zapłata w terminie organu może jeszcze wystarczyć, więc stan zależy od warunku.
+        termin = (
+            "niezwłocznie, nie później jednak niż w terminie wyznaczonym przez organ"
+            if droga == "korekta"
+            else "w terminie wyznaczonym przez organ"
+        )
+        stan = f"skuteczny, jeśli zapłacisz całość {termin}"
+    else:
+        stan = "skuteczny" if skuteczny else "nieskuteczny"
     return f"Czynny żal {stan}, droga: {droga}. To wstępna ocena. O skuteczności decyduje organ."
 
 
@@ -63,7 +72,8 @@ def _zdanie_widelek(w: Obliczenie) -> str:
     przestepstwo = kwota_tekst(w.kwota("przestepstwo_od").wartosc)
     return (
         f"Grzywna od {grzywna} zł, mandat do {mandat} zł. "
-        f"Wykroczenie od {wykroczenie} zł, przestępstwo od {przestepstwo} zł. "
+        "Przy dobrowolnym poddaniu się odpowiedzialności wpłacisz co najmniej "
+        f"{wykroczenie} zł za wykroczenie albo {przestepstwo} zł za przestępstwo. "
         "Wysokość kary ustala organ albo sąd."
     )
 
@@ -126,6 +136,11 @@ OPERACJE_CZYNNY_ZAL: tuple[
                 etykieta="Należność zapłacono w terminie wyznaczonym przez organ",
             ),
             PoleWejscia(
+                nazwa="termin_organu_minal",
+                etykieta="Termin wyznaczony przez organ już minął",
+                podpowiedz="Wpisz nie, gdy organ jeszcze nie wyznaczył terminu albo termin trwa.",
+            ),
+            PoleWejscia(
                 nazwa="wylaczony_sprawca",
                 etykieta="Sprawca wyłączony z czynnego żalu",
                 podpowiedz="Kierował czynem, nakłaniał do niego albo zorganizował grupę (art. 16 § 6).",
@@ -151,7 +166,10 @@ OPERACJE_CZYNNY_ZAL: tuple[
     Operacja(
         klucz="ordynacja.widelki_kary",
         nazwa="Widełki kary za czyn skarbowy",
-        opis="Podaje najniższe wpłaty i progi kary według płacy minimalnej z dnia czynu. Niczego nie zapisuje.",
+        opis=(
+            "Podaje grzywnę, mandat i najniższe wpłaty za wykroczenie i przestępstwo według płacy minimalnej "
+            "z dnia czynu. Niczego nie zapisuje."
+        ),
         skutek=Skutek.ODCZYT,
         polecenie=DaneWidelek,
         wykonaj=_widelki,

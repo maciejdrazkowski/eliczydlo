@@ -226,20 +226,6 @@ nierozliczone = "0"
 sesja = "329-E38-Zatory"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B93"
-dzien = 2027-01-02
-skrot = "6021cc3b34ee7cca007a9415d32f8b98de050ad6d17d15a1c12cda09cdb8f199"
-podstawy = ["DU/1998/930 art. 11 ust. 4 pkt 1–2, ust. 5, 6, 8, 10, 11, 16 (tekst DU/2025/843)"]
-rachunek = "Termin 2026-10-02, 90 dni (ust. 11) konczy sie 2026-12-31. Na dzien zlozenia zeznania za 2026 nieuregulowana czesc (1230 − 615)/1230 = 1/2; zmniejszenie (ust. 4 pkt 1, ust. 6, ust. 16) 1000 × 1/2 = 500. Po zatorach 5000 − 500 = 4500."
-
-[sprawdzenie.wynik]
-"po_zatorach.D_170" = "4500"
-"zwiekszenia" = "0"
-"zmniejszenia_uzyte" = "500"
-"reszty_uzyte" = "0"
-"nierozliczone" = "0"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 11 ust. 10 pkt 2; DU/1998/930 art. 11 ust. 11; DU/1998/930 art. 11 ust. 4; DU/1998/930 art. 11 ust. 5; DU/1998/930 art. 11 ust. 6; DU/1998/930 art. 11 ust. 8. Tylko drugi rachunek podaje: DU/1998/930 art. 11 ust. 4 pkt 1–2, ust. 5, 6, 8, 10, 11, 16 (tekst DU/2025/843)."

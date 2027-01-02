@@ -1,6 +1,6 @@
 opis = "Korekta z 07.07.2025, zwrot dzień przed zmianą stawki odsetek na 04.12.2025: stara stawka."
 na_dzien = 2025-12-03
-brak = ["decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "zeznanie"]
+brak = ["decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "zeznanie", "rok_zeznania"]
 
 [cechy]
 forma = "SPOLKA_ZOO"

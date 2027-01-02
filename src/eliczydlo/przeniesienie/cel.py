@@ -269,6 +269,13 @@ class Cel:
     def odmowa(self, kod: str, zrodla: tuple[Pochodzenie, ...], opis: str, co_dalej: str) -> None:
         self._odmowy.append(OdmowaPrzeniesienia(kod, zrodla, opis, co_dalej))
 
+    def osoby_o_nazwie(self, nazwa: str) -> tuple[int, ...]:
+        """Numery osób w nowej bazie o imieniu i nazwisku `nazwa`. Wspólnik starej bazy wiąże się przez nie z osobą."""
+        wiersze = self._conn.execute(
+            "SELECT id FROM osoba WHERE imie || ' ' || nazwisko = ? ORDER BY id", (nazwa,)
+        ).fetchall()
+        return tuple(int(wiersz[0]) for wiersz in wiersze)
+
     def liczba_odmow(self) -> int:
         # Moduł, który chce wiedzieć, czy jego wiersz już odmówił, porównuje liczbę przed i po.
         return len(self._odmowy)

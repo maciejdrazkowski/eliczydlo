@@ -6,7 +6,14 @@ import sqlite3
 from datetime import date, datetime
 from decimal import Decimal
 
-from eliczydlo.moduly.zus.dane_kartoteka import OkresOsoby, OkresWspolnika, RodzajWspolnika, Skladka
+from eliczydlo.moduly.zus.dane_kartoteka import (
+    OkresOsoby,
+    OkresWspolnika,
+    PodstawaZdrowotnej,
+    RodzajWspolnika,
+    Skladka,
+    TytulSkladek,
+)
 from eliczydlo.silnik.baza.chwila import chwila_utc
 from eliczydlo.silnik.kwoty import z_groszy
 from eliczydlo.silnik.okres import Okres

@@ -14,18 +14,21 @@ from typing import cast
 
 import pytest
 
-from eliczydlo.okno.wybor import NAZWA_ZLECENIA_KSIEG
+from eliczydlo.okno.wybor import NAZWA_WYNIKU_KSIEG, NAZWA_ZLECENIA_KSIEG
 from eliczydlo.operacje import cli
 from eliczydlo.operacje.srodowisko import Srodowisko
 from eliczydlo.operacje.wykonanie import Zlecenie, wykonaj
-from eliczydlo.przeniesienie import zlecenie
+from eliczydlo.przeniesienie import przelaczenie, zlecenie
+from eliczydlo.przeniesienie.cel import WyborSprawy
 from eliczydlo.przeniesienie.operacje import WYKONAJ
 from eliczydlo.przeniesienie.przelaczenie import PolecenieWykonaj
 from eliczydlo.silnik.kontekst import Wejscie, Wykonawca
 from eliczydlo.stan_firmy import StanFirmy, sciezka_starej, stan_firmy
 from tests.przeniesienie.test_przelaczenie import (
+    USTAWIENIA,
     _argv_cofnij,
     _argv_wykonaj,
+    _kontekst,
     _sprawdz_i_zatwierdz,
     _srodowisko_operacji,
     swiat,
@@ -294,9 +297,49 @@ def test_zabicie_ramki_po_zapisie_zlecenia_nie_przelacza(swiat: Path, capsys: py
         id_polecenia=ID_ZABICIA,
     ).zapisz(swiat)
 
-    po = zlecenie.stan_po_zleceniu(swiat)
+    po = zlecenie.stan_po_zleceniu(swiat, _config(swiat))
 
     assert po.zlecenie_czeka
     assert po.wynik is None
     assert stan_firmy(_stara(swiat)) is StanFirmy.STARA
+    # Zlecenie czeka tylko firmie z tym configiem, a inna firma nie widzi cudzego przerwania
+    assert not zlecenie.stan_po_zleceniu(swiat, swiat / "inna" / "config.toml").zlecenie_czeka
+
+
+def test_dwie_rundy_sprawy_i_zgoda_daja_wynik_z_configiem_firmy(
+    swiat: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Firma ma dwie sprawy: pierwsza idzie w pierwszej rundzie, druga w drugiej, a zgoda nie niesie odpowiedzi.
+    # Wynik ma config firmy, bo stan okna jest wspólny i ekran ma pokazać wynik tylko tej firmie.
+    monkeypatch.setitem(USTAWIENIA, "sprawa", True)
+    monkeypatch.setitem(USTAWIENIA, "druga_sprawa", True)
+    przelaczenie.sprawdz(
+        _kontekst(swiat), (WyborSprawy(sprawa="kontrahent:1", wybor="nowa", powod="Nazwa z nowego programu."),)
+    )
+    runda = przelaczenie.sprawdz(
+        _kontekst(swiat), (WyborSprawy(sprawa="kontrahent:2", wybor="stara", powod="Nazwa ze starego programu."),)
+    )
+    assert runda.sprawy == ()
+    przelaczenie.zatwierdz(_kontekst(swiat), runda.skrot, ())
+    sr = _srodowisko_operacji(swiat)
+    podglad = _podglad(_argv_wykonaj(swiat, runda.skrot)[:-2] + ["--id-polecenia", ID_WYKONANIA], sr, capsys)
+    kod, wynik = _uruchom(
+        swiat,
+        zlecenie.ZlecenieKsiag(
+            czynnosc="wykonaj",
+            config=str(_config(swiat)),
+            skrot_raportu=runda.skrot,
+            potwierdzam=podglad,
+            id_polecenia=ID_WYKONANIA,
+        ),
+        capsys,
+    )
+
+    assert kod == cli.KOD_OK
+    assert wynik["config"] == str(_config(swiat))
+    assert cast("dict[str, object]", wynik["wynik"])["stan_firmy"] == "NOWA"
+    # Ramka zapisuje tę samą kopertę, a strona czyta ją jako wynik tej firmy
+    (swiat / NAZWA_WYNIKU_KSIEG).write_text(json.dumps(wynik), encoding="utf-8")
+    assert zlecenie.stan_po_zleceniu(swiat, _config(swiat)).wynik == wynik
+    assert zlecenie.stan_po_zleceniu(swiat, swiat / "inna" / "config.toml").wynik is None
 

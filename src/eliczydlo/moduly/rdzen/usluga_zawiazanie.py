@@ -109,13 +109,7 @@ def cofnij_zdarzenie_spolki(k: Kontekst, p: CofnijZdarzenieSpolki) -> WynikZdarz
     zdarzenie = usluga_zlozenia.zdarzenie(k, p.zdarzenie_id)
     if zdarzenie.rodzaj not in (RodzajZdarzenia.UMOWA_SPOLKI, RodzajZdarzenia.WPIS_KRS):
         raise _brak_zdarzenia()
-    if zdarzenie.rodzaj is RodzajZdarzenia.UMOWA_SPOLKI and baza.czynne_zawiazanie(k.conn, zdarzenie.id) is not None:
-        raise Odmowa(
-            "rdzen.umowa_ma_zawiazanie",
-            "Do tej umowy są zapisane dane zawiązania.",
-            "Najpierw wycofaj dane zawiązania.",
-            pole="zdarzenie_id",
-        )
+    usluga_zlozenia.zdarzenie_do_wycofania(k, p.zdarzenie_id)
     usluga_zlozenia.cofnij_zdarzenie(k, p.zdarzenie_id, p.powod)
     return WynikZdarzenia(p.zdarzenie_id, f"Cofnięto {_nazwa(zdarzenie)} z dnia {zdarzenie.data:%d.%m.%Y}.")
 
@@ -134,7 +128,8 @@ def zapisz_zawiazanie(k: Kontekst, p: ZapiszZawiazanie) -> WynikZawiazania:
             baza.zmien(k.conn, zawiazanie_id, p)
         _zapisz_siedzibe(k, umowa, p)
         dziennik.zapisz(k, "rdzen.zawiazanie_zapisz", "zawiazanie_spolki", zawiazanie_id, przed, p)
-    return _wynik(k, umowa, zawiazanie_id, obliczenie, p.zgloszono, _wpis_czynny(k))
+        uwagi = _uwagi_pozniejszych_danych(k, umowa)
+    return _wynik(k, umowa, zawiazanie_id, obliczenie, p.zgloszono, _wpis_czynny(k), uwagi)
 
 
 def zawiazanie(k: Kontekst, _p: PokazZawiazanie) -> WynikZawiazania:
@@ -272,12 +267,13 @@ def _wynik(
     obliczenie: Obliczenie,
     zgloszono: date | None,
     wpis: date | None,
+    uwagi_zapisu: tuple[str, ...] = (),
 ) -> WynikZawiazania:
     wartosc = obliczenie.ustalenie("stan").wartosc
     if not isinstance(wartosc, str):
         raise ValueError("Ustalenie stanu spółki nie jest tekstem, to błąd programu.")
     stan = StanSpolki[wartosc]
-    uwagi: list[str] = []
+    uwagi: list[str] = list(uwagi_zapisu)
     termin = obliczenie.termin("termin_zgloszenia")
     if (
         stan is StanSpolki.W_ORGANIZACJI
@@ -291,6 +287,14 @@ def _wynik(
     if stan is StanSpolki.W_ORGANIZACJI:
         uwagi.append("Za zobowiązania odpowiadają solidarnie spółka i osoby, które działały w jej imieniu.")
     return WynikZawiazania(id=zawiazanie_id, stan=stan, obliczenie=obliczenie, uwagi=tuple(uwagi))
+
+
+def _uwagi_pozniejszych_danych(k: Kontekst, umowa: Zdarzenie) -> tuple[str, ...]:
+    # Okna danych spółki nie da się usunąć, więc późniejszy zapis zostaje w mocy. Użytkownik ma to zobaczyć.
+    od = baza.pierwsze_okno_dane_spolki_po(k.conn, umowa.data)
+    if od is None:
+        return ()
+    return (f"Od {od:%d.%m.%Y} nadal obowiązują późniejsze dane spółki, których ten zapis nie zmienił. Sprawdź je.",)
 
 
 def _zapisz_siedzibe(k: Kontekst, umowa: Zdarzenie, p: ZapiszZawiazanie) -> None:

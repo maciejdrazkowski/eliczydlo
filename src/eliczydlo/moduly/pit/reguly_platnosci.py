@@ -111,11 +111,13 @@ def _naruszenie(r: Rachunek, d: DanePlatnosci, wartosc: Kwota) -> Naruszenie:
     # Od 1 stycznia 2027 r. obowiązuje nowe brzmienie. O wyborze decyduje wcześniejsza z dat faktury i płatności.
     if r.obowiazuje("pit.platnosci_brzmienie_2027", _dzien_prawa(r, d)):
         return Naruszenie.BRAK
-    # Dzień decydujący przypada przed 1.01.2027 r., więc dawne brzmienie zostaje; ślad pokazuje to z ustawy zmieniającej.
+    # Przed 1.01.2027 r. podstawa to sam art. 22p ust. 1. Przepis przejściowy z ustawy zmieniającej dotyczy dopiero
+    # płatności z 2027 r. za fakturę sprzed tego dnia.
+    podstawa = PIT_22P_1 if r.dzien.year < 2027 else PIT_22P_DAWNE_BRZMIENIE
     r.ustal(
         "dawne_brzmienie", "Dawne brzmienie art. 22p przed 1.01.2027 r.", True,
         "Dzień decydujący przypada przed 1 stycznia 2027 r., więc stosuje się dawne brzmienie.",
-        (PIT_22P_DAWNE_BRZMIENIE,),
+        (podstawa,),
     )
     if d.data_faktury is None:
         # Bez faktury przelew nie narusza art. 22p, bo pkt 2 i 3 ustawy wymagają faktury.

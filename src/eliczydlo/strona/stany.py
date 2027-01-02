@@ -45,7 +45,14 @@ def sprawdz_przy_starcie(sr: Srodowisko, config: Path | None) -> WynikWersji | N
     wtedy, gdy jest nowsza wersja. Odmowa albo brak odpowiedzi nie jest błędem strony: pasek się nie pokazuje
     i okno błędu też nie.
     """
-    if config is None or not _sprawdzaj_przy_starcie(config):
+    if config is None:
+        return None
+    # Nieczytelny config nie zatrzymuje startu: lista firm pokazuje jego powód, a sprawdzenie wersji po prostu nie rusza.
+    # `TOMLDecodeError` i `UnicodeDecodeError` to `ValueError`, więc łapie się je razem z brakiem pliku.
+    try:
+        if not _sprawdzaj_przy_starcie(config):
+            return None
+    except (Odmowa, OSError, ValueError):
         return None
     try:
         wyk = wykonaj(

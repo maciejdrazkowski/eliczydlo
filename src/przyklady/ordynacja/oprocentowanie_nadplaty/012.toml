@@ -1,6 +1,6 @@
 opis = "Uchylenie 1.06.2026, organ się nie przyczynił, zwrot 10.06 w terminie 30 dni: zero (plan 4-10)."
 na_dzien = 2026-06-10
-brak = ["wniosek", "zeznanie", "decyzja", "publikacja_orzeczenia"]
+brak = ["wniosek", "zeznanie", "decyzja", "publikacja_orzeczenia", "rok_zeznania"]
 
 [cechy]
 forma = "SPOLKA_ZOO"

@@ -117,17 +117,6 @@ podstawy = [1]
 sesja = "517-P47-Ryczalt"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B117"
-dzien = 2027-01-02
-skrot = "1a1e76de0bf0730d512ec9a6dcb1811c5eb7982379752d3d2526b8ed6e6fc21e"
-podstawy = ["DU/1991/350 art. 22d ust. 1"]
-rachunek = "Grupa NISKOCENNY o wartości 10000.01 > 10000 zł: zamiast wyłączenia z wykazu wpis jest odmawiany."
-
-[sprawdzenie.odmowa]
-kod = "ryczalt.wykaz_niskocenny_ponad_prog"
-pole = "wartosc_poczatkowa"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 22d ust. 2."

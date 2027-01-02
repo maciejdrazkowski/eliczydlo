@@ -283,6 +283,22 @@ img {
   border-color: var(--linia-pola);
 }
 
+/* Od 900 px Znajdź stoi w jednym wierszu z ramą: etykieta zostaje dla czytnika ekranu, a pole ma stałą szerokość. Na telefonie zostaje widoczna. */
+@media (min-width: 900px) {
+  .rama-znajdz label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .rama-znajdz input {
+    width: 140px;
+  }
+}
+
 /* Pasy: środowisko testowe, tylko do odczytu i alarm; po 28 px */
 .pas {
   margin: 0;

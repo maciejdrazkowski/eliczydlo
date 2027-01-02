@@ -302,16 +302,16 @@ def test_z9_formy_bez_zwrotu_dostaja_odmowe_z_kodem(cechy: Cechy, kod: str) -> N
     assert blad.value.kod == kod
 
 
-def test_z10_zaokragla_polowe_grosza_w_gore_do_0_10() -> None:
-    # 0,50 × 19 % to 0,095, połowa grosza idzie w górę.
+def test_z10b_polowa_grosza_nie_zaokragla_zwrotu_do_0_10() -> None:
+    # Art. 26ea ust. 1 pkt 2: 19 % nieodliczonego odliczenia, czyli 0,50 × 19 % = 0,0950 zł. Przepis nie każe zaokrąglać.
     ob = _licz(ZWROT_BR, _zwrot("0.50", 2026), cechy=JDG_LINIOWY)
-    assert ob.kwota("zwrot").wartosc == Decimal("0.10")
+    assert ob.kwota("zwrot").wartosc == Decimal("0.0950")
 
 
-def test_z10a_zaokragla_ponizej_polowy_grosza_w_dol_do_0_09() -> None:
-    # 0,49 × 19 % to 0,0931, poniżej połowy grosza.
+def test_z10c_ponizej_polowy_grosza_nie_zaokragla_zwrotu_do_0_09() -> None:
+    # Art. 26ea ust. 1 pkt 2: 0,49 × 19 % = 0,0931 zł. Przepis nie każe zaokrąglać w dół.
     ob = _licz(ZWROT_BR, _zwrot("0.49", 2026), cechy=JDG_LINIOWY)
-    assert ob.kwota("zwrot").wartosc == Decimal("0.09")
+    assert ob.kwota("zwrot").wartosc == Decimal("0.0931")
 
 
 # Oddanie zwrotu przy likwidacji albo upadłości.

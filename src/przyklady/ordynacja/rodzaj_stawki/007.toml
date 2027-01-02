@@ -17,6 +17,7 @@ zanizenie = "24029.99"
 nalezna = "50000"
 dzien_po_terminie = 2026-01-27
 sankcja_vat = false
+podzielona_platnosc = false
 
 [[podstawa]]
 eli = "DU/1997/926"
@@ -31,7 +32,7 @@ cytat = "zaniżenia zobowiązania podatkowego, zawyżenia kwoty nadpłaty lub zw
 [[rachunek]]
 krok = "rodzaj"
 dzialanie = "ustal"
-z = ["dane.ujawnienie", "dane.podatek_vat", "dane.sankcja_vat"]
+z = ["dane.ujawnienie", "dane.podatek_vat", "dane.sankcja_vat", "dane.podzielona_platnosc"]
 wynik = "PODWYZSZONA"
 podstawy = [1]
 

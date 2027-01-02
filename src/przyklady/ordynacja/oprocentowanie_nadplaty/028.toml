@@ -1,6 +1,6 @@
 opis = "Jak 4-24, zwrot 11.06.2026: 3 dni po 11 % i 99 dni po 10,5 % (zmiana stopy 5.03.2026), 294 zł; plan 4-24 podaje 293 bez zmiany stopy."
 na_dzien = 2026-06-11
-brak = ["decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia"]
+brak = ["decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "rok_zeznania"]
 
 [cechy]
 forma = "SPOLKA_ZOO"

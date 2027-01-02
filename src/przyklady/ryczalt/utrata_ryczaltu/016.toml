@@ -36,14 +36,3 @@ dzien = 2027-01-02
 eli = "DU/1998/930"
 jednostka = "art. 8 ust. 1 pkt 5"
 cytat = "5) podejmujących wykonywanie działalności w roku podatkowym po zmianie działalności wykonywanej:"
-
-[sprawdzenie]
-sesja = "B47"
-dzien = 2027-01-02
-skrot = "c23e4d8590e1f01472ce01a6042b32b82e2a56c5af13823ca27496841486d38d"
-podstawy = ["DU/1998/930 art. 8 ust. 1 pkt 5"]
-rachunek = "Brak danej malzonek_na_skali: nie wiadomo, czy małżonek płacił podatek na ogólnych zasadach przed zmianą (art. 8 ust. 1 pkt 5)."
-
-[sprawdzenie.odmowa]
-kod = "ryczalt.brak_odpowiedzi"
-pole = "malzonek_na_skali"

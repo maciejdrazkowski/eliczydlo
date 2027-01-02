@@ -1,0 +1,165 @@
+opis = "Ryczałt w 2026 roku, przychód 10 stycznia 2027, liniowy 15 stycznia, rezygnacja z ryczałtu 20 stycznia: liniowy, bo rezygnacja z ryczałtu nie cofa wyboru liniowego."
+na_dzien = 2027-12-31
+brak = ["usluga_dla_pracodawcy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+rok = "2027"
+zrodlo = "DZIALALNOSC"
+forma_poprzedniego_roku = "RYCZALT"
+pierwszy_przychod = 2027-01-10
+[[dane.oswiadczenia]]
+rodzaj = "LINIOWY"
+zlozono = 2027-01-15
+[[dane.oswiadczenia]]
+rodzaj = "REZYGNACJA_Z_RYCZALTU"
+zlozono = 2027-01-20
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 9a ust. 2"
+cytat = "Podatnicy mogą wybrać sposób opodatkowania dochodów z pozarolniczej działalności gospodarczej na zasadach określonych w art. 30c. W tym przypadku są obowiązani do złożenia właściwemu naczelnikowi urzędu skarbowego sporządzonego na piśmie oświadczenia o wyborze tego sposobu opodatkowania do 20. dnia miesiąca następującego po miesiącu, w którym został osiągnięty pierwszy przychód z tego tytułu w roku podatkowym, albo do końca roku podatkowego, jeżeli pierwszy taki przychód został osiągnięty w grudniu tego roku podatkowego."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 9 ust. 1"
+cytat = "do 20. dnia miesiąca następującego po miesiącu, w którym osiągnął pierwszy przychód z tego tytułu w roku podatkowym, albo do końca roku podatkowego, jeżeli pierwszy taki przychód osiągnął w grudniu roku podatkowego."
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 9 ust. 1a"
+cytat = "Podatnik może złożyć oświadczenie, na piśmie, właściwemu naczelnikowi urzędu skarbowego o rezygnacji z opodatkowania ryczałtem od przychodów ewidencjonowanych lub złożyć oświadczenie o wyborze opodatkowania na zasadach określonych w art. 30c ustawy o podatku dochodowym, przed upływem terminu, o którym mowa w ust. 1."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 9a ust. 3"
+cytat = "Jeżeli podatnik, który wybrał sposób opodatkowania, o którym mowa w ust. 2, uzyska z działalności gospodarczej prowadzonej samodzielnie lub z tytułu prawa do udziału w zysku spółki niebędącej osobą prawną przychody ze świadczenia usług na rzecz byłego lub obecnego pracodawcy, odpowiadających czynnościom, które podatnik lub co najmniej jeden ze wspólników:"
+
+[[pominiete]]
+pole = "rok"
+powod = "rok wyboru jest w dacie zdarzeń; do wyniku nie wchodzi osobno"
+podstawy = []
+
+[[fakt]]
+id = "lin_miesiecy_po"
+klucz = "pit.wybor_formy"
+wartosc = "1"
+czesc = "miesiecy_po"
+podstawy = [1, 2]
+
+[[fakt]]
+id = "lin_dzien"
+klucz = "pit.wybor_formy"
+wartosc = "20"
+czesc = "dzien"
+podstawy = [1, 2]
+
+[[fakt]]
+id = "ryc_miesiecy_po"
+klucz = "ryczalt.oswiadczenie"
+wartosc = "1"
+czesc = "miesiecy_po"
+podstawy = [3, 4, 2]
+
+[[fakt]]
+id = "ryc_dzien"
+klucz = "ryczalt.oswiadczenie"
+wartosc = "20"
+czesc = "dzien"
+podstawy = [3, 4, 2]
+
+[[rachunek]]
+krok = "termin_dzien"
+dzialanie = "dzien_miesiaca"
+z = ["dane.pierwszy_przychod", "fakt.lin_miesiecy_po", "fakt.lin_dzien"]
+wynik = 2027-02-20
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_dzien"]
+wynik = 2027-02-22
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "termin.0_dzien"
+dzialanie = "dzien_miesiaca"
+z = ["dane.pierwszy_przychod", "fakt.lin_miesiecy_po", "fakt.lin_dzien"]
+wynik = 2027-02-20
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "termin.0"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin.0_dzien"]
+wynik = 2027-02-22
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "w_terminie.0"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.oswiadczenia.0.zlozono", "krok.termin.0"]
+wynik = true
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "termin.1_dzien"
+dzialanie = "dzien_miesiaca"
+z = ["dane.pierwszy_przychod", "fakt.ryc_miesiecy_po", "fakt.ryc_dzien"]
+wynik = 2027-02-20
+podstawy = [3, 4, 2]
+
+[[rachunek]]
+krok = "termin.1"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin.1_dzien"]
+wynik = 2027-02-22
+podstawy = [3, 4, 2]
+
+[[rachunek]]
+krok = "w_terminie.1"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.oswiadczenia.1.zlozono", "krok.termin.1"]
+wynik = true
+podstawy = [3, 4, 2]
+
+[[rachunek]]
+krok = "spoznione"
+dzialanie = "ustal"
+z = ["krok.w_terminie.0", "krok.w_terminie.1"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "utrata_liniowego"
+dzialanie = "ustal"
+z = ["dane.zrodlo"]
+wynik = false
+podstawy = [5]
+
+[[rachunek]]
+krok = "forma"
+dzialanie = "ustal"
+z = ["dane.forma_poprzedniego_roku", "dane.oswiadczenia.0.rodzaj", "dane.oswiadczenia.1.rodzaj"]
+wynik = "LINIOWY"
+podstawy = [1, 4]
+
+[ustalenia]
+spoznione = false
+utrata_liniowego = false
+forma = "LINIOWY"
+
+[autor]
+sesja = "96-U1-Pit1"
+dzien = 2027-01-02

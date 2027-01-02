@@ -1,4 +1,4 @@
-opis = "Firma wraca do zasad dochodowych po rezygnacji z 1 lutego 2028 r. i wybiera je ponownie 1 marca 2029 r.; nowa zasada obowiązuje po upływie 12 miesięcy od obecnej."
+opis = "Firma wraca do zasad dochodowych po rezygnacji z 1 lutego 2028 r., która działa od 1 marca 2028 r., i wybiera je ponownie 1 marca 2029 r.; wybór działa od 1 marca 2029 r., a wiązanie po rezygnacji kończy się 28 lutego 2029 r."
 na_dzien = 2029-03-01
 
 [cechy]
@@ -10,8 +10,8 @@ vat = "CZYNNY"
 [dane]
 obecna = "NBP"
 nowa = "PODATEK_DOCHODOWY"
-obecna_od = 2028-02-01
-byla_dochodowa = true
+obecna_od = 2028-03-01
+poczatek_po_dochodowej = 2028-03-01
 wniosek = 2029-03-01
 
 [[fakt]]
@@ -38,7 +38,7 @@ cytat = "W przypadku rezygnacji z zasad przeliczania, o których mowa w ust. 2a,
 [[rachunek]]
 krok = "tryb"
 dzialanie = "ustal"
-z = ["dane.obecna", "dane.nowa", "dane.obecna_od", "dane.byla_dochodowa"]
+z = ["dane.obecna", "dane.nowa", "dane.obecna_od", "dane.poczatek_po_dochodowej"]
 wynik = "WYBOR"
 podstawy = [1]
 
@@ -52,7 +52,7 @@ podstawy = [2]
 [[rachunek]]
 krok = "najwczesniejsza_zmiana"
 dzialanie = "ustal"
-z = ["dane.obecna_od", "fakt.minimum"]
+z = ["dane.poczatek_po_dochodowej", "fakt.minimum"]
 wynik = 2029-03-01
 podstawy = [3]
 
@@ -70,18 +70,3 @@ najwczesniejsza_zmiana = 2029-03-01
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B96"
-dzien = 2027-01-02
-skrot = "dd49bb319fd49721ca592b09990f7b860e9700b6f5af51cdd837992501155954"
-podstawy = ["DU/2004/535 art. 31a ust. 2c", "DU/2004/535 art. 31a ust. 2a"]
-rachunek = "Ponowny wybór PDOF po upływie 12 miesięcy z ust. 2c (marzec 2028 – luty 2029); 2029-03-01 to pierwszy dzień dopuszczalnej zmiany."
-
-[sprawdzenie.ustalenia]
-"obowiazuje_od" = 2029-03-01
-"najwczesniejsza_zmiana" = 2029-03-01
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 31a ust. 2b."

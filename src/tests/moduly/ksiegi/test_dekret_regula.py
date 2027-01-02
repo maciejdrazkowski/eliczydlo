@@ -5,6 +5,7 @@ Dane są fikcyjne. Oczekiwane kwoty, ustalenia i kody odmów są z tabeli przyk�
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import date
 from decimal import Decimal
 
@@ -337,4 +338,16 @@ def test_na_biezaco_z_kontem_gotowkowym_cytuje_pkt_3() -> None:
     assert obliczenie.ustalenie("na_biezaco").wartosc is True
     assert obliczenie.ustalenie("na_biezaco").przepisy == (BIEZACO,)
     assert obliczenie.ustalenie("zaksiegowano_w_dniu_operacji").przepisy == (BIEZACO,)
+
+
+def test_dekret_z_lutego_2026_przechodzi_w_roku_otwartym() -> None:
+    # Przypadek z recenzji: spółka z o.o., rok 2026 otwarty, faktura z 10.02.2026 ujęta tego samego dnia.
+    # Reguła zaczynała się 26.03.2026, więc zapis z lutego dostawał brak reguły. Początek to 2.11.2022.
+    dane = dataclasses.replace(
+        _dane(TRZY, data_operacji=date(2026, 2, 10), data_ujecia=date(2026, 2, 10), zaksiegowano=date(2026, 2, 10)),
+        okres=Okres(date(2026, 1, 1), date(2026, 12, 31)),
+    )
+    obliczenie = _licz(dane)
+    assert obliczenie.kwota("suma_wn").wartosc == Decimal("1230")
+    assert obliczenie.ustalenie("miesiac_ujecia").wartosc == "2026-02"
 

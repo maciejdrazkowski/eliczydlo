@@ -662,6 +662,7 @@ sha256 = ["d20eca1dee09af10d99cd78e7f39237aa51fcb70346924eab6b9afdc513eab4a"]
 [[wyjscie]]
 kod = "w6"
 nazwa = "Po kontroli: złóż zaległą deklarację i tego samego dnia zapłać (dodatkowe zobowiązanie do 20% zamiast do 30%)"
+dotyczy = []
 do_kiedy = "Po kontroli celno-skarbowej: najpóźniej 14 dni od doręczenia wyniku kontroli, z wpłatą najpóźniej w dniu złożenia deklaracji. Po tym terminie deklaracja nie wywoła skutków przynajmniej do dnia, w którym dostaniesz postanowienie o przekształceniu kontroli w postępowanie podatkowe, więc nie spóźnij się; gdy termin już minął, idź do doradcy. Po kontroli podatkowej: od razu po jej zakończeniu, zanim urząd wszcznie postępowanie."
 co_zamyka = "Obniża górną granicę dodatkowego zobowiązania z 30% do 20%. Nie usuwa odpowiedzialności z KKS."
 koszt = "Koszt: VAT i odsetki, które i tak są należne. Zysk: do 10% kwoty mniej (przy 8 000 zł to do 800 zł); gdy urząd ustala dodatkowe zobowiązanie, odsetki liczy się zwykłą stawką, nie 150%."
@@ -673,9 +674,6 @@ skutek_w_ksiegach = "Wpłata VAT i odsetek; dodatkowe zobowiązanie jako osobna 
 operacja_w_programie = "JPK przygotujesz i wyślesz w dziale Rozliczenie, a wpłatę zapiszesz przy zobowiązaniu."
 rozstrzygniecie = []
 wstrzymane = ""
-
-[[wyjscie.dotyczy]]
-forma = ["SPOLKA_CYWILNA", "SPOLKA_ZOO"]
 
 [[wyjscie.warunek]]
 tekst = "Jesteś czynnym podatnikiem VAT, a kontrola stwierdziła brak deklaracji i wpłaty."
@@ -691,6 +689,12 @@ ocenia = "CZLOWIEK"
 
 [[wyjscie.warunek]]
 tekst = "Górna granica z przepisu; konkretny procent od oceny urzędu."
+fakt = ""
+rowne = []
+ocenia = "URZAD"
+
+[[wyjscie.warunek]]
+tekst = "Nie dotyczy osoby fizycznej, która za ten sam czyn odpowiada z KKS."
 fakt = ""
 rowne = []
 ocenia = "URZAD"

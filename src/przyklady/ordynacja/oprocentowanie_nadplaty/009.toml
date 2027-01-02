@@ -1,6 +1,6 @@
 opis = "Decyzja 2.06.2026 po 2 miesiącach od wniosku, opóźnienia organu: od wniosku, 71 dni, 204 zł (plan 4-07)."
 na_dzien = 2026-06-10
-brak = ["zeznanie", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia"]
+brak = ["zeznanie", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "rok_zeznania"]
 
 [cechy]
 forma = "SPOLKA_ZOO"

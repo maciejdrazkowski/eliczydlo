@@ -484,6 +484,8 @@ bank.rachunek_wycofaj	Wycofaj rachunek	nowa	nie
 bank.rachunek_zmien	Zmień nazwę i walutę rachunku	nowa	nie	
 bank.rachunek_zus_ustaw	Rachunek składkowy ZUS	nowa	nie	
 bank.rachunki	Rachunki	nowa	nie	
+cit.dokumentacja_tp_dane	Odpowiedzi o grupie, wielkości i analizie	nowa	nie	
+cit.dokumentacja_tp_zadanie	Żądanie organu o dokumentację	nowa	nie	
 cit.pozyczka_dodaj	Dodaj pożyczkę	nowa	nie	
 cit.pozyczka_uproszczona	Pożyczka niskiej wartości	nowa	nie	
 cit.pozyczka_wycofaj	Wycofaj pożyczkę	nowa	nie	
@@ -492,6 +494,9 @@ cit.profil_popraw	Popraw ustawienia CIT	nowa	nie
 cit.profil_zapisz	Ustawienia CIT od dnia	nowa	nie	
 cit.rok_opisz	Odpowiedzi o roku podatkowym	nowa	nie	
 cit.rok_pokaz	Rok podatkowy	nowa	nie	
+cit.transakcja_tp_cofnij	Cofnij transakcję z dokumentacji	nowa	nie	
+cit.transakcja_tp_dodaj	Dodaj transakcję do dokumentacji	nowa	nie	
+cit.transakcje_tp	Transakcje do dokumentacji cen transferowych	nowa	nie	
 cit.uslugi_niskiej_wartosci	Usługi niskiej wartości	nowa	nie	
 doradca.pomysl	Pokaż pomysł	nowa	nie	
 doradca.pomysly	Sprawdź pomysł	nowa	nie	
@@ -724,8 +729,10 @@ vat.korekta_pojazdu_policz	Policz korektę pojazdu	nowa	nie
 vat.kurs_zasada_zmien	Zmień kurs do VAT	nowa	nie	
 vat.limit	Limit zwolnienia z VAT	nowa	nie	
 vat.pojazd_vat26_zapisz	Zapisz dzień złożenia VAT-26	nowa	nie	
+vat.pojazd_wycofaj	Wycofaj pojazd	nowa	nie
 vat.pojazd_zapisz	Zapisz pojazd	nowa	nie	
 vat.pojazd_zmiana	Zmień przeznaczenie pojazdu	nowa	nie	
+vat.pojazd_zmiana_wycofaj	Cofnij zmianę przeznaczenia pojazdu	nowa	nie
 vat.pojazdy	Samochody i udział VAT	nowa	nie	
 vat.powrot	Powrót do zwolnienia z VAT	nowa	nie	
 vat.prezenty	Prezenty osób w roku	nowa	nie	

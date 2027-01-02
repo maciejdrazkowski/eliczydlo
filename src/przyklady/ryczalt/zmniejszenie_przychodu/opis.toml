@@ -4,13 +4,13 @@ dzien = "koniec_okresu"
 [pola]
 "zmniejszenie" = "Kwota zmniejszenia przychodu"
 "przychod_punktu" = "Przychód z tej samej stawki, po wcześniejszych zmniejszeniach"
-"przychod_innych_punktow" = "Przychód z innych stawek"
+"przychod_innych_punktow" = "Przychód ze wszystkich innych stawek razem"
 "przychod_punktu_reszty" = "Przychód ze stawki wskazanej dla reszty, gdy podatnik ją wskazał"
 
 [kwoty]
 "z_punktu" = "Odjęte od tej samej stawki"
-"z_punktu_reszty" = "Odjęte od wskazanej stawki"
-"do_przeniesienia" = "Przechodzi na następny okres"
+"z_punktu_reszty" = "Odjęte od innych stawek: od wskazanej, a gdy reszta obejmuje cały ich przychód, od wszystkich"
+"do_przeniesienia" = "Przechodzi na następny okres; tylko to, czego nie pokrywa przychód ze wszystkich stawek razem"
 
 [[nieosiagalne]]
 klucz = "sa_inne_przychody"
@@ -20,7 +20,7 @@ powod = "ujemny przychód z innych stawek odrzuca wcześniej _sprawdz_przychody 
 [ustalenia]
 
 [odmowy]
-"ryczalt.inna_ksiega" = "Ewidencja ryczałtu nie jest prowadzona, bo podatnik ma KPiR przy spółce cywilnej z opodatkowaniem U_WSPOLNIKOW"
+"ryczalt.inna_ksiega" = "Firma prowadzi KPiR albo księgi rachunkowe, więc nie ma ewidencji ryczałtu. Dotyczy też skali i podatku liniowego."
 "ryczalt.kwota_niedodatnia" = "Zmniejszenie jest zerem albo mniejsze"
 "ryczalt.kwota_ujemna" = "Przychód z tej samej stawki jest ujemny"
 "ryczalt.spolka_zoo" = "Spółka z o.o. na CIT, ryczałt nie dotyczy tej formy"

@@ -111,6 +111,13 @@ _POLA_ZMIANY_FIRMY: tuple[PoleWejscia, ...] = (
         pozycje=(PoleWejscia("kod", "Kod PKD"),),
     ),
     PoleWejscia(
+        "usun_pkd_pozostale",
+        "Usuń wszystkie dodatkowe kody PKD",
+        sekcja="PKD",
+        nieobowiazkowe=True,
+        podpowiedz="Tak usuwa wszystkie dodatkowe kody. Pusta tabela bez tej odpowiedzi zostawia zapisane kody.",
+    ),
+    PoleWejscia(
         "adres_kraj",
         "Kraj",
         sekcja="Adres",

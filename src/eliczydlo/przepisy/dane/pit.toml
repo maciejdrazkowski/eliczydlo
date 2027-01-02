@@ -1,4 +1,4 @@
-# Stawka 19 % obowiązuje od 1.01.2004 z ustawy z 2003 r. (art. 24 i 25 tej ustawy), a nie od stanu późniejszego tekstu.
+# Stawka 19 % obowiązuje od 1.01.2004 z ustawy z 2003 r. (art. 24 tej ustawy, dzień stosowania od dochodów z 2004 r.), a nie od stanu późniejszego tekstu. Art. 25 to wejście w życie, nie podstawa stawki.
 [[fakt]]
 klucz = "pit.liniowy_stawka"
 nazwa = "Stawka podatku liniowego od dochodu z działalności"
@@ -11,7 +11,7 @@ od = 2004-01-01
 od_rodzaj = "przepis"
 od_podstawa = { eli = "DU/2003/1956", jednostka = "art. 24" }
 wartosc = "0.19"
-podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30c ust. 1" }, { eli = "DU/2003/1956", jednostka = "art. 25" }]
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30c ust. 1" }, { eli = "DU/2003/1956", jednostka = "art. 24" }]
 zbior = ["R1-002"]
 
 # Drugi przedział nie ma kwoty zmniejszającej, więc w wierszu 2 wpisano 0, żeby kolumna była w każdym wierszu.

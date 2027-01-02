@@ -176,16 +176,20 @@ def wiersze_okresu(conn: sqlite3.Connection, okres: Okres) -> tuple[ZapisanyWpis
     return tuple(zapisany(conn, id_) for (id_,) in identyfikatory)
 
 
-def sprzedaz_okresu(conn: sqlite3.Connection, okres: Okres, rodzaje: tuple[RodzajWpisu, ...]) -> list[tuple[int, str | None, str, str, Decimal, bool | None]]:
-    # Odczyt dla SprzedazWpisana: id wpisu, dzień obowiązku, rodzaj, pole, kwota i środek trwały. Tylko czynne wpisy.
+def sprzedaz_okresu(
+    conn: sqlite3.Connection, okres: Okres, rodzaje: tuple[RodzajWpisu, ...], pola: tuple[str, ...]
+) -> list[tuple[int, str | None, str, str, Decimal, bool | None]]:
+    # Odczyt dla SprzedazWpisana: id wpisu, dzień obowiązku, rodzaj, pole, kwota i środek trwały. Tylko czynne wpisy
+    # i tylko wskazane pola, bo pole podatku nie jest sprzedażą.
     od, do = _zakres(okres)
     znaki = ", ".join("?" for _ in rodzaje)
+    znaki_pol = ", ".join("?" for _ in pola)
     wiersze: list[tuple[int, str | None, str, str, int, int | None]] = conn.execute(
         f"""SELECT w.id, w.data_obowiazku, w.rodzaj, k.pole, k.kwota_gr, w.srodek_trwaly
             FROM {sql_czynne(_TABELA)} AS w JOIN {_KWOTY} AS k ON k.wpis_id = w.id
-            WHERE w.okres BETWEEN ? AND ? AND w.rodzaj IN ({znaki}) AND {_CZYNNY}
+            WHERE w.okres BETWEEN ? AND ? AND w.rodzaj IN ({znaki}) AND k.pole IN ({znaki_pol}) AND {_CZYNNY}
             ORDER BY w.okres, w.id, k.id""",
-        (od, do, *(rodzaj.name.lower() for rodzaj in rodzaje)),
+        (od, do, *(rodzaj.name.lower() for rodzaj in rodzaje), *pola),
     ).fetchall()
     return [
         (id_, dzien, rodzaj, pole, z_groszy(gr), None if srodek is None else bool(srodek))

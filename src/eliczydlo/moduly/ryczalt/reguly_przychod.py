@@ -70,6 +70,16 @@ def zmniejszenie_przychodu(r: Rachunek, d: DaneZmniejszenia) -> Obliczenie:
         )
         do_przeniesienia = r.suma("do_przeniesienia", "Przechodzi na następny okres", reszta, przepisy=PODSTAWY)
         return r.wynik(z_punktu, z_punktu_reszty, do_przeniesienia)
+    # Gdy reszta obejmuje cały przychód z innych stawek, każda z nich spada do zera i nie ma czego wybierać.
+    if r.porownaj(
+        "reszta_obejmuje_inne", "Reszta obejmuje cały przychód z innych stawek", reszta, Relacja.NIE_MNIEJSZE,
+        przychod_innych, PODSTAWY,
+    ):
+        z_punktu_reszty = r.suma("z_punktu_reszty", "Odjęte od innych stawek", przychod_innych, przepisy=PODSTAWY)
+        do_przeniesienia = r.roznica(
+            "do_przeniesienia", "Przechodzi na następny okres", reszta, z_punktu_reszty, przepisy=PODSTAWY
+        )
+        return r.wynik(z_punktu, z_punktu_reszty, do_przeniesienia)
     # Przepis nie mówi, od której stawki odjąć resztę, więc bez wskazanego punktu nie liczymy po cichu.
     if d.przychod_punktu_reszty is None:
         raise Odmowa(
@@ -82,12 +92,20 @@ def zmniejszenie_przychodu(r: Rachunek, d: DaneZmniejszenia) -> Obliczenie:
     przychod_reszty = r.dana(
         "przychod_punktu_reszty", "Przychód ze wskazanej stawki", d.przychod_punktu_reszty, Jednostka.ZL
     )
-    z_punktu_reszty = r.mniejsza(
-        "z_punktu_reszty", "Odjęte od wskazanej stawki", reszta, przychod_reszty, przepisy=PODSTAWY
-    )
-    do_przeniesienia = r.roznica(
-        "do_przeniesienia", "Przechodzi na następny okres", reszta, z_punktu_reszty, przepisy=PODSTAWY
-    )
+    # Reszta przechodzi na kolejny okres dopiero wtedy, gdy zabraknie przychodu ze wszystkich stawek (art. 6 ust. 1e).
+    if not r.porownaj(
+        "stawka_pokrywa_reszte", "Wskazana stawka pokrywa resztę", reszta, Relacja.NIE_WIEKSZE, przychod_reszty,
+        PODSTAWY,
+    ):
+        raise Odmowa(
+            "ryczalt.zmniejszenie_inna_stawka",
+            "Wskazana stawka nie ma dość przychodu na resztę, a inne stawki jeszcze go mają.",
+            "Wskaż stawkę z większym przychodem.",
+            pole="przychod_punktu_reszty",
+            przepisy=PODSTAWY,
+        )
+    z_punktu_reszty = r.suma("z_punktu_reszty", "Odjęte od innych stawek", reszta, przepisy=PODSTAWY)
+    do_przeniesienia = r.zero("do_przeniesienia", "Przechodzi na następny okres", "Nie ma reszty.", PODSTAWY)
     return r.wynik(z_punktu, z_punktu_reszty, do_przeniesienia)
 
 
@@ -126,18 +144,10 @@ ZMNIEJSZENIE_PRZYCHODU = Wybor(
     dotyczy=(Podmiot.FIRMA, Podmiot.WSPOLNIK),
     wiersze=(
         Wiersz(gdy=Gdy(ksiega=(Ksiega.EWIDENCJA_RYCZALTU,)), regula=zmniejszenie_przychodu, okno=Okno(OD, None)),
-        Wiersz(
-            gdy=Gdy(
-                ksiega=(Ksiega.KPIR, Ksiega.KSIEGI_RACHUNKOWE),
-                opodatkowanie=(Opodatkowanie.SKALA, Opodatkowanie.LINIOWY),
-            ),
-            regula=zmniejszenie_przychodu,
-            okno=Okno(OD, None),
-        ),
         Brak(
             gdy=Gdy(
                 ksiega=(Ksiega.KPIR, Ksiega.KSIEGI_RACHUNKOWE),
-                opodatkowanie=(Opodatkowanie.U_WSPOLNIKOW,),
+                opodatkowanie=(Opodatkowanie.SKALA, Opodatkowanie.LINIOWY, Opodatkowanie.U_WSPOLNIKOW),
             ),
             stan=Stan.NIE_DOTYCZY,
             kod=INNA_KSIEGA.kod,

@@ -61,12 +61,14 @@ DAWNE_GRUPY = (
 )
 NOWE_GRUPY = ("Dziś", "Rok i urzędy")
 
-# Księga z grupy Księga (tytuł sekcji na Więcej) i adres, który ta księga ma prowadzić
-OCZEKIWANA_KSIEGA: dict[Ksiega, str] = {
-    Ksiega.KPIR: "/op/kpir/ksiega",
-    Ksiega.EWIDENCJA_RYCZALTU: "/op/ryczalt/ewidencja",
+# Pierwsza pozycja sekcji Księga w paczce 1 i jej adres. Pozycję KPiR i ewidencji dodaje późniejszy krok.
+OCZEKIWANA_KSIEGA_PACZKI_1: dict[Ksiega, str] = {
+    Ksiega.KPIR: "/op/ksiegi/obowiazek_ksiag",
+    Ksiega.EWIDENCJA_RYCZALTU: "/ryczalt/nowy",
     Ksiega.KSIEGI_RACHUNKOWE: "/op/ksiegi/okresy",
 }
+# Działy, które paczka 1 tworzy; Dziś, Sprzedaż i Zakupy dodaje krok z ich pozycjami
+DZIALY_PACZKI_1 = {Dzial.ROZLICZENIE, Dzial.DORADCA}
 
 
 @dataclass(frozen=True, slots=True)
@@ -424,14 +426,14 @@ def _mowi_o_formie(wezel: ast.expr) -> bool:
     return False
 
 
-# Pełny rejestr na zestawach dopuszczalnych przez firmę
+# Rejestr na zestawach dopuszczalnych przez firmę, z wartościami paczki 1. Pełny układ menu (Dziś, Sprzedaż, Zakupy,
+# KPiR, ewidencja) sprawdza krok, który dodaje ostatnią brakującą pozycję.
 
 
 def test_pelny_rejestr_ma_kazdy_dzial_i_wiecej_dla_kazdego_zestawu() -> None:
     for cechy in DOPUSZCZALNE:
         dzialy_pozycji = {p.dzial for p in pozycje(_kontekst(cechy), DZIEN, REJESTR, EKRANY)}
-        assert set(Dzial) <= dzialy_pozycji, cechy
-        assert None in dzialy_pozycji, cechy
+        assert dzialy_pozycji == {*DZIALY_PACZKI_1, None}, cechy
 
 
 def test_pelny_rejestr_ksiega_prowadzi_do_wlasciwej_ksiegi() -> None:
@@ -440,7 +442,7 @@ def test_pelny_rejestr_ksiega_prowadzi_do_wlasciwej_ksiegi() -> None:
         ksiegi = [pozycja for pozycja in p if pozycja.dzial is None and GRUPY[pozycja.grupa].tytul == "Księga"]
         liczace = [pozycja for pozycja in ksiegi if pozycja.stan is Stan.LICZY]
         najmniejsza = min(liczace, key=lambda pozycja: pozycja.kolejnosc)
-        assert najmniejsza.adres == OCZEKIWANA_KSIEGA[cechy.ksiega], cechy
+        assert najmniejsza.adres == OCZEKIWANA_KSIEGA_PACZKI_1[cechy.ksiega], cechy
 
 
 def test_pelny_rejestr_rozliczenie_prowadzi_do_rozliczenia() -> None:
@@ -448,7 +450,9 @@ def test_pelny_rejestr_rozliczenie_prowadzi_do_rozliczenia() -> None:
         nawigacja = menu(_kontekst(cechy), MIESIAC, "/", REJESTR, EKRANY)
         rozliczenie = [p for p in nawigacja.dzialy if p.etykieta == Dzial.ROZLICZENIE.value]
         assert len(rozliczenie) == 1, cechy
-        assert rozliczenie[0].adres.startswith("/rozliczenie?"), cechy
+        # Strony „/rozliczenie” paczka 1 jeszcze nie ma, więc dział otwiera pozycja o najmniejszej kolejności
+        oczekiwany = "/op/cit/pozyczki" if cechy.forma is Forma.SPOLKA_ZOO else "/op/vat/limit"
+        assert rozliczenie[0].adres == f"{oczekiwany}?miesiac=2026-12", cechy
 
 
 @pytest.mark.parametrize("cechy", DOPUSZCZALNE)

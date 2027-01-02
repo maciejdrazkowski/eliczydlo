@@ -112,7 +112,18 @@ def test_granica_kary_na_dzien_wejscia_przepisu(dzien: date, granica: Decimal) -
                 Decimal("1230"),
                 None,
             ),
-            Decimal(0), True, None, id="010",
+            Decimal(0), False, None, id="010",
+        ),
+        pytest.param(
+            date(2028, 1, 3),
+            DaneKary(
+                Naruszenie.NIE_WYSTAWIONO_W_KSEF,
+                SposobWystawienia.AWARIA_CALKOWITA,
+                Decimal("230"),
+                Decimal("1230"),
+                None,
+            ),
+            Decimal(0), False, None, id="awaria_calkowita_bez_wystawienia",
         ),
     ],
 )

@@ -99,6 +99,7 @@ class WierszKontroliKas:
 @dataclass(frozen=True, slots=True)
 class ListaKontroliKas:
     wiersze: tuple[WierszKontroliKas, ...]
+    uwagi: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)

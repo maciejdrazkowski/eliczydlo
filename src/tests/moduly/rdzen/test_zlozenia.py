@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -64,7 +64,7 @@ def _umowa(data: date = date(2026, 3, 1)) -> NoweZdarzenie:
 def _zlozenie(
     status: StatusZlozenia = StatusZlozenia.WYSLANE,
     rodzaj: str = "CIT-8",
-    okres: str | None = "2026-12-31",
+    okres: str | None = "2026",
     deklaracja_id: int | None = None,
 ) -> NoweZlozenie:
     return NoweZlozenie(
@@ -82,7 +82,7 @@ def _odnotuj(rodzaj: str = "CIT-8", dzien: date = date(2026, 12, 20)) -> Odnotuj
     return OdnotujZlozenie(
         kanal=KanalZlozenia.URZAD,
         rodzaj=rodzaj,
-        okres="2026-12-31",
+        okres="2026",
         dzien=dzien,
         status=StatusZlozenia.PRZYJETE,
         identyfikator=None,
@@ -228,15 +228,43 @@ def test_wykreslenie_cofa_tylko_operacja_wykreslenia(k: Kontekst) -> None:
 
 @pytest.mark.parametrize("okres", ["2026", "2026-12", "2026-12-31", "pit:5"])
 def test_okres_w_dozwolonych_postaciach_sie_zapisuje(k: Kontekst, okres: str) -> None:
-    usluga_zlozenia.zapisz_zlozenie(k, _zlozenie(okres=okres))
-    assert len(usluga_zlozenia.zlozenia(k, KanalZlozenia.URZAD, "CIT-8", okres)) == 1
+    # Postacie okresu dla zwykłego rodzaju. CIT-8 ma własną regułę niżej.
+    usluga_zlozenia.zapisz_zlozenie(k, _zlozenie(rodzaj="PIT-36", okres=okres))
+    assert len(usluga_zlozenia.zlozenia(k, KanalZlozenia.URZAD, "PIT-36", okres)) == 1
 
 
 @pytest.mark.parametrize("okres", ["2026-13", "2026-02-30", "26", "pit:"])
 def test_zly_okres_odmawia(k: Kontekst, okres: str) -> None:
     with pytest.raises(Odmowa) as blad:
+        usluga_zlozenia.zapisz_zlozenie(k, _zlozenie(rodzaj="PIT-36", okres=okres))
+    assert (blad.value.kod, blad.value.pole) == ("rdzen.zlozenie_okres", "okres")
+
+
+@pytest.mark.parametrize("okres", ["2026-12-31", "2026-12", "pit:5"])
+def test_cit8_bez_samego_roku_odmawia(k: Kontekst, okres: str) -> None:
+    # Przeniesienie zapisuje CIT-8 rokiem, a odczyt CIT szuka po roku. Dzień końca roku byłby drugim zapisem tego samego złożenia.
+    with pytest.raises(Odmowa) as blad:
         usluga_zlozenia.zapisz_zlozenie(k, _zlozenie(okres=okres))
     assert (blad.value.kod, blad.value.pole) == ("rdzen.zlozenie_okres", "okres")
+    assert usluga_zlozenia.zlozenia(k, KanalZlozenia.URZAD, "CIT-8", None) == ()
+
+
+def test_cit8_zapisuje_sie_rokiem(k: Kontekst) -> None:
+    usluga_zlozenia.zapisz_zlozenie(k, _zlozenie(okres="2026"))
+    assert len(usluga_zlozenia.zlozenia(k, KanalZlozenia.URZAD, "CIT-8", "2026")) == 1
+
+
+def test_zlozenie_z_przeniesienia_czyta_sie_w_warszawie(k: Kontekst) -> None:
+    # Przeniesienie zapisuje czas jak każdy zapis: UTC z `Z`. 8:00 UTC to 9:00 w Warszawie zimą.
+    k.conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, identyfikator, zlozono, status, zrodlo, utworzono) "
+        "VALUES ('urzad', 'CIT-8', '2026', 'UPO-7', '2027-01-02T08:00:00.000Z', 'przyjete', 'program', ?)",
+        (CHWILA,),
+    )
+    k.conn.commit()
+    [zlozenie] = usluga_zlozenia.zlozenia(k, KanalZlozenia.URZAD, "CIT-8", "2026")
+    assert zlozenie.zlozono.date() == date(2027, 1, 2)
+    assert zlozenie.zlozono.utcoffset() == timedelta(hours=1)
 
 
 def test_zmiana_statusu_zostawia_historie(k: Kontekst) -> None:
@@ -244,7 +272,7 @@ def test_zmiana_statusu_zostawia_historie(k: Kontekst) -> None:
     nowe = usluga_zlozenia.zmien_status_zlozenia(
         k, ZmienStatusZlozenia(zlozenie_id=pierwsze, status=StatusZlozenia.PRZYJETE)
     )
-    czynne = usluga_zlozenia.zlozenia(k, KanalZlozenia.URZAD, "CIT-8", "2026-12-31")
+    czynne = usluga_zlozenia.zlozenia(k, KanalZlozenia.URZAD, "CIT-8", "2026")
     assert [(z.id, z.status) for z in czynne] == [(nowe, StatusZlozenia.PRZYJETE)]
     liczba = k.conn.execute("SELECT COUNT(*) FROM zlozenie").fetchone()[0]
     assert liczba == 3
@@ -279,6 +307,42 @@ def test_odnotuj_dra_odmawia_w_ręcznej_drodze(k: Kontekst) -> None:
         operacje_zlozenia._odnotuj(k, _odnotuj(rodzaj="DRA"))
     assert (blad.value.kod, blad.value.pole) == ("rdzen.zlozenie_w_placach", "rodzaj")
     assert usluga_zlozenia.zlozenia(k, KanalZlozenia.URZAD, "DRA", None) == ()
+
+
+# Zima czas polski to UTC+1, lato UTC+2. Zapis w bazie jest w UTC, więc północ dnia wypada dzień wcześniej w UTC.
+@pytest.mark.parametrize(
+    ("dzien", "zapis_utc", "przesuniecie"),
+    [
+        (date(2026, 12, 31), "2026-12-30T23:00:00.000Z", timedelta(hours=1)),
+        (date(2026, 7, 1), "2026-06-30T22:00:00.000Z", timedelta(hours=2)),
+    ],
+)
+def test_reczne_zlozenie_o_polnocy_stoi_pod_swoim_dniem(
+    k: Kontekst, dzien: date, zapis_utc: str, przesuniecie: timedelta
+) -> None:
+    # Przypadek z recenzji: lista pokazywała dzień wcześniej, bo chwila zostawała w UTC.
+    wynik = operacje_zlozenia._odnotuj(k, _odnotuj(dzien=dzien))
+    assert k.conn.execute("SELECT zlozono FROM zlozenie WHERE id = ?", (wynik.id,)).fetchone() == (zapis_utc,)
+    zlozenie = usluga_zlozenia.zlozenia(k, KanalZlozenia.URZAD, "CIT-8", None)[0]
+    assert zlozenie.zlozono.date() == dzien
+    assert zlozenie.zlozono.utcoffset() == przesuniecie
+
+
+@pytest.mark.parametrize(
+    ("chwila", "zapis_utc", "przesuniecie"),
+    [
+        (datetime(2026, 12, 31, 0, 5, tzinfo=WARSZAWA), "2026-12-30T23:05:00.000Z", timedelta(hours=1)),
+        (datetime(2026, 7, 1, 0, 5, tzinfo=WARSZAWA), "2026-06-30T22:05:00.000Z", timedelta(hours=2)),
+    ],
+)
+def test_zlozenie_tuz_po_polnocy_ma_dzien_polski(
+    k: Kontekst, chwila: datetime, zapis_utc: str, przesuniecie: timedelta
+) -> None:
+    zlozenie_id = usluga_zlozenia.zapisz_zlozenie(k, replace(_zlozenie(), zlozono=chwila))
+    assert k.conn.execute("SELECT zlozono FROM zlozenie WHERE id = ?", (zlozenie_id,)).fetchone() == (zapis_utc,)
+    zlozenie = usluga_zlozenia.zlozenia(k, KanalZlozenia.URZAD, "CIT-8", None)[0]
+    assert zlozenie.zlozono.date() == chwila.date()
+    assert zlozenie.zlozono.utcoffset() == przesuniecie
 
 
 def test_odnotuj_z_przyszlosci_odmawia(k: Kontekst) -> None:
@@ -346,7 +410,7 @@ def test_zlozono_deklaracji_z_czynnego_zlozenia(k: Kontekst) -> None:
         NoweZlozenie(
             kanal=KanalZlozenia.URZAD,
             rodzaj="CIT-8",
-            okres="2026-12-31",
+            okres="2026",
             zlozono=datetime(2027, 3, 31, 0, 0, tzinfo=WARSZAWA),
             status=StatusZlozenia.PRZYJETE,
             zrodlo=ZrodloZlozenia.PROGRAM,
@@ -364,7 +428,7 @@ def test_odrzucone_zlozenie_nie_daje_dnia_deklaracji(k: Kontekst) -> None:
         NoweZlozenie(
             kanal=KanalZlozenia.URZAD,
             rodzaj="CIT-8",
-            okres="2026-12-31",
+            okres="2026",
             zlozono=datetime(2027, 3, 31, 0, 0, tzinfo=WARSZAWA),
             status=StatusZlozenia.ODRZUCONE,
             zrodlo=ZrodloZlozenia.PROGRAM,

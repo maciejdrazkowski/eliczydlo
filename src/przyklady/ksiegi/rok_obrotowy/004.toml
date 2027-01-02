@@ -34,3 +34,18 @@ podstawy = [1]
 eli = "DU/1997/926"
 jednostka = "art. 11"
 cytat = "Rokiem podatkowym jest rok kalendarzowy, chyba że ustawa podatkowa stanowi inaczej."
+
+[sprawdzenie]
+sesja = "B128"
+dzien = 2027-01-02
+skrot = "88e961c24e96d22fd3f02bb7031f7c21c97f651dd86442351b3e05de3a7d1764"
+podstawy = ["DU/1997/926 art. 11", "DU/1994/591 art. 3 pkt 9"]
+rachunek = "Okres 2027-07-01 do 2028-06-30 to 12 miesiecy, ale nie rok kalendarzowy; rok podatkowy osoby fizycznej to rok kalendarzowy (Ordynacja art. 11)."
+
+[sprawdzenie.odmowa]
+kod = "ksiegi.rok_nie_kalendarzowy"
+pole = "okres.od"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1994/591 art. 3 pkt 9."

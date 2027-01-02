@@ -215,7 +215,7 @@ def test_wierzytelnosc_zero_calosci_bez_zwrotu_daje_zero() -> None:
     [
         ("250", "1000", "600", "150.00"),
         ("1000", "1000", "600", "600.00"),
-        ("1", "3", "100", "33.33"),
+        ("100", "300", "100", "33.33"),
         ("1", "2", "0.03", "0.02"),
     ],
     ids=["czesc", "pelny_zwrot", "ulamek_w_dol", "od_polowy_w_gore"],

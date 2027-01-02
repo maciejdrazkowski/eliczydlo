@@ -9,6 +9,7 @@ wniosek = "dzień wniosku, korekty albo deklaracji ze zwrotem; przy zwrocie poda
 podatek_dochodowy = "czy korekta dotyczy podatku dochodowego, wtedy termin nie może wypaść przed terminem od zeznania"
 zeznanie = "dzień złożenia zeznania rocznego"
 zeznanie_elektroniczne_pit = "czy zeznanie albo korekta PIT złożona elektronicznie"
+rok_zeznania = "rok podatkowy zeznania PIT albo ryczałtu; wymagany, gdy takie zeznanie złożono przed 15 lutego, bo wtedy termin i start oprocentowania liczą się od 15 lutego (art. 45 ust. 1 PIT)"
 decyzja = "dzień wydania decyzji stwierdzającej nadpłatę"
 uchylenie = "dzień decyzji o zmianie albo uchyleniu"
 poczatek_terminu = "dzień nowej decyzji albo decyzji uchylającej, od którego liczy się termin"
@@ -30,6 +31,7 @@ ponizej_progu = "czy nadpłata nie przekracza dwukrotności kosztów upomnienia 
 [odmowy]
 "ordynacja.zwrot_vat" = "zwrot VAT ma własne terminy i oprocentowanie (ustawa o VAT, art. 87)"
 "ordynacja.brak_daty_nadplaty" = "brakuje daty, bez której nie da się ustalić terminu albo startu oprocentowania"
+"ordynacja.brak_roku_zeznania" = "zeznanie PIT albo ryczałtu złożono przed 15 lutego, a nie podano roku, za który je złożono"
 
 [[watpliwosc]]
 pole = "wniosek"

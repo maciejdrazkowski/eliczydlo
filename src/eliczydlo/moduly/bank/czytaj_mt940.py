@@ -9,14 +9,17 @@ from typing import NamedTuple
 
 from eliczydlo.moduly.bank.dane_plik import FormatWyciagu, PozycjaPliku, WyciagPliku
 from eliczydlo.moduly.bank.kodowanie import odkoduj
-from eliczydlo.moduly.bank.numer import znormalizuj
 from eliczydlo.silnik.odmowa import Odmowa
 
 _ZNACZNIK = re.compile(r"^:([0-9]{2}[A-Z]{0,2}|NS):(.*)$")
 _SALDO = re.compile(r"([CD])(\d{6})([A-Z]{3})(\d+,\d{0,2})")
 _POZYCJA = re.compile(r"(\d{6})(\d{4})?(RC|RD|C|D)([A-Z])?(\d+,\d{0,2})([A-Z][A-Z0-9]{3})?([^/\n]*)(?://(.*))?")
-_NUMER_26 = re.compile(r"(?<!\d)\d{26}(?!\d)")
-_CALY_NUMER_26 = re.compile(r"\d{26}")
+# Numer rachunku w `:25:` to 26 cyfr, z opcjonalnym PL i spacjami. Nazwa albo waluta za nim nie jest częścią numeru.
+_RACHUNEK_PL = re.compile(r"(?<![0-9A-Z])(?:PL)?\s*(\d{2}(?:\s?\d{4}){6})(?!\d)")
+# Obcy IBAN: kod kraju, dwie cyfry kontrolne i BBAN. Stoi przed ukośnikiem albo walutą.
+_IBAN_OBCY = re.compile(r"[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}")
+# Numer w opisie: 26 cyfr, także z odstępami co cztery cyfry. Bez cyfry tuż przed i po, żeby nie złapać fragmentu dłuższej liczby.
+_NUMER_W_OPISIE = re.compile(r"(?:PL ?|(?<!\d))(\d{2} ?(?:\d{4} ?){5}\d{4})(?!\d)")
 
 # Znaczniki, które nie zmieniają wyniku. Każdy inny spoza listy to odmowa, bo mógłby zmienić saldo albo pozycje.
 _BEZ_WPLYWU = frozenset({"13", "28", "28C", "34F", "64", "65", "NS"})
@@ -99,13 +102,15 @@ def _wyciag(blok: list[_Pole], przed: int) -> WyciagPliku:
     rachunek: str | None = None
     otwarcie: _Saldo | None = None
     zamkniecie: _Saldo | None = None
+    # Po saldzie zamknięcia `:86:` opisuje cały wyciąg, a nie pozycję. Flaga zeruje się przy kolejnym `:61:`.
+    po_saldzie = False
     ruchy: list[_Ruch] = []
     for pole in blok:
         match pole.znacznik:
             case "20":
                 numer = _sklej(pole.linie) or None
             case "25":
-                rachunek = _rachunek(_sklej(pole.linie))
+                rachunek = _rachunek(pole)
             case "60F" | "60M":
                 # Pierwsze saldo otwarcia wyznacza początek wyciągu, kolejne salda pośrednie go nie zmieniają.
                 if otwarcie is None:
@@ -113,9 +118,17 @@ def _wyciag(blok: list[_Pole], przed: int) -> WyciagPliku:
             case "62F" | "62M":
                 # Ostatnie saldo zamknięcia opisuje stan po wszystkich pozycjach wyciągu.
                 zamkniecie = _saldo(pole)
+                po_saldzie = True
+            case "64" | "65":
+                # Saldo dostępne i suma wyciągu, po których `:86:` opisuje cały wyciąg.
+                po_saldzie = True
             case "61":
                 ruchy.append(_ruch(pole))
+                po_saldzie = False
             case "86":
+                if po_saldzie:
+                    # Opis po saldzie dotyczy wyciągu, nie ostatniej pozycji, więc do niej nie trafia.
+                    continue
                 # Opis należy do pozycji z poprzedniego `:61:`, więc bez tej pozycji nie ma gdzie trafić.
                 if not ruchy:
                     raise _bledne_pole(pole)
@@ -212,19 +225,23 @@ def _data_ksiegowania(mmdd: str, waluty: date, pole: _Pole) -> date:
     return min(kandydaci, key=lambda dzien: abs((dzien - waluty).days))
 
 
-def _rachunek(tekst: str) -> str | None:
+def _rachunek(pole: _Pole) -> str | None:
+    # Numer jest w pierwszej linii pola. Dalsze linie to nazwa posiadacza, której nie czytamy.
+    tekst = pole.linie[0]
     if not tekst:
         return None
-    # Bank może dopisać przed numerem nazwę albo kod, więc bierzemy część, która jest samym numerem 26-cyfrowym.
-    for czesc in tekst.split("/"):
-        znormalizowana = znormalizuj(czesc)
-        if _CALY_NUMER_26.fullmatch(znormalizowana):
-            return znormalizowana
-    return znormalizuj(tekst) or None
+    if (trafienie := _RACHUNEK_PL.search(tekst.upper())) is not None:
+        return "".join(trafienie.group(1).split())
+    # Obcy IBAN stoi przed ukośnikiem albo walutą. Inny zapis to coś, czego program nie rozumie, więc odmawia.
+    kandydat = tekst.lstrip("/").split("/")[0].replace(" ", "").upper()
+    if not kandydat.startswith("PL") and _IBAN_OBCY.fullmatch(kandydat) is not None:
+        return kandydat
+    raise _nie_rozumiem(pole.nr, f":25:{tekst}")
 
 
 def _kontrahent_rachunek(opis: str, wlasny: str | None) -> str | None:
-    numery: set[str] = set(_NUMER_26.findall(znormalizuj(opis)))
+    # Spacje usuwamy tylko z trafienia. W całym opisie sklejyłyby się z sąsiednimi liczbami i numer by zginął.
+    numery: set[str] = {"".join(trafienie.split()) for trafienie in _NUMER_W_OPISIE.findall(opis)}
     if wlasny is not None:
         numery.discard(wlasny)
     # Przy dwóch obcych numerach nie wiadomo, który jest kontrahentem, więc program nie zgaduje.

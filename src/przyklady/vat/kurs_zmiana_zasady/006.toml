@@ -1,0 +1,37 @@
+opis = "Firma zasad dochodowych od 1 stycznia 2027 r. składa 3 lutego 2028 r. wniosek o te same zasady; zasada już obowiązuje, więc zmiana nie ma skutku i nie zaczyna nowych 12 miesięcy."
+na_dzien = 2028-02-03
+brak = ["poczatek_po_dochodowej"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+obecna = "PODATEK_DOCHODOWY"
+nowa = "PODATEK_DOCHODOWY"
+obecna_od = 2027-01-01
+wniosek = 2028-02-03
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31a ust. 2b"
+cytat = "Podatnik, który wybrał zasady przeliczania, o których mowa w ust. 2a, jest obowiązany do ich stosowania przez co najmniej 12 kolejnych miesięcy, licząc od miesiąca, w którym je wybrał."
+
+[[rachunek]]
+krok = "tryb"
+dzialanie = "ustal"
+z = ["dane.obecna", "dane.nowa", "dane.obecna_od", "dane.wniosek"]
+wynik = "BEZ_ZMIANY"
+podstawy = [1]
+
+[odmowa]
+kod = "vat.kurs_zasada_bez_zmiany"
+pole = "nowa"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "170-U1-Vat"
+dzien = 2027-01-02

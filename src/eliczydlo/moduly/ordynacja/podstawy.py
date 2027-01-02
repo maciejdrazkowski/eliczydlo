@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from eliczydlo.silnik.podstawa import Podstawa
 
-# Art. 63 § 1 zaokrągla podstawy i kwoty podatków do pełnych złotych od 50 groszy w górę.
+# Zaokrąglenie podstaw i kwot podatków do pełnych złotych, od 50 groszy w górę.
 OP_63_1 = Podstawa("DU/1997/926", "art. 63 § 1")
 
 # Art. 63 § 3 wyłącza zaokrąglenie do złotych przy zaliczaniu wpłaty, która nie pokrywa długu z odsetkami.
@@ -13,25 +13,25 @@ OP_63_3 = Podstawa("DU/1997/926", "art. 63 § 3")
 # Art. 55 § 2: wpłata nie pokrywająca długu z odsetkami dzieli się proporcjonalnie na należność i odsetki.
 OP_55_2 = Podstawa("DU/1997/926", "art. 55 § 2")
 
-# Art. 49 § 1: raty, na jakie rozłożono podatek albo zaległość, obejmują należność i odsetki za zwłokę.
+# Raty, na jakie rozłożono podatek albo zaległość, obejmują należność i odsetki za zwłokę.
 OP_49_1 = Podstawa("DU/1997/926", "art. 49 § 1")
 
-# Art. 61 § 1 i 1a-1b, § 3 pkt 1: forma zapłaty podatku zależy od księgi, opłaty skarbowej i mikroprzedsiębiorcy.
+# Forma zapłaty podatku zależy od księgi, opłaty skarbowej i mikroprzedsiębiorcy.
 OP_61_1 = Podstawa("DU/1997/926", "art. 61 § 1")
 OP_61_1A = Podstawa("DU/1997/926", "art. 61 § 1a")
 OP_61_1B = Podstawa("DU/1997/926", "art. 61 § 1b")
 OP_61_3_1 = Podstawa("DU/1997/926", "art. 61 § 3 pkt 1")
 
-# Art. 62 § 1a: wpłatę zalicza się najpierw na koszty doręczonego upomnienia. § 6 wyłącza wpłaty na import z innych długów.
+# Wpłatę zalicza się najpierw na koszty doręczonego upomnienia. Wpłaty na import nie idą na inne długi.
 OP_62_1A = Podstawa("DU/1997/926", "art. 62 § 1a")
 OP_62_6 = Podstawa("DU/1997/926", "art. 62 § 6")
 
-# Art. 53 § 1 i 2 określa, od czego liczą się odsetki, a § 4 wyjaśnia, kiedy ich nie ma.
+# Od czego liczą się odsetki i kiedy ich nie ma.
 OP_53_1 = Podstawa("DU/1997/926", "art. 53 § 1")
 OP_53_2 = Podstawa("DU/1997/926", "art. 53 § 2")
 OP_53_4 = Podstawa("DU/1997/926", "art. 53 § 4")
 
-# Art. 54 § 1 pkt 5 ustala, że odsetek poniżej trzykrotności opłaty za polecenie się nie nalicza.
+# Odsetek poniżej trzykrotności opłaty za polecenie się nie nalicza.
 OP_54_1_5 = Podstawa("DU/1997/926", "art. 54 § 1 pkt 5")
 
 # Art. 56 i 56c: stawka odsetek zmienia się w dniu zmiany stopy lombardowej NBP.
@@ -42,7 +42,7 @@ OP_56C = Podstawa("DU/1997/926", "art. 56c")
 OP_56A_1 = Podstawa("DU/1997/926", "art. 56a § 1")
 OP_56B = Podstawa("DU/1997/926", "art. 56b")
 
-# Art. 56a § 1 pkt 1 i 2: obniżona stawka wymaga korekty w 6 miesięcy i zapłaty w 7 dni od jej złożenia.
+# Obniżona stawka wymaga korekty w 6 miesięcy i zapłaty w 7 dni od jej złożenia.
 OP_56A_1_PKT_1 = Podstawa("DU/1997/926", "art. 56a § 1 pkt 1")
 OP_56A_1_PKT_2 = Podstawa("DU/1997/926", "art. 56a § 1 pkt 2")
 
@@ -52,10 +52,13 @@ OP_56B_PKT_1 = Podstawa("DU/1997/926", "art. 56b pkt 1")
 OP_56B_PKT_2 = Podstawa("DU/1997/926", "art. 56b pkt 2")
 OP_56B_PKT_3 = Podstawa("DU/1997/926", "art. 56b pkt 3")
 
-# Art. 56ba: przy dodatkowym zobowiązaniu z art. 112b albo 112c VAT przepisu art. 56b nie stosuje się.
+# Przy dodatkowym zobowiązaniu z VAT przepis art. 56b nie stosuje się.
 OP_56BA = Podstawa("DU/1997/926", "art. 56ba")
 
-# Art. 12 § 5: termin na czynność z ustawy podatkowej przesuwa się na następny dzień roboczy.
+# Art. 108c ust. 2 VAT: przy naliczonym z faktur zapłaconych mechanizmem podzielonej płatności art. 56b nie stosuje się.
+ART_108C_UST_2_VAT = Podstawa("DU/2004/535", "art. 108c ust. 2")
+
+# Termin na czynność z ustawy podatkowej przesuwa się na następny dzień roboczy.
 OP_12_5 = Podstawa("DU/1997/926", "art. 12 § 5")
 
 # Art. 57 § 2, 3, 5 i 7: stawka opłaty prolongacyjnej, dzień decyzji, klęska żywiołowa i uchwała gminy.
@@ -99,20 +102,23 @@ OP_81_2B = Podstawa("DU/1997/926", "art. 81 § 2b")
 OP_77_2_1 = Podstawa("DU/1997/926", "art. 77 § 2 pkt 1")
 OP_77_2_3 = Podstawa("DU/1997/926", "art. 77 § 2 pkt 3")
 
-# Art. 18 § 1 i art. 18a § 1: urząd właściwy przy zmianie właściwości w trakcie okresu i po jego zakończeniu.
+# Urząd właściwy przy zmianie właściwości w trakcie okresu i po jego zakończeniu.
 OP_18_1 = Podstawa("DU/1997/926", "art. 18 § 1")
 OP_18A_1 = Podstawa("DU/1997/926", "art. 18a § 1")
 
 # Art. 18 § 2 odsyła inny urząd do rozporządzenia, którego program nie zna. Zaliczek i zeznania rocznego nie wybiera.
 OP_18_2 = Podstawa("DU/1997/926", "art. 18 § 2")
 
-# Art. 18b § 1: postępowanie albo kontrola wszczęta wcześniej zachowuje urząd mimo zmiany właściwości.
+# Postępowanie albo kontrola wszczęta wcześniej zachowuje urząd mimo zmiany właściwości.
 OP_18B_1 = Podstawa("DU/1997/926", "art. 18b § 1")
 
 # Art. 45 ust. 1b ustawy o PIT: zeznanie roczne składa się urzędowi skarbowemu według miejsca zamieszkania.
 PIT_45_1B = Podstawa("DU/1991/350", "art. 45 ust. 1b")
 
-# Art. 12 § 6: termin zachowany, gdy pismo przed jego upływem zostało wysłane, nadane albo złożone w jednej z dróg z pkt 1 i 2.
+# Art. 45 ust. 1 zdanie drugie ustawy o PIT: zeznanie złożone przed 15 lutego uznaje się za złożone 15 lutego.
+PIT_45_1 = Podstawa("DU/1991/350", "art. 45 ust. 1")
+
+# Termin zachowany, gdy pismo przed jego upływem zostało wysłane, nadane albo złożone w jednej z dróg z pkt 1 i 2.
 OP_12_6 = Podstawa("DU/1997/926", "art. 12 § 6")
 OP_12_6_1 = Podstawa("DU/1997/926", "art. 12 § 6 pkt 1")
 OP_12_6_2 = Podstawa("DU/1997/926", "art. 12 § 6 pkt 2")
@@ -120,12 +126,12 @@ OP_12_6_2 = Podstawa("DU/1997/926", "art. 12 § 6 pkt 2")
 # Art. 41 ustawy o doręczeniach elektronicznych: dowód otrzymania pisma wysłanego na adres do doręczeń elektronicznych.
 DOR_41 = Podstawa("DU/2020/2320", "art. 41")
 
-# Art. 81b § 1: zawieszenie prawa do korekty w czasie postępowania albo kontroli i jego przywrócenie po zakończeniu.
+# Zawieszenie prawa do korekty w czasie postępowania albo kontroli i jego przywrócenie po zakończeniu.
 OP_81B_1_1 = Podstawa("DU/1997/926", "art. 81b § 1 pkt 1")
 OP_81B_1_2A = Podstawa("DU/1997/926", "art. 81b § 1 pkt 2 lit. a")
 OP_81B_1_2B = Podstawa("DU/1997/926", "art. 81b § 1 pkt 2 lit. b")
 
-# Art. 81b § 1a i § 1f: jedna korekta w postępowaniu o unikanie opodatkowania, w 14 dni od doręczenia, z uzasadnieniem.
+# Jedna korekta w postępowaniu o unikanie opodatkowania, w 14 dni od doręczenia, z uzasadnieniem.
 OP_81B_1A = Podstawa("DU/1997/926", "art. 81b § 1a")
 OP_81B_1F = Podstawa("DU/1997/926", "art. 81b § 1f")
 
@@ -137,7 +143,7 @@ KAS_82_4 = Podstawa("DU/2016/1947", "art. 82 ust. 4")
 KAS_83_1A = Podstawa("DU/2016/1947", "art. 83 ust. 1a")
 KAS_83_1C = Podstawa("DU/2016/1947", "art. 83 ust. 1c")
 
-# Art. 61b § 1 i § 2: wpłata na mikrorachunek podatkowy każdego podatnika, płatnika i urzędu oraz składnia jego numeru.
+# Wpłata na mikrorachunek podatkowy każdego podatnika, płatnika i urzędu oraz składnia jego numeru.
 OP_61B_1 = Podstawa("DU/1997/926", "art. 61b § 1")
 OP_61B_2 = Podstawa("DU/1997/926", "art. 61b § 2")
 # Art. 61b § 2 pkt 3: numer porządkowy rachunku, w którym jest identyfikator podatnika albo płatnika.
@@ -147,11 +153,11 @@ OP_POLE_09 = Podstawa("DU/2026/537", "objaśnienie pola 09")
 # Załącznik do DU/2026/1510: symbol formularza na przelewie jest w wykazie rodzajów płatności.
 ZALACZNIK_DU_2026_1510 = Podstawa("DU/2026/1510", "załącznik")
 
-# Art. 76b § 1a pkt 2 i § 1c pkt 2: zwrot podatku w 30 dni od deklaracji, a oprocentowanie po tym terminie.
+# Zwrot podatku w 30 dni od deklaracji, a oprocentowanie po tym terminie.
 OP_76B_1A_PKT_2 = Podstawa("DU/1997/926", "art. 76b § 1a pkt 2")
 OP_76B_1C_PKT_2 = Podstawa("DU/1997/926", "art. 76b § 1c pkt 2")
 
-# Art. 77 § 1 pkt 1-6: terminy zwrotu nadpłaty według przyczyny powstania i dnia, od którego liczy się termin.
+# Terminy zwrotu nadpłaty według przyczyny powstania i dnia, od którego liczy się termin.
 OP_77_1_PKT_1 = Podstawa("DU/1997/926", "art. 77 § 1 pkt 1")
 OP_77_1_PKT_2 = Podstawa("DU/1997/926", "art. 77 § 1 pkt 2")
 OP_77_1_PKT_3 = Podstawa("DU/1997/926", "art. 77 § 1 pkt 3")
@@ -161,7 +167,7 @@ OP_77_1_PKT_5 = Podstawa("DU/1997/926", "art. 77 § 1 pkt 5")
 OP_77_1_PKT_5A = Podstawa("DU/1997/926", "art. 77 § 1 pkt 5a")
 OP_77_1_PKT_6 = Podstawa("DU/1997/926", "art. 77 § 1 pkt 6")
 
-# Art. 78 § 1 i § 2: nadpłata podlega oprocentowaniu jak zaległość, a nie podlega, gdy nie przekracza progu.
+# Nadpłata podlega oprocentowaniu jak zaległość, a nie podlega, gdy nie przekracza progu.
 OP_78_1 = Podstawa("DU/1997/926", "art. 78 § 1")
 OP_78_2 = Podstawa("DU/1997/926", "art. 78 § 2")
 
@@ -170,7 +176,7 @@ OP_78_3_PKT_1 = Podstawa("DU/1997/926", "art. 78 § 3 pkt 1")
 OP_78_3_PKT_3_LIT_A = Podstawa("DU/1997/926", "art. 78 § 3 pkt 3 lit. a")
 OP_78_3_PKT_3_LIT_B = Podstawa("DU/1997/926", "art. 78 § 3 pkt 3 lit. b")
 # Art. 78 § 3 pkt 3 lit. c w brzmieniu do 30.09.2026 (DU/2025/111): korekta bez decyzji,
-# gdy nadpłata nie została zwrócona w terminie z art. 77 § 1 pkt 6.
+# gdy nadpłata nie została zwrócona w terminie zwrotu z przyczyny korekty bez decyzji.
 OP_78_3_PKT_3_LIT_C = Podstawa("DU/1997/926", "art. 78 § 3 pkt 3 lit. c")
 OP_78_3_PKT_3A = Podstawa("DU/1997/926", "art. 78 § 3 pkt 3a")
 OP_78_3_PKT_3B_LIT_A = Podstawa("DU/1997/926", "art. 78 § 3 pkt 3b lit. a")

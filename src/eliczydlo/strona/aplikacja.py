@@ -28,6 +28,7 @@ from eliczydlo.strona.logowanie.trasy import podlacz_logowanie, przedluz_sesje
 from eliczydlo.strona.logowanie.ustawienia import czytaj_sekcje_strona
 from eliczydlo.strona.menu import sprawdz_ekrany
 from eliczydlo.strona.nowe_ksiegi import podlacz_nowe_ksiegi
+from eliczydlo.strona.nowe_ksiegi_przelaczenie import podlacz_przelaczenie
 from eliczydlo.strona.odmowy import status_odmowy, strona_odmowy
 from eliczydlo.strona.operacje import podlacz_operacje
 from eliczydlo.strona.pliki import podlacz_pliki
@@ -216,8 +217,9 @@ def utworz(ust: UstawieniaStrony, sr: Srodowisko, *, ekrany: tuple[Ekran, ...] =
         raise ValueError(" ".join(uwagi))
     # Lokalna strona trzyma sesje w słowniku; serwer podmienia magazyn na bazę kont w `podlacz_logowanie`
     app.state.sesje = {}
-    # Nowa wersja sprawdza się raz przy starcie, a ramy czytają wynik z aplikacji, bez sieci przy każdej stronie
-    app.state.aktualizacja = stany.sprawdz_przy_starcie(sr, ust.config)
+    # Nowa wersja sprawdza się raz przy starcie, a ramy czytają wynik z aplikacji, bez sieci przy każdej stronie.
+    # Kopia tylko do odczytu tego nie robi, bo sprawdzenie zapisuje wiersz wykonania i zmieniałby plik kopii.
+    app.state.aktualizacja = None if ust.tryb is Tryb.KOPIA else stany.sprawdz_przy_starcie(sr, ust.config)
     app.add_exception_handler(Odmowa, _odmowa)
     app.add_exception_handler(HTTPException, _blad_http)
     app.add_exception_handler(WymaganeLogowanie, _brak_sesji)
@@ -266,7 +268,14 @@ def utworz_serwerowa() -> FastAPI:
     )
     app = utworz(ust, sr)
     podlacz_operacje(app, ust, sr)
+    # Aktualizacja bazy działa też na serwerze, więc jej trasa idzie z przełączenia, a zamykania procesu tu nie ma
+    podlacz_przelaczenie(app, ust, _serwer_nie_zamyka)
     return app
+
+
+def _serwer_nie_zamyka(kod: int) -> None:
+    # Serwer nie ma okna, które zamknęłoby proces. Ekran przełączenia działa tylko na stronie lokalnej, więc tu nie wołamy.
+    raise ValueError(f"Serwer nie zamyka procesu, a dostał zamknięcie z kodem {kod}.")
 
 
 def _zmienna_srodowiska(nazwa: str) -> str:

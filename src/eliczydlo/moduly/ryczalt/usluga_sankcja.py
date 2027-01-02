@@ -42,7 +42,13 @@ ZRODLO_DECYZJI = "decyzja organu"
 
 def pokaz_sankcje(k: Kontekst, p: PokazSankcje) -> WynikSankcji:
     _sprawdz_przychod(p.przychod)
-    cechy = k.firma.na_dzien(p.dzien)
+    # Spółka cywilna nie płaci ryczałtu sama, więc przy wybranym wspólniku liczą się jego cechy, a nie cechy spółki.
+    # Bez wspólnika cechy spółki dają odmowę `ryczalt.u_wspolnika`, która każe go wybrać.
+    cechy = (
+        k.firma.na_dzien(p.dzien)
+        if p.wspolnik_id is None
+        else k.firma.cechy_wspolnika(p.wspolnik_id, p.dzien)
+    )
     # Tabela sankcji odmawia firmie spoza ryczałtu przed regułą stawki, bo stawka dla tych firm ma inny powód odmowy.
     _sprawdz_forme(cechy, p.dzien)
     # Przy sprzedaży rolnej stawka jest zawsze z punktu 8, więc wybrany punkt jej nie zmienia.

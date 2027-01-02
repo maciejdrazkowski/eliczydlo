@@ -124,12 +124,16 @@ OPERACJE_E_US: tuple[OperacjaEUs, ...] = (
     Operacja(
         klucz="ordynacja.wplata_po_akceptacji",
         nazwa="Wpłata po akceptacji pisma",
-        opis="Liczy termin informacji o wpłacie i czy wpłata po akceptacji pisma jest bez odsetek.",
+        opis="Liczy termin informacji o wpłacie i czy wpłata po automatycznej akceptacji pisma jest bez odsetek.",
         skutek=Skutek.ODCZYT,
         polecenie=DaneWplatyPoAkceptacji,
         wykonaj=usluga.wplata_po_akceptacji,
         pola=(
             PoleWejscia(nazwa="termin_platnosci", etykieta="Termin płatności podatku"),
+            PoleWejscia(
+                nazwa="zaakceptowane_automatycznie",
+                etykieta="Pismo zaakceptowane automatycznie, bez zatwierdzenia przez podatnika",
+            ),
             PoleWejscia(
                 nazwa="doreczono_informacje", etykieta="Dzień doręczenia informacji o wpłacie",
                 podpowiedz="Zostaw puste, jeżeli informacja jeszcze nie przyszła.", nieobowiazkowe=True,
@@ -157,6 +161,11 @@ OPERACJE_E_US: tuple[OperacjaEUs, ...] = (
             PoleWejscia(
                 nazwa="wlasna_korekta", etykieta="Dzień własnej korekty",
                 podpowiedz="Zostaw puste, jeżeli nie składano własnej korekty.", nieobowiazkowe=True,
+            ),
+            PoleWejscia(
+                nazwa="korekta_poprawia_blad_organu",
+                etykieta="Korekta poprawia błąd urzędu w piśmie z e-US",
+                podpowiedz="Nie, gdy podatnik sam poprawia własny błąd, np. pominięty przychód.",
             ),
         ),
         wynik=WynikKarta(zdanie=_zdanie_okresu),

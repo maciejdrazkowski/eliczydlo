@@ -21,6 +21,7 @@ class PodatekWplaty(Enum):
     PIT8AR = auto()
     PIT_DANINA = auto()
     PIT_ZALICZKA_ODSETKI = auto()
+    SRODOWISKO = auto()
 
 
 @dataclass(frozen=True, slots=True)

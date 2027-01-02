@@ -19,7 +19,7 @@ vat = "ZWOLNIONY"
 
 [dane]
 ryczalt = "10000.00"
-przychod_razem = "100000.00"
+przychod_przed_odliczeniami = "100000.00"
 punkt4_dzialalnosci = "0.00"
 punkt4_najmu = "0.00"
 limit_malzonkow = false
@@ -140,7 +140,7 @@ podstawy = []
 [[rachunek]]
 krok = "udzial.X.D"
 dzialanie = "iloraz"
-z = ["krok.przychod.X.D", "dane.przychod_razem"]
+z = ["krok.przychod.X.D", "dane.przychod_przed_odliczeniami"]
 wynik = "0.30"
 podstawy = []
 
@@ -187,16 +187,9 @@ wynik = "1359.99"
 podstawy = []
 
 [[rachunek]]
-krok = "roznica_do_ulgi"
-dzialanie = "roznica"
-z = ["krok.suma_roznic", "krok.doliczenie.D"]
-wynik = "1359.99"
-podstawy = [6]
-
-[[rachunek]]
 krok = "roznica_nieujemna"
 dzialanie = "wieksza"
-z = ["krok.roznica_do_ulgi", "krok.zero"]
+z = ["krok.suma_roznic", "krok.zero"]
 wynik = "1359.99"
 podstawy = []
 
@@ -222,18 +215,6 @@ abolicja = "1359.99"
 [autor]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B48"
-dzien = 2027-01-02
-skrot = "abf52b3ce0187c5cf3b7de27287d09c10c2453bb9f1e396ef0efa526f25866a1"
-podstawy = ["DU/1991/350 art. 27 ust. 9", "DU/1998/930 art. 12 ust. 12; art. 13a", "DU/1991/350 art. 27g ust. 1–2"]
-rachunek = "metoda odliczenia: udział ryczałtu na kraj = 10000.00 × 30000.00 / 100000.00 = 3000.00; odliczenie = min(1640.01; 3000.00) = 1640.01 (art. 27 ust. 9); abolicja = min(1360; 3000.00 − 1640.01) = 1359.99 (art. 27g ust. 2)."
-
-[sprawdzenie.wynik]
-"doliczenie" = "0.00"
-"odliczenie_zagraniczne" = "1640.01"
-"abolicja" = "1359.99"
 
 [uzgodnienie]
 sesja = "0-Main"

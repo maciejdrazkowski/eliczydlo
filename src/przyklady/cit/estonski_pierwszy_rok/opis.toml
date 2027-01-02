@@ -16,7 +16,7 @@ rok_od = "pierwszy dzień roku podatkowego ryczałtu"
 rok_do = "ostatni dzień roku podatkowego ryczałtu"
 
 [odmowy]
-"cit.estonski_brak_sprawozdania" = "wybór w trakcie roku bez pierwszego dnia miesiąca, bez zamkniętych ksiąg albo bez sprawozdania; pole wskazuje pierwszą niespełnioną przesłankę: najpierw sporządzenie sprawozdania, potem przekazanie Szefowi KAS (art. 28j ust. 5 wymienia zamknięcie ksiąg i sporządzenie, a przekazanie wynika z DU/2026/1585 art. 5 ust. 1)"
+"cit.estonski_brak_sprawozdania" = "wybór w trakcie roku bez pierwszego dnia miesiąca, bez zamkniętych ksiąg albo bez sprawozdania; termin 31.01.2027 przechodzi na następny dzień roboczy, gdy wypada w sobotę albo dzień wolny (art. 12 § 5 Ordynacji); pole wskazuje pierwszą niespełnioną przesłankę: najpierw sporządzenie sprawozdania, potem przekazanie Szefowi KAS (art. 28j ust. 5 wymienia zamknięcie ksiąg i sporządzenie, a przekazanie wynika z DU/2026/1585 art. 5 ust. 1)"
 "cit.estonski_tylko_od_poczatku_roku" = "od 1.01.2027 r. ryczałt zaczyna się tylko z początkiem roku podatkowego (brzmienie od 2027 r.)"
 "cit.nie_podatnik" = "forma inna niż spółka z o.o., np. JDG albo spółka cywilna, nie płaci CIT"
 

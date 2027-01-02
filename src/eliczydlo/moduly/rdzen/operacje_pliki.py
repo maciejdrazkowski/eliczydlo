@@ -8,6 +8,11 @@ from eliczydlo.moduly.rdzen import usluga_pliki
 from eliczydlo.moduly.rdzen.dane_pliki import BrakujacyPlik, PokazPliki, PonowPliki, StanPlikow, WynikPonowienia
 from eliczydlo.operacje.deklaracja import KolumnaWyniku, Menu, Operacja, Skutek, WynikKarta, WynikLista
 
+_KOLUMNY_BRAKUJACYCH: tuple[KolumnaWyniku[BrakujacyPlik], ...] = (
+    KolumnaWyniku("nazwa", "Dokument"),
+    KolumnaWyniku("sciezka", "Zapisana ścieżka"),
+)
+
 # Bez jawnego typu mypy nie wnioskuje typu operacji, której P zostaje Never.
 type OperacjaStanuPlikow = Operacja[PokazPliki, StanPlikow, BrakujacyPlik, Never]
 
@@ -38,10 +43,7 @@ OPERACJE_PLIKOW: tuple[OperacjaStanuPlikow | OperacjaPonowieniaPlikow, ...] = (
         wykonaj=usluga_pliki.stan_plikow,
         pola=(),
         wynik=WynikLista(
-            kolumny=(
-                KolumnaWyniku("nazwa", "Dokument"),
-                KolumnaWyniku("sciezka", "Zapisana ścieżka"),
-            ),
+            kolumny=_KOLUMNY_BRAKUJACYCH,
             pusto="Wszystkie pliki są na miejscu.",
         ),
         menu=Menu("Ustawienia", 45),

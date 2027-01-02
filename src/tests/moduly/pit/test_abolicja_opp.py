@@ -6,19 +6,25 @@ Kwoty są fikcyjne. Oczekiwane wartości są przepisane z przykładów planu, a 
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
-from eliczydlo.moduly.pit.dane_zagranica_opp import DaneAbolicji, DaneOpp
+from eliczydlo.moduly.pit import usluga_zagranica_opp
+from eliczydlo.moduly.pit.dane_zagranica_opp import DaneAbolicji, DaneOpp, PytanieOpp
+from eliczydlo.moduly.pit.dostepnosc import dostepnosc_osoby
 from eliczydlo.moduly.pit.reguly_zagranica_opp import PRZEKAZANIE_OPP, ULGA_ABOLICYJNA
 from eliczydlo.przepisy.zbior import wczytaj
-from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, Opodatkowanie, StatusVat
+from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, OkresCech, Opodatkowanie, StatusVat, Wspolnik
 from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.podstawa import Przepisy
 from eliczydlo.silnik.wybor import Stan
+from tests.atrapy.kontekst import baza_testowa, kontekst_testowy
 
 DZIEN = date(2026, 12, 31)
 
@@ -96,6 +102,48 @@ def test_a03_roznica_powyzej_limitu_jest_obcieta_do_1360(przepisy: Przepisy) -> 
 
 def test_a04_praca_poza_ladem_bez_limitu(przepisy: Przepisy) -> None:
     assert _ulga(przepisy, podatek="10000", wylaczenie="5000", praca=True) == Decimal("5000.00")
+
+
+# Dochód z działalności nie ma wyjątku z art. 27g ust. 5, więc limit 1360 zł zostaje (r042 W4).
+def test_a04b_dzialalnosc_bez_pracy_poza_ladem_ma_limit_1360(przepisy: Przepisy) -> None:
+    assert _ulga(przepisy, podatek="19000", wylaczenie="9000", praca=False) == Decimal("1360.00")
+
+
+# Spółka cywilna: bramka liczy przez wspólnika, a jego cechy sprawdza reguła, więc bramka nie blokuje (r041, r042 W1).
+def test_bramka_spolki_cywilnej_liczy_dla_wspolnika() -> None:
+    assert dostepnosc_osoby(ULGA_ABOLICYJNA, SPOLKA_CYWILNA, DZIEN).stan is Stan.LICZY
+    assert dostepnosc_osoby(PRZEKAZANIE_OPP, SPOLKA_CYWILNA, DZIEN).stan is Stan.LICZY
+
+
+# R042 W3: wspólnik, który odszedł w ciągu roku, liczy OPP za ten rok, bo cechy bierze się z dnia jego okna, a nie z 31.12.
+def test_r042_w3_wspolnik_odchodzacy_w_roku_liczy_opp(tmp_path: Path, przepisy: Przepisy) -> None:
+    conn = baza_testowa(tmp_path / "opp_wspolnik.sqlite")
+    try:
+        wspolnik = Wspolnik(
+            id="1",
+            nazwa="Anna",
+            udzial_licznik=1,
+            udzial_mianownik=2,
+            opodatkowanie=Opodatkowanie.SKALA,
+            okno=Okno(od=date(2026, 1, 1), do=date(2026, 6, 30)),
+        )
+        firma = Firma(
+            id="firma-testowa",
+            nazwa="Firma testowa",
+            okresy=(OkresCech(okno=Okno(od=date(2000, 1, 1), do=None), cechy=SPOLKA_CYWILNA),),
+            wspolnicy=(wspolnik,),
+        )
+        k = replace(kontekst_testowy(conn), przepisy=przepisy, firma=firma)
+        pytanie = PytanieOpp(
+            rok=2026,
+            wspolnik_id="1",
+            krs="0000123456",
+            podatek_nalezny=Decimal("10000"),
+            wskazana_kwota=None,
+        )
+        assert usluga_zagranica_opp.kwota_opp(k, pytanie).kwota("kwota").wartosc == Decimal("150")
+    finally:
+        conn.close()
 
 
 def test_a05_kraj_wylaczony_daje_zero(przepisy: Przepisy) -> None:

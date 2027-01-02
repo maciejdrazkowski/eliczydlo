@@ -299,6 +299,19 @@ def test_mk_nie_powstaje_przy_sprzedazy() -> None:
     assert _wartosc(o, "mk") is False
 
 
+def test_gtu_idzie_na_wpis_razem_z_oznaczeniami() -> None:
+    # Faktura z numerem KSeF i GTU_07 wychodziła bez tego kodu na wpisie, więc JPK nie miał GTU.
+    o = _liczy(replace(SPRZEDAZ, nr_ksef="KSEF-0027", grupa_gtu="GTU_07"))
+
+    assert kody_wpisu(o) == KodyWpisu(False, False, None, False, ("GTU_07",))
+
+
+def test_gtu_wiele_kodow_idzie_na_wpis_po_przecinku() -> None:
+    o = _liczy(replace(SPRZEDAZ, nr_ksef="KSEF-0028", grupa_gtu="GTU_01, GTU_02"))
+
+    assert kody_wpisu(o).oznaczenia == ("GTU_01", "GTU_02")
+
+
 def test_usluga_zwolniona_odmawia_przez_cechy(k: Kontekst) -> None:
     zwolniona = replace(
         k, firma=Firma(id="f1", nazwa="Firma testowa", okresy=(OkresCech(Okno(date(2025, 1, 1), None), ZWOLNIONA),))

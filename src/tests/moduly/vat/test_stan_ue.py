@@ -81,19 +81,26 @@ def _id(kursor: sqlite3.Cursor) -> int:
     return wynik
 
 
-def _zloz(k: Kontekst, dzien: date, wiersze: tuple[WierszUe, ...]) -> None:
+def _zloz(k: Kontekst, dzien: date, wiersze: tuple[WierszUe, ...], numer_korekty: int = 0) -> None:
     # Złożenie za miesiąc z pozycjami: plik i deklaracja wydane, a złożenie czynne, bo tak zapisuje wydanie.
     plik = _id(
         k.conn.execute(
             "INSERT INTO plik (klucz, nazwa, typ_mime, sciezka, utworzono) VALUES (?, ?, ?, ?, ?)",
-            ("0123456789abcdef0123456789abcdef", "vat-ue.xml", "application/xml", "vat-ue.xml", "2027-02-01T00:00:00Z"),
+            (
+                f"0123456789abcdef0123456789abcde{numer_korekty}",
+                "vat-ue.xml",
+                "application/xml",
+                "vat-ue.xml",
+                "2027-02-01T00:00:00Z",
+            ),
         )
     )
+    # Wiersz powstaje roboczy, a zatwierdza się go po pozycjach, jak robią to testy faktur (zatwierdz_sprzedaz).
     deklaracja = _id(
         k.conn.execute(
-            'INSERT INTO deklaracja (rodzaj, od, "do", numer_korekty, schemat, plik_id, zatwierdzono, utworzono) '
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            ("VAT-UE", "2027-01-01", "2027-01-31", 0, "vat-ue", plik, "2027-02-01T00:00:00Z", "2027-02-01T00:00:00Z"),
+            'INSERT INTO deklaracja (rodzaj, od, "do", numer_korekty, schemat, plik_id, utworzono) '
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("VAT-UE", "2027-01-01", "2027-01-31", numer_korekty, "vat-ue", plik, "2027-02-01T00:00:00Z"),
         )
     )
     k.conn.executemany(
@@ -113,6 +120,10 @@ def _zloz(k: Kontekst, dzien: date, wiersze: tuple[WierszUe, ...]) -> None:
             )
             for w in wiersze
         ],
+    )
+    k.conn.execute(
+        "UPDATE deklaracja SET zatwierdzono = ? WHERE id = ?",
+        ("2027-02-01T00:00:00Z", deklaracja),
     )
     rdzen_usluga_zlozenia.zapisz_zlozenie(
         k,
@@ -247,6 +258,15 @@ def test_rozna_dana_to_uchybienie_a_wyjasnienie_je_zmienia(k: Kontekst) -> None:
     assert stan_informacji_ue(k, MIESIAC, oczekiwane, date(2027, 3, 1)) is InformacjaUe.UCHYBIENIE
     usluga_stan_ue.wyjasnij_ue(k, WyjasnijUe(MIESIAC, date(2027, 3, 1), "Kontrahent podał zły wymiar kwoty."))
     assert stan_informacji_ue(k, MIESIAC, oczekiwane, date(2027, 3, 1)) is InformacjaUe.UCHYBIENIE_WYJASNIONE
+
+
+def test_korekta_po_terminie_nie_kasuje_zlozenia_w_terminie(k: Kontekst) -> None:
+    # Informacja złożona w terminie była poprawna. Korekta po terminie dopisuje dostawę z dowodem po terminie, która
+    # nie była oczekiwana w terminie, więc stan wobec terminu nie może zmienić się na uchybienie.
+    oczekiwane = (_wiersz(GrupaUe.WDT, 1500),)
+    _zloz(k, date(2027, 2, 24), oczekiwane)
+    _zloz(k, date(2027, 3, 15), (*oczekiwane, _wiersz(GrupaUe.WDT, 800, numer="DE222222222")), numer_korekty=1)
+    assert stan_informacji_ue(k, MIESIAC, oczekiwane, date(2027, 4, 20)) is InformacjaUe.POPRAWNA
 
 
 def test_dowody_po_terminie_nie_sa_uchybieniem(k: Kontekst) -> None:

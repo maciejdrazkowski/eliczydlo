@@ -40,7 +40,7 @@ _NAZWY_RODZAJU = (
     (RodzajKwotyZeznania.ZAGRANICA_DOCHOD, "Dochód z zagranicy"),
     (RodzajKwotyZeznania.ZAGRANICA_PODATEK, "Podatek zapłacony za granicą"),
     (RodzajKwotyZeznania.ZAGRANICA_ZWOLNIONY, "Dochód zwolniony z zagranicy"),
-    (RodzajKwotyZeznania.DAROWIZNA_ZAWODOWA, "Darowizna, do 6 % dochodu"),
+    (RodzajKwotyZeznania.DAROWIZNA_ZAWODOWA, "Darowizna na kształcenie zawodowe (tylko podatek liniowy)"),
     (RodzajKwotyZeznania.ZWROT_OD_DOCHODU, "Zwrot kwot odliczonych od dochodu"),
     (RodzajKwotyZeznania.ZWROT_OD_PODATKU, "Zwrot kwot odliczonych od podatku"),
     (RodzajKwotyZeznania.ZDROWOTNA_PODATNIKA, "Składka zdrowotna podatnika"),

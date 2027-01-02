@@ -1,6 +1,6 @@
 opis = "CIT, zeznanie 31.03.2026, zwrot 30.06.2026: termin wypada tego dnia, więc oprocentowania nie ma (plan 4-01)."
 na_dzien = 2026-06-30
-brak = ["wniosek", "decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia"]
+brak = ["wniosek", "decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "rok_zeznania"]
 
 [cechy]
 forma = "SPOLKA_ZOO"

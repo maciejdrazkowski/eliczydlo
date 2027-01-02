@@ -11,6 +11,7 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
+zaakceptowane_automatycznie = true
 termin_platnosci = 2027-04-30
 doreczono_informacje = 2027-05-20
 
@@ -89,6 +90,11 @@ dzialanie = "nastepny_roboczy"
 z = ["krok.zaplac_bazowy"]
 wynik = 2027-05-28
 podstawy = [4]
+
+[[pominiete]]
+pole = "zaakceptowane_automatycznie"
+powod = "zapłaty nie ma w wyniku, więc flaga nie wchodzi do rachunku"
+podstawy = []
 
 [ustalenia]
 informacja_do = 2027-05-31

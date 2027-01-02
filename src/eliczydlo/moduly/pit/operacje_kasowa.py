@@ -17,7 +17,8 @@ def _zdanie(w: WynikMetodyKasowej) -> str:
 
 
 def _dzien_zapisu(p: ZapiszMetodeKasowa) -> date:
-    return date(p.rok, 1, 1)
+    # Program liczy wybór od dnia rozpoczęcia w roku rozpoczęcia. Operacja sprawdza firmę na koniec roku, kiedy firma już istnieje.
+    return date(p.rok, 12, 31)
 
 
 OPERACJE_KASOWEJ: tuple[

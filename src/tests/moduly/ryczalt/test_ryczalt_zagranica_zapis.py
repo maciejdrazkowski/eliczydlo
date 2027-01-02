@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -62,6 +63,29 @@ def test_zapis_drugi_raz_tego_samego_kraju_i_zrodla_odmawia(conn: sqlite3.Connec
     with pytest.raises(Odmowa) as blad:
         zapisz_zagranice(k, _zapis())
     assert blad.value.kod == "ryczalt.zagranica_zapisana"
+
+
+# R081 W1: ten sam kraj i źródło pod drugą metodą to druga część ulgi tego kraju. Odmowa idzie przed zapisem,
+# więc w bazie nie ma wpisu pod drugą metodą.
+def test_ten_sam_kraj_pod_druga_metoda_odmawia_bez_zapisu(conn: sqlite3.Connection) -> None:
+    k = kontekst_testowy(conn)
+    zapisz_zagranice(k, _zapis())
+    with pytest.raises(Odmowa) as blad:
+        zapisz_zagranice(k, replace(_zapis(), metoda=MetodaZagraniczna.WYLACZENIE))
+    assert blad.value.kod == "ryczalt.zagranica_zapisana"
+    assert oswiadczenie(k, "ryczalt.zagranica", "DE.WYLACZENIE.D", ROK) is None
+    assert oswiadczenie(k, "ryczalt.zagranica", KOD, ROK) is not None
+
+
+# R081 W1: kod kraju to dwie wielkie litery, bo kod wpisu i reguła rozliczają kraje po nim.
+@pytest.mark.parametrize("kraj", ["de", "DEU", "D", "D3"])
+def test_kod_kraju_spoza_dwoch_wielkich_liter_odmawia(conn: sqlite3.Connection, kraj: str) -> None:
+    k = kontekst_testowy(conn)
+    with pytest.raises(Odmowa) as blad:
+        zapisz_zagranice(k, replace(_zapis(), kraj=kraj))
+    assert blad.value.kod == "ryczalt.zagranica_kraj"
+    assert blad.value.pole == "kraj"
+    assert oswiadczenie(k, "ryczalt.zagranica", f"{kraj}.ODLICZENIE.D", ROK) is None
 
 
 def test_cofnij_usuwa_wszystkie_cztery_wiersze(conn: sqlite3.Connection) -> None:

@@ -1,6 +1,6 @@
 opis = "Korekta w terminie, zwrot 1 dzień przed końcem terminu trzech miesięcy: oprocentowania nie ma."
 na_dzien = 2026-06-09
-brak = ["decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "zeznanie"]
+brak = ["decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "zeznanie", "rok_zeznania"]
 
 [cechy]
 forma = "SPOLKA_ZOO"

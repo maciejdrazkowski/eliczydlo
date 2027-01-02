@@ -119,17 +119,6 @@ eli = "DU/1998/930"
 jednostka = "art. 21 ust. 3"
 cytat = "mogą uwzględniać odliczenia i obniżki, o których mowa w art. 11, z zastrzeżeniem art. 26 ust. 6g, art. 26h ust. 6, art. 26hb ust. 7 i art. 26hd ust. 12"
 
-[sprawdzenie]
-sesja = "B44"
-dzien = 2027-01-02
-skrot = "eb887be9a127d5db90ca329e7b47128280c8705ddc34aaa7ebace2d671394946"
-podstawy = ["DU/1998/930 art. 11 ust. 1 i 1a"]
-rachunek = "odliczenia: spoleczne -1 – kwota ujemna"
-
-[sprawdzenie.odmowa]
-kod = "ryczalt.odliczenie_ujemne"
-pole = "spoleczne"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 11 ust. 3; DU/1998/930 art. 21 ust. 3. Tylko drugi rachunek podaje: DU/1998/930 art. 11 ust. 1 i 1a."

@@ -7,13 +7,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import TYPE_CHECKING, assert_never
+from typing import Protocol, assert_never
 
 from eliczydlo.moduly.ryczalt.dane import ZrodloPrzychodu
-
-if TYPE_CHECKING:
-    # Przychody podatnika liczy N02-1-15. Import tylko dla sprawdzania typów, żeby nie zależeć od jego kolejności w paczce.
-    from eliczydlo.moduly.ryczalt.dane_podatnik import PrzychodyPodatnika
 
 _PROMIL = Decimal(1000)
 
@@ -35,7 +31,24 @@ def kod_czesci(zrodlo: ZrodloPrzychodu, stawka: Decimal) -> str:
     return f"{_prefiks(zrodlo)}_{int(promile)}"
 
 
-def czesci_z_przychodu(p: PrzychodyPodatnika) -> tuple[CzescRyczaltu, ...]:
+class _CzescPodatnika(Protocol):
+    # Opis części przychodu podatnika. Kształt wystarcza, żeby składać części ryczałtu bez importu modułu podatnika.
+    @property
+    def zrodlo(self) -> ZrodloPrzychodu: ...
+
+    @property
+    def stawka(self) -> Decimal: ...
+
+    @property
+    def przychod(self) -> Decimal: ...
+
+
+class _PrzychodyPodatnika(Protocol):
+    @property
+    def czesci(self) -> tuple[_CzescPodatnika, ...]: ...
+
+
+def czesci_z_przychodu(p: _PrzychodyPodatnika) -> tuple[CzescRyczaltu, ...]:
     sumy: dict[tuple[ZrodloPrzychodu, Decimal], Decimal] = {}
     for czesc in p.czesci:
         klucz = (czesc.zrodlo, czesc.stawka)

@@ -64,21 +64,6 @@ sposob = "ryczalt"
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B50"
-dzien = 2027-01-02
-skrot = "5bf40e12a35ad9be62b70eda766d4b6fab38beda4fafd3d6d02cf1319e6eec95"
-podstawy = ["DU/1998/930 art. 12 ust. 10 pkt 4"]
-rachunek = "50000.00 x 0.10; spółdzielcze prawo do lokalu użytkowego poza wykazem środków trwałych"
-
-[sprawdzenie.wynik]
-"przychod_zbycia" = "50000.00"
-"stawka" = "0.10"
-
-[sprawdzenie.ustalenia]
-"punkt" = "ZBYCIE_PRAW"
-"sposob" = "ryczalt"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 12 ust. 10. Tylko drugi rachunek podaje: DU/1998/930 art. 12 ust. 10 pkt 4."

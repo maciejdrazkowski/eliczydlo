@@ -20,13 +20,13 @@ KAS_35CC_3 = Podstawa("DU/2016/1947", "art. 35cc ust. 3")
 OP_274_2 = Podstawa("DU/1997/926", "art. 274 § 2")
 # Ordynacja podatkowa art. 274 § 3: sprzeciw w 14 dni od doręczenia informacji o korekcie.
 OP_274_3 = Podstawa("DU/1997/926", "art. 274 § 3")
-# Ordynacja podatkowa art. 12 § 1: przy liczeniu terminu w dniach nie uwzględnia się dnia zdarzenia.
+# Przy liczeniu terminu w dniach nie uwzględnia się dnia zdarzenia.
 OP_12_1 = Podstawa("DU/1997/926", "art. 12 § 1")
-# Ordynacja podatkowa art. 193a § 1: organ może żądać ksiąg i dowodów prowadzonych programem w postaci elektronicznej.
+# Organ może żądać ksiąg i dowodów prowadzonych programem w postaci elektronicznej.
 OP_193A_1 = Podstawa("DU/1997/926", "art. 193a § 1")
-# Ordynacja podatkowa art. 193a § 1a: żądania nie obejmują faktur ustrukturyzowanych, także przed 1.02.2026, gdy § 1a nie ma punktów.
+# Żądania nie obejmują faktur ustrukturyzowanych, także przed 1.02.2026, gdy przepis nie ma jeszcze punktów.
 OP_193A_1A = Podstawa("DU/1997/926", "art. 193a § 1a")
-# Ordynacja podatkowa art. 193a § 1a pkt 1 od 1.02.2026: żądania nie obejmują faktur ustrukturyzowanych.
+# Od 1.02.2026, z punktem 1, żądania nie obejmują faktur ustrukturyzowanych.
 OP_193A_1A_1 = Podstawa("DU/1997/926", "art. 193a § 1a pkt 1")
 # Ustawa z 3.07.2026 (DU/2026/1098) art. 46: wchodzi w życie 1.01.2027, więc pisma automatyczne działają od tego dnia.
 OP_46 = Podstawa("DU/2026/1098", "art. 46")

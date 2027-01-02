@@ -30,3 +30,17 @@ podstawy = []
 [autor]
 sesja = "616-616-G10-PitZaliczki"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B143"
+dzien = 2027-01-02
+skrot = "ff61b3c586ea73a959769fdcc60d304cb7f40dca55941f37f4cab76fca1ad6a6"
+podstawy = ["DU/1991/350 art. 45 ust. 1"]
+rachunek = "Spółka z o.o. płaci CIT, nie składa zeznania PIT do urzędu (odmowa z wydruku)."
+
+[sprawdzenie.odmowa]
+kod = "pit.podatnik_nie_osoba"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 45 ust. 1."

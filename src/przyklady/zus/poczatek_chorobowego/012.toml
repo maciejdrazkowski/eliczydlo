@@ -117,3 +117,20 @@ chorobowe_od = 2027-02-03
 [autor]
 sesja = "621-G13-Zus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B131"
+dzien = 2027-01-02
+skrot = "09d4c091c752e4a7fd6e99ebaa297b2e482a881f378b7ce653b6015cbc3c439c"
+podstawy = ["DU/1998/887 art. 36 ust. 4b", "DU/1998/887 art. 14 ust. 1"]
+rachunek = "Powstanie 2027-01-26, termin zgłoszenia 2027-02-02; złożono 2027-02-03: po terminie. Objęcie chorobowym od późniejszej z dat: wskazanej 2027-01-26 i złożenia 2027-02-03 = 2027-02-03 (art. 14 ust. 1)."
+
+[sprawdzenie.ustalenia]
+"w_terminie" = false
+"zus.termin_zgloszenia" = 2027-02-02
+"zus.termin_zgloszenia.ustawowy" = 2027-02-02
+"chorobowe_od" = 2027-02-03
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1960/168 art. 57 § 4; DU/1998/887 art. 123; DU/1998/887 art. 14 ust. 1a; DU/1998/887 art. 36 ust. 14a pkt 1. Tylko drugi rachunek podaje: DU/1998/887 art. 36 ust. 4b."

@@ -227,6 +227,33 @@ def test_zwrot_r07_zawieszenie_30_dni_przesuwa_koniec(przepisy: ZbiorPrzepisow) 
     assert o.ustalenie("przedawnione").wartosc is False
 
 
+def test_zwrot_r08_wniosek_w_biegu_po_koncu_nie_odmawia(przepisy: ZbiorPrzepisow) -> None:
+    # Art. 24 ust. 6g pkt 2: 5 lat od opłacenia 10.03.2022 daje koniec 10.03.2027. Wniosek 1.03.2027 wpłynął przed
+    # końcem, więc odczyt 20.03.2027 nie odmawia zwrotu. Termin 30 dni od wniosku (ust. 6d) to 31.03.2027, a zwrot
+    # 5.04.2027 jest po nim, więc oprocentowanie idzie od wniosku (ust. 6e).
+    dane = _zwrot_dane(date(2022, 3, 10), date(2027, 3, 20), wniosek=date(2027, 3, 1), zwrocono=date(2027, 4, 5))
+    o = _zwrot(przepisy, dane)
+    assert o.ustalenie("koniec").wartosc == date(2027, 3, 10)
+    assert o.ustalenie("przedawnione").wartosc is True
+    assert o.ustalenie("wniosek_w_biegu").wartosc is True
+    assert o.ustalenie("oprocentowanie_od").wartosc == date(2027, 3, 1)
+
+
+def test_zwrot_r09_wniosek_w_dniu_konca_bez_zwrotu_oprocentowany(przepisy: ZbiorPrzepisow) -> None:
+    # Wniosek 10.03.2027 to ostatni dzień prawa do zwrotu, więc mieści się w biegu. Termin to 9.04.2027,
+    # a 10.04.2027 bez zwrotu jest po nim: oprocentowanie od wniosku.
+    o = _zwrot(przepisy, _zwrot_dane(date(2022, 3, 10), date(2027, 4, 10), wniosek=date(2027, 3, 10)))
+    assert o.ustalenie("wniosek_w_biegu").wartosc is True
+    assert o.ustalenie("oprocentowanie_od").wartosc == date(2027, 3, 10)
+
+
+def test_zwrot_r10_wniosek_po_koncu_nadal_odmawia(przepisy: ZbiorPrzepisow) -> None:
+    # Wniosek 11.03.2027 wpłynął po końcu 10.03.2027, więc prawo już się przedawniło i program odmawia.
+    with pytest.raises(Odmowa) as blad:
+        _zwrot(przepisy, _zwrot_dane(date(2022, 3, 10), date(2027, 3, 11), wniosek=date(2027, 3, 11)))
+    assert blad.value.kod == KOD_ZWROT_PRZEDAWNIONY
+
+
 # Przypadki w zakresie danych: przepisy obejmują te daty, więc oczekiwane wartości są policzone ręcznie.
 
 

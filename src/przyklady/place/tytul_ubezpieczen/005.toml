@@ -123,3 +123,21 @@ jak_pracownik = false
 [autor]
 sesja = "619-619-G12-PlacePrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B130"
+dzien = 2027-01-02
+skrot = "3bb25a0c7d129086033aa1bce355d837aade028a93a699e969ce7698ead8c980"
+podstawy = ["DU/1998/887 art. 6 ust. 1 pkt 4", "DU/1998/887 art. 12 ust. 1", "DU/2004/2135 art. 66 ust. 1 pkt 1 lit. e"]
+rachunek = "zlecenie bez innego tytułu (art. 6 ust. 1 pkt 4): obowiązek emerytalny i rentowy; wiek 35 lat"
+
+[sprawdzenie.ustalenia]
+"emerytalne_rentowe" = "OBOWIAZKOWE"
+"chorobowe" = "BRAK"
+"wypadkowe" = true
+"zdrowotne" = true
+"jak_pracownik" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2004/2135 art. 66 ust. 1 pkt 1 lit. e."

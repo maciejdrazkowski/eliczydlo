@@ -71,6 +71,8 @@ RAMA = Rama(
     adres_okresow="/okres?miesiac=2027-01",
     znajdz="/znajdz",
     dzialy=_dzialy("2"),
+    # Odsyłacz Więcej rysuje się tylko przy pełnej sesji, więc strona testowa ma ją zalogowaną
+    zalogowana=True,
 )
 
 # Każde naruszenie CSP, które przeglądarka odrzuciła, trafia do listy na stronie

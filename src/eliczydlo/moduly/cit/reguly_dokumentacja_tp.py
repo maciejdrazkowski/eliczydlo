@@ -10,7 +10,12 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from eliczydlo.moduly.cit.dane_dokumentacja_tp import DaneDokumentacjiTp, RodzajTransakcji, TransakcjaTp
+from eliczydlo.moduly.cit.dane_dokumentacja_tp import (
+    DaneDokumentacjiTp,
+    RodzajTransakcji,
+    StronaTransakcji,
+    TransakcjaTp,
+)
 from eliczydlo.moduly.cit.podstawy import (
     CIT_11K_1,
     CIT_11K_2,
@@ -110,7 +115,25 @@ _ZESTAW_PIT = _Zestaw(
 )
 
 
-def _transakcja(r: Rachunek, i: int, t: TransakcjaTp, z: _Zestaw) -> bool:
+type _Klucz = tuple[str, StronaTransakcji, RodzajTransakcji, bool, bool | None]
+
+
+def _klucz(t: TransakcjaTp) -> _Klucz:
+    # Transakcja jednorodna to jedna nazwa, strona, rodzaj i rodzaj kontrahenta (art. 11k ust. 3 pkt 1 i 2).
+    return (t.nazwa, t.strona, t.rodzaj, t.powiazany, t.raj)
+
+
+def _sumy(transakcje: tuple[TransakcjaTp, ...]) -> dict[_Klucz, Decimal]:
+    # Wartość jednorodnej transakcji to suma wszystkich dokumentów, bez względu na ich liczbę (art. 11k ust. 4).
+    # Transakcja zwolniona z art. 11n nie wchodzi do sumy (art. 11l ust. 3). Niepowiązana spoza raju nie jest kontrolowana.
+    sumy: dict[_Klucz, Decimal] = {}
+    for t in transakcje:
+        if (t.powiazany or t.raj is True) and not (t.powiazany and t.zwolnienie):
+            sumy[_klucz(t)] = sumy.get(_klucz(t), Decimal(0)) + t.wartosc
+    return sumy
+
+
+def _transakcja(r: Rachunek, i: int, t: TransakcjaTp, z: _Zestaw, sumy: dict[_Klucz, Decimal]) -> bool:
     if t.raj is None:
         raise Odmowa(
             "cit.tp_brak_kraju",
@@ -134,7 +157,7 @@ def _transakcja(r: Rachunek, i: int, t: TransakcjaTp, z: _Zestaw) -> bool:
         kod = t.rodzaj.value
         podstawy = z.lokalna
     prog = r.wiersz_tabeli(klucz_tabeli, kod=kod, jako=f"prog.{i}").kwota("prog")
-    wartosc = r.dana(f"wartosc.{i}", "Wartość transakcji", t.wartosc, Jednostka.ZL)
+    wartosc = r.dana(f"wartosc.{i}", "Suma wartości transakcji jednorodnej", sumy[_klucz(t)], Jednostka.ZL)
     return r.porownaj(
         f"wymagana.{i}",
         "Transakcja przekracza próg dokumentacyjny",
@@ -151,7 +174,8 @@ def _ustal_nie(r: Rachunek, i: int, opis: str, przepisy: tuple[Podstawa, ...]) -
 
 
 def _dokumentacja(r: Rachunek, d: DaneDokumentacjiTp, z: _Zestaw) -> Obliczenie:
-    wymagane = tuple(_transakcja(r, i, t, z) for i, t in enumerate(d.transakcje))
+    sumy = _sumy(d.transakcje)
+    wymagane = tuple(_transakcja(r, i, t, z, sumy) for i, t in enumerate(d.transakcje))
     lokalna = any(wymagane)
     r.ustal(
         "lokalna_wymagana",
@@ -225,15 +249,15 @@ def _dokumentacja(r: Rachunek, d: DaneDokumentacjiTp, z: _Zestaw) -> Obliczenie:
             z.grupowa,
         )
 
-    # Urząd może żądać dokumentacji dopiero po upływie terminu jej sporządzenia, a przy grupowej po terminie grupowej.
+    # Urząd może żądać lokalnej po jej terminie, a grupowej po terminie grupowej (art. 11s ust. 3).
+    # Żądanie przed terminem grupowej obejmuje więc tylko lokalną, a odmowa zależy od terminu lokalnej.
     if d.dzien_zadania is not None and dzien_lokalnej is not None:
-        sporzadzenie = dzien_grupowej if dzien_grupowej is not None else dzien_lokalnej
         if not r.porownaj_dni(
             "zadanie_po_terminie",
-            "Żądanie doręczono po terminie sporządzenia dokumentacji",
+            "Żądanie doręczono po terminie sporządzenia lokalnej dokumentacji",
             d.dzien_zadania,
             Relacja.WIEKSZE,
-            sporzadzenie,
+            dzien_lokalnej,
             z.zadanie,
         ):
             raise Odmowa(
@@ -244,8 +268,18 @@ def _dokumentacja(r: Rachunek, d: DaneDokumentacjiTp, z: _Zestaw) -> Obliczenie:
                 przepisy=z.zadanie,
             )
         r.termin(z.termin_zadania, d.dzien_zadania, jako="termin_zadania")
+        if dzien_grupowej is not None:
+            r.porownaj_dni(
+                "zadanie_po_terminie_grupowej",
+                "Żądanie doręczono po terminie grupowej dokumentacji, więc obejmuje też grupową",
+                d.dzien_zadania,
+                Relacja.WIEKSZE,
+                dzien_grupowej,
+                z.zadanie,
+            )
 
-    liczba = Decimal(sum(1 for wymagana in wymagane if wymagana))
+    # Liczba transakcji jednorodnych, a nie dokumentów: jeden próg obejmuje wszystkie wiersze o tej samej nazwie.
+    liczba = Decimal(len({_klucz(t) for t, wymagana in zip(d.transakcje, wymagane, strict=True) if wymagana}))
     return r.wynik(r.dana("liczba_wymaganych", "Liczba transakcji wymagających dokumentacji", liczba, Jednostka.SZTUKI))
 
 

@@ -25,9 +25,9 @@ class Zobowiazanie67a(Enum):
     CIT_RYCZALT = "cit-ryczalt"
     CIT_BUDYNKI = "cit-budynki"
     CIT_EXIT = "cit-exit"
-    # Podatek u źródła płatnika (N09-3-11), OP art. 67c § 1.
+    # Podatek u źródła płatnika (N09-3-11).
     CIT_ZRODLO = "cit-zrodlo"
-    # Podatek od wypłat dla wspólników będących spółkami; raty płatnika, OP art. 67c § 1.
+    # Podatek od wypłat dla wspólników będących spółkami; raty płatnika.
     CIT_WYPLATY = "cit-wyplaty"
 
 

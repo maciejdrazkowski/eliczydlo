@@ -12,6 +12,9 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.moduly.faktury import usluga_komunikaty
+from eliczydlo.moduly.faktury.baza import RodzajKomunikatu
+from eliczydlo.moduly.faktury.usluga_komunikaty import CofnijKomunikat, DodajKomunikat, ZakonczKomunikat
 from eliczydlo.moduly.faktury.usluga_stan import StanFaktury, daty, stan_doslania
 from eliczydlo.silnik.kontekst import Kontekst
 from tests.moduly.faktury import fabryka_faktur as fab
@@ -150,3 +153,43 @@ def test_daty_offline24_bez_awarii_podaje_numer_jako_otrzymanie(conn: sqlite3.Co
     wynik = daty(k, faktura_id)
 
     assert wynik.ustalenie("data_wystawienia").wartosc == WYSTAWIONA
+
+
+def test_cofniety_komunikat_z_blednym_koncem_nie_wyznacza_terminu(conn: sqlite3.Connection, k: Kontekst) -> None:
+    # Pierwszy wpis kończy się 15.03 przez pomyłkę, więc go cofnięto i dopisano czynny z końcem 5.03.
+    bledny = fab.komunikat(conn, "AWARIA", date(2026, 3, 2), date(2026, 3, 15))
+    usluga_komunikaty.cofnij(k, CofnijKomunikat(bledny, "Pomyłka w dacie"))
+    usluga_komunikaty.dodaj(k, DodajKomunikat(RodzajKomunikatu.AWARIA, date(2026, 3, 2), date(2026, 3, 5), "BIP"))
+    faktura_id = fab.faktura(
+        conn,
+        numer="FV/13/2026",
+        data_wystawienia=date(2026, 3, 3),
+        sposob="AWARIA",
+        komunikat_id=bledny,
+    )
+
+    wynik = stan_doslania(k, faktura_id, date(2026, 3, 20))
+
+    # Siedem dni roboczych od 5.03.2026 to 16.03.2026, a 20.03 jest czwartym dniem po terminie.
+    assert (wynik.stan, wynik.termin, wynik.po_terminie_dni) == (StanFaktury.DO_DOSLANIA, date(2026, 3, 16), 4)
+
+
+def test_cofniety_komunikat_bez_konca_czeka_na_koniec_czynnego_zastepcy(conn: sqlite3.Connection, k: Kontekst) -> None:
+    # Pierwszy wpis cofnięto, zanim dostał koniec. Termin nie jest znany, dopóki czynny zastępca też nie ma końca.
+    bledny = fab.komunikat(conn, "AWARIA", date(2026, 3, 2))
+    usluga_komunikaty.cofnij(k, CofnijKomunikat(bledny, "Pomyłka w dacie"))
+    poprawny = usluga_komunikaty.dodaj(k, DodajKomunikat(RodzajKomunikatu.AWARIA, date(2026, 3, 2), None, "BIP"))
+    faktura_id = fab.faktura(
+        conn,
+        numer="FV/14/2026",
+        data_wystawienia=date(2026, 3, 3),
+        sposob="AWARIA",
+        komunikat_id=bledny,
+    )
+
+    trwa = stan_doslania(k, faktura_id, date(2026, 3, 20))
+    usluga_komunikaty.zakoncz(k, ZakonczKomunikat(poprawny.id, date(2026, 3, 5)))
+    zakonczony = stan_doslania(k, faktura_id, date(2026, 3, 20))
+
+    assert (trwa.stan, trwa.termin, trwa.po_terminie_dni) == (StanFaktury.DO_DOSLANIA, None, None)
+    assert (zakonczony.termin, zakonczony.po_terminie_dni) == (date(2026, 3, 16), 4)

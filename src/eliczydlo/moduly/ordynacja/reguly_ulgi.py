@@ -15,6 +15,7 @@ from eliczydlo.moduly.ordynacja.dane_ulgi import (
     Ujawnienie,
 )
 from eliczydlo.moduly.ordynacja.podstawy import (
+    ART_108C_UST_2_VAT,
     OP_12_5,
     OP_56_1,
     OP_56A_1_PKT_1,
@@ -123,10 +124,17 @@ def _prog_korekty(r: Rachunek, zanizenie_wartosc: Decimal, nalezna_wartosc: Deci
 
 def _rodzaj(r: Rachunek, d: DaneRodzajuStawki) -> tuple[RodzajStawki, tuple[Podstawa, ...]]:
     if (d.podatek_vat or d.podatek_akcyzowy) and d.ujawnienie in _OBJETE_56B:
-        # Art. 56ba wyłącza art. 56b tylko dla VAT, więc dodatkowe zobowiązanie z art. 112b albo 112c
+        # Art. 56ba wyłącza art. 56b tylko dla VAT, więc dodatkowe zobowiązanie z VAT
         # nie zmienia stawki zaległości w akcyzie.
         if d.podatek_vat and d.sankcja_vat:
             return RodzajStawki.PODSTAWOWA, (OP_56_1, OP_56BA)
+        # Art. 108c ust. 2 VAT wyłącza art. 56b przy naliczonym z faktur zapłaconych mechanizmem podzielonej płatności,
+        # ale tylko gdy deklaracja została złożona. Przy braku deklaracji tego warunku nie ma.
+        if d.podatek_vat and d.ujawnienie is not Ujawnienie.BRAK_DEKLARACJI:
+            if d.podzielona_platnosc is None:
+                raise _brak("podzielona_platnosc")
+            if d.podzielona_platnosc:
+                return RodzajStawki.PODSTAWOWA, (OP_56_1, ART_108C_UST_2_VAT)
         if d.ujawnienie is Ujawnienie.BRAK_DEKLARACJI:
             return RodzajStawki.PODWYZSZONA, (OP_56B, OP_56B_PKT_3)
         if d.ujawnienie is Ujawnienie.UJAWNIONE_W_KONTROLI:
@@ -227,7 +235,7 @@ def milczace_umorzenie(r: Rachunek, d: DaneUmorzenia) -> Obliczenie:
     r.ustal("zalatwiono", "Dzień milczącego załatwienia", dzien_po(koniec), "Dzień po końcu terminu.", (OP_67A_7,))
     skutek = r.przepis("ordynacja.milczace_skutek")
     ustawowe = r.przesun("ostateczne_ustawowe", "Skutek decyzji ostatecznej, 14 dni od końca terminu", koniec, skutek, (OP_67A_13,))
-    # Ustawa mówi „w terminie 14 dni”, więc gdy ten dzień przypada na dzień wolny, art. 12 § 5 przesuwa go na następny dzień roboczy.
+    # Ustawa mówi „w terminie 14 dni”, więc gdy ten dzień przypada na dzień wolny, art. 12 przesuwa go na następny dzień roboczy.
     ostateczne = przesun(ustawowe, Przesuniecie.NASTEPNY_ROBOCZY)
     r.ustal(
         "ostateczne", "Dzień, w którym milczące załatwienie staje się ostateczne", ostateczne,

@@ -1,0 +1,73 @@
+opis = "Zmiana oświadczenia wspólnika z 15.05.2027 (sobota): 14 dni od zmiany wypada 29.05.2027, też w sobotę, więc termin przechodzi na 31.05.2027 (poniedziałek)."
+na_dzien = 2027-05-15
+brak = ["zdarzenie_przyspieszajace"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZMIANA_OSWIADCZENIA"
+zdarzenie = 2027-05-15
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28s ust. 1"
+cytat = "w terminie 14 dni od dnia zaistnienia tych zmian"
+tekst = "DU-1992-86.tj-2026-554.txt:3921"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "§ 5. Jeżeli ostatni dzień terminu przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy, chyba że ustawy podatkowe stanowią inaczej."
+
+[[fakt]]
+id = "liczba"
+klucz = "cit.estonski_termin_zmiany_oswiadczenia"
+czesc = "liczba"
+wartosc = "14"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rodzaj"
+dzialanie = "przyjmij"
+z = ["dane.rodzaj"]
+wynik = "ZMIANA_OSWIADCZENIA"
+podstawy = []
+
+[[rachunek]]
+krok = "termin_ustawowy"
+dzialanie = "przesun:DNI"
+z = ["dane.zdarzenie", "fakt.liczba"]
+wynik = 2027-05-29
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_ustawowy"]
+wynik = 2027-05-31
+podstawy = [2]
+
+[ustalenia]
+termin = 2027-05-31
+
+[autor]
+sesja = "U1-Cit"
+dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B136"
+dzien = 2027-01-02
+skrot = "1c8bd9dd99fc9d684169878a15444653c1ebd7f0cba017347a4ef6df22a595df"
+podstawy = ["DU/1992/86 art. 28s ust. 1 (zmiana stanu faktycznego: 14 dni)", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 12 § 5"]
+rachunek = "zdarzenie 2027-05-15 + 14 dni = 2027-05-29 (sobota); termin 2027-05-31."
+
+[sprawdzenie.ustalenia]
+"termin" = 2027-05-31
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 28s ust. 1. Tylko drugi rachunek podaje: DU/1992/86 art. 28s ust. 1 (zmiana stanu faktycznego: 14 dni); DU/1997/926 art. 12 § 1."

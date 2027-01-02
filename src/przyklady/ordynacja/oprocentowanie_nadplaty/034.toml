@@ -1,6 +1,6 @@
 opis = "Korekta w terminie, zwrot 1 dzień po terminie, nadpłata 31 zł poniżej dwukrotności kosztów upomnienia (32 zł): oprocentowania nie ma."
 na_dzien = 2026-06-11
-brak = ["decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "zeznanie"]
+brak = ["decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "zeznanie", "rok_zeznania"]
 
 [cechy]
 forma = "SPOLKA_ZOO"

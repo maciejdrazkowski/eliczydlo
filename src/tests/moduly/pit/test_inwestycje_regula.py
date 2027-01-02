@@ -240,8 +240,10 @@ def test_utrata_zwolnienia_konczy_miesiac(przepisy: Przepisy) -> None:
 
 
 # Ksiąg trzeba trzymać 10 lat po roku, w którym powstał dochód: rok 2026 daje 31.12.2036.
+# Decyzja trwa od lutego do 2036 r., więc kwoty są potrzebne za każdy miesiąc od lutego do grudnia 2026 r.
 def test_termin_przechowania_ksiag_psi(przepisy: Przepisy) -> None:
-    dane = _dane(wszczecie=date(2025, 12, 1), wydanie=date(2026, 2, 1), koniec=date(2036, 6, 30))
+    kwoty = {miesiac: _kwoty("10000", "4000") for miesiac in range(2, 13)}
+    dane = _dane(wszczecie=date(2025, 12, 1), wydanie=date(2026, 2, 1), koniec=date(2036, 6, 30), kwoty=kwoty)
     wynik = _policz("psi", dane, przepisy)
     termin = wynik.termin("rdzen.psi_przechowanie_ksiag")
     assert termin is not None

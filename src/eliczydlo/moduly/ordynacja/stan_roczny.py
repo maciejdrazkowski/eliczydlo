@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from eliczydlo.moduly.ordynacja.dane_sprawy_roczne import StanRoczny
-from eliczydlo.moduly.rdzen import usluga as rdzen_usluga
+from eliczydlo.moduly.rdzen import usluga_zlozenia
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.okres import Okres
 
@@ -22,7 +22,7 @@ class StanDokumentu:
 
 
 def stan_dokumentu(k: Kontekst, rodzaj: str, okres: Okres, osoba_id: int | None) -> StanDokumentu:
-    wersje = rdzen_usluga.deklaracje(k, rodzaj, okres, osoba_id)
+    wersje = usluga_zlozenia.deklaracje(k, rodzaj, okres, osoba_id)
     if not wersje:
         return StanDokumentu(stan=None, zlozono=None)
     # Liczy się ostatnia wersja. Niezłożona korekta po złożonym zeznaniu wymaga złożenia, więc nie jest zrobiona.

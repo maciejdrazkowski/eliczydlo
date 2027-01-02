@@ -13,6 +13,7 @@ from eliczydlo.silnik.firma import Forma, StatusVat
 from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno
+from eliczydlo.silnik.podstawa import Podstawa
 from eliczydlo.silnik.rachunek import Relacja, Rachunek
 from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.wybor import Brak, Gdy, Stan, Wiersz, Wybor
@@ -68,14 +69,20 @@ def kara_ksef(r: Rachunek, d: DaneKary) -> Obliczenie:
             pole="naleznosc",
             przepisy=(VAT_106NI_1,),
         )
-    # Ustęp 4 nie wymienia obowiązku z wzoru faktury, więc przy niezgodności ze wzorem postępowanie karne się toczy.
-    bez_karnego = d.naruszenie is not Naruszenie.NIEZGODNIE_ZE_WZOREM
-    opis = (
-        "Nie wszczyna się postępowania w sprawach o przestępstwa i wykroczenia skarbowe."
-        if bez_karnego
-        else "Ten obowiązek nie jest wymieniony w ustępie 4, więc postępowanie karne się toczy."
-    )
-    r.ustal("bez_postepowania_karnego", "Bez postępowania karnego", bez_karnego, opis, (VAT_106NI_4,))
+    # Ustęp 4 działa tylko przy niedopełnieniu obowiązku, który wymienia. Wzoru faktury nie wymienia, a przy awarii
+    # całkowitej nie ma ani obowiązku wystawienia w KSeF, ani obowiązku dosłania.
+    podstawy_karne: tuple[Podstawa, ...] = (VAT_106NI_4,)
+    if d.sposob is SposobWystawienia.AWARIA_CALKOWITA:
+        bez_karnego = False
+        opis = "Przy awarii całkowitej nie ma obowiązku, o którym mówi ustęp 4, więc ten przepis nie ma zastosowania."
+        podstawy_karne = (VAT_106NI_4, VAT_106NG)
+    elif d.naruszenie is Naruszenie.NIEZGODNIE_ZE_WZOREM:
+        bez_karnego = False
+        opis = "Ten obowiązek nie jest wymieniony w ustępie 4, więc wyłączenie z tego przepisu nie działa."
+    else:
+        bez_karnego = True
+        opis = "Nie wszczyna się postępowania w sprawach o przestępstwa i wykroczenia skarbowe."
+    r.ustal("bez_postepowania_karnego", "Bez postępowania karnego", bez_karnego, opis, podstawy_karne)
     if not r.obowiazuje("faktury.kary_ksef"):
         return r.wynik(
             r.zero("gorna_granica", "Najwyższa możliwa kara", "kary działają od 1.01.2028", (VAT_106NI_1,))

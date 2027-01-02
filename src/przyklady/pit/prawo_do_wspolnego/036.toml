@@ -151,3 +151,17 @@ przysluguje = true
 [autor]
 sesja = "682-G16-PitKoniec"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B141"
+dzien = 2027-01-02
+skrot = "b34a85d8ea034f6ae2d979a44190659d758984f4033f9f1cc3c0c02f3c1e9c93"
+podstawy = ["DU/1991/350 art. 6 ust. 4c i 4d", "DU/1991/350 art. 6 ust. 4e", "DU/2003/1268 art. 6 ust. 1 (renta socjalna = 100 % kwoty najniższej renty)", "MP/2026/220 pkt 1 lit. a (kwota najniższej renty 1978,49 zł od 1.03.2026)"]
+rachunek = "dziecko urodzone 2004-03-10, 25 lat kończy 2029-03-10 (po 1.01.2026), dochód 23741.87 <= 23741.88 = 12 x 1978.49 (ust. 4c pkt 3, 4e)"
+
+[sprawdzenie.ustalenia]
+"przysluguje" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 6 ust. 4c; DU/1991/350 art. 6 ust. 4c pkt 3; DU/1991/350 art. 6 ust. 4f; DU/2003/1268 art. 6 ust. 1; MP/2026/220 pkt 1 lit. a. Tylko drugi rachunek podaje: DU/1991/350 art. 6 ust. 4c i 4d; DU/2003/1268 art. 6 ust. 1 (renta socjalna = 100 % kwoty najniższej renty); MP/2026/220 pkt 1 lit. a (kwota najniższej renty 1978,49 zł od 1.03.2026)."

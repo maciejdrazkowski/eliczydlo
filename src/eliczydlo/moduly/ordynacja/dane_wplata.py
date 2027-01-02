@@ -45,7 +45,7 @@ class DaneWplaty:
     osoba_fizyczna: bool
     # Zarejestrowany w VAT na dzień zapłaty, czynny albo zwolniony.
     podatnik_vat: bool
-    # Działalność z art. 5 ust. 1 Prawa przedsiębiorców i kasa rejestrująca.
+    # Działalność z Prawa przedsiębiorców i kasa rejestrująca.
     nierejestrowana_z_kasa: bool
     nip: str | None
     pesel: str | None
@@ -87,7 +87,8 @@ class PokazWplate:
 @dataclass(frozen=True, slots=True)
 class KartaWplaty:
     wplata: WplataDoUrzedu
-    # Kod QR powstaje tylko dla kwoty większej od zera, bo przelew na zero nie ma sensu.
+    kwota: Decimal
+    # Kod QR powstaje tylko dla kwoty od zera do 9999,99 zł. Zero nie ma sensu w przelewie, a większa kwota nie mieści się w formacie.
     tekst_qr: str | None
     obraz_qr: Plik | None
 

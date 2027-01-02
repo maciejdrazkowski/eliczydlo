@@ -119,6 +119,6 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
         opis="Firma bez kontroli celno-skarbowych: lista jest pusta.",
         przygotuj=_bez_stanu,
         teksty=(),
-        wynik=ListaKontroliKas(wiersze=()),
+        wynik=ListaKontroliKas(wiersze=(), uwagi=()),
     ),
 )

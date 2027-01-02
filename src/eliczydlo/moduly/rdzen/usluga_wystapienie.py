@@ -132,14 +132,18 @@ def cofnij_wystapienie(k: Kontekst, p: CofnijWystapienie) -> None:
         raise _brak_wystapienia()
     ostatni = date.fromisoformat(okno["do"])
     osoba_id = _osoba_wspolnika(k, p.wspolnik_id)
+    # Późniejsze okno tej osoby wyznacza skład po wystąpieniu, więc cofnięcie starego numeru by go zepsuło.
+    if baza_osoby.okno_po_dniu(k.conn, osoba_id, ostatni):
+        raise _jest_pozniejsze_okno()
     przychod, dochod = _kwoty_od(k, osoba_id, ostatni)
-    # Skład z ostatniego dnia wspólnika wraca od dnia po nim, także gdy po wystąpieniu został zmieniony.
-    udzialy = tuple(_udzial(wiersz) for wiersz in usluga_osoby.wspolnicy(k, ostatni))
+    # Odchodzący wraca na okno, które wystąpienie zamknęło. Udziały wracają tylko pozostałym od dnia po ostatnim.
+    pozostali = tuple(_udzial(wiersz) for wiersz in usluga_osoby.wspolnicy(k, ostatni) if wiersz.osoba_id != osoba_id)
     with transakcja(k.conn):
         wymagaj_aktywnej(k.conn, "rdzen.wystapienie_cofnij")
         usluga_zapisy.cofnij_kwote(k, przychod.id, p.powod)
         usluga_zapisy.cofnij_kwote(k, dochod.id, p.powod)
-        usluga_osoby.ustaw_wspolnikow(k, UstawWspolnikow(od=dzien_po(ostatni), wspolnicy=udzialy))
+        usluga_osoby.otworz_okno_wspolnika(k, p.wspolnik_id)
+        usluga_osoby.przywroc_udzialy(k, dzien_po(ostatni), pozostali)
         dziennik.zapisz(
             k,
             "rdzen.wystapienie_cofnij",
@@ -287,6 +291,15 @@ def _brak_wystapienia() -> Odmowa:
         "rdzen.wpisu_nie_ma",
         "Nie ma czynnego wystąpienia tego wspólnika.",
         "Wybierz wystąpienie z listy.",
+        pole="wspolnik_id",
+    )
+
+
+def _jest_pozniejsze_okno() -> Odmowa:
+    return Odmowa(
+        "rdzen.wystapienie_pozniejsze_okno",
+        "Wspólnik ma późniejsze okno, więc cofnięcie tego wystąpienia zmieniłoby skład po nim.",
+        "Najpierw popraw albo cofnij późniejszą zmianę składu tego wspólnika.",
         pole="wspolnik_id",
     )
 

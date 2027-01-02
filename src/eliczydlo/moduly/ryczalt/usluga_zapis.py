@@ -51,6 +51,7 @@ KODY_ODMOW_ZAPISU: tuple[str, ...] = (
     "ryczalt.vat_przy_najmie",
     "ryczalt.dowod_juz_jest",
     "ryczalt.brak_wspolnika_na_ryczalcie",
+    "ryczalt.wspolnik_wymagany",
 )
 
 
@@ -138,6 +139,15 @@ def _koniec_ewidencji_przed(okresy: tuple[OkresCech, ...], dzien: date) -> date 
         if o.cechy.ksiega is Ksiega.EWIDENCJA_RYCZALTU and o.okno.do is not None and o.okno.do < dzien
     ]
     return max(konce, default=None)
+
+
+def ewidencja_dzis(k: Kontekst) -> bool:
+    # Pozycja menu nie ma dnia, więc patrzy na dzień zegara. Firma bez cech na ten dzień ewidencji nie prowadzi.
+    try:
+        cechy = k.firma.na_dzien(k.zegar.dzis())
+    except Odmowa:
+        return False
+    return cechy.ksiega is Ksiega.EWIDENCJA_RYCZALTU
 
 
 def _sprawdz_forme(cechy: Cechy, zrodlo: ZrodloPrzychodu) -> None:
@@ -235,20 +245,29 @@ def _przychod_najmu(n: int, poz: PozycjaPrzychodu) -> Decimal:
 
 
 def _cechy_stawki(k: Kontekst, cechy: Cechy, dzien: date) -> Cechy:
-    """Stawkę liczy się z cech firmy, a w spółce cywilnej z cech pierwszego wspólnika na ryczałcie."""
+    """Stawkę liczy się z cech firmy, a w spółce cywilnej z cech każdego wspólnika na ryczałcie tego dnia.
+
+    Gdy wspólnicy na ryczałcie dają różne cechy, zapis nie wybiera po cichu pierwszego, tylko odmawia.
+    """
     if cechy.forma is not Forma.SPOLKA_CYWILNA:
         return cechy
-    wspolnik = next(
-        (w for w in k.firma.wspolnicy if w.opodatkowanie is Opodatkowanie.RYCZALT and w.okno.zawiera(dzien)),
-        None,
+    na_ryczalcie = tuple(
+        w for w in k.firma.wspolnicy if w.opodatkowanie is Opodatkowanie.RYCZALT and w.okno.zawiera(dzien)
     )
-    if wspolnik is None:
+    if not na_ryczalcie:
         raise Odmowa(
             "ryczalt.brak_wspolnika_na_ryczalcie",
             "Żaden wspólnik nie rozlicza ryczałtu na ten dzień.",
             "Dopisz wspólnika na ryczałcie, którego okres obejmuje ten dzień.",
         )
-    return k.firma.cechy_wspolnika(wspolnik.id, dzien)
+    cechy_wspolnikow = {k.firma.cechy_wspolnika(w.id, dzien) for w in na_ryczalcie}
+    if len(cechy_wspolnikow) > 1:
+        raise Odmowa(
+            "ryczalt.wspolnik_wymagany",
+            "Wspólnicy na ryczałcie dają dla tego przychodu różne stawki. Brakuje wskazania wspólnika, którego to przychód.",
+            "Wskaż wspólnika, którego dotyczy przychód. Zapis tego pola jeszcze nie ma, więc wpis trzeba wykonać po stronie tego wspólnika.",
+        )
+    return cechy_wspolnikow.pop()
 
 
 def _sprawdz_stawke(

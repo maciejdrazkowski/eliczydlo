@@ -5,6 +5,7 @@ Dane są fikcyjne. Test daty bierze prawdziwe operacje z rejestru programu, a ni
 
 from __future__ import annotations
 
+import types
 import typing
 from collections.abc import Callable, Iterator
 from dataclasses import replace
@@ -64,15 +65,27 @@ def test_htmx_nie_trzyma_historii_przy_powrocie() -> None:
     assert '"historyCacheSize":0' in szablon
 
 
+def _bez_none(typ: object) -> object:
+    # `X | None` ma te same pola co `X`, bo brak wartości nie zmienia tego, co dataklasa opisuje
+    argumenty = tuple(argument for argument in typing.get_args(typ) if argument is not type(None))
+    if typing.get_origin(typ) in (typing.Union, types.UnionType) and len(argumenty) == 1:
+        return argumenty[0]
+    return typ
+
+
 def _pola_dat(klasa: type, pola: tuple[PoleWejscia, ...], prefiks: str) -> Iterator[tuple[str, Callable[[Kontekst], str]]]:
     typy = typy_pol(klasa)
     for pole in pola:
         klucz = f"{prefiks}{pole.nazwa}"
         typ = typy[pole.nazwa]
         if pole.pozycje:
-            # Pozycja `tuple[X, ...]` opisuje pola X, więc sprawdza je ta sama reguła
-            elementy = typing.get_args(typ)[0]
-            yield from _pola_dat(elementy, pole.pozycje, f"{klucz}.0.")
+            # `tuple[X, ...]` opisuje pola X, a pojedyncza dataklasa (np. adres) ma pola tak samo jak lista pozycji
+            bez_none = _bez_none(typ)
+            if typing.get_origin(bez_none) is tuple:
+                elementy = typing.cast(type, typing.get_args(bez_none)[0])
+                yield from _pola_dat(elementy, pole.pozycje, f"{klucz}.0.")
+            else:
+                yield from _pola_dat(typing.cast(type, bez_none), pole.pozycje, f"{klucz}.")
         elif typ in (date, date | None) and pole.podstaw is not None:
             yield klucz, pole.podstaw
 

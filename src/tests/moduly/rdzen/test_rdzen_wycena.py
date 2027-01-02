@@ -17,10 +17,11 @@ from eliczydlo.moduly.rdzen.dane_wycena import DaneWyceny, PozycjaWyceny, WycenM
 from eliczydlo.moduly.rdzen.operacje_wycena import OPERACJE_WYCENA
 from eliczydlo.moduly.rdzen.reguly_wycena import WYBOR
 from eliczydlo.moduly.rdzen.usluga_wycena import wycen_majatek
-from eliczydlo.operacje.deklaracja import Skutek
+from eliczydlo.operacje.deklaracja import Skutek, WynikLista
 from eliczydlo.przepisy.zbior import wczytaj
 from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, OkresCech, Opodatkowanie, StatusVat
 from eliczydlo.silnik.kontekst import Kontekst
+from eliczydlo.silnik.kwoty import Jednostka, wartosc_tekst
 from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno
@@ -195,9 +196,20 @@ def test_usluga_bez_wartosci_zbywczej_dla_osoby_z_ksiegami(tmp_path: Path) -> No
 def test_usluga_podaje_uwage_o_dekrecie(k: Kontekst) -> None:
     wynik = wycen_majatek(k, WycenMajatek(dzien=DZIEN, pozycje=(POZYCJA_001,), rezerwa_na_koszty=Decimal("0.00")))
 
-    assert len(wynik.uwagi) == 1
-    assert "ksiegi.dekret_zapisz" in wynik.uwagi[0]
-    assert "ksiegi.konto_dodaj" in wynik.uwagi[0]
+    assert "ksiegi.dekret_zapisz" in wynik.uwagi[-1]
+    assert "ksiegi.konto_dodaj" in wynik.uwagi[-1]
+
+
+def test_usluga_dopisuje_sumy_wyceny_i_wartosci_zbywczej_do_uwag(k: Kontekst) -> None:
+    # Przykład 003 kroku: cena 8000 przy wartości księgowej 5500, wycena 5500, różnica 0, kapitał 0.
+    # Wartość zbywcza to cena sprzedaży netto, czyli 8000 zł (KSH art. 281 § 3). Karta pokazuje tylko tabelę i uwagi.
+    pozycja = replace(POZYCJA_001, cena_sprzedazy_netto=Decimal("8000.00"))
+    wynik = wycen_majatek(k, WycenMajatek(dzien=DZIEN, pozycje=(pozycja,), rezerwa_na_koszty=Decimal("0.00")))
+
+    assert wynik.razem_wycena == Decimal("5500.00")
+    assert wynik.wiersze[0].wartosc_zbywcza == Decimal("8000.00")
+    assert f"Wycena razem {wartosc_tekst(Decimal('5500.00'), Jednostka.ZL)}, " in wynik.uwagi[0]
+    assert f"Wartość zbywcza razem {wartosc_tekst(Decimal('8000.00'), Jednostka.ZL)}." in wynik.uwagi
 
 
 def test_usluga_pusta_lista_to_brak_pozycji(k: Kontekst) -> None:
@@ -239,3 +251,17 @@ def test_operacja_wyceny_jest_odczytem() -> None:
 
     assert operacja.klucz == "rdzen.wycena_likwidacyjna"
     assert operacja.skutek is Skutek.ODCZYT
+
+
+def test_operacja_wyceny_pokazuje_tabele_skladnikow() -> None:
+    # Karta nie pokazywała wierszy ani wartości zbywczej, więc wynik jest listą z tą samą kolumną co wiersz.
+    (operacja,) = OPERACJE_WYCENA
+
+    assert isinstance(operacja.wynik, WynikLista)
+    assert [kolumna.nazwa for kolumna in operacja.wynik.kolumny] == [
+        "nazwa",
+        "wartosc_ksiegowa",
+        "wycena",
+        "roznica",
+        "wartosc_zbywcza",
+    ]

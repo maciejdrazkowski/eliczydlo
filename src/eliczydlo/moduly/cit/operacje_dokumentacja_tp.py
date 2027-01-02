@@ -50,11 +50,46 @@ def _zdanie_cofniecia(w: TransakcjaTp) -> str:
     return f"Cofnięto transakcję numer {w.id}. Jej zapis zostaje w dzienniku."
 
 
-def _zdanie_dokumentacji(w: Obliczenie) -> str:
-    if w.ustalenie("lokalna_wymagana").wartosc is True:
-        return "Lokalna dokumentacja cen transferowych jest obowiązkowa."
-    return "Lokalnej dokumentacji cen transferowych nie ma."
+def _termin(w: Obliczenie, klucz: str) -> str:
+    termin = w.termin(klucz)
+    if termin is None:
+        raise ValueError(f"Wynik nie ma terminu {klucz}, a obowiązek go wymaga. To błąd programu.")
+    return termin.dzien.strftime("%d.%m.%Y")
 
+
+def _zdanie_dokumentacji(w: Obliczenie) -> str:
+    # Zdania pokazują wszystko, co reguła ustaliła: terminy, analizę, grupową i termin żądania organu.
+    if w.ustalenie("lokalna_wymagana").wartosc is not True:
+        return "Lokalnej dokumentacji cen transferowych nie ma."
+    termin_lokalnej = _termin(w, "termin_lokalnej")
+    zdania = [
+        f"Lokalna dokumentacja cen transferowych jest obowiązkowa, termin sporządzenia: {termin_lokalnej}."
+    ]
+    if w.ustalenie("analiza_wymagana").wartosc is True:
+        zdania.append("Lokalna dokumentacja zawiera analizę porównawczą i analizę zgodności.")
+    grupowa = w.ustalenie("grupowa_wymagana").wartosc is True
+    if grupowa:
+        termin_grupowej = _termin(w, "termin_grupowej")
+        zdania.append(
+            f"Grupowa dokumentacja cen transferowych jest obowiązkowa, termin sporządzenia: {termin_grupowej}."
+        )
+    if w.termin("termin_zadania") is not None:
+        # Przy grupowej żądanie po jej terminie obejmuje obie dokumentacje, przed nim tylko lokalną (art. 11s ust. 3).
+        po_grupowej = grupowa and w.ustalenie("zadanie_po_terminie_grupowej").wartosc is True
+        obejmuje = "lokalną i grupową" if po_grupowej else "tylko lokalną"
+        termin_zadania = _termin(w, "termin_zadania")
+        zdania.append(f"Żądanie organu obejmuje {obejmuje} dokumentację, przedłożyć ją do {termin_zadania}.")
+    return " ".join(zdania)
+
+
+_KOLUMNY_TRANSAKCJI: tuple[KolumnaWyniku[TransakcjaTp], ...] = (
+    KolumnaWyniku(nazwa="id", naglowek="Numer"),
+    KolumnaWyniku(nazwa="rodzaj", naglowek="Rodzaj", nazwy=_NAZWY_RODZAJU),
+    KolumnaWyniku(nazwa="strona", naglowek="Strona", nazwy=_NAZWY_STRONY),
+    KolumnaWyniku(nazwa="wartosc", naglowek="Wartość, zł"),
+    KolumnaWyniku(nazwa="powiazany", naglowek="Powiązany"),
+    KolumnaWyniku(nazwa="raj", naglowek="Z kraju z raju", brak="nie wiadomo"),
+)
 
 type OperacjaDokumentacjiTp = (
     Operacja[PokazTransakcjeTp, ListaTransakcjiTp, TransakcjaTp, Never]
@@ -77,14 +112,7 @@ OPERACJE_DOKUMENTACJI_TP: tuple[OperacjaDokumentacjiTp, ...] = (
             PoleWejscia(nazwa="do", etykieta="Koniec roku podatkowego"),
         ),
         wynik=WynikLista(
-            kolumny=(
-                KolumnaWyniku(nazwa="id", naglowek="Numer"),
-                KolumnaWyniku(nazwa="rodzaj", naglowek="Rodzaj", nazwy=_NAZWY_RODZAJU),
-                KolumnaWyniku(nazwa="strona", naglowek="Strona", nazwy=_NAZWY_STRONY),
-                KolumnaWyniku(nazwa="wartosc", naglowek="Wartość, zł"),
-                KolumnaWyniku(nazwa="powiazany", naglowek="Powiązany"),
-                KolumnaWyniku(nazwa="raj", naglowek="Z kraju z raju", brak="nie wiadomo"),
-            ),
+            kolumny=_KOLUMNY_TRANSAKCJI,
             panel=(KolumnaWyniku(nazwa="zwolnienie", naglowek="Zwolniona z dokumentacji"),),
             pusto="Nie ma transakcji do dokumentacji w tym roku.",
         ),
@@ -99,7 +127,10 @@ OPERACJE_DOKUMENTACJI_TP: tuple[OperacjaDokumentacjiTp, ...] = (
         pola=(
             PoleWejscia(nazwa="od", etykieta="Początek roku podatkowego"),
             PoleWejscia(nazwa="do", etykieta="Koniec roku podatkowego"),
-            PoleWejscia(nazwa="nazwa", etykieta="Nazwa transakcji"),
+            PoleWejscia(
+                nazwa="nazwa",
+                etykieta="Nazwa transakcji jednorodnej, ta sama dla wszystkich dokumentów",
+            ),
             PoleWejscia(nazwa="rodzaj", etykieta="Rodzaj transakcji", nazwy=_NAZWY_RODZAJU),
             PoleWejscia(nazwa="strona", etykieta="Strona transakcji", nazwy=_NAZWY_STRONY),
             PoleWejscia(nazwa="kwota", etykieta="Kwota bez VAT w walucie dokumentu"),

@@ -7,6 +7,7 @@ from decimal import Decimal
 from eliczydlo.moduly.rdzen.dane_wycena import DaneWyceny, PozycjaWyceny, WierszWyceny, WycenMajatek, WynikWyceny
 from eliczydlo.moduly.rdzen.reguly_wycena import WYBOR
 from eliczydlo.silnik.kontekst import Kontekst
+from eliczydlo.silnik.kwoty import Jednostka, wartosc_tekst
 from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.slad import Obliczenie
@@ -51,11 +52,21 @@ def wycen_majatek(k: Kontekst, p: WycenMajatek) -> WynikWyceny:
     )
     razem = sum((wiersz.wycena for wiersz in wiersze), Decimal(0))
     roznica = sum((wiersz.roznica for wiersz in wiersze), Decimal(0))
+    na_kapital = roznica - p.rezerwa_na_koszty
+    # Karta pokazuje tylko tabelę i uwagi, więc sumy idą do uwag, a nie do zdania.
+    uwagi = [
+        f"Wycena razem {wartosc_tekst(razem, Jednostka.ZL)}, na kapitał z aktualizacji wyceny "
+        f"{wartosc_tekst(na_kapital, Jednostka.ZL)}.",
+    ]
+    if any(wiersz.wartosc_zbywcza is not None for wiersz in wiersze):
+        zbywcza = sum((wiersz.wartosc_zbywcza for wiersz in wiersze if wiersz.wartosc_zbywcza is not None), Decimal(0))
+        uwagi.append(f"Wartość zbywcza razem {wartosc_tekst(zbywcza, Jednostka.ZL)}.")
+    uwagi.append(UWAGA_DEKRET)
     return WynikWyceny(
         wiersze=wiersze,
-        uwagi=(UWAGA_DEKRET,),
+        uwagi=tuple(uwagi),
         razem_wycena=razem,
-        na_kapital_z_aktualizacji=roznica - p.rezerwa_na_koszty,
+        na_kapital_z_aktualizacji=na_kapital,
     )
 
 

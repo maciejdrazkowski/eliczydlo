@@ -209,3 +209,14 @@ podatek = "7200"
 [autor]
 sesja = "616-616-G10-PitZaliczki"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B140"
+dzien = 2027-01-02
+skrot = "7718e966da609677f81c04e081feeb9a5560e1646999e1ff0fd836e0d75e8698"
+podstawy = ["DU/1991/350 art. 6 ust. 2", "DU/1991/350 art. 27 ust. 1", "DU/1997/926 art. 63 § 1"]
+rachunek = "(60000 + 60001) / 2 = 60000.50 -> 60001 (50 gr w górę); 0.12 x 60001 - 3600 = 3600.12 -> 3600; w podwójnej wysokości = 7200"
+
+[sprawdzenie.wynik]
+"polowa_sumy_zaokraglona" = "60001"
+"podatek" = "7200"

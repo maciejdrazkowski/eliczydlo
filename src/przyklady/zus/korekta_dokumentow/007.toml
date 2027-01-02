@@ -47,11 +47,18 @@ wynik = false
 podstawy = [3]
 
 [[rachunek]]
-krok = "zus.termin_korekty"
+krok = "zus.termin_korekty.ustawowy"
 dzialanie = "przesun:DNI"
 z = ["dane.dzien", "fakt.termin"]
 wynik = 2027-03-10
 podstawy = [1]
+
+[[rachunek]]
+krok = "zus.termin_korekty"
+dzialanie = "nastepny_roboczy"
+z = ["krok.zus.termin_korekty.ustawowy"]
+wynik = 2027-03-10
+podstawy = [4, 5]
 
 [[fakt]]
 id = "termin"
@@ -75,27 +82,22 @@ eli = "DU/1998/887"
 jednostka = "art. 47 ust. 3a"
 cytat = "Imiennych raportów miesięcznych nie składa się w przypadku, gdy korekta dotyczy wyłącznie danych wykazanych w deklaracji rozliczeniowej."
 
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 123"
+cytat = "W sprawach uregulowanych ustawą stosuje się przepisy Kodeksu postępowania administracyjnego, chyba że ustawa stanowi inaczej."
+
+[[podstawa]]
+eli = "DU/1960/168"
+jednostka = "art. 57 § 4"
+cytat = "Jeżeli koniec terminu do wykonania czynności przypada na dzień uznany ustawowo za wolny od pracy lub na sobotę, termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą."
+
 [ustalenia]
 korekta_wymagana = true
 raport_korygujacy = false
+"zus.termin_korekty.ustawowy" = 2027-03-10
 "zus.termin_korekty" = 2027-03-10
 
 [autor]
 sesja = "336-E45-Zus"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B99"
-dzien = 2027-01-02
-skrot = "12085d3f6f224d8765e8fff0a48d8bdf0eb603090873b04272d3cdc243f11ece"
-podstawy = ["DU/1998/887 art. 47 ust. 3", "DU/1998/887 art. 47 ust. 3a", "DU/1998/887 art. 47 ust. 3b", "DU/1998/887 art. 41 ust. 7a"]
-rachunek = "Zmiany tylko w deklaracji: korekta deklaracji bez raportu (art. 47 ust. 3a); 2027-03-03 + 7 dni = 2027-03-10."
-
-[sprawdzenie.ustalenia]
-"korekta_wymagana" = true
-"raport_korygujacy" = false
-"zus.termin_korekty" = 2027-03-10
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/887 art. 47 ust. 3b."

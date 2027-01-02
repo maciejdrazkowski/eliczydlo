@@ -12,7 +12,7 @@ vat = "CZYNNY"
 rodzaj = "SRODEK_RUCHOMY"
 kierunek = "NABYCIE_PRAWA"
 podatek = "4600.00"
-odliczono_przy_zakupie = false
+odliczono_przed_zmiana = false
 wartosc_poczatkowa = "20000.00"
 rok_oddania = "2021"
 rok_pierwszej_korekty = "2026"
@@ -106,7 +106,7 @@ podstawy = [1]
 [[rachunek]]
 krok = "korekta"
 dzialanie = "ustal"
-z = ["dane.odliczono_przy_zakupie", "dane.kierunek"]
+z = ["dane.odliczono_przed_zmiana", "dane.kierunek"]
 wynik = false
 podstawy = [1]
 
@@ -136,16 +136,3 @@ korekta = false
 [autor]
 sesja = "207-V3-PrzykladyVat"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B54"
-dzien = 2027-01-02
-skrot = "63cb0650b5c0c31703c02a1e75ed6e3947ae2b2e9578070671e8599927eaf0db"
-podstawy = ["DU/2004/535 art. 91 ust. 2", "DU/2004/535 art. 91 ust. 7a"]
-rachunek = "0.00 - brak korekty"
-
-[sprawdzenie.wynik]
-"kwota_razem" = "0.00"
-
-[sprawdzenie.ustalenia]
-"korekta" = false

@@ -175,7 +175,9 @@ def pozyczka_uproszczona(r: Rachunek, d: DanePozyczkiTp) -> Obliczenie:
             przepisy=(CIT_11G_STOPA,),
         )
 
-    lata = r.przepis("cit.tp_pozyczka_lata", d.dzien_umowy)
+    # Limit i okres czyta się na dzień rozliczenia (koniec roku), jak w planie N09-3-14. Limit dotyczy poziomu w trakcie
+    # roku (art. 11g ust. 1 pkt 4), a dzień zawarcia umowy mógłby wypaść przed pierwszą wersją przepisu w programie.
+    lata = r.przepis("cit.tp_pozyczka_lata")
     koniec = r.przesun("koniec_okresu_pozyczki", "Koniec pięcioletniego okresu pożyczki", d.dzien_umowy, lata, (CIT_11G_1_3,))
     okres_ok = r.porownaj_dni(
         "okres_w_granicy",
@@ -196,7 +198,7 @@ def pozyczka_uproszczona(r: Rachunek, d: DanePozyczkiTp) -> Obliczenie:
         "Poziom pożyczek nie przekracza limitu",
         poziom,
         Relacja.NIE_WIEKSZE,
-        r.przepis("cit.tp_pozyczka_limit", d.dzien_umowy),
+        r.przepis("cit.tp_pozyczka_limit"),
         (CIT_11G_1_4,),
     )
 

@@ -47,3 +47,17 @@ podstawy = []
 [autor]
 sesja = "558-G4-PitC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B140"
+dzien = 2027-01-02
+skrot = "eb274cbbdd0ad706ebab7990d24f441d6ddd7046bc69e50e8d56a74cd8476399"
+podstawy = ["DU/1991/350 art. 27 ust. 8"]
+rachunek = "forma SPOLKA_CYWILNA, opodatkowanie U_WSPOLNIKOW: sama spółka bez wskazanego wspólnika; program nie liczy podatku"
+
+[sprawdzenie.odmowa]
+kod = "pit.licz_dla_wspolnika"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 27 ust. 8."

@@ -107,7 +107,6 @@ def _policz(r: Rachunek, d: DaneOdliczen) -> Obliczenie:
     zostalo = r.roznica(
         "zostalo.po_stratach", "Przychód po odliczonych stratach", przychod_s, u_strata_d, u_strata_n
     )
-    po_stratach = zostalo
     u_sp, zostalo = _odlicz(r, "spoleczne", "Odliczone składki społeczne", d.spoleczne, zostalo)
     u_sz, zostalo = _odlicz(r, "skladki_zagraniczne", "Odliczone składki zagraniczne", d.skladki_zagraniczne, zostalo)
     u_zw, zostalo = _odlicz(r, "zwrot_swiadczen", "Odliczony zwrot świadczeń", d.zwrot_swiadczen, zostalo)
@@ -119,11 +118,12 @@ def _policz(r: Rachunek, d: DaneOdliczen) -> Obliczenie:
     )
     ogolne_1 = r.suma("ogolne_1", "Odliczenia ogólne przed podziałem", u_strata_d, u_strata_n, nie_strat)
 
-    # Odliczenia ogólne bez strat dzielą się według przychodu po stratach (art. 11 ust. 3). Strata nie idzie do drugiego
-    # źródła, więc do tego podziału nie wchodzi.
+    # Odliczenia dzielą się według przychodów uzyskanych, czyli przed stratą, bo art. 11 ust. 3 mówi o stosunku przychodów
+    # w ogólnej kwocie przychodów. Granicą części jest przychód po stracie: odliczenie przy danej stawce nie przekroczy tego,
+    # co po stracie przy niej zostało.
     wagi = tuple(
-        PozycjaPodzialu(czesc.kod, przychod, przychod)
-        for czesc, przychod in zip(d.czesci, przychod_po_stracie, strict=True)
+        PozycjaPodzialu(czesc.kod, przychod, przychod_po)
+        for czesc, przychod, przychod_po in zip(d.czesci, przychody, przychod_po_stracie, strict=True)
     )
     udzialy_1 = _podziel(r, "ogolne_1_nie_strat", "Udział w odliczeniach ogólnych", nie_strat, wagi)
 
@@ -187,9 +187,11 @@ def _policz(r: Rachunek, d: DaneOdliczen) -> Obliczenie:
             "przychod_dzialalnosci_bez_tylko", "Przychód z działalności bez odliczeń tylko z działalności",
             przychod_d_po_stracie, tylko_d,
         )
+        # Udział działalności w ogólnej kwocie przychodów liczy się przed stratą, jak udział w odliczeniach ogólnych,
+        # więc ogólne odliczenia, które przypadną działalności, mieszczą się w tym, co jej zostało po stracie i terminalu.
         proporcja = r.proporcja(
             "dostepne_ogolne_proporcja", "Przychód razem w części działalności",
-            po_stratach, przychod_d_bez_tylko, przychod_d_po_stracie, przepisy=(RYCZ_11_3,),
+            przychod_s, przychod_d_bez_tylko, przychod_d, przepisy=(RYCZ_11_3,),
         )
         surowe = r.roznica("dostepne_ogolne_surowe", "Pozostało do odliczeń przed zerem", proporcja, nie_strat)
         dostepne_ogolne_przed_zaokragleniem = r.wieksza(
@@ -223,24 +225,25 @@ def _policz(r: Rachunek, d: DaneOdliczen) -> Obliczenie:
 
     # Odliczenia tylko z działalności dzielą się na części działalności, z granicą pomniejszoną o odliczenia ogólne (F.2).
     pozycje_d: list[PozycjaPodzialu] = []
-    for czesc, przychod, przychod_po in zip(d.czesci, przychody, przychod_po_stracie, strict=True):
+    for czesc, przychod_po in zip(d.czesci, przychod_po_stracie, strict=True):
         if czesc.zrodlo is ZrodloPrzychodu.DZIALALNOSC:
             granica = r.roznica(
                 f"granica_dzialalnosci.{czesc.kod}",
-                f"Przychód pomniejszony o odliczenia ogólne: {czesc.kod}",
-                przychod,
+                f"Przychód po stracie pomniejszony o odliczenia ogólne: {czesc.kod}",
+                przychod_po,
                 ogolne_po_kodzie[czesc.kod],
             )
             pozycje_d.append(PozycjaPodzialu(czesc.kod, przychod_po, granica))
     dzialalnosci = _podziel(r, "dzialalnosci", "Odliczenia z działalności", tylko_d, tuple(pozycje_d))
     dzialalnosci_po_kodzie = {pozycja.kod: kwota for pozycja, kwota in zip(pozycje_d, dzialalnosci, strict=True)}
 
+    # Strata jest już w odliczeniach ogólnych danej części, więc od przychodu po stracie odejmuje się tylko odliczenia.
     po_odliczeniach: list[Kwota] = []
-    for czesc, przychod in zip(d.czesci, przychody, strict=True):
+    for czesc, przychod_po in zip(d.czesci, przychod_po_stracie, strict=True):
         przed_zerem = r.roznica(
             f"po_odliczeniach_przed_zerem.{czesc.kod}",
             "Przychód po odliczeniach przed zerem",
-            przychod,
+            przychod_po,
             ogolne_po_kodzie[czesc.kod],
             dzialalnosci_po_kodzie.get(czesc.kod, zero),
         )

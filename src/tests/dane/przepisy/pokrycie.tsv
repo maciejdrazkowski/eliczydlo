@@ -420,7 +420,7 @@ P1a-003	N01-pit	F	pit	fakt	pit.wybor_formy	brak uzasadnienia w pliku losów
 P1a-004	N01-pit	J	pit	fakt	pit.wybor_formy_grudzien	brak uzasadnienia w pliku losów
 P1a-005	N01-pit	F	pit	regula	pit.forma_opodatkowania	los w pliku paczki: regula; krok N01-1-8; brak uzasadnienia w pliku losów
 P1a-006	N01-pit	F	pit	regula	pit.forma_opodatkowania	los w pliku paczki: regula; krok N01-1-8; brak uzasadnienia w pliku losów
-P1a-007	N01-pit	B	pit	opis	pit.forma_oswiadczenie	los w pliku paczki: regula; krok N01-1-8; droga przez CEIDG w tekście co_dalej, program nie wysyła
+P1a-007	N01-pit	B	pit	czeka		los w pliku paczki: regula; krok N01-1-8; klucz 'forma_opodatkowania' odrzucony, nie ma modułu z listy; droga przez CEIDG w tekście co_dalej, program nie wysyła
 P1a-008	N01-pit	F	pit	regula	pit.forma_opodatkowania	los w pliku paczki: regula; krok N01-1-8; pytanie na fakturze zadaje N05-2-9, krok czyta oświadczenie pit.utrata_liniowego
 P1a-009	N01-pit	G	pit	regula	pit.forma_opodatkowania	los w pliku paczki: regula; krok N01-1-8; przeliczenie zaliczek w N01-1-11b, zaległości i odsetki w N01-1-12
 P1a-010	N01-pit	G	pit	regula	pit.forma_opodatkowania	los w pliku paczki: regula; krok N01-1-8; brak uzasadnienia w pliku losów

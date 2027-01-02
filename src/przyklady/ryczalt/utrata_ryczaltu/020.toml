@@ -41,13 +41,3 @@ dzien = 2027-01-02
 eli = "DU/1998/930"
 jednostka = "art. 6 ust. 1"
 cytat = "Opodatkowaniu ryczałtem od przychodów ewidencjonowanych podlegają przychody osób fizycznych lub przedsiębiorstw w spadku z pozarolniczej działalności gospodarczej"
-
-[sprawdzenie]
-sesja = "B47"
-dzien = 2027-01-02
-skrot = "fa6c881ea988b5206170367cb1c70e284993070555d5d000b98c90bf77e4546f"
-podstawy = ["DU/1998/930 art. 6 ust. 1"]
-rachunek = "Wspólnik spółki cywilnej z opodatkowaniem U_WSPOLNIKOW: odmowa z kodem z wydruku (art. 6 ust. 1 dotyczy przychodów spółki cywilnej osób fizycznych)."
-
-[sprawdzenie.odmowa]
-kod = "ryczalt.u_wspolnika"

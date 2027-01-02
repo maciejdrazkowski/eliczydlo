@@ -102,6 +102,11 @@ def zwolnienie_przychodow(r: Rachunek, d: DaneZwolnienia) -> Obliczenie:
             r, "przychod_po_wieku", "Przychód z dnia po ukończeniu wieku",
             tuple(pozycja for pozycja in d.przychody if pozycja.dzien > wiek),
         )
+        # Korekta po dniu urodzin może zmniejszyć sumę poniżej zera, a zwolnienie nie może być ujemne.
+        po_wieku = r.wieksza(
+            "przychod_po_wieku_nie_ujemny", "Przychód po ukończeniu wieku, nie mniej niż zero", po_wieku, zero,
+            przepisy=(PIT_21_1_154,),
+        )
     else:
         po_wieku = r.zero(
             "przychod_po_wieku", "Przychód po ukończeniu wieku", "Brak tytułu seniora.", (PIT_21_1_154,)

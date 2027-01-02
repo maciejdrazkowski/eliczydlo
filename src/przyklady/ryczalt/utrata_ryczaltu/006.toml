@@ -53,18 +53,6 @@ eli = "DU/1998/930"
 jednostka = "art. 8 ust. 1 pkt 3 lit. f"
 cytat = "f) działalności w zakresie handlu częściami i akcesoriami do pojazdów mechanicznych;"
 
-[sprawdzenie]
-sesja = "B47"
-dzien = 2027-01-02
-skrot = "1db9f313a4b875dc95ee07e1f50c4f0d701a3d671170727db7b9c92ab03f2e7d"
-podstawy = ["DU/1998/930 art. 8 ust. 1 pkt 3 lit. f", "DU/1998/930 art. 8 ust. 3", "DU/1998/930 art. 22 ust. 2"]
-rachunek = "Handel częściami i akcesoriami do pojazdów (art. 8 ust. 1 pkt 3 lit. f) także w roku poprzednim: art. 8 ust. 3 nie działa, skala od 2027-01-01 do 2027-12-31."
-
-[sprawdzenie.ustalenia]
-"przysluguje" = false
-"ogolne_od" = 2027-01-01
-"ogolne_do" = 2027-12-31
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 22 ust. 2; DU/1998/930 art. 8 ust. 3."

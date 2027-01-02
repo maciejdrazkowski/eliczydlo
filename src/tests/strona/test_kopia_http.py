@@ -162,6 +162,21 @@ def _aplikacja_lokalna(ust: UstawieniaStrony, zamknij: Callable[[], None]) -> tu
     return klient, app
 
 
+def test_kopia_nie_sprawdza_wersji_przy_starcie(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Sprawdzenie wersji zapisuje wiersz wykonania, a kopia ma zostać bajt w bajt ta sama, więc w kopii się nie uruchamia
+    dane = tmp_path / "appdata" / "eliczydlo"
+    ust = _ustawienia(dane, Tryb.KOPIA)
+    wywolania: list[object] = []
+    monkeypatch.setattr(aplikacja.stany, "sprawdz_przy_starcie", lambda _sr, config: wywolania.append(config))
+    monkeypatch.setattr(aplikacja, "sprawdz_ekrany", lambda _rejestr, _ekrany: [])
+    sr = srodowisko_strony(ust, srodowisko_bez_operacji(ust.rejestr.parent))
+
+    app = utworz(ust, sr, ekrany=())
+
+    assert wywolania == []
+    assert app.state.aktualizacja is None
+
+
 def test_zapis_w_kopii_daje_409_przez_prawdziwa_sciezke(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     dane = tmp_path / "appdata" / "eliczydlo"
     ust = _ustawienia(dane, Tryb.KOPIA)
@@ -318,7 +333,8 @@ def test_przycisk_zakoncz_jest_w_lokalnej_i_kopii(tmp_path: Path, tryb: Tryb) ->
     ust = _ustawienia(dane, tryb)
     klient, _app = _klient(ust, NIP_A)
 
-    odpowiedz = klient.get("/firmy")
+    # Przycisk „Zakończ program” stoi na stronie Więcej, a nie w nagłówku (`rama.zakoncz` ma tylko `wiecej.html`)
+    odpowiedz = klient.get("/wiecej")
 
     assert odpowiedz.status_code == 200
     assert 'action="/zakoncz"' in odpowiedz.text
@@ -332,7 +348,7 @@ def test_przycisku_zakoncz_nie_ma_na_serwerze(tmp_path: Path, monkeypatch: pytes
     ust = replace(_ustawienia(dane, Tryb.SERWER, origin=ADRES_SERWERA), config=config)
     klient, _app = _klient(ust, NIP_A)
 
-    odpowiedz = klient.get("/firmy")
+    odpowiedz = klient.get("/wiecej")
 
     assert odpowiedz.status_code == 200
     assert 'action="/zakoncz"' not in odpowiedz.text

@@ -229,6 +229,34 @@ def test_przyklad_8_15_rezygnacja_z_ryczaltu(przepisy: Przepisy) -> None:
     assert _forma(o) == "SKALA"
 
 
+# Rezygnacja z jednej formy nie kasuje wyboru innej: ryczałt, potem liniowy i rezygnacja z ryczałtu daje liniowy.
+def test_rezygnacja_z_ryczaltu_nie_kasuje_liniowego(przepisy: Przepisy) -> None:
+    o = _licz(
+        przepisy,
+        _dane(
+            poprzednia=FormaPit.RYCZALT,
+            przychod=date(2026, 1, 10),
+            oswiadczenia=(_o(RYCZALT, date(2026, 1, 10)), _o(LINIOWY, date(2026, 1, 15)), _o(REZ_RYCZALTU, date(2026, 1, 20))),
+        ),
+        cechy=JDG_RYCZALT,
+    )
+    assert _forma(o) == "LINIOWY"
+
+
+# Rezygnacja z liniowego po ryczałcie nie kasuje ryczałtu.
+def test_rezygnacja_z_liniowego_nie_kasuje_ryczaltu(przepisy: Przepisy) -> None:
+    o = _licz(
+        przepisy,
+        _dane(
+            poprzednia=FormaPit.LINIOWY,
+            przychod=date(2026, 1, 10),
+            oswiadczenia=(_o(RYCZALT, date(2026, 1, 10)), _o(REZ_LINIOWEGO, date(2026, 1, 15))),
+        ),
+        cechy=JDG_RYCZALT,
+    )
+    assert _forma(o) == "RYCZALT"
+
+
 # 8-17 (część reguły): przychód 15.01, liniowy 20.02 daje liniowy i termin 20.02.2026.
 def test_przyklad_8_17_regula_liniowy_i_termin(przepisy: Przepisy) -> None:
     o = _licz(przepisy, _dane(przychod=date(2026, 1, 15), oswiadczenia=(_o(LINIOWY, date(2026, 2, 20)),)))
@@ -258,11 +286,44 @@ def test_kod_odmowy_jest_w_zbiorze_pit() -> None:
 def test_usluga_zapis_i_odczyt_liniowego(k: Kontekst, monkeypatch: pytest.MonkeyPatch) -> None:
     k = replace(k, firma=_firma(JDG_KPIR_LINIOWY, od=date(2026, 1, 1)))
     monkeypatch.setattr(usluga_forma, "_pierwszy_przychod", lambda _k, _rok, _cechy: date(2026, 1, 15))
-    o = usluga_forma.zapisz_oswiadczenie_formy(
+    wynik = usluga_forma.zapisz_oswiadczenie_formy(
         k, ZapiszOswiadczenieFormy(rok=2026, rodzaj=LINIOWY, zlozono=date(2026, 2, 20), wspolnik_id=None)
     )
+    assert wynik.forma == "LINIOWY"
+    assert wynik.powod_braku is None
+    o = usluga_forma.forma_roku(k, 2026)
     assert _forma(o) == "LINIOWY"
     assert o.ustalenie("termin").wartosc == date(2026, 2, 20)
+
+
+# Przypadek z uwagi r032: oświadczenie dobre, ale przychodu z ksiąg program jeszcze nie zna.
+# Oświadczenie zostaje zapisane, a wynik mówi, że formy nie policzono, z powodem.
+def test_zapis_bez_policzenia_formy_zostaje_z_powodem(k: Kontekst) -> None:
+    k = replace(k, firma=_firma(JDG_KPIR_LINIOWY, od=date(2026, 1, 1)))
+    wynik = usluga_forma.zapisz_oswiadczenie_formy(
+        k, ZapiszOswiadczenieFormy(rok=2026, rodzaj=LINIOWY, zlozono=date(2026, 2, 20), wspolnik_id=None)
+    )
+    assert wynik.forma is None
+    assert wynik.powod_braku == "Program nie zna jeszcze pierwszego przychodu z tej księgi według dni."
+    assert len(usluga_zapisy.oswiadczenia(k, "pit.forma", Okres.rok(2026))) == 1
+
+
+# Przypadek z uwagi r032: błędne oświadczenia odmawiają przed zapisem, bo inaczej wpis zapisałby się bez wspólnika albo bez reguły roku.
+def test_bledne_oswiadczenie_odmawia_przed_zapisem(k: Kontekst) -> None:
+    k_2025 = replace(k, firma=_firma(JDG_KPIR_LINIOWY, od=date(2025, 1, 1)))
+    with pytest.raises(Odmowa) as blad:
+        usluga_forma.zapisz_oswiadczenie_formy(
+            k_2025, ZapiszOswiadczenieFormy(rok=2025, rodzaj=LINIOWY, zlozono=date(2025, 2, 20), wspolnik_id=None)
+        )
+    assert blad.value.kod == "pit.forma_rok_bez_reguly"
+    k_spolka = replace(k, firma=_firma(SPOLKA_CYWILNA, od=date(2026, 1, 1)))
+    with pytest.raises(Odmowa) as blad:
+        usluga_forma.zapisz_oswiadczenie_formy(
+            k_spolka, ZapiszOswiadczenieFormy(rok=2026, rodzaj=LINIOWY, zlozono=date(2026, 1, 15), wspolnik_id=None)
+        )
+    assert blad.value.kod == "pit.forma_brak_wspolnika"
+    assert blad.value.pole == "wspolnik_id"
+    assert usluga_zapisy.oswiadczenia(k_spolka, "pit.forma", Okres.rok(2026)) == ()
 
 
 def test_usluga_utrata_liniowego_z_bazy(k: Kontekst, monkeypatch: pytest.MonkeyPatch) -> None:

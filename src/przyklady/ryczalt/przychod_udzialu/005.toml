@@ -38,14 +38,3 @@ przychod_podatnika = "100.00"
 [autor]
 sesja = "173-E5-PrzykladyRyczaltZus"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B14"
-dzien = 2027-01-02
-skrot = "bae2ae87809d2c5832cdbe9accbd28142712f5bafefd85bd6bbc5d2b696b697c"
-podstawy = ["DU/1998/930 art. 12 ust. 5"]
-rachunek = "100.00 × 1 = 100.00; 100.00 / 1 = 100.0000 → 100.00"
-
-[sprawdzenie.wynik]
-"iloczyn_udzialu" = "100.00"
-"przychod_podatnika" = "100.00"

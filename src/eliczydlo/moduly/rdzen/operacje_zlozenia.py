@@ -127,6 +127,21 @@ def _sprawdz_nie_dra(rodzaj: str) -> None:
         )
 
 
+_KOLUMNY_ZLOZEN: tuple[KolumnaWyniku[Zlozenie], ...] = (
+    KolumnaWyniku("rodzaj", "Rodzaj"),
+    KolumnaWyniku("kanal", "Kanał"),
+    KolumnaWyniku("okres", "Okres"),
+    KolumnaWyniku("zlozono", "Złożono"),
+    KolumnaWyniku("status", "Status"),
+    KolumnaWyniku("identyfikator", "Identyfikator"),
+)
+
+_KOLUMNY_ZDARZEN: tuple[KolumnaWyniku[WierszZdarzenia], ...] = (
+    KolumnaWyniku("nazwa", "Zdarzenie"),
+    KolumnaWyniku("data", "Data"),
+    KolumnaWyniku("powod_blokady", "Wycofanie"),
+)
+
 type OperacjaZlozen = (
     Operacja[OdnotujZlozenie, WynikZlozenia, Never, Never]
     | Operacja[ZmienStatusZlozenia, WynikZlozenia, Never, Never]
@@ -194,14 +209,7 @@ OPERACJE_ZLOZENIA: tuple[OperacjaZlozen, ...] = (
         wykonaj=usluga_zlozenia.lista_zlozen,
         pola=(PoleWejscia("rok", "Rok"),),
         wynik=WynikLista(
-            kolumny=(
-                KolumnaWyniku("rodzaj", "Rodzaj"),
-                KolumnaWyniku("kanal", "Kanał"),
-                KolumnaWyniku("okres", "Okres"),
-                KolumnaWyniku("zlozono", "Złożono"),
-                KolumnaWyniku("status", "Status"),
-                KolumnaWyniku("identyfikator", "Identyfikator"),
-            ),
+            kolumny=_KOLUMNY_ZLOZEN,
             pusto="Nie ma złożeń w tym roku.",
         ),
     ),
@@ -228,11 +236,7 @@ OPERACJE_ZLOZENIA: tuple[OperacjaZlozen, ...] = (
         wykonaj=usluga_zlozenia.lista_zdarzen,
         pola=(),
         wynik=WynikLista(
-            kolumny=(
-                KolumnaWyniku("nazwa", "Zdarzenie"),
-                KolumnaWyniku("data", "Data"),
-                KolumnaWyniku("powod_blokady", "Wycofanie"),
-            ),
+            kolumny=_KOLUMNY_ZDARZEN,
             pusto="Nie ma zapisanych zdarzeń.",
             czynnosci=(
                 CzynnoscWiersza(

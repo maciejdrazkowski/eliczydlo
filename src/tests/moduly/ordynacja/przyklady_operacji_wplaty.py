@@ -93,6 +93,7 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
             ("organ_finansowy", "nie"),
             ("uszczuplenie", "-1.00"),
             ("zaplacono_w_terminie_organu", "nie"),
+            ("termin_organu_minal", "nie"),
             ("wylaczony_sprawca", "nie"),
         ),
         wynik=None,
@@ -108,10 +109,10 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
     ),
     PrzykladOperacji(
         klucz="ordynacja.widelki_kary",
-        opis="Czyn z 1.01.2000, przed początkiem przepisów o płacy minimalnej w karze: odmowa o braku reguły.",
+        opis="Czyn z 1.01.2000, przed założeniem firmy: odmowa, firma nie ma cech w tym dniu.",
         przygotuj=_bez_stanu,
         teksty=(("dzien_czynu", "2000-01-01"),),
         wynik=None,
-        kod_odmowy="przepisy.brak_reguly",
+        kod_odmowy="firma.brak_cech",
     ),
 )

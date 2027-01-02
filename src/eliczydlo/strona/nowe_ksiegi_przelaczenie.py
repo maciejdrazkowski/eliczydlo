@@ -96,8 +96,7 @@ def podlacz_przelaczenie(aplikacja: FastAPI, ust: UstawieniaStrony, zakoncz: Cal
 
     def dalej(request: Request, id: str) -> Response:
         # „Dalej” zamyka wynik z poprzedniego startu, a firma wraca do listy firm
-        _config(request, id)
-        usun_wynik(_katalog_stanu(request))
+        usun_wynik(_katalog_stanu(request), _config(request, id))
         return RedirectResponse("/firmy", status_code=303)
 
     aplikacja.add_api_route(

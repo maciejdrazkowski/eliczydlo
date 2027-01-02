@@ -173,6 +173,7 @@ def zbuduj(
             )
         ),
         odmowy=odmowy,
+        wybory=wybory,
     )
 
 

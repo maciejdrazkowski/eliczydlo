@@ -1,5 +1,7 @@
 """Przyjęcie kroku N15-1-14: przykłady 14-01 do 14-05 i każda forma firmy na karcie B01.
 
+W wyjściu 6 odstępujemy od N15-1-14: JDG też je widzi, bo o wyłączeniu decyduje art. 112b ust. 3 pkt 3 VAT.
+
 Test czyta gotową kartę `M/karty/B01.toml`, którą tworzy `scripts/karty_doradcy.py` z JSON wydania i nakładki.
 Skryptu nie uruchamia, bo JSON leży poza repozytorium.
 """
@@ -9,15 +11,15 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from eliczydlo.moduly.doradca.dane_karty import Karta, Pytanie, RodzajLiczenia, TypPytania, Wyjscie
+from eliczydlo.moduly.doradca.dane_karty import Karta, Ocenia, Pytanie, RodzajLiczenia, TypPytania, Wyjscie
 from eliczydlo.moduly.doradca.karty import bledy_karty, pasuje, wczytaj
 from eliczydlo.silnik.firma import DOPUSZCZALNE, Forma, StatusVat
 
 KARTA = Path(__file__).resolve().parents[2] / "eliczydlo" / "moduly" / "doradca" / "karty" / "B01.toml"
 
-# JDG nie widzi wyjścia 6, bo art. 112b ust. 3 pkt 3 wyłącza osoby fizyczne odpowiadające z KKS za ten sam czyn.
-WIDOCZNE_JDG = ("w1", "w2", "w3", "w4", "w5")
-WIDOCZNE_SPOLKI = ("w1", "w2", "w3", "w4", "w5", "w6")
+# Wyjście 6 widzi każda forma z VAT czynnym. Art. 112b ust. 3 pkt 3 VAT wyłącza dodatkowe zobowiązanie tylko dla osoby fizycznej, która za ten sam czyn sama odpowiada z KKS. Program tego nie wie, więc to jest warunek na wyjściu 6.
+WIDOCZNE = ("w1", "w2", "w3", "w4", "w5", "w6")
+WARUNEK_KKS = "Nie dotyczy osoby fizycznej, która za ten sam czyn odpowiada z KKS."
 
 OPISY_WYJSCIA_5 = (
     "Mandat tylko za Twoją zgodą i po zapłacie zaległości.",
@@ -85,7 +87,7 @@ def test_14_05_pytanie_o_date_wykreslenia_tylko_przy_wykresleniu() -> None:
 
 
 def test_karta_pokazuje_kazda_forme_z_opisu_i_jej_wyjscia() -> None:
-    # Każda forma z VAT CZYNNY dostaje kartę. JDG widzi pięć wyjść, spółka cywilna i spółka z o.o. sześć.
+    # Każda forma z VAT CZYNNY dostaje kartę i wszystkie sześć wyjść.
     karta = _karta()
     formy = {cechy.forma for cechy in DOPUSZCZALNE if cechy.vat is StatusVat.CZYNNY}
     assert formy == {Forma.JDG, Forma.SPOLKA_CYWILNA, Forma.SPOLKA_ZOO}
@@ -97,8 +99,19 @@ def test_karta_pokazuje_kazda_forme_z_opisu_i_jej_wyjscia() -> None:
             continue
         assert pasuje(karta.dotyczy, cechy)
         widoczne = tuple(w.kod for w in karta.wyjscia if pasuje(w.dotyczy, cechy))
-        oczekiwane = WIDOCZNE_JDG if cechy.forma is Forma.JDG else WIDOCZNE_SPOLKI
-        assert widoczne == oczekiwane
+        assert widoczne == WIDOCZNE
+
+
+def test_jdg_bez_odpowiedzialnosci_z_kks_widzi_wyjscie_6_z_warunkiem() -> None:
+    # Biuro rachunkowe odpowiada z KKS (art. 9 § 3), a właściciel JDG bez winy nie. Wyłączenie z art. 112b ust. 3 pkt 3 VAT dotyczy tylko osoby, która sama odpowiada, więc wyjście 6 jest dla JDG dostępne.
+    karta = _karta()
+    w6 = _wyjscie(karta, "w6")
+    cechy_jdg = [c for c in DOPUSZCZALNE if c.forma is Forma.JDG and c.vat is StatusVat.CZYNNY]
+    assert cechy_jdg
+    assert all(pasuje(w6.dotyczy, c) for c in cechy_jdg)
+    warunek = next(w for w in w6.warunki if w.tekst == WARUNEK_KKS)
+    assert warunek.ocenia is Ocenia.URZAD
+    assert warunek.fakt == ""
 
 
 def test_kwoty_karty_pochodza_z_regul_silnika() -> None:

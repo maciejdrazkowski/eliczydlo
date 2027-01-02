@@ -30,6 +30,7 @@ from eliczydlo.moduly.rdzen.usluga_kontrahent import (
     zmien_kontrahenta,
     znajdz_kontrahentow,
 )
+from eliczydlo.operacje.deklaracja import WynikLista
 from eliczydlo.silnik import dziennik
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.transakcja import BladTransakcji, transakcja
@@ -429,6 +430,46 @@ def test_kody_odmow_zawieraja_kody_kontrahentow() -> None:
         "rdzen.kontrahenta_nie_ma",
     }
     assert kody_kontrahentow == set(KODY_ODMOW)
+
+
+def test_zmiana_nazwy_nie_kasuje_adresu_ani_powiazania(conn: sqlite3.Connection) -> None:
+    # Przypadek z recenzji r059: kontrahent z adresem i powiązaniem, w formularzu poprawiona tylko nazwa
+    k = kontekst_testowy(conn)
+    kontrahent_id = dodaj_kontrahenta(
+        k,
+        DodajKontrahenta(
+            nip=NIP_ALFA,
+            kraj="PL",
+            numer_zagraniczny=None,
+            nazwa="Alfa sp. z o.o.",
+            adres="ul. Długa 1",
+            powiazany=True,
+        ),
+    )
+    zmien_kontrahenta(k, ZmienKontrahenta(id=kontrahent_id, nazwa="Alfa Sp. z o.o.", adres=None, powiazany=None))
+    wynik = kontrahent(k, kontrahent_id)
+    assert wynik.nazwa == "Alfa Sp. z o.o."
+    assert wynik.adres == "ul. Długa 1"
+    assert wynik.powiazany is True
+
+
+def test_zmiana_zapisuje_wpisane_adres_i_powiazanie(conn: sqlite3.Connection) -> None:
+    k = kontekst_testowy(conn)
+    kontrahent_id = dodaj_kontrahenta(
+        k,
+        DodajKontrahenta(nip=NIP_ALFA, kraj="PL", numer_zagraniczny=None, nazwa="Alfa", adres="ul. Długa 1", powiazany=True),
+    )
+    zmien_kontrahenta(k, ZmienKontrahenta(id=kontrahent_id, nazwa="Alfa", adres="ul. Krótka 2", powiazany=False))
+    wynik = kontrahent(k, kontrahent_id)
+    assert wynik.adres == "ul. Krótka 2"
+    assert wynik.powiazany is False
+
+
+def test_wiersz_listy_przenosi_do_zmiany_nazwe_adres_i_powiazanie() -> None:
+    wynik = OPERACJE_KONTRAHENTOW[0].wynik
+    assert isinstance(wynik, WynikLista)
+    zmien = next(czynnosc for czynnosc in wynik.czynnosci if czynnosc.operacja == "rdzen.kontrahent_zmien")
+    assert dict(zmien.z_wiersza) == {"id": "id", "nazwa": "nazwa", "adres": "adres", "powiazany": "powiazany"}
 
 
 def test_operacje_kontrahentow_maja_klucze_i_cofniecia_z_opisu() -> None:

@@ -42,14 +42,3 @@ podstawy = [1]
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B50"
-dzien = 2027-01-02
-skrot = "8deadd6128ad4902a737195273e02f674a92b6baba8e4cdb99f928078d4cbf7f"
-podstawy = ["DU/1998/930 art. 12 ust. 10a"]
-rachunek = "Mieszkanie bez daty nabycia; pięcioletni okres od końca roku nabycia nie może być ustalony"
-
-[sprawdzenie.odmowa]
-kod = "ryczalt.brak_daty_nabycia"
-pole = "nabyto"

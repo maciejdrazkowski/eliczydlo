@@ -91,12 +91,22 @@ def _pismo(
     return policz(PISMO_AUTOMATYCZNE, dane, cechy=JDG, na_dzien=termin, przepisy=PRZEPISY)
 
 
-def _wplata_dane(termin: date, informacja: date | None, zaplacono: date | None) -> DaneWplatyPoAkceptacji:
-    return DaneWplatyPoAkceptacji(termin_platnosci=termin, doreczono_informacje=informacja, zaplacono=zaplacono)
+def _wplata_dane(
+    termin: date, informacja: date | None, zaplacono: date | None, *, automatycznie: bool = True,
+) -> DaneWplatyPoAkceptacji:
+    return DaneWplatyPoAkceptacji(
+        termin_platnosci=termin, zaakceptowane_automatycznie=automatycznie,
+        doreczono_informacje=informacja, zaplacono=zaplacono,
+    )
 
 
-def _korekta_dane(termin: date, doreczono: date | None, wlasna: date | None) -> DaneKorektyOrganu:
-    return DaneKorektyOrganu(termin_platnosci=termin, doreczono_korekte=doreczono, wlasna_korekta=wlasna)
+def _korekta_dane(
+    termin: date, doreczono: date | None, wlasna: date | None, *, poprawia: bool = True,
+) -> DaneKorektyOrganu:
+    return DaneKorektyOrganu(
+        termin_platnosci=termin, doreczono_korekte=doreczono, wlasna_korekta=wlasna,
+        korekta_poprawia_blad_organu=poprawia,
+    )
 
 
 def _wplata(termin: date, informacja: date | None, zaplacono: date | None) -> Obliczenie:
@@ -338,6 +348,35 @@ def test_przyklad_9_18_usluga_bierze_wlasna_korekte_przed_doreczeniem(tmp_path: 
     korekta = _korekta_dane(_d("30.04.2027"), _d("10.05.2027"), _d("9.05.2027"))
     assert usluga.okres_bez_odsetek(k, PytanieBezOdsetek(korekta=korekta, wplata=None)) == OkresBezOdsetek(
         Okres(_d("1.05.2027"), _d("9.05.2027")), PowodBezOdsetek.KOREKTA_ORGANU
+    )
+
+
+# Przykład z recenzji r020 W3: podatnik sam zatwierdził pismo, więc art. 35cc ust. 1 i 3 nie dotyczą go.
+# Termin 30.04.2027, zapłata 15.06.2027: okres bez odsetek nie powstaje.
+def test_wplata_po_zatwierdzeniu_przez_podatnika_nie_ma_okresu_bez_odsetek(tmp_path: Path) -> None:
+    k = _kontekst(tmp_path / "zatw.sqlite", datetime(2027, 6, 16, 12, tzinfo=UTC))
+    wplata = _wplata_dane(_d("30.04.2027"), None, _d("15.06.2027"), automatycznie=False)
+    assert usluga.okres_bez_odsetek(k, PytanieBezOdsetek(korekta=None, wplata=wplata)) is None
+
+
+# Przykład z recenzji r020 W4: własna korekta pominiętego przychodu podatnika (16.08.2027) nie poprawia błędu urzędu,
+# więc nie zwalnia z odsetek. Ten sam wpis z poprawia=True daje okres do dnia korekty.
+def test_wlasna_korekta_bez_bledu_urzedu_nie_daje_okresu(tmp_path: Path) -> None:
+    k = _kontekst(tmp_path / "wlasna.sqlite", datetime(2027, 8, 17, 12, tzinfo=UTC))
+    bez_bledu = _korekta_dane(_d("30.04.2027"), None, _d("16.08.2027"), poprawia=False)
+    assert usluga.okres_bez_odsetek(k, PytanieBezOdsetek(korekta=bez_bledu, wplata=None)) is None
+    z_bledem = _korekta_dane(_d("30.04.2027"), None, _d("16.08.2027"), poprawia=True)
+    assert usluga.okres_bez_odsetek(k, PytanieBezOdsetek(korekta=z_bledem, wplata=None)) == OkresBezOdsetek(
+        Okres(_d("1.05.2027"), _d("16.08.2027")), PowodBezOdsetek.KOREKTA_ORGANU
+    )
+
+
+# Korekta organu doręczona 10.05.2027 daje okres do końca sprzeciwu, nawet gdy własna korekta bez błędu urzędu jest wcześniej.
+def test_korekta_organu_przy_wlasnej_bez_bledu_urzedu_liczy_sie_sprzeciw(tmp_path: Path) -> None:
+    k = _kontekst(tmp_path / "sprzeciw.sqlite", datetime(2027, 5, 25, 12, tzinfo=UTC))
+    korekta = _korekta_dane(_d("30.04.2027"), _d("10.05.2027"), _d("9.05.2027"), poprawia=False)
+    assert usluga.okres_bez_odsetek(k, PytanieBezOdsetek(korekta=korekta, wplata=None)) == OkresBezOdsetek(
+        Okres(_d("1.05.2027"), _d("24.05.2027")), PowodBezOdsetek.KOREKTA_ORGANU
     )
 
 

@@ -44,15 +44,16 @@ def _powod(r: Rachunek, klucz: str, nazwa: str, zachodzi: bool, przepisy: tuple[
     return zachodzi
 
 
-def _korekta_skuteczna(r: Rachunek, d: DaneCzynnegoZalu, jest_uszczuplenie: bool) -> bool:
-    # Art. 16a § 1: korekta deklaracji albo księgi; § 2 przy uszczupleniu; § 3 wyklucza wcześniejsze postępowanie.
+def _korekta_skuteczna(r: Rachunek, d: DaneCzynnegoZalu, jest_uszczuplenie: bool, oczekuje: bool) -> bool:
+    # Korekta deklaracji albo księgi; przy uszczupleniu obowiązuje warunek zapłaty; wcześniejsze postępowanie ją wyklucza.
+    # Art. 16a § 2: zapłata niezwłocznie, nie później niż w terminie organu. Termin, który trwa, daje korektę pod warunkiem.
     zachodzi = (
         d.czyn is CzynZabroniony.DEKLARACJA_LUB_KSIEGA
         and d.zlozono_korekte
         and d.korekta_prawnie_skuteczna
         and not d.wszczeto_postepowanie
         and not d.ujawniono_w_postepowaniu
-        and (not jest_uszczuplenie or d.zaplacono_w_terminie_organu)
+        and (not jest_uszczuplenie or d.zaplacono_w_terminie_organu or oczekuje)
     )
     podstawy = (KKS_16A_1, KKS_16A_2, KKS_16A_3) if jest_uszczuplenie else (KKS_16A_1, KKS_16A_3)
     opis = "Korekta wystarcza." if zachodzi else "Korekta nie wystarcza."
@@ -77,7 +78,15 @@ def czynny_zal(r: Rachunek, d: DaneCzynnegoZalu) -> Obliczenie:
     jest_uszczuplenie = r.porownaj(
         "jest_uszczuplenie", "Jest uszczuplenie", uszczuplenie, Relacja.WIEKSZE, zero, (KKS_16_2,),
     )
-    if _korekta_skuteczna(r, d, jest_uszczuplenie):
+    # Uszczuplenie bez zapłaty w terminie organu, który jeszcze nie minął, nie przekreśla czynnego żalu.
+    oczekuje = jest_uszczuplenie and not d.zaplacono_w_terminie_organu and not d.termin_organu_minal
+    opis_oczekiwania = (
+        "Termin organu trwa, a należność nie jest zapłacona."
+        if oczekuje
+        else "Brak niezapłaconej należności w terminie organu."
+    )
+    r.ustal("oczekuje_zaplaty", "Zapłata jeszcze może wystarczyć", oczekuje, opis_oczekiwania, (KKS_16_2,))
+    if _korekta_skuteczna(r, d, jest_uszczuplenie, oczekuje):
         r.ustal(
             "droga", "Droga czynnego żalu", "korekta",
             "Korekta prawnie skuteczna, złożona przed wszczęciem postępowania.",
@@ -107,8 +116,8 @@ def czynny_zal(r: Rachunek, d: DaneCzynnegoZalu) -> Obliczenie:
         ),
         _powod(r, "powod_wylaczony_sprawca", "Sprawca wyłączony z czynnego żalu", d.wylaczony_sprawca, (KKS_16_6,)),
         _powod(
-            r, "powod_nieuiszczone_uszczuplenie", "Uszczuplenie nie zapłacone w terminie",
-            jest_uszczuplenie and not d.zaplacono_w_terminie_organu, (KKS_16_2,),
+            r, "powod_nieuiszczone_uszczuplenie", "Uszczuplenie nie zapłacone w terminie organu",
+            jest_uszczuplenie and not d.zaplacono_w_terminie_organu and d.termin_organu_minal, (KKS_16_2,),
         ),
     )
     if d.zlozono_korekte and d.forma is None:
@@ -155,18 +164,20 @@ def widelki_kary(r: Rachunek, d: DaneWidelek) -> Obliczenie:
     )
     prog = r.iloczyn("prog", "Próg wykroczenia skarbowego", placa, r.przepis("ordynacja.kks_krotnosc_progu"), przepisy=(KKS_53_3,))
     wykroczenie_surowe = r.iloraz(
-        "wykroczenie_surowe", "Wykroczenie od przed zaokrągleniem", placa,
+        "wykroczenie_surowe", "Najniższa wpłata za wykroczenie przed zaokrągleniem", placa,
         r.przepis("ordynacja.kks_dzielnik_wykroczenia"), (KKS_143_1_PKT_2,),
     )
     wykroczenie_od = r.zaokraglij(
-        "wykroczenie_od", "Wykroczenie od", wykroczenie_surowe, Zaokraglenie.GROSZ_W_GORE, (KKS_143_1_PKT_2,),
+        "wykroczenie_od", "Najniższa wpłata za wykroczenie", wykroczenie_surowe, Zaokraglenie.GROSZ_W_GORE,
+        (KKS_143_1_PKT_2,),
     )
     przestepstwo_surowe = r.iloraz(
-        "przestepstwo_surowe", "Przestępstwo od przed zaokrągleniem", placa,
+        "przestepstwo_surowe", "Najniższa wpłata za przestępstwo przed zaokrągleniem", placa,
         r.przepis("ordynacja.kks_dzielnik_przestepstwa"), (KKS_143_1_PKT_2,),
     )
     przestepstwo_od = r.zaokraglij(
-        "przestepstwo_od", "Przestępstwo od", przestepstwo_surowe, Zaokraglenie.GROSZ_W_GORE, (KKS_143_1_PKT_2,),
+        "przestepstwo_od", "Najniższa wpłata za przestępstwo", przestepstwo_surowe, Zaokraglenie.GROSZ_W_GORE,
+        (KKS_143_1_PKT_2,),
     )
     return r.wynik(grzywna_od, mandat_do, prog, wykroczenie_od, przestepstwo_od)
 

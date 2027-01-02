@@ -20,5 +20,9 @@ def jako_odmowa(blad: sqlite3.IntegrityError) -> Odmowa | None:
     kod, znak, zdanie = str(blad).partition("|")
     if not znak or _KOD.fullmatch(kod) is None:
         return None
-    # Wyzwalacz nie podaje kroku dalej, więc `co_dalej` zostaje puste.
-    return Odmowa(kod=kod, komunikat=zdanie, co_dalej="")
+    # Tekst wyzwalacza to zdanie o tym, co się stało, i zdanie o tym, co dalej. Strona nie pokaże odmowy bez kroku dalej,
+    # więc zdanie bez drugiego dostaje stałe: wyzwalacz nic nie zmienił.
+    komunikat, sep, dalej = zdanie.partition(". ")
+    if not sep:
+        return Odmowa(kod=kod, komunikat=zdanie, co_dalej="Nic nie zmieniono.")
+    return Odmowa(kod=kod, komunikat=f"{komunikat}.", co_dalej=dalej)

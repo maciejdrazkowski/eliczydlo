@@ -22,6 +22,7 @@ internet_prawo = "Prawo do ulgi na internet w tym roku; pojawia się tylko jako 
 "pit.internet_brak_roku" = "wydatki na internet bez roku pierwszego odliczenia"
 "pit.internet_brak_prawa" = "w tym roku ulga na internet nie przysługuje"
 "pit.darowizna_brak_ilosci" = "krew bez litrów albo darowizna bez kwoty"
+"pit.darowizna_zawodowa_nie_tu" = "darowizna na kształcenie zawodowe przy podatku liniowym; wpisuje się ją w kwotach zeznania"
 "pit.darowizna_brak_odpowiedzi" = "brak odpowiedzi o obdarowanym albo o kosztach darowizny innej niż krew"
 "pit.odliczenie_nie_dla_liniowego" = "przy podatku liniowym tego odliczenia nie ma"
 "pit.licz_dla_wspolnika" = "spółka cywilna bez wspólnika, program nie liczy podatku"

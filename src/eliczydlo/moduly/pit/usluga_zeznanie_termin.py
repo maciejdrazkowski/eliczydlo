@@ -9,6 +9,7 @@ import json
 from datetime import date
 
 from eliczydlo.moduly.pit.dane_termin import DaneTerminuZeznania, DaneUrzeduZeznania, Rezydencja, WyjazdPodatnika
+from eliczydlo.moduly.pit.dostepnosc import dostepnosc_osoby
 from eliczydlo.moduly.pit.osoba import osoba_podatnika
 from eliczydlo.moduly.pit.reguly_termin import TERMIN_ZEZNANIA, URZAD_ZEZNANIA
 from eliczydlo.moduly.rdzen import usluga_firma, usluga_osoby, usluga_zapisy
@@ -52,7 +53,7 @@ def urzad(
     rezydencja: Rezydencja,
     urzad_zagraniczny: str | None,
 ) -> str:
-    osoba_id = osoba_podatnika(k, wspolnik_id)
+    osoba_id = osoba_podatnika(k, rok, wspolnik_id)
     wyjazd = wyjazd_zeznania(k, rok, wspolnik_id)
     dane = DaneUrzeduZeznania(
         rezydencja=rezydencja,
@@ -74,13 +75,13 @@ def urzad(
 
 
 def wyjazd_zeznania(k: Kontekst, rok: int, wspolnik_id: str | None) -> WyjazdPodatnika | None:
-    osoba_id = osoba_podatnika(k, wspolnik_id)
+    osoba_id = osoba_podatnika(k, rok, wspolnik_id)
     wpis = usluga_zapisy.oswiadczenie(k, RODZAJ_WYJAZDU, KOD_WYJAZDU, Okres.rok(rok), osoba_id)
     return None if wpis is None else _z_json(wpis.wartosc)
 
 
 def zapisz_wyjazd(k: Kontekst, rok: int, wspolnik_id: str | None, wyjazd: WyjazdPodatnika) -> int:
-    osoba_id = osoba_podatnika(k, wspolnik_id)
+    osoba_id = osoba_podatnika(k, rok, wspolnik_id)
     okres = Okres.rok(rok)
     with transakcja(k.conn):
         czynny = usluga_zapisy.oswiadczenie(k, RODZAJ_WYJAZDU, KOD_WYJAZDU, okres, osoba_id)
@@ -105,7 +106,10 @@ def termin_platnosci_zeznania(k: Kontekst, okres: Okres) -> date | None:
 
 
 def dostepnosc_terminu(k: Kontekst, dzien: date) -> Dostepnosc:
-    return TERMIN_ZEZNANIA.dostepnosc(k.firma.na_dzien(dzien), dzien)
+    # Termin za rok liczy się z cech tego roku, a dzień operacji to 30 kwietnia roku następnego.
+    # Gdy firma przeszła na ryczałt dopiero w roku następnym, cechy z dnia operacji zablokowałyby zeznanie za poprzedni rok.
+    cechy = k.firma.na_dzien(dzien_cech(k, None, dzien.year - 1))
+    return dostepnosc_osoby(TERMIN_ZEZNANIA, cechy, dzien)
 
 
 def dzien_cech(k: Kontekst, wspolnik_id: str | None, rok: int) -> date:

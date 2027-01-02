@@ -128,3 +128,20 @@ w_terminie = true
 [autor]
 sesja = "628-G14-PitReszta"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B143"
+dzien = 2027-01-02
+skrot = "638dd86b62f6431c612baf3170c1d3c93f62f56d5f022bdd28d6492fc974a74c"
+podstawy = ["DU/1991/350 art. 45 ust. 1", "DU/1991/350 art. 45c ust. 1 pkt 2", "DU/1997/926 art. 12 § 3 i § 5"]
+rachunek = "uznane = max(2027-04-20; 2027-02-15) = 2027-04-20; 2027-04-20 <= 2027-04-30 → w_terminie = true; ostatni = 2027-04-30 (pt.), bez przesunięcia; korekta = 2027-04-30 + 1 mies. → 2027-05-31."
+
+[sprawdzenie.ustalenia]
+"uznane_za_zlozone" = 2027-04-20
+"ostatni_dzien" = 2027-04-30
+"termin_korekty_opp" = 2027-05-31
+"w_terminie" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 3 i § 5."

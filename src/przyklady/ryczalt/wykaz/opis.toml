@@ -1,32 +1,32 @@
-pytanie = "Czy składnik majątku wchodzi do wykazu środków trwałych i wartości niematerialnych w ryczałcie i czy wpis ma dane wymagane przepisami? Stan liczy się na dzień wprowadzenia do wykazu."
+pytanie = "Czy składnik majątku wchodzi do wykazu środków trwałych i wartości niematerialnych w ryczałcie i czy wpis ma dane wymagane przepisami? Stan liczy się na dzień wprowadzenia do wykazu. Wpisy od 1.01.2022 do 31.12.2025 ocenia się według DU/2021/2414 § 12, a wpisy od 1.01.2026 według DU/2025/1294 § 8. Program zna oba rozporządzenia, więc dzień z lat 2022 do 2025 nie jest powodem odmowy."
 dzien = "dzien_zdarzenia"
 
 [pola]
 rodzaj = "rodzaj składnika: RUCHOMY, PRAWO_LUB_NIERUCHOMOSC albo MIESZKALNY"
-grupa = "grupa składnika: SRODEK_TRWALY, NISKOCENNY, KROTKOTRWALY, SPOLDZIELCZE_UZYTKOWE albo PO_LEASINGU"
+grupa = "grupa składnika podana przez podatnika: SRODEK_TRWALY, NISKOCENNY (wartość początkowa do 10 000 zł, bez amortyzacji), KROTKOTRWALY, SPOLDZIELCZE_UZYTKOWE albo PO_LEASINGU"
 sposob = "sposób uzyskania: NABYCIE albo WYTWORZENIE"
 niematerialny = "składnik jest wartością niematerialną i prawną"
 amortyzowany = "składnik podlega amortyzacji; fałsz dla gruntu. amortyzowany = false nie wyłącza gruntu z wykazu."
 wartosc_z_art_22g_ust_10 = "odpowiedź, czy spółdzielcze prawo ma wartość z art. 22g ust. 10 PIT; brak, gdy nie udzielono odpowiedzi"
 przyjeto = "dzień przyjęcia do używania"
-wprowadzono = "dzień wpisu do wykazu"
-okreslenie = "określenie składnika; brak, gdy nie podano"
-kst = "symbol KŚT; brak, gdy nie podano albo gdy składnik jest wartością niematerialną"
-wartosc_poczatkowa = "wartość początkowa w złotych; brak, gdy nie podano"
-stawka_amortyzacji = "stawka amortyzacyjna; brak, gdy składnik nie jest amortyzowany albo nie podano"
-numer_dokumentu = "numer dokumentu przyjęcia do używania; brak, gdy nie podano"
-rodzaj_dokumentu = "rodzaj dokumentu stwierdzającego nabycie albo wytworzenie; brak, gdy nie podano"
-data_uzyskania = "dzień nabycia albo wytworzenia; brak, gdy nie podano"
+wprowadzono = "dzień wpisu do wykazu; od niego zależy, które dane są wymagane"
+okreslenie = "określenie składnika, wymagane zawsze; brak, gdy nie podano"
+kst = "symbol KŚ, wymagany zawsze poza wartością niematerialną; brak, gdy nie podano"
+wartosc_poczatkowa = "wartość początkowa w złotych, wymagana zawsze, także przy NISKOCENNY; brak, gdy nie podano"
+stawka_amortyzacji = "stawka amortyzacyjna, wymagana tylko przy amortyzowany = true; brak, gdy nie podano"
+numer_dokumentu = "numer dokumentu przyjęcia do używania, wymagany tylko przy wpisie od 1.01.2026; brak, gdy nie podano"
+rodzaj_dokumentu = "rodzaj dokumentu nabycia albo wytworzenia; przy NABYCIE wymagany zawsze, przy WYTWORZENIE tylko przy wpisie od 1.01.2026; brak, gdy nie podano"
+data_uzyskania = "dzień nabycia albo wytworzenia; przy NABYCIE wymagany zawsze, przy WYTWORZENIE tylko przy wpisie od 1.01.2026; brak, gdy nie podano"
 
 [kwoty]
 
 [ustalenia]
-podlega = "składnik wchodzi do wykazu. Składnik do 10 000 zł wchodzi do wykazu, gdy grupa to SRODEK_TRWALY (wybór podatnika); NISKOCENNY (tylko do 10 000 zł) nie wchodzi. Odczyt art. 22d ust. 2 jest sporny."
+podlega = "składnik wchodzi do wykazu i ma wymagane dane. Składnik do 10 000 zł wchodzi, gdy grupa to SRODEK_TRWALY (wybór podatnika). NISKOCENNY z podaną wartością do 10 000 zł, KROTKOTRWALY, PO_LEASINGU i MIESZKALNY nie wchodzą, a ich pozostałych danych się nie sprawdza. Odczyt art. 22d ust. 2 jest sporny."
 
 [odmowy]
 "ryczalt.brak_odpowiedzi" = "brak odpowiedzi na pytanie o spółdzielcze prawo do lokalu użytkowego"
 "ryczalt.inna_ksiega" = "firma nie prowadzi ewidencji przychodów ryczałtu"
-"ryczalt.wykaz_brak_danych" = "w wpisie brakuje danej wymaganej dla wpisu do wykazu"
+"ryczalt.wykaz_brak_danych" = "brakuje wymaganej danej. Pole odmowy to pierwsza brakująca w kolejności: okreslenie, kst, wartosc_poczatkowa, stawka_amortyzacji, numer_dokumentu, rodzaj_dokumentu, data_uzyskania. Przy NISKOCENNY odmowa pada tylko za brak wartosc_poczatkowa."
 "ryczalt.wykaz_niskocenny_ponad_prog" = "składnik niskocenny o wartości początkowej powyżej 10 000 zł, zamiast wyłączenia z wykazu (art. 22d ust. 1 PIT)"
 
 [[watpliwosc]]

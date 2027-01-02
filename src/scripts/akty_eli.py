@@ -37,6 +37,7 @@ from pathlib import Path
 from _jednostki import (
     data_zmiany_z_artykulu,
     jednostka_nieobecna,
+    normalizuj_zrodlo,
     podstawy_danych,
     podstawy_regul,
     popraw_magazyn,
@@ -1312,13 +1313,18 @@ def _sklej(odcinki: list[_Odcinek]) -> list[Wersja] | str:
 
 
 def _ta_sama_wersja(stare: tuple[Wersja, ...], nowe: tuple[Wersja, ...]) -> bool:
-    """Czy zapisane wersje i odczytane są te same: daty, ELI i treść bez białych znaków i nagłówka `§`."""
+    """Czy zapisane wersje i odczytane są te same: daty, ELI i treść bez białych znaków i nagłówka `§`.
+
+    Zapisana treść musi mieć postać po `normalizuj_zrodlo`, bo tak zapisuje się brzmienie z tekstu. Zapis z
+    resztką z PDF, np. spacją na końcu wiersza, nie różni się treścią, więc bez tego warunku nigdy by się nie poprawił.
+    """
     return len(stare) == len(nowe) and all(
         a.od == b.od
         and a.do == b.do
         and a.stan_prawny == b.stan_prawny
         and a.eli_tekstu == b.eli_tekstu
         and _tresc_bez_bialych(a.tresc) == _tresc_bez_bialych(b.tresc)
+        and normalizuj_zrodlo(a.tresc).strip() == a.tresc
         for a, b in zip(stare, nowe)
     )
 

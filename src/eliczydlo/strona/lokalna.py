@@ -228,7 +228,7 @@ def uruchom_lokalna(
         _wypisz(wyjscie, {"wersja": 1, "odmowa": _slownik_odmowy(ODMOWA_JUZ_DZIALA)})
         return 1
     try:
-        return _prowadz(ust, wejscie, wyjscie, stan)
+        return _prowadz(ust, nowe_ksiegi, wejscie, wyjscie, stan)
     finally:
         blokada.close()
 
@@ -307,7 +307,7 @@ def _kopie_dzienne(ust: UstawieniaStrony, stop: threading.Event, sr: Srodowisko)
             )
 
 
-def _prowadz(ust: UstawieniaStrony, wejscie: BinaryIO, wyjscie: TextIO, stan: Path) -> int:
+def _prowadz(ust: UstawieniaStrony, nowe_ksiegi: bool, wejscie: BinaryIO, wyjscie: TextIO, stan: Path) -> int:
     # Firmę z configu ustala się przed startem serwera, żeby zadania w tle już widziały rejestr po dopisaniu.
     firma = _firma_startowa(ust)
     # Start z configu omija wybór firmy na liście, więc znacznik uzupełnia się tu, tak jak przy otwarciu firmy.
@@ -325,7 +325,7 @@ def _prowadz(ust: UstawieniaStrony, wejscie: BinaryIO, wyjscie: TextIO, stan: Pa
     bilety = Bilety()
     klucz = secrets.token_urlsafe(32)
     koniec = Koniec()
-    app = zbuduj_lokalna(ust, sr, bilety, klucz, koniec, firma=firma)
+    app = zbuduj_lokalna(ust, sr, bilety, klucz, koniec, firma=firma, nowe_ksiegi=nowe_ksiegi)
     # Bilet jest w adresie żądania, więc serwer i dziennik dostępu ustawia wspólny moduł dziennika.
     serwer = serwer_uvicorn(app)
     watek_serwera = threading.Thread(
@@ -387,6 +387,7 @@ def zbuduj_lokalna(
     *,
     ekrany: tuple[Ekran, ...] = EKRANY,
     firma: FirmaStartowa = BRAK_FIRMY,
+    nowe_ksiegi: bool = False,
 ) -> FastAPI:
     """Aplikacja strony lokalnej. Program i testy przepływu składają ją tą samą drogą.
 
@@ -398,7 +399,7 @@ def zbuduj_lokalna(
     podlacz_start(app, ust, koniec.zakoncz)
     podlacz_dotychczasowy(app, ust, koniec.zakoncz)
     podlacz_przelaczenie(app, ust, koniec.zakoncz)
-    _podlacz_trasy(app, ust, bilety, sesje, klucz, koniec.zakoncz, firma)
+    _podlacz_trasy(app, ust, bilety, sesje, klucz, koniec.zakoncz, firma, nowe_ksiegi)
     return app
 
 
@@ -454,6 +455,7 @@ def _podlacz_trasy(
     klucz: str,
     zamknij: Callable[[], None],
     firma: FirmaStartowa = BRAK_FIRMY,
+    nowe_ksiegi: bool = False,
 ) -> None:
     # Wiersz poleceń zamyka program i pyta o bilet z kluczem w nagłówku, bez ciasteczka. Musi to być przed strazami sesji.
     app.add_middleware(_WejsciaZKluczem, klucz=klucz, origin=ust.origin, bilety=bilety, zamknij=zamknij)
@@ -463,7 +465,7 @@ def _podlacz_trasy(
         if not bilety.zuzyj(request.query_params.get("bilet", "")):
             return strona_odmowy(request, ODMOWA_ZLY_BILET, 403)
         odpowiedz = HTMLResponse(
-            _strona_startu(_adres_po_starcie(ust, firma)), headers={"Referrer-Policy": "no-referrer"}
+            _strona_startu(_adres_po_starcie(ust, firma, nowe_ksiegi)), headers={"Referrer-Policy": "no-referrer"}
         )
         # Ciasteczko bez `Secure`: strona lokalna działa po zwykłym http na pętli zwrotnej.
         odpowiedz.set_cookie(
@@ -482,12 +484,15 @@ def _podlacz_trasy(
         return HTMLResponse("<!doctype html><meta charset=\"utf-8\"><p>Program został zakończony. Kartę można zamknąć.</p>")
 
 
-def _adres_po_starcie(ust: UstawieniaStrony, firma: FirmaStartowa) -> str:
+def _adres_po_starcie(ust: UstawieniaStrony, firma: FirmaStartowa, nowe_ksiegi: bool) -> str:
     # Kopia nie czyta stanu bazy z configu, więc przekierowanie firmy jej nie dotyczy i wraca na `/`.
     if firma.powod:
         return f"/firmy?powod={firma.powod}"
     if firma.wpis is None or ust.tryb is Tryb.KOPIA:
         return "/"
+    # Ramka wskazuje nowe księgi po przełączeniu albo przy zleceniu, a wynik stoi na tym ekranie, nie na przekierowaniu firmy
+    if nowe_ksiegi and ust.tryb is Tryb.LOKALNY:
+        return f"/firmy/{firma.wpis.id}/nowe-ksiegi"
     return przekierowanie_firmy(firma.wpis) or "/"
 
 

@@ -982,6 +982,8 @@
 .tabela td,
 .zestawienie td {
   border-top: 1px solid var(--linia);
+  /* Wiersz ma 36 px: linia tekstu 24 px i po 6 px nad i pod nią, bo 8 px dawałoby około 41 px */
+  padding-block: calc((var(--wiersz) - var(--wysokosc-2)) / 2);
 }
 
 .zestawienie th,

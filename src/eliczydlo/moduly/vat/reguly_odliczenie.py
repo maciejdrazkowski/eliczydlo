@@ -62,6 +62,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "vat.brak_prawa_z_oryginalu",
     "vat.brak_warunkow_korekty",
     "vat.brak_przyczyny_zwiekszenia",
+    "vat.korekta_zmiana_przed_oddaniem",
 )
 
 _NAZWA_KOREKTY = "Trzeba skorygować VAT z zakupu"
@@ -227,6 +228,18 @@ def _ponad_prog(r: Rachunek, d: DaneKorekty, podatek: Kwota, nabycie: bool) -> O
     lata = r.przepis(_KLUCZE_LAT[d.rodzaj])
     rok_konca = r.suma("rok_konca", "Ostatni rok korekty", rok_oddania, lata, przepisy=(VAT_91_2,))
     rok_zmiany = r.dana("rok_pierwszej_korekty", "Rok zmiany prawa", d.rok_pierwszej_korekty, Jednostka.LATA)
+    if r.porownaj(
+        "zmiana_przed_oddaniem", "Zmiana prawa przed rokiem oddania", rok_zmiany, Relacja.MNIEJSZE, rok_oddania,
+        (VAT_91_2,),
+    ):
+        # Okres korekty liczy się od roku oddania, więc zmiana przed tym rokiem nie daje lat z tej samej arytmetyki.
+        raise _odmowa(
+            "vat.korekta_zmiana_przed_oddaniem",
+            "Zmiana prawa była przed rokiem oddania do używania, a program nie liczy takiej korekty.",
+            "Zmiana przed oddaniem wymaga rozstrzygnięcia poza programem, na przykład z doradcą podatkowym.",
+            "rok_pierwszej_korekty",
+            (VAT_91_2,),
+        )
     if not r.porownaj(
         "okres_korekty_trwa", "Okres korekty jeszcze trwa", rok_zmiany, Relacja.MNIEJSZE, rok_konca, (VAT_91_2,)
     ):
@@ -287,15 +300,16 @@ def korekta_zmiany_prawa(r: Rachunek, d: DaneKorekty) -> Obliczenie:
             "jednorazowo",
             (VAT_91_7E,),
         )
-    if d.odliczono_przy_zakupie is None:
+    # Stan przed tą zmianą, czyli po wcześniejszych korektach, art. 91 ust. 7a. Przy pierwszej zmianie to stan z zakupu.
+    if d.odliczono_przed_zmiana is None:
         raise _odmowa(
             "vat.brak_odpowiedzi_o_odliczeniu",
-            "Nie wiadomo, czy VAT z tego zakupu był odliczony.",
-            "Zaznacz, czy VAT odliczono przy zakupie.",
-            "odliczono_przy_zakupie",
+            "Nie wiadomo, czy VAT z tego zakupu był odliczony przed tą zmianą.",
+            "Zaznacz, czy VAT był odliczony tuż przed tą zmianą.",
+            "odliczono_przed_zmiana",
             (VAT_91_7,),
         )
-    odliczono = d.odliczono_przy_zakupie
+    odliczono = d.odliczono_przed_zmiana
     if (nabycie and odliczono) or (not nabycie and not odliczono):
         return _bez_korekty_zmiany(r, "Zmiana prawa nie zmienia odliczonego VAT, więc korekty nie ma.", (VAT_91_7,))
     podatek = r.dana("podatek", "VAT z faktury zakupu", d.podatek, Jednostka.ZL)

@@ -21,7 +21,6 @@ from eliczydlo.moduly.ksiegi.podstawy import (
     DEKRETACJA,
     KORYGUJACE,
     KURS,
-    OD,
     PODWOJNY,
     TRESC,
     W_WALUCIE,
@@ -41,6 +40,9 @@ from eliczydlo.silnik.slad import Kwota, Obliczenie
 from eliczydlo.silnik.wybor import Gdy, Wiersz, Wybor
 
 _GROSZ = Decimal("0.01")
+
+# Dekret zaczyna się od stanu prawnego 2.11.2022, od którego akty.toml ma tekst ustawy o rachunkowości z cytowanymi przepisami.
+OD = date(2022, 11, 2)
 
 KODY_ODMOW: tuple[str, ...] = (
     "ksiegi.dekret_niepelny",

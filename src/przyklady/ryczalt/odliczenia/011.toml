@@ -392,28 +392,6 @@ eli = "DU/1998/930"
 jednostka = "art. 11 ust. 3a"
 cytat = "Podatnik uzyskujący przychody wymienione w art. 6 ust. 1, opłacający ryczałt od przychodów ewidencjonowanych, może odliczyć od tych przychodów wydatki określone w art. 26hd ust. 1 i 2 ustawy o podatku dochodowym"
 
-[sprawdzenie]
-sesja = "B89"
-dzien = 2027-01-02
-skrot = "3127363d5a2c478cb53c6c202d3096bda6b29528d3011244c01e2448d9370861"
-podstawy = ["DU/1998/930 art. 6 ust. 1", "DU/1998/930 art. 11 ust. 1", "DU/1991/350 art. 26 ust. 1 pkt 2", "DU/1991/350 art. 26hb ust. 1, 7", "DU/1998/930 art. 11 ust. 1-2"]
-rachunek = "Przychód od początku roku: D_30 1000.00. Odliczono: spoleczne 300.00, zabytki 700.00. Po odliczeniach: D_30 0.00."
-
-[sprawdzenie.wynik]
-"uzyte.strata_dzialalnosci" = "0"
-"uzyte.strata_najmu" = "0"
-"uzyte.spoleczne" = "300"
-"uzyte.skladki_zagraniczne" = "0"
-"uzyte.zwrot_swiadczen" = "0"
-"uzyte.osobiste_pit" = "0"
-"uzyte.zdrowotna" = "0"
-"uzyte.terminal" = "0"
-"uzyte.zabytki" = "700.0"
-"uzyte.termomodernizacja" = "0"
-"dostepne_dzialalnosci" = "700.0"
-"dostepne_ogolne" = "700.0"
-"po_odliczeniach.D_30" = "0"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 9 ust. 3; DU/1998/930 art. 11 ust. 1a; DU/1998/930 art. 11 ust. 3a; DU/1998/930 art. 21 ust. 3. Tylko drugi rachunek podaje: DU/1991/350 art. 26 ust. 1 pkt 2; DU/1991/350 art. 26hb ust. 1, 7; DU/1998/930 art. 11 ust. 1-2; DU/1998/930 art. 6 ust. 1."

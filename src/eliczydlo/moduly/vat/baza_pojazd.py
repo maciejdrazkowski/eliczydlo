@@ -38,6 +38,20 @@ class ZakupPojazdu:
     proporcja: Decimal | None
 
 
+@dataclass(frozen=True, slots=True)
+class ZmianaPojazdu:
+    # Zmiana przeznaczenia z ewidencji. Czynna to taka, której nie cofnięto i która sama nie jest cofnięciem.
+    id: int
+    pojazd_id: int
+    faktura_zakupu_id: int
+    data_zmiany: date
+    prawo: PrawoOdliczenia
+    proporcja: Decimal
+    podstawa: PodstawaPelnego
+    data_vat26: date | None
+    czynna: bool
+
+
 def _data(dzien: date | None) -> str | None:
     return None if dzien is None else dzien.isoformat()
 
@@ -136,11 +150,11 @@ def zakup(conn: sqlite3.Connection, pojazd_id: int) -> ZakupPojazdu | None:
 
 
 def przeslanie_jpk(conn: sqlite3.Connection, okres: Okres) -> date | None:
-    # Pierwsza przyjęta wysyłka produkcyjnego JPK_V7M za miesiąc. Próba testowa nie liczy się jako przesłanie.
+    # Pierwsza przyjęta wysyłka produkcyjnego JPK_V7M albo JPK_V7K za miesiąc. Próba testowa nie liczy się jako przesłanie.
     rekord: tuple[str | None] = conn.execute(
         """SELECT MIN(date(w.wyslano)) FROM wysylka AS w JOIN deklaracja AS d ON d.id = w.deklaracja_id
            WHERE w.kanal = 'JPK' AND w.srodowisko = 'prod' AND w.wynik = 'przyjete'
-             AND d.rodzaj = 'JPK_V7M' AND d.od = ? AND d."do" = ?""",
+             AND d.rodzaj IN ('JPK_V7M', 'JPK_V7K') AND d.od = ? AND d."do" = ?""",
         (okres.od.isoformat(), okres.do.isoformat()),
     ).fetchone()
     return None if rekord[0] is None else date.fromisoformat(rekord[0])
@@ -172,3 +186,118 @@ def zapisz_zmiane(
         ),
     )
     return int(kursor.lastrowid or 0)
+
+
+def _zmiana(rekord: tuple[int, int, int, str, str, str, str, str | None, int]) -> ZmianaPojazdu:
+    id_, pojazd_id, faktura_id, dzien, prawo, proporcja, podstawa, vat26, czynna = rekord
+    return ZmianaPojazdu(
+        id=id_,
+        pojazd_id=pojazd_id,
+        faktura_zakupu_id=faktura_id,
+        data_zmiany=date.fromisoformat(dzien),
+        prawo=PrawoOdliczenia[prawo.upper()],
+        proporcja=Decimal(proporcja),
+        podstawa=_podstawa(podstawa),
+        data_vat26=None if vat26 is None else date.fromisoformat(vat26),
+        czynna=bool(czynna),
+    )
+
+
+_ZMIANA_SELECT = (
+    "SELECT z.id, pf.pojazd_id, z.faktura_zakupu_id, z.data_zmiany, z.prawo_do_odliczenia, z.proporcja, "
+    "z.podstawa_pelnego, z.data_vat26, "
+    "z.cofa_id IS NULL AND NOT EXISTS (SELECT 1 FROM vat_zmiana_przeznaczenia c WHERE c.cofa_id = z.id) "
+    "FROM vat_zmiana_przeznaczenia AS z JOIN vat_pojazd_faktura AS pf ON pf.faktura_zakupu_id = z.faktura_zakupu_id"
+)
+
+
+def zmiana(conn: sqlite3.Connection, zmiana_id: int) -> ZmianaPojazdu | None:
+    rekord: tuple[int, int, int, str, str, str, str, str | None, int] | None = conn.execute(
+        f"{_ZMIANA_SELECT} WHERE z.id = ?", (zmiana_id,)
+    ).fetchone()
+    return None if rekord is None else _zmiana(rekord)
+
+
+def prawo_zmiany(conn: sqlite3.Connection, pojazd_id: int, dzien: date | None) -> PrawoOdliczenia | None:
+    # Stan pojazdu to ostatnia czynna zmiana z dnia albo wcześniejsza. Bez dnia liczy się ostatnia ze wszystkich.
+    rekord: tuple[str] | None = conn.execute(
+        """SELECT z.prawo_do_odliczenia FROM vat_zmiana_przeznaczenia AS z
+           JOIN vat_pojazd_faktura AS pf ON pf.faktura_zakupu_id = z.faktura_zakupu_id
+           WHERE pf.pojazd_id = ? AND z.cofa_id IS NULL
+             AND NOT EXISTS (SELECT 1 FROM vat_zmiana_przeznaczenia c WHERE c.cofa_id = z.id)
+             AND (? IS NULL OR z.data_zmiany <= ?)
+           ORDER BY z.data_zmiany DESC, z.id DESC LIMIT 1""",
+        (pojazd_id, _data(dzien), _data(dzien)),
+    ).fetchone()
+    return None if rekord is None else PrawoOdliczenia[rekord[0].upper()]
+
+
+def czy_ostatnia_czynna(conn: sqlite3.Connection, zmiana_pojazdu: ZmianaPojazdu) -> bool:
+    # Cofa się tylko ostatnią czynną zmianę, bo późniejsza zmiana liczy się od udziału po wcześniejszej.
+    rekord: tuple[int] | None = conn.execute(
+        """SELECT 1 FROM vat_zmiana_przeznaczenia AS z
+           JOIN vat_pojazd_faktura AS pf ON pf.faktura_zakupu_id = z.faktura_zakupu_id
+           WHERE pf.pojazd_id = ? AND z.cofa_id IS NULL
+             AND NOT EXISTS (SELECT 1 FROM vat_zmiana_przeznaczenia c WHERE c.cofa_id = z.id)
+             AND (z.data_zmiany > ? OR (z.data_zmiany = ? AND z.id > ?)) LIMIT 1""",
+        (
+            zmiana_pojazdu.pojazd_id,
+            zmiana_pojazdu.data_zmiany.isoformat(),
+            zmiana_pojazdu.data_zmiany.isoformat(),
+            zmiana_pojazdu.id,
+        ),
+    ).fetchone()
+    return rekord is None
+
+
+def czynne_zmiany_w_miesiacu(conn: sqlite3.Connection, zmiana_pojazdu: ZmianaPojazdu) -> int:
+    rekord: tuple[int] = conn.execute(
+        """SELECT COUNT(*) FROM vat_zmiana_przeznaczenia AS z
+           WHERE z.faktura_zakupu_id = ? AND substr(z.data_zmiany, 1, 7) = ?
+             AND z.cofa_id IS NULL
+             AND NOT EXISTS (SELECT 1 FROM vat_zmiana_przeznaczenia c WHERE c.cofa_id = z.id)""",
+        (zmiana_pojazdu.faktura_zakupu_id, zmiana_pojazdu.data_zmiany.isoformat()[:7]),
+    ).fetchone()
+    return rekord[0]
+
+
+def korekty_zmiany(conn: sqlite3.Connection, zmiana_pojazdu: ZmianaPojazdu, dowod: str) -> tuple[int, ...]:
+    # Korekta zmiany to czynny wpis z tym dowodem i miesiącem zmiany. Bez kwoty korekty wpisu nie ma.
+    rekordy: list[tuple[int]] = conn.execute(
+        f"""SELECT w.id FROM {sql_czynne("vat_wpis")} AS w
+            WHERE w.rodzaj = 'korekta_naliczonego' AND w.faktura_zakupu_id = ? AND w.okres = ? AND w.dowod = ?
+              AND w.rodzaj_zapisu <> 'storno'
+              AND NOT EXISTS (SELECT 1 FROM vat_wpis c WHERE c.koryguje_id = w.id AND c.rodzaj_zapisu = 'storno')
+            ORDER BY w.id""",
+        (zmiana_pojazdu.faktura_zakupu_id, zmiana_pojazdu.data_zmiany.isoformat()[:7], dowod),
+    ).fetchall()
+    return tuple(rekord[0] for rekord in rekordy)
+
+
+def zapisz_cofniecie(conn: sqlite3.Connection, zmiana_pojazdu: ZmianaPojazdu, powod: str, teraz: datetime) -> int:
+    # Cofnięcie to osobny wiersz z `cofa_id`, a zmiana zostaje. Pola kopiuje się z cofniętej zmiany.
+    kursor = conn.execute(
+        "INSERT INTO vat_zmiana_przeznaczenia "
+        "(faktura_zakupu_id, data_zmiany, prawo_do_odliczenia, proporcja, podstawa_pelnego, data_vat26, "
+        "cofa_id, powod_cofniecia, utworzono) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            zmiana_pojazdu.faktura_zakupu_id,
+            zmiana_pojazdu.data_zmiany.isoformat(),
+            zmiana_pojazdu.prawo.name.lower(),
+            _tekst(zmiana_pojazdu.proporcja),
+            zmiana_pojazdu.podstawa.name.lower(),
+            _data(zmiana_pojazdu.data_vat26),
+            zmiana_pojazdu.id,
+            powod,
+            teraz.isoformat(),
+        ),
+    )
+    return int(kursor.lastrowid or 0)
+
+
+def wycofaj(conn: sqlite3.Connection, pojazd_id: int, teraz: datetime) -> bool:
+    # Wycofany pojazd zostaje w ewidencji, a jego numer zwalnia się dla nowego wiersza.
+    kursor = conn.execute(
+        "UPDATE vat_pojazd SET wycofano = ? WHERE id = ? AND wycofano IS NULL", (teraz.isoformat(), pojazd_id)
+    )
+    return kursor.rowcount == 1

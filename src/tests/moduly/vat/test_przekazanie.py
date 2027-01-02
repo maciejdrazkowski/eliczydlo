@@ -191,6 +191,13 @@ def test_8_08_pojazd_z_odliczeniem_50_procent_nie_podlega(k: Kontekst) -> None:
     assert wynik.wpis_id is None
 
 
+def test_8_08_uzycie_towaru_na_cele_firmowe_nie_podlega_opodatkowaniu(k: Kontekst) -> None:
+    # Użycie towaru z firmy na cele firmowe nie jest użyciem z art. 8 ust. 2 pkt 1, więc VAT nie trafia do wpisu.
+    wynik = _zapisz(k, RodzajPrzekazania.UZYCIE_TOWARU, wartosc=Decimal(1000), cel_firmowy=True)
+    assert wynik.wpis_id is None
+    assert _podatek(wynik) == Decimal(0)
+
+
 def test_8_09_usluga_na_cele_osobiste_koszt_100_daje_23(k: Kontekst) -> None:
     wynik = _zapisz(k, RodzajPrzekazania.USLUGA_CELE_OSOBISTE, wartosc=Decimal(100))
     assert _podatek(wynik) == Decimal("23.00")

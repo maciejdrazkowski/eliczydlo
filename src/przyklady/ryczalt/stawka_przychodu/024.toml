@@ -75,15 +75,3 @@ stawka = "0.17"
 [autor]
 sesja = "208-R1-PrzykladyRyczalt"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B45"
-dzien = 2027-01-02
-skrot = "c6057a0330785383256bdef707e012ea09bdeb712aab968e4000ec11ab43a75d"
-podstawy = ["DU/1998/930 art. 12 ust. 1 pkt 1"]
-rachunek = "100.00 × 17 % (wolne zawody) = 17.00, bez limitu."
-
-[sprawdzenie.wynik]
-"przychod_podstawowy" = "100.00"
-"przychod_nadwyzka" = "0.00"
-"stawka" = "0.17"

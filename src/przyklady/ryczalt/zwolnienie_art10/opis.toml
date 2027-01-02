@@ -1,4 +1,4 @@
-pytanie = "Czy przychód z ryczałtu jest zwolniony z podatku jako zwolnienie z art. 10 ustawy o ryczałcie i ile się zwalnia? Stan liczy się na dzień przychodu, bo lista zwolnień zmienia się od 1.11.2024."
+pytanie = "Czy przychód z ryczałtu jest zwolniony z podatku jako zwolnienie z art. 10 ustawy o ryczałcie i ile się zwalnia? Stan liczy się na dzień przychodu. Program zna listę od 11.04.2024, a od 1.11.2024 dołącza do niej tylko pkt 160."
 dzien = "dzien_zdarzenia"
 
 [pola]

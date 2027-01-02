@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import date
 
 from eliczydlo.moduly.rdzen import usluga_zapisy as rdzen_usluga_zapisy
-from eliczydlo.moduly.vat.baza_kurs import byla_dochodowa, zasada_na
+from eliczydlo.moduly.vat.baza_kurs import poczatek_po_dochodowej, zasada_na
 from eliczydlo.moduly.vat.dane_kurs import (
     KLUCZ_ZASADY,
     DaneKursu,
@@ -51,7 +51,7 @@ def zmien_zasade_kursu(k: Kontekst, p: ZmienZasadeKursu) -> ZmienionaZasada:
         obecna=obecna,
         nowa=p.zasada,
         obecna_od=obecna_od,
-        byla_dochodowa=byla_dochodowa(k.conn, obecna_od),
+        poczatek_po_dochodowej=poczatek_po_dochodowej(k.conn, obecna_od),
         wniosek=p.wniosek,
     )
     o = policz(WYBOR_ZMIANA_ZASADY, dane, cechy=k.firma.na_dzien(p.wniosek), na_dzien=p.wniosek, przepisy=k.przepisy)

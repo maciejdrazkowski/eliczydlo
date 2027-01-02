@@ -10,6 +10,7 @@ opodatkowanie = "CIT_ESTONSKI"
 vat = "CZYNNY"
 
 [dane]
+zaakceptowane_automatycznie = true
 termin_platnosci = 2027-04-30
 zaplacono = 2027-04-30
 
@@ -71,7 +72,7 @@ podstawy = [4]
 [[rachunek]]
 krok = "bez_odsetek"
 dzialanie = "ustal"
-z = ["dane.zaplacono", "dane.termin_platnosci"]
+z = ["dane.zaplacono", "dane.termin_platnosci", "dane.zaakceptowane_automatycznie"]
 wynik = true
 podstawy = [2]
 

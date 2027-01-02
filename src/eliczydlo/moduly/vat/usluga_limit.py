@@ -7,13 +7,13 @@ Kwoty liczą reguły z `reguly_zwolnienie.py`. Zapisy idą w otwartej transakcji
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from eliczydlo.moduly.faktury import usluga_odczyt as faktury_odczyt
 from eliczydlo.moduly.faktury.usluga_odczyt import SprzedazZFaktury
 from eliczydlo.moduly.rdzen import usluga_firma, usluga_zapisy
-from eliczydlo.moduly.rdzen.dane_firma import StatusRejestracji
+from eliczydlo.moduly.rdzen.dane_firma import ProfilVat, StatusRejestracji
 from eliczydlo.moduly.rdzen.dane_zapisy import KwotaWpisana, Oswiadczenie
 from eliczydlo.moduly.vat import baza_limit
 from eliczydlo.moduly.vat import usluga_wpis
@@ -80,6 +80,9 @@ KODY_ODMOW: tuple[str, ...] = (
 )
 
 _RODZAJ_SUMY = "vat_sprzedaz_roku"
+# Pole ewidencji K_10 to sprzedaż zwolniona z art. 43. Art. 113 ust. 2 pkt 2 wyłącza ją z limitu tylko
+# w części, więc bez oznaczenia rodzaju nie wiadomo, czy wchodzi.
+_POLE_ZWOLNIONE = "K_10"
 _KOD_SUMY = "SUMA"
 _RODZAJ_BEZ_FAKTUR = "vat_sprzedaz_bez_faktur"
 _RODZAJ_ROZPOCZECIA = "vat_rozpoczecie"
@@ -179,6 +182,13 @@ def _rodzaj_wpisu(
         return RodzajCzynnosci.SRODEK_TRWALY
     if wpis.srodek_trwaly is None:
         uwagi.append(_UWAGA_SRODEK)
+    if wpis.pole == _POLE_ZWOLNIONE:
+        raise Odmowa(
+            kod="vat.brak_rodzaju_sprzedazy",
+            komunikat="Nie wiadomo, czy sprzedaż zwolniona wchodzi do limitu.",
+            co_dalej="Oznacz rodzaj tej sprzedaży.",
+            pole="zrodlo",
+        )
     if wpis.rodzaj is RodzajWpisu.PRZEMIESZCZENIE:
         return RodzajCzynnosci.PRZEMIESZCZENIE_WLASNYCH_TOWAROW_UE
     return RodzajCzynnosci.SPRZEDAZ_KRAJOWA
@@ -291,12 +301,16 @@ def czynnosci_roku(k: Kontekst, rok: int) -> CzynnosciRoku:
 # --- Pierwsza czynność i kompletność początku roku -------------------------------------------
 
 
-def _rozpoczecie(k: Kontekst, rok: int) -> Oswiadczenie | None:
-    # Oświadczenie może dotyczyć dnia z poprzedniego roku, więc szukamy w obu latach.
-    wpisy = usluga_zapisy.oswiadczenia(k, _RODZAJ_ROZPOCZECIA, Okres(date(rok - 1, 1, 1), date(rok, 12, 31)))
-    if not wpisy:
+def _rozpoczecie(k: Kontekst) -> Oswiadczenie | None:
+    # Dzień pierwszej sprzedaży jest jeden w życiu firmy i może leżeć w dowolnym roku,
+    # więc szukamy we wszystkich datach.
+    # Wpis z dniem wygrywa z wpisem „wcześniej”, bo ten drugi powstaje też bez dnia, z 1 stycznia bieżącego roku.
+    wpisy = usluga_zapisy.oswiadczenia(k, _RODZAJ_ROZPOCZECIA, Okres(date.min, date.max))
+    z_dniem = [wpis for wpis in wpisy if wpis.kod == _KOD_DZIEN]
+    wybrane = z_dniem or list(wpisy)
+    if not wybrane:
         return None
-    return max(wpisy, key=lambda wpis: wpis.od)
+    return max(wybrane, key=lambda wpis: wpis.od)
 
 
 def _pierwsza_czynnosc(wpis: Oswiadczenie) -> date | None:
@@ -389,7 +403,8 @@ def _cechy_limitu(k: Kontekst, rok: int) -> Cechy:
 
 
 def _limit_przepisu(k: Kontekst, rok: int) -> Decimal:
-    wartosc = k.przepisy.wartosc("vat.limit_zwolnienia", date(rok, 1, 1))
+    # Przepisy zwracają opakowanie `Wartosc`, a kwota siedzi w jego polu `wartosc`.
+    wartosc = k.przepisy.wartosc("vat.limit_zwolnienia", date(rok, 1, 1)).wartosc
     if not isinstance(wartosc, Decimal):
         raise ValueError("Limit zwolnienia z przepisów ma być kwotą, to błąd danych.")
     return wartosc
@@ -403,8 +418,8 @@ def _wylaczenia(k: Kontekst, rok: int) -> DaneWylaczen:
     wpisy = usluga_zapisy.oswiadczenia(k, RODZAJ_WYLACZENIE, Okres.rok(rok))
     if not wpisy:
         return DaneWylaczen(sprawdzono=None, czynnosci=())
-    if any(wpis.kod == KOD_BRAK for wpis in wpisy):
-        return DaneWylaczen(sprawdzono=True, czynnosci=())
+    # BRAK znaczy „sprawdzono, nie ma”, ale zapisany obok wyjątku go nie kasuje,
+    # bo kolejność zapisu nic nie zmienia.
     return DaneWylaczen(
         sprawdzono=True,
         czynnosci=tuple(
@@ -415,6 +430,7 @@ def _wylaczenia(k: Kontekst, rok: int) -> DaneWylaczen:
                 kod=Wylaczenie[wpis.kod],
             )
             for wpis in wpisy
+            if wpis.kod != KOD_BRAK
         ),
     )
 
@@ -496,7 +512,7 @@ def _miesiace(czynnosci: tuple[Czynnosc, ...], rok: int, na_dzien: date) -> tupl
 
 def limit_zwolnienia(k: Kontekst, p: PokazLimit) -> StanLimitu:
     rok = p.rok
-    wpis = _rozpoczecie(k, rok)
+    wpis = _rozpoczecie(k)
     if wpis is None:
         raise Odmowa(
             kod="vat.brak_pierwszej_czynnosci",
@@ -614,17 +630,36 @@ def _suma_wliczanych(czynnosci: tuple[Czynnosc, ...]) -> Decimal:
     )
 
 
-def _sprzedaz_roku_2025(k: Kontekst) -> Decimal | None:
-    # Brak danych za 2025 r. zostawia `None`, a reguła sama odmawia `vat.brak_sprzedazy_2025`.
+def _sprzedaz_roku_znana(k: Kontekst, rok: int) -> Decimal | None:
+    # Sprzedaż roku jest znana tylko wtedy, gdy rok ma dane i jego początek jest pewny albo suma jest wpisana jedną
+    # kwotą. Inaczej brakująca część roku zaniża wynik, więc zwracamy `None`, a wołający pokazuje, że kwota nieznana.
     try:
-        roku = czynnosci_roku(k, 2025)
+        biezacy = czynnosci_roku(k, rok)
+        poprzedni = czynnosci_roku(k, rok - 1)
     except Odmowa:
         return None
-    return _suma_wliczanych(roku.czynnosci)
+    if not biezacy.czynnosci:
+        return None
+    wpis = _rozpoczecie(k)
+    pierwsza = None if wpis is None else _pierwsza_czynnosc(wpis)
+    if not _ma_sume(biezacy) and not _znany_poczatek(pierwsza, rok, biezacy, poprzedni):
+        return None
+    return _suma_wliczanych(biezacy.czynnosci)
 
 
 def _kwota_tekst(kwota: Decimal) -> str:
     return f"{kwota:,.2f}".replace(",", " ").replace(".", ",")
+
+
+def _poczatek_czynnosci(k: Kontekst, profil: ProfilVat) -> date:
+    # Zmiana profilu, np. na kwartały, otwiera nowe okno bez zmiany statusu. Dzień utraty zwolnienia to więc początek
+    # ciągu okien czynnych, a nie początek okna, w którym leży dzień badania.
+    poczatek = profil.od
+    while True:
+        wczesniej = usluga_firma.profil_vat_na_dzien(k, poczatek - timedelta(days=1))
+        if wczesniej is None or wczesniej.status is not StatusRejestracji.CZYNNY:
+            return poczatek
+        poczatek = wczesniej.od
 
 
 def powrot(k: Kontekst, p: PokazPowrot) -> StanPowrotu:
@@ -637,13 +672,13 @@ def powrot(k: Kontekst, p: PokazPowrot) -> StanPowrotu:
             co_dalej=BRAK_POWROT_ZWOLNIONY.co_dalej,
             pole=None,
         )
-    utrata = profil.od
+    utrata = _poczatek_czynnosci(k, profil)
     przyczyna = _przyczyna_utraty(k, utrata)
-    wpis = _rozpoczecie(k, utrata.year)
+    wpis = _rozpoczecie(k)
     pierwsza = None
     if wpis is not None and wpis.kod == _KOD_DZIEN and wpis.od.year == utrata.year:
         pierwsza = wpis.od
-    sprzedaz = _sprzedaz_roku_2025(k) if utrata.year == 2025 else None
+    sprzedaz = _sprzedaz_roku_znana(k, 2025) if utrata.year == 2025 else None
     cechy = k.firma.na_dzien(p.dzien)
 
     czekanie = policz(
@@ -668,15 +703,25 @@ def powrot(k: Kontekst, p: PokazPowrot) -> StanPowrotu:
 
     rok_poprzedni = p.dzien.year - 1
     uwagi: list[str] = []
-    try:
-        suma_poprzedni = _suma_wliczanych(czynnosci_roku(k, rok_poprzedni).czynnosci)
-    except Odmowa:
+    # Przeszkody to warunki, których nie wolno pominąć w zdaniu wyniku: wyłączenie ze zwolnienia, nieznana sprzedaż
+    # poprzedniego roku albo sprzedaż ponad limit.
+    przeszkody: list[str] = []
+    if not _bool(wylaczenie, "zwolnienie_dostepne"):
+        przeszkody.append(f"firma wykonuje czynność wyłączoną ze zwolnienia ({_tekst(wylaczenie, 'powod_wylaczenia')})")
+    suma_poprzedni = _sprzedaz_roku_znana(k, rok_poprzedni)
+    if suma_poprzedni is None:
         uwagi.append(f"Powrót wymaga też sprzedaży za {rok_poprzedni} r. w limicie. Wpisz ją, bo nie jest znana.")
+        przeszkody.append(f"nie wiadomo, jaka była sprzedaż za {rok_poprzedni} r.")
     else:
         uwagi.append(
             f"Powrót wymaga też sprzedaży za {rok_poprzedni} r. w limicie: {_kwota_tekst(suma_poprzedni)} zł."
         )
-    return StanPowrotu(czekanie=czekanie, wylaczenie=wylaczenie, uwagi=tuple(uwagi))
+        # Próg 240 000 zł obowiązuje od 2026 r. i dotyczy też sprzedaży z 2025 r. (DU/2025/896 art. 2).
+        if suma_poprzedni > _limit_przepisu(k, 2026):
+            przeszkody.append(f"sprzedaż za {rok_poprzedni} r. przekroczyła limit")
+    return StanPowrotu(
+        czekanie=czekanie, wylaczenie=wylaczenie, uwagi=tuple(uwagi), przeszkody=tuple(przeszkody)
+    )
 
 
 # --- Zapisy ------------------------------------------------------------------------------------

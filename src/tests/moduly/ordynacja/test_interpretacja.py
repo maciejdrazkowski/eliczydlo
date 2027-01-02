@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.moduly.ordynacja import baza_interpretacja as baza
 from eliczydlo.moduly.ordynacja import usluga_interpretacja as usluga
 from eliczydlo.moduly.ordynacja.dane_interpretacja import (
     DaneMilczacej,
@@ -24,6 +25,7 @@ from eliczydlo.moduly.ordynacja.dane_interpretacja import (
 from eliczydlo.moduly.ordynacja.operacje_interpretacja import OPERACJE_INTERPRETACJI
 from eliczydlo.moduly.ordynacja.reguly_interpretacja import MILCZACA, OCHRONA, OPLATA
 from eliczydlo.przepisy.zbior import wczytaj
+from eliczydlo.silnik import dziennik
 from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, Opodatkowanie, StatusVat
 from eliczydlo.silnik.kontekst import Kontekst, Wejscie, Wykonawca
 from eliczydlo.silnik.licz import policz
@@ -320,3 +322,100 @@ def test_usluga_zamkniecie_wycofanie_i_powod(tmp_path: Path) -> None:
     assert _kod(lambda: usluga.wycofaj_interpretacje(k, WycofajInterpretacje(id=dodany.id, powod="Pomyłka"))) == (
         "ordynacja.interpretacja_nieznana"
     )
+
+
+def _dodaj_wniosek(k: Kontekst, znak: str) -> int:
+    dodany = usluga.dodaj_interpretacje(
+        k,
+        DodajInterpretacje(
+            znak=znak, zakres="Wynagrodzenie", zlozono=date(2026, 9, 10),
+            otrzymano=None, stany_faktyczne=1, dni_wylaczone=0,
+        ),
+    )
+    return dodany.id
+
+
+# Wniosek z 10.09.2026 ma termin 10.12.2026 (dni wyłączone 0). Przykład z recenzji: drugie uzupełnienie bez dat
+# nie kasuje wydania ani doręczenia z pierwszego.
+def test_uzupelnij_puste_pole_nie_kasuje_zapisanych_dat(tmp_path: Path) -> None:
+    k = _kontekst(tmp_path / "h.sqlite", datetime(2026, 12, 2, 12, tzinfo=UTC))
+    id_ = _dodaj_wniosek(k, "IPPB8.2026")
+    usluga.uzupelnij_interpretacje(
+        k,
+        UzupelnijInterpretacje(
+            id=id_, dni_wylaczone=0, otrzymano=None, wydano=date(2026, 12, 1),
+            doreczono=date(2026, 12, 8), zmieniono=None, rozliczenie=None,
+        ),
+    )
+    stan = usluga.uzupelnij_interpretacje(
+        k,
+        UzupelnijInterpretacje(
+            id=id_, dni_wylaczone=0, otrzymano=None, wydano=None, doreczono=None,
+            zmieniono=date(2027, 3, 15), rozliczenie=Rozliczenie.MIESIECZNE,
+        ),
+    )
+    wiersz = baza.wiersz(k.conn, id_)
+    assert wiersz is not None
+    assert wiersz.wydano == date(2026, 12, 1)
+    assert wiersz.doreczono == date(2026, 12, 8)
+    assert stan.opis == "Wydano interpretację."
+
+
+# Przykład z recenzji: samo doręczenie po terminie nie daje milczenia, bo termin liczy się od wydania.
+def test_uzupelnij_doreczenie_bez_wydania_odmowa(tmp_path: Path) -> None:
+    k = _kontekst(tmp_path / "i.sqlite", datetime(2026, 12, 15, 12, tzinfo=UTC))
+    id_ = _dodaj_wniosek(k, "IPPB9.2026")
+    bez_wydania = UzupelnijInterpretacje(
+        id=id_, dni_wylaczone=0, otrzymano=None, wydano=None,
+        doreczono=date(2026, 12, 14), zmieniono=None, rozliczenie=None,
+    )
+    with pytest.raises(Odmowa) as blad:
+        usluga.uzupelnij_interpretacje(k, bez_wydania)
+    assert blad.value.kod == "ordynacja.interpretacja_daty"
+    assert blad.value.pole == "wydano"
+    wiersz = baza.wiersz(k.conn, id_)
+    assert wiersz is not None
+    assert wiersz.doreczono is None
+
+    z_wydaniem = UzupelnijInterpretacje(
+        id=id_, dni_wylaczone=0, otrzymano=None, wydano=date(2026, 12, 4),
+        doreczono=date(2026, 12, 14), zmieniono=None, rozliczenie=None,
+    )
+    stan = usluga.uzupelnij_interpretacje(k, z_wydaniem)
+    assert stan.opis == "Wydano interpretację."
+
+    przed_wydaniem = UzupelnijInterpretacje(
+        id=id_, dni_wylaczone=0, otrzymano=None, wydano=date(2026, 12, 15),
+        doreczono=date(2026, 12, 14), zmieniono=None, rozliczenie=None,
+    )
+    with pytest.raises(Odmowa) as blad_daty:
+        usluga.uzupelnij_interpretacje(k, przed_wydaniem)
+    assert blad_daty.value.kod == "ordynacja.interpretacja_daty"
+    assert blad_daty.value.pole == "doreczono"
+
+
+# Dziennik ma surowe daty przed i po, żeby wydanie dało się odtworzyć z wpisu.
+def test_uzupelnij_dziennik_zapisuje_daty_przed_i_po(tmp_path: Path) -> None:
+    k = _kontekst(tmp_path / "j.sqlite", datetime(2026, 12, 9, 12, tzinfo=UTC))
+    id_ = _dodaj_wniosek(k, "IPPB10.2026")
+    usluga.uzupelnij_interpretacje(
+        k,
+        UzupelnijInterpretacje(
+            id=id_, dni_wylaczone=0, otrzymano=None, wydano=date(2026, 12, 1),
+            doreczono=None, zmieniono=None, rozliczenie=None,
+        ),
+    )
+    usluga.uzupelnij_interpretacje(
+        k,
+        UzupelnijInterpretacje(
+            id=id_, dni_wylaczone=0, otrzymano=None, wydano=None,
+            doreczono=date(2026, 12, 8), zmieniono=None, rozliczenie=None,
+        ),
+    )
+    ostatni = dziennik.wpisy_wiersza(k.conn, "interpretacja_indywidualna", id_)[-1]
+    assert ostatni.przed_json is not None
+    assert ostatni.po_json is not None
+    assert "2026-12-01" in ostatni.przed_json
+    assert "2026-12-01" in ostatni.po_json
+    assert "2026-12-08" not in ostatni.przed_json
+    assert "2026-12-08" in ostatni.po_json

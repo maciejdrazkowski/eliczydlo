@@ -125,7 +125,6 @@ operacja_w_programie = "JPK przygotujesz i wyślesz w dziale Rozliczenie, a wpł
 [[wyjscie]]
 numer = 6
 poczatek = "Po kontroli: złóż zaległą deklarację i t"
-dotyczy = [{ forma = ["SPOLKA_CYWILNA", "SPOLKA_ZOO"] }]
 operacja_w_programie = "JPK przygotujesz i wyślesz w dziale Rozliczenie, a wpłatę zapiszesz przy zobowiązaniu."
 
 [[warunek]]
@@ -303,6 +302,20 @@ tekst = "Ten JPK nie poszedł poza programem."
 fakt = "wyslano_poza_programem"
 rowne = ["nie"]
 ocenia = "CZLOWIEK"
+
+[[warunek_dodatkowy]]
+wyjscie = "w6"
+tekst = "Górna granica z przepisu; konkretny procent od oceny urzędu."
+fakt = ""
+rowne = []
+ocenia = "URZAD"
+
+[[warunek_dodatkowy]]
+wyjscie = "w6"
+tekst = "Nie dotyczy osoby fizycznej, która za ten sam czyn odpowiada z KKS."
+fakt = ""
+rowne = []
+ocenia = "URZAD"
 
 [[krok]]
 wyjscie = "w3"

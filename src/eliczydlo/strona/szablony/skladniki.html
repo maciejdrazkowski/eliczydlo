@@ -643,6 +643,25 @@
 </div>
 {%- endmacro %}
 
+{# Pole wyboru z listą odpowiedzi; pusta opcja to „wybierz”, a etykieta wskazuje pole po id. #}
+{% macro pole_wyboru(id, nazwa, etykieta, wybory) -%}
+<div class="pole pole-wybor">
+  <label for="{{ id }}">{{ etykieta }}</label>
+  <select id="{{ id }}" name="{{ nazwa }}">
+    <option value="">wybierz</option>
+    {% for w in wybory %}<option value="{{ w }}">{{ w }}</option>{% endfor %}
+  </select>
+</div>
+{%- endmacro %}
+
+{# Lista punktów zwykłym tekstem; `numerowana` daje listę numerowaną, a `kod` pisze każdy punkt w znaczniku code. #}
+{% macro lista_punktow(pozycje, numerowana=false, kod=false) -%}
+{% set znacznik = "ol" if numerowana else "ul" %}
+<{{ znacznik }}>
+  {% for p in pozycje %}<li>{% if kod %}<code>{{ p }}</code>{% else %}{{ p }}{% endif %}</li>{% endfor %}
+</{{ znacznik }}>
+{%- endmacro %}
+
 {# Karta uwierzytelniania: nagłówek wskazuje aria-labelledby, a id_sekcji to kotwica, jeśli ekran ma do niej odsyłacz. Treść idzie z bloku call. #}
 {% macro karta(id_naglowka, tytul, id_sekcji="") -%}
 <section class="karta-auth"{% if id_sekcji %} id="{{ id_sekcji }}"{% endif %} aria-labelledby="{{ id_naglowka }}">

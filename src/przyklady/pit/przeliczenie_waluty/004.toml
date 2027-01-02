@@ -112,3 +112,20 @@ kurs_z_wlasciwego_dnia = true
 [autor]
 sesja = "331-E40-PitWaluty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B141"
+dzien = 2027-01-02
+skrot = "921f5af94f737b45afc2347120099628090b823efd3f41c0ef948e14c1edd514"
+podstawy = ["DU/1991/350 art. 11a ust. 1"]
+rachunek = "1.00 x 4.2550 = 4.2550 -> 4.26 zł"
+
+[sprawdzenie.wynik]
+"kwota_waluta" = "1"
+"kurs" = "4.2550"
+"wartosc_surowa" = "4.2550"
+"wartosc_zl" = "4.26"
+
+[sprawdzenie.ustalenia]
+"data_kursu" = 2026-06-12
+"kurs_z_wlasciwego_dnia" = true

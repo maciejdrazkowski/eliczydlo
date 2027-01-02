@@ -19,6 +19,7 @@ class Wysylka:
     deklaracja_id: int | None
     plik_id: int | None
     rozpoczeto: datetime
+    wyslano: datetime | None
     numer_referencyjny: str | None
     zakonczono: datetime | None
     wynik: str | None

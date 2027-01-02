@@ -108,3 +108,4 @@ class PokazInterpretacje:
 @dataclass(frozen=True, slots=True)
 class ListaInterpretacji:
     wiersze: tuple[StanInterpretacji, ...]
+    uwagi: tuple[str, ...]

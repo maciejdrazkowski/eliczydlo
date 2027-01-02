@@ -13,7 +13,7 @@ rok_pierwszej_korekty = "2027"
 rodzaj = "TOWAR_LUB_MATERIAL"
 kierunek = "NABYCIE_PRAWA"
 podatek = "1150.00"
-odliczono_przy_zakupie = false
+odliczono_przed_zmiana = false
 niewykorzystany = false
 jednorazowo = false
 
@@ -32,7 +32,7 @@ podstawy = [1]
 [[rachunek]]
 krok = "korekta"
 dzialanie = "ustal"
-z = ["dane.niewykorzystany", "dane.odliczono_przy_zakupie"]
+z = ["dane.niewykorzystany", "dane.odliczono_przed_zmiana"]
 wynik = false
 podstawy = [1]
 
@@ -72,19 +72,6 @@ dzien = 2027-01-02
 pole = "rok_pierwszej_korekty"
 powod = "rok zmiany to rok dnia zdarzenia, ta gałąź reguły go nie czyta, więc nie wchodzi do rachunku"
 podstawy = []
-
-[sprawdzenie]
-sesja = "B54"
-dzien = 2027-01-02
-skrot = "caba2f48e16293dba930b3443e2567e5698908a1265e548ec0195935a0f7ba9b"
-podstawy = ["DU/2004/535 art. 91 ust. 7", "DU/2004/535 art. 91 ust. 7d"]
-rachunek = "0.00 - brak korekty"
-
-[sprawdzenie.wynik]
-"kwota_razem" = "0.00"
-
-[sprawdzenie.ustalenia]
-"korekta" = false
 
 [uzgodnienie]
 sesja = "0-Main"

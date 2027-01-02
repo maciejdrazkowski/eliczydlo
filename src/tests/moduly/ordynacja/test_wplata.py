@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import nullcontext
 from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
@@ -17,9 +18,13 @@ from eliczydlo.moduly.ordynacja.dane_wplata import (
     PokazWplate,
     TytulWplaty,
     WplataDoUrzedu,
+    ZapiszWspolnikVat,
 )
+from eliczydlo.moduly.ordynacja.operacje_wplata import OPERACJE_WPLATA
 from eliczydlo.moduly.ordynacja.reguly_wplata import WYBOR_WPLATA, WYBOR_WPLATA_Z_SYMBOLEM
 from eliczydlo.moduly.rdzen import usluga_osoby, usluga_zapisy
+from eliczydlo.moduly.rdzen.dane_zapisy import Oswiadczenie
+from eliczydlo.operacje.deklaracja import WynikKarta
 from eliczydlo.przepisy.zbior import wczytaj
 from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, Opodatkowanie, OkresCech, StatusVat, Wspolnik
 from eliczydlo.silnik.kontekst import Kontekst
@@ -366,3 +371,116 @@ def test_kazdy_tytul_ma_symbol_okres_i_tytul_do_32_znakow() -> None:
         wynik = _wartosci(_wplata(_dane(tytul, okres(), podatnik_vat=True, nip=NIP)))
         assert wynik["symbol"]
         assert len(wynik["tytul"]) <= 32
+
+
+# Od 10 000 zł format kodu nie mieści kwoty (6 cyfr groszy): karta zostaje z danymi przelewu, bez QR, i mówi o limicie.
+def test_karta_od_10000_zl_bez_qr_i_z_przyczyna(monkeypatch: pytest.MonkeyPatch) -> None:
+    _podmien_wplate(monkeypatch)
+    karta = usluga_wplata.karta_wplaty(
+        cast(Kontekst, None),
+        PokazWplate(
+            tytul=TytulWplaty.JPK_V7M,
+            okres=Okres.miesiac(2027, 1),
+            zaplata=date(2027, 2, 25),
+            kwota=Decimal("12000.00"),
+            wspolnik_id=None,
+        ),
+    )
+    assert karta.tekst_qr is None
+    assert karta.obraz_qr is None
+    assert karta.wplata.numer == "77101000712222213456789000"
+    operacja = next(o for o in OPERACJE_WPLATA if o.klucz == "ordynacja.wplata_dane")
+    assert isinstance(operacja.wynik, WynikKarta)
+    assert "Kodu QR nie ma, bo format kodu mieści kwoty do 9999,99 zł." in operacja.wynik.zdanie(karta)
+
+
+# Spółka cywilna nie płaci PIT: przelew na mikrorachunek spółki byłby dla innego podatnika, więc usługa odmawia.
+def test_spolka_cywilna_podatek_dochodowy_bez_wspolnika_odmowa() -> None:
+    with pytest.raises(Odmowa) as blad:
+        usluga_wplata.dane_wplaty(
+            _kontekst_ze_wspolnikiem(), TytulWplaty.PIT_ZALICZKA_SKALA, Okres.miesiac(2027, 1), ZAPLATA, None
+        )
+    assert blad.value.kod == "ordynacja.wspolnik_platnik"
+    assert blad.value.pole == "wspolnik_id"
+
+
+# VAT płaci spółka, więc JPK ze wskazanym wspólnikiem daje odmowę zamiast mikrorachunku wspólnika.
+def test_jpk_vat_ze_wspolnikiem_odmowa() -> None:
+    with pytest.raises(Odmowa) as blad:
+        usluga_wplata.dane_wplaty(
+            _kontekst_ze_wspolnikiem(), TytulWplaty.JPK_V7M, Okres.miesiac(2027, 1), ZAPLATA, "1"
+        )
+    assert blad.value.kod == "ordynacja.spolka_platnik_vat"
+
+
+def _sklep_oswiadczen(monkeypatch: pytest.MonkeyPatch) -> list[Oswiadczenie]:
+    # Pamięć zamiast bazy: czynne wpisy odpowiedzi wspólnika o VAT, bez dziennika i bez transakcji.
+    wpisy: list[Oswiadczenie] = []
+
+    def oswiadczenia(_k: object, rodzaj: str, okres: Okres) -> tuple[Oswiadczenie, ...]:
+        return tuple(
+            w
+            for w in wpisy
+            if w.rodzaj == rodzaj and w.od <= okres.do and (w.do is None or w.do >= okres.od)
+        )
+
+    def zapisz(
+        _k: object,
+        rodzaj: str,
+        kod: str,
+        okres: Okres,
+        wartosc: str,
+        data_oswiadczenia: date | None,
+        osoba_id: int | None = None,
+    ) -> int:
+        nowy_id = max((w.id for w in wpisy), default=0) + 1
+        wpisy.append(
+            Oswiadczenie(
+                id=nowy_id,
+                rodzaj=rodzaj,
+                kod=kod,
+                od=okres.od,
+                do=okres.do,
+                osoba_id=osoba_id,
+                wartosc=wartosc,
+                data_oswiadczenia=data_oswiadczenia,
+            )
+        )
+        return nowy_id
+
+    def cofnij(_k: object, oswiadczenie_id: int, powod: str) -> None:
+        wpisy[:] = [w for w in wpisy if w.id != oswiadczenie_id]
+
+    monkeypatch.setattr(usluga_zapisy, "oswiadczenia", oswiadczenia)
+    monkeypatch.setattr(usluga_zapisy, "zapisz_oswiadczenie", zapisz)
+    monkeypatch.setattr(usluga_zapisy, "cofnij_oswiadczenie", cofnij)
+    monkeypatch.setattr(usluga_osoby, "osoba_wspolnika", lambda *_: 7)
+    monkeypatch.setattr(usluga_wplata, "transakcja", lambda _conn: nullcontext())
+    return wpisy
+
+
+def _odpowiedz_na(wpisy: list[Oswiadczenie], dzien: date) -> list[str]:
+    return [w.wartosc for w in wpisy if w.od <= dzien and (w.do is None or w.do >= dzien)]
+
+
+# Zmiana odpowiedzi od późniejszej daty: stara odpowiedź kończy się dzień przed nią, więc na żaden dzień nie ma dwóch.
+def test_zmiana_odpowiedzi_wspolnika_od_pozniejszej_daty_nie_daje_dwoch(monkeypatch: pytest.MonkeyPatch) -> None:
+    wpisy = _sklep_oswiadczen(monkeypatch)
+    k = cast(Kontekst, SimpleNamespace(conn=None))
+    usluga_wplata.zapisz_wspolnik_vat(k, ZapiszWspolnikVat(wspolnik_id="1", od=date(2027, 1, 1), tak=False))
+    usluga_wplata.zapisz_wspolnik_vat(k, ZapiszWspolnikVat(wspolnik_id="1", od=date(2027, 6, 1), tak=True))
+    assert _odpowiedz_na(wpisy, date(2026, 12, 31)) == []
+    assert _odpowiedz_na(wpisy, date(2027, 2, 20)) == ["nie"]
+    assert _odpowiedz_na(wpisy, date(2027, 5, 31)) == ["nie"]
+    assert _odpowiedz_na(wpisy, date(2027, 7, 20)) == ["tak"]
+
+
+# Odpowiedź wpisana z wcześniejszą datą, gdy późniejsza już jest, kończy się przed późniejszą i jej nie rusza.
+def test_wczesniejsza_odpowiedz_wspolnika_konczy_sie_przed_pozniejsza(monkeypatch: pytest.MonkeyPatch) -> None:
+    wpisy = _sklep_oswiadczen(monkeypatch)
+    k = cast(Kontekst, SimpleNamespace(conn=None))
+    usluga_wplata.zapisz_wspolnik_vat(k, ZapiszWspolnikVat(wspolnik_id="1", od=date(2027, 6, 1), tak=True))
+    usluga_wplata.zapisz_wspolnik_vat(k, ZapiszWspolnikVat(wspolnik_id="1", od=date(2027, 1, 1), tak=False))
+    assert _odpowiedz_na(wpisy, date(2027, 5, 31)) == ["nie"]
+    assert _odpowiedz_na(wpisy, date(2027, 6, 1)) == ["tak"]
+    assert len(wpisy) == 2

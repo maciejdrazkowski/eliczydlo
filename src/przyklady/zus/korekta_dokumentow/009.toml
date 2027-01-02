@@ -1,4 +1,4 @@
-opis = "Własna korekta z 27.02.2027 (sobota): termin 7 dni wypada w sobotę 6.03.2027 i nie przesuwa się na dzień roboczy. Różnica 2,21 zł, raport korygujący."
+opis = "Własna korekta z 27.02.2027 (sobota): termin 7 dni wypada w sobotę 6.03.2027 i przesuwa się na poniedziałek 8.03.2027. Różnica 2,21 zł, raport korygujący."
 na_dzien = 2027-02-27
 
 [cechy]
@@ -54,11 +54,18 @@ wynik = true
 podstawy = [3, 4]
 
 [[rachunek]]
-krok = "zus.termin_korekty"
+krok = "zus.termin_korekty.ustawowy"
 dzialanie = "przesun:DNI"
 z = ["dane.dzien", "fakt.termin"]
 wynik = 2027-03-06
 podstawy = [2]
+
+[[rachunek]]
+krok = "zus.termin_korekty"
+dzialanie = "nastepny_roboczy"
+z = ["krok.zus.termin_korekty.ustawowy"]
+wynik = 2027-03-08
+podstawy = [5, 6]
 
 [[fakt]]
 id = "prog"
@@ -93,27 +100,22 @@ eli = "DU/1998/887"
 jednostka = "art. 47 ust. 3a"
 cytat = "Imiennych raportów miesięcznych nie składa się w przypadku, gdy korekta dotyczy wyłącznie danych wykazanych w deklaracji rozliczeniowej."
 
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 123"
+cytat = "W sprawach uregulowanych ustawą stosuje się przepisy Kodeksu postępowania administracyjnego, chyba że ustawa stanowi inaczej."
+
+[[podstawa]]
+eli = "DU/1960/168"
+jednostka = "art. 57 § 4"
+cytat = "Jeżeli koniec terminu do wykonania czynności przypada na dzień uznany ustawowo za wolny od pracy lub na sobotę, termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą."
+
 [ustalenia]
 korekta_wymagana = true
 raport_korygujacy = true
-"zus.termin_korekty" = 2027-03-06
+"zus.termin_korekty.ustawowy" = 2027-03-06
+"zus.termin_korekty" = 2027-03-08
 
 [autor]
 sesja = "336-E45-Zus"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B99"
-dzien = 2027-01-02
-skrot = "6e735a3a6e3377072b6bcadfc39246333708d97d766ed669971e8768183239fa"
-podstawy = ["DU/1998/887 art. 47 ust. 3", "DU/1998/887 art. 41 ust. 6a", "DU/1998/887 art. 41 ust. 7a"]
-rachunek = "Różnica 2.21 zł > 2,20 zł: korekta deklaracji i raportu; 2027-02-27 + 7 dni = 2027-03-06."
-
-[sprawdzenie.ustalenia]
-"korekta_wymagana" = true
-"raport_korygujacy" = true
-"zus.termin_korekty" = 2027-03-06
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/887 art. 47 ust. 3a."

@@ -20,7 +20,7 @@ dzien = "dzien_zdarzenia"
 "ryczalt.brak_odpowiedzi" = "Brakuje odpowiedzi potrzebnej do ustalenia utraty ryczałtu"
 "ryczalt.inna_forma" = "Podatnik nie jest w ryczałcie, bo rozlicza się na skali albo liniowo"
 "ryczalt.spolka_zoo" = "Spółka z o.o. na CIT, ryczałt nie dotyczy tej formy"
-"ryczalt.u_wspolnika" = "Wspólnik spółki cywilnej z opodatkowaniem U_WSPOLNIKOW, ryczałt liczy się u spółki"
+"ryczalt.u_wspolnika" = "cechy opisują spółkę cywilną z opodatkowaniem U_WSPOLNIKOW; podatnikiem jest wspólnik, a nie spółka, więc program odmawia i każe wybrać wspólnika"
 
 [[watpliwosc]]
 pole = "ustalenia.przysluguje"

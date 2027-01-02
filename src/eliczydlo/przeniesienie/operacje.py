@@ -34,6 +34,7 @@ from eliczydlo.przeniesienie.przelaczenie import (
     PolecenieWykonaj,
     WynikPrzelaczenia,
     config_firmy,
+    pary_wyborow,
 )
 from eliczydlo.przeniesienie.raport import Raport
 from eliczydlo.silnik import potwierdzenie
@@ -191,7 +192,9 @@ def _zapisany_zatwierdzenia(k: KontekstProgramu, d: Zatwierdz) -> ZatwierdzonyRa
     zgoda = przelaczenie.zapisane_zatwierdzenie(k)
     if zgoda is None:
         return None
-    if zgoda.skrot != d.skrot or do_json(zgoda.wybory) != do_json(d.wybory or ()):
+    # Zgoda z przycisku nie niesie odpowiedzi, więc porównuje się tylko podane; te same co w zgodzie to powtórka
+    podane = d.wybory or ()
+    if zgoda.skrot != d.skrot or (podane and pary_wyborow(podane) != pary_wyborow(zgoda.wybory)):
         return INNE_DANE
     return ZatwierdzonyRaport(skrot=zgoda.skrot)
 

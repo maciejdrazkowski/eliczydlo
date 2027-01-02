@@ -125,13 +125,13 @@ def odsetki_za_zwloke(r: Rachunek, d: DaneOdsetek) -> Obliczenie:
         return r.wynik(surowe, naliczone, odsetki)
 
     odsetki_okresu = kwota_za_dni(r, kwota, d.okresy, d.rodzaj)
-    # Okresy zaczynają się dniem po terminie, a ten dzień wyznacza art. 53 § 4, więc suma odsetek go cytuje.
+    # Okresy zaczynają się dniem po terminie, a ten dzień wyznacza art. 53, więc suma odsetek go cytuje.
     surowe = r.suma(
         "odsetki_surowe", "Odsetki przed zaokrągleniem", odsetki_okresu, surowe_wczesniej,
         przepisy=(OP_53_1, OP_53_2, OP_53_4),
     )
 
-    # Próg liczy się od kwoty przed zaokrągleniem (art. 54 § 1 pkt 5), a zaokrąglenie dopiero przy naliczeniu.
+    # Próg liczy się od kwoty przed zaokrągleniem (art. 54), a zaokrąglenie dopiero przy naliczeniu.
     oplata = r.przepis("ordynacja.oplata_za_polecenie")
     krotnosc = r.przepis("ordynacja.odsetki_krotnosc_oplaty")
     prog = r.iloczyn("prog", "Próg: trzykrotność opłaty za polecenie", oplata, krotnosc, przepisy=(OP_54_1_5,))

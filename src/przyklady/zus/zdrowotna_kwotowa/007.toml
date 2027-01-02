@@ -39,3 +39,17 @@ cytat = "przeciętne miesięczne wynagrodzenie w sektorze przedsiębiorstw, wł�
 [autor]
 sesja = "269-E17-Zus-Zdrowotna"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B132"
+dzien = 2027-01-02
+skrot = "d9c2b55a0e4ecc99875d9c48eaf7eb1c0438ab588836382c1603fcbfb990b53a"
+podstawy = ["DU/2004/2135 art. 81 ust. 2ya"]
+rachunek = "Brak obwieszczenia GUS o przeciętnym wynagrodzeniu za IV kw. 2026 (potrzebne od 2027-01-01) w zbiorze akty; podstawy nie wyliczono."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_wartosci"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: MP/2026/117 poz. 117. Tylko drugi rachunek podaje: DU/2004/2135 art. 81 ust. 2ya."

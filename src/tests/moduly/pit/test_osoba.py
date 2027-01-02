@@ -48,6 +48,11 @@ def _z_cechami(conn: sqlite3.Connection, cechy: Cechy) -> Kontekst:
     return replace(kontekst_testowy(conn), firma=firma)
 
 
+def _z_okresami(conn: sqlite3.Connection, okresy: tuple[OkresCech, ...]) -> Kontekst:
+    firma = Firma(id="firma-testowa", nazwa="Firma testowa", okresy=okresy)
+    return replace(kontekst_testowy(conn), firma=firma)
+
+
 def _osoba(k: Kontekst, imie: str, pesel: str) -> int:
     return zapisz_osobe(
         k,
@@ -67,26 +72,39 @@ def _osoba(k: Kontekst, imie: str, pesel: str) -> int:
 
 
 def test_jdg_nie_ma_osoby_bo_dane_sa_wlasciciela(conn: sqlite3.Connection) -> None:
-    assert osoba_podatnika(_z_cechami(conn, JDG), None) is None
+    assert osoba_podatnika(_z_cechami(conn, JDG), 2026, None) is None
 
 
 def test_spolka_zoo_odmawia_bo_placi_cit(conn: sqlite3.Connection) -> None:
     k = _z_cechami(conn, SPOLKA_ZOO)
     with pytest.raises(Odmowa) as blad:
-        osoba_podatnika(k, None)
+        osoba_podatnika(k, 2026, None)
     assert blad.value.kod == "pit.podatnik_nie_osoba"
     assert blad.value.pole is None
 
 
 def test_spolka_zoo_odmawia_takze_przy_wskazanym_wspolniku(conn: sqlite3.Connection) -> None:
     with pytest.raises(Odmowa) as blad:
-        osoba_podatnika(_z_cechami(conn, SPOLKA_ZOO), "1")
+        osoba_podatnika(_z_cechami(conn, SPOLKA_ZOO), 2026, "1")
+    assert blad.value.kod == "pit.podatnik_nie_osoba"
+
+
+def test_jdg_do_konca_roku_a_spolka_zoo_od_nowego_roku_daje_osobe_w_roku_jdg(conn: sqlite3.Connection) -> None:
+    # Wpis spółki z o.o. 4.01.2027 nie zmienia danych za 2026: w tym roku firma była JDG, więc osoba jest właścicielem.
+    okresy = (
+        OkresCech(okno=Okno(od=date(2020, 1, 1), do=date(2026, 12, 31)), cechy=JDG),
+        OkresCech(okno=Okno(od=date(2027, 1, 4), do=None), cechy=SPOLKA_ZOO),
+    )
+    k = _z_okresami(conn, okresy)
+    assert osoba_podatnika(k, 2026, None) is None
+    with pytest.raises(Odmowa) as blad:
+        osoba_podatnika(k, 2027, None)
     assert blad.value.kod == "pit.podatnik_nie_osoba"
 
 
 def test_spolka_cywilna_bez_wspolnika_odmawia_z_polem_wspolnik_id(conn: sqlite3.Connection) -> None:
     with pytest.raises(Odmowa) as blad:
-        osoba_podatnika(_z_cechami(conn, SPOLKA_CYWILNA), None)
+        osoba_podatnika(_z_cechami(conn, SPOLKA_CYWILNA), 2026, None)
     assert blad.value.kod == "pit.licz_dla_wspolnika"
     assert blad.value.pole == "wspolnik_id"
 
@@ -107,10 +125,10 @@ def test_spolka_cywilna_zwraca_osobe_wspolnika(conn: sqlite3.Connection) -> None
     )
     wiersze = conn.execute("SELECT id, osoba_id FROM wspolnik ORDER BY id").fetchall()
     assert [int(osoba) for _, osoba in wiersze] == [anna, beata]
-    assert osoba_podatnika(k, str(wiersze[0][0])) == anna
-    assert osoba_podatnika(k, str(wiersze[1][0])) == beata
+    assert osoba_podatnika(k, 2026, str(wiersze[0][0])) == anna
+    assert osoba_podatnika(k, 2026, str(wiersze[1][0])) == beata
 
 
 def test_spolka_cywilna_nieznany_wspolnik_odmawia(conn: sqlite3.Connection) -> None:
     with pytest.raises(Odmowa):
-        osoba_podatnika(_z_cechami(conn, SPOLKA_CYWILNA), "999")
+        osoba_podatnika(_z_cechami(conn, SPOLKA_CYWILNA), 2026, "999")

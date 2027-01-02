@@ -141,3 +141,22 @@ bilans = true
 miesiac_ujecia = "2027-03"
 na_biezaco = false
 
+[sprawdzenie]
+sesja = "B127"
+dzien = 2027-01-02
+skrot = "de3531a72255c17d8196b7b179561c53175f4e09c8dfd37156d8eb85289680e2"
+podstawy = ["DU/1994/591 art. 15 ust. 1; art. 20 ust. 1; art. 21 ust. 1 pkt 6; art. 23 ust. 2; art. 20 ust. 2 pkt 1"]
+rachunek = "Suma Wn 0.02, suma Ma 0.02, różnica 0.00. Operacja 2027-03-10, ujęcie 2027-03-10, zaksięgowano 2027-03-10; rok_operacji_otwarty=false."
+
+[sprawdzenie.wynik]
+"suma_wn" = "0.02"
+"suma_ma" = "0.02"
+
+[sprawdzenie.ustalenia]
+"bilans" = true
+"miesiac_ujecia" = "2027-03"
+"na_biezaco" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1994/591 art. 15 ust. 1; DU/1994/591 art. 20 ust. 1; DU/1994/591 art. 21 ust. 1 pkt 6; DU/1994/591 art. 24 ust. 5 pkt 1; DU/1994/591 art. 24 ust. 5 pkt 2. Tylko drugi rachunek podaje: DU/1994/591 art. 15 ust. 1; art. 20 ust. 1; art. 21 ust. 1 pkt 6; art. 23 ust. 2; art. 20 ust. 2 pkt 1."

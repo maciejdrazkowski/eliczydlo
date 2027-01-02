@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -46,6 +47,14 @@ def _zamknij_vat(k: Kontekst, od: date, do: date) -> None:
         )
 
 
+def _adres_na(k: Kontekst, dzien: date) -> dict[str, str | None]:
+    # Porównuje się wartość adresu, a nie napis. Zapis z `ensure_ascii` i z `\u` to ta sama wartość.
+    tekst = usluga_zapisy.ustawienie_na(k, KLUCZ_ADRESU, dzien)
+    assert tekst is not None
+    dane: dict[str, str | None] = json.loads(tekst)
+    return dane
+
+
 def test_zf01_zmiana_adresu_ma_termin_i_zdanie(przepisy: ZbiorPrzepisow, tmp_path: Path) -> None:
     k = _kontekst(tmp_path, przepisy)
     _firma_w_bazie(k)
@@ -73,9 +82,7 @@ def test_zf03_wycofanie_zmiany_adresu_przywraca_poprzedni(przepisy: ZbiorPrzepis
     zmiana_id = wynik.zmiany[0].id
     wycofaj_zmiane(k, WycofajZmiane(zmiana_id=zmiana_id, powod="Pomyłka w adresie."))
     # Adres na 10.03 ma tę samą wartość co dzień wcześniej, a lista nie pokazuje już zmiany.
-    assert usluga_zapisy.ustawienie_na(k, KLUCZ_ADRESU, ZMIANA_10_03) == usluga_zapisy.ustawienie_na(
-        k, KLUCZ_ADRESU, date(2026, 3, 9)
-    )
+    assert _adres_na(k, ZMIANA_10_03) == _adres_na(k, date(2026, 3, 9))
     assert zmiany_firmy(k, PokazZmiany()).wiersze == ()
 
 

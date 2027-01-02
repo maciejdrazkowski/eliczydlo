@@ -28,10 +28,12 @@ from tests.atrapy.kontekst import kontekst_testowy
 
 GDZIE_SZUKAC_PLACY = "rozporządzenie Rady Ministrów o minimalnym wynagrodzeniu na dany rok"
 PODSTAWA_STAWKI = Podstawa(eli="DU/1991/350", jednostka="art. 30c ust. 1")
+# Drugą podstawę stawki liniowej ma fakt w `pit.toml`: przepis o wejściu w życie ustawy z 2003 r.
+PODSTAWA_WEJSCIA = Podstawa(eli="DU/2003/1956", jednostka="art. 25")
 
 
 class _Brzmienia:
-    """Odczyt z danych, w którym treść jednostek zwraca `odpowiedz`, a `None` znaczy brak treści."""
+    """Odczyt z danych. Treść zwraca tylko dla podstawy `odpowiedz`, a dla pozostałych i przy `None` brak treści."""
 
     def __init__(self, zrodlo: ZbiorPrzepisow, odpowiedz: Brzmienie | None) -> None:
         self._zrodlo = zrodlo
@@ -54,7 +56,7 @@ class _Brzmienia:
         return self._zrodlo.obowiazuje(klucz, dzien)
 
     def brzmienie(self, podstawa: Podstawa, dzien: date) -> Brzmienie:
-        if self._odpowiedz is None:
+        if self._odpowiedz is None or podstawa != self._odpowiedz.podstawa:
             raise Odmowa(
                 kod="przepisy.brak_brzmienia",
                 komunikat=f"Nie mamy treści {podstawa.jednostka}.",
@@ -111,7 +113,7 @@ def test_brak_tresci_zostaje_w_braki_brzmien_a_wartosc_sie_pokazuje() -> None:
     assert [wartosc.wartosc for wartosc in wynik.wartosci] == [Decimal("0.19")]
     assert wynik.odmowa is None
     assert wynik.brzmienia == ()
-    assert wynik.braki_brzmien == (PODSTAWA_STAWKI,)
+    assert wynik.braki_brzmien == (PODSTAWA_STAWKI, PODSTAWA_WEJSCIA)
 
 
 def test_znana_tresc_jednostki_trafia_do_brzmien() -> None:
@@ -126,7 +128,7 @@ def test_znana_tresc_jednostki_trafia_do_brzmien() -> None:
     )
     wynik = _pokaz("pit.liniowy_stawka", date(2026, 12, 31), _Brzmienia(wczytaj(), brzmienie))
     assert wynik.brzmienia == (brzmienie,)
-    assert wynik.braki_brzmien == ()
+    assert wynik.braki_brzmien == (PODSTAWA_WEJSCIA,)
 
 
 def test_termin_opisuje_wzor_slowami() -> None:

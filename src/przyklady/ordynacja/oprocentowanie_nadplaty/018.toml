@@ -1,6 +1,6 @@
 opis = "Zwrot VAT ma własne terminy i oprocentowanie (ustawa o VAT): odmowa (plan 4-15)."
 na_dzien = 2026-04-01
-brak = ["wniosek", "zeznanie", "decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "zwrot"]
+brak = ["wniosek", "zeznanie", "decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "zwrot", "rok_zeznania"]
 
 [cechy]
 forma = "JDG"

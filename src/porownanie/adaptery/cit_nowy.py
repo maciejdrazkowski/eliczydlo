@@ -1,4 +1,4 @@
-"""Adapter modułu cit po stronie nowego silnika: liczbę i kwotę pożyczek czyta usługa `eliczydlo.moduly.cit.usluga`.
+"""Adapter modułu cit po stronie nowego silnika: liczbę i kwotę pożyczek czyta usługa `eliczydlo.moduly.cit.usluga_pozyczki`.
 
 Kontekst bierze z `porownanie.nowe`, a połączenie zamyka po każdej funkcji, bo porównanie nie ma bloku `with`.
 Usługa zwraca pożyczki niewycofane na dzień, więc tu tylko filtruje kierunek i sumuje kwoty.
@@ -6,7 +6,7 @@ Usługa zwraca pożyczki niewycofane na dzień, więc tu tylko filtruje kierunek
 
 from decimal import Decimal
 
-from eliczydlo.moduly.cit import usluga
+from eliczydlo.moduly.cit import usluga_pozyczki
 from porownanie.model import Obserwacja, Pytanie, Rodzaj, Srodowisko, Zdarzenie
 from porownanie.nowe import kontekst
 
@@ -30,7 +30,7 @@ def odpowiedz(s: Srodowisko, q: Pytanie) -> tuple[Obserwacja, ...]:
     kierunek = _kierunek(q.dane)
     k = kontekst(s)
     try:
-        pozyczki = usluga.pozyczki_wspolnika(k, q.na_dzien)
+        pozyczki = usluga_pozyczki.pozyczki_wspolnika(k, q.na_dzien)
     finally:
         k.conn.close()
     wybrane = [p for p in pozyczki if p.kierunek.value == kierunek]

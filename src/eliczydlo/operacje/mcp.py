@@ -14,6 +14,7 @@ import re
 import sys
 import tomllib
 import typing
+from collections.abc import Awaitable, Callable
 from dataclasses import fields, is_dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -154,8 +155,17 @@ def uruchom(config: Path, sr: Srodowisko) -> int:
 
     serwer = Server("eliczydlo")
 
-    # Bez parametru: SDK rozwiązuje adnotację żądania w globalach modułu, a `typy` jest lokalne dla `uruchom`
-    @serwer.list_tools()
+    # Dekoratory SDK nie mają adnotacji (mcp 1.30.0, `py.typed`), więc mypy czyta je jako nietypowane. Rejestracja idzie
+    # przez zmienną o typie z parametru `func` z SDK: `list_tools` przyjmuje funkcję bez argumentów i zwraca tę samą.
+    # Bez parametru SDK rozwiązuje adnotację żądania w globalach modułu, a `typy` jest lokalne dla `uruchom`.
+    rejestruj_liste: Callable[
+        [],
+        Callable[
+            [Callable[[], Awaitable[list[typy.Tool]]]],
+            Callable[[], Awaitable[list[typy.Tool]]],
+        ],
+    ] = serwer.list_tools
+
     async def _lista_narzedzi() -> list[typy.Tool]:
         try:
             opisy = await to_thread.run_sync(_opisy, config, sr)
@@ -171,7 +181,17 @@ def uruchom(config: Path, sr: Srodowisko) -> int:
             for nazwa, opis, schemat_tekst in opisy
         ]
 
-    @serwer.call_tool()
+    rejestruj_liste()(_lista_narzedzi)
+
+    # `call_tool` przyjmuje funkcję z nazwą narzędzia i argumentami, jak w parametrze `func` z SDK
+    rejestruj_wywolanie: Callable[
+        [],
+        Callable[
+            [Callable[..., Awaitable[list[typy.TextContent]]]],
+            Callable[..., Awaitable[list[typy.TextContent]]],
+        ],
+    ] = serwer.call_tool
+
     async def _wywolanie(nazwa: str, argumenty: dict[str, object] | None) -> list[typy.TextContent]:
         tekst = json.dumps(argumenty or {}, ensure_ascii=False)
         try:
@@ -179,6 +199,8 @@ def uruchom(config: Path, sr: Srodowisko) -> int:
         except BladNarzedzia as blad:
             raise ValueError(blad.tekst) from None
         return [typy.TextContent(type="text", text=wynik)]
+
+    rejestruj_wywolanie()(_wywolanie)
 
     async def _petla() -> None:
         async with stdio_server() as (czytaj, pisz):

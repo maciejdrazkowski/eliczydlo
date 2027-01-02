@@ -71,17 +71,3 @@ sposob = "poza_ryczaltem"
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B50"
-dzien = 2027-01-02
-skrot = "54206de55ea59359a6ca374369f8988aa399bb05c1631e84e173f67ef313dd12"
-podstawy = ["DU/1998/930 art. 12 ust. 10 pkt 2"]
-rachunek = "Wartość początkowa 1500.00 nie przekracza 1500 zł, składnik poza ryczałtem; kwoty 0.00"
-
-[sprawdzenie.wynik]
-"przychod_zbycia" = "0.00"
-
-[sprawdzenie.ustalenia]
-"niskocenny_wylaczony" = true
-"sposob" = "poza_ryczaltem"

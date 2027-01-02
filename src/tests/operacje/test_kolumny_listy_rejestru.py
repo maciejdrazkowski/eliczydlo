@@ -83,5 +83,9 @@ def test_kolumna_listy_ma_pole_albo_wlasciwosc_wiersza(klucz: str, nazwa: str) -
 def test_rodzaj_kolumny_zgodny_z_typem_pola_wiersza(klucz: str, nazwa: str) -> None:
     op = REJESTR.operacja(klucz)
     klasa = _klasa_wiersza(op)
+    kolumna = _kolumna(op, nazwa)
     oczekiwany = _oczekiwany_rodzaj(_adnotacja(klasa, nazwa))
-    assert _rodzaj_kolumny(_kolumna(op, nazwa), klasa) == oczekiwany
+    # Kolumna statusu (STAN) pokazuje tekst z tonem, więc dla pola tekstowego jej rodzaj idzie z deklaracji.
+    if kolumna.rodzaj is RodzajKolumny.STAN and oczekiwany is RodzajKolumny.TEKST:
+        oczekiwany = RodzajKolumny.STAN
+    assert _rodzaj_kolumny(kolumna, klasa) == oczekiwany

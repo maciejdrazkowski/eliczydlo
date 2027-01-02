@@ -37,34 +37,8 @@ _KOLEJNOSC_GRUP: dict[GrupaRoczna, int] = {grupa: indeks for indeks, grupa in en
 
 
 def _zrodlo(modul: str) -> ZrodloRoczne:
-    # Import w każdej gałęzi: moduł tematyczny może przez ordynację dojść do tej usługi, a import na górze zamknąłby pętlę.
-    match modul:
-        case "ksiegi":
-            from eliczydlo.moduly.ksiegi.usluga_sprawy_roczne import sprawy_roczne as sprawy_ksiegi
-
-            return sprawy_ksiegi
-        case "kpir":
-            from eliczydlo.moduly.kpir.usluga_sprawy_roczne import sprawy_roczne as sprawy_kpir
-
-            return sprawy_kpir
-        case "ryczalt":
-            from eliczydlo.moduly.ryczalt.usluga_sprawy_roczne import sprawy_roczne as sprawy_ryczalt
-
-            return sprawy_ryczalt
-        case "pit":
-            from eliczydlo.moduly.pit.usluga_sprawy_roczne import sprawy_roczne as sprawy_pit
-
-            return sprawy_pit
-        case "cit":
-            from eliczydlo.moduly.cit.usluga_sprawy_roczne import sprawy_roczne as sprawy_cit
-
-            return sprawy_cit
-        case "place":
-            from eliczydlo.moduly.place.usluga_sprawy_roczne import sprawy_roczne as sprawy_place
-
-            return sprawy_place
-        case _:
-            raise RuntimeError(f"Nieznane źródło spraw rocznych: {modul}")
+    # Lista ZRODLA_ROCZNE jest pusta, więc tej funkcji nie woła nikt. Nowe źródło dopisuje się tu razem z wpisem na liście.
+    raise RuntimeError(f"Nieznane źródło spraw rocznych: {modul}")
 
 
 def _sprawdz_rok(k: Kontekst, rok: int, dzis: date) -> None:

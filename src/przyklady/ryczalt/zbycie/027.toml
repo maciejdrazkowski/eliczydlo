@@ -48,17 +48,6 @@ podstawy = [1, 2]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B50"
-dzien = 2027-01-02
-skrot = "4ad01b70fcdab37ca12a2335a78bb17b412058f4c45990bf1b061f2e8cc21845"
-podstawy = ["DU/2021/2105 art. 1 (PIT art. 14 ust. 2 pkt 19), art. 51"]
-rachunek = "Rzecz po leasingu bez daty nabycia; nie da się ustalić, czy składnik nabyto przed czy po 2021-12-31"
-
-[sprawdzenie.odmowa]
-kod = "ryczalt.brak_daty_nabycia"
-pole = "nabyto"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 14 ust. 2 pkt 19; DU/2021/2105 art. 51. Tylko drugi rachunek podaje: DU/2021/2105 art. 1 (PIT art. 14 ust. 2 pkt 19), art. 51."

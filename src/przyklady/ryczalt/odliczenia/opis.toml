@@ -38,7 +38,7 @@ dzien = "koniec_okresu"
 "po_odliczeniach.D_170" = "Przychód po odliczeniach, stawka 17 %"
 "po_odliczeniach.N_85" = "Przychód po odliczeniach, najem prywatny 8,5 %"
 "dostepne_dzialalnosci" = "Pozostało do odliczeń z działalności po stratach, odliczeniach ogólnych i składce zdrowotnej, przed terminalem. Nadwyżka odliczeń ponad przychód nie jest odliczana i nie jest odmową"
-"dostepne_ogolne" = "Największa kwota zabytku i termomodernizacji razem, która po podziale według art. 11 ust. 3 zmieści się w każdej części przychodu. Część przypadająca na działalność musi się zmieścić w tym, co zostało po stracie, składce zdrowotnej i terminalu. Nadwyżki się nie odlicza i nie jest to odmowa"
+"dostepne_ogolne" = "Największa kwota zabytku i termomodernizacji razem, która przypadnie działalności w udziale przychodu przed stratą (art. 11 ust. 3), nie więcej niż zostało jej po stracie, składce zdrowotnej i terminalu. Nadwyżki się nie odlicza i nie jest to odmowa"
 
 [ustalenia]
 
@@ -47,7 +47,7 @@ dzien = "koniec_okresu"
 "ryczalt.przychod_ujemny" = "Przychód z jednej części jest ujemny"
 "ryczalt.spolka_zoo" = "Spółka z o.o. na CIT, ryczałt nie dotyczy tej formy"
 "ryczalt.tylko_w_zeznaniu" = "Odliczenie rozlicza dopiero zeznanie roczne, a podatnik liczy wpłatę"
-"ryczalt.u_wspolnika" = "Wspólnik spółki cywilnej z opodatkowaniem U_WSPOLNIKOW, ryczałt liczy się u spółki"
+"ryczalt.u_wspolnika" = "cechy opisują spółkę cywilną z opodatkowaniem U_WSPOLNIKOW; podatnikiem jest wspólnik, a nie spółka, więc program odmawia i każe wybrać wspólnika"
 
 [[watpliwosc]]
 pole = "czesci"

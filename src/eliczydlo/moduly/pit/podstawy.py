@@ -252,7 +252,9 @@ PIT_44_15 = Podstawa("DU/1991/350", "art. 44 ust. 15")
 # Art. 5a pkt 20: mały podatnik, limit 2 000 000 euro przeliczany kursem z początku października. Art. 22k ust. 11: rozpoczęcie działalności.
 PIT_5A_20 = Podstawa("DU/1991/350", "art. 5a pkt 20")
 PIT_22K_11 = Podstawa("DU/1991/350", "art. 22k ust. 11")
-# Art. 9a: ryczałt tylko dla działalności (ust. 1), termin wyboru skali albo liniowego (ust. 2) i utrata liniowego przy przychodach od pracodawcy (ust. 3).
+# Art. 9a: ryczzałt tylko dla działalności (ust. 1), termin wyboru skali albo liniowego (ust. 2) i utrata liniowego przy przychodach od pracodawcy (ust. 3).
 PIT_9A_1 = Podstawa("DU/1991/350", "art. 9a ust. 1")
 PIT_9A_2 = Podstawa("DU/1991/350", "art. 9a ust. 2")
+# Art. 9a ust. 2a: rezygnacja z opodatkowania na zasadach art. 30c (podatku liniowego) przed upływem terminu z ust. 2.
+PIT_9A_2A = Podstawa("DU/1991/350", "art. 9a ust. 2a")
 PIT_9A_3 = Podstawa("DU/1991/350", "art. 9a ust. 3")

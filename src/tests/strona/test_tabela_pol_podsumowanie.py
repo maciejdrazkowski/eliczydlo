@@ -163,7 +163,14 @@ def test_sasiednie_pole_odswieza_tylko_podsumowanie() -> None:
 
 
 def test_blad_tabeli_ma_slowo_blad() -> None:
-    tabela = TabelaPol("pozycje", "Pozycje", (), "Dodaj pozycję", blad="Dodaj co najmniej jedną pozycję.")
+    # Tabela bez wierszy nie istnieje w programie, więc błąd pokazuje się nad jednym wierszem, jak w formularzu
+    tabela = TabelaPol(
+        "pozycje",
+        "Pozycje",
+        (_pozycja(0, "Projekt strony", "1", "1 000,00"),),
+        "Dodaj pozycję",
+        blad="Dodaj co najmniej jedną pozycję.",
+    )
     html = _makro("tabela_pol", "t, p", t=tabela, p=PRZELICZ)
     assert '<span class="slowo-tonu">Błąd:</span> Dodaj co najmniej jedną pozycję.' in html
 

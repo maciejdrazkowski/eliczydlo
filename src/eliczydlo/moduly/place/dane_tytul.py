@@ -27,10 +27,13 @@ class DaneTytulu:
     uczen_lub_student: bool
     umowa_uaktywniajaca: bool
     data_urodzenia: date
+    # Prawo do emerytury albo renty: zleceniobiorca z nim podlega obowiązkowo, także przy działalności (art. 9 ust. 4a SUS).
     prawo_do_emerytury: bool
     tytul_obcy: TytulObcy
-    # Podstawa z drugiego tytułu w przeliczeniu na miesiąc. `None` znaczy, że nikt jej nie podał.
+    # Podstawa z etatu albo wcześniejszego zlecenia w przeliczeniu na miesiąc. `None` znaczy, że nikt jej nie podał.
+    # Nie dotyczy działalności: tam ta podstawa nie wchodzi do wyniku.
     podstawa_innego_tytulu: Decimal | None
+    # Działalność ulgowa: zlecenie wtedy jest obowiązkowe, bez względu na podstawę z działalności.
     dzialalnosc_ulgowa: bool
     # Czy działalność zaczęła się przed zleceniem. `None` to brak odpowiedzi, a wtedy program nie zgaduje.
     dzialalnosc_wczesniejsza: bool | None

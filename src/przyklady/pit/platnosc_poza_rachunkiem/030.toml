@@ -63,54 +63,54 @@ krok = "wyjatki_ust4"
 dzialanie = "ustal"
 z = ["dane.rachunek_banku", "dane.zaplacono_podzielona", "dane.rozlicza_nabywca"]
 wynik = false
-podstawy = [3]
+podstawy = [2]
 
 [[rachunek]]
 krok = "sprzedawca_czynny"
 dzialanie = "ustal"
 z = ["dane.sprzedawca_vat_czynny"]
 wynik = true
-podstawy = [4]
+podstawy = [3]
 
 [[pominiete]]
 pole = "platnosc"
 powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
+podstawy = [2]
 
 [[pominiete]]
 pole = "koszt_transakcji"
 powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
+podstawy = [2]
 
 [[pominiete]]
 pole = "zaliczono_do_kosztow"
 powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
+podstawy = [2]
 
 [[pominiete]]
 pole = "koszty_okresu"
 powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
+podstawy = [2]
 
 [[pominiete]]
 pole = "data_faktury"
 powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
+podstawy = [2]
 
 [[pominiete]]
 pole = "przez_rachunek"
 powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
+podstawy = [2]
 
 [[pominiete]]
 pole = "adnotacja_podzielonej"
 powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
+podstawy = [2]
 
 [[pominiete]]
 pole = "po_platnosci"
 powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
+podstawy = [2]
 
 [odmowa]
 kod = "pit.platnosc_brak_wykazu"
@@ -122,11 +122,6 @@ podstawy = []
 eli = "DU/2018/646"
 jednostka = "art. 19 pkt 2"
 cytat = "jednorazowa wartość transakcji, bez względu na liczbę wynikających z niej płatności, przekracza 15 000 zł"
-
-[[podstawa]]
-eli = "DU/2026/1371"
-jednostka = "art. 3 ust. 2"
-cytat = "Do płatności wynikającej z faktury wystawionej przed dniem 1 stycznia 2027 r. mają zastosowanie przepisy art. 22p ustawy zmienianej w art. 1, w brzmieniu dotychczasowym"
 
 [[podstawa]]
 eli = "DU/1991/350"
@@ -142,17 +137,17 @@ cytat = "została dokonana przelewem na rachunek inny niż zawarty na dzień zle
 sesja = "263-E11-Pit-ZleDlugi"
 dzien = 2027-01-02
 
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2018/646 art. 19 pkt 2; DU/2026/1371 art. 3 ust. 2. Tylko drugi rachunek podaje: DU/2018/646 art. 19 pkt 1–2."
+
 [sprawdzenie]
-sesja = "B34"
+sesja = "B140"
 dzien = 2027-01-02
-skrot = "7087201cefcaa7e13e1d3dd70f423c4d5eed00925fae06d34f11e8b4df637dce"
-podstawy = ["DU/1991/350 art. 22p ust. 1", "DU/2018/646 art. 19 pkt 1–2"]
-rachunek = "sprzedawca jest czynnym VAT, nie wiadomo, czy rachunek jest w wykazie na dzień przelewu; od tego zależy pkt 2."
+skrot = "1fa4be0aaf3567aa1199f260a443c981153a924fea41a0bf0a1752ea8f096c16"
+podstawy = ["DU/1991/350 art. 22p ust. 1 pkt 2"]
+rachunek = "sprzedawca_vat_czynny = true, nie wiadomo, czy rachunek jest w wykazie (rachunek_w_wykazie brak), a od tego zależy pkt 2"
 
 [sprawdzenie.odmowa]
 kod = "pit.platnosc_brak_wykazu"
 pole = "rachunek_w_wykazie"
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2018/646 art. 19 pkt 2; DU/2026/1371 art. 3 ust. 2. Tylko drugi rachunek podaje: DU/2018/646 art. 19 pkt 1–2."

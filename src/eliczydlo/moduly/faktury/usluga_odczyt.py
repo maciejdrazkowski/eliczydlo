@@ -38,7 +38,7 @@ class SprzedazZFaktury:
     faktura_id: int
     # Dzień, który wybiera okres: data sprzedaży, potem koniec okresu, potem data wystawienia.
     dzien: date | None
-    # Wartość netto w złotych, None gdy faktura w walucie bez kursu.
+    # Wartość netto w złotych bez pozycji np I i np II, None gdy faktura w walucie bez kursu.
     wartosc_netto: Decimal | None
     # None, gdy faktura nie ma stawki zw.
     zwolnienie: PodstawaZwolnienia | None
@@ -215,14 +215,30 @@ def faktura_do_vat(k: Kontekst, faktura_sprzedazy_id: int) -> FakturaDoVat:
     )
 
 
+# Pozycje poza terytorium kraju nie są sprzedażą z art. 2 pkt 22, więc limit ich nie liczy.
+_STAWKI_POZA_KRAJEM: tuple[str, ...] = ("np I", "np II")
+
+
+def _netto_bez_poza_krajem(
+    netto: Decimal | None, suma: tuple[baza.WierszPozycji, ...]
+) -> Decimal | None:
+    if netto is None:
+        return None
+    poza = sum(
+        (wiersz.netto_gr or Decimal(0) for wiersz in suma if wiersz.stawka in _STAWKI_POZA_KRAJEM), Decimal(0)
+    )
+    return netto - poza
+
+
 def _sprzedaz(k: Kontekst, faktura_id: int) -> SprzedazZFaktury:
     wiersz = wczytaj_fakture(k, faktura_id)
     dzien = _dzien_sprzedazy(wiersz)
+    suma = baza.pozycje(k.conn, faktura_id, "suma")
     return SprzedazZFaktury(
         faktura_id=faktura_id,
         dzien=dzien,
-        wartosc_netto=wiersz.netto_gr,
-        zwolnienie=_zwolnienie(wiersz, baza.pozycje(k.conn, faktura_id, "suma")),
+        wartosc_netto=_netto_bez_poza_krajem(wiersz.netto_gr, suma),
+        zwolnienie=_zwolnienie(wiersz, suma),
         # Odczyt nie zna jeszcze środka trwałego: kolumna wchodzi w kroku N18-1-2, a dziś zwraca None.
         srodek_trwaly=None,
     )
@@ -256,12 +272,14 @@ def _dzien_sprzedazy(wiersz: baza.WierszFaktury) -> date | None:
 def _zwolnienie(wiersz: baza.WierszFaktury, suma: tuple[baza.WierszPozycji, ...]) -> PodstawaZwolnienia | None:
     if not any(pozycja.stawka == "zw" for pozycja in suma):
         return None
-    if wiersz.tryb_vat == "zwolniony":
-        return PodstawaZwolnienia.ART_113
+    # Rodzaj zwolnienia czyta się najpierw z podstawy na fakturze, a status firmy dopiero bez podstawy.
+    # Firma zwolniona z VAT też wystawia faktury z innym rodzajem zwolnienia, więc sam status tego nie rozstrzyga.
     podstawa = wiersz.podstawa_zwolnienia or ""
     if podstawa.startswith("art. 43"):
         return PodstawaZwolnienia.ART_43
     if podstawa.startswith("art. 113"):
+        return PodstawaZwolnienia.ART_113
+    if not podstawa and wiersz.tryb_vat == "zwolniony":
         return PodstawaZwolnienia.ART_113
     return PodstawaZwolnienia.ROZPORZADZENIE
 

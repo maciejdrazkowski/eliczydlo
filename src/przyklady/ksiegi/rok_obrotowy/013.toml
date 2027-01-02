@@ -113,17 +113,17 @@ eli = "DU/1992/86"
 jednostka = "art. 8 ust. 6"
 cytat = "za rok podatkowy uważa się okres od pierwszego dnia miesiąca następującego po zakończeniu poprzedniego roku podatkowego do dnia zamknięcia ksiąg rachunkowych"
 
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1994/591 art. 3 ust. 1 pkt 9. Tylko drugi rachunek podaje: DU/1994/591 art. 12 ust. 2 pkt 6."
+
 [sprawdzenie]
-sesja = "B22"
+sesja = "B128"
 dzien = 2027-01-02
-skrot = "4d8c9edc10537663ae7f81481fa75927b0f03813ff8d5efd65f898012be1b214"
-podstawy = ["DU/1994/591 art. 12 ust. 2 pkt 6", "DU/1992/86 art. 8 ust. 6"]
-rachunek = "KONIEC_KSIAG przez OTWARCIE_LIKWIDACJI: 2027-01-01..2027-05-14; zamknięcie ksiąg przed otwarciem likwidacji (art. 12 ust. 2 pkt 6; CIT art. 8 ust. 6)."
+skrot = "203bef770b3069a65a89451363f0d5146dffe1f6a21ad39acb6a949da569e0fd"
+podstawy = ["DU/1992/86 art. 8 ust. 6", "DU/1994/591 art. 12 ust. 2 pkt 6"]
+rachunek = "Okres 2027-01-01 do 2027-05-14; zamkniecie ksiag z powodu otwarcia likwidacji, bez skrocenia roku (brak koniec_przed_skroceniem)."
 
 [sprawdzenie.ustalenia]
 "granice_zgodne" = true
 "ostatni_dzien" = 2027-05-14
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1994/591 art. 3 ust. 1 pkt 9. Tylko drugi rachunek podaje: DU/1994/591 art. 12 ust. 2 pkt 6."

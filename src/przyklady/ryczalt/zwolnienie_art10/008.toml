@@ -26,17 +26,6 @@ podstawy = []
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B52"
-dzien = 2027-01-02
-skrot = "8843fc56bb48cd3d781637782d1acfcac392239d0ec0b39ec0ab5c731509a272"
-podstawy = ["DU/1998/930 art. 10"]
-rachunek = "odmowa: przychod 0.00 nie jest dodatni"
-
-[sprawdzenie.odmowa]
-kod = "ryczalt.kwota_niedodatnia"
-pole = "przychod"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 10."

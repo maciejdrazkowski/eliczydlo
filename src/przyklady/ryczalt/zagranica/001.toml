@@ -2,7 +2,7 @@ opis = "Wyłączenie: krajowy punkt 4 60 000 i zagraniczny 40 000, doliczenia ni
 na_dzien = 2026-12-31
 
 [[pominiete]]
-pole = "przychod_razem"
+pole = "przychod_przed_odliczeniami"
 powod = "Przychód razem wchodzi tylko do podziału ryczałtu na kraje, a tu nie ma odliczenia."
 podstawy = []
 
@@ -24,7 +24,7 @@ vat = "ZWOLNIONY"
 
 [dane]
 ryczalt = "10000.00"
-przychod_razem = "100000.00"
+przychod_przed_odliczeniami = "100000.00"
 punkt4_dzialalnosci = "60000.00"
 punkt4_najmu = "0.00"
 limit_malzonkow = false
@@ -304,16 +304,9 @@ wynik = "0.00"
 podstawy = [3]
 
 [[rachunek]]
-krok = "roznica_do_ulgi"
-dzialanie = "roznica"
-z = ["krok.suma_roznic", "krok.doliczenie.D"]
-wynik = "0.00"
-podstawy = [6]
-
-[[rachunek]]
 krok = "roznica_nieujemna"
 dzialanie = "wieksza"
-z = ["krok.roznica_do_ulgi", "krok.zero"]
+z = ["krok.suma_roznic", "krok.zero"]
 wynik = "0.00"
 podstawy = []
 
@@ -339,18 +332,6 @@ abolicja = "0.00"
 [autor]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B118"
-dzien = 2027-01-02
-skrot = "2b7ad8605eeab951008a4be4fa119e818a8c0e19919aa95a0f0535bbc15509b9"
-podstawy = ["DU/1991/350 art. 27 ust. 8 pkt 1-3", "DU/1998/930 art. 12 ust. 12", "DU/1998/930 art. 12 ust. 1 pkt 4"]
-rachunek = "DZIALALNOSC: T=60000.00+40000.00=100000.00; próg 100000; R(T)=8500.00000 (stawka nadwyżki 0.125); s=0.085; s*D=5100.00000; R(D)=5100.00000; doliczenie=0.00000"
-
-[sprawdzenie.wynik]
-"doliczenie" = "0.00"
-"odliczenie_zagraniczne" = "0.00"
-"abolicja" = "0.00"
 
 [uzgodnienie]
 sesja = "0-Main"

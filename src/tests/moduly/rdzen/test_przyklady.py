@@ -1,3 +1,3 @@
-from przyklady.testy import testy_modulu
+from przyklady import testy
 
-test_przyklad, test_pokrycie, test_wrazliwosc = testy_modulu("rdzen")
+test_przyklad, test_pokrycie, test_wrazliwosc = testy.testy_modulu("rdzen")

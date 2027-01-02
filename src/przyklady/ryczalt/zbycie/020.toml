@@ -64,21 +64,6 @@ sposob = "ryczalt"
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B50"
-dzien = 2027-01-02
-skrot = "8371dfb9b2ffe7a7a61610a8b5e42471ce5a70f949a9493b4478de144556da86"
-podstawy = ["DU/1998/930 art. 12 ust. 10 pkt 1"]
-rachunek = "80000.00 x 0.10; prawo będące środkiem trwałym, bez wycofania"
-
-[sprawdzenie.wynik]
-"przychod_zbycia" = "80000.00"
-"stawka" = "0.10"
-
-[sprawdzenie.ustalenia]
-"punkt" = "ZBYCIE_PRAW"
-"sposob" = "ryczalt"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 12 ust. 10. Tylko drugi rachunek podaje: DU/1998/930 art. 12 ust. 10 pkt 1."

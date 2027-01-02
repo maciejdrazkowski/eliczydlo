@@ -21,7 +21,7 @@ kst = "400"
 wartosc_poczatkowa = "20000.00"
 stawka_amortyzacji = "0.14"
 numer_dokumentu = "PT 1"
-data_uzyskania = 2026-03-05
+data_uzyskania = 2025-12-15
 
 [[podstawa]]
 eli = "DU/2025/1294"
@@ -29,8 +29,8 @@ jednostka = "§ 10 ust. 1"
 cytat = "Wykaz może nie zawierać danych, o których mowa w § 8 ust. 1 pkt 2:"
 
 [[podstawa]]
-eli = "DU/2025/1294"
-jednostka = "§ 8 ust. 2"
+eli = "DU/2021/2414"
+jednostka = "§ 12 ust. 2"
 cytat = "Za środki trwałe oraz wartości niematerialne i prawne uznaje się składniki majątkowe, o których mowa w art. 22a–22o ustawy o podatku dochodowym."
 
 [[podstawa]]

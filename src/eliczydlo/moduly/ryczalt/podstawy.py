@@ -139,6 +139,8 @@ S21_12_1_5 = Podstawa("DU/2021/2414", "§ 12 ust. 1 pkt 5")
 S21_12_1_6 = Podstawa("DU/2021/2414", "§ 12 ust. 1 pkt 6")
 S21_12_1_7 = Podstawa("DU/2021/2414", "§ 12 ust. 1 pkt 7")
 S21_12_1_8 = Podstawa("DU/2021/2414", "§ 12 ust. 1 pkt 8")
+S21_12_2 = Podstawa("DU/2021/2414", "§ 12 ust. 2")
+S21_12_5_2 = Podstawa("DU/2021/2414", "§ 12 ust. 5 pkt 2")
 
 # Sankcja z art. 17: pięciokrotność stawki, granica 75 % przychodu, a przy sprzedaży rolnej bez granicy.
 # Kwoty zaokrągla się do pełnych złotych według art. 63 § 1 Ordynacji podatkowej.

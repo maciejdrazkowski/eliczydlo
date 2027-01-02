@@ -175,6 +175,26 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 2 pkt 25 lit. a ustawy o VAT (2 000 000 euro)"
 
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+[[fakt.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wartosc = "2000000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 2 pkt 25 lit. a" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "2000000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 2 pkt 25 lit. a" }]
+
 # Stary rejestr: od 2026-01-01 do bez końca.
 [[fakt.wersja]]
 od = 2026-08-26
@@ -191,6 +211,26 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 2 pkt 25 lit. b ustawy o VAT (45 000 euro)"
 
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+[[fakt.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wartosc = "45000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 2 pkt 25 lit. b" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "45000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 2 pkt 25 lit. b" }]
+
 # Stary rejestr: od 2026-01-01 do bez końca.
 [[fakt.wersja]]
 od = 2026-08-26
@@ -206,6 +246,26 @@ jednostka = "EUR"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 99 ust. 3 pkt 2 ustawy o VAT (4 000 000 euro)"
+
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+[[fakt.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wartosc = "4000000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 3 pkt 2" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "4000000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 3 pkt 2" }]
 
 # Stary rejestr: od 2026-01-01 do bez końca.
 [[fakt.wersja]]
@@ -253,6 +313,26 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 22a ust. 1 pkt 3 i art. 28k ust. 2 pkt 3 ustawy o VAT (10 000 euro)"
 
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+[[fakt.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wartosc = "10000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 22a ust. 1 pkt 3" }, { eli = "DU/2004/535", jednostka = "art. 28k ust. 2 pkt 3" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "10000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 22a ust. 1 pkt 3" }, { eli = "DU/2004/535", jednostka = "art. 28k ust. 2 pkt 3" }]
+
 # Stary rejestr: od 2026-01-01 do 2026-12-31.
 [[fakt.wersja]]
 od = 2026-08-26
@@ -278,6 +358,26 @@ jednostka = "ZL"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 22a ust. 1 pkt 3 i art. 28k ust. 2 pkt 3 ustawy o VAT (42 000 zł dla podatnika z siedzibą w kraju)"
+
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+[[fakt.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wartosc = "42000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 22a ust. 1 pkt 3" }, { eli = "DU/2004/535", jednostka = "art. 28k ust. 2 pkt 3" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "42000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 22a ust. 1 pkt 3" }, { eli = "DU/2004/535", jednostka = "art. 28k ust. 2 pkt 3" }]
 
 # Stary rejestr: od 2026-01-01 do 2026-12-31.
 [[fakt.wersja]]
@@ -330,6 +430,26 @@ jednostka = "ULAMEK"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "obwieszczenie Ministra Finansów w Monitorze Polskim o końcu okresu stawek z art. 146ef ust. 2 ustawy o VAT (zwrot 7 %, art. 146ef ust. 1 pkt 3; po okresie 6,5 % z art. 115 ust. 2)"
+
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+[[fakt.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wartosc = "0.07"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 146ef ust. 1 pkt 3" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "0.07"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 146ef ust. 1 pkt 3" }]
 
 # Stary rejestr: od 2024-01-01 do bez końca.
 [[fakt.wersja]]
@@ -451,6 +571,26 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 90 ust. 10 pkt 1 ustawy o VAT (proporcja powyżej 98 %)"
 
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+[[fakt.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wartosc = "0.98"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 10 pkt 1" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "0.98"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 10 pkt 1" }]
+
 # Stary rejestr: od 2004-05-01 do bez końca.
 [[fakt.wersja]]
 od = 2026-08-26
@@ -466,6 +606,26 @@ jednostka = "ULAMEK"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 90 ust. 10 pkt 2 ustawy o VAT (proporcja nie większa niż 2 %)"
+
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+[[fakt.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wartosc = "0.02"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 10 pkt 2" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "0.02"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 10 pkt 2" }]
 
 # Stary rejestr: od 2004-05-01 do bez końca.
 [[fakt.wersja]]
@@ -483,6 +643,26 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 90 ust. 10 pkt 1 ustawy o VAT (nieodliczony VAT w roku poniżej 10 000 zł)"
 
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+[[fakt.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wartosc = "10000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 10 pkt 1" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "10000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 10 pkt 1" }]
+
 # Stary rejestr: od 2023-01-01 do bez końca.
 [[fakt.wersja]]
 od = 2026-08-26
@@ -499,6 +679,26 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 90 ust. 8 ustawy o VAT (obrót poprzedniego roku poniżej 30 000 zł)"
 
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+[[fakt.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wartosc = "30000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 8" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "30000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 8" }]
+
 # Stary rejestr: od 2004-05-01 do bez końca.
 [[fakt.wersja]]
 od = 2026-08-26
@@ -514,6 +714,26 @@ jednostka = "ULAMEK"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 86a ust. 1 ustawy o VAT (50 % VAT z pojazdu używanego poza działalnością)"
+
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+[[fakt.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wartosc = "0.5"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 86a ust. 1" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "0.5"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 86a ust. 1" }]
 
 # Stary rejestr: od 2004-05-01 do bez końca.
 [[fakt.wersja]]
@@ -557,6 +777,26 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 90b ust. 1 i 4 ustawy o VAT (60 miesięcy korekty pojazdu)"
 
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+[[fakt.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wartosc = "60"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90b ust. 1" }, { eli = "DU/2004/535", jednostka = "art. 90b ust. 4" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "60"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90b ust. 1" }, { eli = "DU/2004/535", jednostka = "art. 90b ust. 4" }]
+
 # Stary rejestr: od 2004-05-01 do bez końca.
 [[fakt.wersja]]
 od = 2026-08-26
@@ -572,6 +812,26 @@ jednostka = "ZL"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 90b ust. 6 ustawy o VAT (pojazd do 15 000 zł: korekta tylko przy zmianie w 12 miesiącach)"
+
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+[[fakt.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wartosc = "15000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90b ust. 6" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "15000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90b ust. 6" }]
 
 # Stary rejestr: od 2004-05-01 do bez końca.
 [[fakt.wersja]]
@@ -589,6 +849,26 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 90b ust. 6 ustawy o VAT (12 miesięcy dla pojazdu do 15 000 zł)"
 
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+[[fakt.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wartosc = "12"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90b ust. 6" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "12"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90b ust. 6" }]
+
 # Stary rejestr: od 2004-05-01 do bez końca.
 [[fakt.wersja]]
 od = 2026-08-26
@@ -601,6 +881,28 @@ podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90b ust. 6" }]
 klucz = "vat.ulga_zle_dlugi_dni"
 nazwa = "Liczba dni od terminu płatności dla ulgi na złe długi"
 gdzie_szukac = "art. 89a ust. 1a ustawy o VAT (90 dni od terminu płatności)"
+
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+[[termin.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wzor = { typ = "po_dniach", liczba = 90 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 89a ust. 1a" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[termin.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wzor = { typ = "po_dniach", liczba = 90 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 89a ust. 1a" }]
 
 # Stary rejestr: od 2004-05-01 do bez końca.
 [[termin.wersja]]
@@ -615,6 +917,29 @@ podstawy = [{ eli = "DU/2004/535", jednostka = "art. 89a ust. 1a" }]
 klucz = "vat.dzien_deklaracji"
 nazwa = "Termin składania deklaracji VAT"
 gdzie_szukac = "art. 103 ust. 1 i 2 ustawy o VAT (25. dzień miesiąca następującego po okresie)"
+
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+# Przesunięcie na dzień roboczy z art. 12 § 5 Ordynacji czytam z DU/2023/2383 (stan 6.11.2023), jedynego tekstu obowiązującego wtedy.
+[[termin.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 103 ust. 1" }, { eli = "DU/2004/535", jednostka = "art. 103 ust. 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[termin.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 103 ust. 1" }, { eli = "DU/2004/535", jednostka = "art. 103 ust. 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
 # Stary rejestr: od 2004-05-01 do bez końca.
 [[termin.wersja]]
@@ -644,6 +969,28 @@ klucz = "vat.kasowa_nabywca_nieczynny_dni"
 nazwa = "Liczba dni dla kasowego rozliczenia z nabywcą nieczynnym"
 gdzie_szukac = "art. 21 ust. 1 pkt 2 ustawy o VAT (180 dni dla nabywcy niebędącego czynnym podatnikiem)"
 
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+[[termin.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wzor = { typ = "po_dniach", liczba = 180 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 21 ust. 1 pkt 2" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[termin.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wzor = { typ = "po_dniach", liczba = 180 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 21 ust. 1 pkt 2" }]
+
 # Stary rejestr: od 2004-05-01 do bez końca.
 [[termin.wersja]]
 od = 2026-08-26
@@ -657,6 +1004,29 @@ podstawy = [{ eli = "DU/2004/535", jednostka = "art. 21 ust. 1 pkt 2" }]
 klucz = "vat.faktura_budowlana_dni"
 nazwa = "Liczba dni od wykonania usługi budowlanej na fakturze"
 gdzie_szukac = "art. 106i ust. 3 pkt 1 ustawy o VAT (30 dni od wykonania usługi budowlanej)"
+
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+# Przesunięcie na dzień roboczy z art. 12 § 5 Ordynacji czytam z DU/2023/2383 (stan 6.11.2023), jedynego tekstu obowiązującego wtedy.
+[[termin.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wzor = { typ = "po_dniach", liczba = 30 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 106i ust. 3 pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[termin.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wzor = { typ = "po_dniach", liczba = 30 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 106i ust. 3 pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
 # Stary rejestr: od 2004-05-01 do bez końca.
 [[termin.wersja]]
@@ -675,6 +1045,26 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 108a ust. 1a ustawy o VAT i załącznik nr 15 (kwota należności ogółem powyżej 15 000 zł)"
 
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+[[fakt.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wartosc = "15000.00"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 108a ust. 1a" }, { eli = "DU/2004/535", jednostka = "zał. 15" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "15000.00"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 108a ust. 1a" }, { eli = "DU/2004/535", jednostka = "zał. 15" }]
+
 # Stary rejestr: od 2004-05-01 do bez końca.
 [[fakt.wersja]]
 od = 2026-08-26
@@ -690,6 +1080,26 @@ jednostka = "ULAMEK"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 90 ust. 10 pkt 1 ustawy o VAT (proporcja przekroczyła 98 %)"
+
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+[[fakt.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wartosc = "0.98"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 10 pkt 1" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "0.98"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 10 pkt 1" }]
 
 # Tekst z DU/2026/1263 jest znany od 26.08.2026, tak jak w pozostałych wpisach VAT.
 [[fakt.wersja]]
@@ -707,6 +1117,26 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 90 ust. 10 pkt 2 ustawy o VAT (proporcja nie przekroczyła 2 %)"
 
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+[[fakt.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wartosc = "0.02"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 10 pkt 2" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "0.02"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 10 pkt 2" }]
+
 # Tekst z DU/2026/1263 jest znany od 26.08.2026, tak jak w pozostałych wpisach VAT.
 [[fakt.wersja]]
 od = 2026-08-26
@@ -722,6 +1152,26 @@ jednostka = "ZL"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 90 ust. 10 pkt 1 ustawy o VAT (nieodliczony VAT w skali roku poniżej 10 000 zł)"
+
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+[[fakt.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wartosc = "10000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 10 pkt 1" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "10000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 10 pkt 1" }]
 
 # Tekst z DU/2026/1263 jest znany od 26.08.2026, tak jak w pozostałych wpisach VAT.
 [[fakt.wersja]]
@@ -739,6 +1189,16 @@ jednostka = "ULAMEK"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 86a ust. 1 ustawy o VAT (50 % podatku z pojazdu)"
+
+# Tekst DU/2024/361 (stan 7.02.2024) ma ten sam udział w art. 86a ust. 1 co DU/2025/775, więc wersja zaczyna się od stanu DU/2024/361.
+[[fakt.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wartosc = "0.50"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 86a ust. 1" }]
 
 # Tekst DU/2025/775 (stan 16.05.2025) ma ten sam udział w art. 86a ust. 1, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
 [[fakt.wersja]]
@@ -812,6 +1272,28 @@ klucz = "vat.pojazd_vat26"
 nazwa = "Termin złożenia informacji VAT-26 o pojeździe"
 gdzie_szukac = "art. 86a ust. 12 ustawy o VAT (25. dzień miesiąca następującego po miesiącu pierwszego wydatku)"
 
+# Tekst DU/2024/361 (stan 7.02.2024) ma ten sam termin w art. 86a ust. 12 co DU/2025/775, więc wersja zaczyna się od stanu DU/2024/361. Przesunięcie na dzień roboczy z art. 12 § 5 Ordynacji czytam z DU/2023/2383 (stan 6.11.2023), jedynego tekstu obowiązującego wtedy.
+[[termin.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 86a ust. 12" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma ten sam termin w art. 86a ust. 12, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[termin.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 86a ust. 12" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
 [[termin.wersja]]
 od = 2026-08-26
 od_rodzaj = "znany_od"
@@ -828,6 +1310,26 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 90 ust. 8 ustawy o VAT (obrót poprzedniego roku niższy niż 30 000 zł)"
 
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+[[fakt.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wartosc = "30000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 8" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "30000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 8" }]
+
 # Tekst z DU/2026/1263 jest znany od 26.08.2026, tak jak w pozostałych wpisach VAT.
 [[fakt.wersja]]
 od = 2026-08-26
@@ -840,6 +1342,29 @@ podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 8" }]
 klucz = "vat.proporcja_zawiadomienie"
 nazwa = "Termin zawiadomienia urzędu o przyjętej proporcji szacunkowej"
 gdzie_szukac = "art. 90 ust. 8 ustawy o VAT (25. dzień miesiąca następującego po miesiącu pierwszego zastosowania)"
+
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+# Przesunięcie na dzień roboczy z art. 12 § 5 Ordynacji czytam z DU/2023/2383 (stan 6.11.2023), jedynego tekstu obowiązującego wtedy.
+[[termin.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 8" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[termin.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 8" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
 # Tekst z DU/2026/1263 jest znany od 26.08.2026, tak jak w pozostałych wpisach VAT.
 [[termin.wersja]]
@@ -914,6 +1439,26 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 108c ust. 2 ustawy o VAT (95 % podatku naliczonego z faktur zapłaconych w MPP)"
 
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+[[fakt.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wartosc = "0.95"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 108c ust. 2" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "0.95"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 108c ust. 2" }]
+
 # Stary rejestr: od 2018-07-01 do bez końca.
 [[fakt.wersja]]
 od = 2026-08-26
@@ -930,6 +1475,26 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 108d ust. 1 ustawy o VAT (dzielnik 360 we wzorze obniżenia zobowiązania)"
 
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+[[fakt.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wartosc = "360"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 108d ust. 1" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "360"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 108d ust. 1" }]
+
 # Stary rejestr: od 2018-07-01 do bez końca.
 [[fakt.wersja]]
 od = 2026-08-26
@@ -942,6 +1507,28 @@ podstawy = [{ eli = "DU/2004/535", jednostka = "art. 108d ust. 1" }]
 klucz = "vat.wykaz_najwczesniej"
 nazwa = "Najwcześniejszy dzień, który wykaz podatników VAT pokazuje"
 gdzie_szukac = "art. 96b ust. 2 ustawy o VAT (dzień nie wcześniej niż w okresie 5 lat przed rokiem sprawdzenia, od 1 stycznia)"
+
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+[[termin.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wzor = { typ = "data_roku", lat_po = -5, miesiac = 1, dzien = 1 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 96b ust. 2" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[termin.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wzor = { typ = "data_roku", lat_po = -5, miesiac = 1, dzien = 1 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 96b ust. 2" }]
 
 # Wykaz udostępnia dane na wybrany dzień z tego okresu, więc termin liczy się od roku sprawdzenia.
 [[termin.wersja]]
@@ -957,6 +1544,29 @@ klucz = "vat.jpk_dzien"
 nazwa = "Termin złożenia JPK_VAT"
 gdzie_szukac = "art. 99 ust. 1 ustawy o VAT (DU/2004/535)"
 
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+# Przesunięcie na dzień roboczy z art. 12 § 5 Ordynacji czytam z DU/2023/2383 (stan 6.11.2023), jedynego tekstu obowiązującego wtedy.
+[[termin.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[termin.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
 # Stary rejestr: od nieznanego początku do bez końca.
 [[termin.wersja]]
 od = 2026-08-26
@@ -970,6 +1580,29 @@ podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 1" }, { eli = "DU/1
 klucz = "vat.jpk_v7k_ewidencja_dzien"
 nazwa = "Termin złożenia JPK_V7K z ewidencji"
 gdzie_szukac = "art. 109 ust. 3c pkt 1 ustawy o VAT (DU/2004/535)"
+
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+# Przesunięcie na dzień roboczy z art. 12 § 5 Ordynacji czytam z DU/2023/2383 (stan 6.11.2023), jedynego tekstu obowiązującego wtedy.
+[[termin.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 109 ust. 3c pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[termin.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 109 ust. 3c pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
 # Stary rejestr: od nieznanego początku do bez końca.
 [[termin.wersja]]
@@ -985,6 +1618,29 @@ klucz = "vat.jpk_v7k_kwartal_dzien"
 nazwa = "Termin złożenia JPK_V7K kwartalnego"
 gdzie_szukac = "art. 99 ust. 2 i art. 109 ust. 3c pkt 2 ustawy o VAT (DU/2004/535)"
 
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+# Przesunięcie na dzień roboczy z art. 12 § 5 Ordynacji czytam z DU/2023/2383 (stan 6.11.2023), jedynego tekstu obowiązującego wtedy.
+[[termin.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 2" }, { eli = "DU/2004/535", jednostka = "art. 109 ust. 3c pkt 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[termin.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 2" }, { eli = "DU/2004/535", jednostka = "art. 109 ust. 3c pkt 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
 # Stary rejestr: od nieznanego początku do bez końca.
 [[termin.wersja]]
 od = 2026-08-26
@@ -999,6 +1655,29 @@ klucz = "vat.ue_dzien"
 nazwa = "Termin składania informacji podsumowującej VAT-UE"
 gdzie_szukac = "art. 100 ust. 3 ustawy o VAT (DU/2004/535)"
 
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+# Przesunięcie na dzień roboczy z art. 12 § 5 Ordynacji czytam z DU/2023/2383 (stan 6.11.2023), jedynego tekstu obowiązującego wtedy.
+[[termin.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 100 ust. 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[termin.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 100 ust. 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
 # Stary rejestr: od nieznanego początku do bez końca.
 [[termin.wersja]]
 od = 2026-08-26
@@ -1012,6 +1691,29 @@ podstawy = [{ eli = "DU/2004/535", jednostka = "art. 100 ust. 3" }, { eli = "DU/
 klucz = "vat.zawiadomienie_kwartalne_dzien"
 nazwa = "Termin zawiadomienia o rozliczaniu kwartalnym"
 gdzie_szukac = "art. 99 ust. 3 ustawy o VAT (DU/2004/535)"
+
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+# Przesunięcie na dzień roboczy z art. 12 § 5 Ordynacji czytam z DU/2023/2383 (stan 6.11.2023), jedynego tekstu obowiązującego wtedy.
+[[termin.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[termin.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
 # Stary rejestr: od nieznanego początku do bez końca.
 [[termin.wersja]]
@@ -1111,6 +1813,28 @@ jednostka = "LATA"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 
+# Tekst DU/2024/361 (stan 7.02.2024) ma to samo brzmienie, więc wersja zaczyna się od tego stanu.
+[[fakt.wersja]]
+od = 2024-02-07
+do = 2025-05-15
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/361"
+wartosc = "1"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 113 ust. 11" }]
+zbior = ["V1-030"]
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma to samo brzmienie, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "1"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 113 ust. 11" }]
+zbior = ["V1-030"]
+
 [[fakt.wersja]]
 od = 2026-08-26
 od_rodzaj = "znany_od"
@@ -1125,6 +1849,44 @@ nazwa = "Towary i usługi wyłączone ze zwolnienia z VAT"
 kolumny = {}
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma tę samą listę, więc wersja zaczyna się tego dnia. W DU/2024/361 lista jest inna, dlatego starszej wersji nie dopisuję.
+[[tabela.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+podstawy = [
+  { eli = "DU/2004/535", jednostka = "art. 113 ust. 13 pkt 1 lit. a" },
+  { eli = "DU/2004/535", jednostka = "art. 113 ust. 13 pkt 1 lit. b" },
+  { eli = "DU/2004/535", jednostka = "art. 113 ust. 13 pkt 1 lit. c" },
+  { eli = "DU/2004/535", jednostka = "art. 113 ust. 13 pkt 1 lit. d" },
+  { eli = "DU/2004/535", jednostka = "art. 113 ust. 13 pkt 1 lit. e" },
+  { eli = "DU/2004/535", jednostka = "art. 113 ust. 13 pkt 1 lit. f" },
+  { eli = "DU/2004/535", jednostka = "art. 113 ust. 13 pkt 1 lit. g" },
+  { eli = "DU/2004/535", jednostka = "art. 113 ust. 13 pkt 2 lit. a" },
+  { eli = "DU/2004/535", jednostka = "art. 113 ust. 13 pkt 2 lit. b" },
+  { eli = "DU/2004/535", jednostka = "art. 113 ust. 13 pkt 2 lit. c" },
+  { eli = "DU/2004/535", jednostka = "art. 113 ust. 13 pkt 2 lit. d" },
+]
+zbior = ["V1-033", "V1-034", "V1-035", "V1-036"]
+wiersze = [
+  { kod = "ZAL_12", nazwa = "Metale szlachetne i inne towary z załącznika nr 12" },
+  { kod = "AKCYZA", nazwa = "Towary akcyzowe, oprócz energii elektrycznej, wyrobów tytoniowych i samochodów osobowych będących środkami trwałymi" },
+  { kod = "BUDYNKI", nazwa = "Budynki i budowle w przypadkach z art. 43 ust. 1 pkt 10 lit. a i b" },
+  { kod = "TERENY_BUDOWLANE", nazwa = "Tereny budowlane" },
+  { kod = "NOWE_SRODKI_TRANSPORTU", nazwa = "Nowe środki transportu" },
+  { kod = "ODLEGLOSC_20_42", nazwa = "Kosmetyki sprzedawane na odległość" },
+  { kod = "ODLEGLOSC_26", nazwa = "Komputery, wyroby elektroniczne i optyczne sprzedawane na odległość" },
+  { kod = "ODLEGLOSC_27", nazwa = "Urządzenia elektryczne sprzedawane na odległość" },
+  { kod = "ODLEGLOSC_28", nazwa = "Maszyny i urządzenia sprzedawane na odległość" },
+  { kod = "CZESCI_45", nazwa = "Części i akcesoria do samochodów i motocykli, przy każdej sprzedaży" },
+  { kod = "PRAWNICZE", nazwa = "Usługi prawnicze" },
+  { kod = "DORADZTWO", nazwa = "Usługi doradztwa, oprócz rolniczego" },
+  { kod = "JUBILERSKIE", nazwa = "Usługi jubilerskie" },
+  { kod = "SCIAGANIE_DLUGOW", nazwa = "Ściąganie długów, w tym factoring" },
+]
 
 [[tabela.wersja]]
 od = 2026-08-26
@@ -1161,13 +1923,26 @@ wiersze = [
   { kod = "SCIAGANIE_DLUGOW", nazwa = "Ściąganie długów, w tym factoring" },
 ]
 
-# Oznaczenia dokumentu w ewidencji sprzedaży. Kody OFF, BFK i FP obowiązują od 1.02.2026, bo od tego dnia działa KSeF.
+# Oznaczenia dokumentu w ewidencji sprzedaży. Kody OFF i BFK obowiązują od 1.02.2026, bo od tego dnia działa KSeF, a FP ma wtedy nowy zakres. Przed tym dniem obowiązują RO, WEW i FP z § 10 ust. 5 rozporządzenia z 2019 r.
 [[tabela]]
 klucz = "vat.oznaczenie_sprzedaz"
 nazwa = "Oznaczenie dokumentu w ewidencji sprzedaży"
 kolumny = {}
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
+
+[[tabela.wersja]]
+od = 2020-04-01
+do = 2026-01-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2019/1988", jednostka = "§ 12" }
+podstawy = [{ eli = "DU/2019/1988", jednostka = "§ 10 ust. 5" }]
+wiersze = [
+  { kod = "RO", nazwa = "Dokument zbiorczy wewnętrzny zawierający sprzedaż z kas rejestrujących" },
+  { kod = "WEW", nazwa = "Dokument wewnętrzny" },
+  { kod = "FP", nazwa = "Faktura, o której mowa w art. 109 ust. 3d ustawy" },
+]
 
 [[tabela.wersja]]
 od = 2026-02-01

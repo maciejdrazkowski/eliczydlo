@@ -64,7 +64,7 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
     ),
     PrzykladOperacji(
         klucz="ordynacja.termin_zaplaty_sprawdz",
-        opis="Umowa zawarta 31.12.2019: przed początkiem przepisów o terminach zapłaty, odmowa o braku reguły.",
+        opis="Umowa zawarta 31.12.2019, przed założeniem firmy: odmowa, firma nie ma cech w tym dniu.",
         przygotuj=_bez_stanu,
         teksty=(
             ("zawarcie", "2019-12-31"),
@@ -75,7 +75,7 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
             ("termin_umowny", "2027-05-10"),
         ),
         wynik=None,
-        kod_odmowy="przepisy.brak_reguly",
+        kod_odmowy="firma.brak_cech",
     ),
     PrzykladOperacji(
         klucz="ordynacja.termin_zalatw",
@@ -178,7 +178,7 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
         klucz="ordynacja.wplata_po_akceptacji",
         opis="Wpłata po akceptacji pisma z 2026 r.: przepisy są od 1.01.2027, odmowa o braku reguły.",
         przygotuj=_bez_stanu,
-        teksty=(("termin_platnosci", "2026-04-30"),),
+        teksty=(("termin_platnosci", "2026-04-30"), ("zaakceptowane_automatycznie", "tak")),
         wynik=None,
         kod_odmowy="przepisy.brak_reguly",
     ),
@@ -186,21 +186,21 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
         klucz="ordynacja.korekta_organu",
         opis="Korekta organu bez daty doręczenia i bez własnej korekty: odmowa, jedna z dat jest potrzebna.",
         przygotuj=_bez_stanu,
-        teksty=(("termin_platnosci", "2027-04-30"),),
+        teksty=(("termin_platnosci", "2027-04-30"), ("korekta_poprawia_blad_organu", "nie")),
         wynik=None,
         kod_odmowy="ordynacja.brak_doreczenia_korekty",
     ),
     PrzykladOperacji(
         klucz="ordynacja.zadanie_jpk",
-        opis="Żądanie JPK z dnia 10.03.2026: nowelizacja obowiązuje od 21.04.2026, więc odmowa o braku reguły.",
+        opis="Żądanie JPK z dnia 10.03.2025, przed założeniem firmy: odmowa, firma nie ma cech w tym dniu.",
         przygotuj=_bez_stanu,
         teksty=(
-            ("dzien", "2026-03-10"),
+            ("dzien", "2025-03-10"),
             ("dokument", "KSIEGA"),
             ("prowadzone_programem", "tak"),
         ),
         wynik=None,
-        kod_odmowy="przepisy.brak_reguly",
+        kod_odmowy="firma.brak_cech",
     ),
     PrzykladOperacji(
         klucz="ordynacja.monitoring_potwierdz",

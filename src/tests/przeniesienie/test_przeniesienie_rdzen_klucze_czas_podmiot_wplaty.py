@@ -33,7 +33,6 @@ ONE_KLUCZE = (
     "firma.siedziba_nr_lokalu",
     "firma.siedziba_kod_pocztowy",
     "firma.osoba_odpowiedzialna",
-    "spolka.email",
     "spolka.kapital_zakladowy",
 )
 

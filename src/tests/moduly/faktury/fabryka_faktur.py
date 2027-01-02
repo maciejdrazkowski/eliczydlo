@@ -86,11 +86,15 @@ def faktura(
     usluga_art19a_5pkt4: int | None = None,
     zastepuje_id: int | None = None,
     koryguje_id: int | None = None,
+    zatwierdzona: bool = True,
 ) -> int:
-    """Zatwierdzona faktura sprzedaży z pełnym zestawem kolumn wymaganych przez `CHECK` bazy."""
+    """Faktura sprzedaży w kolejności bazy: najpierw zapis roboczy, potem pozycja, potem zatwierdzenie.
+
+    Z `zatwierdzona=False` zostaje sam zapis roboczy; test dokłada pozycje i wywołuje `zatwierdz`.
+    """
     korekta = koryguje_id is not None
     brutto_gr = None if netto_gr is None or vat_gr is None else netto_gr + vat_gr
-    return _wstaw(
+    faktura_id = _wstaw(
         conn,
         "faktura_sprzedazy",
         {
@@ -141,9 +145,25 @@ def faktura(
             "otrzymano_poza_ksef": None if otrzymano_poza_ksef is None else otrzymano_poza_ksef.isoformat(),
             "nr_ksef": nr_ksef,
             "nr_ksef_nadano": nr_ksef_nadano,
-            "zatwierdzono": CHWILA,
             "utworzono": CHWILA,
         },
+    )
+    if zatwierdzona:
+        _pozycja_startowa(conn, faktura_id)
+        zatwierdz(conn, faktura_id)
+    return faktura_id
+
+
+def zatwierdz(conn: sqlite3.Connection, faktura_id: int) -> None:
+    """Zatwierdza zapis roboczy, który ma już pozycję. Trigger `baza.zapis_pusty` odrzuca zapis bez pozycji."""
+    conn.execute("UPDATE faktura_sprzedazy SET zatwierdzono = ? WHERE id = ?", (CHWILA, faktura_id))
+
+
+def _pozycja_startowa(conn: sqlite3.Connection, faktura_id: int) -> None:
+    _wstaw(
+        conn,
+        "faktura_sprzedazy_pozycja",
+        {"faktura_id": faktura_id, "czesc": "pozycja", "lp": 1, "stawka": "23", "zalacznik_15": 0, "utworzono": CHWILA},
     )
 
 
@@ -243,7 +263,7 @@ def zakup(
     zatwierdzony: bool = True,
     anulowany: bool = False,
 ) -> int:
-    return _wstaw(
+    zakup_id = _wstaw(
         conn,
         "faktura_zakupu",
         {
@@ -261,9 +281,11 @@ def zakup(
             "vat_gr": vat_gr,
             "brutto_gr": None if vat_gr is None else 10000 + vat_gr,
             "srodek_trwaly_bez_rejestru": 0,
-            "zatwierdzono": CHWILA if zatwierdzony else None,
             "utworzono": CHWILA,
             "anulowano": CHWILA if anulowany else None,
             "powod_anulowania": "Pomyłka w dokumencie" if anulowany else None,
         },
     )
+    if zatwierdzony:
+        conn.execute("UPDATE faktura_zakupu SET zatwierdzono = ? WHERE id = ?", (CHWILA, zakup_id))
+    return zakup_id

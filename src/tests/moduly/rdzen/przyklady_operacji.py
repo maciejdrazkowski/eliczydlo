@@ -16,6 +16,7 @@ from eliczydlo.moduly.rdzen.dane_historia import StronaHistorii
 from eliczydlo.moduly.rdzen.dane_kopie import StanKopii
 from eliczydlo.moduly.rdzen.dane_zapisy import ListaWpisow
 from eliczydlo.przepisy.zbior import AKTY_PLIK
+from eliczydlo.silnik import dziennik
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.pliki import Plik
 from eliczydlo.moduly.rdzen.dane_kurs import ListaKursow
@@ -57,6 +58,11 @@ def _bez_stanu(k: Kontekst) -> None:
     """Zakładanie firmy tworzy ją samo, więc przykład nie przygotowuje stanu."""
 
 
+def _zdarzenie_w_dzienniku(k: Kontekst) -> None:
+    """Jeden wpis w dzienniku, żeby eksport miał treść. Dziennik bez wpisów daje pusty plik, a to poprawny wynik dla firmy bez zdarzeń."""
+    dziennik.zapisz(k, "rdzen.firma_zmien", "firma", 1, None, {"nazwa": "Firma przykładowa"})
+
+
 def _bez_configu(klucz: str, teksty: tuple[tuple[str, str], ...]) -> PrzykladOperacji:
     """Config firmy nie istnieje. Program sprawdza go przed polami, więc odmowa idzie na każdym wejściu tym samym kodem."""
     return PrzykladOperacji(
@@ -71,7 +77,16 @@ def _bez_configu(klucz: str, teksty: tuple[tuple[str, str], ...]) -> PrzykladOpe
 
 
 def _cel_do_kopii(k: Kontekst) -> None:
-    """Dopisuje do configu aktywny cel wysyłki, żeby lista pokazała kopię jako możliwą do wysłania."""
+    """Dopisuje do configu aktywny cel wysyłki i katalogi z `[sciezki]`, żeby lista pokazała kopię jako możliwą do wysłania.
+
+    Wysyłka bierze katalogi `biezace` i `eksport`, więc bez nich lista miałaby uwagę o brakującym kluczu.
+    """
+    for nazwa in ("biezace", "eksport"):
+        (k.config.parent / nazwa).mkdir()
+    tresc = k.config.read_text(encoding="utf-8")
+    k.config.write_text(
+        tresc.replace("[sciezki]\n", '[sciezki]\nbiezace = "biezace"\neksport = "eksport"\n', 1), encoding="utf-8"
+    )
     with k.config.open("a", encoding="utf-8") as plik:
         plik.write(
             '\n[[backup.cele]]\nnazwa = "przykladowy"\nsciezka = "zdalny:"\n'
@@ -176,10 +191,15 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
     ),
     PrzykladOperacji(
         klucz="rdzen.kopie",
-        opis="Firma z aktywnym celem wysyłki bez kopii: lista jest pusta, a blokady wysyłki nie ma.",
+        opis="Firma z aktywnym celem wysyłki bez kopii: lista jest pusta, a uwaga mówi, co wysyłka obejmie.",
         przygotuj=_cel_do_kopii,
         teksty=(),
-        wynik=StanKopii(wiersze=(), uwagi=(), ostatnie_odtworzenie=None, powod_blokady_wysylki=""),
+        wynik=StanKopii(
+            wiersze=(),
+            uwagi=("Wysyłka obejmie bazę i katalogi: biezace, eksport. Cel: przykladowy.",),
+            ostatnie_odtworzenie=None,
+            powod_blokady_wysylki="",
+        ),
     ),
     PrzykladOperacji(
         klucz="rdzen.kopia_sprawdz",
@@ -294,8 +314,8 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
     ),
     PrzykladOperacji(
         klucz="rdzen.historia_eksport",
-        opis="Firma z bazą: eksport oddaje dziennik jako plik jsonl o stałej nazwie.",
-        przygotuj=_bez_stanu,
+        opis="Firma z jednym wpisem w dzienniku: eksport oddaje dziennik jako plik jsonl o stałej nazwie.",
+        przygotuj=_zdarzenie_w_dzienniku,
         teksty=(),
         wynik=Plik(nazwa="dziennik.jsonl", typ_mime="application/x-ndjson", tresc=b""),
     ),

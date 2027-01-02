@@ -1,9 +1,9 @@
-pytanie = "Ile wynosi najwyższa kara za fakturę wystawioną poza KSeF i od kiedy obowiązuje? Stan liczy się na dzień naruszenia."
+pytanie = "Ile wynosi najwyższa kara za fakturę wystawioną poza KSeF, czy kary obowiązują w dniu naruszenia i czy działa wyłączenie z art. 106ni ust. 4? Stan liczy się na dzień naruszenia. Program liczy każdy dzień od 1 lutego 2026 r., także gdy kary jeszcze nie obowiązują."
 dzien = "dzien_zdarzenia"
 
 [pola]
 naruszenie = "rodzaj naruszenia: faktury nie wystawiono w KSeF, wystawiono niezgodnie ze wzorem albo nie przesłano w terminie"
-sposob = "sposób wystawienia faktury: w KSeF, offline, niedostępność, awaria, awaria całkowita albo poza KSeF; awaria całkowita pasuje do każdego naruszenia i daje 0"
+sposob = "sposób wystawienia faktury: w KSeF, offline, niedostępność, awaria, awaria całkowita (komunikat w środkach społecznego przekazu, art. 106ne ust. 3) albo poza KSeF; awaria całkowita pasuje do każdego naruszenia"
 podatek = "kwota podatku wykazanego na fakturze, 0 gdy faktura go nie wykazuje"
 naleznosc = "należność ogółem wykazana na fakturze"
 doreczono_decyzje = "dzień doręczenia decyzji o karze, brak gdy decyzji jeszcze nie ma"
@@ -14,7 +14,7 @@ gorna_granica = "najwyższa możliwa kara"
 "faktury.kara_od_naleznosci" = "procent należności ogółem, do 18,7 %"
 
 [ustalenia]
-bez_postepowania_karnego = "przy tym naruszeniu nie wszczyna się postępowania karnego skarbowego"
+bez_postepowania_karnego = "czy działa wyłączenie z art. 106ni ust. 4, czyli czy podatnik nie dopełnił obowiązku wymienionego w tym przepisie i dlatego nie wszczyna się postępowania karnego skarbowego"
 "faktury.kary_ksef" = "kary za faktury poza KSeF obowiązują w dniu naruszenia"
 bez_podatku = "faktura nie wykazuje podatku"
 "faktury.zaplata_kary" = "termin zapłaty kary po doręczeniu decyzji"
@@ -23,7 +23,7 @@ bez_podatku = "faktura nie wykazuje podatku"
 [odmowy]
 "faktury.naruszenie_niezgodne" = "naruszenie nie pasuje do sposobu wystawienia faktury"
 "faktury.kwota_ujemna" = "podatek albo należność jest ujemna"
-"przepisy.brak_reguly" = "dzień naruszenia jest przed 1 lutego 2026, więc przepisu nie ma"
+"przepisy.brak_reguly" = "dzień naruszenia jest przed 1 lutego 2026 r.; późniejszy początek samych kar nie jest odmową, pokazuje go ustalenie faktury.kary_ksef"
 
 
 [[nieosiagalne]]

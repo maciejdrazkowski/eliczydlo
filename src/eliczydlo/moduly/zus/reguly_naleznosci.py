@@ -167,7 +167,17 @@ def _zwrot(r: Rachunek, d: DaneZwrotu, kolejnosc: str, podstawy_kolejnosci: tupl
     r.ustal(
         "koniec", "Ostatni dzień przed przedawnieniem zwrotu", koniec, "Po tym dniu zwrot się przedawnia.", (SUS_24_6G,)
     )
-    if r.porownaj_dni("przedawnione", "Przedawnione", d.na_dzien, Relacja.WIEKSZE, koniec, (SUS_24_6G,)):
+    przedawnione = r.porownaj_dni("przedawnione", "Przedawnione", d.na_dzien, Relacja.WIEKSZE, koniec, (SUS_24_6G,))
+    # Wniosek złożony do końca biegu zachowuje prawo do zwrotu, więc późniejszy dzień odczytu nie odmawia zwrotu.
+    wniosek_w_biegu = d.wniosek is not None and d.wniosek <= koniec
+    r.ustal(
+        "wniosek_w_biegu",
+        "Wniosek złożony przed końcem biegu",
+        wniosek_w_biegu,
+        "Wniosek o zwrot wpłynął do końca biegu, więc zwrot po tym dniu nie przepada.",
+        (SUS_24_6G,),
+    )
+    if przedawnione and not wniosek_w_biegu:
         raise Odmowa(
             KOD_ZWROT_PRZEDAWNIONY,
             "Prawo do zwrotu się przedawniło.",

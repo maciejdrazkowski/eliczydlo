@@ -7,7 +7,7 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.moduly.rdzen.dane_qr import DanePrzelewuQr
-from eliczydlo.moduly.rdzen.usluga_qr import obraz_qr, tekst_qr
+from eliczydlo.moduly.rdzen.usluga_qr import kwota_w_kodzie, obraz_qr, tekst_qr
 from eliczydlo.silnik.odmowa import Odmowa
 
 RACHUNEK = "61109010140000071219812874"
@@ -89,11 +89,30 @@ def test_x07_kwota_0_1_001_i_minus_1_odmowa_rdzen_qr_kwota(kwota: Decimal) -> No
     assert blad.value.pole == "kwota"
 
 
-def test_kwota_10000_nie_miesci_sie_w_polu_sześciu_cyfr_odmowa_rdzen_qr_kwota() -> None:
-    p = DanePrzelewuQr(rachunek=RACHUNEK, kwota=Decimal("10000"), odbiorca="Urząd Skarbowy", tytul="VAT")
+def test_kwota_10000_odmowa_rdzen_qr_limit_z_komunikatem_o_limicie() -> None:
+    p = DanePrzelewuQr(rachunek=RACHUNEK, kwota=Decimal("10000.00"), odbiorca="Urząd Skarbowy", tytul="VAT")
     with pytest.raises(Odmowa) as blad:
         tekst_qr(p)
-    assert blad.value.kod == "rdzen.qr_kwota"
+    assert blad.value.kod == "rdzen.qr_limit"
+    assert blad.value.pole == "kwota"
+    assert blad.value.komunikat == "Kwota od 10 000 zł nie mieści się w kodzie QR przelewu."
+
+
+def test_kwota_9999_99_przechodzi_do_sześciu_cyfr() -> None:
+    p = DanePrzelewuQr(rachunek=RACHUNEK, kwota=Decimal("9999.99"), odbiorca="Urząd Skarbowy", tytul="VAT")
+    assert tekst_qr(p) == "|PL|61109010140000071219812874|999999|Urząd Skarbowy|VAT|||"
+
+
+@pytest.mark.parametrize("kwota", [Decimal("10000"), Decimal("12345.00")])
+def test_kwota_od_10000_nie_jest_w_zakresie_kodu(kwota: Decimal) -> None:
+    assert kwota_w_kodzie(kwota) is False
+
+
+def test_kwota_w_kodzie_dla_zera_minus_i_nan_jest_fałszem() -> None:
+    assert kwota_w_kodzie(Decimal("0")) is False
+    assert kwota_w_kodzie(Decimal("-1")) is False
+    assert kwota_w_kodzie(Decimal("NaN")) is False
+    assert kwota_w_kodzie(Decimal("9999.99")) is True
 
 
 def test_x08_nazwa_pusta_odmowa_rdzen_qr_nazwa() -> None:

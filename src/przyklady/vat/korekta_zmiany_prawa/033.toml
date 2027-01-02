@@ -12,7 +12,7 @@ vat = "CZYNNY"
 rodzaj = "SRODEK_RUCHOMY"
 kierunek = "NABYCIE_PRAWA"
 podatek = "1234.56"
-odliczono_przy_zakupie = false
+odliczono_przed_zmiana = false
 wartosc_poczatkowa = "20000.00"
 rok_oddania = "2026"
 rok_pierwszej_korekty = "2027"
@@ -189,7 +189,7 @@ podstawy = [1]
 [[rachunek]]
 krok = "korekta"
 dzialanie = "ustal"
-z = ["dane.odliczono_przy_zakupie", "dane.kierunek"]
+z = ["dane.odliczono_przed_zmiana", "dane.kierunek"]
 wynik = true
 podstawy = [1]
 
@@ -227,22 +227,3 @@ pierwszy_dzien_ujecia = 2028-01-01
 [autor]
 sesja = "207-V3-PrzykladyVat"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B95"
-dzien = 2027-01-02
-skrot = "6b1a3cd0a211f476a03d8faa7e1e8465651af8344f4d43d2bbe5d142674dee7a"
-podstawy = ["DU/2004/535 art. 91 ust. 2", "DU/2004/535 art. 91 ust. 7a", "DU/2004/535 art. 91 ust. 3"]
-rachunek = "Podatek 1234.56 / 5 = 246.91 rocznie; rok zmiany 2027: 246.91 × 0.55 = 135.80; rata 135.80; lata 4: 135.80 + 246.91 × 3 = 876.53."
-
-[sprawdzenie.wynik]
-"kwota_razem" = "876.53"
-"kwota_roczna" = "246.91"
-"lata_pozostale" = "4"
-"czesc_roku_zmiany" = "135.80"
-"rata_roku_zmiany" = "135.80"
-
-[sprawdzenie.ustalenia]
-"korekta" = true
-"kierunek" = "zwieksza"
-"pierwszy_dzien_ujecia" = 2028-01-01

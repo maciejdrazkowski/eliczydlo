@@ -1,0 +1,81 @@
+opis = "Spółka z o.o., długi 100 001 zł, majątek 100 000 zł, przewaga od 1.01.2025, badanie 31.12.2026: brak podstawy."
+na_dzien = 2026-12-31
+brak = ["najstarszy_termin", "utrata_zdolnosci"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+dlugi = "100001"
+majatek = "100000"
+przewaga_od = 2025-01-01
+
+[[fakt]]
+id = "majatek"
+klucz = "rdzen.niewyplacalnosc_majatek"
+wartosc = "24"
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/2003/535"
+jednostka = "art. 11 ust. 1"
+cytat = "Dłużnik jest niewypłacalny, jeżeli utracił zdolność do wykonywania swoich wymagalnych zobowiązań pieniężnych."
+
+[[podstawa]]
+eli = "DU/2003/535"
+jednostka = "art. 11 ust. 1a"
+cytat = "Domniemywa się, że dłużnik utracił zdolność do wykonywania swoich wymagalnych zobowiązań pieniężnych, jeżeli opóźnienie w wykonaniu zobowiązań pieniężnych przekracza trzy miesiące."
+
+[[podstawa]]
+eli = "DU/2003/535"
+jednostka = "art. 11 ust. 2"
+cytat = "Dłużnik będący osobą prawną albo jednostką organizacyjną nieposiadającą osobowości prawnej, której odrębna ustawa przyznaje zdolność prawną, jest niewypłacalny także wtedy, gdy jego zobowiązania pieniężne przekraczają wartość jego majątku, a stan ten utrzymuje się przez okres przekraczający dwadzieścia cztery miesiące."
+
+[[podstawa]]
+eli = "DU/2003/535"
+jednostka = "art. 21 ust. 1"
+cytat = "Dłużnik jest obowiązany, niepóźniej niż w terminie trzydziestu dni od dnia, w którym wystąpiła podstawa do ogłoszenia upadłości, zgłosić w sądzie wniosek o ogłoszenie upadłości."
+
+[[podstawa]]
+eli = "DU/2003/535"
+jednostka = "art. 21 ust. 2"
+cytat = "obowiązek, o którym mowa w ust. 1, spoczywa na każdym, kto na podstawie ustawy, umowy spółki lub statutu ma prawo do prowadzenia spraw dłużnika i do jego reprezentowania, samodzielnie lub łącznie z innymi osobami."
+
+[[rachunek]]
+krok = "przewaga_koniec"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.przewaga_od", "fakt.majatek"]
+wynik = 2027-01-01
+podstawy = [3]
+
+[[rachunek]]
+krok = "zadluzony"
+dzialanie = "porownaj:WIEKSZE"
+z = ["dane.dlugi", "dane.majatek"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "przewaga_przekroczona"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["krok.przewaga_koniec", "na_dzien"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "niewyplacalny"
+dzialanie = "ustal"
+z = ["krok.zadluzony", "krok.przewaga_przekroczona"]
+wynik = false
+podstawy = [1, 3]
+
+[ustalenia]
+niewyplacalny = false
+przewaga_koniec = 2027-01-01
+
+[autor]
+sesja = "307-E27-RdzenA"
+dzien = 2027-01-02

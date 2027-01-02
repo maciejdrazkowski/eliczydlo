@@ -27,3 +27,8 @@ BEGIN SELECT RAISE(ABORT, 'baza.podmiana|Zapis zamieniający chroniony wpis nie 
 CREATE TRIGGER trg_vat_sprzedaz_rodzaj_cofa BEFORE INSERT ON vat_sprzedaz_rodzaj
 WHEN NEW.cofa_id IS NOT NULL AND EXISTS (SELECT 1 FROM vat_sprzedaz_rodzaj o WHERE o.id = NEW.cofa_id AND o.cofa_id IS NOT NULL)
 BEGIN SELECT RAISE(ABORT, 'baza.cofa_niezgodne|Cofa się wpis, który sam jest cofnięciem.'); END;
+CREATE TRIGGER trg_vat_sprzedaz_rodzaj_czynny BEFORE INSERT ON vat_sprzedaz_rodzaj
+WHEN NEW.cofa_id IS NULL AND EXISTS (
+    SELECT 1 FROM vat_sprzedaz_rodzaj s WHERE s.faktura_sprzedazy_id IS NEW.faktura_sprzedazy_id AND s.vat_wpis_id IS NEW.vat_wpis_id AND s.pole IS NEW.pole AND s.cofa_id IS NULL
+    AND NOT EXISTS (SELECT 1 FROM vat_sprzedaz_rodzaj c WHERE c.cofa_id = s.id))
+BEGIN SELECT RAISE(ABORT, 'baza.jest_czynny|Taki wpis już jest. Najpierw go cofnij.'); END;

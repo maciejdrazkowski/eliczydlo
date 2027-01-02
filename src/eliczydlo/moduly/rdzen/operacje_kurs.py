@@ -25,6 +25,12 @@ from eliczydlo.operacje.deklaracja import (
     WynikLista,
 )
 
+_KOLUMNY_KURSOW: tuple[KolumnaWyniku[ZapisanyKurs], ...] = (
+    KolumnaWyniku("dzien", "Dzień"),
+    KolumnaWyniku("waluta", "Waluta"),
+    KolumnaWyniku("zrodlo", "Źródło"),
+)
+
 # Bez jawnego typu mypy nie wnioskuje typów operacji, których R albo P zostaje Never.
 type OperacjaKursow = (
     Operacja[PobierzKurs, ZapisanyKurs, Never, Never]
@@ -94,11 +100,7 @@ OPERACJE_KURS: tuple[OperacjaKursow, ...] = (
         wykonaj=usluga_kurs.kursy,
         pola=(PoleWejscia("okres", "Okres"),),
         wynik=WynikLista(
-            kolumny=(
-                KolumnaWyniku("dzien", "Dzień"),
-                KolumnaWyniku("waluta", "Waluta"),
-                KolumnaWyniku("zrodlo", "Źródło"),
-            ),
+            kolumny=_KOLUMNY_KURSOW,
             pusto="Nie ma jeszcze kursów NBP w tym okresie.",
             czynnosci=(
                 CzynnoscWiersza("rdzen.kurs_cofnij", (("kurs_id", "id"),), lambda _kurs: ""),

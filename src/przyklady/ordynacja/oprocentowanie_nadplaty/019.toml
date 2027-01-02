@@ -1,6 +1,6 @@
 opis = "Stwierdzenie bez daty wniosku: nie da się ustalić startu oprocentowania, odmowa (plan 4-16)."
 na_dzien = 2026-06-01
-brak = ["wniosek", "zeznanie", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "zwrot"]
+brak = ["wniosek", "zeznanie", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "zwrot", "rok_zeznania"]
 
 [cechy]
 forma = "SPOLKA_ZOO"

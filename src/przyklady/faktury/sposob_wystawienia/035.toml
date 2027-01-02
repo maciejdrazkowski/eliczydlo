@@ -1,4 +1,4 @@
-opis = "5 stycznia 2027: awaria całkowita kończy się tego dnia, więc w tym dniu wolno wystawić w KSeF, a poza KSeF też, bo art. 106ng trwa do końca awarii."
+opis = "5 stycznia 2027: faktura w procedurze szczególnej w dniu zakończenia awarii całkowitej nie musi iść do KSeF i nie wolno jej tam wystawić, bo art. 106ga ust. 4 tej procedury nie wymienia."
 na_dzien = 2027-01-05
 
 [cechy]
@@ -8,7 +8,7 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
-wylaczenie = "BRAK"
+wylaczenie = "PROCEDURA_SZCZEGOLNA"
 wdt_nabywca_z_vat_ue = false
 dokument_kasowy = "NIE"
 stan_ksef = "AWARIA_CALKOWITA"
@@ -25,87 +25,110 @@ podstawy = []
 
 [[pominiete]]
 pole = "dokument_kasowy"
-powod = "awaria całkowita kończy rachunek przed wyjątkami z art. 145n"
+powod = "wyłączenie kończy rachunek przed wyjątkami z art. 145n"
 podstawy = []
 
 [[pominiete]]
 pole = "sprzedaz_2024"
-powod = "awaria całkowita kończy rachunek przed limitami przejściowymi"
+powod = "wyłączenie kończy rachunek przed limitami przejściowymi"
 podstawy = []
 
 [[pominiete]]
 pole = "wczesniej_poza_ksef"
-powod = "awaria całkowita kończy rachunek przed limitami przejściowymi"
+powod = "wyłączenie kończy rachunek przed limitami przejściowymi"
 podstawy = []
 
 [[pominiete]]
 pole = "utracone_prawo"
-powod = "awaria całkowita kończy rachunek przed limitami przejściowymi"
+powod = "wyłączenie kończy rachunek przed limitami przejściowymi"
 podstawy = []
 
 [[pominiete]]
 pole = "brutto"
-powod = "awaria całkowita kończy rachunek przed limitami przejściowymi"
+powod = "wyłączenie kończy rachunek przed limitami przejściowymi"
 podstawy = []
 
 [[okres]]
 id = "obowiazek"
 klucz = "faktury.obowiazek_ksef"
 wartosc = true
-podstawy = [2]
-
-[[podstawa]]
-eli = "DU/2004/535"
-jednostka = "art. 106ng"
-cytat = "W przypadku, o którym mowa w art. 106ne ust. 3, podatnik w okresie trwania awarii wystawia faktury w postaci papierowej lub faktury elektroniczne."
+podstawy = [1]
 
 [[podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 106ga ust. 1"
 cytat = "Podatnicy są obowiązani wystawiać faktury ustrukturyzowane"
 
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106ga ust. 2 pkt 3"
+cytat = "przez podatnika korzystającego z procedur szczególnych, o których mowa w dziale XII w rozdziałach 7, 7a i 9"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106ga ust. 4"
+cytat = "W przypadku, o którym mowa w ust. 2 pkt 1, 2 i 4, podatnicy mogą wystawiać faktury ustrukturyzowane."
+
 [[rachunek]]
 krok = "obowiazek"
 dzialanie = "ustal"
-z = ["dane.wylaczenie", "dane.stan_ksef"]
+z = ["dane.wylaczenie"]
 wynik = false
-podstawy = [1]
+podstawy = [2]
 
 [[rachunek]]
 krok = "mozna_poza_ksef"
 dzialanie = "ustal"
-z = ["dane.stan_ksef"]
+z = ["dane.wylaczenie"]
 wynik = true
-podstawy = [1]
+podstawy = [2]
 
 [[rachunek]]
 krok = "mozna_w_ksef"
 dzialanie = "ustal"
-z = ["dane.stan_ksef", "dane.ostatni_dzien"]
-wynik = true
-podstawy = [1]
+z = ["dane.wylaczenie", "dane.stan_ksef", "dane.ostatni_dzien"]
+wynik = false
+podstawy = [3]
 
 [[rachunek]]
 krok = "mozna_offline"
 dzialanie = "ustal"
-z = ["dane.stan_ksef"]
+z = ["dane.wylaczenie"]
 wynik = false
-podstawy = [1]
+podstawy = [2]
 
 [[rachunek]]
 krok = "faktury.obowiazek_ksef"
 dzialanie = "przyjmij"
 z = ["okres.obowiazek"]
 wynik = true
-podstawy = [2]
+podstawy = [1]
 
 [ustalenia]
 "faktury.obowiazek_ksef" = true
 obowiazek = false
 mozna_poza_ksef = true
-mozna_w_ksef = true
+mozna_w_ksef = false
 mozna_offline = false
 
 [autor]
-sesja = "132-P4-PrzykladyVat"
+sesja = "7-P1-S20"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B125"
+dzien = 2027-01-02
+skrot = "c868e4a6f8d4b2503de6ece38e5e427111e5b22343c4e6e212c6cfe93d422d19"
+podstawy = ["DU/2004/535 art. 106ga ust. 2 pkt 3", "DU/2004/535 art. 106ga ust. 3"]
+rachunek = "Wyłączenie PROCEDURA_SZCZEGOLNA (art. 106ga ust. 2 pkt 3, DU/2004/535) znosi obowiązek przesłania do KSeF; faktura może być elektroniczna albo papierowa bez przesyłania."
+
+[sprawdzenie.ustalenia]
+"faktury.obowiazek_ksef" = true
+"obowiazek" = false
+"mozna_poza_ksef" = true
+"mozna_w_ksef" = false
+"mozna_offline" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 106ga ust. 1; DU/2004/535 art. 106ga ust. 4. Tylko drugi rachunek podaje: DU/2004/535 art. 106ga ust. 3."

@@ -121,16 +121,6 @@ podlega = false
 sesja = "517-P47-Ryczalt"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B117"
-dzien = 2027-01-02
-skrot = "8205165c0ed5e3d1191903765ce1b726b1e04a6d100896fd9f7e6daa80b37524"
-podstawy = ["DU/2025/1294 § 8 ust. 1 pkt 2–6", "DU/1991/350 art. 22d ust. 1", "DU/1991/350 art. 22d ust. 2"]
-rachunek = "Grupa NISKOCENNY, wartość 10000.00 nie przekracza 10 000 zł: składnik nie wchodzi do wykazu (art. 22d ust. 1–2 PIT)."
-
-[sprawdzenie.ustalenia]
-"podlega" = false
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2025/1294 § 8 ust. 1 pkt 2–6."

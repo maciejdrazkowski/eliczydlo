@@ -1,6 +1,6 @@
 opis = "Deklaracja zwrotu 1.10.2026: 30 dni wypada w sobotę 31.10, termin 2.11.2026; zwrot 2.11: zero (plan 4-11)."
 na_dzien = 2026-11-02
-brak = ["zeznanie", "decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia"]
+brak = ["zeznanie", "decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "rok_zeznania"]
 
 [cechy]
 forma = "JDG"

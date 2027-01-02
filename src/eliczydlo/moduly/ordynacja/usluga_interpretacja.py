@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from typing import assert_never
@@ -53,6 +54,11 @@ def _data(o: Obliczenie, klucz: str) -> date:
     if not isinstance(wartosc, date):
         raise ValueError(f"Ustalenie {klucz} nie jest datą.")
     return wartosc
+
+
+def _scal[T](nowa: T | None, zapisana: T | None) -> T | None:
+    # Puste pole uzupełnienia nie kasuje daty, która już jest we wniosku.
+    return zapisana if nowa is None else nowa
 
 
 def _flaga(o: Obliczenie, klucz: str) -> bool:
@@ -150,9 +156,8 @@ def _opis(
         return odmowa.komunikat
     if w.zamkniecie is not None:
         return _opis_zamkniecia(w.zamkniecie)
-    wydano = w.wydano if w.wydano is not None else w.doreczono
     # Wydanie po upływie terminu nie przerywa milczenia, więc liczy się tylko wydanie przed dniem milczenia.
-    if wydano is not None and (milczaca_od is None or wydano < milczaca_od):
+    if w.wydano is not None and (milczaca_od is None or w.wydano < milczaca_od):
         return "Wydano interpretację."
     if milczaca_od is not None and milczaca_od <= k.zegar.dzis():
         return f"Interpretacja milcząca od {_dzien(milczaca_od)}."
@@ -177,11 +182,15 @@ def _stan(k: Kontekst, w: WierszInterpretacji) -> StanInterpretacji:
     )
 
 
-def _wczytaj(k: Kontekst, id_: int) -> StanInterpretacji:
+def _surowy(k: Kontekst, id_: int) -> WierszInterpretacji:
     w = baza.wiersz(k.conn, id_)
     if w is None:
         raise ValueError(f"Wniosek {id_} zniknął z bazy w trakcie zapisu.")
-    return _stan(k, w)
+    return w
+
+
+def _wczytaj(k: Kontekst, id_: int) -> StanInterpretacji:
+    return _stan(k, _surowy(k, id_))
 
 
 def _czynna(k: Kontekst, id_: int) -> WierszInterpretacji:
@@ -221,7 +230,7 @@ def stany_interpretacji(k: Kontekst) -> tuple[StanInterpretacji, ...]:
 
 
 def lista_interpretacji(k: Kontekst, p: PokazInterpretacje) -> ListaInterpretacji:
-    return ListaInterpretacji(wiersze=stany_interpretacji(k))
+    return ListaInterpretacji(wiersze=stany_interpretacji(k), uwagi=())
 
 
 def interpretacje(k: Kontekst) -> tuple[InterpretacjaNaLiscie, ...]:
@@ -257,11 +266,29 @@ def dodaj_interpretacje(k: Kontekst, p: DodajInterpretacje) -> StanInterpretacji
 def uzupelnij_interpretacje(k: Kontekst, p: UzupelnijInterpretacje) -> StanInterpretacji:
     w = _czynna(k, p.id)
     _sprawdz_dni(p.dni_wylaczone)
-    _sprawdz_pare("doreczono", p.doreczono, w.zlozono)
-    _sprawdz_pare("wydano", p.wydano, w.zlozono)
-    _sprawdz_pare("zmieniono", p.zmieniono, p.doreczono)
+    # Kontrole idą po datach scalonych z wnioskiem, bo pusty wpis nie kasuje zapisanej daty.
+    s = replace(
+        p,
+        otrzymano=_scal(p.otrzymano, w.otrzymano),
+        wydano=_scal(p.wydano, w.wydano),
+        doreczono=_scal(p.doreczono, w.doreczono),
+        zmieniono=_scal(p.zmieniono, w.zmieniono),
+        rozliczenie=_scal(p.rozliczenie, w.rozliczenie),
+    )
+    _sprawdz_pare("doreczono", s.doreczono, w.zlozono)
+    _sprawdz_pare("wydano", s.wydano, w.zlozono)
+    _sprawdz_pare("doreczono", s.doreczono, s.wydano)
+    _sprawdz_pare("zmieniono", s.zmieniono, s.doreczono)
+    # Termin wydania liczy się od dnia wydania, więc samo doręczenie dałoby fałszywe milczenie organu.
+    if s.doreczono is not None and s.wydano is None:
+        raise Odmowa(
+            "ordynacja.interpretacja_daty",
+            "Doręczenie wymaga dnia wydania.",
+            "Wpisz dzień wydania z pisma z urzędu.",
+            pole="wydano",
+        )
     # Dzień zmiany i rozliczenie idą razem: bez jednego nie da się ustalić okresu ochrony.
-    if (p.zmieniono is None) != (p.rozliczenie is None):
+    if (s.zmieniono is None) != (s.rozliczenie is None):
         raise Odmowa(
             "ordynacja.interpretacja_daty",
             "Te daty nie pasują do siebie.",
@@ -269,19 +296,21 @@ def uzupelnij_interpretacje(k: Kontekst, p: UzupelnijInterpretacje) -> StanInter
             pole="rozliczenie",
         )
     # Zamknięty wniosek nie ma doręczenia, więc doręczenie po zamknięciu jest sprzecznością dat.
-    if p.doreczono is not None and w.zamkniecie is not None:
+    if s.doreczono is not None and w.zamkniecie is not None:
         raise Odmowa(
             "ordynacja.interpretacja_daty",
             "Te daty nie pasują do siebie.",
             "Sprawdź daty na piśmie z urzędu.",
             pole="doreczono",
         )
-    przed = _wczytaj(k, w.id)
+    # Dziennik zapisuje surowe wiersze przed i po, bo StanInterpretacji nie ma wszystkich dat.
     with transakcja(k.conn):
-        baza.uzupelnij(k.conn, p)
-        po = _wczytaj(k, w.id)
+        przed = _surowy(k, w.id)
+        baza.uzupelnij(k.conn, s)
+        po = _surowy(k, w.id)
         dziennik.zapisz(k, "ordynacja.interpretacja_uzupelnij", _TABELA, w.id, przed, po)
-    return po
+        stan = _stan(k, po)
+    return stan
 
 
 def zamknij_interpretacje(k: Kontekst, p: ZamknijInterpretacje) -> StanInterpretacji:

@@ -31,6 +31,8 @@ class Jednostka(Enum):
     KILOMETRY = auto()
     KILOGRAMY = auto()
     LITRY = auto()
+    # Liczba bez jednostki, np. średnioroczna liczba osób albo godzin: ułamek jest dopuszczalny.
+    LICZBA = auto()
 
 
 class Zaokraglenie(Enum):
@@ -156,6 +158,8 @@ def wartosc_tekst(wartosc: Decimal, jednostka: Jednostka) -> str:
             return f"{_liczba(wartosc)} kg"
         case Jednostka.LITRY:
             return f"{_liczba(wartosc)} l"
+        case Jednostka.LICZBA:
+            return _liczba(wartosc)
         case _:
             assert_never(jednostka)
 

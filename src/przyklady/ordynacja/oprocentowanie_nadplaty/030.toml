@@ -1,6 +1,6 @@
 opis = "Jak 4-25, zwrot 27.04.2026: 3 dni po 11 % i 54 dni po 10,5 %, 164 zł (plan 4-25)."
 na_dzien = 2026-04-27
-brak = ["decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia"]
+brak = ["decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "rok_zeznania"]
 
 [cechy]
 forma = "JDG"

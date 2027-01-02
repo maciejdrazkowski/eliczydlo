@@ -163,3 +163,18 @@ podstawy = [4]
 [autor]
 sesja = "619-619-G12-PlacePrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B129"
+dzien = 2027-01-02
+skrot = "fb5bc01ebc773bd659d7ffbb278e039868c0924ab5d2a65e8b9aad5007ff387e"
+podstawy = ["DU/2025/620 art. 262 ust. 2", "DU/2006/1121 art. 9c"]
+rachunek = "Zwolnienie BEZROBOTNY_DO_30 bez zwolnienie_data (brak w wydruku): nie wiadomo, od kiedy liczyc okres zwolnienia; kwoty nie liczone."
+
+[sprawdzenie.odmowa]
+kod = "place.zwolnienie_fp_bez_daty"
+pole = "zwolnienie_data"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2006/1121 art. 9b ust. 2; DU/2025/620 art. 2 pkt 28; DU/2025/620 art. 261. Tylko drugi rachunek podaje: DU/2006/1121 art. 9c."

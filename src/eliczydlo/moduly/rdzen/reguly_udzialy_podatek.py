@@ -41,6 +41,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "rdzen.aport_odpisy_za_duze",
     "rdzen.aport_brak_uzasadnienia",
     "rdzen.aport_tylko_spolka",
+    "rdzen.aport_odpisy_przy_innym",
     "rdzen.zbycie_za_duzo",
 )
 
@@ -140,6 +141,15 @@ def _koszt(r: Rachunek, d: DaneAportu, przychod: Kwota) -> Kwota:
                 )
             return r.roznica("koszt", "Koszt środka trwałego", podstawa, odpisy, przepisy=(PIT_22_1E_1,))
         case PrzedmiotAportu.INNY_SKLADNIK:
+            # Pkt 3 nie zna odpisów, więc odpisy przy innym składniku to błąd w wejściu, a nie kwota do pominięcia.
+            if d.odpisy > 0:
+                raise Odmowa(
+                    "rdzen.aport_odpisy_przy_innym",
+                    "Odpisy są tylko przy środku trwałym albo wartości niematerialnej i prawnej.",
+                    "Wpisz 0 albo wybierz środek trwały albo wartość niematerialną i prawną.",
+                    pole="odpisy",
+                    przepisy=(PIT_22_1E_1, PIT_22_1E_3),
+                )
             return r.suma("koszt", "Koszt składnika majątku", podstawa, przepisy=(PIT_22_1E_3,))
         case PrzedmiotAportu.PRZEDSIEBIORSTWO:
             # Koszt przedsiębiorstwa nie przekracza przychodu, bo przepis mówi „niewyższej”.

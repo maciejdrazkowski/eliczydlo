@@ -106,11 +106,11 @@ G = GrupaSkladnika
 # (dane, dzień zbycia, przychód objęty ryczałtem, sposób, stawka, punkt); None znaczy, że wyniku nie ma.
 PRZYKLADY = [
     pytest.param(
-        _dane(R.RUCHOMY, G.SRODEK_TRWALY, "40000"), date(2027, 5, 10), "40000", "ryczalt", "0.03", "7",
+        _dane(R.RUCHOMY, G.SRODEK_TRWALY, "40000"), date(2027, 5, 10), "40000", "ryczalt", "0.03", "P7",
         id="B1-ruchomy-srodek-trwaly-3-procent",
     ),
     pytest.param(
-        _dane(R.RUCHOMY, G.NISKOCENNY, "1000", wartosc="1501"), date(2027, 5, 10), "1000", "ryczalt", "0.03", "7",
+        _dane(R.RUCHOMY, G.NISKOCENNY, "1000", wartosc="1501"), date(2027, 5, 10), "1000", "ryczalt", "0.03", "P7",
         id="B2-niskocenny-1501-powyzej-progu",
     ),
     pytest.param(
@@ -123,11 +123,11 @@ PRZYKLADY = [
     ),
     pytest.param(
         _dane(R.RUCHOMY, G.SRODEK_TRWALY, "1000", wycofano=date(2021, 1, 15)), date(2027, 1, 31), "1000", "ryczalt",
-        "0.03", "7", id="B3-wycofany-31-01-2027-w-szesciu-latach",
+        "0.03", "P7", id="B3-wycofany-31-01-2027-w-szesciu-latach",
     ),
     pytest.param(
         _dane(R.RUCHOMY, G.SRODEK_TRWALY, "1000", wycofano=date(2021, 1, 15)), date(2027, 2, 1), "1000", "ryczalt",
-        "0.03", "7", id="B3-wycofany-1-02-2027-ostatni-dzien",
+        "0.03", "P7", id="B3-wycofany-1-02-2027-ostatni-dzien",
     ),
     pytest.param(
         _dane(R.RUCHOMY, G.SRODEK_TRWALY, "1000", wycofano=date(2021, 1, 15)), date(2027, 2, 2), "0",
@@ -135,7 +135,7 @@ PRZYKLADY = [
     ),
     pytest.param(
         _dane(R.PRAWO_LUB_NIERUCHOMOSC, G.SRODEK_TRWALY, "20000"), date(2027, 5, 10), "20000", "ryczalt", "0.10",
-        "zbycie_praw", id="B4-znak-towarowy-10-procent",
+        "ZBYCIE_PRAW", id="B4-znak-towarowy-10-procent",
     ),
     pytest.param(
         _dane(R.MIESZKALNY, G.SRODEK_TRWALY, "150000", nabyto=date(2021, 6, 10)), date(2026, 12, 30), "0",
@@ -151,10 +151,10 @@ PRZYKLADY = [
     ),
     pytest.param(
         _dane(R.PRAWO_LUB_NIERUCHOMOSC, G.SPOLDZIELCZE_UZYTKOWE, "50000"), date(2027, 5, 10), "50000", "ryczalt",
-        "0.10", "zbycie_praw", id="B9-spoldzielcze-uzytkowe-prawo-10-procent",
+        "0.10", "ZBYCIE_PRAW", id="B9-spoldzielcze-uzytkowe-prawo-10-procent",
     ),
     pytest.param(
-        _dane(R.RUCHOMY, G.KROTKOTRWALY, "500"), date(2027, 5, 10), "500", "ryczalt", "0.03", "7",
+        _dane(R.RUCHOMY, G.KROTKOTRWALY, "500"), date(2027, 5, 10), "500", "ryczalt", "0.03", "P7",
         id="B10-krotkotrwaly-ruchomy-3-procent",
     ),
     pytest.param(
@@ -163,23 +163,23 @@ PRZYKLADY = [
     ),
     pytest.param(
         _dane(R.PRAWO_LUB_NIERUCHOMOSC, G.NISKOCENNY, "1000", wartosc="1501"), date(2027, 5, 10), "1000", "ryczalt",
-        "0.10", "zbycie_praw", id="B12-prawo-niskocenne-1501-10-procent",
+        "0.10", "ZBYCIE_PRAW", id="B12-prawo-niskocenne-1501-10-procent",
     ),
     pytest.param(
         _dane(R.PRAWO_LUB_NIERUCHOMOSC, G.SRODEK_TRWALY, "80000"), date(2027, 5, 10), "80000", "ryczalt", "0.10",
-        "zbycie_praw", id="B13-samodzielny-grunt-10-procent",
+        "ZBYCIE_PRAW", id="B13-samodzielny-grunt-10-procent",
     ),
     pytest.param(
         _dane(R.PRAWO_LUB_NIERUCHOMOSC, G.SRODEK_TRWALY, "1000", wycofano=date(2021, 1, 15)), date(2027, 2, 2), "0",
         "poza_ryczaltem", None, None, id="B14-prawo-wycofane-2-02-2027-poza",
     ),
     pytest.param(
-        _dane(R.RUCHOMY, G.SRODEK_TRWALY, "40000"), date(2025, 1, 31), "40000", "ryczalt", "0.03", "7",
+        _dane(R.RUCHOMY, G.SRODEK_TRWALY, "40000"), date(2025, 1, 31), "40000", "ryczalt", "0.03", "P7",
         id="B15-najstarszy-okres-31-01-2025",
     ),
     pytest.param(
         _dane(R.RUCHOMY, G.PO_LEASINGU, "40000", nabyto=date(2022, 1, 1)), date(2027, 5, 10), "40000", "ryczalt",
-        "0.03", "7", id="B16-po-leasingu-nabyta-1-01-2022",
+        "0.03", "P7", id="B16-po-leasingu-nabyta-1-01-2022",
     ),
     pytest.param(
         _dane(R.RUCHOMY, G.PO_LEASINGU, "40000", nabyto=date(2021, 12, 31)), date(2027, 5, 10), "0",
@@ -187,7 +187,7 @@ PRZYKLADY = [
     ),
     pytest.param(
         _dane(R.RUCHOMY, G.PO_LEASINGU, "1000", nabyto=date(2022, 1, 1), wycofano=date(2022, 3, 15)),
-        date(2028, 4, 1), "1000", "ryczalt", "0.03", "7", id="B18-po-leasingu-wycofana-1-04-2028",
+        date(2028, 4, 1), "1000", "ryczalt", "0.03", "P7", id="B18-po-leasingu-wycofana-1-04-2028",
     ),
     pytest.param(
         _dane(R.RUCHOMY, G.PO_LEASINGU, "1000", nabyto=date(2022, 1, 1), wycofano=date(2022, 3, 15)),

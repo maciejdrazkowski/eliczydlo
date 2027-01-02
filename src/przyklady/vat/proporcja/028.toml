@@ -1,0 +1,70 @@
+opis = "Działalność z miarą w złotych z groszami: 150 000,50 zł z 200 000 zł daje 75,00025 %, po zaokrągleniu w górę 76 %."
+na_dzien = 2026-12-31
+brak = ["szacunkowa", "nieodliczony_rok", "pierwsze_zastosowanie", "przeslanie_jpk"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "DZIALALNOSC"
+cel = "WSTEPNA"
+licznik = "150000.50"
+mianownik = "200000.00"
+niereprezentatywna = false
+uproszczenie = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86 ust. 2g"
+cytat = "Proporcję tę zaokrągla się w górę do najbliższej liczby całkowitej"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86 ust. 2e"
+cytat = "przyjmuje dane wyliczone szacunkowo"
+
+[[rachunek]]
+krok = "szacunek"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.cel", "dane.niereprezentatywna", "dane.mianownik"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "iloraz"
+dzialanie = "iloraz"
+z = ["dane.licznik", "dane.mianownik"]
+wynik = "0.7500025"
+podstawy = [1]
+
+[[rachunek]]
+krok = "proporcja_zaokraglona"
+dzialanie = "zaokraglij:PROCENT_W_GORE"
+z = ["krok.iloraz"]
+wynik = "0.76"
+podstawy = [1]
+
+[[rachunek]]
+krok = "proporcja"
+dzialanie = "suma"
+z = ["krok.proporcja_zaokraglona"]
+wynik = "0.76"
+podstawy = [1]
+
+[[pominiete]]
+pole = "uproszczenie"
+powod = "W tym stanie faktycznym pole nie zmienia kroków rachunku."
+podstawy = [1]
+
+[wynik]
+proporcja = "0.76"
+
+[ustalenia]
+szacunek = false
+
+[autor]
+sesja = "177-U1-VatPojazd"
+dzien = 2027-01-02

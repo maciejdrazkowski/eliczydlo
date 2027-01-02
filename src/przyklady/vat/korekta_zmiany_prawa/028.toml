@@ -13,7 +13,7 @@ rok_pierwszej_korekty = "2028"
 rodzaj = "POZOSTALE_UZYWANE"
 kierunek = "UTRATA_PRAWA"
 podatek = "2300.00"
-odliczono_przy_zakupie = true
+odliczono_przed_zmiana = true
 koniec_okresu_oddania = 2027-12-31
 jednorazowo = false
 
@@ -59,7 +59,7 @@ podstawy = [1]
 [[rachunek]]
 krok = "korekta"
 dzialanie = "ustal"
-z = ["dane.odliczono_przy_zakupie", "dane.kierunek"]
+z = ["dane.odliczono_przed_zmiana", "dane.kierunek"]
 wynik = true
 podstawy = [1]
 
@@ -98,21 +98,6 @@ dzien = 2027-01-02
 pole = "rok_pierwszej_korekty"
 powod = "rok zmiany to rok dnia zdarzenia, ta gałąź reguły go nie czyta, więc nie wchodzi do rachunku"
 podstawy = []
-
-[sprawdzenie]
-sesja = "B95"
-dzien = 2027-01-02
-skrot = "2951e86cb7420bc0218d11d095ae96d703adadf640d69cd4546f9046d6efd5af"
-podstawy = ["DU/2004/535 art. 91 ust. 7b", "DU/2004/535 art. 91 ust. 7c"]
-rachunek = "Od końca okresu oddania 2027-12-31 do 2028-12-30 nie upłynęło 12 miesięcy (ust. 7c); cały podatek 2300.00; kwota_razem 2300.00."
-
-[sprawdzenie.wynik]
-"kwota_razem" = "2300.00"
-
-[sprawdzenie.ustalenia]
-"korekta" = true
-"kierunek" = "zmniejsza"
-"pierwszy_dzien_ujecia" = 2028-12-30
 
 [uzgodnienie]
 sesja = "0-Main"

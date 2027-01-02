@@ -22,8 +22,8 @@ from eliczydlo.operacje.wykonanie import Zlecenie, wykonaj
 from eliczydlo.silnik.baza import BladBazy
 from eliczydlo.silnik.kontekst import Wejscie, Wykonawca
 from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
+from eliczydlo.strona.dzialy import adres_operacji
 from eliczydlo.strona.firmy import dostep, firma_otwieralna
-from eliczydlo.strona.menu import adres_operacji
 from eliczydlo.strona.odmowy import status_formularza
 from eliczydlo.strona.przeklad import komunikat_z_odmowy
 from eliczydlo.strona.rama import renderuj, zbuduj_rame

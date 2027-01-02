@@ -76,18 +76,6 @@ stawka = "0.17"
 sesja = "208-R1-PrzykladyRyczalt"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B45"
-dzien = 2027-01-02
-skrot = "8d2036aeed25dd3f3257fd1e1d77d7be16f6d562e74a32100054b8aeeb6e6e9d"
-podstawy = ["DU/1998/930 art. 12 ust. 1 pkt 1 lit. a", "DU/2026/1585 art. 3 pkt 3 lit. a tiret pierwsze; art. 4 ust. 1"]
-rachunek = "100.00 × 17 % (wolne zawody) = 17.00, bez limitu."
-
-[sprawdzenie.wynik]
-"przychod_podstawowy" = "100.00"
-"przychod_nadwyzka" = "0.00"
-"stawka" = "0.17"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2026/1585 art. 3 pkt 3 lit. a tiret pierwsze; art. 4 ust. 1."

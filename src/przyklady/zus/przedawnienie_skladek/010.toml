@@ -79,3 +79,18 @@ przedawnione = false
 [autor]
 sesja = "336-E45-Zus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B131"
+dzien = 2027-01-02
+skrot = "c3235f620a771b49670d1d5aa256adc7b212606601a52b739ae8fee5c836f0cd"
+podstawy = ["DU/1998/887 art. 24 ust. 4", "DU/1960/168 art. 57 § 3a", "DU/1998/887 art. 123"]
+rachunek = "Start: dzień po terminie płatności 2021-01-20; 5 lat = 2026-01-21. Dzień odczytu 2025-02-07 nie jest późniejszy niż koniec 2026-01-21: nie przedawnione."
+
+[sprawdzenie.ustalenia]
+"koniec" = 2026-01-21
+"przedawnione" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1960/168 art. 57 § 3a; DU/1998/887 art. 123."

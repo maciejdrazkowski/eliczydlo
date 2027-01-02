@@ -185,7 +185,8 @@ class DaneKorekty:
     rodzaj: RodzajZakupu
     kierunek: Kierunek
     podatek: Decimal
-    odliczono_przy_zakupie: bool | None
+    # Stan tuż przed tą zmianą, po wcześniejszych korektach. Przy pierwszej zmianie to stan z zakupu.
+    odliczono_przed_zmiana: bool | None
     wartosc_poczatkowa: Decimal | None
     rok_oddania: Decimal | None
     rok_pierwszej_korekty: Decimal
@@ -371,3 +372,5 @@ class StanPowrotu:
     czekanie: Obliczenie
     wylaczenie: Obliczenie
     uwagi: tuple[str, ...]
+    # Warunki, które przesądzają, że powrót nie jest pewny. Pusta krotka znaczy, że nie ma przeszkód.
+    przeszkody: tuple[str, ...]

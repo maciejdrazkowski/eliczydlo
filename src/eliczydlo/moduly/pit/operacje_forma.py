@@ -7,11 +7,18 @@ from typing import Never
 
 from eliczydlo.moduly.pit.dane_forma import RodzajOswiadczenia
 from eliczydlo.moduly.pit.dostepnosc import dostepnosc_formy
-from eliczydlo.moduly.pit.usluga_forma import PokazForme, ZapiszOswiadczenieFormy, forma_roku, zapisz_oswiadczenie_formy
+from eliczydlo.moduly.pit.usluga_forma import (
+    PokazForme,
+    WynikZapisuFormy,
+    ZapiszOswiadczenieFormy,
+    forma_roku,
+    zapisz_oswiadczenie_formy,
+)
 from eliczydlo.operacje.deklaracja import Menu, Operacja, PoleWejscia, Skutek, WynikKarta
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.slad import Obliczenie
-from eliczydlo.silnik.wybor import Dostepnosc
+from eliczydlo.silnik.firma import Opodatkowanie
+from eliczydlo.silnik.wybor import Dostepnosc, Gdy
 
 _NAZWY_RODZAJU = (
     (RodzajOswiadczenia.LINIOWY, "Podatek liniowy"),
@@ -21,6 +28,9 @@ _NAZWY_RODZAJU = (
 )
 
 _NAZWY_FORMY = {"SKALA": "Skala podatkowa", "LINIOWY": "Podatek liniowy", "RYCZALT": "Ryczałt"}
+
+# Wspólnik wybiera się tylko w spółce cywilnej, bo tylko tam oświadczenie należy do wspólnika.
+_GDY_WSPOLNIK = Gdy(opodatkowanie=(Opodatkowanie.U_WSPOLNIKOW,))
 
 
 def _dzien(p: ZapiszOswiadczenieFormy | PokazForme) -> date:
@@ -32,7 +42,7 @@ def _dostepnosc(k: Kontekst, dzien: date) -> Dostepnosc:
     return dostepnosc_formy(k, dzien)
 
 
-def _zapisz(k: Kontekst, p: ZapiszOswiadczenieFormy) -> Obliczenie:
+def _zapisz(k: Kontekst, p: ZapiszOswiadczenieFormy) -> WynikZapisuFormy:
     return zapisz_oswiadczenie_formy(k, p)
 
 
@@ -40,18 +50,32 @@ def _pokaz(k: Kontekst, p: PokazForme) -> Obliczenie:
     return forma_roku(k, p.rok, p.wspolnik_id)
 
 
-def _zdanie(o: Obliczenie) -> str:
-    forma = _NAZWY_FORMY[str(o.ustalenie("forma").wartosc)]
-    zdania = [f"Forma za rok {o.dzien.year}: {forma.lower()}."]
-    if o.ustalenie("spoznione").wartosc:
+def _zdanie_formy(rok: int, forma: str, spoznione: bool, utrata: bool) -> str:
+    zdania = [f"Forma za rok {rok}: {_NAZWY_FORMY[forma].lower()}."]
+    if spoznione:
         zdania.append("Oświadczenie złożono po terminie, więc nie zmieniło formy.")
-    if o.ustalenie("utrata_liniowego").wartosc:
+    if utrata:
         zdania.append("Przychody od pracodawcy wyłączają podatek liniowy od początku roku.")
     return " ".join(zdania)
 
 
+def _zdanie(o: Obliczenie) -> str:
+    return _zdanie_formy(
+        o.dzien.year,
+        str(o.ustalenie("forma").wartosc),
+        o.ustalenie("spoznione").wartosc is True,
+        o.ustalenie("utrata_liniowego").wartosc is True,
+    )
+
+
+def _zdanie_zapisu(w: WynikZapisuFormy) -> str:
+    if w.forma is None:
+        return f"Oświadczenie zapisano. Formy za rok {w.rok} nie policzono: {w.powod_braku}"
+    return "Oświadczenie zapisano. " + _zdanie_formy(w.rok, w.forma, w.spoznione, w.utrata)
+
+
 OPERACJE_FORMY: tuple[
-    Operacja[ZapiszOswiadczenieFormy, Obliczenie, Never, Never] | Operacja[PokazForme, Obliczenie, Never, Never],
+    Operacja[ZapiszOswiadczenieFormy, WynikZapisuFormy, Never, Never] | Operacja[PokazForme, Obliczenie, Never, Never],
     ...,
 ] = (
     Operacja(
@@ -68,9 +92,9 @@ OPERACJE_FORMY: tuple[
             PoleWejscia(nazwa="rok", etykieta="Rok podatkowy"),
             PoleWejscia(nazwa="rodzaj", etykieta="Co oświadczono", nazwy=_NAZWY_RODZAJU),
             PoleWejscia(nazwa="zlozono", etykieta="Dzień złożenia oświadczenia"),
-            PoleWejscia(nazwa="wspolnik_id", etykieta="Wspólnik", nieobowiazkowe=True),
+            PoleWejscia(nazwa="wspolnik_id", etykieta="Wspólnik", gdy=_GDY_WSPOLNIK),
         ),
-        wynik=WynikKarta(zdanie=_zdanie),
+        wynik=WynikKarta(zdanie=_zdanie_zapisu),
         cofniecie="Cofnij wpis na liście wpisów.",
         dzien=_dzien,
         dostepnosc=_dostepnosc,

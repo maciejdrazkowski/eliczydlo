@@ -936,7 +936,7 @@ podstawy = [{ eli = "DU/1998/887", jednostka = "art. 41 ust. 8" }]
 [[termin]]
 klucz = "zus.termin_korekty"
 nazwa = "Termin korekty dokumentów, 7 dni"
-gdzie_szukac = "art. 41 ust. 7a i 7b pkt 1 oraz art. 47 ust. 3b ustawy o systemie ubezpieczeń społecznych (DU/1998/887)"
+gdzie_szukac = "art. 41 ust. 7a i 7b pkt 1 oraz art. 47 ust. 3b ustawy o systemie ubezpieczeń społecznych (DU/1998/887), z KPA art. 57 § 4 przez art. 123"
 
 [[termin.wersja]]
 od = 2024-04-03
@@ -945,21 +945,21 @@ koniec = "nastepna_wartosc"
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2024/497"
 wzor = { typ = "po_dniach", liczba = 7 }
-przesuniecie = "BRAK"
-podstawy = [{ eli = "DU/1998/887", jednostka = "art. 41 ust. 7a" }, { eli = "DU/1998/887", jednostka = "art. 41 ust. 7b pkt 1" }]
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 41 ust. 7a" }, { eli = "DU/1998/887", jednostka = "art. 41 ust. 7b pkt 1" }, { eli = "DU/1998/887", jednostka = "art. 123" }, { eli = "DU/1960/168", jednostka = "art. 57 § 4" }]
 
 [[termin.wersja]]
 od = 2026-10-04
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/1474"
 wzor = { typ = "po_dniach", liczba = 7 }
-przesuniecie = "BRAK"
-podstawy = [{ eli = "DU/1998/887", jednostka = "art. 41 ust. 7a" }, { eli = "DU/1998/887", jednostka = "art. 41 ust. 7b pkt 1" }]
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 41 ust. 7a" }, { eli = "DU/1998/887", jednostka = "art. 41 ust. 7b pkt 1" }, { eli = "DU/1998/887", jednostka = "art. 123" }, { eli = "DU/1960/168", jednostka = "art. 57 § 4" }]
 
 [[termin]]
 klucz = "zus.termin_korekty_po_kontroli"
 nazwa = "Termin korekty po kontroli, 30 dni"
-gdzie_szukac = "art. 41 ust. 7b pkt 2 ustawy o systemie ubezpieczeń społecznych (DU/1998/887)"
+gdzie_szukac = "art. 41 ust. 7b pkt 2 ustawy o systemie ubezpieczeń społecznych (DU/1998/887), z KPA art. 57 § 4 przez art. 123"
 
 [[termin.wersja]]
 od = 2024-04-03
@@ -968,16 +968,16 @@ koniec = "nastepna_wartosc"
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2024/497"
 wzor = { typ = "po_dniach", liczba = 30 }
-przesuniecie = "BRAK"
-podstawy = [{ eli = "DU/1998/887", jednostka = "art. 41 ust. 7b pkt 2" }]
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 41 ust. 7b pkt 2" }, { eli = "DU/1998/887", jednostka = "art. 123" }, { eli = "DU/1960/168", jednostka = "art. 57 § 4" }]
 
 [[termin.wersja]]
 od = 2026-10-04
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/1474"
 wzor = { typ = "po_dniach", liczba = 30 }
-przesuniecie = "BRAK"
-podstawy = [{ eli = "DU/1998/887", jednostka = "art. 41 ust. 7b pkt 2" }]
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 41 ust. 7b pkt 2" }, { eli = "DU/1998/887", jednostka = "art. 123" }, { eli = "DU/1960/168", jednostka = "art. 57 § 4" }]
 
 [[termin]]
 klucz = "zus.termin_po_zawiadomieniu"

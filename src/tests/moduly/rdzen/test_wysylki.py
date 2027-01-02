@@ -9,13 +9,13 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
-from eliczydlo.moduly.rdzen import usluga_deklaracje_odczyt, usluga_wysylki, usluga_zlozenia
+from eliczydlo.moduly.rdzen import baza_zlozenia, usluga_deklaracje_odczyt, usluga_wysylki, usluga_zlozenia
 from eliczydlo.moduly.rdzen.dane_wysylki import PokazWysylki
 from eliczydlo.moduly.rdzen.dane_zlozenia import (
     KanalZlozenia,
@@ -33,6 +33,7 @@ from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okres
 from eliczydlo.silnik.pliki import Plik
 from eliczydlo.silnik.transakcja import transakcja
+from eliczydlo.silnik.zegar import WARSZAWA, Zegar
 from eliczydlo.silnik.zobowiazanie import Sprawa
 from tests.atrapy.kontekst import ID_POLECENIA_TESTOWY, baza_testowa, kontekst_testowy
 
@@ -115,7 +116,7 @@ def _zacznij(
     return usluga_wysylki.zacznij_wysylke(
         kp,
         kanal=kanal,
-        srodowisko="test",
+        srodowisko="prod",
         rodzaj=rodzaj,
         odbiorcy=odbiorcy,
         plik_id=_plik(k),
@@ -137,7 +138,7 @@ def test_przyjeta_wysylka_z_deklaracja_daje_jedno_zlozenie_z_programu(
     deklaracja = _deklaracja(k, rodzaj, MARZEC_2026)
     kp, _ = _polecenie(k)
     wysylka = usluga_wysylki.zacznij_wysylke(
-        kp, kanal=kanal, srodowisko="test", rodzaj=rodzaj, odbiorcy=(), plik_id=_plik(k), deklaracja_id=deklaracja
+        kp, kanal=kanal, srodowisko="prod", rodzaj=rodzaj, odbiorcy=(), plik_id=_plik(k), deklaracja_id=deklaracja
     )
     usluga_wysylki.potwierdz_wyslanie(k, wysylka, "REF-0001")
     usluga_wysylki.zakoncz_wysylke(k, wysylka, "przyjete", "Przyjęto.")
@@ -148,6 +149,50 @@ def test_przyjeta_wysylka_z_deklaracja_daje_jedno_zlozenie_z_programu(
     assert zlozenia[0].status is StatusZlozenia.PRZYJETE
     assert zlozenia[0].identyfikator == "REF-0001"
     assert zlozenia[0].deklaracja_id == deklaracja
+
+
+@pytest.mark.parametrize(
+    ("kanal", "rodzaj", "kanal_zlozenia"),
+    [
+        ("JPK", "JPK_V7M", KanalZlozenia.URZAD),
+        ("EDEKLARACJE", "PIT-36", KanalZlozenia.URZAD),
+        ("ZUS", "DRA", KanalZlozenia.ZUS),
+    ],
+)
+def test_przyjecie_na_srodowisku_test_nie_daje_zlozenia(
+    k: Kontekst, kanal: str, rodzaj: str, kanal_zlozenia: KanalZlozenia
+) -> None:
+    deklaracja = _deklaracja(k, rodzaj, MARZEC_2026)
+    kp, _ = _polecenie(k)
+    wysylka = usluga_wysylki.zacznij_wysylke(
+        kp, kanal=kanal, srodowisko="test", rodzaj=rodzaj, odbiorcy=(), plik_id=_plik(k), deklaracja_id=deklaracja
+    )
+    usluga_wysylki.potwierdz_wyslanie(k, wysylka, "REF-TEST")
+    usluga_wysylki.zakoncz_wysylke(k, wysylka, "przyjete", "Przyjęto.")
+
+    assert usluga_zlozenia.zlozenia(k, kanal_zlozenia, rodzaj, None) == ()
+    zapisana = baza_zlozenia.deklaracja(k.conn, deklaracja)
+    assert zapisana is not None
+    assert zapisana.zlozono is None
+
+
+def test_zlozenie_ma_dzien_wyslania_a_nie_wyniku(k: Kontekst) -> None:
+    # Wysłano 25.03 o 23:58, wynik dopięto 26.03: złożenie i dzień deklaracji mają dzień wysłania.
+    deklaracja = _deklaracja(k, "JPK_V7M", MARZEC_2026)
+    wyslanie = replace(k, zegar=Zegar(datetime(2026, 3, 25, 23, 58, tzinfo=WARSZAWA)))
+    kp, _ = _polecenie(wyslanie)
+    wysylka = usluga_wysylki.zacznij_wysylke(
+        kp, kanal="JPK", srodowisko="prod", rodzaj="JPK_V7M", odbiorcy=(), plik_id=_plik(k), deklaracja_id=deklaracja
+    )
+    usluga_wysylki.potwierdz_wyslanie(wyslanie, wysylka, "REF-0002")
+    wynik = replace(k, zegar=Zegar(datetime(2026, 3, 26, 10, 0, tzinfo=WARSZAWA)))
+    usluga_wysylki.zakoncz_wysylke(wynik, wysylka, "przyjete", "Przyjęto.")
+
+    zlozenia = usluga_zlozenia.zlozenia(k, KanalZlozenia.URZAD, "JPK_V7M", "2026-03")
+    assert [zlozenie.zlozono.astimezone(WARSZAWA).date() for zlozenie in zlozenia] == [date(2026, 3, 25)]
+    zapisana = baza_zlozenia.deklaracja(k.conn, deklaracja)
+    assert zapisana is not None
+    assert zapisana.zlozono == date(2026, 3, 25)
 
 
 @pytest.mark.parametrize("wynik", ["odrzucone", "niedoszla"])
@@ -200,7 +245,7 @@ def test_wycofana_transakcja_nie_zostawia_wiersza(k: Kontekst) -> None:
 @pytest.mark.parametrize(
     ("rodzaj", "okres", "oczekiwany"),
     [
-        ("CIT-8", ROK_2026, "2026-12-31"),
+        ("CIT-8", ROK_2026, "2026"),
         ("CIT-8E", ROK_2026, "2026-12-31"),
         ("JPK_V7M", MARZEC_2026, "2026-03"),
         ("JPK_V7M", ROK_2026, "2026"),

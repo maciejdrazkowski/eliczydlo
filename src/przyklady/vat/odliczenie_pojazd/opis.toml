@@ -7,7 +7,7 @@ dzien = "dzień wydatku, dla którego liczy się udział"
 ewidencja_od = "pierwszy dzień ewidencji przebiegu; reguła jej nie czyta, pokrycie sprawdza usługa"
 ewidencja_do = "ostatni dzień ewidencji; reguła jej nie czyta"
 pierwszy_wydatek = "dzień pierwszego wydatku na pojazd; brak, gdy nieznany"
-przeslanie_jpk = "dzień przesłania ewidencji w JPK; brak, gdy jeszcze nie przesłano"
+przeslanie_jpk = "dzień przesłania ewidencji w JPK_V7M albo JPK_V7K za miesiąc pierwszego wydatku; brak, gdy jeszcze nie przesłano"
 zlozenie_vat26 = "dzień złożenia VAT-26; brak znaczy, że informacji nie złożono"
 
 [kwoty]

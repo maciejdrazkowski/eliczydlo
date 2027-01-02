@@ -66,12 +66,19 @@ def _odsetki_stale(k: Kontekst, p: PoliczOdsetkiStale) -> WynikOdsetekNaleznosci
     return WynikOdsetekNaleznosci(odsetki=ob.kwota("odsetki").wartosc, uwagi=_uwagi(ob))
 
 
+def _kwota_zl(wartosc: Decimal) -> Decimal:
+    # Kwota w złotych ma grosze według typu, a nie liczbę miejsc z mnożenia stawki. Gdy ułamka grosza nie ma,
+    # zapis idzie do groszy; gdy jest, kwota zostaje dokładna, bo przepis nie podaje zasad zaokrąglania.
+    grosze = wartosc.quantize(Decimal("0.01"))
+    return grosze if grosze == wartosc else wartosc
+
+
 def _koszty_egzekucji(k: Kontekst, p: DaneEgzekucji) -> WynikKosztowEgzekucji:
     ob = usluga.koszty_egzekucji(k, p)
     return WynikKosztowEgzekucji(
-        oplata_manipulacyjna=ob.kwota("oplata_manipulacyjna").wartosc,
-        oplata_egzekucyjna=ob.kwota("oplata_egzekucyjna").wartosc,
-        razem=ob.kwota("razem").wartosc,
+        oplata_manipulacyjna=_kwota_zl(ob.kwota("oplata_manipulacyjna").wartosc),
+        oplata_egzekucyjna=_kwota_zl(ob.kwota("oplata_egzekucyjna").wartosc),
+        razem=_kwota_zl(ob.kwota("razem").wartosc),
         uwagi=_uwagi(ob),
     )
 

@@ -16,11 +16,12 @@ zaplata = 2026-01-26
 nalezna = "50000"
 dzien_po_terminie = 2026-01-27
 sankcja_vat = false
+podzielona_platnosc = false
 
 [odmowa]
 kod = "ordynacja.brak_danych_stawki"
 pole = "zanizenie"
-z = ["dane.ujawnienie", "dane.podatek_vat", "dane.sankcja_vat"]
+z = ["dane.ujawnienie", "dane.podatek_vat", "dane.sankcja_vat", "dane.podzielona_platnosc"]
 podstawy = []
 
 [[pominiete]]

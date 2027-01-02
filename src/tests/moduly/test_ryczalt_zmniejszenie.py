@@ -96,12 +96,36 @@ def test_y5_reszta_wyczerpana_do_przychodu_punktu_reszty() -> None:
     assert _wartosci(wynik) == (Decimal("200"), Decimal("50"), Decimal("50"))
 
 
-def test_y6_bez_innych_przychodow_reszta_przechodzi_dalej_a_z_innymi_odmawia() -> None:
+def test_y6_bez_innych_przychodow_reszta_przechodzi_dalej() -> None:
     wynik = _licz(_dane("300", "200", "0"))
     assert _wartosci(wynik) == (Decimal("200"), Decimal("0"), Decimal("100"))
+
+
+# Reszta 100 wobec innych stawek: przy 1 zł cała spada do zera, a przy 101 zł brakuje wskazania stawki.
+@pytest.mark.parametrize(
+    ("przychod_innych", "przychod_reszty", "wynik"),
+    [
+        ("1", None, ("200", "1", "99")),
+        ("100", None, ("200", "100", "0")),
+        ("800", "100", ("200", "100", "0")),
+    ],
+)
+def test_y10_reszta_pokryta_przez_inne_stawki(
+    przychod_innych: str, przychod_reszty: str | None, wynik: tuple[str, str, str]
+) -> None:
+    obliczenie = _licz(_dane("300", "200", przychod_innych, przychod_reszty))
+    assert _wartosci(obliczenie) == tuple(Decimal(x) for x in wynik)
+
+
+@pytest.mark.parametrize(
+    ("przychod_innych", "przychod_reszty"),
+    [("101", None), ("800", "99")],
+)
+def test_y11_reszta_niepokryta_przez_wskazana_stawke_odmawia(przychod_innych: str, przychod_reszty: str | None) -> None:
     with pytest.raises(Odmowa) as blad:
-        _licz(_dane("300", "200", "1"))
+        _licz(_dane("300", "200", przychod_innych, przychod_reszty))
     assert blad.value.kod == "ryczalt.zmniejszenie_inna_stawka"
+    assert blad.value.pole == "przychod_punktu_reszty"
 
 
 def test_y7_zerowe_zmniejszenie_odmawia() -> None:
@@ -125,7 +149,7 @@ def test_y9_najstarszy_okres_31_01_2025_odejmuje_od_punktu() -> None:
 @pytest.mark.parametrize(
     ("cechy", "kod"),
     [
-        (JDG_KPIR_SKALA, None),
+        (JDG_KPIR_SKALA, "ryczalt.inna_ksiega"),
         (SPOLKA_CYWILNA_RYCZALT, None),
         (SPOLKA_ZOO, "ryczalt.spolka_zoo"),
         (SPOLKA_CYWILNA_KPIR, "ryczalt.inna_ksiega"),

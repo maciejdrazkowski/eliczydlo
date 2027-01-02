@@ -90,3 +90,18 @@ przedawnione = false
 [autor]
 sesja = "336-E45-Zus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B131"
+dzien = 2027-01-02
+skrot = "d892b9448631449777342c840462fa35d7e33a62747c9c5f5f6db7d704871c8f"
+podstawy = ["DU/1998/887 art. 24 ust. 5c", "DU/1960/168 art. 57 § 3a", "DU/1998/887 art. 123"]
+rachunek = "Start: bieg na nowo z wydruku; 5 lat = 2028-06-01. Dzień odczytu 2027-01-02 nie jest późniejszy niż koniec 2028-06-01: nie przedawnione."
+
+[sprawdzenie.ustalenia]
+"koniec" = 2028-06-01
+"przedawnione" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/887 art. 24 ust. 4. Tylko drugi rachunek podaje: DU/1960/168 art. 57 § 3a; DU/1998/887 art. 123."

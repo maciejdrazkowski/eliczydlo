@@ -161,20 +161,6 @@ nierozliczone = "0"
 sesja = "329-E38-Zatory"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B49"
-dzien = 2027-01-02
-skrot = "d9aa17f946c3751183d89edcf790bc7abf1126c7c2f8d62d900d48d6b9f9d9fb"
-podstawy = ["DU/1998/930 art. 11 ust. 20", "DU/1991/350 art. 14c ust. 2"]
-rachunek = "Metoda kasowa (przychod_kasowy = true): należność nie jest przychodem przed uregulowaniem albo 2 latami od faktury; ust. 4-17 nie stosuje się: 5000.00 - 0.00 = 5000.00."
-
-[sprawdzenie.wynik]
-"po_zatorach.D_170" = "5000"
-"zwiekszenia" = "0"
-"zmniejszenia_uzyte" = "0"
-"reszty_uzyte" = "0"
-"nierozliczone" = "0"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 11 ust. 10; DU/1998/930 art. 11 ust. 11; DU/1998/930 art. 11 ust. 4; DU/1998/930 art. 11 ust. 5. Tylko drugi rachunek podaje: DU/1991/350 art. 14c ust. 2."

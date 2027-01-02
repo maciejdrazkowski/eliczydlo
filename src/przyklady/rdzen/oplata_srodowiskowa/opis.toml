@@ -13,5 +13,6 @@ bez_wykazu = "czy nie trzeba przedkładać wykazu, bo każdy rodzaj do 100 zł"
 "rdzen.termin_oplaty_srodowiskowej" = "termin wniesienia opłaty i złożenia wykazu, 31 marca, gdy jest zapłata albo wykaz"
 
 [odmowy]
+"rdzen.prog_srodowiska_za_niski" = "uchwała sejmiku ustala próg niższy od ustawowego; sejmik może tylko podnieść próg"
 "rdzen.prog_srodowiska_za_wysoki" = "uchwała sejmiku podnosi próg ponad 50 % ustawowego progu"
 "przepisy.brak_reguly" = "przed 7.12.2023 nie ma przepisu"

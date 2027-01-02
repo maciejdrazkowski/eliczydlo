@@ -82,3 +82,18 @@ podstawy = [1]
 eli = "DU/1994/591"
 jednostka = "art. 3 ust. 1 pkt 9"
 cytat = "rok kalendarzowy lub inny okres trwający 12 kolejnych pełnych miesięcy kalendarzowych"
+
+[sprawdzenie]
+sesja = "B128"
+dzien = 2027-01-02
+skrot = "04536c9164ef9b8f9bcdcc63dfeaaac2b188fcfc85a9ea62af73e3b6ffba0d5f"
+podstawy = ["DU/1994/591 art. 3 pkt 9"]
+rachunek = "2027-01-01 do 2027-12-30 = 364 dni; 12 pelnych miesiecy konczy sie 2027-12-31, wiec koniec nie zgadza sie z dlugoscia roku."
+
+[sprawdzenie.odmowa]
+kod = "ksiegi.zle_granice_roku"
+pole = "okres.do"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1994/591 art. 3 ust. 1 pkt 9. Tylko drugi rachunek podaje: DU/1994/591 art. 3 pkt 9."

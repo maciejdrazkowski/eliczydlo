@@ -53,3 +53,18 @@ podstawy = [2, 3]
 [autor]
 sesja = "621-G13-Zus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B131"
+dzien = 2027-01-02
+skrot = "7d65c5796c3bef3aaa3d90961e274e91ed40d1dfe1a7091e376cff57570922e1"
+podstawy = ["DU/1998/887 art. 36 ust. 4", "DU/1960/168 art. 57 § 4", "DU/1998/887 art. 123"]
+rachunek = "Zmiana 2026-10-03 + 7 dni = 2026-10-10 -> 2026-10-12 (KPA art. 57 § 4)."
+
+[sprawdzenie.ustalenia]
+"zus.termin_zgloszenia" = 2026-10-12
+"zus.termin_zgloszenia.ustawowy" = 2026-10-10
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/887 art. 36 ust. 14a pkt 2. Tylko drugi rachunek podaje: DU/1998/887 art. 36 ust. 4."

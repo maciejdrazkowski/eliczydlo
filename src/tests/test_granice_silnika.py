@@ -367,7 +367,8 @@ def _blad_uslugi(cel: str, m_wlasny: str, przeglad: _Przeglad) -> tuple[str, str
     if not _pod(cel, pakiet):
         return None
     czesci = cel.split(".")
-    if len(czesci) == 2 or czesci[1] != "moduly":
+    # Sam pakiet (`from eliczydlo import __version__`) i `pakiet.X` bez modułu to nie import innego modułu.
+    if len(czesci) < 3 or czesci[1] != "moduly":
         return None
     wynik = _w_modulu(cel, przeglad)
     if wynik is None:

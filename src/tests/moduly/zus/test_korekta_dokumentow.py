@@ -144,21 +144,34 @@ def test_znak_roznicy_nie_zmienia_wyniku(k: Kontekst) -> None:
     assert _dzien_terminu(ujemna, TERMIN) == _dzien_terminu(dodatnia, TERMIN) == date(2027, 3, 10)
 
 
-# Terminy: ostatni dzień, dzień po nim i dni wolne. Korekta nie przesuwa terminu na dzień roboczy,
-# bo przepis i przyjęty wariant dla korekt mają przesunięcie BRAK.
+# Terminy: ostatni dzień wypada w dzień wolny albo w sobotę, wtedy termin przechodzi na następny dzień roboczy
+# (art. 57 § 4 KPA przez art. 123 SUS). Oczekiwane dni liczy się z kalendarza, nie z programu.
 @pytest.mark.parametrize(
     ("dzien", "oczekiwany"),
     [
-        # Ostatni dzień 7-dniowego terminu: 3.03.2027 plus 7 dni.
+        # Ostatni dzień 7-dniowego terminu: 3.03.2027 plus 7 dni, wtorek 10.03.2027.
         (date(2027, 3, 3), date(2027, 3, 10)),
         # Dzień po nim: termin przesuwa się razem ze zdarzeniem, o jeden dzień.
         (date(2027, 3, 4), date(2027, 3, 11)),
-        # Ostatni dzień wypada w sobotę i nie przesuwa się na poniedziałek.
-        (date(2027, 3, 6), date(2027, 3, 13)),
-        # Ostatni dzień wypada w święto 3 maja i nie przesuwa się na wtorek.
-        (date(2027, 4, 26), date(2027, 5, 3)),
+        # Ostatni dzień wypada w sobotę 13.03.2027, termin przechodzi na poniedziałek 15.03.2027.
+        (date(2027, 3, 6), date(2027, 3, 15)),
+        # Ostatni dzień wypada w święto 3 maja 2027 (poniedziałek), termin przechodzi na wtorek 4.05.2027.
+        (date(2027, 4, 26), date(2027, 5, 4)),
     ],
 )
-def test_termin_korekty_bez_przesuniecia(k: Kontekst, dzien: date, oczekiwany: date) -> None:
+def test_termin_korekty_z_przesunieciem_na_dzien_roboczy(k: Kontekst, dzien: date, oczekiwany: date) -> None:
     wynik = usluga_korekta.korekta_dokumentow(k, _dane(dzien=dzien))
     assert _dzien_terminu(wynik, TERMIN) == oczekiwany
+
+
+# Termin po kontroli: 30 dni od protokołu w niedzielę 4.04.2027 przechodzi na poniedziałek 5.04.2027 (art. 57 § 4 KPA).
+def test_termin_po_kontroli_przesuwa_sie_z_niedzieli(k: Kontekst) -> None:
+    wynik = usluga_korekta.korekta_dokumentow(k, _dane(przyczyna=PrzyczynaKorekty.KONTROLA, dzien=date(2027, 3, 5)))
+    assert _dzien_terminu(wynik, TERMIN_PO_KONTROLI) == date(2027, 4, 5)
+
+
+# Dni 10 i 11.10.2026 to sobota i niedziela, 7 dni wypada w weekend i przechodzi na poniedziałek 12.10.2026.
+@pytest.mark.parametrize("dzien", [date(2026, 10, 3), date(2026, 10, 4)])
+def test_termin_w_weekend_przechodzi_na_poniedzialek(k: Kontekst, dzien: date) -> None:
+    wynik = usluga_korekta.korekta_dokumentow(k, _dane(dzien=dzien))
+    assert _dzien_terminu(wynik, TERMIN) == date(2026, 10, 12)

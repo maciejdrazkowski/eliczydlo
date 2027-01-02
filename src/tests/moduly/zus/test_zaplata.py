@@ -169,7 +169,7 @@ def test_a06_skutek_zmiany_za_rozliczony_styczen_2027_daje_korekte_do_10_marca(k
     k = replace(k, zegar=ZEGAR_2027)
     k, wlasciciel = _jdg(k)
     _wplac(k, RodzajWplaty.ZUS_SPOLECZNE, "2027-01", "1000.00", wlasciciel, data=date(2027, 2, 20))
-    wynik = skutek_zmiany(k, wlasciciel, Okres.miesiac(2027, 1))
+    wynik = skutek_zmiany(k, (wlasciciel,), Okres.miesiac(2027, 1))
     assert wynik.do_korekty == (Okres.miesiac(2027, 1),)
     assert wynik.uwagi == ("Za ten miesiąc trzeba złożyć korektę DRA w 7 dni.",)
     assert wynik.termin is not None
@@ -178,7 +178,7 @@ def test_a06_skutek_zmiany_za_rozliczony_styczen_2027_daje_korekte_do_10_marca(k
 
 def test_a07_skutek_zmiany_bez_rozliczonych_miesiecy_jest_pusty(k: Kontekst) -> None:
     k, wlasciciel = _jdg(k)
-    assert skutek_zmiany(k, wlasciciel, Okres.miesiac(2027, 1)) == SkutekZmiany(
+    assert skutek_zmiany(k, (wlasciciel,), Okres.miesiac(2027, 1)) == SkutekZmiany(
         do_korekty=(), uwagi=(), termin=None
     )
 
@@ -192,3 +192,28 @@ def test_osoba_wspolpracujaca_liczy_dra_wspolnika_spolki(k: Kontekst) -> None:
     )
     _dra(k, "2025-01", StatusZlozenia.WYSLANE, wspolnik)
     assert miesiace_rozliczone(k, wspolpracujaca, STYCZEN_2025) == (STYCZEN_2025,)
+
+
+def test_a08_wplata_i_dra_spolki_bez_osoby_daja_korekte_wspolnika(k: Kontekst) -> None:
+    # Po przeniesieniu spółki wpłata i DRA za 11.2026 nie mają osoby. Wspólnik ma ten miesiąc opłacony i zgłoszony,
+    # więc jego zmiana od 1.11.2026 pokazuje korektę DRA z terminem 7 dni.
+    k = replace(k, zegar=ZEGAR_2027)
+    k = _w_firmie(k, SPOLKA_CYWILNA)
+    wspolnik = _osoba(k, "Anna", PESEL_PIERWSZY, Rola.WSPOLNIK)
+    listopad = Okres.miesiac(2026, 11)
+    _wplac(k, RodzajWplaty.ZUS_SPOLECZNE, "2026-11", "1000.00", None, data=date(2026, 12, 10))
+    _dra(k, "2026-11", StatusZlozenia.WYSLANE, None)
+    assert miesiace_rozliczone(k, wspolnik, listopad) == (listopad,)
+    wynik = skutek_zmiany(k, (wspolnik,), listopad)
+    assert wynik.do_korekty == (listopad,)
+    assert wynik.uwagi == ("Za ten miesiąc trzeba złożyć korektę DRA w 7 dni.",)
+    assert wynik.termin is not None
+    assert wynik.termin.dzien == date(2027, 3, 10)
+
+
+def test_a09_skladka_platnika_bez_osoby_nie_rozlicza_wspolnika_spolki(k: Kontekst) -> None:
+    # Składka płatnika (zus_platnika) bez osoby dotyczy pracowników spółki, a nie wspólnika.
+    k = _w_firmie(k, SPOLKA_CYWILNA)
+    wspolnik = _osoba(k, "Anna", PESEL_PIERWSZY, Rola.WSPOLNIK)
+    _wplac(k, RodzajWplaty.ZUS_PLATNIKA, "2026-11", "1000.00", None, data=date(2026, 12, 10))
+    assert miesiace_rozliczone(k, wspolnik, Okres.miesiac(2026, 11)) == ()

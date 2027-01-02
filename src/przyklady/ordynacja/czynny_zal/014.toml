@@ -22,6 +22,7 @@ forma = "PISMO"
 organ_finansowy = false
 uszczuplenie = "0"
 zaplacono_w_terminie_organu = false
+termin_organu_minal = false
 wylaczony_sprawca = false
 
 [[pominiete]]
@@ -95,6 +96,11 @@ powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
 podstawy = []
 
 [[pominiete]]
+pole = "termin_organu_minal"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
 pole = "wylaczony_sprawca"
 powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
 podstawy = []
@@ -107,17 +113,3 @@ podstawy = []
 [autor]
 sesja = "324-E35-OrdC"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B64"
-dzien = 2027-01-02
-skrot = "b261a38012fe5b1766ed0a4dbec6e008172e7bc1548eebbdc787d34f6f03bfd8"
-podstawy = ["DU/1999/930 art. 16a § 1"]
-rachunek = "Dzień 2025-04-03 jest dniem przed wejściem art. 16a (granica z wydruku 2025-04-04): brak odpowiedzi programu."
-
-[sprawdzenie.odmowa]
-kod = "przepisy.brak_reguly"
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1999/930 art. 16a § 1."

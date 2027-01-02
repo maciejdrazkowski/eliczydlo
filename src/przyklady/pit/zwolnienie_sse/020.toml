@@ -324,3 +324,19 @@ dochod_zwolniony = "10000.00"
 [autor]
 sesja = "332-E41-PitZwolnienia"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B149"
+dzien = 2027-01-02
+skrot = "cebd7b18f5b1e85b7c358e1448a4e110daa41ef890e7d24a4b6a3929a7cf1e17"
+podstawy = ["DU/1991/350 art. 21 ust. 1 pkt 63a"]
+rachunek = "15000.00 - 5000.00 = 10000.00"
+
+[sprawdzenie.wynik]
+"przychod" = "15000.00"
+"koszty" = "5000.00"
+"dochod_zwolniony" = "10000.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 21 ust. 5a."

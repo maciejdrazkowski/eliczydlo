@@ -10,6 +10,7 @@ import base64
 import hashlib
 import json
 from collections.abc import Mapping
+from datetime import datetime
 from pathlib import Path
 
 from eliczydlo.przeniesienie import wartosci as odczyt
@@ -19,8 +20,10 @@ from eliczydlo.przeniesienie.ladowanie import Faza, Ladowanie
 from eliczydlo.przeniesienie.moduly.rdzen_dziennik import ENCJE, Encja
 from eliczydlo.przeniesienie.wartosci import wiersz_starej
 from eliczydlo.przeniesienie.zrodlo import Zrodlo
+from eliczydlo.silnik.baza.chwila import chwila_utc
 from eliczydlo.silnik.baza.klasy import SqlWartosc
 from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.zegar import WARSZAWA
 
 # Słowniki z ostatniego CHECK starej tabeli (migracja 0081 dla zlozenie, 0026 dla kopia_zapasowa).
 # Nowa tabela ma te same wartości, więc przechodzą bez zmiany. `rodzaj` złożenia jest wolnym tekstem w obu układach.
@@ -42,6 +45,18 @@ def zlozenia(z: Zrodlo, c: Cel) -> None:
             c.wstaw("zlozenie", wiersz, zrodla=zrodla, id=odczyt.calkowita_lub_brak("id", w["id"]))
 
 
+def _chwila_zlozenia(tekst: str) -> str | None:
+    # Stary program pisał czas warszawski bez strefy. Nowa baza trzyma chwilę w UTC z końcówką `Z`, a porównanie tekstu
+    # w MIN i ORDER BY działa tylko przy jednej postaci. Czas bez strefy dostaje strefę warszawską.
+    try:
+        chwila = datetime.fromisoformat(tekst)
+    except ValueError:
+        return None
+    if chwila.utcoffset() is None:
+        chwila = chwila.replace(tzinfo=WARSZAWA)
+    return chwila_utc(chwila)
+
+
 def _wiersz_zlozenia(
     w: Mapping[str, int | float | str | bytes | None], zrodla: tuple[Pochodzenie, ...], c: Cel
 ) -> dict[str, SqlWartosc] | None:
@@ -55,6 +70,15 @@ def _wiersz_zlozenia(
     if rodzaj is None or zlozono is None:
         c.odmowa(_ODRZUCONO, zrodla, "Złożenie nie ma rodzaju albo czasu złożenia.", "Uzupełnij złożenie w starym programie.")
         return None
+    chwila = _chwila_zlozenia(zlozono)
+    if chwila is None:
+        c.odmowa(
+            _ODRZUCONO,
+            zrodla,
+            "Złożenie ma czas, którego program nie odczyta.",
+            "Popraw czas złożenia w starym programie.",
+        )
+        return None
     try:
         kwota_gr = na_gr(odczyt.tekst(w["kwota"]))
     except Odmowa as odmowa:
@@ -67,7 +91,7 @@ def _wiersz_zlozenia(
         "identyfikator": odczyt.tekst(w["identyfikator"]),
         "numer_dokumentu": odczyt.numer_1_99("numer_dokumentu", w["numer_dokumentu"]),
         "kwota_gr": kwota_gr,
-        "zlozono": zlozono,
+        "zlozono": chwila,
         "status": status,
         "zrodlo": zrodlo,
         "sciezka_potwierdzenia": odczyt.tekst(w["sciezka_potwierdzenia"]),

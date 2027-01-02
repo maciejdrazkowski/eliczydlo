@@ -25,7 +25,13 @@ from eliczydlo.moduly.ryczalt.dane_poprawki import (
 )
 from eliczydlo.moduly.ryczalt.dane_stawki import DaneStawki
 from eliczydlo.moduly.ryczalt.reguly_stawki import STAWKA_PRZYCHODU
-from eliczydlo.moduly.ryczalt.usluga_zapis import _cechy_stawki, _przychod, _sprawdz_forme, _sprawdz_pozycje
+from eliczydlo.moduly.ryczalt.usluga_zapis import (
+    _cechy_stawki,
+    _przychod,
+    _sprawdz_forme,
+    _sprawdz_pozycje,
+    _sprawdz_stawke,
+)
 from eliczydlo.silnik import dziennik
 from eliczydlo.silnik.baza.klasy import SqlWartosc
 from eliczydlo.silnik.baza.zapis import dopnij, stornuj
@@ -56,11 +62,6 @@ KODY_ODMOW_POPRAWKI: tuple[str, ...] = (
 # Stawka punktu 4 zależy od ewidencji, więc przy tym punkcie pokazuje się cała skala, a nie jedna liczba.
 _STAWKA_PUNKTU_4 = "8,5 % do limitu, dalej 12,5 % albo 15 %"
 
-# Czynny wpis nie jest zapisem storna i nie ma storna, które wskazuje go przez `koryguje_id`.
-_CZYNNY = (
-    "r.rodzaj_zapisu <> 'storno' AND NOT EXISTS "
-    "(SELECT 1 FROM ryczalt_przychod AS s WHERE s.koryguje_id = r.id AND s.rodzaj_zapisu = 'storno')"
-)
 _KOLUMNY = (
     "r.id, r.rodzaj_wpisu, r.data_uzyskania, r.numer_dowodu, r.zrodlo, r.punkt, r.kwota_gr, "
     "r.podmiot_powiazany, r.dotyczy_id, r.punkt_reszty, r.stawka_przeniesiona, r.nr_ksef, "
@@ -225,7 +226,7 @@ def wpisy_dowodu(k: Kontekst, wpis_id: int) -> tuple[WskazanyWpis, ...]:
     wiersze: list[tuple[int]] = k.conn.execute(
         f"SELECT r.id FROM {baza.TABELA} AS r "
         f"WHERE r.rodzaj_wpisu = 'przychod' AND r.numer_dowodu = ? AND r.zrodlo = ? "
-        f"AND substr(r.data_uzyskania, 1, 4) = ? AND {_CZYNNY} ORDER BY r.id",
+        f"AND substr(r.data_uzyskania, 1, 4) = ? AND {baza.CZYNNY} ORDER BY r.id",
         (wpis.numer_dowodu, wpis.zrodlo.value, f"{wpis.data_uzyskania.year:04d}"),
     ).fetchall()
     return tuple(_wskazany(k, _czynny(k.conn, rid, "wpis_id")) for (rid,) in wiersze)
@@ -233,7 +234,7 @@ def wpisy_dowodu(k: Kontekst, wpis_id: int) -> tuple[WskazanyWpis, ...]:
 
 def _czynny(conn: sqlite3.Connection, wpis_id: int, pole: str) -> _Wpis:
     wiersz: _Surowy | None = conn.execute(
-        f"SELECT {_KOLUMNY} FROM {baza.TABELA} AS r WHERE r.id = ? AND {_CZYNNY}", (wpis_id,)
+        f"SELECT {_KOLUMNY} FROM {baza.TABELA} AS r WHERE r.id = ? AND {baza.CZYNNY}", (wpis_id,)
     ).fetchone()
     if wiersz is None:
         raise Odmowa(
@@ -339,7 +340,9 @@ def _plan_poprawki_przychodu(k: Kontekst, wpis: _Wpis, p: PoprawPrzychod, kwota:
         _sprawdz_pozycje(k, 0, poz, data)
     except Odmowa as odmowa:
         raise _bez_indeksu(odmowa) from odmowa
-    grosze = na_grosze(_przychod_poprawki(k, poz, zrodlo, cechy, data))
+    przychod = _przychod_poprawki(k, poz, zrodlo, cechy, data)
+    _sprawdz_stawke_poprawki(k, poz, zrodlo, przychod, cechy, data)
+    grosze = na_grosze(przychod)
     kraj, numer, bez = _nabywca_poprawki(p, wpis)
     naglowek = _naglowek_poprawki(
         wpis,
@@ -370,7 +373,8 @@ def _plan_poprawki_zmniejszenia(k: Kontekst, wpis: _Wpis, p: PoprawPrzychod, kwo
         raise ValueError(f"Zmniejszenie {wpis.id} nie wskazuje wpisu, którego dotyczy.")
     przychod = _wiersz_po_id(k.conn, wpis.dotyczy_id)
     data = wpis.data_uzyskania
-    cechy = _cechy_zmniejszenia(k, data, data)
+    # VAT do odjęcia liczy się z dnia sprzedaży, a nie z dnia zmniejszenia, więc status bierze się z wpisu.
+    cechy = _cechy_zmniejszenia(k, data, przychod.data_uzyskania)
     _sprawdz_forme(cechy, wpis.zrodlo)
     poz = PozycjaPrzychodu(punkt=wpis.punkt, kwota=kwota, vat_nalezny=p.vat_nalezny, powiazany=wpis.podmiot_powiazany)
     grosze = na_grosze(_przychod_poprawki(k, poz, wpis.zrodlo, cechy, data))
@@ -497,6 +501,16 @@ def _przychod_poprawki(
         raise _bez_indeksu(odmowa) from odmowa
 
 
+def _sprawdz_stawke_poprawki(
+    k: Kontekst, poz: PozycjaPrzychodu, zrodlo: ZrodloPrzychodu, przychod: Decimal, cechy: Cechy, dzien: date
+) -> None:
+    # Stawkę sprawdza ta sama reguła co przy zapisie, więc poprawka nie zapisze punktu, którego zapis by nie przyjął.
+    try:
+        _sprawdz_stawke(k, 0, poz, zrodlo, przychod, _cechy_stawki(k, cechy, dzien), dzien)
+    except Odmowa as odmowa:
+        raise _bez_indeksu(odmowa) from odmowa
+
+
 def _bez_indeksu(odmowa: Odmowa) -> Odmowa:
     # Funkcje wspólne z zapisem numerują pola pozycji, a poprawka ma pola płaskie.
     pole = odmowa.pole
@@ -590,16 +604,20 @@ def _stawka_tekst(k: Kontekst, wpis: _Wpis) -> str:
     if wpis.punkt is Punkt.P4:
         return _STAWKA_PUNKTU_4
     dzien = wpis.data_uzyskania
-    cechy = _cechy_stawki(k, k.firma.na_dzien(dzien), dzien)
-    dane = DaneStawki(
-        punkt=wpis.punkt,
-        zrodlo=wpis.zrodlo,
-        przychod=_zl(abs(wpis.kwota_gr)),
-        wczesniej_punkt4=None,
-        powiazany=wpis.podmiot_powiazany,
-        limit_malzonkow=False,
-    )
-    wynik = policz(STAWKA_PRZYCHODU, dane, cechy=cechy, na_dzien=dzien, przepisy=k.przepisy)
+    try:
+        cechy = _cechy_stawki(k, k.firma.na_dzien(dzien), dzien)
+        dane = DaneStawki(
+            punkt=wpis.punkt,
+            zrodlo=wpis.zrodlo,
+            przychod=_zl(abs(wpis.kwota_gr)),
+            wczesniej_punkt4=None,
+            powiazany=wpis.podmiot_powiazany,
+            limit_malzonkow=False,
+        )
+        wynik = policz(STAWKA_PRZYCHODU, dane, cechy=cechy, na_dzien=dzien, przepisy=k.przepisy)
+    except Odmowa:
+        # Po zmianie formy wstecz reguła odmawia, a storno stawki nie potrzebuje. Podgląd pokazuje punkt wpisu.
+        return f"punkt {wpis.punkt.value}"
     return _procent(wynik.kwota("stawka").wartosc)
 
 

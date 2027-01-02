@@ -1,4 +1,4 @@
-"""Najstarszy okres: każdy moduł porównuje się od 1.01.2025, a komentarz o ryczałcie zostaje."""
+"""Najstarszy okres: każdy moduł porównuje się od dnia ze swojego kroku, a komentarz o ryczalećcie zostaje."""
 
 import tomllib
 from datetime import date
@@ -31,8 +31,24 @@ def test_plik_ma_dokladnie_moduly_z_listy_zamknietej() -> None:
     assert set(_dane()) == MODULY
 
 
-def test_kazdy_modul_startuje_pierwszego_stycznia_2025() -> None:
-    assert set(_dane().values()) == {date(2025, 1, 1)}
+def test_start_modulow_z_krokow() -> None:
+    # Faktury startują od obowiązku KSeF (1.02.2026, DU/2023/1598 art. 23), pozostałe moduly od 1.01.2025.
+    assert _dane() == {
+        "rdzen": date(2025, 1, 1),
+        "pit": date(2025, 1, 1),
+        "ryczalt": date(2025, 1, 1),
+        "kpir": date(2025, 1, 1),
+        "vat": date(2025, 1, 1),
+        "faktury": date(2026, 2, 1),
+        "bank": date(2025, 1, 1),
+        "place": date(2025, 1, 1),
+        "zus": date(2025, 1, 1),
+        "ksiegi": date(2025, 1, 1),
+        "cit": date(2025, 1, 1),
+        "pcc": date(2025, 1, 1),
+        "ordynacja": date(2025, 1, 1),
+        "doradca": date(2025, 1, 1),
+    }
 
 
 def test_komentarz_o_ryczalcie_zostaje_w_pliku() -> None:

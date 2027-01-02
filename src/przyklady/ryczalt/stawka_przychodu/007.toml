@@ -109,18 +109,6 @@ stawka_nadwyzki = "0.125"
 sesja = "208-R1-PrzykladyRyczalt"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B45"
-dzien = 2027-01-02
-skrot = "813534d7a25a2fbc8165b82e1b1efcb42001ce8d5487136e45429259076b0426"
-podstawy = ["DU/1998/930 art. 12 ust. 1 pkt 4", "DU/1998/930 art. 12 ust. 14"]
-rachunek = "Wczesniej 100000.00 = limit; cały przychód 1000.00 po 12.5 %."
-
-[sprawdzenie.wynik]
-"przychod_podstawowy" = "0.00"
-"przychod_nadwyzka" = "1000.00"
-"stawka_nadwyzki" = "0.125"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 4 ust. 1 pkt 1; DU/2026/1585 art. 4 ust. 1. Tylko drugi rachunek podaje: DU/1998/930 art. 12 ust. 14."

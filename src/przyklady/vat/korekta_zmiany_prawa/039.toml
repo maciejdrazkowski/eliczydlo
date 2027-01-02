@@ -1,0 +1,134 @@
+opis = "Środek trwały za 100 000 zł, VAT 23 000 zł, kupiony bez odliczenia, prawo do odliczenia od 1.12.2026 r., oddany do używania w 2027 r.: zmiana przed rokiem oddania, więc program odmawia zamiast liczyć korektę ponad VAT z faktury."
+na_dzien = 2026-12-01
+brak = ["proporcja_roku_zmiany", "koniec_okresu_oddania", "niewykorzystany"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "SRODEK_RUCHOMY"
+kierunek = "NABYCIE_PRAWA"
+podatek = "23000.00"
+odliczono_przed_zmiana = false
+wartosc_poczatkowa = "100000.00"
+rok_oddania = "2027"
+rok_pierwszej_korekty = "2026"
+jednorazowo = false
+
+[[fakt]]
+id = "prog"
+klucz = "vat.prog_korygowania_srodka"
+wartosc = "15000"
+podstawy = [2]
+
+[[fakt]]
+id = "lata"
+klucz = "vat.lata_korekty_srodka"
+wartosc = "5"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 91 ust. 2"
+cytat = "podatnik dokonuje w ciągu 5 kolejnych lat, a w przypadku nieruchomości i praw wieczystego użytkowania gruntów – w ciągu 10 lat, licząc od roku, w którym zostały oddane do użytkowania"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 91 ust. 7a"
+cytat = "z wyłączeniem tych, których wartość początkowa nie przekracza 15 000 zł"
+
+[[rachunek]]
+krok = "wartosc"
+dzialanie = "przyjmij"
+z = ["dane.wartosc_poczatkowa"]
+wynik = "100000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "prog"
+dzialanie = "przyjmij"
+z = ["fakt.prog"]
+wynik = "15000"
+podstawy = [2]
+
+[[rachunek]]
+krok = "ponad_prog"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.wartosc", "krok.prog"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "przyjmij"
+z = ["dane.podatek"]
+wynik = "23000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rok_oddania"
+dzialanie = "przyjmij"
+z = ["dane.rok_oddania"]
+wynik = "2027"
+podstawy = [1]
+
+[[rachunek]]
+krok = "lata"
+dzialanie = "przyjmij"
+z = ["fakt.lata"]
+wynik = "5"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rok_konca"
+dzialanie = "suma"
+z = ["krok.rok_oddania", "krok.lata"]
+wynik = "2032"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rok_zmiany"
+dzialanie = "przyjmij"
+z = ["dane.rok_pierwszej_korekty"]
+wynik = "2026"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zmiana_przed_oddaniem"
+dzialanie = "porownaj:MNIEJSZE"
+z = ["krok.rok_zmiany", "krok.rok_oddania"]
+wynik = true
+podstawy = [1]
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera gałąź przepisu, kwota tej danej nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "kierunek"
+powod = "odmowa zapada przed korektą, więc kierunek nie wchodzi do rachunku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "odliczono_przed_zmiana"
+powod = "odmowa zapada przed korektą, więc stan przed zmianą nie wchodzi do rachunku"
+podstawy = [1]
+
+[[pominiete]]
+pole = "jednorazowo"
+powod = "odmowa zapada przed korektą, więc wybór jednorazowej korekty nie wchodzi do rachunku"
+podstawy = [1]
+
+[odmowa]
+kod = "vat.korekta_zmiana_przed_oddaniem"
+pole = "rok_pierwszej_korekty"
+z = ["krok.zmiana_przed_oddaniem"]
+podstawy = [1]
+
+[autor]
+sesja = "170-U1-Vat"
+dzien = 2027-01-02

@@ -296,15 +296,26 @@ def _strona(
                     ("Rok obrotowy", escape(rok.nazwa)),
                     ("Pierwszy dzień roku", rok.od.isoformat()),
                     ("Ostatni dzień roku", rok.do.isoformat()),
+                    ("Okresy sprawozdawcze", _miesiace(rok)),
                     ("Polityka obowiązuje od", polityka.okno.od.isoformat()),
                 )
             ),
         ),
         _rozdzial("Metody wyceny i ustalania wyniku", _tabela(_wiersze_metod(polityka, braki))),
         _rozdzial("Plan kont", _plan_kont(konta, braki)),
+        # Program nie przechowuje tych zasad w polityce, więc drukuje brak i wpisuje go do listy braków.
+        _rozdzial(
+            "Zasady klasyfikacji zdarzeń i kont pomocniczych",
+            _tekst(_wartosc("zasady klasyfikacji zdarzeń", None, braki))
+            + _tekst(_wartosc("zasady prowadzenia kont ksiąg pomocniczych", None, braki)),
+        ),
         _rozdzial("Wykaz ksiąg i zbiorów", _wykaz(opis_systemu.ZBIORY)),
         _rozdzial("Opis systemu", _opis_systemu(polityka, braki)),
-        _rozdzial("Ochrona danych", _tekst(_wartosc("ochrona danych", polityka.ochrona_danych, braki))),
+        _rozdzial(
+            "Ochrona danych",
+            _tekst(_wartosc("ochrona danych", polityka.ochrona_danych, braki))
+            + _tekst(_wartosc("metody zabezpieczenia dostępu do danych", None, braki)),
+        ),
         _rozdzial("Podpis", "<p>Podpis kierownika jednostki: ............................................</p>"),
     ]
     lista_braków = (
@@ -320,6 +331,16 @@ def _strona(
         + "\n".join(rozdzialy)
         + "\n</body>\n</html>\n"
     )
+
+
+def _miesiace(rok: OkresObrotowy) -> str:
+    # Program nie zapisuje okresów krótszych od roku obrotowego, więc okresami są miesiące kalendarzowe, które rok obejmuje.
+    miesiace: list[str] = []
+    rok_nr, miesiac = rok.od.year, rok.od.month
+    while (rok_nr, miesiac) <= (rok.do.year, rok.do.month):
+        miesiace.append(f"{miesiac:02d}.{rok_nr}")
+        rok_nr, miesiac = (rok_nr + 1, 1) if miesiac == 12 else (rok_nr, miesiac + 1)
+    return "miesiące: " + ", ".join(miesiace)
 
 
 def _wiersze_metod(polityka: Polityka, braki: list[str]) -> tuple[tuple[str, str], ...]:

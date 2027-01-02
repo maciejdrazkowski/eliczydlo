@@ -34,7 +34,7 @@ from eliczydlo.moduly.pit.usluga_kwoty_zeznania import (
 from eliczydlo.moduly.rdzen.dane_osoby import Adres, Rola, UdzialWspolnika, UstawWspolnikow, ZapiszOsobe
 from eliczydlo.moduly.rdzen.usluga_osoby import ustaw_wspolnikow, wspolnicy, zapisz_osobe
 from eliczydlo.przepisy.zbior import wczytaj
-from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, OkresCech, Opodatkowanie, StatusVat
+from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, OkresCech, Opodatkowanie, StatusVat, Wspolnik
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa
@@ -82,6 +82,25 @@ def _w_firmie(k: Kontekst, cechy: Cechy) -> Kontekst:
     return replace(k, firma=firma)
 
 
+def _odswiez(k: Kontekst) -> Kontekst:
+    """Firma wczytuje wspólników z bazy, tak jak przy każdym poleceniu programu."""
+    wiersze = k.conn.execute(
+        'SELECT id, nazwa, udzial_licznik, udzial_mianownik, forma, od, "do" FROM wspolnik ORDER BY id'
+    ).fetchall()
+    wspolnicy_firmy = tuple(
+        Wspolnik(
+            id=str(wid),
+            nazwa=nazwa,
+            udzial_licznik=licznik,
+            udzial_mianownik=mianownik,
+            opodatkowanie=Opodatkowanie[forma],
+            okno=Okno(date.fromisoformat(od), None if do is None else date.fromisoformat(do)),
+        )
+        for wid, nazwa, licznik, mianownik, forma, od, do in wiersze
+    )
+    return replace(k, firma=replace(k.firma, wspolnicy=wspolnicy_firmy))
+
+
 def _osoba(k: Kontekst, imie: str, pesel: str) -> int:
     return zapisz_osobe(
         k,
@@ -113,7 +132,7 @@ def _spolka(conn: sqlite3.Connection) -> tuple[Kontekst, int, int]:
         k,
         UstawWspolnikow(od=date(2000, 1, 1), wspolnicy=(_udzial(anna, 1, 2), _udzial(beata, 1, 2))),
     )
-    return k, anna, beata
+    return _odswiez(k), anna, beata
 
 
 def _wspolnik_id(k: Kontekst, osoba_id: int, dzien: date) -> str:
@@ -295,6 +314,7 @@ def test_po_zmianie_udzialu_wpis_widac_pod_nowym_numerem(conn: sqlite3.Connectio
         k,
         UstawWspolnikow(od=date(2026, 7, 1), wspolnicy=(_udzial(anna, 1, 4), _udzial(beata, 3, 4))),
     )
+    k = _odswiez(k)
     nowy = _wspolnik_id(k, anna, DZIEN)
     assert nowy != stary
     assert kwoty_zeznania(k, ROK, nowy).darowizna == Decimal("1000")
@@ -326,6 +346,23 @@ def test_zdrowotna_przy_tej_formie_odmawia_i_nic_nie_zapisuje(conn: sqlite3.Conn
     assert blad.value.kod == "pit.zeznanie_kwota_zdrowotna_bez_uzycia"
     assert blad.value.pole == "rodzaj"
     assert kwoty_zeznania(k, ROK, None).zdrowotna_podatnika is None
+
+
+# Darowizna na kształcenie zawodowe przy skali odmawia, bo skala jej nie odlicza w tej pozycji. Przypadek z uwagi: skala, 5 000 zł.
+def test_darowizna_zawodowa_przy_skali_odmawia_i_nic_nie_zapisuje(conn: sqlite3.Connection) -> None:
+    k = _w_firmie(kontekst_testowy(conn), JDG_SKALA)
+    with pytest.raises(Odmowa) as blad:
+        _zapisz(k, RodzajKwotyZeznania.DAROWIZNA_ZAWODOWA, "5000")
+    assert blad.value.kod == "pit.darowizna_zawodowa_tylko_liniowy"
+    assert blad.value.pole == "rodzaj"
+    assert kwoty_zeznania(k, ROK, None).darowizna == Decimal(0)
+
+
+# Przy liniowym darowizna na kształcenie zawodowe zostaje wpisana i wchodzi do odliczenia.
+def test_darowizna_zawodowa_przy_liniowym_zostaje(conn: sqlite3.Connection) -> None:
+    k = _w_firmie(kontekst_testowy(conn), JDG_LINIOWY)
+    _zapisz(k, RodzajKwotyZeznania.DAROWIZNA_ZAWODOWA, "10000")
+    assert kwoty_zeznania(k, ROK, None).darowizna == Decimal("10000")
 
 
 # Kwoty zeznania są dla firm z PIT, więc spółka płacąca CIT dostaje odmowę przy operacjach kwot.

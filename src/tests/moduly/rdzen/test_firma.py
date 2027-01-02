@@ -24,8 +24,9 @@ from eliczydlo.moduly.rdzen.dane_firma import (
     ZmienUrzad,
 )
 from eliczydlo.moduly.rdzen.dane_kody import WykazUrzedow
-from eliczydlo.moduly.rdzen.operacje_firma import OPERACJE_FIRMY
+from eliczydlo.moduly.rdzen.operacje_firma import OPERACJE_FIRMY, OperacjaFirmy
 from eliczydlo.moduly.rdzen.reguly_firma import ZGLOSZENIE_ZMIANY
+from eliczydlo.operacje.wejscie_danych import z_tekstow
 from eliczydlo.moduly.rdzen.usluga_firma import (
     dane_podatnika,
     firma_pokaz,
@@ -411,6 +412,75 @@ def test_operacje_firmy_maja_ekran_zmiany() -> None:
     assert set(klucze) == {"rdzen.firma_pokaz", "rdzen.zmiana_sprawdz", "rdzen.firma_zmien", "rdzen.urzad_zmien"}
     assert klucze["rdzen.firma_zmien"].ekran == "/firma/dane"
     assert klucze["rdzen.firma_pokaz"].menu is not None
+
+
+def _operacja_zmiany() -> OperacjaFirmy:
+    return next(op for op in OPERACJE_FIRMY if op.klucz == "rdzen.firma_zmien")
+
+
+def _teksty_zmiany(od: str, **dodatkowe: str) -> dict[str, str]:
+    # Pola tak jak z CLI: bez wpisanego pola PKD pozostałe nie ma w słowniku żadnego klucza pkd_pozostale
+    return {
+        "od": od,
+        "nazwa": "Firma testowa",
+        "pkd_glowny": "62.10.B",
+        "adres_kraj": ADRES.kraj,
+        "adres_miejscowosc": ADRES.miejscowosc,
+        "adres_ulica": ADRES.ulica or "",
+        "adres_nr_domu": ADRES.nr_domu,
+        "adres_kod_pocztowy": ADRES.kod_pocztowy,
+        **dodatkowe,
+    }
+
+
+def _pozostale_po_zapisie(k: Kontekst, dzien: date) -> list[str]:
+    tekst = usluga_zapisy.ustawienie_na(k, "firma.pkd", dzien)
+    return json.loads(tekst or "{}")["pozostale"]
+
+
+# Przypadek z recenzji r057 i polecenie prowadzącego: brak pola PKD pozostałe nie kasuje zapisanych kodów.
+def test_brak_pola_pkd_pozostale_zachowuje_zapisane_kody(tmp_path: Path, przepisy: ZbiorPrzepisow) -> None:
+    k = _kontekst(tmp_path, przepisy)
+    _firma_w_bazie(k)
+    zmien_firme(k, _zmien_firme(od=date(2026, 3, 10), pkd_pozostale=(KodPkd("63.11.Z"), KodPkd("74.10.Z"))))
+    polecenie = z_tekstow(_operacja_zmiany(), _teksty_zmiany("2026-04-01", telefon="600700800"), {})
+    assert isinstance(polecenie, ZmienFirme)
+    assert polecenie.pkd_pozostale == ()
+    assert polecenie.usun_pkd_pozostale is False
+    wynik = zmien_firme(k, polecenie)
+    assert [zapisana.zmiana for zapisana in wynik.zmiany] == [ZmianaDanych.KONTAKT]
+    assert _pozostale_po_zapisie(k, date(2026, 12, 31)) == ["63.11.Z", "74.10.Z"]
+    assert len(wynik.uwagi) == 1
+    assert wynik.uwagi[0].startswith("Dodatkowe kody PKD zostały bez zmian.")
+
+
+def test_jawne_usuniecie_pkd_pozostale_kasuje_kody(tmp_path: Path, przepisy: ZbiorPrzepisow) -> None:
+    k = _kontekst(tmp_path, przepisy)
+    _firma_w_bazie(k)
+    zmien_firme(k, _zmien_firme(od=date(2026, 3, 10), pkd_pozostale=(KodPkd("63.11.Z"), KodPkd("74.10.Z"))))
+    teksty = _teksty_zmiany("2026-04-01", telefon="600700800", usun_pkd_pozostale="tak")
+    polecenie = z_tekstow(_operacja_zmiany(), teksty, {})
+    assert isinstance(polecenie, ZmienFirme)
+    assert polecenie.usun_pkd_pozostale is True
+    wynik = zmien_firme(k, polecenie)
+    assert _pozostale_po_zapisie(k, date(2026, 12, 31)) == []
+    assert wynik.uwagi == ()
+
+
+# Flaga usunięcia razem z wpisanym kodem jest sprzeczna, więc program odmawia i nic nie zapisuje.
+def test_usuniecie_z_wpisanym_kodem_pkd_odmawia_bez_zapisu(tmp_path: Path, przepisy: ZbiorPrzepisow) -> None:
+    k = _kontekst(tmp_path, przepisy)
+    _firma_w_bazie(k)
+    zmien_firme(k, _zmien_firme(od=date(2026, 3, 10), pkd_pozostale=(KodPkd("63.11.Z"),)))
+    teksty = _teksty_zmiany(
+        "2026-04-01", telefon="600700800", usun_pkd_pozostale="tak", **{"pkd_pozostale.1.kod": "63.11.Z"}
+    )
+    polecenie = z_tekstow(_operacja_zmiany(), teksty, {})
+    assert isinstance(polecenie, ZmienFirme)
+    with pytest.raises(Odmowa) as blad:
+        zmien_firme(k, polecenie)
+    assert blad.value.kod == "rdzen.pkd_usun_z_kodami"
+    assert _pozostale_po_zapisie(k, date(2026, 12, 31)) == ["63.11.Z"]
 
 
 def _zmien_firme(

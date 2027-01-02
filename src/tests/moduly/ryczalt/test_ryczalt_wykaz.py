@@ -14,6 +14,7 @@ import pytest
 
 from eliczydlo.moduly.ryczalt.dane_skladniki import GrupaSkladnika, RodzajSkladnika
 from eliczydlo.moduly.ryczalt.dane_wykaz import DaneWykazu, SposobUzyskania
+from eliczydlo.moduly.ryczalt.podstawy import R_8_2, R_8_5_2, S21_12_2, S21_12_5_2
 from eliczydlo.moduly.ryczalt.reguly_wykaz import WYKAZ
 from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, Opodatkowanie, StatusVat
 from eliczydlo.silnik.kwoty import Jednostka
@@ -153,7 +154,6 @@ POZA_WYKAZEM = [
         replace(KOMPLET, grupa=G.NISKOCENNY, wartosc_poczatkowa=Decimal("10000")),
         id="K11-niskocenny-rowno-prog",
     ),
-    pytest.param(replace(KOMPLET, grupa=G.NISKOCENNY, wartosc_poczatkowa=None), id="K11-niskocenny-bez-wartosci"),
     pytest.param(replace(KOMPLET, grupa=G.KROTKOTRWALY), id="K11-krotkotrwaly"),
 ]
 
@@ -199,6 +199,10 @@ BRAKI = [
         replace(KOMPLET, stawka_amortyzacji=None),
         "ryczalt.wykaz_brak_danych", "stawka_amortyzacji", id="K21-amortyzowany-bez-stawki",
     ),
+    pytest.param(
+        replace(KOMPLET, grupa=G.NISKOCENNY, wartosc_poczatkowa=None),
+        "ryczalt.wykaz_brak_danych", "wartosc_poczatkowa", id="K11-niskocenny-bez-wartosci",
+    ),
 ]
 
 
@@ -208,6 +212,28 @@ def test_brak_danej_odmawia_z_polem(dane: DaneWykazu, kod: str, pole: str) -> No
         _licz(dane)
     assert blad.value.kod == kod
     assert blad.value.pole == pole
+
+
+# Przed 2026 r. wpis podlega rozporządzeniu z 2021 r., więc podstawa z 2021 r. zastępuje podstawę z 2025 r.
+@pytest.mark.parametrize(
+    ("dane", "przepisy"),
+    [
+        (replace(KOMPLET, wprowadzono=date(2025, 1, 31)), (S21_12_2,)),
+        (replace(KOMPLET, wprowadzono=date(2026, 3, 31)), (R_8_2,)),
+        (
+            replace(KOMPLET, rodzaj=R.PRAWO_LUB_NIERUCHOMOSC, grupa=G.SPOLDZIELCZE_UZYTKOWE,
+                    wartosc_z_art_22g_ust_10=False, wprowadzono=date(2025, 1, 31)),
+            (S21_12_2, S21_12_5_2),
+        ),
+        (
+            replace(KOMPLET, rodzaj=R.PRAWO_LUB_NIERUCHOMOSC, grupa=G.SPOLDZIELCZE_UZYTKOWE,
+                    wartosc_z_art_22g_ust_10=False, wprowadzono=date(2026, 3, 31)),
+            (R_8_2, R_8_5_2),
+        ),
+    ],
+)
+def test_podstawa_wpisu_zalezy_od_roku(dane: DaneWykazu, przepisy: tuple[Podstawa, ...]) -> None:
+    assert _licz(dane).ustalenie("podlega").przepisy == przepisy
 
 
 # Wiersze wspólne BW1 do BW3, wzór C, dla obu statusów VAT.

@@ -16,7 +16,7 @@ import pytest
 import eliczydlo
 from eliczydlo.przeniesienie import opis
 from eliczydlo.przeniesienie.cel import Cel, Pochodzenie, WyborSprawy, id_sprawy
-from eliczydlo.przeniesienie.moduly.pit import SPRAWA_DOCHOD, SPRAWA_WSPOLNIKA, TABELA, WYBOR_WYLICZONY, informacje
+from eliczydlo.przeniesienie.moduly.pit import SPRAWA_WSPOLNIKA, TABELA, informacje
 from eliczydlo.przeniesienie.opis import sprawdz_kompletnosc, wczytaj
 from eliczydlo.przeniesienie.zrodlo import Zrodlo
 from eliczydlo.silnik.baza import migruj, otworz
@@ -40,7 +40,9 @@ def stara(tmp_path: Path) -> Path:
     kopia = tmp_path / "stara.sqlite"
     conn = sqlite3.connect(kopia)
     # Kartoteka osób starego programu, z której przenosi się osoby przed informacjami.
-    conn.execute("CREATE TABLE ubezpieczony (id INTEGER PRIMARY KEY)")
+    conn.execute("CREATE TABLE ubezpieczony (id INTEGER PRIMARY KEY, imie TEXT, nazwisko TEXT, rola TEXT)")
+    # Wyzwalacz z migracji czyta podmiot, więc stary program ma tę tabelę; test podaje entity_id w każdym wierszu.
+    conn.execute("CREATE TABLE podmiot (entity_id TEXT NOT NULL)")
     for plik in (MIGRACJE / "0046_informacje_pit.sql", MIGRACJE / "0344_pit36_stan_cywilny_malzonek_osobno.sql"):
         conn.executescript(plik.read_text(encoding="utf-8"))
     conn.commit()
@@ -71,9 +73,9 @@ def _wstaw_stara(
     conn.close()
 
 
-def _wstaw_kartoteke(kopia: Path, osoby: tuple[int, ...]) -> None:
+def _wstaw_kartoteke(kopia: Path, osoby: tuple[tuple[int, str, str, str], ...]) -> None:
     conn = sqlite3.connect(kopia)
-    conn.executemany("INSERT INTO ubezpieczony (id) VALUES (?)", [(osoba,) for osoba in osoby])
+    conn.executemany("INSERT INTO ubezpieczony (id, imie, nazwisko, rola) VALUES (?, ?, ?, ?)", osoby)
     conn.commit()
     conn.close()
 
@@ -154,20 +156,20 @@ def test_nip_ze_zla_cyfra_kontrolna_przechodzi_bez_zmian(stara: Path, tmp_path: 
     conn.close()
 
 
-def test_roznica_dochodu_zostaje_sprawa_do_wyboru(stara: Path, tmp_path: Path) -> None:
+def test_roznica_dochodu_odmawia_bez_przyjecia_roznicy(stara: Path, tmp_path: Path) -> None:
     # Stary dochód 8500.00 przy przychodzie 10000.00 i kosztach 1000.00 różni się od wyliczonych 9000.00.
+    # Kwoty nie przyjmuje się jako różnicy, więc informacja zostaje odmowa, a nie przyjęta różnica.
     _wstaw_stara(stara, id_=1, dochod="8500.00")
     c, conn = _przenies(tmp_path, stara, konfiguracja=_jdg())
-    assert [s.kod for s in c.sprawy] == [SPRAWA_DOCHOD]
-    assert conn.execute("SELECT COUNT(*) FROM informacja_pit").fetchone() == (0,)
-    conn.close()
-
-    sprawa = id_sprawy(SPRAWA_DOCHOD, (Pochodzenie(TABELA, "1"),))
-    wybor = WyborSprawy(sprawa=sprawa, wybor=WYBOR_WYLICZONY, powod="Stary dochód był błędny.")
-    c, conn = _przenies(tmp_path, stara, konfiguracja=_jdg(), wybory=(wybor,))
     assert c.sprawy == ()
-    assert [r.kolumna for r in c.przyjete] == ["dochod"]
-    assert conn.execute("SELECT przychod_gr - koszty_gr FROM informacja_pit WHERE id = 1").fetchone() == (900000,)
+    assert c.przyjete == ()
+    assert conn.execute("SELECT COUNT(*) FROM informacja_pit").fetchone() == (0,)
+    (odmowa,) = c.odmowy
+    assert odmowa.kod == "przeniesienie.zapis_odrzucony"
+    assert "8500.00" in odmowa.opis
+    assert "9000.00" in odmowa.opis
+    assert "Płatnik fikcyjny" in odmowa.opis
+    assert "2026" in odmowa.opis
     conn.close()
 
 
@@ -175,7 +177,7 @@ def test_spolka_cywilna_pyta_o_osobe_i_rozdziela_dwoch_wspolnikow(stara: Path, t
     _wstaw_stara(stara, id_=1, przychod="5000.00", koszty="0.00", dochod="5000.00")
     _wstaw_stara(stara, id_=2, przychod="7000.00", koszty="200.00", dochod="6800.00")
     osoby = (11, 12)
-    _wstaw_kartoteke(stara, osoby)
+    _wstaw_kartoteke(stara, ((11, "Anna", "Fikcyjna", "wlasciciel"), (12, "Bartek", "Fikcyjny", "wlasciciel")))
     zrodlo_1 = (Pochodzenie(TABELA, "1"),)
     zrodlo_2 = (Pochodzenie(TABELA, "2"),)
 
@@ -214,3 +216,42 @@ def test_kontrole_zgadzaja_sie_co_do_grosza(stara: Path, tmp_path: Path) -> None
     finally:
         stary.close()
         conn.close()
+
+
+def test_spolka_cywilna_lista_ma_tylko_wlascicieli_z_legenda(stara: Path, tmp_path: Path) -> None:
+    # Kartoteka ma dwóch właścicieli, pracownika i osobę współpracującą. Na liście do PIT-11 zostają tylko właściciele.
+    _wstaw_stara(stara, id_=1, przychod="5000.00", koszty="0.00", dochod="5000.00")
+    _wstaw_kartoteke(
+        stara,
+        (
+            (11, "Anna", "Fikcyjna", "wlasciciel"),
+            (12, "Bartek", "Fikcyjny", "wlasciciel"),
+            (13, "Celina", "Fikcyjna", "pracownik"),
+            (14, "Dorota", "Fikcyjna", "osoba_wspolpracujaca"),
+        ),
+    )
+    c, conn = _przenies(tmp_path, stara, konfiguracja=_spolka_cywilna(), osoby=(11, 12, 13, 14))
+    (sprawa,) = c.sprawy
+    assert sprawa.wybory == ("11", "12")
+    assert "Płatnik fikcyjny" in sprawa.opis
+    assert "2026" in sprawa.opis
+    assert "5000.00" in sprawa.opis
+    assert "11 = Anna Fikcyjna" in sprawa.opis
+    assert "12 = Bartek Fikcyjny" in sprawa.opis
+    assert "Celina" not in sprawa.opis
+    assert conn.execute("SELECT COUNT(*) FROM informacja_pit").fetchone() == (0,)
+    conn.close()
+
+
+def test_spolka_cywilna_bez_wlasciciela_odmawia_z_poleceniem(stara: Path, tmp_path: Path) -> None:
+    # Kartoteka ma tylko pracownika, więc nie ma kogo wskazać. Przeniesienie nie zgaduje i odmawia.
+    _wstaw_stara(stara, id_=1, przychod="5000.00", koszty="0.00", dochod="5000.00")
+    _wstaw_kartoteke(stara, ((21, "Celina", "Fikcyjna", "pracownik"),))
+    c, conn = _przenies(tmp_path, stara, konfiguracja=_spolka_cywilna(), osoby=(21,))
+    assert c.sprawy == ()
+    (odmowa,) = c.odmowy
+    assert odmowa.kod == "przeniesienie.zapis_odrzucony"
+    assert "Lista osób z rolą właściciela jest pusta" in odmowa.opis
+    assert "Uzupełnij" in odmowa.co_dalej
+    assert conn.execute("SELECT COUNT(*) FROM informacja_pit").fetchone() == (0,)
+    conn.close()

@@ -1,4 +1,4 @@
-opis = "Korekta po kontroli z różnicą 50 zł: protokół 5.03.2027, 30 dni wypada w niedzielę 4.04.2027 i termin nie przesuwa się na dzień roboczy."
+opis = "Korekta po kontroli z różnicą 50 zł: protokół 5.03.2027, 30 dni wypada w niedzielę 4.04.2027 i przesuwa się na poniedziałek 5.04.2027."
 na_dzien = 2027-03-05
 
 [cechy]
@@ -56,11 +56,18 @@ wynik = true
 podstawy = [3, 4]
 
 [[rachunek]]
-krok = "zus.termin_korekty_po_kontroli"
+krok = "zus.termin_korekty_po_kontroli.ustawowy"
 dzialanie = "przesun:DNI"
 z = ["dane.dzien", "fakt.termin_kontrola"]
 wynik = 2027-04-04
 podstawy = [2]
+
+[[rachunek]]
+krok = "zus.termin_korekty_po_kontroli"
+dzialanie = "nastepny_roboczy"
+z = ["krok.zus.termin_korekty_po_kontroli.ustawowy"]
+wynik = 2027-04-05
+podstawy = [5, 6]
 
 [[fakt]]
 id = "prog"
@@ -95,27 +102,22 @@ eli = "DU/1998/887"
 jednostka = "art. 47 ust. 3a"
 cytat = "Imiennych raportów miesięcznych nie składa się w przypadku, gdy korekta dotyczy wyłącznie danych wykazanych w deklaracji rozliczeniowej."
 
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 123"
+cytat = "W sprawach uregulowanych ustawą stosuje się przepisy Kodeksu postępowania administracyjnego, chyba że ustawa stanowi inaczej."
+
+[[podstawa]]
+eli = "DU/1960/168"
+jednostka = "art. 57 § 4"
+cytat = "Jeżeli koniec terminu do wykonania czynności przypada na dzień uznany ustawowo za wolny od pracy lub na sobotę, termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą."
+
 [ustalenia]
 korekta_wymagana = true
 raport_korygujacy = true
-"zus.termin_korekty_po_kontroli" = 2027-04-04
+"zus.termin_korekty_po_kontroli.ustawowy" = 2027-04-04
+"zus.termin_korekty_po_kontroli" = 2027-04-05
 
 [autor]
 sesja = "336-E45-Zus"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B99"
-dzien = 2027-01-02
-skrot = "703334b5822c0c0be73224db4a42ca6855475f7de7c9151703f15b1573a46e42"
-podstawy = ["DU/1998/887 art. 47 ust. 3", "DU/1998/887 art. 41 ust. 7b pkt 2", "DU/1998/887 art. 41 ust. 6a"]
-rachunek = "Różnica 50.00 zł > 2,20 zł: korekta deklaracji i raportu; protokol 2027-03-05 + 30 dni = 2027-04-04."
-
-[sprawdzenie.ustalenia]
-"korekta_wymagana" = true
-"raport_korygujacy" = true
-"zus.termin_korekty_po_kontroli" = 2027-04-04
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/887 art. 47 ust. 3a."

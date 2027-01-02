@@ -349,7 +349,8 @@ def test_terminy_kart_doradcy_daja_wartosci_z_opisu(klucz: str, zdarzenie: date,
 
 
 def test_operacje_maja_klucze_z_kroku() -> None:
-    klucze = {op.klucz for op in OPERACJE}
+    # OPERACJE zbiera też operacje innych kroków ordynacji, więc porównuje się tylko klucze postępowań.
+    klucze = {op.klucz for op in OPERACJE if op.klucz.startswith(("ordynacja.postepowania", "ordynacja.postepowanie_"))}
     assert klucze == {
         "ordynacja.postepowania",
         "ordynacja.postepowanie_dodaj",

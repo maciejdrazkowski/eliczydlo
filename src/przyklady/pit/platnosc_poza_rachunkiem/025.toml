@@ -64,87 +64,87 @@ krok = "wyjatki_ust4"
 dzialanie = "ustal"
 z = ["dane.rachunek_banku", "dane.zaplacono_podzielona", "dane.rozlicza_nabywca"]
 wynik = false
-podstawy = [3]
+podstawy = [2]
 
 [[rachunek]]
 krok = "sprzedawca_czynny"
 dzialanie = "ustal"
 z = ["dane.sprzedawca_vat_czynny"]
 wynik = false
-podstawy = [4]
+podstawy = [3]
 
 [[rachunek]]
 krok = "naruszenie"
 dzialanie = "ustal"
 z = ["krok.sprzedawca_czynny"]
 wynik = "BRAK"
-podstawy = [4]
+podstawy = [3]
 
 [[rachunek]]
 krok = "kwota_wylaczona"
 dzialanie = "zero"
 z = ["krok.naruszenie"]
 wynik = "0"
-podstawy = [3]
+podstawy = [2]
 
 [[rachunek]]
 krok = "zmniejszenie_kosztow"
 dzialanie = "zero"
 z = ["krok.naruszenie"]
 wynik = "0"
-podstawy = [5]
+podstawy = [4]
 
 [[rachunek]]
 krok = "zwiekszenie_przychodu"
 dzialanie = "zero"
 z = ["krok.naruszenie"]
 wynik = "0"
-podstawy = [5]
+podstawy = [4]
 
 [[pominiete]]
 pole = "platnosc"
 powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
+podstawy = [2]
 
 [[pominiete]]
 pole = "koszt_transakcji"
 powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
+podstawy = [2]
 
 [[pominiete]]
 pole = "zaliczono_do_kosztow"
 powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
+podstawy = [2]
 
 [[pominiete]]
 pole = "koszty_okresu"
 powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
+podstawy = [2]
 
 [[pominiete]]
 pole = "data_faktury"
 powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
+podstawy = [2]
 
 [[pominiete]]
 pole = "przez_rachunek"
 powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
+podstawy = [2]
 
 [[pominiete]]
 pole = "rachunek_w_wykazie"
 powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
+podstawy = [2]
 
 [[pominiete]]
 pole = "adnotacja_podzielonej"
 powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
+podstawy = [2]
 
 [[pominiete]]
 pole = "po_platnosci"
 powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [3]
+podstawy = [2]
 
 [wynik]
 kwota_wylaczona = "0"
@@ -158,11 +158,6 @@ naruszenie = "BRAK"
 eli = "DU/2018/646"
 jednostka = "art. 19 pkt 2"
 cytat = "jednorazowa wartość transakcji, bez względu na liczbę wynikających z niej płatności, przekracza 15 000 zł"
-
-[[podstawa]]
-eli = "DU/2026/1371"
-jednostka = "art. 3 ust. 2"
-cytat = "Do płatności wynikającej z faktury wystawionej przed dniem 1 stycznia 2027 r. mają zastosowanie przepisy art. 22p ustawy zmienianej w art. 1, w brzmieniu dotychczasowym"
 
 [[podstawa]]
 eli = "DU/1991/350"
@@ -183,12 +178,16 @@ cytat = "w miesiącu, w którym odpowiednio została dokonana płatność bez po
 sesja = "263-E11-Pit-ZleDlugi"
 dzien = 2027-01-02
 
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 22p ust. 2; DU/2018/646 art. 19 pkt 2; DU/2026/1371 art. 3 ust. 2. Tylko drugi rachunek podaje: DU/2018/646 art. 19 pkt 1–2."
+
 [sprawdzenie]
-sesja = "B34"
+sesja = "B140"
 dzien = 2027-01-02
-skrot = "f91eae9bbd6ae1b8a27c77c234310e9f72e6188b423806f93c577ee6df9b4428"
-podstawy = ["DU/1991/350 art. 22p ust. 1", "DU/2018/646 art. 19 pkt 1–2"]
-rachunek = "sprzedawca nie jest czynnym podatnikiem VAT, więc pkt 2 nie dotyczy; brak wyrazów MPP na fakturze; brak naruszenia."
+skrot = "2d4144a203da16bd12657b43409e5ef4d03367a10eb9a4587345a419d793af9c"
+podstawy = ["DU/1991/350 art. 22p ust. 1 pkt 1-3", "DU/2018/646 art. 19 pkt 1-2"]
+rachunek = "transakcja 24600.00 > 15000 między przedsiębiorcami; płatność przez rachunek (pkt 1 nie zachodzi); sprzedawca_vat_czynny = false => pkt 2 nie zachodzi; adnotacja MPP = false => pkt 3 nie zachodzi; wyłączenie 0.00"
 
 [sprawdzenie.wynik]
 "kwota_wylaczona" = "0"
@@ -197,7 +196,3 @@ rachunek = "sprzedawca nie jest czynnym podatnikiem VAT, więc pkt 2 nie dotyczy
 
 [sprawdzenie.ustalenia]
 "naruszenie" = "BRAK"
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 22p ust. 2; DU/2018/646 art. 19 pkt 2; DU/2026/1371 art. 3 ust. 2. Tylko drugi rachunek podaje: DU/2018/646 art. 19 pkt 1–2."

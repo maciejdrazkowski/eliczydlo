@@ -29,16 +29,20 @@ def termin_informacji_ue(k: Kontekst, miesiac: Okres) -> date:
     return k.przepisy.termin(KLUCZ_TERMINU, miesiac.do).dzien
 
 
-def _zlozenie(k: Kontekst, miesiac: Okres) -> tuple[date, tuple[WierszUe, ...]] | None:
-    # Liczy się ostatnia wersja deklaracji z czynnym złożeniem, bo wcześniejsze korekty są już zastąpione.
+def _zlozenie(k: Kontekst, miesiac: Okres, do: date | None) -> tuple[date, tuple[WierszUe, ...]] | None:
+    # Liczy się ostatnia złożona wersja deklaracji, a przy `do` tylko wersje złożone do tego dnia. Korekta po terminie
+    # nie kasuje informacji złożonej w terminie, bo ta informacja już została złożona.
     for deklaracja in reversed(rdzen_usluga_zlozenia.deklaracje(k, RODZAJ_DEKLARACJI, miesiac, None)):
-        if deklaracja.zlozono is not None:
-            return deklaracja.zlozono, baza_stan_ue.pozycje(k.conn, deklaracja.id)
+        if deklaracja.zlozono is None:
+            continue
+        if do is not None and deklaracja.zlozono > do:
+            continue
+        return deklaracja.zlozono, baza_stan_ue.pozycje(k.conn, deklaracja.id)
     return None
 
 
 def zlozone_ue(k: Kontekst, miesiac: Okres) -> tuple[WierszUe, ...] | None:
-    zlozenie = _zlozenie(k, miesiac)
+    zlozenie = _zlozenie(k, miesiac, None)
     return None if zlozenie is None else zlozenie[1]
 
 
@@ -49,10 +53,10 @@ def _wdt(wiersze: tuple[WierszUe, ...]) -> Counter[WierszUe]:
 
 def stan_informacji_ue(k: Kontekst, miesiac: Okres, oczekiwane: tuple[WierszUe, ...], dzien: date) -> InformacjaUe:
     termin = termin_informacji_ue(k, miesiac)
-    zlozenie = _zlozenie(k, miesiac)
+    zlozenie = _zlozenie(k, miesiac, termin)
     if zlozenie is not None:
-        dzien_zlozenia, zlozone = zlozenie
-        if dzien_zlozenia <= termin and _wdt(zlozone) == _wdt(oczekiwane):
+        _dzien_zlozenia, zlozone = zlozenie
+        if _wdt(zlozone) == _wdt(oczekiwane):
             return InformacjaUe.POPRAWNA
     # Dzień budowania informacji podaje wołający, żeby wynik nie zależał od zegara.
     if dzien <= termin:

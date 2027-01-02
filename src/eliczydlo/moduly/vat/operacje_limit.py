@@ -46,6 +46,10 @@ def _zdanie_limitu(s: StanLimitu) -> str:
 
 
 def _zdanie_powrotu(s: StanPowrotu) -> str:
+    # Przy jakiejkolwiek przeszkodzie powrót nie jest pewny, nawet gdy termin czekania już minął.
+    if s.przeszkody:
+        powody = "; ".join(s.przeszkody)
+        return f"Powrót do zwolnienia nie jest pewny: {powody}" + ("" if powody.endswith(".") else ".")
     najwczesniej = s.czekanie.ustalenie("najwczesniej").wartosc
     if not isinstance(najwczesniej, type(s.czekanie.dzien)):
         raise ValueError("Najwcześniejszy powrót ma być dniem, to błąd programu.")

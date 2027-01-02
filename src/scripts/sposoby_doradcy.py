@@ -162,7 +162,8 @@ def uruchom(u: Ustawienia, kody: list[str] | None, zapisz: bool) -> Raport:
             raport.czeka.append(kod)
         for klucz in czeka:
             raport.wiersze.append(f"{kod} czeka na {klucz}")
-        if dane is not None:
+        # Spób czekający na klucz nie wchodzi do pliku, dopóki program nie zna tego klucza
+        if dane is not None and not czeka:
             raport.dane[kod] = dane
 
     for kod in raport.dane:
@@ -277,7 +278,8 @@ def _sposob(
             dane[klucz] = n[klucz]
 
     for pole in ("zdanie", "warunki", "kroki"):
-        wartosci = dane[pole] if isinstance(dane[pole], list) else [dane[pole]]
+        surowe = dane[pole]
+        wartosci: list[object] = surowe if isinstance(surowe, list) else [surowe]
         for tekst in wartosci:
             if isinstance(tekst, str) and _KWOTA.search(tekst) and "{" not in tekst:
                 kx.wiersz(f"KWOTA {kod} {pole}: kwota w tekście bez {{nazwa}}, więc nie zmieni się z przepisem.")
@@ -440,17 +442,17 @@ def _lacz(
 
     wynik: list[dict[str, str]] = []
     for numer, poz in enumerate(pozycje, start=1):
-        wpis = poprawki.get(numer)
-        if wpis is None:
+        poprawka = poprawki.get(numer)
+        if poprawka is None:
             wynik.append(poz)
             continue
-        if "usun" in wpis:
-            kx.wiersz(f"POMINIETY {kx.kod} {nazwa} {numer}: {poz[klucz_tekstu]} Powód: {wpis['usun']}")
+        if "usun" in poprawka:
+            kx.wiersz(f"POMINIETY {kx.kod} {nazwa} {numer}: {poz[klucz_tekstu]} Powód: {poprawka['usun']}")
             continue
         nowa = dict(poz)
-        nowa[klucz_tekstu] = str(wpis["tekst"])
-        if "zrodlo" in wpis:
-            nowa["zrodlo"] = str(wpis["zrodlo"])
+        nowa[klucz_tekstu] = str(poprawka["tekst"])
+        if "zrodlo" in poprawka:
+            nowa["zrodlo"] = str(poprawka["zrodlo"])
         wynik.append(nowa)
     return wynik
 

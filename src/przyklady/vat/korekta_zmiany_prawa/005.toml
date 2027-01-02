@@ -13,7 +13,7 @@ rok_pierwszej_korekty = "2027"
 rodzaj = "SRODEK_RUCHOMY"
 kierunek = "NABYCIE_PRAWA"
 podatek = "3450.00"
-odliczono_przy_zakupie = false
+odliczono_przed_zmiana = false
 wartosc_poczatkowa = "15000.00"
 koniec_okresu_oddania = 2026-06-30
 jednorazowo = false
@@ -92,7 +92,7 @@ podstawy = [2]
 [[rachunek]]
 krok = "korekta"
 dzialanie = "ustal"
-z = ["dane.odliczono_przy_zakupie", "dane.kierunek"]
+z = ["dane.odliczono_przed_zmiana", "dane.kierunek"]
 wynik = true
 podstawy = [2]
 
@@ -131,21 +131,6 @@ dzien = 2027-01-02
 pole = "rok_pierwszej_korekty"
 powod = "rok zmiany to rok dnia zdarzenia, ta gałąź reguły go nie czyta, więc nie wchodzi do rachunku"
 podstawy = []
-
-[sprawdzenie]
-sesja = "B95"
-dzien = 2027-01-02
-skrot = "db1ec52374efaf2209d7431394a42c297cc055bae3424759bbd954b5bb46c7d0"
-podstawy = ["DU/2004/535 art. 91 ust. 7b", "DU/2004/535 art. 91 ust. 7c"]
-rachunek = "Wartość początkowa 15000.00 nie przekracza 15 000 zł; od końca okresu oddania 2026-06-30 do 2027-06-29 nie upłynęło 12 miesięcy (ust. 7c); kwota_razem 3450.00."
-
-[sprawdzenie.wynik]
-"kwota_razem" = "3450.00"
-
-[sprawdzenie.ustalenia]
-"korekta" = true
-"kierunek" = "zwieksza"
-"pierwszy_dzien_ujecia" = 2027-06-29
 
 [uzgodnienie]
 sesja = "0-Main"

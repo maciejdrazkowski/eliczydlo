@@ -1,0 +1,88 @@
+opis = "Maszyna odliczona w 2025 r., od 1.01.2026 r. na zwolnieniu (utrata), od 1.01.2027 r. znów czynny (nabycie bez odliczenia), a 31.12.2027 r. ponownie utrata prawa: przed tą zmianą VAT był odliczony, więc korekta istnieje i zmniejsza odliczenie, a nie wychodzi zero."
+na_dzien = 2027-12-31
+brak = ["proporcja_roku_zmiany", "koniec_okresu_oddania", "niewykorzystany"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "SRODEK_RUCHOMY"
+kierunek = "UTRATA_PRAWA"
+podatek = "23000.00"
+odliczono_przed_zmiana = true
+wartosc_poczatkowa = "20000.00"
+rok_oddania = "2025"
+rok_pierwszej_korekty = "2027"
+jednorazowo = false
+
+[[fakt]]
+id = "prog"
+klucz = "vat.prog_korygowania_srodka"
+wartosc = "15000"
+podstawy = [1]
+
+[[fakt]]
+id = "lata"
+klucz = "vat.lata_korekty_srodka"
+wartosc = "5"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 91 ust. 7"
+cytat = "Przepisy ust. 1–6 stosuje się odpowiednio w przypadku, gdy podatnik miał prawo do obniżenia kwot podatku należnego o całą kwotę podatku naliczonego od wykorzystywanego przez siebie towaru lub usługi i dokonał takiego obniżenia, albo nie miał takiego prawa, a następnie zmieniło się prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego od tego towaru lub usługi."
+
+[[rachunek]]
+krok = "korekta"
+dzialanie = "ustal"
+z = ["dane.odliczono_przed_zmiana", "dane.kierunek"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "kierunek"
+dzialanie = "ustal"
+z = ["dane.kierunek"]
+wynik = "zmniejsza"
+podstawy = [1]
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera gałąź przepisu, kwota tej danej nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "podatek"
+powod = "przy tej korekcie kwota tej danej nie wchodzi do rachunku, bo trzeba tylko kierunku i stanu przed zmianą"
+podstawy = [1]
+
+[[pominiete]]
+pole = "wartosc_poczatkowa"
+powod = "przy tej korekcie kwota tej danej nie wchodzi do rachunku, bo trzeba tylko kierunku i stanu przed zmianą"
+podstawy = [1]
+
+[[pominiete]]
+pole = "rok_oddania"
+powod = "przy tej korekcie dzień nie wchodzi do rachunku, bo trzeba tylko kierunku i stanu przed zmianą"
+podstawy = [1]
+
+[[pominiete]]
+pole = "rok_pierwszej_korekty"
+powod = "przy tej korekcie dzień nie wchodzi do rachunku, bo trzeba tylko kierunku i stanu przed zmianą"
+podstawy = [1]
+
+[[pominiete]]
+pole = "jednorazowo"
+powod = "przy tej korekcie wybór nie wchodzi do rachunku, bo trzeba tylko kierunku i stanu przed zmianą"
+podstawy = [1]
+
+[ustalenia]
+korekta = true
+kierunek = "zmniejsza"
+
+[autor]
+sesja = "170-U1-Vat"
+dzien = 2027-01-02

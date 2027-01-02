@@ -85,3 +85,17 @@ dochod = "60.00"
 [autor]
 sesja = "606-R5-OrdPrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B136"
+dzien = 2027-01-02
+skrot = "948dea63a0df7d34601bfe261dc31aef296535a65646fcbd01ecedfa9a0583df"
+podstawy = ["DU/1992/86 art. 28m ust. 1 pkt 4", "DU/1992/86 art. 28m ust. 6 i 7", "DU/1992/86 art. 28n ust. 1 pkt 3"]
+rachunek = "suma nadwyżek wartości rynkowej nad podatkową: max(0, 150.00-90.00) = 60.00; składniki: (100.00-60.00) + (50.00-30.00)."
+
+[sprawdzenie.wynik]
+"dochod" = "60.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 28m ust. 6; DU/1992/86 art. 28m ust. 7. Tylko drugi rachunek podaje: DU/1992/86 art. 28m ust. 6 i 7; DU/1992/86 art. 28n ust. 1 pkt 3."

@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 from eliczydlo.moduly.ksiegi.dane_korekta import DaneFormy
-from eliczydlo.moduly.ksiegi.podstawy import OD, UOR_32_7, UOR_32_8_2, UOR_39_6, UOR_39_7_2
+from eliczydlo.moduly.ksiegi.podstawy import UOR_32_7, UOR_32_8_2, UOR_39_6, UOR_39_7_2
 from eliczydlo.moduly.ksiegi.reguly_wspolne import brak_ksiag
 from eliczydlo.silnik.firma import Forma, Ksiega
 from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.rachunek import Rachunek
 from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.wybor import Gdy, Wiersz, Wybor
+
+# Uproszczenia formy zaczynają się od stanu prawnego 2.11.2022 (DU/2023/120), tak jak polityka i ostrożność.
+OD = date(2022, 11, 2)
 
 
 def uproszczenia_formy_zoo(r: Rachunek, d: DaneFormy) -> Obliczenie:

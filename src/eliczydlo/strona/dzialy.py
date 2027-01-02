@@ -204,7 +204,7 @@ def pozycje(k: Kontekst, dzien: date, rejestr: Rejestr, ekrany: tuple[Ekran, ...
     return tuple(sorted(wynik, key=_klucz_sortowania))
 
 
-def _wymienione(op: Operacja) -> set[str]:
+def _wymienione[D, W, R, P](op: Operacja[D, W, R, P]) -> set[str]:
     # Operacje, do których prowadzi pozycja menu jeden poziom niżej: dodaj, czynność wiersza i po niepewnym
     wynik = set(op.po_niepewnym)
     if isinstance(op.wynik, WynikLista):

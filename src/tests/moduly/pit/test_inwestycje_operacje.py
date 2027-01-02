@@ -106,6 +106,18 @@ def test_klucze_i_skutki_z_opisu() -> None:
         assert operacja.skutek is oczekiwany
 
 
+# Przypadek z uwagi r033 W1: pola kwot mową o działalności z decyzji, a nie o całej firmie. Inaczej użytkownik
+# wpisze przychód całej firmy i program zwolni za dużo.
+def test_pola_kwot_mowia_o_dzialalnosci_z_decyzji() -> None:
+    operacja = _operacja("pit.inwestycja_kwota_zapisz")
+    pola = {pole.nazwa: pole for pole in operacja.pola}
+    assert pola["przychod"].etykieta == "Przychód z działalności objętej decyzją w miesiącu, w złotych z groszami"
+    assert pola["koszty"].etykieta == "Koszty z działalności objętej decyzją w miesiącu, w złotych z groszami"
+    assert "Kwota całej firmy" not in pola["przychod"].podpowiedz
+    assert "Kwoty są całej firmy" not in operacja.opis
+    assert "Kwoty są tylko z tej działalności" in operacja.opis
+
+
 # Lista roku stoi w menu PIT na pozycji 62, a zwolnienie za rok nie ma menu.
 def test_lista_w_menu_pit_62_a_zwolnienie_bez_menu() -> None:
     lista = _operacja("pit.inwestycja_lista")

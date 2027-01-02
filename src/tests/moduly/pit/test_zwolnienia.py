@@ -142,6 +142,15 @@ def test_y13_senior_dzien_urodzin_zero(przepisy: Przepisy) -> None:
     assert _kwota(wynik, "zwolnione_senior") == Decimal("0")
 
 
+# R043 W1: korekta po dniu urodzin daje ujemną sumę po wieku. Zwolnienie seniora nie może być ujemne ani zwiększać limitu.
+def test_senior_ujemna_suma_po_wieku_daje_zero(przepisy: Przepisy) -> None:
+    senior = Senior(plec=Plec.MEZCZYZNA, data_urodzenia=date(1961, 6, 30), ubezpieczony=True, pobiera_swiadczenie=False)
+    dane = _dane(_przychod(date(2026, 3, 10), "50000"), _przychod(date(2026, 8, 5), "-10000"), senior=senior)
+    wynik = _policz(przepisy, dane)
+    assert _kwota(wynik, "zwolnione_senior") == Decimal("0")
+    assert _kwota(wynik, "limit_pozostaly") == Decimal("85528")
+
+
 # Y14: u płatników 40 000 zł zostawia 45 528 zł limitu, więc rodzina dostaje tylko tyle.
 def test_y14_rodzina_z_kwota_u_platnikow(przepisy: Przepisy) -> None:
     wynik = _policz(

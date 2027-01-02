@@ -87,18 +87,6 @@ stawka = "0.085"
 sesja = "208-R1-PrzykladyRyczalt"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B45"
-dzien = 2027-01-02
-skrot = "a5017cb9aee691eef2c0c8bb9c3b58958bc6d96166725b0aa7f9a1c47482a94d"
-podstawy = ["DU/1998/930 art. 12 ust. 1 pkt 5 lit. a"]
-rachunek = "100.00 × 8.5 % = 8.50, bez limitu."
-
-[sprawdzenie.wynik]
-"przychod_podstawowy" = "100.00"
-"przychod_nadwyzka" = "0.00"
-"stawka" = "0.085"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 12 ust. 1 pkt 5; DU/1998/930 art. 4 ust. 1 pkt 1. Tylko drugi rachunek podaje: DU/1998/930 art. 12 ust. 1 pkt 5 lit. a."

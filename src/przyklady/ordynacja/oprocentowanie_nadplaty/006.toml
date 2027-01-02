@@ -1,6 +1,6 @@
 opis = "Nadpłata 32,01 zł przekracza próg: 93 dni, 0,856 zł zaokrąglone do 1 zł (plan 4-04)."
 na_dzien = 2026-07-01
-brak = ["wniosek", "decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia"]
+brak = ["wniosek", "decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "rok_zeznania"]
 
 [cechy]
 forma = "SPOLKA_ZOO"

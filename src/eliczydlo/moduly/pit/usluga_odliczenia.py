@@ -45,6 +45,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "pit.darowizna_brak_kraju",
     "pit.odliczenie_brak_wpisu",
     "pit.odliczenie_rok_zly",
+    "pit.darowizna_zawodowa_nie_tu",
 )
 
 _UWAGA_LISTY = "Lista pokazuje wpisy. Limity i wybór formy liczy zeznanie."
@@ -172,6 +173,16 @@ def dodaj_darowizne(
     w_kosztach: bool | None,
     wspolnik_id: str | None,
 ) -> int:
+    if rodzaj is RodzajDarowizny.KSZTALCENIE:
+        # Przy podatku liniowym odliczenia nie wchodzą do podatku, więc darowizna na kształcenie idzie tylko w kwotach zeznania.
+        cechy, _ = _cechy_zapisu(k, data.year, wspolnik_id)
+        if cechy.opodatkowanie is Opodatkowanie.LINIOWY:
+            raise Odmowa(
+                "pit.darowizna_zawodowa_nie_tu",
+                "Przy podatku liniowym darowizna na kształcenie zawodowe nie wchodzi do odliczeń.",
+                "Wpisz ją w kwotach zeznania: pit.zeznanie_kwota_zapisz, rodzaj Darowizna na kształcenie zawodowe.",
+                pole="rodzaj",
+            )
     osoba_id = _osoba_zapisu(k, data.year, wspolnik_id)
     wspolne = {"rodzaj": "darowizna", "data": data.isoformat(), "rodzaj_darowizny": rodzaj.name.lower()}
     if rodzaj is RodzajDarowizny.KREW:
@@ -399,9 +410,15 @@ def _sprawdz_nieujemna(kwota: Decimal, pole: str) -> None:
         raise Odmowa("pit.kwota_ujemna", "Kwota nie może być ujemna.", "Wpisz kwotę z dokumentu.", pole=pole)
 
 
+def _ma_co_najwyzej_6_miejsc(litry: Decimal) -> bool:
+    # Wykładnik liczby skończonej to liczba całkowita, a NaN i nieskończoność nie mają miejsc po przecinku.
+    wykladnik = litry.normalize().as_tuple().exponent
+    return isinstance(wykladnik, int) and wykladnik >= -6
+
+
 def _litry_tekst(litry: Decimal | None) -> str:
     # Litry zapisuje się najwyżej z 6 miejscami po przecinku. Zero i liczba ujemna to brak ilości.
-    if litry is None or litry <= 0 or litry.normalize().as_tuple().exponent < -6:
+    if litry is None or litry <= 0 or not _ma_co_najwyzej_6_miejsc(litry):
         raise Odmowa(
             "pit.darowizna_brak_ilosci",
             "Ilość krwi jest brakująca albo zła.",

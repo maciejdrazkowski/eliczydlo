@@ -1,6 +1,6 @@
 opis = "PIT elektronicznie 1.04.2026, zwrot 19.05.2026: 49 dni, 141 zł (plan 4-03)."
 na_dzien = 2026-05-19
-brak = ["wniosek", "decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia"]
+brak = ["wniosek", "decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "rok_zeznania"]
 
 [cechy]
 forma = "JDG"

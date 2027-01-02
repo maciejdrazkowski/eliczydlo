@@ -22,12 +22,18 @@ _NAZWY_RODZAJU: tuple[tuple[PodatekWplaty, str], ...] = (
     (PodatekWplaty.PIT8AR, "PIT-8AR"),
     (PodatekWplaty.PIT_DANINA, "Danina PIT"),
     (PodatekWplaty.PIT_ZALICZKA_ODSETKI, "Odsetki od zaliczki PIT"),
+    (PodatekWplaty.SRODOWISKO, "Opłata za środowisko"),
 )
 
 
 def _wybory_wspolnikow(k: Kontekst, dzien: date) -> tuple[tuple[str, str], ...]:
-    # Wybór idzie po wspólnikach z dnia okresu, bo to oni odpowiadają za podatek tego okresu.
-    return tuple((wspolnik.id, wspolnik.nazwa) for wspolnik in usluga_osoby.wspolnicy(k, dzien) if wspolnik.osoba_id is not None)
+    # Wspólnik, który odszedł w trakcie roku, też płaci za swoją część, więc lista bierze okna zachodzące od 1 stycznia do dnia.
+    # Jedna osoba ma jeden wiersz, nawet gdy ma kilka okien w roku.
+    wybrane: dict[int, tuple[str, str]] = {}
+    for wspolnik in usluga_osoby.wspolnicy_zachodzacy(k, date(dzien.year, 1, 1), dzien):
+        if wspolnik.osoba_id is not None:
+            wybrane.setdefault(wspolnik.osoba_id, (wspolnik.id, wspolnik.nazwa))
+    return tuple(wybrane.values())
 
 
 def _zdanie(w: ZapisanaWplata) -> str:
@@ -41,7 +47,10 @@ OPERACJE_WPLATA_PODATKU: tuple[OperacjaWplaty, ...] = (
     Operacja(
         klucz="rdzen.wplata_zapisz",
         nazwa="Zapisz wpłatę podatku",
-        opis="Wpłata PIT, ryczałtu, VAT, PIT-4, PIT-8AR, daniny albo odsetek od zaliczki PIT. Program dobiera okres.",
+        opis=(
+            "Wpłata PIT, ryczałtu, VAT, PIT-4, PIT-8AR, daniny, odsetek od zaliczki PIT albo opłaty za środowisko. "
+            "Program dobiera okres."
+        ),
         skutek=Skutek.ZAPIS,
         polecenie=ZapiszWplatePodatku,
         wykonaj=usluga_wplata_podatku.zapisz_wplate_podatku,

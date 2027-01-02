@@ -17,6 +17,7 @@ nalezna = "80000"
 zaplata = 2025-12-31
 dzien_po_terminie = 2026-01-01
 sankcja_vat = false
+podzielona_platnosc = false
 
 [[fakt]]
 id = "udzial"
@@ -104,7 +105,7 @@ podstawy = [1]
 [[rachunek]]
 krok = "rodzaj"
 dzialanie = "ustal"
-z = ["dane.ujawnienie", "dane.podatek_vat", "dane.sankcja_vat", "krok.ponad_progu_udzialu", "krok.ponad_progu_placy"]
+z = ["dane.ujawnienie", "dane.podatek_vat", "dane.sankcja_vat", "dane.podzielona_platnosc", "krok.ponad_progu_udzialu", "krok.ponad_progu_placy"]
 wynik = "PODSTAWOWA"
 podstawy = [3, 1]
 

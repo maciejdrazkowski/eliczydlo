@@ -1,6 +1,6 @@
 opis = "Interpretacja z decyzją 1.12.2026: 30 dni, termin 31.12.2026 (plan 4-23)."
 na_dzien = 2026-12-31
-brak = ["wniosek", "zeznanie", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "zwrot"]
+brak = ["wniosek", "zeznanie", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "zwrot", "rok_zeznania"]
 
 [cechy]
 forma = "JDG"

@@ -1,5 +1,5 @@
-opis = "Uproszczenia formy z 25 marca 2026, dzień przed początkiem reguły: przepisu nie ma, odmowa przepisy.brak_reguly."
-na_dzien = 2026-03-25
+opis = "Uproszczenia formy z 1 listopada 2022, dzień przed początkiem reguły ksiąg (2.11.2022): przepisu nie ma, odmowa przepisy.brak_reguly."
+na_dzien = 2022-11-01
 
 [cechy]
 forma = "SPOLKA_ZOO"
@@ -17,3 +17,17 @@ dzien = 2027-01-02
 kod = "przepisy.brak_reguly"
 z = ["na_dzien"]
 podstawy = []
+
+[sprawdzenie]
+sesja = "B128"
+dzien = 2027-01-02
+skrot = "561a89dd6a5ff109852d57358ec1ef214815a11ae98928cde6beb27abc6f8cc6"
+podstawy = ["DU/1994/591 art. 3 pkt 9 (brak tekstu na 2022-11-01)"]
+rachunek = "Dzien 2022-11-01 jest przed najstarszym tekstem UoR w pakiecie (stan 2022-11-02); reguly programu brak."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1994/591 art. 3 pkt 9 (brak tekstu na 2022-11-01)."

@@ -24,6 +24,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "pit.zagranica_podatek_bez_dochodu",
     "pit.zagranica_zwolniony_tylko_skala",
     "pit.zeznanie_kwota_zdrowotna_bez_uzycia",
+    "pit.darowizna_zawodowa_tylko_liniowy",
     "pit.zeznanie_kwoty_nie_dotycza",
 )
 

@@ -145,7 +145,7 @@ TRZECI = Zegar(staly=datetime(2026, 12, 31, 12, 0, 2, tzinfo=timezone.utc))
 MIGRACJA_KSIEG = Path(budowa.__file__).resolve().parents[1] / "silnik" / "baza" / "migracje" / "0002_przeniesienie.sql"
 KOD_ZABICIA = 77
 # Zmieniane przez testy: `psuj` daje niezgodny dowód, `sprawa` daje otwartą sprawę w raporcie.
-USTAWIENIA: dict[str, object] = {"psuj": False, "sprawa": False}
+USTAWIENIA: dict[str, object] = {"psuj": False, "sprawa": False, "druga_sprawa": False}
 
 
 def _migruj(conn: sqlite3.Connection, *, teraz: datetime) -> tuple[str, ...]:
@@ -200,17 +200,22 @@ def _zaladuj(
             "INSERT INTO przeniesienie_id VALUES ('kopia_zapasowa', ?, 'kopia_zapasowa_nowa', ?)",
             (str(wiersz["id"]), wiersz["id"]),
         )
-    sprawy: tuple[SprawaPrzeniesienia, ...] = ()
-    if USTAWIENIA["sprawa"]:
-        sprawy = (
-            SprawaPrzeniesienia(
-                sprawa="kontrahent:1",
-                kod="kontrahent.nazwa",
-                opis="Nazwa kontrahenta do potwierdzenia.",
-                rodzaj=RodzajOdpowiedzi.WYBOR,
-                wybory=("stara", "nowa"),
-            ),
+    # Sprawa jest otwarta, dopóki nie ma na nią odpowiedzi, jak w prawdziwym module
+    odpowiedziane = {wybor.sprawa for wybor in wybory}
+    sprawy = tuple(
+        SprawaPrzeniesienia(
+            sprawa=klucz,
+            kod="kontrahent.nazwa",
+            opis="Nazwa kontrahenta do potwierdzenia.",
+            rodzaj=RodzajOdpowiedzi.WYBOR,
+            wybory=("stara", "nowa"),
         )
+        for klucz, wlaczona in (
+            ("kontrahent:1", USTAWIENIA["sprawa"]),
+            ("kontrahent:2", USTAWIENIA["druga_sprawa"]),
+        )
+        if wlaczona and klucz not in odpowiedziane
+    )
     # Wybór dotyczy sprawy kontrahenta, którego nie ma w starej bazie, więc nie zostaje użyty.
     znane = {f"kontrahent:{wiersz['id']}" for wiersz in z.wiersze("kontrahent")}
     nieuzyte = tuple(wybor.sprawa for wybor in wybory if wybor.sprawa not in znane)
@@ -223,6 +228,7 @@ def _zaladuj(
 def swiat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     USTAWIENIA["psuj"] = False
     USTAWIENIA["sprawa"] = False
+    USTAWIENIA["druga_sprawa"] = False
     wzorzec = tmp_path / "stary_schemat.tsv"
     wzorzec.write_text(WZORZEC, encoding="utf-8")
     monkeypatch.setattr(zrodlo, "STARY_SCHEMAT", wzorzec)
@@ -403,6 +409,64 @@ def test_zatwierdz_zapisuje_skrot_wybory_osobe_i_czas(swiat: Path) -> None:
     assert zapisane.wybory == (wybor,)
     assert zapisane.osoba == "Osoba Próbna"
     assert zapisane.czas == ZEGAR.teraz()
+
+
+def test_zgoda_bez_wyborow_bierze_odpowiedz_z_raportu_i_przelacza(swiat: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Strona zgody nie niesie odpowiedzi. Raport z odpowiedzią ma skrót z nią, więc zgoda i przełączenie muszą ją wziąć z raportu.
+    monkeypatch.setitem(USTAWIENIA, "sprawa", True)
+    wybor = WyborSprawy(sprawa="kontrahent:1", wybor="nowa", powod="Nazwa z nowego programu.")
+    raport = przelaczenie.sprawdz(_kontekst(swiat), (wybor,))
+    assert raport.sprawy == ()
+
+    przelaczenie.zatwierdz(_kontekst(swiat), raport.skrot, ())
+
+    zapisane = z_json(Zatwierdzenie, (swiat / "przeniesienie" / "zatwierdzenie.json").read_text(encoding="utf-8"))
+    assert zapisane.wybory == (wybor,)
+    assert _wykonaj(swiat, raport.skrot).stan_firmy is StanFirmy.NOWA
+
+
+def test_zgoda_z_innymi_wyborami_niz_w_raporcie_niczego_nie_zapisuje(swiat: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(USTAWIENIA, "sprawa", True)
+    raport = przelaczenie.sprawdz(
+        _kontekst(swiat), (WyborSprawy(sprawa="kontrahent:1", wybor="nowa", powod="Test."),)
+    )
+
+    with pytest.raises(Odmowa) as blad:
+        przelaczenie.zatwierdz(
+            _kontekst(swiat), raport.skrot, (WyborSprawy(sprawa="kontrahent:1", wybor="stara", powod="Test."),)
+        )
+
+    assert blad.value.kod == "przeniesienie.raport_nieaktualny"
+    assert not (swiat / "przeniesienie" / "zatwierdzenie.json").exists()
+
+
+def test_dwie_rundy_zachowuja_odpowiedzi_i_zgoda_idzie_do_wykonania(swiat: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Pierwsza runda odpowiada na sprawę 1, druga na sprawę 2. Odpowiedź z pierwszej nie może zniknąć w drugiej.
+    monkeypatch.setitem(USTAWIENIA, "sprawa", True)
+    monkeypatch.setitem(USTAWIENIA, "druga_sprawa", True)
+    pierwsza = WyborSprawy(sprawa="kontrahent:1", wybor="nowa", powod="Nazwa z nowego programu.")
+    druga = WyborSprawy(sprawa="kontrahent:2", wybor="stara", powod="Nazwa ze starego programu.")
+
+    runda_pierwsza = przelaczenie.sprawdz(_kontekst(swiat), (pierwsza,))
+    assert [sprawa.sprawa for sprawa in runda_pierwsza.sprawy] == ["kontrahent:2"]
+
+    runda_druga = przelaczenie.sprawdz(_kontekst(swiat), (druga,))
+    assert runda_druga.sprawy == ()
+    assert przelaczenie.pary_wyborow(runda_druga.wybory) == (("kontrahent:1", "nowa"), ("kontrahent:2", "stara"))
+
+    przelaczenie.zatwierdz(_kontekst(swiat), runda_druga.skrot, ())
+    assert _wykonaj(swiat, runda_druga.skrot).stan_firmy is StanFirmy.NOWA
+
+
+def test_sprawdz_ponownie_bez_odpowiedzi_zachowuje_poprzednie(swiat: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(USTAWIENIA, "sprawa", True)
+    wybor = WyborSprawy(sprawa="kontrahent:1", wybor="nowa", powod="Nazwa z nowego programu.")
+    przelaczenie.sprawdz(_kontekst(swiat), (wybor,))
+
+    ponownie = przelaczenie.sprawdz(_kontekst(swiat), ())
+
+    assert ponownie.sprawy == ()
+    assert ponownie.wybory == (wybor,)
 
 
 def test_wykonaj_przelacza_firme_i_nie_rusza_starej_bazy(swiat: Path) -> None:

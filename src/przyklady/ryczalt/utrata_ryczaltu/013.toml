@@ -51,15 +51,3 @@ cytat = "W razie utraty warunków do opodatkowania ryczałtem od przychodów ewi
 eli = "DU/1998/930"
 jednostka = "art. 22 ust. 3"
 cytat = "Za utratę warunków do opodatkowania ryczałtem od przychodów ewidencjonowanych, o której mowa w ust. 1, uważa się również niespełnienie, w trakcie roku podatkowego, warunków określonych w art. 20 ust. 1c ustawy o podatku dochodowym."
-
-[sprawdzenie]
-sesja = "B116"
-dzien = 2027-01-02
-skrot = "2c0f4cb08c7f07ff8702a750bb2322b081f64d205ce706b2b615374ad9f357dd"
-podstawy = ["DU/1998/930 art. 22 ust. 3", "DU/1998/930 art. 22 ust. 1"]
-rachunek = "NIESPELNIENIE_WARUNKOW_SPRZEDAZY: niespełnienie w trakcie roku warunków z art. 20 ust. 1c PIT to utrata ryczałtu od dnia, w którym warunki przestały być spełnione: 2027-03-03."
-
-[sprawdzenie.ustalenia]
-"przysluguje" = false
-"ogolne_od" = 2027-03-03
-"ogolne_do" = 2027-12-31

@@ -53,3 +53,18 @@ ponad_limit = "0.00"
 [autor]
 sesja = "557-G3-PitB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B140"
+dzien = 2027-01-02
+skrot = "4cf07058e9971fe422b8b6b017146f5f768118c4da57e887f809cdb0bc51027b"
+podstawy = ["DU/1991/350 art. 26 ust. 1 pkt 2b, ust. 3b", "MP/2026/1062 pkt 1 (12 039,60 zł, art. 13a ust. 1 ustawy o IKE i IKZE)"]
+rachunek = "na_dzien 2027-01-01, rok 2027, prowadzi_dzialalnosc = false, limit 12039.60; odliczenie = min(11305.00; 12039.60) = 11305.00; ponad limit = max(0; 11305.00 - 12039.60) = 0.00"
+
+[sprawdzenie.wynik]
+"odliczenie" = "11305.00"
+"ponad_limit" = "0.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 26 ust. 1 pkt 2b; MP/2026/1062 pkt 1. Tylko drugi rachunek podaje: DU/1991/350 art. 26 ust. 1 pkt 2b, ust. 3b; MP/2026/1062 pkt 1 (12 039,60 zł, art. 13a ust. 1 ustawy o IKE i IKZE)."

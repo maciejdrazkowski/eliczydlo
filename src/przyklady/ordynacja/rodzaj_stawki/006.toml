@@ -1,6 +1,6 @@
 opis = "Korekta własna VAT z terminem deklaracji 25.11.2024, korekta i zapłata 10.01.2025: termin wypada 26.05.2025, więc stawka obniżona."
 na_dzien = 2025-01-10
-brak = ["zanizenie", "nalezna"]
+brak = ["zanizenie", "nalezna", "podzielona_platnosc"]
 
 [cechy]
 forma = "JDG"
@@ -112,17 +112,3 @@ dzien = 2027-01-02
 
 [ustalenia]
 rodzaj = "OBNIZONA"
-
-[sprawdzenie]
-sesja = "B27"
-dzien = 2027-01-02
-skrot = "153cec7ee72917b0c6bac7274d7a0690640286fb5372c3083c5caa56e17dc536"
-podstawy = ["DU/1997/926 art. 56a § 1 pkt 1–2 (stawka 50 % stawki podstawowej)"]
-rachunek = "termin 2024-11-25 + 6 mies. = 2025-05-25; korekta 2025-01-10 <= 2025-05-25; zaplata 2025-01-10 <= korekta + 7 dni (2025-01-17) -> OBNIZONA"
-
-[sprawdzenie.ustalenia]
-"rodzaj" = "OBNIZONA"
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5; DU/1997/926 art. 56a § 1 pkt 1; DU/1997/926 art. 56a § 1 pkt 2. Tylko drugi rachunek podaje: DU/1997/926 art. 56a § 1 pkt 1–2 (stawka 50 % stawki podstawowej)."

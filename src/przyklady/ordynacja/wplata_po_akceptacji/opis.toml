@@ -3,6 +3,7 @@ dzien = "dzien_zdarzenia"
 
 [pola]
 termin_platnosci = "ostatni dzień terminu płatności podatku z pisma"
+zaakceptowane_automatycznie = "czy pismo zaakceptowano automatycznie; bez zatwierdzenia przez podatnika okres bez odsetek z art. 35cc nie przysługuje"
 doreczono_informacje = "dzień doręczenia informacji o obowiązku wpłaty; brak, gdy informacji nie doręczono"
 zaplacono = "dzień wpłaty podatku; brak, gdy nie wpłacono"
 

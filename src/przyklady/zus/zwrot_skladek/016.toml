@@ -1,0 +1,110 @@
+opis = "Zwrot składek opłaconych 3.10.2021, bez zawiadomienia, wniosek 15.09.2026, zwrot 20.10.2026: 5.10.2026 czas przedawnienia minął, ale wniosek wpłynął przed końcem biegu, więc zwrot nie przepada, a zwrot po 15.10.2026 jest oprocentowany od wniosku."
+na_dzien = 2026-10-05
+brak = ["zawiadomiono"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zawieszenia = []
+na_dzien = 2026-10-05
+oplacono = 2021-10-03
+wniosek = 2026-09-15
+zwrocono = 2026-10-20
+
+[[pominiete]]
+pole = "zawieszenia"
+powod = "Bez okresów zawieszenia lista jest pusta, więc bieg nie ma dni do odjęcia."
+podstawy = []
+
+[[rachunek]]
+krok = "koniec_po_latach"
+dzialanie = "przesun:LATA"
+z = ["dane.oplacono", "fakt.piec"]
+wynik = 2026-10-03
+podstawy = [1]
+
+[[rachunek]]
+krok = "koniec"
+dzialanie = "przyjmij"
+z = ["krok.koniec_po_latach"]
+wynik = 2026-10-03
+podstawy = [1]
+
+[[rachunek]]
+krok = "przedawnione"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["dane.na_dzien", "krok.koniec"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "wniosek_w_biegu"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.wniosek", "krok.koniec"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "zus.termin_zwrotu_skladek"
+dzialanie = "przesun:DNI"
+z = ["dane.wniosek", "fakt.trzydziesci"]
+wynik = 2026-10-15
+podstawy = [2]
+
+[[rachunek]]
+krok = "po_terminie"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["dane.zwrocono", "krok.zus.termin_zwrotu_skladek"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "oprocentowanie_od"
+dzialanie = "przyjmij"
+z = ["dane.wniosek"]
+wynik = 2026-09-15
+podstawy = [3]
+
+[[fakt]]
+id = "piec"
+klucz = "zus.zwrot_przedawnienie_lata"
+wartosc = "5"
+dzien = 2021-10-03
+podstawy = [1]
+
+[[fakt]]
+id = "trzydziesci"
+klucz = "zus.termin_zwrotu_skladek"
+wartosc = "30"
+czesc = "liczba"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 24 ust. 6g"
+cytat = "Nienależnie opłacone składki ulegają przedawnieniu po upływie 5 lat"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 24 ust. 6d"
+cytat = "Nienależnie opłacone składki podlegają zwrotowi w terminie 30 dni od dnia wpływu wniosku"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 24 ust. 6e"
+cytat = "Jeżeli nienależnie opłacone składki nie zostaną zwrócone w terminie określonym w ust. 6d, podlegają oprocentowaniu"
+
+[ustalenia]
+koniec = 2026-10-03
+przedawnione = true
+wniosek_w_biegu = true
+oprocentowanie_od = 2026-09-15
+"zus.termin_zwrotu_skladek" = 2026-10-15
+
+[autor]
+sesja = "178-U1-Zus"
+dzien = 2027-01-02

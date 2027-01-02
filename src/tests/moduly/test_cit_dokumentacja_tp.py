@@ -17,6 +17,7 @@ from eliczydlo.moduly.cit.dane_dokumentacja_tp import (
     StronaTransakcji,
     TransakcjaTp,
 )
+from eliczydlo.moduly.cit.operacje_dokumentacja_tp import OPERACJE_DOKUMENTACJI_TP
 from eliczydlo.moduly.cit.reguly_dokumentacja_tp import WYBOR_DOKUMENTACJI
 from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, Opodatkowanie, StatusVat
 from eliczydlo.silnik.kwoty import Jednostka
@@ -24,6 +25,7 @@ from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.podstawa import Stosowanie, Tabela, Termin, Wartosc, WierszTabeli
+from eliczydlo.operacje.deklaracja import WynikKarta
 from eliczydlo.silnik.slad import Obliczenie
 
 SPOLKA_ZOO = Cechy(Forma.SPOLKA_ZOO, Ksiega.KSIEGI_RACHUNKOWE, Opodatkowanie.CIT, StatusVat.CZYNNY)
@@ -114,11 +116,15 @@ def _transakcja(
     powiazany: bool = True,
     raj: bool | None = False,
     zwolnienie: bool = False,
+    nazwa: str | None = None,
+    strona: StronaTransakcji = StronaTransakcji.KOSZTOWA,
 ) -> TransakcjaTp:
+    # Bez nazwy każdy wiersz jest osobną transakcją jednorodną, więc testy pojedynczych wierszy nie sumują się.
     return TransakcjaTp(
         id=i,
+        nazwa=nazwa or f"transakcja {i}",
         rodzaj=rodzaj,
-        strona=StronaTransakcji.KOSZTOWA,
+        strona=strona,
         wartosc=Decimal(wartosc),
         powiazany=powiazany,
         raj=raj,
@@ -155,6 +161,12 @@ def _wymagana(obliczenie: Obliczenie, i: int) -> bool:
     wartosc = obliczenie.ustalenie(f"wymagana.{i}").wartosc
     assert isinstance(wartosc, bool)
     return wartosc
+
+
+def _zdanie(klucz: str, obliczenie: Obliczenie) -> str:
+    operacja = next(op for op in OPERACJE_DOKUMENTACJI_TP if op.klucz == klucz)
+    assert isinstance(operacja.wynik, WynikKarta)
+    return operacja.wynik.zdanie(obliczenie)
 
 
 # Progi CIT, po obu stronach: dokładnie próg nie przekracza, o grosz więcej przekracza.
@@ -343,3 +355,97 @@ def test_przyklad_026_estonski_jak_spolka_zoo() -> None:
     obliczenie = _licz(dane, cechy=SPOLKA_ZOO_ESTONSKI)
     assert obliczenie.ustalenie("lokalna_wymagana").wartosc is True
     assert obliczenie.termin("termin_lokalnej").dzien == date(2027, 10, 31)
+
+
+# Suma transakcji jednorodnej przed progiem (art. 11k ust. 2 i 4 CIT). Wiersze o tej samej nazwie to jedna transakcja.
+def test_dwanascie_faktur_po_200_000_przekracza_prog_uslug() -> None:
+    # 12 x 200 000 zł = 2 400 000 zł, więc przekracza próg usługi 2 000 000 zł, choć każda faktura go nie przekracza.
+    dane = _dane(*(_transakcja(i, RodzajTransakcji.USLUGOWA, "200000", nazwa="Doradztwo") for i in range(1, 13)))
+    obliczenie = _licz(dane)
+    assert obliczenie.ustalenie("lokalna_wymagana").wartosc is True
+    assert all(_wymagana(obliczenie, i) for i in range(12))
+    assert obliczenie.kwota("liczba_wymaganych").wartosc == Decimal(1)
+
+
+def test_te_same_faktury_bez_wspolnej_nazwy_nie_sumuja_sie() -> None:
+    dane = _dane(*(_transakcja(i, RodzajTransakcji.USLUGOWA, "200000") for i in range(1, 13)))
+    assert _licz(dane).ustalenie("lokalna_wymagana").wartosc is False
+
+
+def test_suma_pomija_transakcje_zwolnione_z_art_11n() -> None:
+    # Bez zwolnionej 400 000 zł suma 1 800 000 zł nie przekracza progu usług. Art. 11l ust. 3 wyklucza zwolnioną.
+    dane = _dane(
+        _transakcja(1, RodzajTransakcji.USLUGOWA, "1800000", nazwa="Doradztwo"),
+        _transakcja(2, RodzajTransakcji.USLUGOWA, "400000", nazwa="Doradztwo", zwolnienie=True),
+    )
+    obliczenie = _licz(dane)
+    assert _wymagana(obliczenie, 0) is False
+    assert _wymagana(obliczenie, 1) is False
+    assert obliczenie.ustalenie("lokalna_wymagana").wartosc is False
+
+
+def test_suma_liczy_osobno_strone_kosztowa_i_przychodowa() -> None:
+    # Art. 11k ust. 3 pkt 2: kosztowa i przychodowa to osobne progi, więc po 1 200 000 zł żadna nie przekracza progu.
+    dane = _dane(
+        _transakcja(1, RodzajTransakcji.USLUGOWA, "1200000", nazwa="Doradztwo"),
+        _transakcja(
+            2, RodzajTransakcji.USLUGOWA, "1200000", nazwa="Doradztwo", strona=StronaTransakcji.PRZYCHODOWA
+        ),
+    )
+    assert _licz(dane).ustalenie("lokalna_wymagana").wartosc is False
+
+
+def test_suma_jdg_przekracza_prog_i_ma_podstawe_pit() -> None:
+    dane = _dane(
+        _transakcja(1, RodzajTransakcji.USLUGOWA, "1200000", nazwa="Doradztwo"),
+        _transakcja(2, RodzajTransakcji.USLUGOWA, "1200000", nazwa="Doradztwo"),
+    )
+    obliczenie = _licz(dane, cechy=JDG)
+    assert obliczenie.ustalenie("lokalna_wymagana").wartosc is True
+    assert obliczenie.termin("termin_lokalnej").dzien == date(2027, 10, 31)
+
+
+def test_zdanie_dokumentacji_pokazuje_terminy_analize_i_grupowa() -> None:
+    dane = _dane(
+        _transakcja(1, RodzajTransakcji.TOWAROWA, "10000001"),
+        konsolidacja=True,
+        sprawozdanie=True,
+        przychody=Decimal(200_000_001),
+    )
+    assert _zdanie("cit.dokumentacja_tp_dane", _licz(dane)) == (
+        "Lokalna dokumentacja cen transferowych jest obowiązkowa, termin sporządzenia: 31.10.2027. "
+        "Lokalna dokumentacja zawiera analizę porównawczą i analizę zgodności. "
+        "Grupowa dokumentacja cen transferowych jest obowiązkowa, termin sporządzenia: 31.12.2027."
+    )
+
+
+# Żądanie organu: przed terminem grupowej obejmuje tylko lokalną, po nim obie (art. 11s ust. 3 CIT).
+def test_zadanie_przed_terminem_grupowej_obejmuje_tylko_lokalna() -> None:
+    dane = _dane(
+        _transakcja(1, RodzajTransakcji.TOWAROWA, "10000001"),
+        konsolidacja=True,
+        sprawozdanie=True,
+        przychody=Decimal(200_000_001),
+        zadanie=date(2027, 11, 15),
+    )
+    obliczenie = _licz(dane)
+    assert obliczenie.ustalenie("zadanie_po_terminie_grupowej").wartosc is False
+    assert obliczenie.termin("termin_zadania").dzien == date(2027, 11, 29)
+    assert _zdanie("cit.dokumentacja_tp_zadanie", obliczenie).endswith(
+        "Żądanie organu obejmuje tylko lokalną dokumentację, przedłożyć ją do 29.11.2027."
+    )
+
+
+def test_zadanie_po_terminie_grupowej_obejmuje_obie_dokumentacje() -> None:
+    dane = _dane(
+        _transakcja(1, RodzajTransakcji.TOWAROWA, "10000001"),
+        konsolidacja=True,
+        sprawozdanie=True,
+        przychody=Decimal(200_000_001),
+        zadanie=date(2028, 1, 10),
+    )
+    obliczenie = _licz(dane)
+    assert obliczenie.ustalenie("zadanie_po_terminie_grupowej").wartosc is True
+    assert _zdanie("cit.dokumentacja_tp_zadanie", obliczenie).endswith(
+        "Żądanie organu obejmuje lokalną i grupową dokumentację, przedłożyć ją do 24.01.2028."
+    )

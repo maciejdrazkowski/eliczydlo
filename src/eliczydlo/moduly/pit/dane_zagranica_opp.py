@@ -12,7 +12,7 @@ class OdpowiedziAbolicji:
     zrodlo_objete: bool
     # Kraj z rozporządzenia z art. 23v ust. 2. None znaczy, że nikt tego nie ustalił, więc reguła odmawia.
     kraj_wylaczony: bool | None
-    # Praca albo usługi poza terytorium lądowym państw wyłączają limit z art. 27g ust. 2 zdanie drugie.
+    # Etat, zlecenie od firmy i kontrakt menedżerski poza lądem wyłączają limit z art. 27g ust. 2 zdanie drugie (ust. 5). Działalność i prawa autorskie mają limit.
     praca_poza_ladem: bool
 
 

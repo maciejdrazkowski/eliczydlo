@@ -280,6 +280,24 @@ PRZYKLADY = [
         _dane(replace(BAZA_WIERZYTELNOSC, korzysta=False, dluznik_w_postepowaniu=None,
                       dzialalnosc_w_polsce=None, powiazani=None, w_kosztach_pit=None, przychod_kasowy=None)),
         {"po_zatorach.D_170": "5000"}, id="Z53"),
+    # R083 W2: wierzytelność odjęta w 2026, zapłata 15.03.2028 po likwidacji na koniec 2027. Zeznanie za 2027 r.
+    # złożone 20.04.2028 zawiera zapłatę, więc zwiększenie 10 000 zł i przychód 11 000 zł.
+    pytest.param(
+        _dane(replace(BAZA_WIERZYTELNOSC, kwota=Decimal("10000"), brutto=Decimal("10000"),
+                      stan=StanZatoru(Decimal("10000"), Decimal(0), (), ZLOZENIE_2026),
+                      zaplaty=(_zaplata(date(2028, 3, 15), "10000"),)),
+              okres=ROK_2027, zlozenie=date(2028, 4, 20), koniec=date(2027, 12, 31),
+              czesci=(_czesc(D_170, "1000"),)),
+        {"zwiekszenie.s1": "10000", "po_zatorach.D_170": "11000"}, id="R083_W2"),
+    # R083 W1: zobowiązanie z 2027 r. zapłacone 5.05.2027. W czerwcu przychód 3 000 zł zmniejsza się o resztę 3 000 zł,
+    # a 4 000 zł zostaje. Rok 2027 jest w stanie raz, więc klucz odliczenia nie powtarza się.
+    pytest.param(
+        _dane(replace(BAZA_ZOBOWIAZANIE, klucz="z1", kwota=Decimal("10000"), brutto=Decimal("10000"),
+                      stan=StanZatoru(Decimal("10000"), Decimal("10000"),
+                                      (ResztaZatoru(2027, Decimal("7000")),), ZLOZENIE_2026)),
+              okres=Okres.miesiac(2027, 6), zlozenie=date(2027, 7, 20),
+              czesci=(_czesc(D_170, "3000"),)),
+        {"po_zatorach.D_170": "0", "uzyte.z1.2027": "3000", "reszta.z1.2027": "4000"}, id="R083_W1"),
 ]
 
 

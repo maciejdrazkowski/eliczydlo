@@ -109,6 +109,11 @@ OPERACJE_ULGI: tuple[OperacjaUlgi, ...] = (
                 podpowiedz="Pierwszy dzień, w którym zaległość była już po terminie",
             ),
             PoleWejscia(nazwa="sankcja_vat", etykieta="Ustalono dodatkowe zobowiązanie z art. 112b albo 112c VAT"),
+            PoleWejscia(
+                nazwa="podzielona_platnosc",
+                etykieta="Co najmniej 95 % naliczonego z faktur zapłaconych podzieloną płatnością, zaległość nie większa niż dwukrotność naliczonego i brak przesłanek z ust. 3 VAT",
+                nieobowiazkowe=True,
+            ),
         ),
         wynik=WynikKarta(zdanie=_zdanie_stawki),
         dzien=_dzien_stawki,

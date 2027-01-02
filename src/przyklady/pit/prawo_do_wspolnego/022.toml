@@ -17,7 +17,7 @@ wychowuje_z_drugim_rodzicem = false
 dzieci = []
 liniowy_lub_ryczalt = false
 tonazowy_lub_okretowy = false
-nierezydent = { przychody_w_polsce = "0.00", przychody_calkowite = "0.00", certyfikat = true, wymiana_informacji = true }
+nierezydent = { przychody_w_polsce = "0.00", przychody_calkowite = "0.00", certyfikat = true, wymiana_informacji = true, ue_eog_szwajcaria = true }
 
 [[podstawa]]
 eli = "DU/1991/350"
@@ -101,11 +101,11 @@ sesja = "265-E13-Pit-Wspolne"
 dzien = 2027-01-02
 
 [sprawdzenie]
-sesja = "B10"
+sesja = "B141"
 dzien = 2027-01-02
-skrot = "ba3c5063021522ed0d4c848cd408e519558d1eea073f7139414229f890b412c9"
-podstawy = ["DU/1991/350 art. 6 ust. 3a"]
-rachunek = "przychody całkowite nierezydenta = 0.00"
+skrot = "9ad4f512104b60f6371d09bd50e943668356742ce9e0e09b9445c8f36f3a548a"
+podstawy = ["DU/1991/350 art. 6 ust. 3a pkt 2"]
+rachunek = "przychody_w_polsce=0.00, przychody_calkowite=0.00: przychody całkowite nierezydenta są zerem; brak odpowiedzi."
 
 [sprawdzenie.odmowa]
 kod = "pit.nierezydent_bez_przychodow"
@@ -113,4 +113,4 @@ pole = "nierezydent.przychody_calkowite"
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 6 ust. 2; DU/1991/350 art. 6 ust. 4g; DU/1991/350 art. 6 ust. 8 pkt 1; DU/1991/350 art. 6 ust. 8 pkt 2."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 6 ust. 2; DU/1991/350 art. 6 ust. 3a; DU/1991/350 art. 6 ust. 4g; DU/1991/350 art. 6 ust. 8 pkt 1; DU/1991/350 art. 6 ust. 8 pkt 2. Tylko drugi rachunek podaje: DU/1991/350 art. 6 ust. 3a pkt 2."

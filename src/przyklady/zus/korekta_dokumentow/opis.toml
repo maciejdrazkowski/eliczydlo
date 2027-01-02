@@ -1,4 +1,4 @@
-pytanie = "Czy płatnik musi złożyć korektę deklaracji i raportu po własnym stwierdzeniu, zawiadomieniu, decyzji albo kontroli, i do kiedy? Termin korekty nie przesuwa się na dzień roboczy."
+pytanie = "Czy płatnik musi złożyć korektę deklaracji i raportu po własnym stwierdzeniu, zawiadomieniu, decyzji albo kontroli, i do kiedy? Gdy ostatni dzień terminu wypada w sobotę albo dzień wolny od pracy, termin przechodzi na następny dzień roboczy (art. 57 § 4 KPA przez art. 123 ustawy o systemie ubezpieczeń społecznych)."
 dzien = "dzien_zdarzenia"
 
 [pola]
@@ -14,8 +14,10 @@ tylko_deklaracja = "czy zmieniają się wyłącznie dane wykazane w deklaracji r
 [ustalenia]
 korekta_wymagana = "czy trzeba złożyć korektę deklaracji rozliczeniowej (art. 47 ust. 3)"
 raport_korygujacy = "czy składa się też imienny raport miesięczny korygujący (art. 47 ust. 3a)"
-"zus.termin_korekty" = "ostatni dzień korekty po stwierdzeniu, zawiadomieniu albo uprawomocnieniu decyzji"
-"zus.termin_korekty_po_kontroli" = "ostatni dzień korekty po otrzymaniu protokołu kontroli"
+"zus.termin_korekty" = "ostatni dzień korekty po stwierdzeniu, zawiadomieniu albo uprawomocnieniu decyzji, po przesunięciu na dzień roboczy"
+"zus.termin_korekty.ustawowy" = "ostatni dzień korekty po stwierdzeniu, zawiadomieniu albo uprawomocnieniu decyzji, przed przesunięciem na dzień roboczy"
+"zus.termin_korekty_po_kontroli" = "ostatni dzień korekty po otrzymaniu protokołu kontroli, po przesunięciu na dzień roboczy"
+"zus.termin_korekty_po_kontroli.ustawowy" = "ostatni dzień korekty po otrzymaniu protokołu kontroli, przed przesunięciem na dzień roboczy"
 
 [odmowy]
 "zus.deklarowana_bez_korekty" = "podwyższonej podstawy nie można obniżyć za miesiąc, w którym ją zadeklarowano; zmienia się ją od następnego miesiąca"

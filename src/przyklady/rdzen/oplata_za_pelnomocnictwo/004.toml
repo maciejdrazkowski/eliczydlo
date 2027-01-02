@@ -16,7 +16,7 @@ stosunki = "1"
 
 [[podstawa]]
 eli = "DU/2006/1635"
-jednostka = "zał. 1 cz. IV pkt 3"
+jednostka = "zał. 1 cz. IV"
 cytat = "jeżeli pełnomocnictwo udzielane jest małżonkowi, wstępnemu, zstępnemu lub rodzeństwu"
 
 [[podstawa]]
@@ -70,4 +70,4 @@ rachunek = "pelnomocnictwo udzielone malzonkowi/wstepnemu/zstepnemu/rodzenstwu: 
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2006/1635 zał. 1 cz. IV pkt 3. Tylko drugi rachunek podaje: DU/2006/1635 zal. IV, zwolnienie pkt 3)."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2006/1635 zał. 1 cz. IV (pkt 3 w komentarzu programu). Tylko drugi rachunek podaje: DU/2006/1635 zal. IV, zwolnienie pkt 3)."

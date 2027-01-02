@@ -22,6 +22,7 @@ forma = "PISMO"
 organ_finansowy = false
 uszczuplenie = "0"
 zaplacono_w_terminie_organu = false
+termin_organu_minal = false
 wylaczony_sprawca = true
 
 [[podstawa]]
@@ -104,6 +105,13 @@ wynik = false
 podstawy = [6]
 
 [[rachunek]]
+krok = "oczekuje_zaplaty"
+dzialanie = "ustal"
+z = ["dane.uszczuplenie", "dane.zaplacono_w_terminie_organu", "dane.termin_organu_minal"]
+wynik = false
+podstawy = [6]
+
+[[rachunek]]
 krok = "skuteczne"
 dzialanie = "ustal"
 z = ["krok.powod_brak_formy", "krok.powod_brak_okolicznosci", "krok.powod_wiedza_organu", "krok.powod_czynnosci_organu", "krok.powod_wylaczony_sprawca", "krok.powod_nieuiszczone_uszczuplenie"]
@@ -140,7 +148,13 @@ pole = "organ_finansowy"
 powod = "zawiadomienie liczy się tylko bez skutecznej korekty; pole nie wchodzi do rachunku"
 podstawy = []
 
+[[pominiete]]
+pole = "termin_organu_minal"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
 [ustalenia]
+oczekuje_zaplaty = false
 droga = "zawiadomienie"
 powod_brak_formy = false
 powod_brak_okolicznosci = false

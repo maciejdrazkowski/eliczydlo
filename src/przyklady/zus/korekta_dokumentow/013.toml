@@ -56,11 +56,18 @@ wynik = true
 podstawy = [3, 4]
 
 [[rachunek]]
-krok = "zus.termin_korekty_po_kontroli"
+krok = "zus.termin_korekty_po_kontroli.ustawowy"
 dzialanie = "przesun:DNI"
 z = ["dane.dzien", "fakt.termin_kontrola"]
 wynik = 2026-11-02
 podstawy = [2]
+
+[[rachunek]]
+krok = "zus.termin_korekty_po_kontroli"
+dzialanie = "nastepny_roboczy"
+z = ["krok.zus.termin_korekty_po_kontroli.ustawowy"]
+wynik = 2026-11-02
+podstawy = [5, 6]
 
 [[fakt]]
 id = "prog"
@@ -95,9 +102,20 @@ eli = "DU/1998/887"
 jednostka = "art. 47 ust. 3a"
 cytat = "Imiennych raportów miesięcznych nie składa się w przypadku, gdy korekta dotyczy wyłącznie danych wykazanych w deklaracji rozliczeniowej."
 
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 123"
+cytat = "W sprawach uregulowanych ustawą stosuje się przepisy Kodeksu postępowania administracyjnego, chyba że ustawa stanowi inaczej."
+
+[[podstawa]]
+eli = "DU/1960/168"
+jednostka = "art. 57 § 4"
+cytat = "Jeżeli koniec terminu do wykonania czynności przypada na dzień uznany ustawowo za wolny od pracy lub na sobotę, termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą."
+
 [ustalenia]
 korekta_wymagana = true
 raport_korygujacy = true
+"zus.termin_korekty_po_kontroli.ustawowy" = 2026-11-02
 "zus.termin_korekty_po_kontroli" = 2026-11-02
 
 [autor]

@@ -151,7 +151,11 @@ OPERACJE_NIEWYPLACALNOSCI: tuple[OperacjaNiewyplacalnosci, ...] = (
             ),
             PoleWejscia("kwota", "Zaległość w złotych"),
             PoleWejscia("egzekucja_bezskuteczna", "Egzekucja z majątku spółki była bezskuteczna"),
-            PoleWejscia("w_kadencji", "Egzekucja była w czasie kadencji członka zarządu"),
+            PoleWejscia(
+                "w_kadencji",
+                "Dług przypada na czas pełnienia funkcji członka zarządu",
+                "Podatkowy: termin płatności upływał w tym czasie. Cywilny: zobowiązanie spółki istniało w tym czasie.",
+            ),
             PoleWejscia("wniosek_albo_restrukturyzacja_w_czasie", "Wniosek zgłoszono w czasie albo otwarto restrukturyzację"),
             PoleWejscia("bez_winy", "Niezgłoszenie wniosku nastąpiło bez winy"),
             PoleWejscia("bez_szkody", "Wierzyciel nie poniósł szkody"),

@@ -31,7 +31,11 @@ _POLA_WPLATY = (
         etykieta="Dzień zapłaty",
         podpowiedz="Dzień, w którym pieniądze mają wyjść z konta",
     ),
-    PoleWejscia(nazwa="kwota", etykieta="Kwota wpłaty, w złotych z groszami", podpowiedz="Zero pokazuje kartę bez kodu QR"),
+    PoleWejscia(
+        nazwa="kwota",
+        etykieta="Kwota wpłaty, w złotych z groszami",
+        podpowiedz="Zero albo 10 000 zł i więcej pokazuje kartę bez kodu QR",
+    ),
     PoleWejscia(
         nazwa="wspolnik_id",
         etykieta="Wspólnik, który płaci",
@@ -53,7 +57,12 @@ def _grupami(numer: str) -> str:
 
 def _zdanie_karty(karta: KartaWplaty) -> str:
     w = karta.wplata
-    qr = "Kod QR z kwotą jest gotowy." if karta.obraz_qr is not None else "Kod QR bez kwoty, bo kwota jest zerem."
+    if karta.obraz_qr is not None:
+        qr = "Kod QR z kwotą jest gotowy."
+    elif karta.kwota <= 0:
+        qr = "Kodu QR nie ma, bo kwota jest zerem."
+    else:
+        qr = "Kodu QR nie ma, bo format kodu mieści kwoty do 9999,99 zł."
     return (
         f"Rachunek {_grupami(w.numer)}, symbol {w.symbol}, okres {w.okres}, "
         f"identyfikator {w.typ_identyfikatora} {w.identyfikator}, tytuł „{w.tytul}”. {qr}"
@@ -82,7 +91,7 @@ OPERACJE_WPLATA: tuple[OperacjaWplaty | OperacjaZapisuWspolnika, ...] = (
         nazwa="Dane wpłaty na mikrorachunek",
         opis=(
             "Pokazuje numer mikrorachunku, symbol, okres i tytuł przelewu dla podatku. "
-            "Przy kwocie powyżej zera daje też kod QR. Niczego nie zapisuje."
+            "Przy kwocie od zera do 9999,99 zł daje też kod QR. Niczego nie zapisuje."
         ),
         skutek=Skutek.ODCZYT,
         polecenie=PokazWplate,

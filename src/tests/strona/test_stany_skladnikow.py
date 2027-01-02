@@ -184,7 +184,11 @@ def test_zablokowana_glowna_czynnosc_nie_jest_glowna_i_ma_powod() -> None:
 def test_uwaga_i_blad_maja_slowo_a_zwykly_komunikat_nie() -> None:
     uwaga = _makro("komunikat", "k", k=Komunikat(ton=Ton.UWAGA, co_sie_stalo="Brakuje daty sprzedaży.", co_dalej=""))
     assert '<p class="slowo-tonu">Uwaga</p>' in uwaga
-    blad = _makro("komunikat", "k", k=Komunikat(ton=Ton.BLAD, co_sie_stalo="Błąd programu.", co_dalej=""))
+    blad = _makro(
+        "komunikat",
+        "k",
+        k=Komunikat(ton=Ton.BLAD, co_sie_stalo="Błąd programu.", co_dalej="Zamknij stronę i otwórz ją ponownie."),
+    )
     assert '<p class="slowo-tonu">Błąd</p>' in blad
     zwykly = _makro("komunikat", "k", k=Komunikat(ton=Ton.ZWYKLY, co_sie_stalo="Zapisano.", co_dalej=""))
     assert "slowo-tonu" not in zwykly

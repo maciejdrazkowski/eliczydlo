@@ -50,6 +50,10 @@ def _dzien_pozyczki(p: DodajPozyczke) -> date:
     return p.data
 
 
+def _dzien_listy(p: PokazPozyczki) -> date:
+    return p.na_dzien
+
+
 def _bez_blokady(_: PozyczkaWspolnika) -> str:
     return ""
 
@@ -176,6 +180,8 @@ OPERACJE_POZYCZKI: tuple[OperacjaPozyczki, ...] = (
                 ),
             ),
         ),
+        dzien=_dzien_listy,
+        dostepnosc=dostepnosc_spolki,
         menu=Menu("Podatki spółki", 10),
     ),
 )

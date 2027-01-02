@@ -126,16 +126,6 @@ podlega = true
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B48"
-dzien = 2027-01-02
-skrot = "32d9d1f40ad32786c6acd3ec0a9bd7279eefad354363737b7f1eca587aaa909f"
-podstawy = ["DU/2025/1294 § 8 ust. 5 pkt 2 (a contrario)", "DU/1991/350 art. 22b ust. 1 pkt 2"]
-rachunek = "wartosc_z_art_22g_ust_10 = false → wyłączenia § 8 ust. 5 pkt 2 nie ma; dane § 8 ust. 1 kompletne → podlega."
-
-[sprawdzenie.ustalenia]
-"podlega" = true
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2025/1294 § 10 ust. 1; DU/2025/1294 § 8 ust. 5 pkt 2. Tylko drugi rachunek podaje: DU/1991/350 art. 22b ust. 1 pkt 2; DU/2025/1294 § 8 ust. 5 pkt 2 (a contrario)."

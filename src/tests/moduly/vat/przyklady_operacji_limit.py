@@ -32,7 +32,12 @@ PRZYKLADY_LIMIT: tuple[PrzykladOperacji, ...] = (
         klucz="vat.sprzedaz_bez_faktur_zapisz",
         opis="Sprzedaż z datą 5.01.2027, czyli po dzisiejszym dniu: odmowa, pole dnia jest wskazane.",
         przygotuj=_bez_stanu,
-        teksty=(("dzien", "2027-01-05"), ("rodzaj", "SPRZEDAZ_KRAJOWA"), ("kwota", "1000.00")),
+        teksty=(
+            ("dzien", "2027-01-05"),
+            ("rodzaj", "SPRZEDAZ_KRAJOWA"),
+            ("kwota", "1000.00"),
+            ("powiazany_zaniza", "nie"),
+        ),
         wynik=None,
         kod_odmowy="vat.sprzedaz_z_przyszlosci",
     ),

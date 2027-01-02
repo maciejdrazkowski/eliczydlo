@@ -29,7 +29,9 @@ _KLUCZ_ULGI = "pit.internet_bez_ulgi"
 
 
 def _przyklad(tmp_path: Path, tresc: str, na_dzien: str = "2027-06-30") -> Przyklad:
-    plik = zapisz(tmp_path, (), tresc.replace("na_dzien = 2027-03-31", f"na_dzien = {na_dzien}"))
+    # Nagłówek z `na_dzien = 2027-03-31` dokłada `zapisz`, więc dzień podmienia się w całym pliku, nie w samej treści.
+    plik = zapisz(tmp_path, (), tresc)
+    plik.write_text(plik.read_text(encoding="utf-8").replace("na_dzien = 2027-03-31", f"na_dzien = {na_dzien}"), encoding="utf-8")
     return wczytaj(plik)
 
 
@@ -113,7 +115,7 @@ def test_wrazliwosc_widzi_zmiane_okresu(tmp_path: Path) -> None:
     sledzone = PrzepisySledzone(przepisy)
     sledzone.obowiazuje(_KLUCZ_ULGI, date(2027, 6, 30))
     p = _z_okresem(tmp_path, "true")
-    assert _KLUCZ_ULGI in _klucze_wrazliwosci((p,), sledzone)
+    assert _KLUCZ_ULGI in _klucze_wrazliwosci((p,), (_KLUCZ_ULGI,), ())
     zmieniony = PrzepisyZmienione(przepisy, _KLUCZ_ULGI, 1)
     assert zmieniony.obowiazuje(_KLUCZ_ULGI, date(2027, 6, 30)).obowiazuje is False
 

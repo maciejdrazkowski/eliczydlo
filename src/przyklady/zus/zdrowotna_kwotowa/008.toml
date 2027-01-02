@@ -128,3 +128,18 @@ cytat = "Kwoty należnych składek na ubezpieczenia społeczne oraz na ubezpiecz
 [autor]
 sesja = "269-E17-Zus-Zdrowotna"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B132"
+dzien = 2027-01-02
+skrot = "9235a3623fbdadd56b722505018d62a4dac5077e6fce25cd207801d81eb5e3c8"
+podstawy = ["DU/2004/2135 art. 81 ust. 2ya", "DU/2004/2135 art. 79 ust. 1", "DU/2017/1831 § 5 ust. 2", "MP/2025/84 obwieszczenie GUS: 8549.18 zł (IV kw. 2024)"]
+rachunek = "8549.18 × 0.75 = 6411.885; 6411.885 × 0.09 = 577.06965 → 577.07 (zaokr. do pełnych groszy, DU/2017/1831 § 5 ust. 2)"
+
+[sprawdzenie.wynik]
+"podstawa_zdrowotna" = "6411.89"
+"skladka_zdrowotna" = "577.07"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: MP/2025/84 poz. 84. Tylko drugi rachunek podaje: MP/2025/84 obwieszczenie GUS: 8549.18 zł (IV kw. 2024)."

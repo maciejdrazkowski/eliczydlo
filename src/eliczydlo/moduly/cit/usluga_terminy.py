@@ -12,6 +12,7 @@ from datetime import date
 from eliczydlo.moduly.cit.podstawy import OD_ROKU_PODATKOWEGO
 from eliczydlo.moduly.cit.reguly_zeznanie import WYBOR_ZEZNANIE
 from eliczydlo.moduly.cit.usluga_rok import data_zlozenia_zeznania, termin_zeznania
+from eliczydlo.moduly.ksiegi import usluga as ksiegi_usluga
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okres
@@ -34,19 +35,27 @@ def termin_platnosci(k: Kontekst, podatek: PodatekPrzedawnienia, okres: Okres) -
 
 
 def zobowiazania_zeznania(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ...]:
-    if not _podatnik_cit(k, okres):
-        return ()
-    return (
-        Zobowiazanie(
-            klucz="cit.zeznanie",
-            nazwa="Złożenie CIT-8",
-            kwota=None,
-            termin=termin_zeznania(k, okres),
-            encja="zeznanie_cit",
-            encja_id=f"{okres.do.year:04d}",
-            zalatwiono=data_zlozenia_zeznania(k, okres),
-        ),
-    )
+    # Termin CIT-8 wypada w roku po roku podatkowym, więc pozycja wchodzi do okresu według terminu, a nie roku.
+    wynik: list[Zobowiazanie] = []
+    for okres_obrotowy in ksiegi_usluga.okresy_obrotowe(k):
+        rok = okres_obrotowy.okres
+        if not _podatnik_cit(k, rok):
+            continue
+        termin = termin_zeznania(k, rok)
+        if not okres.od <= termin.dzien <= okres.do:
+            continue
+        wynik.append(
+            Zobowiazanie(
+                klucz="cit.zeznanie",
+                nazwa="Złożenie CIT-8",
+                kwota=None,
+                termin=termin,
+                encja="zeznanie_cit",
+                encja_id=f"{rok.do.year:04d}",
+                zalatwiono=data_zlozenia_zeznania(k, rok),
+            )
+        )
+    return tuple(wynik)
 
 
 def _podatnik_cit(k: Kontekst, okres: Okres) -> bool:

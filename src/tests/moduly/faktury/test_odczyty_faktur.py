@@ -122,6 +122,9 @@ def test_korekta_oddaje_roznice_a_szkic_sie_nie_liczy(conn: sqlite3.Connection, 
     ("tryb_vat", "podstawa", "stawka", "oczekiwana"),
     [
         ("zwolniony", None, "zw", PodstawaZwolnienia.ART_113),
+        # U firmy zwolnionej z VAT o rodzaju zwolnienia decyduje podstawa na fakturze, a status firmy dopiero bez niej.
+        ("zwolniony", "art. 43 ust. 1 pkt 19 ustawy o VAT", "zw", PodstawaZwolnienia.ART_43),
+        ("zwolniony", "§ 3 rozporządzenia", "zw", PodstawaZwolnienia.ROZPORZADZENIE),
         ("vat", "art. 43 ust. 1 pkt 2", "zw", PodstawaZwolnienia.ART_43),
         ("vat", "art. 113 ust. 1", "zw", PodstawaZwolnienia.ART_113),
         ("vat", "§ 3 rozporządzenia", "zw", PodstawaZwolnienia.ROZPORZADZENIE),
@@ -143,8 +146,10 @@ def test_zwolnienie_czyta_podstawe_z_faktury(
         sposob="POZA_KSEF",
         tryb_vat=tryb_vat,
         podstawa_zwolnienia=podstawa,
+        zatwierdzona=False,
     )
     fab.pozycja_suma(conn, faktura_id, stawka, 10000, 0 if stawka == "zw" else 2300)
+    fab.zatwierdz(conn, faktura_id)
 
     wynik = sprzedaz_wystawiona(k, MARZEC)
 
@@ -178,9 +183,11 @@ def test_faktura_do_vat_oddaje_trzy_osobne_znaczniki_uslug(conn: sqlite3.Connect
         usluga_budowlana=1,
         usluga_art19a_ust3_4=1,
         usluga_art19a_5pkt4=0,
+        zatwierdzona=False,
     )
     fab.pozycja_suma(conn, faktura_id, "23", 10000, 2300)
     fab.pozycja(conn, faktura_id, "23", 10000, 2300)
+    fab.zatwierdz(conn, faktura_id)
 
     wynik = faktura_do_vat(k, faktura_id)
 

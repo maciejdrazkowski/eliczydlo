@@ -78,17 +78,3 @@ korekta_wymagana = false
 [autor]
 sesja = "336-E45-Zus"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B99"
-dzien = 2027-01-02
-skrot = "349042ddff5bdeb8a51145cd395828193fdd7e3994eb6d2f252157f9fec5e25c"
-podstawy = ["DU/1998/887 art. 41 ust. 6a", "DU/1998/887 art. 47 ust. 3"]
-rachunek = "Różnica podstawy 2.20 zł nie wyższa niz 2,20 zł (art. 41 ust. 6a): brak korekty raportu i deklaracji."
-
-[sprawdzenie.ustalenia]
-"korekta_wymagana" = false
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/887 art. 41 ust. 6b. Tylko drugi rachunek podaje: DU/1998/887 art. 47 ust. 3."

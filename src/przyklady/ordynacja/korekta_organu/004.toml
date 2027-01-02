@@ -9,6 +9,7 @@ opodatkowanie = "LINIOWY"
 vat = "CZYNNY"
 
 [dane]
+korekta_poprawia_blad_organu = true
 termin_platnosci = 2027-04-30
 doreczono_korekte = 2027-05-10
 wlasna_korekta = 2027-05-09
@@ -86,6 +87,13 @@ dzialanie = "nastepny_roboczy"
 z = ["krok.sprzeciw_bazowy"]
 wynik = 2027-05-24
 podstawy = [3]
+
+[[rachunek]]
+krok = "blad_urzedu"
+dzialanie = "ustal"
+z = ["dane.korekta_poprawia_blad_organu"]
+wynik = true
+podstawy = [1]
 
 [[rachunek]]
 krok = "przed_doreczeniem"

@@ -57,7 +57,7 @@ class DaneSposobuWystawienia:
     wdt_nabywca_z_vat_ue: bool
     dokument_kasowy: DokumentKasowy
     stan_ksef: StanKsef
-    # Komunikat kończy się tego dnia, więc w KSeF wolno wystawić, gdy awaria się kończy.
+    # Awaria albo niedostępność kończy się tego dnia, a komunikat o zakończeniu już jest, więc obowiązek KSeF wraca.
     ostatni_dzien: bool
     # Sprzedaż z podatkiem w 2024 r. z ustawienia firmy, None gdy użytkownik jej nie podał.
     sprzedaz_2024: Decimal | None

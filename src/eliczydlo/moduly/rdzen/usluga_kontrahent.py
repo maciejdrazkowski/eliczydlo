@@ -87,11 +87,12 @@ def dodaj_kontrahenta_w_transakcji(k: Kontekst, p: DodajKontrahenta) -> int:
 
 
 def zmien_kontrahenta(k: Kontekst, p: ZmienKontrahenta) -> None:
+    # Puste pole nie kasuje zapisanej wartości: formularz ją pokazuje, a gdy nie pokazał, usługa ją zachowuje.
     przed = kontrahent(k, p.id)
     wartosci: dict[str, SqlWartosc] = {
-        "nazwa": _tekst(p.nazwa),
-        "adres": _tekst(p.adres),
-        "powiazany": _powiazany(p.powiazany),
+        "nazwa": _tekst(p.nazwa) or przed.nazwa,
+        "adres": _tekst(p.adres) or przed.adres,
+        "powiazany": _powiazany(przed.powiazany if p.powiazany is None else p.powiazany),
     }
     with transakcja(k.conn):
         wymagaj_aktywnej(k.conn, "rdzen.kontrahent_zmien")

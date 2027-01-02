@@ -22,17 +22,6 @@ podstawy = []
 sesja = "173-E5-PrzykladyRyczaltZus"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B14"
-dzien = 2027-01-02
-skrot = "5aef193427e29f0d511f905ad844e69b45bb9080c4a67f627ba934b88b855e50"
-podstawy = ["DU/1998/930 art. 12 ust. 5"]
-rachunek = "Udział 2/1: licznik zerowy albo większy od mianownika."
-
-[sprawdzenie.odmowa]
-kod = "ryczalt.udzial_poza_zakresem"
-pole = "udzial_licznik"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 12 ust. 5."

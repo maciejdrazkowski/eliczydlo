@@ -25,7 +25,7 @@ from eliczydlo.moduly.rdzen.usluga import _sprawdz_cele, cele_kopii
 from eliczydlo.silnik import dziennik
 from eliczydlo.silnik.kodek import do_json, z_json
 from eliczydlo.silnik.kontekst import Kontekst
-from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 from eliczydlo.silnik.porty import CelKopii
 from eliczydlo.silnik.potwierdzenie import sprawdz
 from eliczydlo.silnik.transakcja import transakcja
@@ -44,6 +44,15 @@ _TABELA_PODMIOTU = "podmiot"
 _WIERSZ_PODMIOTU = 1
 OPERACJA_ZAMIARU_PLIKOW = "rdzen.pliki_wyslij_zamiar"
 OPERACJA_WYNIKU_PLIKOW = "rdzen.pliki_wyslij_wynik"
+# Odmowa plików sprzed zamiaru nie ma wyniku, więc zapisuje się osobno. Bez niej wysyłka bazy wyglądałaby na wykonaną.
+OPERACJA_ODMOWY_PLIKOW = "rdzen.pliki_wyslij_odmowa"
+
+
+@dataclass(frozen=True, slots=True)
+class _OdmowaPlikow:
+    kod: str
+    komunikat: str
+    co_dalej: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,9 +93,10 @@ def katalogi_do_wyslania(config: Path) -> tuple[tuple[str, Path], ...]:
     katalogi: list[tuple[str, Path]] = [
         (klucz, _wymagany_katalog(config, sciezki, klucz)) for klucz in _KATALOGI_WYMAGANE
     ]
-    wartosc = sciezki.get(_KATALOG_OPCJONALNY)
-    if isinstance(wartosc, str) and wartosc.strip():
-        zalaczniki = _sciezka(config, wartosc)
+    # Załączniki leżą obok bazy firmy, tak jak w `Konfiguracja.katalog_zalacznikow`. W configu nie ma na nie klucza.
+    baza = sciezki.get("baza_danych")
+    if isinstance(baza, str) and baza.strip():
+        zalaczniki = _sciezka(config, baza).parent / _KATALOG_OPCJONALNY
         if zalaczniki.is_dir():
             katalogi.append((_KATALOG_OPCJONALNY, zalaczniki))
     return tuple(katalogi)
@@ -161,8 +171,41 @@ def wyslij_kopie_i_pliki(k: Kontekst, p: WyslijKopie, przy_zamiarze: Callable[[]
     try:
         pliki = wyslij_pliki(k, WyslijPliki())
     except Odmowa as blad:
+        _zapisz_odmowe_plikow(k, blad)
         return replace(wynik, pliki_odmowa=blad.opis())
     return replace(wynik, pliki=pliki)
+
+
+def _zapisz_odmowe_plikow(k: Kontekst, blad: Odmowa) -> None:
+    with transakcja(k.conn):
+        dziennik.zapisz(
+            k,
+            OPERACJA_ODMOWY_PLIKOW,
+            _TABELA_PODMIOTU,
+            _WIERSZ_PODMIOTU,
+            None,
+            _OdmowaPlikow(kod=blad.kod, komunikat=blad.komunikat, co_dalej=blad.co_dalej),
+        )
+
+
+def odmowa_plikow_bez_wyniku(k: Kontekst, id_polecenia: str) -> OpisOdmowy | None:
+    """Odmowa plików, którą usługa zapisała bez wyniku, albo przerwana wysyłka bez wyniku.
+
+    `None`, gdy w dzienniku nie ma śladu plików tego polecenia, czyli pliki nie były częścią wysyłki.
+    """
+    wpisy = dziennik.wpisy_polecenia(k.conn, id_polecenia)
+    odmowy = [wpis.po_json for wpis in wpisy if wpis.operacja == OPERACJA_ODMOWY_PLIKOW and wpis.po_json is not None]
+    if odmowy:
+        zapis = z_json(_OdmowaPlikow, odmowy[-1])
+        return Odmowa(kod=zapis.kod, komunikat=zapis.komunikat, co_dalej=zapis.co_dalej).opis()
+    if any(wpis.operacja == OPERACJA_ZAMIARU_PLIKOW for wpis in wpisy):
+        # Zamiar bez wyniku znaczy, że przebieg plików się nie skończył i nie wiadomo, co doszło do celów
+        return Odmowa(
+            kod="rdzen.kopia_przerwana",
+            komunikat="Wysyłka plików została przerwana. Nie wiadomo, które katalogi doszły do celów.",
+            co_dalej="Uruchom wysyłkę ponownie, program dośle brakujące pliki.",
+        ).opis()
+    return None
 
 
 def wyslij_pliki_potwierdzone(k: Kontekst, p: WyslijPliki) -> WynikWysylkiPlikow:
@@ -275,7 +318,8 @@ def _zapisz_wynik_plikow(
 
     Brak nazwy pliku sprawia, że stan wysłanej bazy tego wpisu nie czyta.
     """
-    nazwy = [f"{wyslany.cel}/{wyslany.katalog}" for wyslany in wyslane]
+    # Kodek zapisuje krotki jako listy JSON i nie obsługuje list Pythona, bo dane wyniku są krotkami.
+    nazwy = tuple(f"{wyslany.cel}/{wyslany.katalog}" for wyslany in wyslane)
     with transakcja(k.conn):
         wpis_id = zapisz_wpis_kopii_w_transakcji(
             k,
@@ -285,7 +329,7 @@ def _zapisz_wynik_plikow(
             sha256=None,
             rozmiar=None,
             lokalizacja=None,
-            szczegoly=do_json(nazwy),
+            szczegoly=do_json(tuple(nazwy)),
         )
         dziennik.zapisz(
             k,

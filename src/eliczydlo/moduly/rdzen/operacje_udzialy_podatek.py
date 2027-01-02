@@ -20,7 +20,7 @@ from eliczydlo.moduly.rdzen.usluga_udzialy_podatek import (
 from eliczydlo.operacje.deklaracja import Operacja, PoleWejscia, Skutek, WynikKarta
 
 _NAZWY_PRZEDMIOTU = (
-    (PrzedmiotAportu.SRODEK_TRWALY, "Środek trwały"),
+    (PrzedmiotAportu.SRODEK_TRWALY, "Środek trwały albo wartość niematerialna i prawna"),
     (PrzedmiotAportu.INNY_SKLADNIK, "Inny składnik majątku"),
     (PrzedmiotAportu.PRZEDSIEBIORSTWO, "Przedsiębiorstwo albo jego zorganizowana część"),
     (PrzedmiotAportu.WIERZYTELNOSC_ALBO_UDZIALY, "Wierzytelność albo udziały"),
@@ -73,7 +73,10 @@ OPERACJE_UDZIALOW: tuple[OperacjaUdzialow, ...] = (
                 nazwa="podstawa_kosztu",
                 etykieta="Wartość początkowa, wydatki niezaliczone do kosztów albo wartość z ksiąg podatkowych",
             ),
-            PoleWejscia(nazwa="odpisy", etykieta="Odpisy amortyzacyjne, tylko środek trwały, inaczej 0"),
+            PoleWejscia(
+                nazwa="odpisy",
+                etykieta="Odpisy amortyzacyjne od środka trwałego albo wartości niematerialnej i prawnej, inaczej 0",
+            ),
             PoleWejscia(
                 nazwa="przejete_wartosci_z_ksiag",
                 etykieta="Spółka przejęła wartości składników z ksiąg podatkowych",

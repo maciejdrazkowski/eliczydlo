@@ -129,6 +129,7 @@ def _usluga(
 def _pozyczka(
     *,
     poczatek_roku: date = date(2026, 1, 1),
+    dzien_umowy: date = date(2026, 6, 1),
     dzien_splaty: date = date(2031, 6, 1),
     stopa: bool | None = True,
     inne_oplaty: bool = False,
@@ -138,7 +139,7 @@ def _pozyczka(
     # Umowa zawarta 1.06.2026 to punkt odniesienia przykładów. Pola nieopisane spełniają warunki korzystne.
     return DanePozyczkiTp(
         poczatek_roku=poczatek_roku,
-        dzien_umowy=date(2026, 6, 1),
+        dzien_umowy=dzien_umowy,
         dzien_splaty=dzien_splaty,
         oprocentowanie_z_obwieszczenia=True,
         stopa_zmienna_co_3_miesiace=stopa,
@@ -253,6 +254,17 @@ def test_pozyczka_stopa_zmienna_tylko_od_roku_2027() -> None:
     # Przed 2027 warunku stopy nie ma w śladzie, nawet gdy stopa jest zmienna (DU/2026/1585 art. 4 ust. 2 pkt 1).
     assert not _stopa_w_sladzie(_licz_pozyczke(_pozyczka(poczatek_roku=date(2026, 1, 1), stopa=True)))
     assert _stopa_w_sladzie(_licz_pozyczke(_pozyczka(poczatek_roku=date(2027, 1, 1), stopa=True)))
+
+
+def test_pozyczka_z_umowa_sprzed_17_01_2025_ma_ocene_warunkow() -> None:
+    # Umowa z 1.03.2024 trwa do 1.03.2029, a limit czyta się na koniec roku, więc jest ocena, a nie odmowa przepisu.
+    dane = _pozyczka(dzien_umowy=date(2024, 3, 1), dzien_splaty=date(2029, 3, 1))
+    assert _uproszczenie(_licz_pozyczke(dane)) is True
+
+
+def test_pozyczka_z_umowa_sprzed_17_01_2025_po_5_latach_nie_jest_uproszczona() -> None:
+    dane = _pozyczka(dzien_umowy=date(2024, 3, 1), dzien_splaty=date(2029, 3, 2))
+    assert _uproszczenie(_licz_pozyczke(dane)) is False
 
 
 def test_pozyczka_przyklad_008_brak_stopy_odmowa() -> None:

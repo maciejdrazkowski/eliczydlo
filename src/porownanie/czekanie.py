@@ -18,13 +18,8 @@ class Czekanie:
     powod: str
 
 
-CZEKANIA: tuple[Czekanie, ...] = (
-    Czekanie(
-        przypadek="firma:F07/pcc/001",
-        czeka_na="cit",
-        powod="spółka z o.o. ma profil CIT, a profil przenosi dopiero moduł cit",
-    ),
-)
+# Pusta, bo moduł cit jest już w kodzie: przypadek F07 porównuje się jak inne firmy, a wpis czekania wygasł.
+CZEKANIA: tuple[Czekanie, ...] = ()
 
 
 def modul_dodany(modul: str) -> bool:

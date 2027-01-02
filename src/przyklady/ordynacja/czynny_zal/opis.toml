@@ -16,13 +16,15 @@ forma = "PISMO, USTNIE_DO_PROTOKOLU albo KONTO_E_US; brak, gdy zawiadomienia nie
 organ_finansowy = "czy organ jest finansowym organem postępowania przygotowawczego"
 uszczuplenie = "kwota uszczuplenia należności publicznoprawnej w złotych"
 zaplacono_w_terminie_organu = "czy należność uszczuploną czynem uiszczono w terminie organu"
+termin_organu_minal = "czy termin wyznaczony przez organ już minął; nie oznacza, że zapłata w terminie jeszcze może wystarczyć"
 wylaczony_sprawca = "czy sprawca kierował czynem albo nakłaniał do niego (art. 16 § 6)"
 
 [kwoty]
 
 [ustalenia]
 droga = "korekta, gdy korekta jest skuteczna albo gdy złożono tylko korektę; zawiadomienie, gdy korekta nie wystarcza, a złożono zawiadomienie, oraz gdy nie złożono korekty"
-skuteczne = "czy czynny żal skutkuje; przy drodze zawiadomienia i przy nieskutecznej korekcie podaj wszystkie sześć pól powod_*, także równe false; przy skutecznej korekcie tych pól nie ma"
+skuteczne = "czy czynny żal skutkuje; przy drodze zawiadomienia i przy nieskutecznej korekcie podaj wszystkie sześć pól powod_*, także równe false; przy skutecznej korekcie tych pól nie ma; przy oczekuje_zaplaty true skutkuje pod warunkiem zapłaty"
+oczekuje_zaplaty = "czy uszczuplenie można jeszcze uiszczać w terminie organu: uszczuplenie jest, nie zapłacono, a termin organu nie minął; wtedy zdanie może mieć warunek zapłaty"
 powod_brak_formy = "zawiadomienia nie złożono w żadnej formie"
 powod_brak_okolicznosci = "zawiadomienie nie ujawnia istotnych okoliczności"
 powod_wiedza_organu = "organ miał udokumentowaną wiadomość o czynie"

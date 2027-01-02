@@ -30,6 +30,10 @@ def kody_wpisu(o: Obliczenie) -> KodyWpisu:
         kody.append(MK)
     if _flaga(w, "imp"):
         kody.append(IMP)
+    # Kody GTU z reguły idą na wpis razem z oznaczeniami, bo z nich buduje się GTU w JPK.
+    gtu = w.get("gtu")
+    if isinstance(gtu, str) and gtu:
+        kody.extend(gtu.split(","))
     return KodyWpisu(
         off=znacznik == OFF,
         bfk=znacznik == BFK,

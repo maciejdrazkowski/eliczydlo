@@ -7,10 +7,12 @@ w innych testach ekranów.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import asdict, replace
 from datetime import date
+from html import unescape
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,13 +20,14 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from eliczydlo.moduly.rdzen import baza, usluga_zapisy, usluga_zmiany_firmy
+from eliczydlo.moduly.rdzen import baza, usluga_firma, usluga_zapisy, usluga_zmiany_firmy
 from eliczydlo.moduly.rdzen.dane_firma import AdresFirmy, ZmienFirme
 from eliczydlo.moduly.rdzen.dane_zmiany_firmy import PokazZmiany
 from eliczydlo.moduly.rdzen.usluga_firma import zmien_firme
 from eliczydlo.operacje.rejestr import REJESTR
 from eliczydlo.operacje.srodowisko import Srodowisko, baza_firmy
 from eliczydlo.przepisy.zbior import ZbiorPrzepisow, wczytaj
+from eliczydlo.silnik.baza import otworz
 from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, Opodatkowanie, OkresCech, StatusVat
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.okres import Okno
@@ -42,6 +45,8 @@ CSRF = "token-testowy"
 NIP = "1234567890"
 ROZPOCZECIE = date(2024, 1, 10)
 ADRES_EKRANU = "/firma/dane"
+# Identyfikator formularza: `formularz-` i klucz operacji z kropkami zamienionymi na myślniki
+IDENTYFIKATOR_FORMULARZA = "formularz-rdzen-firma_zmien"
 WYCOFANIE = adres_operacji("rdzen.firma_zmiane_wycofaj")
 ODNOTUJ = adres_operacji("rdzen.zlozenie_odnotuj")
 POLECENIE_BRAK_ZMIAN = "Nie ma jeszcze zapisanych zmian."
@@ -66,7 +71,7 @@ def przepisy() -> ZbiorPrzepisow:
     return wczytaj()
 
 
-def _kontekst(tmp_path: Path, przepisy: ZbiorPrzepisow) -> Kontekst:
+def _kontekst(tmp_path: Path, przepisy: ZbiorPrzepisow, pozostale: tuple[str, ...] = ()) -> Kontekst:
     conn = baza_testowa(tmp_path / "eliczydlo.sqlite")
     firma = Firma(
         id="firma-testowa",
@@ -78,7 +83,9 @@ def _kontekst(tmp_path: Path, przepisy: ZbiorPrzepisow) -> Kontekst:
         baza.wstaw_podmiot(k.conn, NIP, ROZPOCZECIE, k.zegar.teraz())
     usluga_zapisy.zmien_ustawienie(k, "firma.nazwa", "Firma testowa", ROZPOCZECIE)
     usluga_zapisy.zmien_ustawienie(k, "firma.adres", json.dumps(asdict(ADRES), sort_keys=True), ROZPOCZECIE)
-    usluga_zapisy.zmien_ustawienie(k, "firma.pkd", '{"glowny": "62.10.B", "pozostale": []}', ROZPOCZECIE)
+    usluga_zapisy.zmien_ustawienie(
+        k, "firma.pkd", json.dumps({"glowny": "62.10.B", "pozostale": list(pozostale)}), ROZPOCZECIE
+    )
     return k
 
 
@@ -109,9 +116,11 @@ def _zmien_nazwe(k: Kontekst, od: date, nazwa: str) -> None:
 
 def _klient(k: Kontekst, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     # Sesja, tożsamość, firma i rama są podmienione, a formularz, lista i trasy idą prawdziwą drogą strony
+    # Połączenie z bazą otwiera się w wątku obsługi żądania, jak w prawdziwej sesji, bo SQLite nie przechodzi między wątkami
     @contextmanager
     def sesja_falszywa(sr: object, cfg: Path, wykonawca: object, *, tylko_odczyt: bool, **_: object) -> Iterator[Kontekst]:
-        yield k
+        with closing(otworz(tmp_path / "eliczydlo.sqlite")) as polaczenie:
+            yield replace(k, conn=polaczenie)
 
     monkeypatch.setattr(operacje, "tozsamosc", lambda request: SimpleNamespace(osoba="Test", firma_id="1", csrf=CSRF))
     monkeypatch.setattr(
@@ -162,6 +171,49 @@ def test_bez_zmian_pokazuje_pusty_stan_i_nie_ma_wycofania(
     assert POLECENIE_BRAK_ZMIAN in html
     assert f"{WYCOFANIE}?zmiana_id=" not in html
     assert TEKST_NASTEPNA not in html
+
+
+def test_pierwsze_wejscie_pokazuje_zapisane_kody_pkd(tmp_path: Path, przepisy: ZbiorPrzepisow, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Przypadek z recenzji r057: firma z dwoma dodatkowymi kodami PKD. Formularz ma je pokazać, a nie pustą tabelę
+    k = _kontekst(tmp_path, przepisy, ("63.11.Z", "74.10.Z"))
+    html = _klient(k, tmp_path, monkeypatch).get(ADRES_EKRANU).text
+    assert 'value="63.11.Z"' in html
+    assert 'value="74.10.Z"' in html
+
+
+def _pola_formularza(html: str) -> dict[str, str]:
+    # Pola bierze z wyrenderowanego formularza zmiany, tak jak przeglądarka: tekst z wartością, wybrany wybór.
+    # Nazwy nie są zgadywane z kodu, więc rozjazd numerów wierszy PKD wychodzi w teście.
+    start = html.index(f'id="{IDENTYFIKATOR_FORMULARZA}"')
+    koniec = html.index("</form>", start)
+    pola: dict[str, str] = {}
+    for znacznik in re.findall(r"<input\b[^>]*>", html[start:koniec]):
+        nazwa = re.search(r'name="([^"]*)"', znacznik)
+        if nazwa is None:
+            continue
+        typ = re.search(r'type="([^"]*)"', znacznik)
+        if typ is not None and typ.group(1) == "radio" and " checked" not in znacznik:
+            continue
+        wartosc = re.search(r'value="([^"]*)"', znacznik)
+        pola[nazwa.group(1)] = unescape(wartosc.group(1)) if wartosc else ""
+    return pola
+
+
+def test_zmiana_samego_telefonu_zachowuje_kody_pkd(tmp_path: Path, przepisy: ZbiorPrzepisow, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Formularz odsyła zapisane kody pod nazwami z wyrenderowanego HTML, więc zapis nie kasuje PKD pozostałych.
+    # Jeśli numeracja wierszy rozjedzie się z wejściem, zapis odmawia i test to wykryje.
+    k = _kontekst(tmp_path, przepisy, ("63.11.Z", "74.10.Z"))
+    klient = _klient(k, tmp_path, monkeypatch)
+    html = klient.get(ADRES_EKRANU).text
+    dane = _pola_formularza(html)
+    assert dane["pkd_pozostale.0.kod"] == "63.11.Z"
+    assert dane["pkd_pozostale.1.kod"] == "74.10.Z"
+    dane["od"] = f"{k.zegar.dzis():%d.%m.%Y}"
+    dane["telefon"] = "600700800"
+    klient.post(adres_operacji("rdzen.firma_zmien"), data=dane, headers={"Origin": "http://127.0.0.1:43127"})
+    formularz = usluga_firma.biezace_formularz(k)
+    assert formularz.telefon == "600700800"
+    assert [pozycja.kod for pozycja in formularz.pkd_pozostale] == ["63.11.Z", "74.10.Z"]
 
 
 def test_odnotuj_wniosek_prowadzi_do_zlozenia(kontekst: Kontekst, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

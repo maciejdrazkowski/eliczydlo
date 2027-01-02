@@ -20,7 +20,7 @@ from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.odmowa import Odmowa
 from tests.atrapy.kontekst import kontekst_testowy
 
-# Jedenaście kodów tabeli z opisu kroku, w kolejności opisu.
+# Dwanaście kodów tabeli z opisu kroku, w kolejności opisu.
 KODY_TYTULU: tuple[str, ...] = (
     "0110",
     "0411",
@@ -28,6 +28,7 @@ KODY_TYTULU: tuple[str, ...] = (
     "0511",
     "0512",
     "0540",
+    "0543",
     "0570",
     "0572",
     "0590",
@@ -55,6 +56,11 @@ def test_t03_kod_z_wersji_pierwszej_przed_30_04_2026() -> None:
 def test_t04_skladka_za_styczen_2026_bierze_kody_z_okresu() -> None:
     # Dokument złożony w maju czyta kody z okresu, którego dotyczy, a nie z dnia złożenia (§ 5 DU/2026/518).
     assert pelny_kod_tytulu(_kontekst(), date(2026, 1, 31), "0590", "0", "0") == "059000"
+
+
+def test_t12_wspolnik_jednoosobowej_zoo_ma_kod_0543_od_2027() -> None:
+    # Kod 0543 z załącznika nr 24 do DU/2026/518 (wspólnik jednoosobowej spółki z o.o.) jest w wykazie od 1.01.2027.
+    assert pelny_kod_tytulu(_kontekst(), date(2027, 1, 1), "0543", "0", "0") == "054300"
 
 
 def test_t05_nieznany_kod_daje_none_i_odmowe() -> None:

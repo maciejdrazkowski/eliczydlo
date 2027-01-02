@@ -164,6 +164,22 @@ def test_spolka_cywilna_zaliczka_ze_wspolnikiem_zapisuje_osobe(conn: sqlite3.Con
     assert wplaty(k, "pit_zaliczka", 2026) == ()
 
 
+def test_wybor_wspolnika_zawiera_tego_kto_odszedl_w_okresie(conn: sqlite3.Connection) -> None:
+    # Przypadek z recenzji: wspólnik Anna odeszla 15.05.2027, a zaliczka za maj 2027 ma dzień okresu 31.05.2027.
+    # Beata ma dwa okna w roku, bo od 16.05.2027 zostaje sama, i na liście jest tylko raz.
+    k, anna, beata = _spolka(conn)
+    wspolnik_anny = _wspolnik_id(k, anna, DZIS)
+    ustaw_wspolnikow(
+        k,
+        UstawWspolnikow(od=date(2027, 5, 16), wspolnicy=(_udzial(beata, 1, 1),)),
+    )
+    wybory = _pole("wspolnik_id").wybory
+    assert wybory is not None
+    ids = [wspolnik_id for wspolnik_id, _ in wybory(k, date(2027, 5, 31))]
+    assert len(ids) == 2
+    assert wspolnik_anny in ids
+
+
 def test_wp_04_vat_ze_wspolnikiem_odmowa(conn: sqlite3.Connection) -> None:
     k, anna, _ = _spolka(conn)
     wspolnik = _wspolnik_id(k, anna, DZIS)
@@ -375,6 +391,15 @@ def test_o_40_wspolnik_w_spolce_zoo_odmowa_i_nic_nie_zapisuje(conn: sqlite3.Conn
         _wplata(k, PodatekWplaty.VAT, MAJ_2026, date(2026, 6, 20), "500.00", wspolnik_id="1")
     assert (blad.value.kod, blad.value.pole) == ("rdzen.wplata_wspolnik_zbedny", "wspolnik_id")
     assert wplaty(k, "vat", 2026) == ()
+
+
+def test_o_39_srodowisko_zoo_placi_za_siebie_bez_wspolnika(conn: sqlite3.Connection) -> None:
+    # Przypadek z recenzji: opłata za środowisko za rok 2025 zapłacona 20.03.2026 przez spółkę z o.o. Spółka płaci ją sama.
+    k = _w_firmie(kontekst_testowy(conn), Forma.SPOLKA_ZOO, Opodatkowanie.CIT, Ksiega.KSIEGI_RACHUNKOWE)
+    wynik = _wplata(k, PodatekWplaty.SRODOWISKO, Okres.rok(2025), date(2026, 3, 20), "900.00")
+    assert wynik.rodzaj is PodatekWplaty.SRODOWISKO
+    assert wynik.okres == "2025-12"
+    assert [(w.rodzaj, w.osoba_id) for w in wplaty(k, "srodowisko", 2025)] == [("srodowisko", None)]
 
 
 def test_o_37_rodzaj_nie_ma_zus_spoleczne() -> None:

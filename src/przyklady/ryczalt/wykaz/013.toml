@@ -113,16 +113,6 @@ podlega = false
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B48"
-dzien = 2027-01-02
-skrot = "f08fc8de5671d6e05d34e9bbb470c5cfd0292de37e7cf37eaef73dd5c949cf57"
-podstawy = ["DU/1991/350 art. 22e ust. 1", "DU/1998/930 art. 12 ust. 10 pkt 3"]
-rachunek = "grupa = KROTKOTRWALY (okres używania ≤ rok) → składnik nie jest ST → nie podlega."
-
-[sprawdzenie.ustalenia]
-"podlega" = false
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 22d ust. 1; DU/1991/350 art. 22d ust. 2. Tylko drugi rachunek podaje: DU/1991/350 art. 22e ust. 1; DU/1998/930 art. 12 ust. 10 pkt 3."

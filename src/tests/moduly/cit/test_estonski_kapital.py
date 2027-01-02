@@ -132,7 +132,7 @@ def test_pierwszy_rok_z_przykladu(dane: DanePierwszegoRoku, od: date, do: date) 
     [
         pytest.param(
             _rok_obrotowy(date(2026, 12, 1), date(2026, 1, 1), date(2026, 12, 31), sprawozdanie=False,
-                          przekazane=date(2027, 2, 1)),
+                          przekazane=date(2027, 2, 2)),
             "cit.estonski_brak_sprawozdania", "sprawozdanie_sporzadzone", id="005"),
         pytest.param(
             _rok_obrotowy(date(2026, 12, 1), date(2026, 1, 1), date(2026, 12, 31), sprawozdanie=False),
@@ -156,6 +156,19 @@ def test_pierwszy_rok_odmowa_z_przykladu(dane: DanePierwszegoRoku, kod: str, pol
         _pierwszy_rok(dane)
     assert blad.value.kod == kod
     assert blad.value.pole == pole
+
+
+# 31.01.2027 to niedziela, więc sprawozdanie przekazane 1.02.2027 mieści się w terminie (art. 12 § 5 Ordynacji).
+def test_termin_sprawozdania_z_niedzieli_przechodzi_na_poniedzialek() -> None:
+    dane = _rok_obrotowy(
+        date(2026, 12, 1), date(2026, 1, 1), date(2026, 12, 31), sprawozdanie=False, przekazane=date(2027, 2, 1)
+    )
+    obliczenie = _pierwszy_rok(dane)
+    termin = obliczenie.termin("termin_sprawozdania")
+    assert termin is not None
+    assert termin.dzien_ustawowy == date(2027, 1, 31)
+    assert termin.dzien == date(2027, 2, 1)
+    assert obliczenie.ustalenie("przekazane_do_terminu").wartosc is True
 
 
 def test_pierwszy_rok_jdg_i_spolka_cywilna_odmawiaja_jako_nie_podatnik() -> None:

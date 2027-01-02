@@ -1,6 +1,6 @@
 opis = "Wniosek o stwierdzenie nadpłaty VAT ze skorygowaną deklaracją 1.04.2026, bez decyzji i bez zwrotu: termin 1.06.2026 (plan 4-26)."
 na_dzien = 2026-06-01
-brak = ["zeznanie", "decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "zwrot"]
+brak = ["zeznanie", "decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "zwrot", "rok_zeznania"]
 
 [cechy]
 forma = "JDG"

@@ -9,6 +9,7 @@ opodatkowanie = "U_WSPOLNIKOW"
 vat = "CZYNNY"
 
 [dane]
+zaakceptowane_automatycznie = true
 termin_platnosci = 2027-04-30
 doreczono_informacje = 2027-05-17
 zaplacono = 2027-05-25
@@ -93,6 +94,13 @@ dzialanie = "nastepny_roboczy"
 z = ["krok.zaplac_bazowy"]
 wynik = 2027-05-24
 podstawy = [5]
+
+[[rachunek]]
+krok = "automatyczne"
+dzialanie = "ustal"
+z = ["dane.zaakceptowane_automatycznie"]
+wynik = true
+podstawy = [1]
 
 [[rachunek]]
 krok = "bez_odsetek"

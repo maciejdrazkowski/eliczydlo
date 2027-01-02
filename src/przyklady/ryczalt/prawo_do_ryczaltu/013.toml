@@ -53,13 +53,3 @@ przysluguje = false
 [autor]
 sesja = "208-R1-PrzykladyRyczalt"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B14"
-dzien = 2027-01-02
-skrot = "68d3c81cffd13e09e0f450debe0cdce09b83ef72c099e25f031f1da6d12896ad"
-podstawy = ["DU/1998/930 art. 8 ust. 1 pkt 1"]
-rachunek = "Karta podatkowa w roku wyboru: ryczałt ewidencjonowany nie dotyczy podatnika."
-
-[sprawdzenie.ustalenia]
-"przysluguje" = false

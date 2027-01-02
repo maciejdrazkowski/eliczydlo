@@ -76,7 +76,8 @@ def test_ryzyko_nosi_nazwe_z_opisu_kroku() -> None:
 
 
 def test_termin_zawiadomienia_liczy_sie_od_pierwszej_zaplaty() -> None:
-    termin = _ocen(BAZA).termin("rdzen.termin_zawiadomienia_o_rachunku")
+    # Ślad zapisuje termin pod krokiem `termin`, bo reguła podaje `jako="termin"`.
+    termin = _ocen(BAZA).termin("termin")
     assert termin is not None
     assert termin.dzien == TERMIN_ZAWIADOMIENIA
 
@@ -166,11 +167,12 @@ def test_oswiadczenie_innego_rachunku_nie_wchodzi(k: Kontekst) -> None:
 
 
 def test_dwa_oswiadczenia_na_ten_sam_dzien_to_odmowa(k: Kontekst) -> None:
+    # Baza nie przyjmuje drugiego czynnego oświadczenia na ten sam rachunek, dopóki pierwsze nie zostanie cofnięte,
+    # więc niejednoznaczny odczyt nie może powstać. Drugi zapis odmawia wyzwalaczem.
     usluga_przelew.zapisz_rachunek_banku(k, ZapiszRachunekBanku(RACHUNEK, date(2027, 1, 5), True))
-    usluga_przelew.zapisz_rachunek_banku(k, ZapiszRachunekBanku(RACHUNEK, date(2027, 1, 5), False))
     with pytest.raises(Odmowa) as blad:
-        usluga_przelew.rachunek_banku(k, RACHUNEK, date(2027, 1, 5))
-    assert blad.value.kod == "rdzen.oswiadczenie_niejednoznaczne"
+        usluga_przelew.zapisz_rachunek_banku(k, ZapiszRachunekBanku(RACHUNEK, date(2027, 1, 5), False))
+    assert blad.value.kod == "baza.jest_czynny"
 
 
 def test_operacje_oceny_i_zapisu_maja_wlasciwy_skutek() -> None:

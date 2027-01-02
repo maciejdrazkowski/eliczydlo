@@ -75,15 +75,3 @@ stawka = "0.055"
 [autor]
 sesja = "574-G7-RyczPlace"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B114"
-dzien = 2027-01-02
-skrot = "b9ba323c85528e86cff6823127483ea7edbf0555a84b5614b7f25c5a90aa1b04"
-podstawy = ["DU/1998/930 art. 12 ust. 1 pkt 6"]
-rachunek = "P6 = art. 12 ust. 1 pkt 6, stawka 5,5 %; limit punktu 4 nie dotyczy; przychód 0.50 objęty stawką w całości, nadwyżka 0,00."
-
-[sprawdzenie.wynik]
-"przychod_podstawowy" = "0.50"
-"przychod_nadwyzka" = "0.00"
-"stawka" = "0.055"

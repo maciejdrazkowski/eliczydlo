@@ -366,7 +366,12 @@ TABELE: dict[str, OpisTabeli] = {
     ),
     "vat_pojazd_faktura": OpisTabeli(Klasa.KARTOTEKA, "vat", klucze=(Klucz(("faktura_zakupu_id",)),)),
     "vat_zmiana_przeznaczenia": OpisTabeli(Klasa.DECYZJA, "vat", klucze=(Klucz(("cofa_id",)),)),
-    "vat_sprzedaz_rodzaj": OpisTabeli(Klasa.DECYZJA, "vat", klucze=(Klucz(("cofa_id",)),)),
+    "vat_sprzedaz_rodzaj": OpisTabeli(
+        Klasa.DECYZJA,
+        "vat",
+        klucz_czynny=("faktura_sprzedazy_id", "vat_wpis_id", "pole"),
+        klucze=(Klucz(("cofa_id",)),),
+    ),
     # Pozycje informacji VAT-UE zapisuje wydanie deklaracji jeden raz. Nie mają kolumny zatwierdzono,
     # a poprawia je korekta deklaracji, nie storno, więc klasa DZIENNIK, jak `deklaracja_uzasadnienie`.
     "deklaracja_vat_ue_pozycja": OpisTabeli(Klasa.DZIENNIK, "vat"),

@@ -1,6 +1,6 @@
 opis = "Korekta własna VAT 1 dzień przed końcem 6 miesięcy od terminu deklaracji i zapłata 1 dzień przed końcem 7 dni od korekty: obniżona stawka."
 na_dzien = 2026-07-06
-brak = ["zanizenie", "nalezna"]
+brak = ["zanizenie", "nalezna", "podzielona_platnosc"]
 
 [cechy]
 forma = "JDG"

@@ -41,16 +41,6 @@ podstawy = [1]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B52"
-dzien = 2027-01-02
-skrot = "5be32f27f6c6aea970501690ab05ef8f4eb19e490b6cba4d0f72e1b09301a69e"
-podstawy = ["DU/1998/930 art. 10", "DU/1991/350 art. 21 ust. 1 pkt 121a"]
-rachunek = "przychod 100.00 = zwolniony 100.00"
-
-[sprawdzenie.wynik]
-"zwolniony" = "100.00"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 21 ust. 1 pkt 121a."

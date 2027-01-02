@@ -43,7 +43,7 @@ KODY_ODMOW: tuple[str, ...] = (
 
 
 def uzasadnienie_korekty(r: Rachunek, d: DaneKorekty) -> Obliczenie:
-    # Próg z art. 81 § 2b liczy się od nadpłaty (art. 72 § 1 pkt 1), czyli od kwoty wpłaconej ponad należną po korekcie.
+    # Próg z art. 81 § 2b liczy się od nadpłaty, czyli od kwoty wpłaconej ponad należną po korekcie.
     # Spadek zobowiązania nadpłatą nie jest, więc zostaje w śladzie tylko jako informacja.
     nadplata_korekty = r.dana(
         "nadplata_z_korekty", "Nadpłata wykazana w korekcie", d.nadplata_z_korekty, Jednostka.ZL

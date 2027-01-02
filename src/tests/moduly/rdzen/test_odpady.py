@@ -23,6 +23,7 @@ from eliczydlo.moduly.rdzen.dane_odpady import (
     ZapiszOdpad,
     ZapiszZlozenieBdo,
 )
+from eliczydlo.moduly.rdzen.operacje_odpady import _zdanie_bdo
 from eliczydlo.moduly.rdzen.walidacja_spolki import wymagaj_dnia, wymagaj_kwoty
 from eliczydlo.przepisy.zbior import wczytaj
 from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, Opodatkowanie, OkresCech, StatusVat
@@ -53,6 +54,23 @@ def _zapisz(k: Kontekst, rok: int, kod: str, masa: str, *, niebezpieczny: bool =
 
 def _bdo(k: Kontekst, rok: int = 2026, *, transport: bool = False, pozwolenie: bool = False) -> WynikBdo:
     return usluga_odpady.sprawdz_bdo(k, SprawdzBdo(rok, transport, pozwolenie))
+
+
+# Zdanie wyniku BDO mówi, z jakiego tytułu wpis jest albo nie jest potrzebny, i że opakowań program nie bada.
+
+
+def test_bdo_zdanie_komunalne_nie_mowi_o_braku_wpisu_w_ogole(k: Kontekst) -> None:
+    # Przypadek z recenzji: rok 2026, tylko odpady komunalne, bez transportu i pozwolenia. Sklep z torbami albo
+    # wprowadzający opakowania ma wpis z innego tytułu, którego program nie sprawdza.
+    _zapisz(k, 2026, "20 03 01", "100", komunalny=True)
+    zdanie = _zdanie_bdo(_bdo(k))
+    assert "Z tytułu wytwarzania i transportu odpadów wpisu do rejestru BDO nie trzeba." in zdanie
+    assert "Program nie sprawdza wpisu z tytułu opakowań, toreb, sprzętu, baterii i pojazdów." in zdanie
+
+
+def test_bdo_zdanie_przy_wpisie_wymaganym_mowi_z_tytulu_odpadow(k: Kontekst) -> None:
+    _zapisz(k, 2026, "17 01 01", "10001")
+    assert "Wpis do rejestru BDO z tytułu wytwarzania i transportu odpadów jest wymagany." in _zdanie_bdo(_bdo(k))
 
 
 # Przykłady bdo/001 do bdo/003: zwolnienie z tabeli i próg 10 000 kg dla kodu 17 01 01.
@@ -211,12 +229,14 @@ def test_bdo_019_zakonczenie_bez_wpisu_i_sprawozdania_nie_ma_terminow(k: Konteks
     assert ob.termin("rdzen.termin_sprawozdania_bdo_koniec") is None
 
 
-def test_bdo_020_wlasne_i_transport_cudzych_daje_uproszczona_bez_sprawozdania(k: Kontekst) -> None:
+def test_bdo_020_wlasne_i_transport_cudzych_nie_daje_uproszczonej(k: Kontekst) -> None:
+    # Uproszczona ewidencja transportu przysługuje tylko podmiotowi, który wykonuje wyłącznie usługę transportu.
+    # Własne odpady ją wyłączają, więc ewidencja zostaje zwykła, a sprawozdania nie ma, bo wytwórca nie ma ewidencji.
     _zapisz(k, 2026, "17 01 01", "8000")
     wynik = _bdo(k, transport=True)
     assert wynik.ewidencja_wytworcy is False
     assert wynik.ewidencja_transportu is True
-    assert wynik.uproszczona is True
+    assert wynik.uproszczona is False
     assert wynik.wpis_wymagany is True
     assert wynik.obliczenie.ustalenie("wpis_transport").wartosc is True
     assert wynik.sprawozdanie is None

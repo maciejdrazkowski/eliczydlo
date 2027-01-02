@@ -268,7 +268,9 @@ def na_dzien(k: Kontekst, s: Sposob, dzien: date, koniec: date | None) -> Pomysl
     else:
         kroki = tuple(s.kroki[numer - 1] for numer in kroki_zostaja if 1 <= numer <= len(s.kroki))
     if ukryj_wszystko:
-        warunki, ile_daje, za = (), "", ()
+        warunki: tuple[str, ...] = ()
+        ile_daje = ""
+        za: tuple[Argument, ...] = ()
     else:
         warunki, ile_daje, za = s.warunki, s.ile_daje, s.za
 

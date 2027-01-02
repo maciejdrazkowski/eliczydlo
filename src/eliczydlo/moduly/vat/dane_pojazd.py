@@ -7,8 +7,12 @@ from datetime import date
 from decimal import Decimal
 from enum import Enum, auto
 
+from eliczydlo.moduly.vat.dane_wpis import PrawoOdliczenia
 from eliczydlo.silnik.odmowa import Podstawa
 from eliczydlo.silnik.okres import Okres
+
+# Dowód korekty zmiany przeznaczenia zaczyna się tym prefiksem. Po nim wycofanie wpisu odróżnia korektę od zwykłego wpisu.
+PREFIKS_DOWODU_ZMIANY = "KOR-ZMIANA"
 
 
 class PodstawaPelnego(Enum):
@@ -39,6 +43,8 @@ class DanePojazdu:
     przeslanie_jpk: date | None
     # Dzień złożenia VAT-26. None: brak złożenia.
     zlozenie_vat26: date | None
+    # Prawo z ostatniej czynnej zmiany przeznaczenia na dzień, None: bez zmiany. Zmiana ustala udział ponad podstawę.
+    prawo_po_zmianie: PrawoOdliczenia | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,6 +113,17 @@ class ZapiszPojazd:
 class ZapiszVat26:
     pojazd_id: int
     dzien: date
+
+
+@dataclass(frozen=True, slots=True)
+class WycofajPojazd:
+    pojazd_id: int
+
+
+@dataclass(frozen=True, slots=True)
+class WycofajZmiane:
+    zmiana_id: int
+    powod: str
 
 
 @dataclass(frozen=True, slots=True)

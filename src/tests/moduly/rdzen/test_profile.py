@@ -269,6 +269,40 @@ def test_pf11_zmiana_vat_w_zamknietym_miesiacu(tmp_path: Path) -> None:
     assert blad.value.kod == "baza.okno_w_zamknietym_okresie"
 
 
+def test_pf13_zmiana_ksiegi_bez_pola_zaliczek_nie_kasuje_trybu_z_okna(tmp_path: Path) -> None:
+    # Pole „Zaliczki” puste przy tej samej formie nie może zapisać pustego trybu: w oknie zostaje miesięczny.
+    k = _kontekst(tmp_path)
+    usluga_profile.zmien_podatek(
+        k,
+        ZmienPodatek(od=date(2026, 7, 1), forma=Opodatkowanie.SKALA, ksiega=Ksiega.KSIEGI_RACHUNKOWE, zaliczki=None),
+    )
+    pit = na_dzien(k.conn, "profil_pit", date(2026, 7, 1))
+    formy = na_dzien(k.conn, "forma_prawna", date(2026, 7, 1))
+    assert pit["zaliczki"] == "miesieczne"
+    assert formy["ksiega"] == "KSIEGI_RACHUNKOWE"
+
+
+def test_pf14_ta_sama_forma_i_ksiega_bez_zaliczek_to_brak_zmian(tmp_path: Path) -> None:
+    k = _kontekst(tmp_path)
+    with pytest.raises(Odmowa) as blad:
+        usluga_profile.zmien_podatek(
+            k,
+            ZmienPodatek(od=date(2026, 7, 1), forma=Opodatkowanie.SKALA, ksiega=Ksiega.KPIR, zaliczki=None),
+        )
+    assert blad.value.kod == "rdzen.profil_bez_zmian"
+
+
+def test_pf15_zmiana_formy_bez_zaliczek_pokazuje_tryb_w_podgladzie(tmp_path: Path) -> None:
+    # Przy nowej formie pusty tryb zostaje pusty, a podgląd pokazuje, co było i co będzie.
+    k = _kontekst(tmp_path)
+    podglad = usluga_profile.podglad_zmien_podatek(
+        k,
+        ZmienPodatek(od=date(2026, 7, 1), forma=Opodatkowanie.LINIOWY, ksiega=Ksiega.KPIR, zaliczki=None),
+    )
+    assert podglad.bylo == "skala podatkowa, księga: KPiR, zaliczki miesięczne"
+    assert podglad.bedzie == "podatek liniowy, księga: KPiR, bez zaliczek"
+
+
 def test_pf12_spolka_cywilna_z_kpir_na_ksiegi_daje_nowe_okno_forma_prawna(tmp_path: Path) -> None:
     k = _kontekst(tmp_path, forma=Forma.SPOLKA_CYWILNA, ksiega=Ksiega.KPIR)
     wynik = usluga_profile.zmien_podatek(

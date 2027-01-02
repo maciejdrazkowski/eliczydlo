@@ -17,6 +17,7 @@ from eliczydlo.moduly.rdzen.dane_dzialalnosc import (
     ZapisaneZawieszenie,
 )
 from eliczydlo.operacje.deklaracja import (
+    CzynnoscWiersza,
     KolumnaWyniku,
     KrokPotwierdzenia,
     Menu,
@@ -61,12 +62,17 @@ OPERACJE_DZIALALNOSCI: tuple[OperacjaZawieszen, ...] = (
         pola=(),
         wynik=WynikLista(
             kolumny=(
+                KolumnaWyniku("id", "Numer"),
                 KolumnaWyniku("od", "Od"),
                 KolumnaWyniku("ostatni_dzien", "Ostatni dzień", brak="bez końca"),
                 KolumnaWyniku("dzien_wniosku", "Wniosek"),
                 KolumnaWyniku("przychody_kasowo", "Przychody kasowo", brak="brak odpowiedzi"),
             ),
             pusto="Nie ma zawieszeń działalności.",
+            czynnosci=(
+                CzynnoscWiersza("rdzen.wznow", (("zawieszenie_id", "id"),), lambda _wiersz: ""),
+                CzynnoscWiersza("rdzen.zawieszenie_wycofaj", (("zawieszenie_id", "id"),), lambda _wiersz: ""),
+            ),
         ),
         menu=Menu("Firma", 30),
     ),

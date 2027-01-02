@@ -24,6 +24,7 @@ from eliczydlo.moduly.rdzen.dane_dzialalnosc import (
     Zatrudnienie,
     Zawies,
 )
+from eliczydlo.moduly.rdzen.operacje_dzialalnosc import OPERACJE_DZIALALNOSCI
 from eliczydlo.moduly.rdzen.reguly_dzialalnosc import ZAWIESZENIE
 from eliczydlo.moduly.rdzen.usluga import (
     lista_zawieszen,
@@ -34,6 +35,7 @@ from eliczydlo.moduly.rdzen.usluga import (
     zawieszenia,
     zawies,
 )
+from eliczydlo.operacje.deklaracja import KolumnaWyniku, WynikLista
 from eliczydlo.przepisy.zbior import ZbiorPrzepisow, wczytaj
 from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, OkresCech, Opodatkowanie, StatusVat
 from eliczydlo.silnik.kontekst import Kontekst
@@ -235,6 +237,27 @@ def test_d18_nieistniejacy_numer(conn: sqlite3.Connection, przepisy: ZbiorPrzepi
     with pytest.raises(Odmowa) as blad:
         wycofaj_zawieszenie(k, WycofajZawieszenie(999, "Brak."))
     assert blad.value.kod == "rdzen.zawieszenia_nie_ma"
+
+
+def test_lista_pokazuje_numer_do_wznowienia_zawieszenia_bez_konca(conn: sqlite3.Connection, przepisy: ZbiorPrzepisow) -> None:
+    # Przypadek z recenzji r056: zawieszenie od 1.03.2026 bez dnia wznowienia, wznawiane od 1.09.2026 po numerze z listy
+    k = _kontekst(conn, przepisy, JDG)
+    zapisane = zawies(k, _zawies(date(2026, 3, 1), None))
+    (wiersz,) = lista_zawieszen(k, PokazZawieszenia()).wiersze
+    assert wiersz.id == zapisane.id
+    wznow(k, Wznow(wiersz.id, date(2026, 9, 1), None))
+    assert zawieszenia(k, Okres(date(2026, 1, 1), date(2026, 12, 31))) == (Okno(date(2026, 3, 1), date(2026, 8, 31)),)
+
+
+def test_operacja_listy_ma_numer_i_czynnosci_wznowienia_i_wycofania() -> None:
+    lista = next(op for op in OPERACJE_DZIALALNOSCI if op.klucz == "rdzen.zawieszenia")
+    wynik = lista.wynik
+    assert isinstance(wynik, WynikLista)
+    assert wynik.kolumny[0] == KolumnaWyniku("id", "Numer")
+    assert {czynnosc.operacja: czynnosc.z_wiersza for czynnosc in wynik.czynnosci} == {
+        "rdzen.wznow": (("zawieszenie_id", "id"),),
+        "rdzen.zawieszenie_wycofaj": (("zawieszenie_id", "id"),),
+    }
 
 
 def test_opieka_w_spolce_zoo_odmawia(conn: sqlite3.Connection, przepisy: ZbiorPrzepisow) -> None:

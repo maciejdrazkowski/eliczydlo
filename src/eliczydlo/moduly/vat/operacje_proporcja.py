@@ -26,7 +26,7 @@ _POLA = (
     PoleWejscia(nazwa="niereprezentatywna", etykieta="Czy dane roku poprzedniego są niereprezentatywne"),
     PoleWejscia(
         nazwa="szacunkowa",
-        etykieta="Proporcja szacunkowa, tylko przy szacunku",
+        etykieta="Proporcja szacunkowa jako ułamek, np. 0,75; tylko przy szacunku",
         nieobowiazkowe=True,
     ),
     PoleWejscia(nazwa="uproszczenie", etykieta="Czy stosować uproszczenie z art. 90 ust. 10"),

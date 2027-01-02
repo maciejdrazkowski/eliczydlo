@@ -139,6 +139,16 @@ def _inny_tytul(r: Rachunek, d: DaneTytulu, przepisy: tuple[Podstawa, ...], opis
     return _wynik(r, er, _chorobowe(er, d), True, False, opis, przepisy)
 
 
+def _dzialalnosc_ulgowa(r: Rachunek, d: DaneTytulu) -> Obliczenie:
+    # Zlecenie przy działalności ulgowej jest obowiązkowe z obu tytułów, bez względu na podstawę z działalności.
+    przepisy = (SUS_9_2A, SUS_9_4A) if d.prawo_do_emerytury else (SUS_9_2A,)
+    er = Objecie.OBOWIAZKOWE
+    return _wynik(
+        r, er, _chorobowe(er, d), True, False,
+        "Działalność ulgowa: zlecenie obowiązkowe z obu tytułów.", przepisy,
+    )
+
+
 def _dzialalnosc_pelna(r: Rachunek, d: DaneTytulu) -> Obliczenie:
     zlecenie = r.dana("zlecenie", "Podstawa składek z umowy", d.podstawa, Jednostka.ZL)
     prognoza = r.przepis("rdzen.prognozowane_wynagrodzenie")
@@ -181,17 +191,22 @@ def _zlecenie(r: Rachunek, d: DaneTytulu) -> Obliczenie:
     if d.tytul_obcy is TytulObcy.WCZESNIEJSZE_ZLECENIE:
         return _inny_tytul(r, d, (SUS_9_2, SUS_9_2C), "Wcześniejsze zlecenie.")
     if d.tytul_obcy is TytulObcy.DZIALALNOSC and d.dzialalnosc_ulgowa:
-        return _inny_tytul(r, d, (SUS_9_2A, SUS_9_2C), "Działalność ulgowa.")
-    if d.tytul_obcy is TytulObcy.DZIALALNOSC:
+        return _dzialalnosc_ulgowa(r, d)
+    if d.tytul_obcy is TytulObcy.DZIALALNOSC and not d.prawo_do_emerytury:
         return _dzialalnosc_pelna(r, d)
     return _pozostale(r, d)
 
 
 def _pozostale(r: Rachunek, d: DaneTytulu) -> Obliczenie:
-    # Osoba z prawem do emerytury bez etatu podlega obowiązkowo z art. 9 ust. 4a, a pozostałe z art. 6 ust. 1 pkt 4.
+    # Zleceniobiorca z prawem do emerytury albo renty podlega obowiązkowo z art. 9 ust. 4a, także przy działalności.
+    # Pozostali bez innego tytułu podlegają z art. 6 ust. 1 pkt 4.
     przepisy = (SUS_9_4A, SUS_6_1_4) if d.prawo_do_emerytury else (SUS_6_1_4,)
     er = Objecie.OBOWIAZKOWE
-    return _wynik(r, er, _chorobowe(er, d), True, False, "Zlecenie bez innego tytułu: ubezpieczenia obowiązkowe.", przepisy)
+    if d.tytul_obcy is TytulObcy.DZIALALNOSC:
+        opis = "Zlecenie przy działalności osoby z prawem do emerytury albo renty: ubezpieczenia obowiązkowe."
+    else:
+        opis = "Zlecenie bez innego tytułu: ubezpieczenia obowiązkowe."
+    return _wynik(r, er, _chorobowe(er, d), True, False, opis, przepisy)
 
 
 def tytul_ubezpieczen(r: Rachunek, d: DaneTytulu) -> Obliczenie:

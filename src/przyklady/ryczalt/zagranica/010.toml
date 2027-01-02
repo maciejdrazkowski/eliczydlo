@@ -2,7 +2,7 @@ opis = "Najem z limitem małżonków 200 000: doliczenie 0."
 na_dzien = 2026-12-31
 
 [[pominiete]]
-pole = "przychod_razem"
+pole = "przychod_przed_odliczeniami"
 powod = "Przychód razem wchodzi tylko do podziału ryczałtu na kraje, a tu nie ma odliczenia."
 podstawy = []
 
@@ -24,7 +24,7 @@ vat = "ZWOLNIONY"
 
 [dane]
 ryczalt = "10000.00"
-przychod_razem = "100000.00"
+przychod_przed_odliczeniami = "100000.00"
 punkt4_dzialalnosci = "0.00"
 punkt4_najmu = "100000.00"
 limit_malzonkow = true
@@ -310,16 +310,9 @@ wynik = "0.00"
 podstawy = [3]
 
 [[rachunek]]
-krok = "roznica_do_ulgi"
-dzialanie = "roznica"
-z = ["krok.suma_roznic", "krok.doliczenie.D"]
-wynik = "0.00"
-podstawy = [6]
-
-[[rachunek]]
 krok = "roznica_nieujemna"
 dzialanie = "wieksza"
-z = ["krok.roznica_do_ulgi", "krok.zero"]
+z = ["krok.suma_roznic", "krok.zero"]
 wynik = "0.00"
 podstawy = []
 
@@ -345,18 +338,6 @@ abolicja = "0.00"
 [autor]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B118"
-dzien = 2027-01-02
-skrot = "df1516f6583bf47a85c6b5d292f1d02bdf1d5e2e505d068ad0077f73f1d23be8"
-podstawy = ["DU/1991/350 art. 27 ust. 8 pkt 1-3", "DU/1998/930 art. 12 ust. 12", "DU/1998/930 art. 12 ust. 1 pkt 4", "DU/1998/930 art. 12 ust. 13-14"]
-rachunek = "NAJEM_PRYWATNY: T=100000.00+100000.00=200000.00; próg 200000; R(T)=17000.00000 (stawka nadwyżki 0.125); s=0.085; s*D=8500.00000; R(D)=8500.00000; doliczenie=0.00000"
-
-[sprawdzenie.wynik]
-"doliczenie" = "0.00"
-"odliczenie_zagraniczne" = "0.00"
-"abolicja" = "0.00"
 
 [uzgodnienie]
 sesja = "0-Main"

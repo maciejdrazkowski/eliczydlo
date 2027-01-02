@@ -52,7 +52,8 @@ class DaneZmianyZasady:
     nowa: ZasadaKursu
     # Początek okna obecnej zasady. Bez okna na dzień wniosku usługa podaje dzień wniosku.
     obecna_od: date
-    byla_dochodowa: bool
+    # Pierwszy dzień po ostatniej zasadzie dochodowej, None, gdy zasady dochodowej jeszcze nie było.
+    poczatek_po_dochodowej: date | None
     wniosek: date
 
 

@@ -74,6 +74,10 @@ class _Przepisy:
             podstawy=(Podstawa(eli="DU/2020/1", jednostka="art. 1"),),
         )
 
+    def tabela(self, klucz: str, dzien: date) -> Tabela:
+        # Stawka próbna nie jest tabelą, więc zły klucz to KeyError jak w `Przepisy`.
+        raise KeyError(klucz)
+
 
 def _przyklad(nr: str, podstawa: Decimal, podatek: Decimal) -> Przyklad:
     """Przykład z ręcznie policzonym wynikiem: podatek to podstawa razy stawka 0."""
@@ -204,6 +208,7 @@ def _kod_w_tabeli(r: Rachunek, d: _DaneKodu) -> Obliczenie:
         raise Odmowa(
             kod="prob.kod_nieznany", komunikat="Nie ma takiego kodu.", co_dalej="Wybierz kod z listy.", pole="kod"
         )
+    r.ustal("kod", "Kod", d.kod, "Kod jest w tabeli.", ())
     return r.wynik()
 
 

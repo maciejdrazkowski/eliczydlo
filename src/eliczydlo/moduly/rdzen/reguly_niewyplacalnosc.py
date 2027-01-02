@@ -221,7 +221,7 @@ def _zwolniony(r: Rachunek, d: DaneOdpowiedzialnosci) -> bool:
     # Każdy warunek ma własne ustalenie, żeby ślad pokazał, który z nich zwolnił członka zarządu.
     match d.rodzaj:
         case RodzajDlugu.CYWILNY:
-            warunki = (
+            warunki: tuple[_Warunek, ...] = (
                 _Warunek(
                     "wniosek_w_czasie",
                     "Wniosek o upadłość zgłoszony w czasie",
@@ -307,11 +307,13 @@ def odpowiedzialnosc_zarzadu(r: Rachunek, d: DaneOdpowiedzialnosci) -> Obliczeni
         "Egzekucja z majątku spółki okazała się bezskuteczna.",
         przepisy,
     )
+    # Pole mówi, czy dług przypada na czas pełnienia funkcji, a nie kiedy przyszła egzekucja.
+    # Przy długu podatkowym liczy się termin płatności (art. 116 § 2 Ordynacji), przy cywilnym powstanie zobowiązania.
     r.ustal(
         "w_kadencji",
-        "Bezskuteczna egzekucja stwierdzona w kadencji członka zarządu",
+        "Dług przypada na czas pełnienia funkcji członka zarządu",
         d.w_kadencji,
-        "Bezskuteczna egzekucja została stwierdzona w czasie kadencji członka zarządu.",
+        "Dług przypada na czas pełnienia funkcji: termin płatności upływał w tym czasie albo zobowiązanie wtedy istniało.",
         przepisy,
     )
     if not d.egzekucja_bezskuteczna:
@@ -326,7 +328,7 @@ def odpowiedzialnosc_zarzadu(r: Rachunek, d: DaneOdpowiedzialnosci) -> Obliczeni
         do_zaplaty = r.zero(
             "do_zaplaty",
             "Do zapłaty",
-            "Bezskuteczna egzekucja nie nastąpiła w czasie kadencji członka zarządu.",
+            "Dług nie przypada na czas pełnienia funkcji członka zarządu.",
             przepisy,
             (kwota,),
         )

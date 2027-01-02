@@ -36,14 +36,3 @@ dzien = 2027-01-02
 eli = "DU/1998/930"
 jednostka = "art. 8 ust. 2"
 cytat = "uzyska z tej działalności przychody ze sprzedaży towarów handlowych lub wyrobów lub ze świadczenia usług na rzecz byłego lub obecnego pracodawcy"
-
-[sprawdzenie]
-sesja = "B47"
-dzien = 2027-01-02
-skrot = "5e1e5db31567836808f46ec71be54be303bc0484d79be6b689f6a34822979fcd"
-podstawy = ["DU/1998/930 art. 8 ust. 2"]
-rachunek = "Brak danej czynnosci_ze_stosunku_pracy: nie wiadomo, czy art. 8 ust. 2 wyłącza ryczałt."
-
-[sprawdzenie.odmowa]
-kod = "ryczalt.brak_odpowiedzi"
-pole = "czynnosci_ze_stosunku_pracy"

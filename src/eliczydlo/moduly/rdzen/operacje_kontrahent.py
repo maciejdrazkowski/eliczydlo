@@ -67,7 +67,13 @@ OPERACJE_KONTRAHENTOW: tuple[OperacjaKontrahenta, ...] = (
             czynnosci=(
                 CzynnoscWiersza(
                     operacja="rdzen.kontrahent_zmien",
-                    z_wiersza=(("id", "id"),),
+                    # Formularz zmiany pokazuje zapisane dane, żeby zapis bez zmiany nie kasował adresu ani powiązania
+                    z_wiersza=(
+                        ("id", "id"),
+                        ("nazwa", "nazwa"),
+                        ("adres", "adres"),
+                        ("powiazany", "powiazany"),
+                    ),
                     blokada=_bez_blokady,
                 ),
                 CzynnoscWiersza(

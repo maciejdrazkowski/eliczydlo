@@ -37,3 +37,17 @@ urzad = "F"
 [autor]
 sesja = "558-G4-PitC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B143"
+dzien = 2027-01-02
+skrot = "22d39476596f5f8129febb952ea1be7d9b131a9f3e38e16d5a7af2faaf16afee"
+podstawy = ["DU/1991/350 art. 45 ust. 1", "DU/1991/350 art. 45 ust. 1b"]
+rachunek = "Rezydencja POLSKA: urząd właściwy w dniu złożenia zeznania = F."
+
+[sprawdzenie.ustalenia]
+"urzad" = "F"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 45 ust. 1."

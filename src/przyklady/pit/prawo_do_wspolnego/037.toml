@@ -1,0 +1,121 @@
+opis = "Małżonkowie, ślub 15.06.2026, ale intercyza przed ślubem: wspólności majątkowej nie ma, więc sam ślub w roku nie daje prawa do wspólnego rozliczenia."
+na_dzien = 2026-12-31
+brak = ["zgon", "zeznanie", "nierezydent"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+sposob = "MALZONKOWIE"
+rok = "2026"
+slub = 2026-06-15
+wspolnosc = false
+stan_samotny = false
+wychowuje_z_drugim_rodzicem = false
+dzieci = []
+liniowy_lub_ryczalt = false
+tonazowy_lub_okretowy = false
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 2"
+cytat = "mogą być, z zastrzeżeniem ust. 8, na wspólny wniosek wyrażony w zeznaniu podatkowym, opodatkowani łącznie od sumy swoich dochodów"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 2 pkt 2"
+cytat = "od dnia zawarcia związku małżeńskiego do ostatniego dnia roku podatkowego"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 8 pkt 1"
+cytat = "a) art. 30c lub"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 8 pkt 2"
+cytat = "podlega opodatkowaniu na zasadach wynikających z ustawy z dnia 24 sierpnia 2006 r. o podatku tonażowym"
+
+[[pominiete]]
+pole = "sposob"
+powod = "wybiera gałąź małżonków, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "rok"
+powod = "czytany jako rok wspólności, w tym przykładzie sam ślub go wyznacza"
+podstawy = []
+
+[[pominiete]]
+pole = "stan_samotny"
+powod = "czytany tylko przy samotnym rodzicu"
+podstawy = []
+
+[[pominiete]]
+pole = "wychowuje_z_drugim_rodzicem"
+powod = "czytany tylko przy samotnym rodzicu"
+podstawy = []
+
+[[pominiete]]
+pole = "dzieci"
+powod = "czytane tylko przy samotnym rodzicu"
+podstawy = []
+
+[[rachunek]]
+krok = "slub_w_roku"
+dzialanie = "ustal"
+z = ["dane.slub", "dane.rok"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "wspolnosc"
+dzialanie = "ustal"
+z = ["dane.wspolnosc"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "liniowy_lub_ryczalt"
+dzialanie = "ustal"
+z = ["dane.liniowy_lub_ryczalt"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "tonazowy_lub_okretowy"
+dzialanie = "ustal"
+z = ["dane.tonazowy_lub_okretowy"]
+wynik = false
+podstawy = [4]
+
+[[rachunek]]
+krok = "przysluguje"
+dzialanie = "ustal"
+z = ["krok.wspolnosc", "krok.liniowy_lub_ryczalt", "krok.tonazowy_lub_okretowy"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+przysluguje = false
+
+[autor]
+sesja = "102-U1-Pit2"
+dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B141"
+dzien = 2027-01-02
+skrot = "d26b9a93c23deb36d40a976064dd035c6cc19433516d40dcc007b1886235a801"
+podstawy = ["DU/1991/350 art. 6 ust. 2 pkt 1 albo 2"]
+rachunek = "brak wspólności majątkowej w roku (art. 6 ust. 2); zawarcie małżeństwa 2026-06-15 w roku: wspólne rozliczenie od tej daty do końca roku (ust. 2 pkt 2)"
+
+[sprawdzenie.ustalenia]
+"przysluguje" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 6 ust. 2; DU/1991/350 art. 6 ust. 2 pkt 2; DU/1991/350 art. 6 ust. 8 pkt 1; DU/1991/350 art. 6 ust. 8 pkt 2. Tylko drugi rachunek podaje: DU/1991/350 art. 6 ust. 2 pkt 1 albo 2."

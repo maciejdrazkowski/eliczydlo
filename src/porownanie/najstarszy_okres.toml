@@ -5,6 +5,7 @@ pit = 2025-01-01
 ryczalt = 2025-01-01
 kpir = 2025-01-01
 vat = 2025-01-01
+# KSeF: obowiązek od 1.02.2026 (faktury.obowiazek_ksef, DU/2023/1598 art. 23), więc najstarszy okres faktur to ten dzień.
 faktury = 2026-02-01
 bank = 2025-01-01
 place = 2025-01-01

@@ -1,5 +1,5 @@
 # plan N11-2-9, wiersz 9-09, własna korekta bez korekty organu
-opis = "Własna korekta podatnika bez korekty organu kończy brak odsetek w dniu tej korekty."
+opis = "Własna korekta podatnika poprawiająca błąd urzędu, bez korekty organu, kończy brak odsetek w dniu tej korekty."
 na_dzien = 2027-04-30
 brak = ["doreczono_korekte"]
 
@@ -10,6 +10,7 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
+korekta_poprawia_blad_organu = true
 termin_platnosci = 2027-04-30
 wlasna_korekta = 2027-05-12
 
@@ -54,6 +55,13 @@ krok = "bez_odsetek_od"
 dzialanie = "przesun:DNI"
 z = ["krok.termin_platnosci", "krok.jeden"]
 wynik = 2027-05-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "blad_urzedu"
+dzialanie = "ustal"
+z = ["dane.korekta_poprawia_blad_organu"]
+wynik = true
 podstawy = [1]
 
 [[rachunek]]

@@ -149,13 +149,27 @@ def daty(k: Kontekst, faktura_id: int) -> Obliczenie:
     return policz(DATY, dane, cechy=k.firma.na_dzien(dzien), na_dzien=dzien, przepisy=k.przepisy)
 
 
+def _przyczyna(k: Kontekst, wiersz: baza.WierszFaktury) -> WierszKomunikatu | None:
+    """Komunikat, z którego liczy się termin. Cofnięty zastępuje czynny tego rodzaju na dzień wystawienia."""
+    if wiersz.komunikat_id is None:
+        return None
+    przyczyna = baza.komunikat(k.conn, wiersz.komunikat_id)
+    if przyczyna is None or baza.jest_czynny(k.conn, przyczyna.id):
+        return przyczyna
+    # Faktury nie przepina się na inny komunikat, więc zastępcę szuka się po rodzaju i dniu wystawienia.
+    return baza.czynny_na_dzien(k.conn, przyczyna.rodzaj, data_wystawienia(wiersz))
+
+
 def _kolejne(k: Kontekst, wiersz: baza.WierszFaktury) -> tuple[WierszKomunikatu, ...]:
     """Czynne awarie zamieszczone od wystawienia, bez przyczyny. Kolejność jak w bazie: po dniu zamieszczenia."""
     dzien = data_wystawienia(wiersz)
+    przyczyna = _przyczyna(k, wiersz)
     return tuple(
         komunikat
         for komunikat in baza.czynne_komunikaty(k.conn)
-        if komunikat.rodzaj in _RODZAJE_AWARII and komunikat.zamieszczono >= dzien and komunikat.id != wiersz.komunikat_id
+        if komunikat.rodzaj in _RODZAJE_AWARII
+        and komunikat.zamieszczono >= dzien
+        and (przyczyna is None or komunikat.id != przyczyna.id)
     )
 
 
@@ -164,10 +178,8 @@ def _termin_doslania(
 ) -> Obliczenie | None:
     """Wynik reguły dosłania. None, gdy przyczyna jeszcze trwa, bo wtedy granicy nie ma."""
     tryb = _TRYB_DOSLANIA[sposob_faktury(wiersz)]
-    koniec: date | None = None
-    if wiersz.komunikat_id is not None:
-        przyczyna = baza.komunikat(k.conn, wiersz.komunikat_id)
-        koniec = None if przyczyna is None else przyczyna.zakonczono
+    przyczyna = _przyczyna(k, wiersz)
+    koniec = None if przyczyna is None else przyczyna.zakonczono
     dane = DaneDoslania(
         tryb=tryb,
         koniec_przyczyny=koniec,

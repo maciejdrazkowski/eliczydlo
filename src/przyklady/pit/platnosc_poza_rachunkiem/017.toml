@@ -35,7 +35,7 @@ id = "brz"
 klucz = "pit.platnosci_brzmienie_2027"
 wartosc = false
 dzien = 2026-06-10
-podstawy = [2]
+podstawy = [4]
 
 [[rachunek]]
 krok = "przez_rachunek_wymagane"
@@ -56,93 +56,93 @@ krok = "brzmienie"
 dzialanie = "przyjmij"
 z = ["okres.brz"]
 wynik = false
-podstawy = [2]
+podstawy = [4]
 
 [[rachunek]]
 krok = "naruszenie"
 dzialanie = "ustal"
 z = ["dane.adnotacja_podzielonej", "dane.zaplacono_podzielona"]
 wynik = "BEZ_PODZIELONEJ"
-podstawy = [3]
+podstawy = [2]
 
 [[rachunek]]
 krok = "dzien_korekty"
 dzialanie = "koniec_miesiaca"
 z = ["na_dzien"]
 wynik = 2026-06-30
-podstawy = [4]
+podstawy = [3]
 
 [[rachunek]]
 krok = "udzial"
 dzialanie = "iloraz"
 z = ["dane.platnosc", "dane.wartosc_transakcji"]
 wynik = "1"
-podstawy = [5]
+podstawy = [4]
 
 [[rachunek]]
 krok = "czesc_kosztu"
 dzialanie = "iloczyn"
 z = ["dane.koszt_transakcji", "krok.udzial"]
 wynik = "20000.00"
-podstawy = [5]
+podstawy = [4]
 
 [[rachunek]]
 krok = "kwota_wylaczona"
 dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
 z = ["krok.czesc_kosztu"]
 wynik = "20000.00"
-podstawy = [5]
+podstawy = [4]
 
 [[rachunek]]
 krok = "koszt_zaliczony"
 dzialanie = "ustal"
 z = ["dane.zaliczono_do_kosztow"]
 wynik = true
-podstawy = [4]
+podstawy = [3]
 
 [[rachunek]]
 krok = "zmniejszenie_kosztow"
 dzialanie = "mniejsza"
 z = ["krok.kwota_wylaczona", "dane.koszty_okresu"]
 wynik = "20000.00"
-podstawy = [4]
+podstawy = [3]
 
 [[rachunek]]
 krok = "zwiekszenie_przychodu"
 dzialanie = "roznica"
 z = ["krok.kwota_wylaczona", "krok.zmniejszenie_kosztow"]
 wynik = "0.00"
-podstawy = [4]
+podstawy = [3]
 
 [[pominiete]]
 pole = "data_faktury"
 powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [5]
+podstawy = [4]
 
 [[pominiete]]
 pole = "przez_rachunek"
 powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [5]
+podstawy = [4]
 
 [[pominiete]]
 pole = "rachunek_w_wykazie"
 powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [5]
+podstawy = [4]
 
 [[pominiete]]
 pole = "rachunek_banku"
 powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [5]
+podstawy = [4]
 
 [[pominiete]]
 pole = "rozlicza_nabywca"
 powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [5]
+podstawy = [4]
 
 [[pominiete]]
 pole = "po_platnosci"
 powod = "w tym stanie faktycznym ta dana nie wchodzi do rachunku, bo wynik zależy od innego pola"
-podstawy = [5]
+podstawy = [4]
 
 [wynik]
 kwota_wylaczona = "20000.00"
@@ -156,11 +156,6 @@ naruszenie = "BEZ_PODZIELONEJ"
 eli = "DU/2018/646"
 jednostka = "art. 19 pkt 2"
 cytat = "jednorazowa wartość transakcji, bez względu na liczbę wynikających z niej płatności, przekracza 15 000 zł"
-
-[[podstawa]]
-eli = "DU/2026/1371"
-jednostka = "art. 3 ust. 2"
-cytat = "Do płatności wynikającej z faktury wystawionej przed dniem 1 stycznia 2027 r. mają zastosowanie przepisy art. 22p ustawy zmienianej w art. 1, w brzmieniu dotychczasowym"
 
 [[podstawa]]
 eli = "DU/1991/350"
@@ -181,12 +176,16 @@ cytat = "została dokonana bez pośrednictwa rachunku płatniczego"
 sesja = "263-E11-Pit-ZleDlugi"
 dzien = 2027-01-02
 
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 22p ust. 1; DU/2018/646 art. 19 pkt 2; DU/2026/1371 art. 3 ust. 2. Tylko drugi rachunek podaje: DU/1991/350 art. 22p ust. 1 pkt 3; DU/2018/646 art. 19 pkt 1–2."
+
 [sprawdzenie]
-sesja = "B34"
+sesja = "B140"
 dzien = 2027-01-02
-skrot = "7f3f6ec5e0498d8d06c46e6cd93ad44f0efe720fb624e73a7c405e4d44fa0d3e"
-podstawy = ["DU/1991/350 art. 22p ust. 1 pkt 3", "DU/1991/350 art. 22p ust. 2", "DU/2018/646 art. 19 pkt 1–2"]
-rachunek = "koszt 20000.00 × płatność poza rachunkiem 24600.00 / wartość transakcji 24600.00 = 20000.00; koszty okresu 50000.00: zmniejszenie 20000.00, zwiększenie przychodu 0.00."
+skrot = "877361d75382254f2c4b0f2406ecccbeca2e4dfbc8d48a85b4a07f920420c987"
+podstawy = ["DU/1991/350 art. 22p ust. 1 pkt 3, ust. 2 pkt 1", "DU/2018/646 art. 19 pkt 1-2"]
+rachunek = "adnotacja MPP = true, zapłacono w MPP = false => pkt 3; koszt 20000.00 x 24600.00 / 24600.00 = 20000.00; brak wyjątku z ust. 4 dla pkt 3; koszty okresu 50000.00 >= 20000.00 => zmniejszenie 20000.00, przychód 0.00"
 
 [sprawdzenie.wynik]
 "kwota_wylaczona" = "20000.00"
@@ -195,7 +194,3 @@ rachunek = "koszt 20000.00 × płatność poza rachunkiem 24600.00 / wartość t
 
 [sprawdzenie.ustalenia]
 "naruszenie" = "BEZ_PODZIELONEJ"
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 22p ust. 1; DU/2018/646 art. 19 pkt 2; DU/2026/1371 art. 3 ust. 2. Tylko drugi rachunek podaje: DU/1991/350 art. 22p ust. 1 pkt 3; DU/2018/646 art. 19 pkt 1–2."

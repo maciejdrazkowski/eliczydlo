@@ -3,15 +3,16 @@
 Stara tabela `informacja_pit` nie ma osoby, więc w spółce cywilnej wiersz nie wie, czyj jest.
 Przeniesienie pyta o osobę sprawą `pit_wskaz_wspolnika` i nie przypisuje wiersza samo.
 Nowa tabela nie ma kolumny `dochod`, więc gdy stary dochód różni się od przychodu minus kosztów,
-decyduje sprawa `pit_informacja_dochod`, a przyjętą różnicę zapisuje się w `przyjete`.
+informacja się odmawia. Kwoty nie przyjmuje się jako różnicy, a poprawę robi się w starym programie.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from decimal import Decimal
 
 from eliczydlo.przeniesienie import wartosci as odczyt
-from eliczydlo.przeniesienie.cel import Cel, Pochodzenie, id_sprawy
+from eliczydlo.przeniesienie.cel import Cel, Pochodzenie
 from eliczydlo.przeniesienie.chwila import na_utc
 from eliczydlo.przeniesienie.ladowanie import Faza, Ladowanie
 from eliczydlo.przeniesienie.wartosci import wiersz_starej
@@ -21,9 +22,8 @@ TABELA = "informacja_pit"
 # Migracja 0046 wpisywała czas z `datetime('now')`, czyli UTC bez strefy, więc strefę dopisuje się przy przenoszeniu.
 MIGRACJA_UTWORZONO = "0046"
 SPRAWA_WSPOLNIKA = "pit_wskaz_wspolnika"
-SPRAWA_DOCHOD = "pit_informacja_dochod"
-WYBOR_WYLICZONY = "przyjmij_wyliczony"
 _FORMA_SPOLKI_CYWILNEJ = "sp_cywilna"
+_ROLA_WLASCICIELA = "wlasciciel"
 # Długość NIP ma CHECK w nowej tabeli. Sprawdzenie cyfry kontrolnej zostawia się liście, bo stare NIP-y przechodzą bez zmian.
 _DLUGOSC_NIP = 10
 _KOD_ODRZUCENIA = "przeniesienie.zapis_odrzucony"
@@ -41,7 +41,7 @@ def _przenies_wiersz(
     c: Cel,
     w: Mapping[str, int | float | str | bytes | None],
     spolka_cywilna: bool,
-    osoby: tuple[str, ...],
+    osoby: tuple[tuple[str, str], ...],
 ) -> None:
     nr = odczyt.calkowita("id", w["id"])
     zrodla = (Pochodzenie(TABELA, str(nr)),)
@@ -66,29 +66,37 @@ def _przenies_wiersz(
         return
     utworzono = na_utc(utworzono_stare, MIGRACJA_UTWORZONO)
 
-    dochod_roznica = dochod != przychod - koszty
-    # Oba pytania zadaje się od razu, żeby raport pokazał wszystkie sprawy tej informacji naraz.
     osoba_wybor: str | None = None
     if spolka_cywilna:
+        if not osoby:
+            c.odmowa(
+                _KOD_ODRZUCENIA,
+                zrodla,
+                f"Spółka cywilna nie ma żadnej osoby, której można przypisać informację płatnika {platnik_nazwa}, "
+                f"NIP {platnik_nip}, rok {rok}. Lista osób z rolą właściciela jest pusta.",
+                "Sprawdź w raporcie, czy właściciel spółki jest przeniesiony. Uzupełnij go w starym programie "
+                "w kartotece osób i ponów przeniesienie. Stary plik zostaje bez zmian.",
+            )
+            return
         osoba_wybor = c.sprawa(
             SPRAWA_WSPOLNIKA,
             zrodla,
-            "Której osoby dotyczy ta informacja? Stary program nie zapisywał osoby przy informacji.",
-            osoby,
+            _opis_wspolnika(platnik_nazwa, rok, przychod, osoby),
+            tuple(nr for nr, _ in osoby),
         )
-    dochod_wybor: str | None = None
-    if dochod_roznica:
-        dochod_wybor = c.sprawa(
-            SPRAWA_DOCHOD,
+    if dochod != przychod - koszty:
+        c.odmowa(
+            _KOD_ODRZUCENIA,
             zrodla,
-            "Dochód z dawnego programu różni się od przychodu minus kosztów. Przyjąć wyliczony?",
-            (WYBOR_WYLICZONY,),
+            f"Informacja płatnika {platnik_nazwa}, NIP {platnik_nip}, rok {rok}: dochód {_zl(dochod)} zł, "
+            f"a przychód {_zl(przychod)} zł minus koszty {_zl(koszty)} zł daje {_zl(przychod - koszty)} zł.",
+            "Popraw dochód w tej informacji w starym programie, tak by był równy przychodowi minus kosztom, "
+            "i ponów przeniesienie. Stary plik zostaje bez zmian.",
         )
-    if (spolka_cywilna and osoba_wybor is None) or (dochod_roznica and dochod_wybor is None):
-        # Bez odpowiedzi wiersz zostaje w sprawach, a nie trafia do bazy z domyślną osobą albo kwotą.
         return
-    if dochod_roznica:
-        c.przyjmij_roznice(zrodla[0], "dochod", id_sprawy(SPRAWA_DOCHOD, zrodla))
+    if spolka_cywilna and osoba_wybor is None:
+        # Bez odpowiedzi wiersz zostaje w sprawach, a nie trafia do bazy z domyślną osobą.
+        return
     osoba_id = None if osoba_wybor is None else int(osoba_wybor)
     c.wstaw(
         TABELA,
@@ -113,14 +121,35 @@ def _przenies_wiersz(
     )
 
 
-def _osoby_do_wyboru(z: Zrodlo, c: Cel) -> tuple[str, ...]:
+def _osoby_do_wyboru(z: Zrodlo, c: Cel) -> tuple[tuple[str, str], ...]:
     # Osoby z kartoteki już są w `c` z fazy KARTOTEKI. Ich numery w nowej bazie są odpowiedziami sprawy.
-    wynik: list[str] = []
+    # Wspólnikiem spółki cywilnej jest tylko właściciel, więc pracownik i osoba współpracująca odpadają.
+    wynik: list[tuple[str, str]] = []
     for w in z.wiersze("ubezpieczony"):
+        if odczyt.tekst(w["rola"]) != _ROLA_WLASCICIELA:
+            continue
         nowe = c.nowe_id(Pochodzenie("ubezpieczony", str(w["id"])), "osoba")
         if nowe is not None:
-            wynik.append(str(nowe))
+            wynik.append((str(nowe), _nazwa_osoby(w)))
     return tuple(wynik)
+
+
+def _opis_wspolnika(platnik: str, rok: int, przychod: int, osoby: tuple[tuple[str, str], ...]) -> str:
+    legenda = ", ".join(f"{nr} = {nazwa}" for nr, nazwa in osoby)
+    return (
+        f"Której osoby dotyczy informacja PIT-11 płatnika {platnik} za {rok} r. z przychodem {_zl(przychod)} zł? "
+        f"Stary program nie zapisywał osoby przy informacji. Legenda, numer = imię i nazwisko: {legenda}."
+    )
+
+
+def _nazwa_osoby(w: Mapping[str, int | float | str | bytes | None]) -> str:
+    imie = odczyt.tekst(w["imie"]) or ""
+    nazwisko = odczyt.tekst(w["nazwisko"]) or ""
+    return f"{imie} {nazwisko}".strip()
+
+
+def _zl(grosze: int) -> str:
+    return f"{Decimal(grosze) / 100:.2f}"
 
 
 def _forma_prawna(z: Zrodlo) -> str | None:

@@ -318,17 +318,29 @@ def test_druga_proba_po_zakonczonej_przechodzi_a_druga_otwarta_odrzucona(
 
 
 # Kolejność parametrów jest ta sama dla obu tabel: id, kwota_gr, rodzaj_zapisu, koryguje_id,
-# powod_korekty. `id` NULL daje wiersz z numerem z bazy, a podany id zastępuje wiersz.
+# powod_korekty. `id` NULL daje wiersz z numerem z bazy, a podany id zastępuje wiersz. Zaplata ma
+# jeszcze `faktura_sprzedazy_id` po `id`, bo CHECK wymaga dokładnie jednej faktury (sprzedaży albo zakupu).
 _ZAPIS_SQL: dict[str, str] = {
     "wplata": (
         "INSERT INTO wplata (id, rodzaj, data, okres, kwota_gr, rodzaj_zapisu, koryguje_id, "
         "powod_korekty, utworzono) VALUES (?, 'podatek', '2027-01-10', '2027-01', ?, ?, ?, ?, 'T')"
     ),
     "zaplata": (
-        "INSERT INTO zaplata (id, data, kwota_gr, waluta, sposob, rodzaj_zapisu, koryguje_id, "
-        "powod_korekty, utworzono) VALUES (?, '2027-01-10', ?, 'PLN', 'wyciag', ?, ?, ?, 'T')"
+        "INSERT INTO zaplata (id, faktura_sprzedazy_id, data, kwota_gr, waluta, sposob, rodzaj_zapisu, koryguje_id, "
+        "powod_korekty, utworzono) VALUES (?, ?, '2027-01-10', ?, 'PLN', 'wyciag', ?, ?, ?, 'T')"
     ),
 }
+
+
+def _faktura_sprzedazy(conn: sqlite3.Connection) -> int:
+    # Szkic sprzedaży wystarcza jako cel klucza obcego zaplaty, bo zatwierdzenie tu nie jest potrzebne.
+    kursor = conn.execute(
+        "INSERT INTO faktura_sprzedazy (seria, rodzaj, sprzedawca_nip, nabywca_rodzaj_id, nabywca_kraj, waluta, "
+        "tryb_vat, usluga_budowlana, usluga_okresowa, faktura_do_paragonu, posrednik, potwierdzenie_wywozu, "
+        "potwierdzono_9a, sumy_z_pozycji, utworzono) VALUES ('FV', 'VAT', '1234563218', 'nip', 'PL', 'PLN', 'vat', "
+        "0, 0, 0, 0, 0, 0, 0, 'T')"
+    )
+    return int(kursor.lastrowid or 0)
 
 
 def _zapis(
@@ -340,11 +352,15 @@ def _zapis(
     koryguje_id: int | None = None,
     powod: str | None = None,
     zastap: bool = False,
+    faktura_id: int | None = None,
 ) -> None:
     sql = _ZAPIS_SQL[tabela]
     if zastap:
         sql = sql.replace("INSERT INTO", "INSERT OR REPLACE INTO", 1)
-    conn.execute(sql, (id_, kwota_gr, rodzaj_zapisu, koryguje_id, powod))
+    if tabela == "zaplata":
+        conn.execute(sql, (id_, faktura_id, kwota_gr, rodzaj_zapisu, koryguje_id, powod))
+    else:
+        conn.execute(sql, (id_, kwota_gr, rodzaj_zapisu, koryguje_id, powod))
 
 
 @pytest.mark.parametrize("tabela", ["wplata", "zaplata"])
@@ -352,11 +368,12 @@ def test_poprawka_po_stornie_przechodzi_a_drugie_storno_i_zamiana_odrzucone(
     tmp_path: Path, tabela: str
 ) -> None:
     conn = _pelne_migracje(tmp_path)
-    _zapis(conn, tabela, None, 100000, "pierwotny")
-    _zapis(conn, tabela, None, -100000, "storno", 1, "Pomyłka")
-    _zapis(conn, tabela, None, 120000, "poprawka", 1, "Poprawiona kwota")
+    faktura_id = _faktura_sprzedazy(conn)
+    _zapis(conn, tabela, None, 100000, "pierwotny", faktura_id=faktura_id)
+    _zapis(conn, tabela, None, -100000, "storno", 1, "Pomyłka", faktura_id=faktura_id)
+    _zapis(conn, tabela, None, 120000, "poprawka", 1, "Poprawiona kwota", faktura_id=faktura_id)
 
     with pytest.raises(sqlite3.IntegrityError, match="baza.podmiana"):
-        _zapis(conn, tabela, None, -100000, "storno", 1, "Pomyłka")
+        _zapis(conn, tabela, None, -100000, "storno", 1, "Pomyłka", faktura_id=faktura_id)
     with pytest.raises(sqlite3.IntegrityError, match="baza.podmiana"):
-        _zapis(conn, tabela, 2, -100000, "storno", 1, "Pomyłka", zastap=True)
+        _zapis(conn, tabela, 2, -100000, "storno", 1, "Pomyłka", zastap=True, faktura_id=faktura_id)

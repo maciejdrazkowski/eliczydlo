@@ -35,6 +35,7 @@ from eliczydlo.moduly.rdzen import usluga_zlozenia as rdzen_zlozenia
 from eliczydlo.moduly.rdzen.dane_zlozenia import KanalZlozenia, StatusZlozenia, Zlozenie
 from eliczydlo.silnik import dziennik
 from eliczydlo.silnik.baza import okno
+from eliczydlo.silnik.baza.bledy import jako_odmowa
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
@@ -220,9 +221,10 @@ def popraw_profil(k: Kontekst, p: PoprawProfil) -> WynikZapisu:
                 co_dalej="Wybierz ustawienie z listy.",
                 pole="profil_id",
             )
+        _przesun_poczatek(k.conn, przed, p.od)
         k.conn.execute(
-            "UPDATE profil_cit SET od = ?, status = ?, zaliczki = ?, podstawa = ? WHERE id = ?",
-            (p.od.isoformat(), p.status.value, p.zaliczki.value, p.podstawa, p.profil_id),
+            "UPDATE profil_cit SET status = ?, zaliczki = ?, podstawa = ? WHERE id = ?",
+            (p.status.value, p.zaliczki.value, p.podstawa, p.profil_id),
         )
         po = _wczytaj_profil(k.conn, p.profil_id)
         if po is None:
@@ -230,6 +232,47 @@ def popraw_profil(k: Kontekst, p: PoprawProfil) -> WynikZapisu:
         dziennik.zapisz(k, "cit.profil_popraw", _TABELA_PROFILU, p.profil_id, przed, po)
         _sprawdz_wszystkie_lata(k)
     return WynikZapisu(id=p.profil_id, zdanie=f"Poprawiono ustawienia CIT od {p.od:%d.%m.%Y}.")
+
+
+def _przesun_poczatek(conn: sqlite3.Connection, przed: ProfilCit, od: date) -> None:
+    # Okno przed poprawianym kończy się dzień przed jego początkiem, więc zmiana początku przesuwa też jego koniec.
+    # Przy przesuwaniu w przód najpierw rusza się poprawiane okno, przy cofaniu poprzednie, żeby okna nie nachodziły.
+    if od == przed.od:
+        return
+    if przed.do is not None and od > przed.do:
+        raise Odmowa(
+            kod="cit.profil_poczatek_po_koncu",
+            komunikat="Nowy początek jest po końcu tych ustawień.",
+            co_dalej="Wybierz dzień, w którym te ustawienia jeszcze obowiązują.",
+            pole="od",
+        )
+    poprzedni = okno.na_dzien(conn, _TABELA_PROFILU, dzien_przed(przed.od))
+    if poprzedni is not None and od <= date.fromisoformat(poprzedni["od"]):
+        raise Odmowa(
+            kod="cit.profil_poczatek_przed_poprzednim",
+            komunikat="Nowy początek wypadłby przed początek poprzednich ustawień.",
+            co_dalej="Wybierz dzień po początku poprzednich ustawień.",
+            pole="od",
+        )
+    if poprzedni is None:
+        _zapisz_okno(conn, "UPDATE profil_cit SET od = ? WHERE id = ?", (od.isoformat(), przed.id))
+    elif od > przed.od:
+        _zapisz_okno(conn, "UPDATE profil_cit SET od = ? WHERE id = ?", (od.isoformat(), przed.id))
+        _zapisz_okno(conn, "UPDATE profil_cit SET do = ? WHERE id = ?", (dzien_przed(od).isoformat(), poprzedni["id"]))
+    else:
+        _zapisz_okno(conn, "UPDATE profil_cit SET do = ? WHERE id = ?", (dzien_przed(od).isoformat(), poprzedni["id"]))
+        _zapisz_okno(conn, "UPDATE profil_cit SET od = ? WHERE id = ?", (od.isoformat(), przed.id))
+
+
+def _zapisz_okno(conn: sqlite3.Connection, sql: str, wartosci: tuple[str | int, ...]) -> None:
+    # Wyzwalacz nakładania okien podaje powód jako tekst, więc zamieniamy go na odmowę, a nie surowy błąd bazy.
+    try:
+        conn.execute(sql, wartosci)
+    except sqlite3.IntegrityError as blad:
+        odmowa = jako_odmowa(blad)
+        if odmowa is None:
+            raise
+        raise odmowa from blad
 
 
 def _okres_obrotowy(k: Kontekst, dzien: date) -> Okres:

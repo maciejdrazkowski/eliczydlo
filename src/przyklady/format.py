@@ -488,13 +488,18 @@ def _krok(
     )
     krok = _napis(id, f"{pole}.krok", t["krok"])
     dzialanie = _napis(id, f"{pole}.dzialanie", t["dzialanie"])
+    surowy = t["wynik"]
     # Ustalenie napisowe zostaje napisem, nawet gdy zapisano same cyfry, bo porównuje się je dokładnie jak napis.
-    tekstowy = dzialanie == "ustal" and krok in napisowe and isinstance(t["wynik"], str)
+    wynik: WartoscPrzykladu
+    if dzialanie == "ustal" and krok in napisowe and isinstance(surowy, str):
+        wynik = surowy
+    else:
+        wynik = _skalar(id, f"{pole}.wynik", surowy)
     return KrokRachunku(
         krok=krok,
         dzialanie=dzialanie,
         z=_napisy(id, f"{pole}.z", t["z"]),
-        wynik=t["wynik"] if tekstowy else _skalar(id, f"{pole}.wynik", t["wynik"]),
+        wynik=wynik,
         podstawy=_numery_podstaw(id, f"{pole}.podstawy", t["podstawy"], liczba),
     )
 

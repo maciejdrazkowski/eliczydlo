@@ -25,10 +25,20 @@ _NAZWY_ZRODLA = (
 )
 
 
+def _data_tekst(wartosc: object) -> str:
+    if not isinstance(wartosc, date):
+        raise ValueError("Termin zwrotu nie jest datą.")
+    return f"{wartosc.day}.{wartosc.month:02d}.{wartosc.year}"
+
+
 def _zdanie(w: Obliczenie) -> str:
+    # Termin zwrotu jest w każdej gałęzi, bo bez dnia zwrotu karta ma podać tylko termin.
+    termin = f"Termin zwrotu: {_data_tekst(w.ustalenie('termin_zwrotu').wartosc)}."
+    if any(u.klucz == "przysluguje" and u.wartosc is False for u in w.ustalenia):
+        return f"{termin} Oprocentowanie nie przysługuje."
     if any(kwota.klucz == "oprocentowanie" for kwota in w.kwoty):
-        return f"Oprocentowanie nadpłaty do zwrotu: {kwota_tekst(w.kwota('oprocentowanie').wartosc)} zł."
-    return "Bez dnia zwrotu program podaje tylko termin zwrotu."
+        return f"{termin} Oprocentowanie nadpłaty do zwrotu: {kwota_tekst(w.kwota('oprocentowanie').wartosc)} zł."
+    return f"{termin} Bez dnia zwrotu program podaje tylko termin zwrotu."
 
 
 def _dzien(d: DaneOprocentowania) -> date:
@@ -64,6 +74,12 @@ OPERACJE_OPROCENTOWANIA: tuple[OperacjaOprocentowania, ...] = (
                 nazwa="zeznanie",
                 etykieta="Dzień złożenia zeznania",
                 podpowiedz="Wymagany przy zeznaniu i korekcie podatku dochodowego.",
+                nieobowiazkowe=True,
+            ),
+            PoleWejscia(
+                nazwa="rok_zeznania",
+                etykieta="Rok podatkowy zeznania PIT albo ryczałtu",
+                podpowiedz="Wpisz, gdy zeznanie złożono przed 15 lutego: wtedy termin liczy się od 15 lutego.",
                 nieobowiazkowe=True,
             ),
             PoleWejscia(

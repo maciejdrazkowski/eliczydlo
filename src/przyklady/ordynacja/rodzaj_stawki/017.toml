@@ -1,6 +1,6 @@
 opis = "Brak deklaracji w VAT i brak zapłaty w chwili ujawnienia, bez zaniżenia: art. 56b pkt 3 daje stawkę podwyższoną. Art. 56ba nie wchodzi, bo nie ustalono dodatkowego zobowiązania z art. 112b albo 112c VAT."
 na_dzien = 2026-01-26
-brak = ["termin_deklaracji", "korekta", "zanizenie", "nalezna"]
+brak = ["termin_deklaracji", "korekta", "zanizenie", "nalezna", "podzielona_platnosc"]
 
 [cechy]
 forma = "JDG"

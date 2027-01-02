@@ -12,7 +12,7 @@ vat = "CZYNNY"
 rodzaj = "SRODEK_RUCHOMY"
 kierunek = "NABYCIE_PRAWA"
 podatek = "4600.00"
-odliczono_przy_zakupie = false
+odliczono_przed_zmiana = false
 rok_oddania = "2026"
 rok_pierwszej_korekty = "2027"
 jednorazowo = false
@@ -31,17 +31,6 @@ podstawy = [1]
 [autor]
 sesja = "207-V3-PrzykladyVat"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B95"
-dzien = 2027-01-02
-skrot = "dff3e2a56ec324b602d47cf455aa2b8216790a5b08a9cc38f4a9fdd22049e0da"
-podstawy = ["DU/2004/535 art. 91 ust. 2", "DU/2004/535 art. 91 ust. 7a", "DU/2004/535 art. 91 ust. 3"]
-rachunek = "Brak wartości początkowej środka trwałego, a od niej zależy próg 15 000 zł i okres korekty. Odmowa."
-
-[sprawdzenie.odmowa]
-kod = "vat.brak_wartosci_poczatkowej"
-pole = "wartosc_poczatkowa"
 
 [uzgodnienie]
 sesja = "0-Main"

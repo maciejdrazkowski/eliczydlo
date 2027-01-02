@@ -167,12 +167,13 @@ def _podstawa_dnia_prawa(d: DaneWarunkow) -> Podstawa:
 
 
 def _dzien_prawa(r: Rachunek, d: DaneWarunkow) -> None:
-    if _kasowa_ustalona(d):
+    przychod = d.przychod_kasowy_ustalony
+    if przychod is not None and _kasowa_ustalona(d):
         # Przy metodzie kasowej prawo przypada w roku ustalenia przychodu, a nie po 90 dniach od terminu (art. 26i ust. 21).
         r.ustal(
             "dzien_prawa",
             "Dzień prawa",
-            d.przychod_kasowy_ustalony,
+            przychod,
             "Dzień ustalenia przychodu przy metodzie kasowej.",
             (PIT_26I_21,),
         )

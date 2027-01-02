@@ -183,3 +183,21 @@ cytat = "Kwoty należnych składek na ubezpieczenia społeczne oraz na ubezpiecz
 [autor]
 sesja = "269-E17-Zus-Zdrowotna"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B134"
+dzien = 2027-01-02
+skrot = "d9ffbf8dbe72c5bafbde707f1a4873de16bd6ff88208f49a573cf78244941b6c"
+podstawy = ["DU/2004/2135 art. 81 ust. 2e-2f", "MP/2026/117 obwieszczenie GUS z 22.01.2026: IV kw. 2025 = 9228,64 zl", "DU/2004/2135 art. 81 ust. 2f pkt 2", "DU/2004/2135 art. 79 ust. 1", "DU/2017/1831 § 5 ust. 2"]
+rachunek = "1 x 9228.64 zl = 9228.64 zl (przedzial 2: przychod powyzej 60000 zl do 300000 zl wlacznie; przychody od 1 stycznia 300000.00 zl, po wylaczeniach S = 300000.00 zl); skladka 9 % x 9228.64 zl = 830.5776 zl, zaokr. do grosza = 830.58 zl (dokladnie 9 % x 9228.64 = 830.5776 zl)."
+
+[sprawdzenie.wynik]
+"podstawa_zdrowotna" = "9228.64"
+"skladka_zdrowotna" = "830.58"
+
+[sprawdzenie.ustalenia]
+"rok_przychodu" = "biezacy"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/2135 art. 81 ust. 2f; DU/2004/2135 art. 81 ust. 2g; DU/2004/2135 art. 81 ust. 2zd; MP/2026/117 poz. 117. Tylko drugi rachunek podaje: DU/2004/2135 art. 81 ust. 2e-2f; DU/2004/2135 art. 81 ust. 2f pkt 2; MP/2026/117 obwieszczenie GUS z 22.01.2026: IV kw. 2025 = 9228,64 zl."

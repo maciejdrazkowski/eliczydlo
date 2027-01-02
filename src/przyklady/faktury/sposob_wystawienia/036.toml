@@ -1,4 +1,4 @@
-opis = "5 stycznia 2027: nabywca osoba fizyczna nieprowadząca działalności przy niedostępności KSeF, który wraca tego dnia: w KSeF wolno wystawić, poza KSeF też."
+opis = "5 stycznia 2027: faktura w procedurze szczególnej w dniu zakończenia niedostępności KSeF nie musi iść do KSeF i nie wolno jej tam wystawić, bo art. 106ga ust. 4 tej procedury nie wymienia."
 na_dzien = 2027-01-05
 
 [cechy]
@@ -8,7 +8,7 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
-wylaczenie = "NABYWCA_OSOBA_PRYWATNA"
+wylaczenie = "PROCEDURA_SZCZEGOLNA"
 wdt_nabywca_z_vat_ue = false
 dokument_kasowy = "NIE"
 stan_ksef = "NIEDOSTEPNOSC"
@@ -61,18 +61,13 @@ cytat = "Podatnicy są obowiązani wystawiać faktury ustrukturyzowane"
 
 [[podstawa]]
 eli = "DU/2004/535"
-jednostka = "art. 106ga ust. 2 pkt 4"
-cytat = "na rzecz nabywcy towarów lub usług będącego osobą fizyczną nieprowadzącą działalności gospodarczej"
+jednostka = "art. 106ga ust. 2 pkt 3"
+cytat = "przez podatnika korzystającego z procedur szczególnych, o których mowa w dziale XII w rozdziałach 7, 7a i 9"
 
 [[podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 106ga ust. 4"
 cytat = "W przypadku, o którym mowa w ust. 2 pkt 1, 2 i 4, podatnicy mogą wystawiać faktury ustrukturyzowane."
-
-[[podstawa]]
-eli = "DU/2004/535"
-jednostka = "art. 106nh ust. 1"
-cytat = "W okresie trwania niedostępności Krajowego Systemu e-Faktur, o której mowa w art. 106ne ust. 4, podatnik wystawia faktury w postaci elektronicznej"
 
 [[rachunek]]
 krok = "obowiazek"
@@ -92,8 +87,8 @@ podstawy = [2]
 krok = "mozna_w_ksef"
 dzialanie = "ustal"
 z = ["dane.wylaczenie", "dane.stan_ksef", "dane.ostatni_dzien"]
-wynik = true
-podstawy = [3, 4]
+wynik = false
+podstawy = [3]
 
 [[rachunek]]
 krok = "mozna_offline"
@@ -113,9 +108,27 @@ podstawy = [1]
 "faktury.obowiazek_ksef" = true
 obowiazek = false
 mozna_poza_ksef = true
-mozna_w_ksef = true
+mozna_w_ksef = false
 mozna_offline = false
 
 [autor]
-sesja = "132-P4-PrzykladyVat"
+sesja = "7-P1-S20"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B125"
+dzien = 2027-01-02
+skrot = "ac65ff70dffaf2826fc33bf7a3538e26e03f4adac0f728431899f59714316bed"
+podstawy = ["DU/2004/535 art. 106ga ust. 2 pkt 3", "DU/2004/535 art. 106ga ust. 3"]
+rachunek = "Wyłączenie PROCEDURA_SZCZEGOLNA (art. 106ga ust. 2 pkt 3, DU/2004/535) znosi obowiązek przesłania do KSeF; faktura może być elektroniczna albo papierowa bez przesyłania."
+
+[sprawdzenie.ustalenia]
+"faktury.obowiazek_ksef" = true
+"obowiazek" = false
+"mozna_poza_ksef" = true
+"mozna_w_ksef" = false
+"mozna_offline" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 106ga ust. 1; DU/2004/535 art. 106ga ust. 4. Tylko drugi rachunek podaje: DU/2004/535 art. 106ga ust. 3."

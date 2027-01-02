@@ -112,6 +112,10 @@ class ZrodloZlozenia(Enum):
     RECZNIE = "recznie"
 
 
+# Rodzaje, których okres to sam rok, np. `2026`. Stary program tak je zapisywał, a odczyt CIT szuka po roku.
+ROKIEM_ZLOZENIA: tuple[str, ...] = ("CIT-8",)
+
+
 @dataclass(frozen=True, slots=True)
 class NoweZlozenie:
     kanal: KanalZlozenia

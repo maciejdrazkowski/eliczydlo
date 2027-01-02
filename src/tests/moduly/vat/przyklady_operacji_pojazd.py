@@ -65,4 +65,19 @@ PRZYKLADY_POJAZD: tuple[PrzykladOperacji, ...] = (
         teksty=(("pojazd_id", "1"), ("dzien", "2026-12-20")),
         wynik=WynikZapisuPojazdu(id=1, zdanie="Zapisano dzień złożenia VAT-26."),
     ),
+    PrzykladOperacji(
+        klucz="vat.pojazd_wycofaj",
+        opis="Wycofanie samochodu numer 1: numer rejestracyjny zwalnia się dla nowego wiersza.",
+        przygotuj=_pojazd_zapisany,
+        teksty=(("pojazd_id", "1"),),
+        wynik=WynikZapisuPojazdu(id=1, zdanie="Wycofano samochód. Jego numer rejestracyjny jest wolny."),
+    ),
+    PrzykladOperacji(
+        klucz="vat.pojazd_zmiana_wycofaj",
+        opis="Cofnięcie zmiany przeznaczenia, której nie ma: odmowa, nic się nie zmienia.",
+        przygotuj=_pojazd_zapisany,
+        teksty=(("zmiana_id", "1"), ("powod", "Pomyłka")),
+        wynik=None,
+        kod_odmowy="vat.zmiana_nie_istnieje",
+    ),
 )

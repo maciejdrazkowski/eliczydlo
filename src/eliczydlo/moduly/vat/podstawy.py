@@ -10,9 +10,7 @@ from eliczydlo.silnik.podstawa import Podstawa
 OD = date(2026, 1, 1)
 # Od 1.01.2027 zmienia się zakres przemieszczenia własnych towarów do UE i limit z nim związany.
 OD_2027 = date(2027, 1, 1)
-# Od tej daty znane są wyłączenia ze zwolnienia i powrót do zwolnienia, bo dopiero tekst z 26.08.2026 je opisuje.
-OD_T = date(2026, 8, 26)
-# Adnotacje na fakturze: tego tekstu nie przeczytano w starszym brzmieniu, więc reguła zaczyna się od stanu z sierpnia 2026 r.
+# Od tej daty znane są wyłączenia ze zwolnienia, powrót do zwolnienia i adnotacje na fakturze: starszego brzmienia nie przeczytano.
 OD_T = date(2026, 8, 26)
 
 VAT_113_1 = Podstawa("DU/2004/535", "art. 113 ust. 1")

@@ -1,6 +1,6 @@
 opis = "CIT, zeznanie i powstanie 2.03.2026, korekta 10.03.2026, zwrot 10.06.2026 w terminie 3 miesięcy: zero (plan 4-24)."
 na_dzien = 2026-06-10
-brak = ["decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia"]
+brak = ["decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "rok_zeznania"]
 
 [cechy]
 forma = "SPOLKA_ZOO"

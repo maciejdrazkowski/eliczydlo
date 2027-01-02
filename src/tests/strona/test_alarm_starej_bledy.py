@@ -63,7 +63,8 @@ def _dopisz_do_starej(stara: Path) -> None:
 
 
 def _rama(tmp_path: Path, conn: sqlite3.Connection, config: Path, monkeypatch: pytest.MonkeyPatch) -> Rama:
-    monkeypatch.setattr(rama, "menu", lambda *_: ())
+    # Menu dostaje `tylko_lokalnie` od ramy, więc atrapa przyjmuje też słowa kluczowe
+    monkeypatch.setattr(rama, "menu", lambda *_, **__: ())
     app = FastAPI()
     app.state.rejestr = Rejestr(moduly=())
     app.state.ekrany = ()

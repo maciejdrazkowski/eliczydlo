@@ -8,7 +8,8 @@ from typing import Never
 
 from eliczydlo.moduly.pit import usluga_uproszczona
 from eliczydlo.moduly.pit.dane_uproszczone import PodstawyUproszczonej, ZapiszPodstaweUproszczonej
-from eliczydlo.moduly.pit.reguly_uproszczone import UPROSZCZONA
+from eliczydlo.moduly.pit.dostepnosc import dostepnosc_osoby
+from eliczydlo.moduly.pit.reguly_uproszczone import OD, UPROSZCZONA
 from eliczydlo.operacje.deklaracja import Operacja, PoleWejscia, Skutek, WynikKarta
 from eliczydlo.silnik.firma import Opodatkowanie
 from eliczydlo.silnik.kontekst import Kontekst
@@ -18,11 +19,12 @@ from eliczydlo.silnik.wybor import Dostepnosc, Gdy
 
 def _dzien(p: ZapiszPodstaweUproszczonej) -> date:
     # Dzień złożenia decyduje, który rok zaliczek podstawa obsłuży, więc to on wybiera formę na ten dzień.
-    return p.zlozono
+    # Zeznanie złożone przed początkiem reguły obsługuje zaliczki od tego początku, więc dzień go nie przekracza.
+    return max(p.zlozono, OD)
 
 
 def _dostepnosc(k: Kontekst, dzien: date) -> Dostepnosc:
-    return UPROSZCZONA.dostepnosc(k.firma.na_dzien(dzien), dzien)
+    return dostepnosc_osoby(UPROSZCZONA, k.firma.na_dzien(dzien), dzien)
 
 
 def _kwota(wartosc: Decimal | None) -> str:

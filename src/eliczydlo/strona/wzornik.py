@@ -973,6 +973,9 @@ def _strony_makr() -> tuple[tuple[str, str, Strona], ...]:
             ),
         ),
         _makro("zdanie_tekstu", "zwykly", "Wersja 2.0.0"),
+        _makro("pole_wyboru", "z-odpowiedziami", "odpowiedz-1", "odpowiedz-1", "Odpowiedź", ("Tak", "Nie")),
+        _makro("lista_punktow", "punkty", ("Zmiana pierwsza", "Zmiana druga"), False, False),
+        _makro("lista_punktow", "polecenia", ("ksiegi-nowe", "przelacz-ksiegi"), True, True),
         _makro(
             "wiecej_grupa",
             "z-powodem",

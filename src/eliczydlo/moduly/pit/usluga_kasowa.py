@@ -39,6 +39,9 @@ def metoda_kasowa(k: Kontekst, rok: int) -> bool | None:
     # Przed 2025 rokiem przepisu nie ma, więc łańcuch lat poprzednich kończy się tutaj.
     if date(rok, 12, 31) < METODA_KASOWA.od:
         return False
+    # Firma założona po tym roku nie ma wyboru za ten rok. Łańcuch lat wstecz kończy się tutaj, zanim `na_dzien` odmówi.
+    if rok < poczatek_dzialalnosci(k).year:
+        return False
     dzien = _dzien_reguly(k, rok)
     if METODA_KASOWA.dostepnosc(k.firma.na_dzien(dzien), dzien).stan is Stan.NIE_DOTYCZY:
         return False

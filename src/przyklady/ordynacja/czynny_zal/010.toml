@@ -22,6 +22,7 @@ forma = "KONTO_E_US"
 organ_finansowy = false
 uszczuplenie = "0"
 zaplacono_w_terminie_organu = false
+termin_organu_minal = false
 wylaczony_sprawca = false
 
 [[podstawa]]
@@ -81,6 +82,11 @@ podstawy = []
 
 [[pominiete]]
 pole = "uszczuplenie"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "termin_organu_minal"
 powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
 podstawy = []
 

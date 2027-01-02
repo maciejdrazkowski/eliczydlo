@@ -11,8 +11,8 @@ umowa_uaktywniajaca = "czy umowa jest uaktywniająca: prawda albo fałsz"
 data_urodzenia = "data urodzenia osoby"
 prawo_do_emerytury = "czy osoba ma ustalone prawo do emerytury albo renty: prawda albo fałsz"
 tytul_obcy = "tytuł obcy według nazwy członka: BRAK, ETAT, WCZESNIEJSZE_ZLECENIE, DZIALALNOSC albo ZASILEK_MACIERZYNSKI"
-podstawa_innego_tytulu = "podstawa z drugiego tytułu w przeliczeniu na miesiąc, w złotych; brak, gdy nikt jej nie podał"
-dzialalnosc_ulgowa = "czy działalność jest ulgowa: prawda albo fałsz"
+podstawa_innego_tytulu = "podstawa z etatu albo wcześniejszego zlecenia w przeliczeniu na miesiąc, w złotych; brak, gdy nikt jej nie podał"
+dzialalnosc_ulgowa = "czy działalność ma podstawę z art. 18a albo art. 18c ustawy systemowej: prawda albo fałsz"
 dzialalnosc_wczesniejsza = "czy działalność powstała przed zleceniem; brak, gdy nie wiadomo"
 dobrowolne_er = "czy osoba złożyła wniosek o dobrowolne emerytalne i rentowe: prawda albo fałsz"
 dobrowolne_chorobowe = "czy osoba złożyła wniosek o dobrowolne chorobowe: prawda albo fałsz"
@@ -29,3 +29,14 @@ jak_pracownik = "czy ubezpieczenia są jak pracownika: prawda albo fałsz"
 [odmowy]
 "place.brak_podstawy_innego_tytulu" = "w tytule zależnym od drugiego tytułu nie podano podstawy z drugiego tytułu"
 "place.brak_kolejnosci_tytulow" = "działalność i zlecenie nie mają ustalonej kolejności powstania, a wynik od niej zależy"
+
+# Odczyty sporne, do rozstrzygnięcia przez właściciela. Program stosuje odczyt z `opis`.
+[[watpliwosc]]
+pole = "dzialalnosc_ulgowa"
+jednostka = "art. 9 ust. 2a"
+opis = "Zdanie trzecie z zastrzeżeniem ust. 2c: program przyjmuje, że zlecenie jest obowiązkowe bez względu na podstawę z działalności. Odczyt alternatywny: zlecenie dobrowolne, gdy łączna podstawa osiąga minimalne wynagrodzenie."
+
+[[watpliwosc]]
+pole = "prawo_do_emerytury"
+jednostka = "art. 9 ust. 2a"
+opis = "Zleceniobiorca z prawem do emerytury albo renty i działalnością poniżej progu: zdanie drugie ust. 2a daje obowiązek działalności i dobrowolne zlecenie, a ust. 4a daje obowiązek zlecenia. Program stosuje ust. 4a, bo mówi o tej grupie wprost."

@@ -1,0 +1,144 @@
+opis = "8-19: zawiadomienie pismem 2.01.2027, uszczuplenie 5000 zł, bez zapłaty, termin organu jeszcze nie minął: skuteczne, jeśli zapłacisz w terminie."
+na_dzien = 2027-01-02
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dzien = 2027-01-02
+czyn = "INNY"
+zlozono_korekte = false
+korekta_prawnie_skuteczna = false
+wszczeto_postepowanie = false
+ujawniono_w_postepowaniu = false
+organ_wiedzial = false
+rozpoczeto_czynnosci = false
+czynnosci_bez_podstaw = false
+ujawnia_istotne_okolicznosci = true
+forma = "PISMO"
+organ_finansowy = false
+uszczuplenie = "5000"
+zaplacono_w_terminie_organu = false
+termin_organu_minal = false
+wylaczony_sprawca = false
+
+[[podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 16 § 1"
+cytat = "Nie podlega karze za przestępstwo skarbowe lub wykroczenie skarbowe sprawca, który po popełnieniu czynu zabronionego zawiadomił o tym organ powołany do ścigania, ujawniając istotne okoliczności tego czynu, w szczególności osoby współdziałające w jego popełnieniu."
+
+[[podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 16 § 2"
+cytat = "Przepis § 1 stosuje się tylko wtedy, gdy w terminie wyznaczonym przez uprawniony organ postępowania przygotowawczego uiszczono w całości wymagalną należność publicznoprawną uszczuploną popełnionym czynem zabronionym."
+
+[[rachunek]]
+krok = "droga"
+dzialanie = "ustal"
+z = ["dane.czyn"]
+wynik = "zawiadomienie"
+podstawy = [1]
+
+[[rachunek]]
+krok = "powod_brak_formy"
+dzialanie = "ustal"
+z = ["dane.forma"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "powod_brak_okolicznosci"
+dzialanie = "ustal"
+z = ["dane.ujawnia_istotne_okolicznosci"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "powod_wiedza_organu"
+dzialanie = "ustal"
+z = ["dane.organ_wiedzial"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "powod_czynnosci_organu"
+dzialanie = "ustal"
+z = ["dane.rozpoczeto_czynnosci", "dane.czynnosci_bez_podstaw"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "powod_wylaczony_sprawca"
+dzialanie = "ustal"
+z = ["dane.wylaczony_sprawca"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "oczekuje_zaplaty"
+dzialanie = "ustal"
+z = ["dane.uszczuplenie", "dane.zaplacono_w_terminie_organu", "dane.termin_organu_minal"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "powod_nieuiszczone_uszczuplenie"
+dzialanie = "ustal"
+z = ["dane.uszczuplenie", "dane.zaplacono_w_terminie_organu", "dane.termin_organu_minal"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "skuteczne"
+dzialanie = "ustal"
+z = ["krok.powod_brak_formy", "krok.powod_brak_okolicznosci", "krok.powod_wiedza_organu", "krok.powod_czynnosci_organu", "krok.powod_wylaczony_sprawca", "krok.powod_nieuiszczone_uszczuplenie"]
+wynik = true
+podstawy = [1]
+
+[[pominiete]]
+pole = "dzien"
+powod = "dzień wyznacza tylko regułę czynnego żalu, nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = [2]
+
+[[pominiete]]
+pole = "zlozono_korekte"
+powod = "zawiadomienie liczy się tylko bez skutecznej korekty; pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "korekta_prawnie_skuteczna"
+powod = "zawiadomienie liczy się tylko bez skutecznej korekty; pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "wszczeto_postepowanie"
+powod = "zawiadomienie liczy się tylko bez skutecznej korekty; pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "ujawniono_w_postepowaniu"
+powod = "zawiadomienie liczy się tylko bez skutecznej korekty; pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "organ_finansowy"
+powod = "forma to pismo, a pole dotyczy tylko zawiadomienia przez konto e-US"
+podstawy = []
+
+[ustalenia]
+droga = "zawiadomienie"
+powod_brak_formy = false
+powod_brak_okolicznosci = false
+powod_wiedza_organu = false
+powod_czynnosci_organu = false
+powod_wylaczony_sprawca = false
+powod_nieuiszczone_uszczuplenie = false
+oczekuje_zaplaty = true
+skuteczne = true
+
+[autor]
+sesja = "65-U1-Ordynacja1"
+dzien = 2027-01-02

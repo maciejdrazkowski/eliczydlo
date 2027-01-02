@@ -137,6 +137,7 @@ OPERACJE_OSOB: tuple[OperacjaOsob, ...] = (
             ),
             PoleWejscia("nr_zagraniczny", "Numer zagraniczny", nieobowiazkowe=True),
             PoleWejscia("kraj_wydania_numeru", "Kraj wydania numeru", nieobowiazkowe=True),
+            PoleWejscia("usun_nieobowiazkowe", "Wyczyść puste pola nieobowiązkowe", nieobowiazkowe=True),
         ),
         wynik=WynikKarta(zdanie=lambda _id: "Dane osoby zostały zapisane."),
         cofniecie="Zapisz poprzednie dane.",

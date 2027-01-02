@@ -55,6 +55,16 @@ def wczytaj_czynne(conn: sqlite3.Connection, zawiazanie_id: int) -> WierszZawiaz
     return None if wiersz is None else _wiersz(wiersz)
 
 
+def pierwsze_okno_dane_spolki_po(conn: sqlite3.Connection, dzien: date) -> date | None:
+    """Początek najbliższego okna danych spółki, które zaczyna się po `dzien`, albo None."""
+    wiersz: tuple[str | None] | None = conn.execute(
+        "SELECT MIN(od) FROM dane_spolki WHERE od > ?", (dzien.isoformat(),)
+    ).fetchone()
+    if wiersz is None or wiersz[0] is None:
+        return None
+    return date.fromisoformat(wiersz[0])
+
+
 def _wartosci(umowa_id: int, p: ZapiszZawiazanie) -> dict[str, str | int | None]:
     return {"umowa_id": umowa_id, **_nazwane(p)}
 

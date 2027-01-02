@@ -12,7 +12,7 @@ vat = "CZYNNY"
 rodzaj = "SRODEK_RUCHOMY"
 kierunek = "UTRATA_PRAWA"
 podatek = "4600.00"
-odliczono_przy_zakupie = false
+odliczono_przed_zmiana = false
 wartosc_poczatkowa = "20000.00"
 rok_oddania = "2026"
 rok_pierwszej_korekty = "2029"
@@ -26,14 +26,14 @@ cytat = "a następnie zmieniło się prawo do obniżenia kwoty podatku należneg
 [[rachunek]]
 krok = "korekta"
 dzialanie = "ustal"
-z = ["dane.odliczono_przy_zakupie", "dane.kierunek"]
+z = ["dane.odliczono_przed_zmiana", "dane.kierunek"]
 wynik = false
 podstawy = [1]
 
 [[rachunek]]
 krok = "kwota_razem"
 dzialanie = "zero"
-z = ["dane.odliczono_przy_zakupie", "dane.kierunek"]
+z = ["dane.odliczono_przed_zmiana", "dane.kierunek"]
 wynik = "0.00"
 podstawy = [1]
 
@@ -76,16 +76,3 @@ korekta = false
 [autor]
 sesja = "207-V3-PrzykladyVat"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B54"
-dzien = 2027-01-02
-skrot = "d4bd420935c5744b849ff12bdd699ebeee5cf82d620162348f1e9c4a8926c0a2"
-podstawy = ["DU/2004/535 art. 91 ust. 7"]
-rachunek = "0.00 - brak korekty"
-
-[sprawdzenie.wynik]
-"kwota_razem" = "0.00"
-
-[sprawdzenie.ustalenia]
-"korekta" = false

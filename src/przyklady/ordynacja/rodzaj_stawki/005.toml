@@ -1,6 +1,6 @@
 opis = "VAT bez korekty (ujawnienie BEZ_KOREKTY) z zapłatą 10.03.2026: brak korekty, więc stawka podstawowa."
 na_dzien = 2026-03-10
-brak = ["termin_deklaracji", "korekta", "zanizenie", "nalezna"]
+brak = ["termin_deklaracji", "korekta", "zanizenie", "nalezna", "podzielona_platnosc"]
 
 [cechy]
 forma = "JDG"
@@ -49,17 +49,3 @@ dzien = 2027-01-02
 
 [ustalenia]
 rodzaj = "PODSTAWOWA"
-
-[sprawdzenie]
-sesja = "B27"
-dzien = 2027-01-02
-skrot = "8f5c2f0c6a3bab49090f20e696d7af3551452dc2e3c9038a22f1e7911e1470b9"
-podstawy = ["DU/1997/926 art. 56 § 1 (stawka podstawowa)", "DU/1997/926 art. 56a § 1 (wymaga korekty); art. 56b (wymaga ujawnienia przez organ)"]
-rachunek = "BEZ_KOREKTY: brak korekty i brak ujawnienia przez organ -> PODSTAWOWA"
-
-[sprawdzenie.ustalenia]
-"rodzaj" = "PODSTAWOWA"
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 56 § 1. Tylko drugi rachunek podaje: DU/1997/926 art. 56 § 1 (stawka podstawowa); DU/1997/926 art. 56a § 1 (wymaga korekty); art. 56b (wymaga ujawnienia przez organ)."

@@ -21,6 +21,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "rdzen.qr_tytul",
     "rdzen.qr_znaki",
     "rdzen.qr_kwota",
+    "rdzen.qr_limit",
 )
 
 # Rekomendacja ZBP 2D v1.0, § 2.3: nazwa odbiorcy i tytuł mają w kodzie stałe limity długości.
@@ -118,9 +119,21 @@ def _sprawdz_znaki(tekst: str, pole: str) -> None:
         )
 
 
+def kwota_w_kodzie(kwota: Decimal) -> bool:
+    """Czy kwota da się zapisać w kodzie: dodatnia i mniejsza od limitu pola."""
+    return kwota.is_finite() and 0 < kwota < KWOTA_MAKSYMALNA
+
+
 def _grosze(kwota: Decimal) -> str:
     # Największa kwota 9999,99 mieści się w sześciu cyfrach, a większa nie ma miejsca w polu.
-    if not kwota.is_finite() or kwota <= 0 or kwota >= KWOTA_MAKSYMALNA or kwota != kwota.quantize(_GROSZE):
+    if kwota.is_finite() and kwota >= KWOTA_MAKSYMALNA:
+        raise Odmowa(
+            kod="rdzen.qr_limit",
+            komunikat="Kwota od 10 000 zł nie mieści się w kodzie QR przelewu.",
+            co_dalej="Zapłać bez kodu QR, przepisując dane z karty.",
+            pole="kwota",
+        )
+    if not kwota_w_kodzie(kwota) or kwota != kwota.quantize(_GROSZE):
         raise Odmowa(
             kod="rdzen.qr_kwota",
             komunikat="Kwota musi być większa od zera i mieć najwyżej dwa miejsca po przecinku.",

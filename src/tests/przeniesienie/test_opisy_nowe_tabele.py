@@ -16,8 +16,8 @@ from eliczydlo.przeniesienie.dowod import RoznicaKomorki, dowod
 from eliczydlo.przeniesienie.opis import OpisModulu, wczytaj
 from eliczydlo.silnik.baza import migruj, otworz
 
-# Tabela bez migracji i moduł, do którego należy według los_tabel.tsv.
-BRAKI_MODULOW = {"kontrahent_sprawdzenie": "bank"}
+# Tabele, których nie ma po migracjach, z modułem, który je tworzy. Moduł bank ma migrację 0029, więc lista jest pusta.
+BRAKI_MODULOW: dict[str, str] = {}
 
 
 def _tabele_po_migracjach(katalog: Path) -> set[str]:
@@ -66,7 +66,7 @@ def _stara_kontrahenci_cache(katalog: Path, wiersze: list[tuple[object, ...]]) -
 
 
 def _nowa_po_migracjach(katalog: Path) -> Path:
-    # Nowa baza po prawdziwych migracjach: są `kontrahent` i `przeniesienie_id`, brak `kontrahent_sprawdzenie`.
+    # Nowa baza po prawdziwych migracjach: są `kontrahent`, `kontrahent_sprawdzenie` i `przeniesienie_id`.
     plik = katalog / "nowa.sqlite"
     conn = otworz(plik)
     try:

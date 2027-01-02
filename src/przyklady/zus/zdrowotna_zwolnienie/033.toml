@@ -82,3 +82,18 @@ zwolnienie_przepis = "nie dotyczy"
 [autor]
 sesja = "573-G6-Zus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B134"
+dzien = 2027-01-02
+skrot = "60b325930f1686691273a7526be4e4baaeb974e6300d1275c45f40b5abd54894"
+podstawy = ["DU/2004/2135 art. 82 ust. 8-9b", "DU/2024/1362 par. 1 rozp. RM z 12.09.2024"]
+rachunek = "Swiadczenie 4700.00 zl > minimalne wynagrodzenie 4666 zl (dzien odczytu 2025-12-31): ust. 8 nie spelniony."
+
+[sprawdzenie.ustalenia]
+"zwolnienie" = false
+"zwolnienie_przepis" = "nie dotyczy"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/2135 art. 82 ust. 8; DU/2004/2135 art. 82 ust. 8 pkt 1; DU/2024/1362 § 1. Tylko drugi rachunek podaje: DU/2004/2135 art. 82 ust. 8-9b; DU/2024/1362 par. 1 rozp. RM z 12.09.2024."

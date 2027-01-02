@@ -17,6 +17,7 @@ import pytest
 import eliczydlo.przeniesienie.moduly.rdzen as rdzen_modul
 from eliczydlo.przeniesienie.cel import Cel
 from eliczydlo.przeniesienie.moduly import rdzen_dokumenty
+from eliczydlo.przeniesienie.opis import zarejestruj
 from eliczydlo.przeniesienie.zrodlo import Zrodlo
 from eliczydlo.silnik.zegar import Zegar
 
@@ -56,6 +57,7 @@ def stara(tmp_path: Path) -> Iterator[sqlite3.Connection]:
 @pytest.fixture
 def nowa_baza(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     conn = sqlite3.connect(tmp_path / "nowa.sqlite")
+    zarejestruj(conn)
     conn.executescript(NOWE_TABELE)
     yield conn
     conn.close()
@@ -121,6 +123,42 @@ def test_zlozenie_przenosi_slowniki_i_kwote_w_groszach(stara: sqlite3.Connection
 
 def test_zlozenie_nieznany_status_to_odmowa_bez_wiersza(stara: sqlite3.Connection, nowa_baza: sqlite3.Connection) -> None:
     _zlozenie(stara, 1, status="w_toku")
+
+    cel = _przenies_zlozenia(stara, nowa_baza)
+
+    assert [o.kod for o in cel.odmowy] == ["przeniesienie.zapis_odrzucony"]
+    assert _wiersze(nowa_baza, "SELECT COUNT(*) FROM zlozenie") == [(0,)]
+
+
+def test_zlozenie_czas_przenosi_sie_jako_chwila_utc_z_warszawy(stara: sqlite3.Connection, nowa_baza: sqlite3.Connection) -> None:
+    # Stary program zapisał 9:00 bez strefy, czyli czas warszawski. Nowa baza trzyma to samo co zapis programu: UTC z `Z`.
+    _zlozenie(stara, 1)
+
+    cel = _przenies_zlozenia(stara, nowa_baza)
+
+    assert cel.odmowy == ()
+    assert _wiersze(nowa_baza, "SELECT zlozono FROM zlozenie") == [("2027-01-02T08:00:00.000Z",)]
+
+
+def test_zlozenie_przeniesione_i_nowe_tego_samego_dnia_stoja_w_kolejnosci_czasu(
+    stara: sqlite3.Connection, nowa_baza: sqlite3.Connection
+) -> None:
+    # Przeniesione o 9:00 PL (8:00 UTC) ma być po nowym o 7:30 PL (6:30 UTC). Przy tekście bez strefy wygrywa to złe.
+    _zlozenie(stara, 1)
+    _przenies_zlozenia(stara, nowa_baza)
+    nowa_baza.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, identyfikator, zlozono, status, zrodlo, utworzono) "
+        "VALUES ('ceidg', 'CIT-8', '2026', 'UPO-8', '2027-01-02T06:30:00.000Z', 'przyjete', 'recznie', "
+        "'2027-01-02T06:30:00.000Z')"
+    )
+
+    # Ta sama kolejność co odczyt złożeń: ORDER BY zlozono, id.
+    assert _wiersze(nowa_baza, "SELECT identyfikator FROM zlozenie ORDER BY zlozono, id") == [("UPO-8",), ("UPO-7",)]
+
+
+def test_zlozenie_z_nieczytelnym_czasem_to_odmowa_bez_wiersza(stara: sqlite3.Connection, nowa_baza: sqlite3.Connection) -> None:
+    _zlozenie(stara, 1)
+    stara.execute("UPDATE zlozenie SET zlozono = 'nie-data' WHERE id = 1")
 
     cel = _przenies_zlozenia(stara, nowa_baza)
 

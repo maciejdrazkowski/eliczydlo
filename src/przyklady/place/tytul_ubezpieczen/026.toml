@@ -1,0 +1,149 @@
+opis = "Zlecenie 6000 zł przy działalności ulgowej z podstawą 5000 zł: zlecenie obowiązkowe z obu tytułów, także gdy podstawy łącznie przekraczają minimalne wynagrodzenie."
+na_dzien = 2026-03-31
+brak = ["dzialalnosc_wczesniejsza"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "UMOWA_ZLECENIA"
+wynagradzany = false
+podstawa = "6000.00"
+wlasny_pracodawca = false
+uczen_lub_student = false
+umowa_uaktywniajaca = false
+data_urodzenia = 1990-06-15
+prawo_do_emerytury = false
+tytul_obcy = "DZIALALNOSC"
+dzialalnosc_ulgowa = true
+dobrowolne_er = false
+dobrowolne_chorobowe = false
+podstawa_innego_tytulu = "5000.00"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Pole rodzaj nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "wynagradzany"
+powod = "Pole wynagradzany nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "podstawa"
+powod = "Pole podstawa nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "wlasny_pracodawca"
+powod = "Pole wlasny_pracodawca nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "uczen_lub_student"
+powod = "Pole uczen_lub_student nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "umowa_uaktywniajaca"
+powod = "Pole umowa_uaktywniajaca nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "data_urodzenia"
+powod = "Pole data_urodzenia nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "prawo_do_emerytury"
+powod = "Pole prawo_do_emerytury nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "dobrowolne_er"
+powod = "Pole dobrowolne_er nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "podstawa_innego_tytulu"
+powod = "Pole podstawa_innego_tytulu nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 9 ust. 2a"
+cytat = "podlega obowiązkowo ubezpieczeniom emerytalnemu i rentowym z obu tytułów"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 12 ust. 1"
+cytat = "Obowiązkowo ubezpieczeniu wypadkowemu podlegają osoby podlegające ubezpieczeniom emerytalnemu i rentowym."
+
+[[rachunek]]
+krok = "emerytalne_rentowe"
+dzialanie = "ustal"
+z = ["dane.tytul_obcy", "dane.dzialalnosc_ulgowa"]
+wynik = "OBOWIAZKOWE"
+podstawy = [1]
+
+[[rachunek]]
+krok = "chorobowe"
+dzialanie = "ustal"
+z = ["krok.emerytalne_rentowe", "dane.dobrowolne_chorobowe"]
+wynik = "BRAK"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wypadkowe"
+dzialanie = "ustal"
+z = ["krok.emerytalne_rentowe"]
+wynik = true
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "zdrowotne"
+dzialanie = "ustal"
+z = ["dane.tytul_obcy", "dane.dzialalnosc_ulgowa"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "jak_pracownik"
+dzialanie = "ustal"
+z = ["dane.tytul_obcy", "dane.dzialalnosc_ulgowa"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+emerytalne_rentowe = "OBOWIAZKOWE"
+chorobowe = "BRAK"
+wypadkowe = true
+zdrowotne = true
+jak_pracownik = false
+
+[autor]
+sesja = "115-U1-Place"
+dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B130"
+dzien = 2027-01-02
+skrot = "5b07996c9d60957b1186dd61bfeaf543215aa67337142fb99c27506ddf33d4d5"
+podstawy = ["DU/1998/887 art. 6 ust. 1 pkt 4", "DU/1998/887 art. 6 ust. 1 pkt 5", "DU/1998/887 art. 9 ust. 2", "DU/1998/887 art. 9 ust. 2a", "DU/1998/887 art. 18 ust. 8", "DU/1998/887 art. 18a", "DU/1998/887 art. 18c"]
+rachunek = "zlecenie 6000.00 >= 4806.00: ust. 2c nie działa; działalność z art. 18a/18c = obowiązek z obu tytułów (art. 9 ust. 2a zd. 2)"
+
+[sprawdzenie.ustalenia]
+"emerytalne_rentowe" = "OBOWIAZKOWE"
+"chorobowe" = "BRAK"
+"wypadkowe" = true
+"zdrowotne" = true
+"jak_pracownik" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/887 art. 12 ust. 1. Tylko drugi rachunek podaje: DU/1998/887 art. 18 ust. 8; DU/1998/887 art. 18a; DU/1998/887 art. 18c; DU/1998/887 art. 6 ust. 1 pkt 4; DU/1998/887 art. 6 ust. 1 pkt 5; DU/1998/887 art. 9 ust. 2."

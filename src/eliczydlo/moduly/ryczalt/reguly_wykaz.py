@@ -32,6 +32,8 @@ from eliczydlo.moduly.ryczalt.podstawy import (
     S21_12_1_6,
     S21_12_1_7,
     S21_12_1_8,
+    S21_12_2,
+    S21_12_5_2,
     U_6_1,
     odmowa_brak_odpowiedzi,
 )
@@ -89,6 +91,16 @@ def _niskocenny_ponad_prog() -> Odmowa:
     )
 
 
+def _niskocenny_bez_wartosci() -> Odmowa:
+    return Odmowa(
+        "ryczalt.wykaz_brak_danych",
+        "Bez wartości początkowej nie wiadomo, czy składnik jest niskocenny.",
+        "Uzupełnij wartość początkową.",
+        pole="wartosc_poczatkowa",
+        przepisy=(PIT_22D_1,),
+    )
+
+
 def _poza_wykazem(r: Rachunek, opis: str, przepisy: tuple[Podstawa, ...]) -> Obliczenie:
     r.ustal("podlega", "Składnik wchodzi do wykazu", False, opis, przepisy)
     return r.wynik()
@@ -121,8 +133,10 @@ def _pierwsze_brakujace(d: DaneWykazu, pelne: bool) -> str | None:
 def wykaz_skladnika(r: Rachunek, d: DaneWykazu) -> Obliczenie:
     if d.rodzaj is RodzajSkladnika.MIESZKALNY:
         return _poza_wykazem(r, "Lokal mieszkalny i grunt z nim związany nie wchodzą do wykazu.", (R_8_5_1,))
-    if d.grupa is GrupaSkladnika.NISKOCENNY and d.wartosc_poczatkowa is not None:
-        # Próg bierzemy z przepisów (art. 22d ust. 1 PIT), a brak wartości zostaje przy dotychczasowym wyłączeniu.
+    if d.grupa is GrupaSkladnika.NISKOCENNY:
+        # Wyłączenie zależy od wartości (art. 22d ust. 1 PIT), więc bez niej nie wiadomo, czy składnik jest niskocenny.
+        if d.wartosc_poczatkowa is None:
+            raise _niskocenny_bez_wartosci()
         prog = r.przepis("pit.amort_niskocenny_prog_zl")
         wartosc = r.dana("wartosc_poczatkowa", "Wartość początkowa", d.wartosc_poczatkowa, Jednostka.ZL)
         if r.porownaj("ponad_prog", "Wartość przekracza próg", wartosc, Relacja.WIEKSZE, prog, (PIT_22D_1,)):
@@ -147,9 +161,10 @@ def wykaz_skladnika(r: Rachunek, d: DaneWykazu) -> Obliczenie:
     brakujace = _pierwsze_brakujace(d, pelne)
     if brakujace is not None:
         raise _wykaz_brak_danych(brakujace, pelne)
-    przepisy = [R_8_2]
+    # Przed 2026 r. wykaz prowadziło się według rozporządzenia z 2021 r.
+    przepisy = [R_8_2 if pelne else S21_12_2]
     if d.grupa is GrupaSkladnika.SPOLDZIELCZE_UZYTKOWE:
-        przepisy.append(R_8_5_2)
+        przepisy.append(R_8_5_2 if pelne else S21_12_5_2)
     if d.grupa is GrupaSkladnika.SRODEK_TRWALY and d.rodzaj is RodzajSkladnika.PRAWO_LUB_NIERUCHOMOSC and not d.amortyzowany:
         # Grunt nie podlega amortyzacji, więc nie ma stawki amortyzacyjnej w wykazie.
         przepisy.append(PIT_22C_1)

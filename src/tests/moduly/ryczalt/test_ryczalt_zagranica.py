@@ -73,7 +73,7 @@ def _dane(
     return DaneZagranicy(
         rok=rok,
         ryczalt=Decimal(ryczalt),
-        przychod_razem=Decimal(razem),
+        przychod_przed_odliczeniami=Decimal(razem),
         punkt4_dzialalnosci=Decimal(punkt4_dzialalnosci),
         punkt4_najmu=Decimal(punkt4_najmu),
         limit_malzonkow=limit_malzonkow,
@@ -215,9 +215,9 @@ def test_zagranica_odmawia_dla_innej_formy(cechy: Cechy, kod: str) -> None:
     assert blad.value.kod == kod
 
 
-def test_zagranica_doliczenie_odejmuje_sie_raz_od_sumy_dwoch_krajow() -> None:
-    # Dwa kraje po 1500 zł podatku przy granicy 3000 zł dają różnicę 1500 z każdego, razem 3000 zł.
-    # Doliczenie 2000 zł z punktu 4 (jak w G2) odejmuje się raz: 3000 − 2000 = 1000 zł, a nie dwa razy.
+def test_zagranica_doliczenie_z_wylaczenia_nie_zmniejsza_ulgi() -> None:
+    # Dwa kraje po 1500 zł różnicy przy granicy 3000 zł dają 3000 zł, a ulga jest ograniczona limitem 1360 zł.
+    # Doliczenie 2000 zł z punktu 4 (jak w G2) wchodzi do obu podatków z art. 27g ust. 2, więc go nie odejmuje się.
     kraje = (
         _kraj(WYLACZENIE, punkt4="100000"),
         _kraj(ODLICZENIE, kraj="CZ", przychod="30000", podatek="1500", raj=False),
@@ -226,7 +226,7 @@ def test_zagranica_doliczenie_odejmuje_sie_raz_od_sumy_dwoch_krajow() -> None:
     wynik = _licz(_dane(kraje, punkt4_dzialalnosci="100000"))
     assert wynik.kwota("doliczenie").wartosc == Decimal("2000")
     assert wynik.kwota("odliczenie_zagraniczne").wartosc == Decimal("3000")
-    assert wynik.kwota("abolicja").wartosc == Decimal("1000")
+    assert wynik.kwota("abolicja").wartosc == Decimal("1360")
 
 
 def test_zagranica_dwa_wpisy_tego_samego_kraju_i_zrodla_to_blad_programu() -> None:
@@ -238,3 +238,29 @@ def test_zagranica_dwa_wpisy_tego_samego_kraju_i_zrodla_to_blad_programu() -> No
 def test_zagranica_przychod_kraju_wiekszy_od_razem_to_blad_programu() -> None:
     with pytest.raises(ValueError):
         _licz(_dane((_kraj(ODLICZENIE, przychod="200000", podatek="2000", raj=False),)))
+
+
+# Ulga abolicyjna nie maleje o doliczenie z wyłączenia DE: wzięte z przykładu, ryczałt 10 500 zł, razem 120 000 zł.
+# Granica CZ to 10 500 razy 20 000 przez 120 000, czyli 1 750 zł; ulga 1 360 zł.
+def test_zagranica_abolicja_nie_odejmuje_doliczenia_z_wylaczenia_innego_kraju() -> None:
+    kraje = (
+        _kraj(WYLACZENIE, punkt4="100000"),
+        _kraj(ODLICZENIE, kraj="CZ", przychod="20000", podatek="0", raj=False),
+    )
+    wynik = _licz(_dane(kraje, ryczalt="10500", razem="120000", punkt4_dzialalnosci="100000"))
+    assert wynik.kwota("doliczenie").wartosc == Decimal("2000")
+    assert wynik.kwota("abolicja").wartosc == Decimal("1360")
+
+
+# Udział kraju liczy się od przychodu razem przed odliczeniami: ryczałt 9 600 zł od 80 000 zł po odliczeniach,
+# DE 50 000 zł z 100 000 zł przed odliczeniami daje udział 50 %, czyli granicę 4 800 zł, a nie 6 000 zł.
+def test_zagranica_udzial_kraju_liczy_sie_od_przychodu_przed_odliczeniami() -> None:
+    wynik = _licz(_dane((_kraj(ODLICZENIE, przychod="50000", podatek="6000", raj=False),), ryczalt="9600"))
+    assert wynik.kwota("odliczenie_zagraniczne").wartosc == Decimal("4800")
+
+
+# Przychód kraju równy przychodowi razem przed odliczeniami to poprawny wpis, nie błąd programu.
+def test_zagranica_przychod_kraju_rowny_razem_przed_odliczeniami_nie_jest_bledem() -> None:
+    wynik = _licz(_dane((_kraj(ODLICZENIE, przychod="100000", podatek="2000", raj=False),), ryczalt="8000"))
+    assert wynik.kwota("odliczenie_zagraniczne").wartosc == Decimal("2000")
+    assert wynik.kwota("abolicja").wartosc == Decimal("1360")

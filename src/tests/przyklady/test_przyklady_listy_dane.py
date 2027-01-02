@@ -114,12 +114,12 @@ _RACHUNEK_Z_ELEMENTEM = (
 
 
 def test_kalkulator_czyta_element_listy_jako_kwote(tmp_path: Path) -> None:
-    p = _wczytaj(tmp_path, ("miesiace",), _RACHUNEK_Z_ELEMENTEM.format(wynik="2"))
+    p = _wczytaj(tmp_path, ("miesiace", "dowody"), _RACHUNEK_Z_ELEMENTEM.format(wynik="2"))
     assert sprawdz_rachunek(p) == ()
 
 
 def test_kalkulator_zly_element_listy_jest_bledem(tmp_path: Path) -> None:
-    p = _wczytaj(tmp_path, ("miesiace",), _RACHUNEK_Z_ELEMENTEM.format(wynik="3"))
+    p = _wczytaj(tmp_path, ("miesiace", "dowody"), _RACHUNEK_Z_ELEMENTEM.format(wynik="3"))
     bledy = sprawdz_rachunek(p)
     assert bledy and "wyliczono 2, zapisano 3" in bledy[0]
 

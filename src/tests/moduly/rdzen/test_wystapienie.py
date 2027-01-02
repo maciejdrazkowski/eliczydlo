@@ -351,6 +351,47 @@ def test_w12_stary_numer_okna_daje_te_same_kwoty(baza: sqlite3.Connection) -> No
     assert usluga.wystapienie(k, stary, 2027) == wynik_nowy
 
 
+def test_w13_cofniecie_wraca_na_dawne_okno_i_ponowny_zapis_przechodzi(baza: sqlite3.Connection) -> None:
+    k, a, b, c = _trzech(_kontekst(baza))
+    okno_a = str(_okno_na(k, a, date(2026, 12, 31))["id"])
+    usluga.wystap(k, _wystap(okno_a, (_udzial(b, 1, 2), _udzial(c, 1, 2))))
+    k = _odswiez(k)
+    usluga.cofnij_wystapienie(k, CofnijWystapienie(wspolnik_id=okno_a, powod="Zła kwota"))
+    k = _odswiez(k)
+    # Cofnięcie otwiera dawne okno, więc nie powstaje nowe okno odchodzącego.
+    assert len(_okna(k, a)) == 1
+    assert str(_okno_na(k, a, date(2027, 1, 1))["id"]) == okno_a
+    assert _okno_na(k, a, date(2027, 1, 1))["do"] is None
+    for osoba in (b, c):
+        okno = _okno_na(k, osoba, date(2027, 1, 1))
+        assert (okno["udzial_licznik"], okno["udzial_mianownik"]) == (1, 3)
+    usluga.wystap(k, _wystap(okno_a, (_udzial(b, 1, 2), _udzial(c, 1, 2))))
+    k = _odswiez(k)
+    assert usluga.wystapienie(k, okno_a, 2027) == KwotyWystapienia(
+        dzien=date(2027, 2, 15), przychod=Decimal("65000"), dochod=Decimal("15000")
+    )
+
+
+def test_w14_cofniecie_starego_okna_przy_pozniejszym_oknie_odmawia(baza: sqlite3.Connection) -> None:
+    k = _kontekst(baza)
+    a = _osoba(k, "Anna", "85030700009")
+    b = _osoba(k, "Beata", "44051401458")
+    ustaw_wspolnikow(k, UstawWspolnikow(od=date(2024, 1, 1), wspolnicy=(_udzial(a, 1, 2), _udzial(b, 1, 2))))
+    k = _odswiez(k)
+    ustaw_wspolnikow(k, UstawWspolnikow(od=date(2026, 4, 1), wspolnicy=(_udzial(a, 3, 5), _udzial(b, 2, 5))))
+    k = _odswiez(k)
+    stary = str(_okno_na(k, a, date(2026, 3, 31))["id"])
+    nowy = str(_okno_na(k, a, date(2026, 4, 1))["id"])
+    usluga.wystap(k, _wystap(nowy, ostatni=date(2026, 6, 30)))
+    k = _odswiez(k)
+    with pytest.raises(Odmowa) as blad:
+        usluga.cofnij_wystapienie(k, CofnijWystapienie(wspolnik_id=stary, powod="Zła kwota"))
+    assert blad.value.kod == "rdzen.wystapienie_pozniejsze_okno"
+    # Odmowa przychodzi przed zapisem, więc okno po wystąpieniu zostaje takie, jakie było.
+    assert _okno_na(k, a, date(2026, 6, 30))["do"] == "2026-06-30"
+    assert _okno_na(k, a, date(2026, 3, 31))["do"] == "2026-03-31"
+
+
 def test_podglad_pokazuje_kwoty_i_osobe(baza: sqlite3.Connection) -> None:
     k, a, b, c = _trzech(_kontekst(baza))
     okno_a = str(_okno_na(k, a, date(2026, 12, 31))["id"])
@@ -360,9 +401,10 @@ def test_podglad_pokazuje_kwoty_i_osobe(baza: sqlite3.Connection) -> None:
 
 
 def test_kwota_ujemna_wskazuje_pole(baza: sqlite3.Connection) -> None:
-    k, a, _, _ = _trzech(_kontekst(baza))
+    k, a, b, c = _trzech(_kontekst(baza))
     okno_a = str(_okno_na(k, a, date(2026, 12, 31))["id"])
+    # Pozostali wspólnicy muszą zostać, bo inaczej odmowa dotyczy liczby wspólników, a nie kwoty.
     with pytest.raises(Odmowa) as blad:
-        usluga.wystap(k, _wystap(okno_a, wyplaty=Decimal("-1")))
+        usluga.wystap(k, _wystap(okno_a, (_udzial(b, 1, 2), _udzial(c, 1, 2)), wyplaty=Decimal("-1")))
     assert blad.value.kod == "rdzen.kwota_ujemna"
     assert blad.value.pole == "wyplaty"

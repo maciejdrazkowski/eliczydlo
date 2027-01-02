@@ -165,7 +165,7 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
     ),
     PrzykladOperacji(
         klucz="faktury.sankcja_oblicz",
-        opis="Dodatkowe zobowiązanie nabywcy z podatkiem ujemnym: odmowa, kwota musi być dodatnia.",
+        opis="Dodatkowe zobowiązanie nabywcy w firmie zwolnionej z VAT: odmowa bez ewidencji, zanim sprawdzi się kwotę.",
         przygotuj=_bez_stanu,
         teksty=(
             ("dzien", "2026-12-31"),
@@ -174,6 +174,6 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
             ("odpowiada_karnie", "nie"),
         ),
         wynik=None,
-        kod_odmowy="faktury.kwota_ujemna",
+        kod_odmowy="faktury.bez_ewidencji_vat",
     ),
 )

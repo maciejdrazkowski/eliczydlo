@@ -107,13 +107,3 @@ podlega = false
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B48"
-dzien = 2027-01-02
-skrot = "8f9e3e108bbe3d5126317729e37eefb1e41d5b2c39ce11b2675d89f497b06fc3"
-podstawy = ["DU/2025/1294 § 8 ust. 5 pkt 2"]
-rachunek = "spółdzielcze prawo do lokalu użytkowego, wartosc_z_art_22g_ust_10 = true → wyłączone z wykazu → nie podlega."
-
-[sprawdzenie.ustalenia]
-"podlega" = false

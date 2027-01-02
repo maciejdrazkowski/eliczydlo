@@ -100,3 +100,18 @@ podstawy = [3]
 [autor]
 sesja = "332-E41-PitZwolnienia"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B149"
+dzien = 2027-01-02
+skrot = "6b2b4af20f40e069259d0fe497b077dbd7e7d6eadd7e43b4dff527580f378f75"
+podstawy = ["DU/1991/350 art. 21 ust. 1 pkt 63b", "DU/2018/1162 art. 13 ust. 3", "DU/2026/1542 art. 4 pkt 1 lit. a-b (PIT art. 21 ust. 1 pkt 63b, ust. 5a-5aa)"]
+rachunek = "odmowa pit.psi_brak_startu: brak obliczenia zwolnienia"
+
+[sprawdzenie.odmowa]
+kod = "pit.psi_brak_startu"
+pole = "dzien_startu_pomocy"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 21 ust. 5aa; DU/2025/469 art. 19; DU/2026/1542 art. 26 ust. 1. Tylko drugi rachunek podaje: DU/2026/1542 art. 4 pkt 1 lit. a-b (PIT art. 21 ust. 1 pkt 63b, ust. 5a-5aa)."

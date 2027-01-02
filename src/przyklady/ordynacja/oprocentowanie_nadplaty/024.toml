@@ -1,6 +1,6 @@
 opis = "Jak 4-20, zwrot 3.09.2026: od uchylenia 1.06.2026, 95 dni, 273 zł (plan 4-21)."
 na_dzien = 2026-09-03
-brak = ["wniosek", "zeznanie", "decyzja", "publikacja_orzeczenia"]
+brak = ["wniosek", "zeznanie", "decyzja", "publikacja_orzeczenia", "rok_zeznania"]
 
 [cechy]
 forma = "SPOLKA_ZOO"

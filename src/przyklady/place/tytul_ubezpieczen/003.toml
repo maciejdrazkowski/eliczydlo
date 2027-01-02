@@ -123,3 +123,21 @@ jak_pracownik = true
 [autor]
 sesja = "619-619-G12-PlacePrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B130"
+dzien = 2027-01-02
+skrot = "d8472e2b78577a87d91fd2dac95c81c7130bf61cde28b8f04ffedfe726a3fa62"
+podstawy = ["DU/1998/887 art. 8 ust. 2a", "DU/1998/887 art. 6 ust. 1 pkt 1", "DU/1998/887 art. 11 ust. 1", "DU/1998/887 art. 12 ust. 1", "DU/2004/2135 art. 66 ust. 1 pkt 1 lit. a", "DU/2004/2135 art. 69 ust. 1"]
+rachunek = "wlasny_pracodawca = true: umowa o dzieło z pracodawcą, u którego osoba ma etat, traktowana jak umowa pracownicza (art. 8 ust. 2a); pracownik (pkt 1); wszystkie ubezpieczenia obowiązkowe, jak pracownik."
+
+[sprawdzenie.ustalenia]
+"emerytalne_rentowe" = "OBOWIAZKOWE"
+"chorobowe" = "OBOWIAZKOWE"
+"wypadkowe" = true
+"zdrowotne" = true
+"jak_pracownik" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/887 art. 11 ust. 1; DU/1998/887 art. 6 ust. 1 pkt 1; DU/2004/2135 art. 66 ust. 1 pkt 1 lit. a; DU/2004/2135 art. 69 ust. 1."

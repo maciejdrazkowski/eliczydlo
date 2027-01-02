@@ -12,7 +12,7 @@ vat = "CZYNNY"
 rodzaj = "SRODEK_RUCHOMY"
 kierunek = "NABYCIE_PRAWA"
 podatek = "4600.00"
-odliczono_przy_zakupie = false
+odliczono_przed_zmiana = false
 wartosc_poczatkowa = "20000.00"
 rok_oddania = "2020"
 rok_pierwszej_korekty = "2026"
@@ -106,7 +106,7 @@ podstawy = [1]
 [[rachunek]]
 krok = "korekta"
 dzialanie = "ustal"
-z = ["dane.odliczono_przy_zakupie", "dane.kierunek"]
+z = ["dane.odliczono_przed_zmiana", "dane.kierunek"]
 wynik = false
 podstawy = [1]
 
@@ -136,19 +136,6 @@ korekta = false
 [autor]
 sesja = "559-G5-Vat"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B122"
-dzien = 2027-01-02
-skrot = "fd9d82d2702a4fa7425b52eaf995a0e8a8298d7fce303157447931262cd132cf"
-podstawy = ["DU/2004/535 art. 91 ust. 2; ust. 7a"]
-rachunek = "Okres korekty 2020–2024 kończy się przed rokiem zmiany 2026 (2026-08-25): korekty nie ma; proporcja za rok zmiany nie ma znaczenia."
-
-[sprawdzenie.wynik]
-"kwota_razem" = "0.00"
-
-[sprawdzenie.ustalenia]
-"korekta" = false
 
 [uzgodnienie]
 sesja = "0-Main"

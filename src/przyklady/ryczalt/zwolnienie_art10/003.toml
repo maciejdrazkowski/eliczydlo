@@ -26,17 +26,6 @@ podstawy = []
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B52"
-dzien = 2027-01-02
-skrot = "244f7a20a4fe93160a1578fe7ba62b739d5c57c5adacb6da021ae3bdad82b5b2"
-podstawy = ["DU/1991/350 art. 21 ust. 1 pkt 152-154", "DU/1998/930 art. 10"]
-rachunek = "odmowa: pkt 152 zwalnia sie do limitu w PIT"
-
-[sprawdzenie.odmowa]
-kod = "ryczalt.zwolnienie_do_limitu"
-pole = "kod"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 21 ust. 1 pkt 152-154; DU/1998/930 art. 10."

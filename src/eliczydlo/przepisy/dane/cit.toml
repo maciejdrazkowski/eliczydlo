@@ -828,13 +828,14 @@ klucz = "cit.estonski_termin_zmiany_oswiadczenia"
 nazwa = "Zmiana oświadczenia wspólnika o podmiotach"
 gdzie_szukac = "art. 28s ust. 1 ustawy o CIT (w terminie 14 dni od dnia zmiany)"
 
+# Czternaście dni liczy się jak każdy termin w przepisach podatkowych, więc ostatni dzień w sobotę albo dzień wolny przechodzi na następny dzień roboczy (art. 12 § 5 Ordynacji).
 [[termin.wersja]]
 od = 2026-03-18
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/554"
 wzor = { typ = "po_dniach", liczba = 14 }
-przesuniecie = "BRAK"
-podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28s ust. 1" }]
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28s ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
 [[termin]]
 klucz = "cit.estonski_termin_informacji_o_wspolniku"
@@ -880,15 +881,15 @@ podstawy = [{ eli = "DU/1992/86", jednostka = "art. 7aa ust. 9 pkt 2" }, { eli =
 [[termin]]
 klucz = "cit.estonski_sprawozdanie_przejsciowe"
 nazwa = "Sprawozdanie finansowe przy wyborze ryczałtu przed wejściem w życie zmian"
-gdzie_szukac = "art. 5 ust. 1 ustawy z 5.11.2026 r. (DU/2026/1585), do dnia 31 stycznia 2027 r."
+gdzie_szukac = "art. 5 ust. 1 ustawy z 5.11.2026 r. (DU/2026/1585), do dnia 31 stycznia 2027 r.; gdy ten dzień przypada w sobotę albo dzień wolny, art. 12 § 5 Ordynacji podatkowej"
 
 [[termin.wersja]]
 od = 2026-11-30
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/1585"
 wzor = { typ = "data_roku", lat_po = 1, miesiac = 1, dzien = 31 }
-przesuniecie = "BRAK"
-podstawy = [{ eli = "DU/2026/1585", jednostka = "art. 5 ust. 1" }]
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2026/1585", jednostka = "art. 5 ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
 [[termin]]
 klucz = "cit.estonski_wklad_dzien_kursu"

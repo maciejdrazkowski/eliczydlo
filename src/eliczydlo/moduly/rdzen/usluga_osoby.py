@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from fractions import Fraction
 
 from eliczydlo.moduly.rdzen import baza_osoby
@@ -87,7 +87,8 @@ def zapisz_osobe(k: Kontekst, p: ZapiszOsobe) -> int:
         else:
             osoba_id = p.id
             przed = osoba(k, osoba_id)
-            baza_osoby.zmien_osobe(k.conn, osoba_id, wartosci)
+            # Pusta wartość zostawia zapisaną, a kasuje ją tylko `usun_nieobowiazkowe`
+            baza_osoby.zmien_osobe(k.conn, osoba_id, wartosci if p.usun_nieobowiazkowe else _bez_pustych(wartosci))
         dziennik.zapisz(k, "rdzen.osoba_zapisz", "osoba", osoba_id, przed, osoba(k, osoba_id))
     return osoba_id
 
@@ -102,6 +103,14 @@ def wycofaj_osobe(k: Kontekst, p: WycofajOsobe) -> None:
 
 def przywroc_osobe(k: Kontekst, p: PrzywrocOsobe) -> None:
     przed = osoba(k, p.osoba_id)
+    # Przywrócony właściciel nie może być drugim czynnym właścicielem firmy, bo podatnik brałby dane jednego z nich.
+    if przed.rola is Rola.WLASCICIEL and baza_osoby.czynny_wlasciciel_inny(k.conn, p.osoba_id):
+        raise Odmowa(
+            "rdzen.wlasciciel_juz_jest",
+            "Firma ma już właściciela.",
+            "Najpierw wycofaj czynnego właściciela.",
+            pole="rola",
+        )
     with transakcja(k.conn):
         wymagaj_aktywnej(k.conn, "rdzen.osoba_przywroc")
         baza_osoby.ustaw_wycofanie(k.conn, p.osoba_id, None)
@@ -151,6 +160,8 @@ def podatnik(k: Kontekst, wspolnik_id: str | None) -> Podatnik:
             raise _brak_danych()
         osoba_id = wlasciciele[0].id
     dane = osoba(k, osoba_id)
+    if dane.data_urodzenia is None:
+        raise _osoba_bez_pesel("data_urodzenia")
     return Podatnik(
         imie=dane.imie,
         nazwisko=dane.nazwisko,
@@ -166,14 +177,21 @@ def osoba_wspolnika(k: Kontekst, wspolnik_id: str | None) -> int | None:
     try:
         wiersz = baza_osoby.wspolnik_wiersz(k.conn, int(wspolnik_id))
     except ValueError:
-        raise _brak_danych() from None
-    if wiersz is None or wiersz["osoba_id"] is None:
+        raise _wspolnika_nie_ma() from None
+    if wiersz is None:
+        raise _wspolnika_nie_ma()
+    # Wspólnik bez połączenia z osobą to brak danych podatnika, a nie zły numer wspólnika
+    if wiersz["osoba_id"] is None:
         raise _brak_danych()
     return int(wiersz["osoba_id"])
 
 
 def wspolnicy(k: Kontekst, dzien: date) -> tuple[WierszWspolnika, ...]:
     return tuple(_wiersz_wspolnika(w) for w in baza_osoby.wspolnicy_na_dzien(k.conn, dzien))
+
+
+def wspolnicy_zachodzacy(k: Kontekst, od: date, do: date) -> tuple[WierszWspolnika, ...]:
+    return tuple(_wiersz_wspolnika(w) for w in baza_osoby.wspolnicy_zachodzacy(k.conn, od, do))
 
 
 def okna_osoby(k: Kontekst, osoba_id: int, rok: int) -> tuple[WierszWspolnika, ...]:
@@ -184,7 +202,7 @@ def okna_osoby(k: Kontekst, osoba_id: int, rok: int) -> tuple[WierszWspolnika, .
 def zamknij_okno_wspolnika(k: Kontekst, wspolnik_id: str, ostatni_dzien: date) -> None:
     """Ustawia tylko koniec okna. Woła ją krok z usługą zamknięcia wspólnika."""
     przed = _wspolnik_wiersz(k, wspolnik_id)
-    if ostatni_dzien < date.fromisoformat(przed.od):
+    if ostatni_dzien < przed.od:
         raise _okno_przed_poczatkiem()
     with transakcja(k.conn):
         wymagaj_aktywnej(k.conn, "rdzen.zamknij_okno_wspolnika")
@@ -199,11 +217,43 @@ def zamknij_okno_wspolnika(k: Kontekst, wspolnik_id: str, ostatni_dzien: date) -
         )
 
 
+def otworz_okno_wspolnika(k: Kontekst, wspolnik_id: str) -> None:
+    """Przywraca okno bez końca, które zamknęło wystąpienie. Cofnięcie wraca na dawne okno, nie zakłada nowego."""
+    przed = _wspolnik_wiersz(k, wspolnik_id)
+    with transakcja(k.conn):
+        wymagaj_aktywnej(k.conn, "rdzen.wspolnik_zapisz")
+        baza_osoby.otworz_okno(k.conn, int(wspolnik_id))
+        dziennik.zapisz(
+            k,
+            "rdzen.wspolnik_zapisz",
+            "wspolnik",
+            int(wspolnik_id),
+            przed,
+            _wspolnik_wiersz(k, wspolnik_id),
+        )
+
+
+def przywroc_udzialy(k: Kontekst, od: date, udzialy: tuple[UdzialWspolnika, ...]) -> None:
+    """Wraca udziały od dnia `od` do podanych. Zmienia tylko wspólników, którzy od `od` są we składzie i mają inny udział.
+
+    Kto od `od` nie jest już we składzie, zostaje poza nim, więc cofnięcie nie wskrzesza odeszłych.
+    """
+    obecne = {wiersz.osoba_id: wiersz for wiersz in wspolnicy(k, od)}
+    for udzial in udzialy:
+        wiersz = obecne.get(udzial.osoba_id)
+        if wiersz is None:
+            continue
+        if (wiersz.licznik, wiersz.mianownik, wiersz.forma) == (udzial.licznik, udzial.mianownik, udzial.forma):
+            continue
+        _ustaw_udzial(k, od, udzial)
+
+
 def ustaw_wspolnikow(k: Kontekst, p: UstawWspolnikow) -> None:
     _sprawdz_sklad(k, p)
     wybrani = {udzial.osoba_id for udzial in p.wspolnicy}
     with transakcja(k.conn):
         wymagaj_aktywnej(k.conn, "rdzen.wspolnik_zapisz")
+        _powiaz_okna_bez_osoby(k, p.wspolnicy)
         for wiersz in baza_osoby.wspolnicy_na_dzien(k.conn, p.od):
             if wiersz["osoba_id"] in wybrani:
                 continue
@@ -219,6 +269,7 @@ def ustaw_wspolnikow(k: Kontekst, p: UstawWspolnikow) -> None:
             )
         for udzial in p.wspolnicy:
             _ustaw_udzial(k, p.od, udzial)
+        _sprawdz_udzialy_od(k, p.od)
 
 
 def dostepnosc_spolki_cywilnej(k: Kontekst, dzien: date) -> Dostepnosc:
@@ -227,20 +278,66 @@ def dostepnosc_spolki_cywilnej(k: Kontekst, dzien: date) -> Dostepnosc:
     return Dostepnosc(stan=Stan.NIE_DOTYCZY, odmowa=_tylko_spolka_cywilna().opis())
 
 
+def _powiaz_okna_bez_osoby(k: Kontekst, udzialy: tuple[UdzialWspolnika, ...]) -> None:
+    """Okna ze starej bazy bez numeru osoby dostają go, gdy imię i nazwisko są takie same jak w składzie.
+
+    Bez tego zeznanie za lata przed zapisem składu nie znalazłoby osoby wspólnika.
+    """
+    for udzial in udzialy:
+        dane = osoba(k, udzial.osoba_id)
+        for wiersz in baza_osoby.okna_bez_osoby(k.conn, f"{dane.imie} {dane.nazwisko}"):
+            przed = _wiersz_wspolnika(wiersz)
+            baza_osoby.powiaz_okno_z_osoba(k.conn, int(wiersz["id"]), udzial.osoba_id)
+            dziennik.zapisz(
+                k,
+                "rdzen.wspolnik_zapisz",
+                "wspolnik",
+                int(wiersz["id"]),
+                przed,
+                _wspolnik_wiersz(k, str(wiersz["id"])),
+            )
+
+
+def _sprawdz_udzialy_od(k: Kontekst, od: date) -> None:
+    """Udziały sumują się do 1 w każdym dniu od `od`, w którym ktoś jest we składzie.
+
+    Sprawdza się po zapisie, bo o pozostałych oknach decydują już zapisane wiersze. Zmiana, która zostawia inną sumę
+    w którymkolwiek dniu, wraca w całości razem z transakcją.
+    """
+    granice: set[date] = {od}
+    for wiersz in baza_osoby.wszystkie_wspolnicy(k.conn):
+        poczatek = date.fromisoformat(wiersz["od"])
+        if poczatek >= od:
+            granice.add(poczatek)
+        if wiersz["do"] is not None and date.fromisoformat(wiersz["do"]) >= od:
+            granice.add(date.fromisoformat(wiersz["do"]) + timedelta(days=1))
+    for dzien in granice:
+        obowiazujace = baza_osoby.wspolnicy_na_dzien(k.conn, dzien)
+        suma = sum((Fraction(w["udzial_licznik"], w["udzial_mianownik"]) for w in obowiazujace), Fraction(0))
+        if obowiazujace and suma != 1:
+            raise _udzialy_suma()
+
+
 def _ustaw_udzial(k: Kontekst, od: date, udzial: UdzialWspolnika) -> None:
     dane = osoba(k, udzial.osoba_id)
-    klucz: dict[str, SqlWartosc] = {"nazwa": f"{dane.imie} {dane.nazwisko}", "osoba_id": udzial.osoba_id}
+    nazwa = f"{dane.imie} {dane.nazwisko}"
     wartosci: dict[str, SqlWartosc] = {
         "udzial_licznik": udzial.licznik,
         "udzial_mianownik": udzial.mianownik,
         "forma": udzial.forma.name,
     }
-    obecne = baza_osoby.okno_na_dzien(k.conn, klucz, od)
-    if obecne is not None and _taki_sam(obecne, udzial, od):
+    # Okno szukamy po numerze osoby, bo nazwa w oknie zostaje z dnia otwarcia. Po zmianie nazwiska okno tej osoby
+    # przechodzi na nową nazwę od `od`, a nie dostaje drugiego okna obok starego.
+    obecne = baza_osoby.okno_osoby_na_dzien(k.conn, udzial.osoba_id, od)
+    if obecne is not None and obecne["nazwa"] == nazwa and _taki_sam(obecne, udzial, od):
         # Wspólnik bez zmian zostaje, bez nowego okna.
         return
     przed = None if obecne is None else _wiersz_wspolnika(obecne)
-    wiersz_id = baza_osoby.zmien_okno(k.conn, klucz, od, wartosci, k.zegar.teraz())
+    if obecne is not None and obecne["nazwa"] != nazwa:
+        wiersz_id = baza_osoby.zmien_nazwe_okna(k.conn, obecne, od, nazwa, wartosci, k.zegar.teraz())
+    else:
+        klucz: dict[str, SqlWartosc] = {"nazwa": nazwa, "osoba_id": udzial.osoba_id}
+        wiersz_id = baza_osoby.zmien_okno(k.conn, klucz, od, wartosci, k.zegar.teraz())
     dziennik.zapisz(
         k,
         "rdzen.wspolnik_zapisz",
@@ -252,11 +349,15 @@ def _ustaw_udzial(k: Kontekst, od: date, udzial: UdzialWspolnika) -> None:
 
 
 def _taki_sam(wiersz: sqlite3.Row, udzial: UdzialWspolnika, od: date) -> bool:
+    wiersz_od: str = wiersz["od"]
+    licznik: int = wiersz["udzial_licznik"]
+    mianownik: int = wiersz["udzial_mianownik"]
+    forma: str = wiersz["forma"]
     return (
-        wiersz["od"] == od.isoformat()
-        and wiersz["udzial_licznik"] == udzial.licznik
-        and wiersz["udzial_mianownik"] == udzial.mianownik
-        and wiersz["forma"] == udzial.forma.name
+        wiersz_od == od.isoformat()
+        and licznik == udzial.licznik
+        and mianownik == udzial.mianownik
+        and forma == udzial.forma.name
     )
 
 
@@ -281,7 +382,6 @@ def _sprawdz_sklad(k: Kontekst, p: UstawWspolnikow) -> None:
                 pole=f"wspolnicy.{nr}.osoba_id",
             )
         widziane.add(udzial.osoba_id)
-        osoba(k, udzial.osoba_id)
         if udzial.licznik <= 0 or udzial.mianownik <= 0:
             raise _udzialy_suma()
         if replace(cechy, opodatkowanie=udzial.forma) not in DOPUSZCZALNE_WSPOLNIKA:
@@ -294,15 +394,10 @@ def _sprawdz_sklad(k: Kontekst, p: UstawWspolnikow) -> None:
     if sum((Fraction(u.licznik, u.mianownik) for u in p.wspolnicy), Fraction(0)) != 1:
         raise _udzialy_suma()
     wybrani = widziane
+    # Późniejsze okna nie blokują składu: o tym, czy zmiana się zmieści, decyduje `zmien_od` i kontrola sum po zapisie.
     for wiersz in baza_osoby.wspolnicy_na_dzien(k.conn, p.od):
         if wiersz["osoba_id"] in wybrani:
             continue
-        if baza_osoby.okno_po_dniu(k.conn, int(wiersz["osoba_id"]), p.od):
-            raise Odmowa(
-                "baza.okno_pozniejsze",
-                f"Istnieje okno zaczynające się po {p.od:%d.%m.%Y}, więc zmiany nie da się wstawić.",
-                "Najpierw popraw późniejsze okno, a potem zmień wcześniejszy dzień.",
-            )
         if wiersz["od"] == p.od.isoformat():
             raise _okno_przed_poczatkiem()
 
@@ -393,6 +488,11 @@ def _wartosci_osoby(k: Kontekst, p: ZapiszOsobe) -> dict[str, SqlWartosc]:
     return wartosci
 
 
+def _bez_pustych(wartosci: dict[str, SqlWartosc]) -> dict[str, SqlWartosc]:
+    # Przy zmianie `None` znaczy brak wpisu, więc kolumna zostaje jak była. Wymagane pola nigdy nie są `None`.
+    return {kolumna: wartosc for kolumna, wartosc in wartosci.items() if wartosc is not None}
+
+
 def _kolumny_adresu(adres: Adres) -> dict[str, SqlWartosc]:
     return {
         "adres_wojewodztwo": _tekst(adres.wojewodztwo),
@@ -452,10 +552,6 @@ def _adres_zus(wiersz: sqlite3.Row, prefiks: str, *, gmina: bool) -> AdresZus | 
 
 
 def _osoba(wiersz: sqlite3.Row) -> DaneOsoby:
-    if wiersz["data_urodzenia"] is None:
-        raise _osoba_bez_pesel("data_urodzenia")
-    if wiersz["kobieta"] is None:
-        raise _osoba_bez_pesel("kobieta")
     zagraniczny = None
     if any(
         wiersz[kolumna] is not None
@@ -479,8 +575,8 @@ def _osoba(wiersz: sqlite3.Row) -> DaneOsoby:
         pesel=wiersz["pesel"],
         nip=wiersz["nip"],
         rola=Rola(wiersz["rola"]),
-        data_urodzenia=date.fromisoformat(wiersz["data_urodzenia"]),
-        kobieta=bool(wiersz["kobieta"]),
+        data_urodzenia=None if wiersz["data_urodzenia"] is None else date.fromisoformat(wiersz["data_urodzenia"]),
+        kobieta=None if wiersz["kobieta"] is None else bool(wiersz["kobieta"]),
         adres=Adres(
             wojewodztwo=wiersz["adres_wojewodztwo"],
             powiat=wiersz["adres_powiat"],

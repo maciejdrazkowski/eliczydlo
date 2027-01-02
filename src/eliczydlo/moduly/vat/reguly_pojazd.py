@@ -6,6 +6,7 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.moduly.vat.dane_pojazd import DaneKorektyPojazdu, DanePojazdu, PodstawaPelnego, Zmiana
+from eliczydlo.moduly.vat.dane_wpis import PrawoOdliczenia
 from eliczydlo.moduly.vat.podstawy import (
     VAT_86A_3_1_B,
     VAT_86A_4_1,
@@ -40,6 +41,7 @@ VAT_90B_5 = Podstawa("DU/2004/535", "art. 90b ust. 5")
 KODY_ODMOW: tuple[str, ...] = (
     "vat.pierwszy_wydatek_nieznany",
     "vat.tylko_czynny",
+    "vat.zmiana_przed_nabyciem",
 )
 
 
@@ -76,7 +78,26 @@ def _pelny_z_ewidencji(r: Rachunek) -> Obliczenie:
     return r.wynik(r.dana("udzial", "Część podatku do odliczenia", Decimal(1), Jednostka.ULAMEK))
 
 
+def _po_zmianie(r: Rachunek, prawo: PrawoOdliczenia) -> Obliczenie:
+    # Czynna zmiana przeznaczenia ustala udział ponad podstawę: użytek mieszany daje 50 %, firmowy pełne odliczenie.
+    if prawo is PrawoOdliczenia.CZESCIOWE:
+        r.ustal(
+            "zmiana_przeznaczenia", "Czynna zmiana na użytek mieszany", True,
+            "Ostatnia zmiana przeznaczenia ustala udział pojazdu.", (VAT_90B_1_PKT_1,),
+        )
+        return r.wynik(r.przepis("vat.pojazd_odliczenie_udzial", jako="udzial"))
+    if prawo is PrawoOdliczenia.PELNE:
+        r.ustal(
+            "zmiana_przeznaczenia", "Czynna zmiana na użytek firmowy", True,
+            "Ostatnia zmiana przeznaczenia ustala udział pojazdu.", (VAT_90B_1_PKT_2,),
+        )
+        return r.wynik(r.dana("udzial", "Część podatku do odliczenia", Decimal(1), Jednostka.ULAMEK))
+    raise ValueError(f"Prawo {prawo.name} nie ustala udziału pojazdu, to błąd programu.")
+
+
 def odliczenie_pojazd(r: Rachunek, d: DanePojazdu) -> Obliczenie:
+    if d.prawo_po_zmianie is not None:
+        return _po_zmianie(r, d.prawo_po_zmianie)
     if d.podstawa is PodstawaPelnego.BRAK:
         return r.wynik(r.przepis("vat.pojazd_odliczenie_udzial", jako="udzial"))
     if d.podstawa is not PodstawaPelnego.EWIDENCJA:
@@ -91,23 +112,26 @@ def odliczenie_pojazd(r: Rachunek, d: DanePojazdu) -> Obliczenie:
             pole="pierwszy_wydatek",
             przepisy=(VAT_86A_12,),
         )
+    if d.zlozenie_vat26 is None:
+        # Bez złożenia termin nie zmienia wyniku, więc go nie liczymy: aż do złożenia jest 50 %.
+        return r.wynik(r.przepis("vat.pojazd_odliczenie_udzial", jako="udzial"))
+    # Od pierwszego dnia miesiąca złożenia wynik jest pełny niezależnie od terminu (ust. 13).
+    od = date(d.zlozenie_vat26.year, d.zlozenie_vat26.month, 1)
+    if d.dzien >= od:
+        return _pelny_z_ewidencji(r)
+    # Przed tym dniem zależy od tego, czy złożenie było w terminie, więc termin liczy się dopiero tutaj.
     termin = r.termin(KLUCZ_VAT26, d.pierwszy_wydatek, jako="termin_wydatku")
     termin_dzien = termin_vat26_z_jpk(termin.dzien, d.przeslanie_jpk)
     r.ustal(
         "termin_vat26", "Termin złożenia VAT-26", termin_dzien,
         "Wcześniejszy z terminu i dnia przesłania ewidencji.", (VAT_86A_12,),
     )
-    if d.zlozenie_vat26 is None:
-        return r.wynik(r.przepis("vat.pojazd_odliczenie_udzial", jako="udzial"))
     if d.zlozenie_vat26 <= termin_dzien:
         # Złożenie w terminie daje pełne odliczenie od wydatku.
         return _pelny_z_ewidencji(r)
     # Po terminie pełne odliczenie przychodzi dopiero od pierwszego dnia miesiąca złożenia (ust. 13).
-    od = date(d.zlozenie_vat26.year, d.zlozenie_vat26.month, 1)
     r.ustal("pelne_od", "Pełne odliczenie od", od, "Pierwszy dzień miesiąca złożenia po terminie.", (VAT_86A_13,))
-    if d.dzien < od:
-        return r.wynik(r.przepis("vat.pojazd_odliczenie_udzial", jako="udzial"))
-    return _pelny_z_ewidencji(r)
+    return r.wynik(r.przepis("vat.pojazd_odliczenie_udzial", jako="udzial"))
 
 
 def korekta_pojazd(r: Rachunek, d: DaneKorektyPojazdu) -> Obliczenie:
@@ -115,6 +139,15 @@ def korekta_pojazd(r: Rachunek, d: DaneKorektyPojazdu) -> Obliczenie:
     numer_int = (d.miesiac_zmiany.od.year - d.miesiac_nabycia.od.year) * 12 + (
         d.miesiac_zmiany.od.month - d.miesiac_nabycia.od.month
     ) + 1
+    if numer_int < 1:
+        # Zmiana przed miesiącem nabycia nie ma czego korygujć, a numer miesiąca byłby ujemny i zawyżyłby korektę.
+        raise Odmowa(
+            kod="vat.zmiana_przed_nabyciem",
+            komunikat="Zmiana przeznaczenia jest przed miesiącem nabycia pojazdu.",
+            co_dalej="Podaj dzień zmiany w miesiącu nabycia albo później.",
+            pole="miesiac_zmiany",
+            przepisy=(VAT_90B_1,),
+        )
     numer = r.dana("numer_miesiaca", "Numer miesiąca zmiany", Decimal(numer_int), Jednostka.MIESIACE)
     wartosc = r.dana("wartosc_poczatkowa", "Wartość początkowa pojazdu", d.wartosc_poczatkowa, Jednostka.ZL)
     prog = r.przepis(KLUCZ_PROG_SRODKA)

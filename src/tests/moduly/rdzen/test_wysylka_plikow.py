@@ -123,7 +123,7 @@ def _kontekst(
     *,
     port: PortKopiiZdalnej | None = None,
     cele: str = _cel("gdrive"),
-    klucze: tuple[str, ...] = KATALOGI,
+    klucze: tuple[str, ...] = ("biezace", "eksport"),
     na_dysku: tuple[str, ...] = KATALOGI,
 ) -> Kontekst:
     """Zakłada fikcyjną firmę z atrapą portu. `klucze` to wpisy `[sciezki]`, `na_dysku` to katalogi, które istnieją."""
@@ -231,6 +231,17 @@ def test_w6_brak_zalacznikow_daje_dwie_wysylki_i_pomija_zalaczniki(tmp_path: Pat
     k.conn.close()
 
 
+# Config firmy nie ma klucza zalaczniki, a załączniki leżą obok bazy, więc idą do kopii z katalogu bazy.
+def test_zalaczniki_obok_bazy_ida_do_kopii_bez_klucza_w_configu(tmp_path: Path) -> None:
+    port = AtrapaKopiiZdalnej()
+    k = _kontekst(tmp_path, port=port)
+    wynik = wysylka.wyslij_pliki(k, WyslijPliki())
+    assert tuple(wyslany.katalog for wyslany in wynik.wyslane) == ("biezace", "eksport", "zalaczniki")
+    assert wynik.pominiete == ()
+    assert len(port.wywolania) == 3
+    k.conn.close()
+
+
 # W7: katalog z configu, którego nie ma na dysku, i brak klucza w `[sciezki]` odmawiają przed wysyłką.
 def test_w7_brak_katalogu_biezace_odmawia_przed_wysylka(tmp_path: Path) -> None:
     port = AtrapaKopiiZdalnej()
@@ -244,7 +255,7 @@ def test_w7_brak_katalogu_biezace_odmawia_przed_wysylka(tmp_path: Path) -> None:
 
 def test_w7_brak_klucza_eksport_odmawia_przed_wysylka(tmp_path: Path) -> None:
     port = AtrapaKopiiZdalnej()
-    k = _kontekst(tmp_path, port=port, klucze=("biezace", "zalaczniki"), na_dysku=("biezace", "zalaczniki"))
+    k = _kontekst(tmp_path, port=port, klucze=("biezace",), na_dysku=("biezace", "zalaczniki"))
     with pytest.raises(Odmowa) as blad:
         wysylka.wyslij_pliki(k, WyslijPliki())
     assert blad.value.kod == "rdzen.kopia_brak_klucza"
@@ -455,6 +466,34 @@ def test_odczyt_wyniku_bez_wpisu_nie_zna_wyniku(tmp_path: Path) -> None:
     k = _kontekst(tmp_path)
     assert wysylka.odczytaj_wynik_plikow(k, ID_POLECENIA_TESTOWY) is None
     assert usluga_kopie.odczytaj_wynik_kopii(k, ID_POLECENIA_TESTOWY) is None
+    k.conn.close()
+
+
+def test_kopia_bez_sciezki_biezace_nie_wyglada_na_wykonana(tmp_path: Path) -> None:
+    # Przypadek z recenzji r060: kopia bez numeru, a w configu nie ma `[sciezki] biezace`. Baza idzie do celu,
+    # pliki odmawiają przed zamiarem, więc odczyt wyniku ma oddać odmowę z kodem, a nie wykonanie.
+    k = _kontekst(tmp_path, klucze=("eksport",))
+    wynik = wysylka.wyslij_kopie_i_pliki(k, WyslijKopie())
+    assert wynik.pliki is None
+    assert wynik.pliki_odmowa is not None
+    assert wynik.pliki_odmowa.kod == "rdzen.kopia_brak_klucza"
+    odczyt = usluga_kopie.odczytaj_wynik_kopii(k, ID_POLECENIA_TESTOWY)
+    assert odczyt is not None
+    assert odczyt.pliki is None
+    assert odczyt.pliki_odmowa == wynik.pliki_odmowa
+    k.conn.close()
+
+
+def test_przerwane_pliki_po_zamiarze_nie_wygladaja_na_wykonane(tmp_path: Path) -> None:
+    # Wyjątek spoza OSError zostawia zamiar bez wyniku. Odczyt musi to oddać jako przerwanie.
+    k = _kontekst(tmp_path, port=_BazaDojdziePlikiPrzerwane())
+    with pytest.raises(KeyboardInterrupt):
+        wysylka.wyslij_kopie_i_pliki(k, WyslijKopie())
+    odczyt = usluga_kopie.odczytaj_wynik_kopii(k, ID_POLECENIA_TESTOWY)
+    assert odczyt is not None
+    assert odczyt.pliki is None
+    assert odczyt.pliki_odmowa is not None
+    assert odczyt.pliki_odmowa.kod == "rdzen.kopia_przerwana"
     k.conn.close()
 
 

@@ -461,12 +461,18 @@ def test_pozycja_wyciagu_wraca_z_encja_wyciag_bankowy(
 ) -> None:
     # Stary program wiąże dokument z pozycją wyciągu jako `wyciag_bankowy`, a nowa tabela nazywa się `wyciag_pozycja`.
     _dokument(stara, 1, sha=SHA_A, sciezka="skany/wyciag.pdf", rodzaj="wyciag_bankowy", encja_typ="wyciag_bankowy", encja_id=5)
-    nowa_baza.execute("CREATE TABLE wyciag_pozycja (id INTEGER PRIMARY KEY, kwota_gr INTEGER)")
+    # Tabela `wyciag_pozycja` jest po migracjach (0029), więc wiersz wstawia się w jej prawdziwych kolumnach.
 
     def dodaj_pozycje(_z: Zrodlo, c: Cel) -> None:
         c.wstaw(
             "wyciag_pozycja",
-            {"kwota_gr": 123000},
+            {
+                "rachunek": "PL61109010140000071219812874",
+                "data_waluty": "2026-10-20",
+                "kwota_wal": "1230.00",
+                "opis": "Wpłata FV/1/2026",
+                "skrot": "skrot-pozycja-wyciagu-5",
+            },
             zrodla=(Pochodzenie("wyciag_pozycja", "5"),),
             id=5,
         )

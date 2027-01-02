@@ -89,8 +89,8 @@ def _zwolnienie(
         mianownik = r.dana(
             f"udzial_mianownik.{klucz}", "Mianownik udziału wspólnika", Decimal(m.udzial_mianownik), Jednostka.ULAMEK
         )
-        przychod = r.dana(f"przychod.{klucz}", "Przychód firmy w miesiącu", kwoty.przychod, Jednostka.ZL)
-        koszt = r.dana(f"koszty.{klucz}", "Koszty firmy w miesiącu", kwoty.koszty, Jednostka.ZL)
+        przychod = r.dana(f"przychod.{klucz}", "Przychód z działalności objętej decyzją w miesiącu", kwoty.przychod, Jednostka.ZL)
+        koszt = r.dana(f"koszty.{klucz}", "Koszty z działalności objętej decyzją w miesiącu", kwoty.koszty, Jednostka.ZL)
         przychody.append(r.proporcja(f"przychod_udzialu.{klucz}", "Przychód udziału w miesiącu", przychod, licznik, mianownik))
         koszty.append(r.proporcja(f"koszty_udzialu.{klucz}", "Koszty udziału w miesiącu", koszt, licznik, mianownik))
     przychod_razem = r.suma("przychod", "Przychód zwolniony w okresie", *przychody, przepisy=przepisy)

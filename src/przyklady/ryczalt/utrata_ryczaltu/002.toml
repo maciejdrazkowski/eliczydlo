@@ -41,13 +41,3 @@ dzien = 2027-01-02
 eli = "DU/1998/930"
 jednostka = "art. 8 ust. 2"
 cytat = "Jeżeli podatnik prowadzący działalność samodzielnie lub w formie spółki, który wybrał opodatkowanie w formie ryczałtu od przychodów ewidencjonowanych, uzyska z tej działalności przychody ze sprzedaży towarów handlowych lub wyrobów lub ze świadczenia usług na rzecz byłego lub obecnego pracodawcy"
-
-[sprawdzenie]
-sesja = "B47"
-dzien = 2027-01-02
-skrot = "e864efa4b061e7eda5bab4ce3c755fc6f366f7d25e90b4a33b32c7ff52d573d0"
-podstawy = ["DU/1998/930 art. 8 ust. 2"]
-rachunek = "Czynności nie są wykonywane w ramach stosunku pracy, więc art. 8 ust. 2 nie wyłącza ryczałtu."
-
-[sprawdzenie.ustalenia]
-"przysluguje" = true

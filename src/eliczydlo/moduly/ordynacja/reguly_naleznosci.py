@@ -72,7 +72,7 @@ def koszty_egzekucji_regula(r: Rachunek, d: DaneEgzekucji) -> Obliczenie:
         przepisy_stawki = (EGZ_64_4,)
     surowa = r.iloczyn("oplata_surowa", "Opłata przed limitem", podstawa, stawka, przepisy=przepisy_stawki)
     przed_limitem = r.mniejsza("oplata_przed_limitem", "Opłata według limitu", surowa, limit)
-    # Ustawa o postępowaniu egzekucyjnym nie podaje zasad zaokrąglania tej opłaty, a art. 63 § 1 OP jej nie wymienia,
+    # Ustawa o postępowaniu egzekucyjnym nie podaje zasad zaokrąglania tej opłaty, a przepis Ordynacji o zaokrąglaniu jej nie wymienia,
     # więc kwota zostaje dokładna, także gdy ma ułamek grosza.
     oplata_egzekucyjna = r.suma("oplata_egzekucyjna", "Opłata egzekucyjna", przed_limitem)
     oplata_manipulacyjna = r.przepis("ordynacja.egzekucja_manipulacyjna", jako="oplata_manipulacyjna")

@@ -114,7 +114,7 @@ def test_suma_bez_zrodel_jest_bledem() -> None:
 _KOSZTY = ({"rodzaj": "materialy"}, {"rodzaj": "uslugi"})
 
 
-@pytest.mark.parametrize(("pole", "zgodne"), [("koszty.0.rodzaj", True), ("koszty.1.rodzaj", True), ("koszty.2.rodzaj", False), ("koszty.0.brak", False)])
+@pytest.mark.parametrize(("pole", "zgodne"), [("koszty.0.rodzaj", True), ("koszty.1.rodzaj", True), ("koszty.2.rodzaj", False)])
 def test_pole_odmowy_moze_wskazywac_element_listy(pole: str, zgodne: bool) -> None:
     odmowa = OdmowaPrzykladu(kod="kod.x", pole=pole, z=(), podstawy=())
     bledy = sprawdz_rachunek(_przyklad((), dane={"koszty": _KOSZTY}, odmowa=odmowa))

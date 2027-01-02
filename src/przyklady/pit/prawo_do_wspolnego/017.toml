@@ -1,4 +1,4 @@
-opis = "Małżonkowie, nierezydent z 74 999 zł w Polsce z 100 000 zł całkowitych: poniżej 75 %, wspólne rozliczenie nie przysługuje."
+opis = "Małżonkowie, nierezydent mieszkający w UE z 74 999 zł w Polsce z 100 000 zł całkowitych: poniżej 75 %, wspólne rozliczenie nie przysługuje."
 na_dzien = 2026-12-31
 brak = ["slub", "zgon", "zeznanie"]
 
@@ -17,7 +17,7 @@ wychowuje_z_drugim_rodzicem = false
 dzieci = []
 liniowy_lub_ryczalt = false
 tonazowy_lub_okretowy = false
-nierezydent = { przychody_w_polsce = "74999.00", przychody_calkowite = "100000.00", certyfikat = true, wymiana_informacji = true }
+nierezydent = { przychody_w_polsce = "74999.00", przychody_calkowite = "100000.00", certyfikat = true, wymiana_informacji = true, ue_eog_szwajcaria = true }
 
 [[podstawa]]
 eli = "DU/1991/350"
@@ -95,6 +95,7 @@ dzialanie = "ustal"
 z = ["dane.tonazowy_lub_okretowy"]
 wynik = false
 podstawy = [3]
+
 [[rachunek]]
 krok = "nierezydent_prog_udzialu"
 dzialanie = "iloczyn"
@@ -107,6 +108,13 @@ krok = "nierezydent_udzial_spelniony"
 dzialanie = "porownaj:NIE_MNIEJSZE"
 z = ["dane.nierezydent.przychody_w_polsce", "krok.nierezydent_prog_udzialu"]
 wynik = false
+podstawy = [4, 5]
+
+[[rachunek]]
+krok = "nierezydent_ue_eog_szwajcaria"
+dzialanie = "ustal"
+z = ["dane.nierezydent.ue_eog_szwajcaria"]
+wynik = true
 podstawy = [4, 5]
 
 [[rachunek]]
@@ -123,11 +131,10 @@ z = ["dane.nierezydent.wymiana_informacji"]
 wynik = true
 podstawy = [5]
 
-
 [[rachunek]]
 krok = "przysluguje"
 dzialanie = "ustal"
-z = ["krok.wspolnosc", "krok.liniowy_lub_ryczalt", "krok.tonazowy_lub_okretowy", "krok.nierezydent_udzial_spelniony", "krok.nierezydent_certyfikat", "krok.nierezydent_wymiana_informacji"]
+z = ["krok.wspolnosc", "krok.liniowy_lub_ryczalt", "krok.tonazowy_lub_okretowy", "krok.nierezydent_udzial_spelniony", "krok.nierezydent_ue_eog_szwajcaria", "krok.nierezydent_certyfikat", "krok.nierezydent_wymiana_informacji"]
 wynik = false
 podstawy = [1]
 
@@ -139,15 +146,15 @@ sesja = "265-E13-Pit-Wspolne"
 dzien = 2027-01-02
 
 [sprawdzenie]
-sesja = "B10"
+sesja = "B141"
 dzien = 2027-01-02
-skrot = "4a421fb0dc3c4af7e6466992de576349470deef4e56ff1ddde6b397631163561"
-podstawy = ["DU/1991/350 art. 6 ust. 3a"]
-rachunek = "nierezydent: przychody w PL 74999.00 / 100000.00 = 0.74999 < 0.75 (ust. 3a)"
+skrot = "24a944dbeb50928d4eeb88afd96c8395b9e1a0270eb28f8523affb52c83a2e67"
+podstawy = ["DU/1991/350 art. 6 ust. 2 i 3a pkt 1", "DU/1991/350 art. 6 ust. 11 i 12"]
+rachunek = "przychody w PL 74999.00 / całkowite 100000.00 = 0.74999 (< 0,75); certyfikat=true, wymiana=true, UE/EOG/CH=true."
 
 [sprawdzenie.ustalenia]
 "przysluguje" = false
 
 [uzgodnienie]
 sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 6 ust. 2; DU/1991/350 art. 6 ust. 4g; DU/1991/350 art. 6 ust. 8 pkt 1; DU/1991/350 art. 6 ust. 8 pkt 2."
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 6 ust. 2; DU/1991/350 art. 6 ust. 3a; DU/1991/350 art. 6 ust. 4g; DU/1991/350 art. 6 ust. 8 pkt 1; DU/1991/350 art. 6 ust. 8 pkt 2. Tylko drugi rachunek podaje: DU/1991/350 art. 6 ust. 11 i 12; DU/1991/350 art. 6 ust. 2 i 3a pkt 1."

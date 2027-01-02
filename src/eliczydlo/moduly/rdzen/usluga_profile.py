@@ -298,8 +298,33 @@ def zmien_ksiege(k: Kontekst, p: ZmienKsiege) -> ZmienionyProfil:
 # --- Podatek: forma i księga ---
 
 
-def _zaliczki_db(zaliczki: TrybZaliczekPit | None) -> str | None:
-    return None if zaliczki is None else _ZALICZKI_DB[zaliczki]
+_NAZWY_ZALICZEK: dict[str, str] = {
+    "miesieczne": "zaliczki miesięczne",
+    "kwartalne": "zaliczki kwartalne",
+    "uproszczone": "zaliczki uproszczone",
+}
+
+
+def _zaliczki_w_oknie(k: Kontekst, dzien: date) -> str | None:
+    """Tryb zaliczek zapisany w oknie profilu PIT na dzień."""
+    wiersz = baza_profile.wiersz_na(k.conn, "profil_pit", dzien)
+    zaliczki: str | None = None if wiersz is None else wiersz["zaliczki"]
+    return zaliczki
+
+
+def _zaliczki_po_zmianie(k: Kontekst, p: ZmienPodatek, forma: Opodatkowanie) -> str | None:
+    # Puste pole zostawia tryb z okna, ale tylko gdy forma się nie zmienia. Przy nowej formie pusty tryb zostaje pusty,
+    # a podgląd to pokazuje, żeby użytkownik wpisał tryb przed zapisem.
+    if p.zaliczki is not None:
+        return _ZALICZKI_DB[p.zaliczki]
+    wiersz = baza_profile.wiersz_na(k.conn, "profil_pit", p.od)
+    if wiersz is None or wiersz["forma"] != forma.name:
+        return None
+    return _zaliczki_w_oknie(k, p.od)
+
+
+def _opis_zaliczek(zaliczki: str | None) -> str:
+    return "bez zaliczek" if zaliczki is None else _NAZWY_ZALICZEK[zaliczki]
 
 
 def _plan_podatku(k: Kontekst, p: ZmienPodatek) -> _PlanPodatku:
@@ -308,7 +333,7 @@ def _plan_podatku(k: Kontekst, p: ZmienPodatek) -> _PlanPodatku:
     if forma is Forma.JDG:
         if p.forma is None:
             raise ValueError("Zmiana podatku JDG wymaga formy opodatkowania.")
-        wartosci_pit = {"forma": p.forma.name, "zaliczki": _zaliczki_db(p.zaliczki)}
+        wartosci_pit = {"forma": p.forma.name, "zaliczki": _zaliczki_po_zmianie(k, p, p.forma)}
         _sprawdz_uklad(k, p.od, ksiega=p.ksiega, opodatkowanie=p.forma)
     else:
         # Spółka nie ma formy ani zaliczek w profilu PIT, zmienia się tylko księga.
@@ -368,10 +393,15 @@ def podglad_zmien_podatek(k: Kontekst, p: ZmienPodatek) -> PodgladProfilu:
         skutki.append(
             f"Podatek dochodowy, zaliczki i składka zdrowotna liczą się od {data_tekst(p.od)} według nowych ustawień."
         )
+    bylo = f"{_NAZWY_OPODATKOWANIA[opodatkowanie_teraz]}, księga: {_NAZWY_KSIEG[ksiega_teraz]}"
+    bedzie = f"{_NAZWY_OPODATKOWANIA[opodatkowanie_nowe]}, księga: {_NAZWY_KSIEG[p.ksiega]}"
+    if forma is Forma.JDG:
+        bylo += f", {_opis_zaliczek(_zaliczki_w_oknie(k, p.od))}"
+        bedzie += f", {_opis_zaliczek(_zaliczki_po_zmianie(k, p, opodatkowanie_nowe))}"
     return PodgladProfilu(
         od=p.od,
-        bylo=f"{_NAZWY_OPODATKOWANIA[opodatkowanie_teraz]}, księga: {_NAZWY_KSIEG[ksiega_teraz]}",
-        bedzie=f"{_NAZWY_OPODATKOWANIA[opodatkowanie_nowe]}, księga: {_NAZWY_KSIEG[p.ksiega]}",
+        bylo=bylo,
+        bedzie=bedzie,
         skutek=skutek_wstecz(k, p.od, ZakresZmiany.PODATEK),
         skutki=tuple(skutki),
     )

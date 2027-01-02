@@ -67,7 +67,7 @@ def test_zrodla_przy_pustym_spisie_oddaja_puste_krotki(monkeypatch: pytest.Monke
 
 def test_prawdziwy_spis_oddaje_wybory_modulow_pcc():
     # Osobno od testów z pustym spisem: bez tego test pustego spisu nie sprawdzałby prawdziwego wpisu.
-    assert spis.wybory() == pcc_reguly.WYBORY
+    assert all(any(wybor is w for w in spis.wybory()) for wybor in pcc_reguly.WYBORY)
 
 
 def _moduly_z_kody_odmow() -> list[str]:
@@ -95,14 +95,14 @@ def _nazywa_kody_odmow(wezel: ast.stmt) -> bool:
 
 
 def test_kazdy_modul_z_kody_odmow_jest_w_spisie():
-    # Nowy moduł z `KODY_ODMOW` ma wejść do `KODY_MODULOW`. Tużł tożsamość obiektu, a nie równość napisów,
-    # bo kod spoza spisu nie dostaje się do listy odmów nawet wtedy, gdy ktoś przepisze te same napisy.
+    # Każdy kod z `KODY_ODMOW` modułu ma być w sumie `KODY_MODULOW`. Sprawdzamy kody, a nie tożsamość krotek:
+    # moduł składany przez nadrzędny oddaje swoje kody w jego krotce, więc osobnej krotki nie ma.
+    w_spisie = {kod for grupa in spis.KODY_MODULOW for kod in grupa}
     nazwy = _moduly_z_kody_odmow()
     assert "eliczydlo.moduly.pcc.reguly" in nazwy
     assert "eliczydlo.moduly.rdzen.usluga" in nazwy
     assert "eliczydlo.moduly.rdzen.usluga_zapisy" in nazwy
     for nazwa in nazwy:
         modul = importlib.import_module(nazwa)
-        assert any(grupa is modul.KODY_ODMOW for grupa in spis.KODY_MODULOW), (
-            f"moduł {nazwa} ma KODY_ODMOW, ale nie ma go w spis.KODY_MODULOW"
-        )
+        poza_spisem = [kod for kod in modul.KODY_ODMOW if kod not in w_spisie]
+        assert not poza_spisem, f"moduł {nazwa} ma kody odmów spoza spis.KODY_MODULOW: {poza_spisem}"

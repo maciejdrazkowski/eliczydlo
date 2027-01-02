@@ -125,7 +125,19 @@ def dochody_dzieci(r: Rachunek, d: DaneDzieci) -> Obliczenie:
     else:
         if d.rozliczenie_wspolne:
             doliczenie = r.suma("doliczenie", "Dochód dziecka do doliczenia", dochod, przepisy=(PIT_7_1,))
+        elif d.jedyny_rodzic:
+            # Jedyny rodzic dolicza cały dochód dziecka, bo drugiego rodzica w rozliczeniu nie ma (art. 7 ust. 1).
+            doliczenie = r.suma("doliczenie", "Dochód dziecka do doliczenia", dochod, przepisy=(PIT_7_1,))
         else:
+            if not d.rodzice_sa_malzonkami:
+                # Połowa z art. 7 ust. 2 dotyczy tylko małżonków, więc przy dwójgu rodziców bez ślubu program nie dzieli dochodu sam.
+                raise Odmowa(
+                    "pit.dzieci_separacja",
+                    "Przy rodzicach, którzy nie są małżonkami, dochodu dziecka nie dzieli się automatycznie po połowie.",
+                    "Ustal, któremu z rodziców przysługuje dochód dziecka, i wpisz go u tej osoby.",
+                    pole="rodzice_sa_malzonkami",
+                    przepisy=(PIT_7_1, PIT_7_2),
+                )
             if d.separacja:
                 # Przy separacji przepis nie mówi, któremu z rodziców doliczyć dochód, więc program nie dzieli go sam.
                 raise Odmowa(
@@ -154,8 +166,8 @@ def wspolne_nie_przysluguje(warunki: str) -> Odmowa:
 def _wspolnosc_malzonkow(r: Rachunek, d: DanePrawa) -> bool:
     slub_w_roku = d.slub is not None and d.slub.year == d.rok
     _ustal(r, "slub_w_roku", "Ślub w roku rozliczenia", slub_w_roku, "Ślub zawarty w roku rozliczenia.", (PIT_6_2_2,))
-    # Ślub w roku wystarcza, nawet gdy wspólność trwała krótko.
-    return _ustal(r, "wspolnosc", "Małżeństwo istniało w roku", d.wspolnosc or slub_w_roku, _OPIS_WSPOLNOSC, (PIT_6_2,))
+    # Sam ślub w roku nie wystarcza: wspólność trwa od ślubu do końca roku, a pole wspólności to potwierdza (art. 6 ust. 2 pkt 2).
+    return _ustal(r, "wspolnosc", "Małżeństwo istniało w roku", d.wspolnosc, _OPIS_WSPOLNOSC, (PIT_6_2,))
 
 
 def _zgon_po_smierci(r: Rachunek, d: DanePrawa) -> bool:
@@ -293,7 +305,12 @@ def _nierezydent(r: Rachunek, n: Nierezydent) -> bool:
         r, "nierezydent_wymiana_informacji", "Wymiana informacji podatkowych", n.wymiana_informacji,
         "Kraj nierezydenta wymienia informacje podatkowe z Polską.", (PIT_6_4G,),
     )
-    return udzial_ok and certyfikat and wymiana
+    # Wspólne rozliczenie wymaga zamieszkania w UE, EOG albo Szwajcarii, a nie wystarcza sam udział w przychodach.
+    panstwo = _ustal(
+        r, "nierezydent_ue_eog_szwajcaria", "Zamieszkanie w UE, EOG albo Szwajcarii", n.ue_eog_szwajcaria,
+        "Nierezydent mieszka w państwie UE, EOG albo w Szwajcarii.", (PIT_6_3A, PIT_6_4G),
+    )
+    return udzial_ok and panstwo and certyfikat and wymiana
 
 
 def _dochod_po_odliczeniach(r: Rachunek, klucz: str, dochod: Decimal, odliczenia: Decimal) -> Kwota:

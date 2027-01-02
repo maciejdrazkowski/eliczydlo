@@ -14,9 +14,9 @@ from eliczydlo.moduly.ordynacja.podstawy_interpretacja import (
     OP_14M_2,
     OP_14O_1,
 )
+from eliczydlo.silnik.kwoty import Jednostka
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno, dzien_po, dzien_przed
-from eliczydlo.silnik.podstawa import Jednostka
 from eliczydlo.silnik.rachunek import Rachunek
 from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.wybor import Gdy, Wiersz, Wybor

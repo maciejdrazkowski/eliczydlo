@@ -1,6 +1,6 @@
 opis = "Jak 4-26, ale podatek dochodowy bez daty zeznania: odmowa brak_daty_nadplaty (plan 4-27)."
 na_dzien = 2026-04-01
-brak = ["zeznanie", "decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "zwrot"]
+brak = ["zeznanie", "decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "zwrot", "rok_zeznania"]
 
 [cechy]
 forma = "JDG"

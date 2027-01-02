@@ -70,7 +70,7 @@ def test_korekta_zmiany_prawa_ujmuje_od_pierwszego_dnia_roku_z_art_91_ust_3() ->
     # Korekta ponad próg idzie w deklaracji za pierwszy okres roku następnego (art. 91 ust. 3), a jej podstawa to ust. 7.
     dane = DaneKorekty(
         rodzaj=RodzajZakupu.SRODEK_RUCHOMY, kierunek=Kierunek.NABYCIE_PRAWA, podatek=Decimal("4600.00"),
-        odliczono_przy_zakupie=False, wartosc_poczatkowa=Decimal("20000.00"), rok_oddania=Decimal("2026"),
+        odliczono_przed_zmiana=False, wartosc_poczatkowa=Decimal("20000.00"), rok_oddania=Decimal("2026"),
         rok_pierwszej_korekty=Decimal("2027"), proporcja_roku_zmiany=Decimal("0.40"), koniec_okresu_oddania=None,
         niewykorzystany=None, jednorazowo=False,
     )

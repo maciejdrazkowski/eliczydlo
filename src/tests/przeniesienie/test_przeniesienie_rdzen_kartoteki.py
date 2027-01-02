@@ -12,10 +12,23 @@ import sqlite3
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
 from datetime import date, datetime, timezone
+from fractions import Fraction
 from pathlib import Path
 
 import pytest
 
+from eliczydlo.moduly.rdzen import usluga_osoby, usluga_zapisy
+from eliczydlo.moduly.rdzen.dane_firma import AdresFirmy, adres_do_json
+from eliczydlo.moduly.rdzen.dane_osoby import (
+    Adres,
+    PrzywrocOsobe,
+    Rola,
+    UdzialWspolnika,
+    UstawWspolnikow,
+    WycofajOsobe,
+    ZapiszOsobe,
+)
+from eliczydlo.moduly.rdzen.usluga_firma import biezace_formularz
 from eliczydlo.przeniesienie import opis as opis_modulu
 from eliczydlo.przeniesienie.cel import Cel, Pochodzenie, WyborSprawy
 from eliczydlo.przeniesienie.dowod import DowodTabeli, dowod
@@ -24,7 +37,12 @@ from eliczydlo.przeniesienie.moduly import rdzen as rdzen_modul
 from eliczydlo.przeniesienie.moduly.rdzen import kartoteki
 from eliczydlo.przeniesienie.zrodlo import Zrodlo
 from eliczydlo.silnik import baza
+from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, OkresCech, Opodatkowanie, StatusVat
+from eliczydlo.silnik.kontekst import Kontekst
+from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.zegar import Zegar
+from tests.atrapy.kontekst import kontekst_testowy
 
 ZEGAR = Zegar(datetime(2026, 10, 5, 8, 30, tzinfo=timezone.utc))
 
@@ -1308,3 +1326,367 @@ def test_umowa_wskazujaca_nieistniejacy_dokument_daje_odmowe_z_wierszem(tmp_path
     assert [o.kod for o in wynik.odmowy] == ["przeniesienie.wiszace_wskazanie"]
     assert "umowa nr 2" in wynik.odmowy[0].opis
     assert "dokument nr 99" in wynik.odmowy[0].opis
+
+
+BRAK_ADRESU_OSOBY = Adres(None, None, None, None, None, None, None, None)
+OSOBA_ANNA_Z_PESEL: dict[str, object] = {
+    "id": 1,
+    "aktywny": 1,
+    "utworzono_ts": "2019-01-01T10:00:00.000Z",
+    "entity_id": "e1",
+    "imie": "Anna",
+    "nazwisko": "Testowa",
+    "pesel": "85030700009",
+    "rola": "wspolnik",
+}
+
+
+def test_osoba_z_pesel_po_przeniesieniu_da_sie_czytac_i_zmienic(tmp_path: Path) -> None:
+    # PESEL 85030700009: data 7.03.1985, dziesiąta cyfra 0, więc kobieta. Stara kartoteka nie niesie tych pól.
+    plik = _stara_plik(tmp_path, [("ubezpieczony", OSOBA_ANNA_Z_PESEL)])
+
+    wynik, nowa_plik = _zaladuj_rdzen(tmp_path, plik, KONFIG_JDG_BEZ_PROFILU, ODPOWIEDZI_ZE_STATUSEM_VAT)
+
+    assert wynik.odmowy == ()
+    conn = sqlite3.connect(nowa_plik)
+    try:
+        k = kontekst_testowy(conn)
+        [(osoba_id,)] = conn.execute("SELECT id FROM osoba").fetchall()
+        czytana = usluga_osoby.osoba(k, osoba_id)
+        assert czytana.data_urodzenia == date(1985, 3, 7)
+        assert czytana.kobieta is True
+        usluga_osoby.zapisz_osobe(
+            k,
+            ZapiszOsobe(
+                id=osoba_id,
+                imie="Anna",
+                nazwisko="Nowa",
+                pesel="85030700009",
+                data_urodzenia=None,
+                kobieta=None,
+                nip=None,
+                rola=Rola.WSPOLNIK,
+                adres=BRAK_ADRESU_OSOBY,
+                kod_urzedu_skarbowego=None,
+            ),
+        )
+        assert usluga_osoby.osoba(k, osoba_id).nazwisko == "Nowa"
+    finally:
+        conn.close()
+
+
+def test_wspolnik_po_przeniesieniu_wskazuje_osobe_po_imieniu_i_nazwisku(tmp_path: Path) -> None:
+    # Stara baza wiąże wspólnika tylko nazwą "Imię Nazwisko", więc numer osoby dostaje przez tę nazwę.
+    plik = _stara_plik(
+        tmp_path,
+        [
+            ("ubezpieczony", OSOBA_ANNA_Z_PESEL),
+            (
+                "wspolnik_spolki",
+                {
+                    "id": 1,
+                    "nazwa": "Anna Testowa",
+                    "udzial_licznik": 1,
+                    "udzial_mianownik": 2,
+                    "forma_opodatkowania": "liniowy",
+                    "wpisano_ts": "2019-04-01T10:00:00.000Z",
+                    "obowiazuje_od": "2019-04-01",
+                    "obowiazuje_do": None,
+                },
+            ),
+        ],
+    )
+
+    _wynik, nowa_plik = _zaladuj_rdzen(tmp_path, plik, KONFIG_JDG_BEZ_PROFILU, ODPOWIEDZI_ZE_STATUSEM_VAT)
+
+    conn = sqlite3.connect(nowa_plik)
+    try:
+        k = kontekst_testowy(conn)
+        [(osoba_id,)] = conn.execute("SELECT id FROM osoba").fetchall()
+        assert usluga_osoby.osoba_wspolnika(k, "1") == osoba_id
+        assert [w.osoba_id for w in usluga_osoby.wspolnicy(k, date(2020, 1, 1))] == [osoba_id]
+    finally:
+        conn.close()
+
+
+# Firma z adresem siedziby i PKD w configu, jak w starym programie: adres składa się z `[firma] siedziba_*`.
+_FIRMA_Z_SIEDZIBA: dict[str, object] = {
+    "nip": "1122003017",
+    "regon": "123456785",
+    "nazwa": "Firma Próbna",
+    "pkd": "62.01.Z",
+    "siedziba_wojewodztwo": "małopolskie",
+    "siedziba_powiat": "Kraków",
+    "siedziba_gmina": "Kraków",
+    "siedziba_miejscowosc": "Kraków",
+    "siedziba_ulica": "Długa",
+    "siedziba_nr_domu": "5",
+    "siedziba_kod_pocztowy": "31-000",
+}
+KONFIG_JDG_Z_SIEDZIBA: Mapping[str, object] = {
+    "firma": {**_FIRMA_Z_SIEDZIBA, "forma_prawna": "jdg"},
+    "podatnik": {"email": "jan@example.test"},
+    "dzialalnosc": {"data_rozpoczecia": date(2019, 4, 1), "status_vat": "niezarejestrowany"},
+}
+ODPOWIEDZI_FIRMY: Mapping[str, str] = {**ODPOWIEDZI_ZE_STATUSEM_VAT, "rdzen.ustawienie_od": "2019-04-01"}
+
+
+def test_adres_i_pkd_z_configu_czyta_usluga_firmy(tmp_path: Path) -> None:
+    # Config z adresem siedziby i PKD przechodzi przeniesienie, a usługa firmy czyta te same wartości.
+    plik = _stara_plik(tmp_path, [("podmiot", PODMIOT)])
+
+    wynik, nowa_plik = _zaladuj_rdzen(tmp_path, plik, KONFIG_JDG_Z_SIEDZIBA, ODPOWIEDZI_FIRMY)
+
+    assert [o.kod for o in wynik.odmowy if o.kod.startswith(("rdzen.adres", "rdzen.pkd"))] == []
+    conn = sqlite3.connect(nowa_plik)
+    try:
+        formularz = biezace_formularz(kontekst_testowy(conn))
+    finally:
+        conn.close()
+    assert formularz.adres_kraj == "Polska"
+    assert formularz.adres_wojewodztwo == "małopolskie"
+    assert formularz.adres_powiat == "Kraków"
+    assert formularz.adres_gmina == "Kraków"
+    assert formularz.adres_miejscowosc == "Kraków"
+    assert formularz.adres_ulica == "Długa"
+    assert formularz.adres_nr_domu == "5"
+    assert formularz.adres_nr_lokalu is None
+    assert formularz.adres_kod_pocztowy == "31-000"
+    assert formularz.pkd_glowny == "62.01.Z"
+    assert formularz.pkd_pozostale == ()
+    assert formularz.email == "jan@example.test"
+
+
+def test_brak_adresu_siedziby_daje_odmowe_a_odczyt_nie_pada(tmp_path: Path) -> None:
+    # Bez kluczy siedziba_* przeniesienie zgłasza brak adresu, PKD dalej przechodzi, a odczyt adresu daje pusto.
+    konfiguracja: Mapping[str, object] = {
+        "firma": {
+            **{k: v for k, v in _FIRMA_Z_SIEDZIBA.items() if not k.startswith("siedziba_")},
+            "forma_prawna": "jdg",
+        },
+        "dzialalnosc": {"data_rozpoczecia": date(2019, 4, 1), "status_vat": "niezarejestrowany"},
+    }
+    plik = _stara_plik(tmp_path, [("podmiot", PODMIOT)])
+
+    wynik, nowa_plik = _zaladuj_rdzen(tmp_path, plik, konfiguracja, ODPOWIEDZI_FIRMY)
+
+    assert [o.kod for o in wynik.odmowy if o.kod == "rdzen.adres_siedziby_brak"] == ["rdzen.adres_siedziby_brak"]
+    conn = sqlite3.connect(nowa_plik)
+    try:
+        k = kontekst_testowy(conn)
+        assert biezace_formularz(k).adres_kraj == ""
+        assert biezace_formularz(k).pkd_glowny == "62.01.Z"
+        # Zapis bez adresu to pusty tekst, jaki zostawia zmiana firmy. Odczyt traktuje go jak brak adresu, nie jak błąd JSON.
+        usluga_zapisy.zmien_ustawienie(k, "firma.adres", "", date(2027, 1, 1))
+        assert biezace_formularz(k).adres_kraj == ""
+    finally:
+        conn.close()
+
+
+def test_email_przenosi_sie_pod_firma_email_wedlug_formy(tmp_path: Path) -> None:
+    # Spółka z o.o. bierze e-mail z `[spolka]`, a podatnik z `[podatnik]` jest obcy i nie trafia do bazy.
+    konfiguracja: Mapping[str, object] = {
+        "firma": {**_FIRMA_Z_SIEDZIBA, "forma_prawna": "sp_zoo"},
+        "spolka": {"email": "biuro@spolka.example"},
+        "podatnik": {"email": "jan@example.test"},
+        "dzialalnosc": {"data_rozpoczecia": date(2019, 4, 1), "status_vat": "niezarejestrowany"},
+    }
+    plik = _stara_plik(tmp_path, [("podmiot", PODMIOT)])
+
+    _wynik, nowa_plik = _zaladuj_rdzen(tmp_path, plik, konfiguracja, {**ODPOWIEDZI_SPOLKA, "rdzen.ustawienie_od": "2019-04-01"})
+
+    conn = sqlite3.connect(nowa_plik)
+    try:
+        wiersze = conn.execute("SELECT klucz, wartosc FROM ustawienie WHERE klucz = 'firma.email' ORDER BY id").fetchall()
+    finally:
+        conn.close()
+    assert wiersze == [("firma.email", "biuro@spolka.example")]
+
+
+def test_zaplanowany_adres_nie_jest_cofany_przez_formularz(tmp_path: Path) -> None:
+    # Adres zapisany na przyszły dzień zostaje, a formularz zmiany podstawia ostatnio zapisany, nie dzisiejszy.
+    plik = _stara_plik(tmp_path, [("podmiot", PODMIOT)])
+    _wynik, nowa_plik = _zaladuj_rdzen(tmp_path, plik, KONFIG_JDG_Z_SIEDZIBA, ODPOWIEDZI_FIRMY)
+    polna = AdresFirmy(
+        kraj="Polska",
+        wojewodztwo="małopolskie",
+        powiat="Kraków",
+        gmina="Kraków",
+        miejscowosc="Kraków",
+        ulica="Polna",
+        nr_domu="1",
+        nr_lokalu=None,
+        kod_pocztowy="31-000",
+    )
+    conn = sqlite3.connect(nowa_plik)
+    try:
+        k = kontekst_testowy(conn)
+        usluga_zapisy.zmien_ustawienie(k, "firma.adres", adres_do_json(polna), date(2027, 2, 1))
+        assert biezace_formularz(k).adres_ulica == "Polna"
+        wpisy = conn.execute("SELECT od FROM ustawienie WHERE klucz = 'firma.adres' ORDER BY od").fetchall()
+    finally:
+        conn.close()
+    assert [od for (od,) in wpisy] == ["2019-04-01", "2027-02-01"]
+
+
+# Spółka cywilna z dwoma wspólnikami, każdy 1/2 od 2019-04-01. Stara baza wiąże ich tylko nazwą.
+PIOTR_STARY: dict[str, object] = {
+    "id": 2,
+    "aktywny": 1,
+    "utworzono_ts": "2019-01-01T10:00:00.000Z",
+    "entity_id": "e1",
+    "imie": "Piotr",
+    "nazwisko": "Próbny",
+    "pesel": None,
+    "rola": "wspolnik",
+}
+
+
+def _stara_spolka(tmp_path: Path) -> Path:
+    return _stara_plik(
+        tmp_path,
+        [
+            ("ubezpieczony", OSOBA_ANNA_Z_PESEL),
+            ("ubezpieczony", PIOTR_STARY),
+            *(
+                (
+                    "wspolnik_spolki",
+                    {
+                        "id": id_,
+                        "nazwa": nazwa,
+                        "udzial_licznik": 1,
+                        "udzial_mianownik": 2,
+                        "forma_opodatkowania": "liniowy",
+                        "wpisano_ts": "2019-04-01T10:00:00.000Z",
+                        "obowiazuje_od": "2019-04-01",
+                        "obowiazuje_do": None,
+                    },
+                )
+                for id_, nazwa in ((1, "Anna Testowa"), (2, "Piotr Próbny"))
+            ),
+        ],
+    )
+
+
+def _kontekst_spolki(conn: sqlite3.Connection) -> Kontekst:
+    cechy = Cechy(
+        forma=Forma.SPOLKA_CYWILNA,
+        ksiega=Ksiega.KPIR,
+        opodatkowanie=Opodatkowanie.U_WSPOLNIKOW,
+        vat=StatusVat.CZYNNY,
+    )
+    firma = Firma(
+        id="spolka-testowa",
+        nazwa="Spółka testowa",
+        okresy=(OkresCech(okno=Okno(od=date(2019, 1, 1), do=None), cechy=cechy),),
+    )
+    return replace(kontekst_testowy(conn), firma=firma)
+
+
+def _id_osob(conn: sqlite3.Connection) -> tuple[int, int]:
+    wiersze = dict(conn.execute("SELECT nazwisko, id FROM osoba").fetchall())
+    return int(wiersze["Testowa"]), int(wiersze["Próbny"])
+
+
+def test_spolka_po_przeniesieniu_zapisuje_sklad_z_numerami_osob(tmp_path: Path) -> None:
+    # Stare okna dostają numery osób, więc zapis składu od nowego dnia idzie bez błędu przy numerze osoby.
+    _wynik, nowa_plik = _zaladuj_rdzen(tmp_path, _stara_spolka(tmp_path), KONFIG_JDG_BEZ_PROFILU, ODPOWIEDZI_ZE_STATUSEM_VAT)
+    conn = sqlite3.connect(nowa_plik)
+    try:
+        k = _kontekst_spolki(conn)
+        anna, piotr = _id_osob(conn)
+        sklad = (
+            UdzialWspolnika(anna, 1, 2, Opodatkowanie.LINIOWY),
+            UdzialWspolnika(piotr, 1, 2, Opodatkowanie.LINIOWY),
+        )
+        usluga_osoby.ustaw_wspolnikow(k, UstawWspolnikow(od=date(2027, 1, 1), wspolnicy=sklad))
+        po = usluga_osoby.wspolnicy(k, date(2027, 1, 2))
+    finally:
+        conn.close()
+    assert sorted((w.osoba_id, w.licznik, w.mianownik) for w in po) == [(anna, 1, 2), (piotr, 1, 2)]
+
+
+def test_zmiana_nazwiska_wspolnika_po_przeniesieniu_nie_podwaja_udzialu(tmp_path: Path) -> None:
+    _wynik, nowa_plik = _zaladuj_rdzen(tmp_path, _stara_spolka(tmp_path), KONFIG_JDG_BEZ_PROFILU, ODPOWIEDZI_ZE_STATUSEM_VAT)
+    conn = sqlite3.connect(nowa_plik)
+    try:
+        k = _kontekst_spolki(conn)
+        anna, piotr = _id_osob(conn)
+        sklad = (
+            UdzialWspolnika(anna, 1, 2, Opodatkowanie.LINIOWY),
+            UdzialWspolnika(piotr, 1, 2, Opodatkowanie.LINIOWY),
+        )
+        usluga_osoby.ustaw_wspolnikow(k, UstawWspolnikow(od=date(2026, 1, 1), wspolnicy=sklad))
+        usluga_osoby.zapisz_osobe(
+            k,
+            ZapiszOsobe(
+                id=anna,
+                imie="Anna",
+                nazwisko="Nowa",
+                pesel="85030700009",
+                data_urodzenia=None,
+                kobieta=None,
+                nip=None,
+                rola=Rola.WSPOLNIK,
+                adres=BRAK_ADRESU_OSOBY,
+                kod_urzedu_skarbowego=None,
+            ),
+        )
+        usluga_osoby.ustaw_wspolnikow(k, UstawWspolnikow(od=date(2026, 6, 1), wspolnicy=sklad))
+        przed = [w.nazwa for w in usluga_osoby.wspolnicy(k, date(2026, 5, 31)) if w.osoba_id == anna]
+        po = [w.nazwa for w in usluga_osoby.wspolnicy(k, date(2026, 6, 1)) if w.osoba_id == anna]
+        suma = sum(Fraction(w.licznik, w.mianownik) for w in usluga_osoby.wspolnicy(k, date(2026, 6, 1)))
+    finally:
+        conn.close()
+    assert przed == ["Anna Testowa"]
+    assert po == ["Anna Nowa"]
+    assert suma == 1
+
+
+def test_przywrocenie_drugiego_wlasciciela_odmawia(tmp_path: Path) -> None:
+    # Stary właściciel (Jan) wraca po wycofaniu, a w tym czasie Anna jest już czynnym właścicielem.
+    plik = _stara_plik(
+        tmp_path,
+        [
+            (
+                "ubezpieczony",
+                {
+                    "id": 1,
+                    "aktywny": 1,
+                    "utworzono_ts": "2019-01-01T10:00:00.000Z",
+                    "entity_id": "e1",
+                    "imie": "Jan",
+                    "nazwisko": "Pierwszy",
+                    "pesel": "44051401458",
+                    "rola": "wlasciciel",
+                },
+            )
+        ],
+    )
+    _wynik, nowa_plik = _zaladuj_rdzen(tmp_path, plik, KONFIG_JDG_BEZ_PROFILU, ODPOWIEDZI_ZE_STATUSEM_VAT)
+    conn = sqlite3.connect(nowa_plik)
+    try:
+        k = kontekst_testowy(conn)
+        usluga_osoby.wycofaj_osobe(k, WycofajOsobe(osoba_id=1))
+        usluga_osoby.zapisz_osobe(
+            k,
+            ZapiszOsobe(
+                id=None,
+                imie="Anna",
+                nazwisko="Druga",
+                pesel="85030700009",
+                data_urodzenia=None,
+                kobieta=None,
+                nip=None,
+                rola=Rola.WLASCICIEL,
+                adres=BRAK_ADRESU_OSOBY,
+                kod_urzedu_skarbowego=None,
+            ),
+        )
+        with pytest.raises(Odmowa) as blad:
+            usluga_osoby.przywroc_osobe(k, PrzywrocOsobe(osoba_id=1))
+        wycofany = usluga_osoby.osoba(k, 1).wycofana
+    finally:
+        conn.close()
+    assert blad.value.kod == "rdzen.wlasciciel_juz_jest"
+    assert wycofany is True

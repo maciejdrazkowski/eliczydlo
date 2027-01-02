@@ -15,7 +15,9 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.moduly.pit import usluga_odliczenia as usluga
-from eliczydlo.moduly.pit.dane_odliczenia import PytanieOdliczen, RodzajDarowizny, RodzajRehabilitacji
+from eliczydlo.moduly.pit.dane_odliczenia import DodajIkze, PytanieOdliczen, RodzajDarowizny, RodzajRehabilitacji
+from eliczydlo.moduly.pit.operacje_odliczenia import OPERACJE_ODLICZEN
+from eliczydlo.operacje import wykonanie
 from eliczydlo.moduly.rdzen.dane_osoby import Adres, Rola, UdzialWspolnika, UstawWspolnikow, ZapiszOsobe
 from eliczydlo.moduly.rdzen.usluga_osoby import ustaw_wspolnikow, wspolnicy, zapisz_osobe
 from eliczydlo.przepisy.zbior import wczytaj
@@ -33,6 +35,7 @@ PESEL_ANNY = "85030700009"
 PESEL_BEATY = "44051401458"
 
 JDG_SKALA = Cechy(forma=Forma.JDG, ksiega=Ksiega.KPIR, opodatkowanie=Opodatkowanie.SKALA, vat=StatusVat.ZWOLNIONY)
+JDG_LINIOWY = Cechy(forma=Forma.JDG, ksiega=Ksiega.KPIR, opodatkowanie=Opodatkowanie.LINIOWY, vat=StatusVat.ZWOLNIONY)
 JDG_RYCZALT = Cechy(
     forma=Forma.JDG, ksiega=Ksiega.EWIDENCJA_RYCZALTU, opodatkowanie=Opodatkowanie.RYCZALT, vat=StatusVat.ZWOLNIONY
 )
@@ -368,6 +371,74 @@ def test_przy_liniowym_odliczenia_od_dochodu_i_rehabilitacji_nie_ma(k: Kontekst)
     wynik = usluga.odliczenia_roku(liniowy, _roczne(liniowy))
     assert wynik.pozostale is None
     assert wynik.rehabilitacja is None
+
+
+# Przypadek z uwagi r036 W1, odwrotny: przy liniowym darowizna na kształcenie nie wchodzi do odliczeń i odmawia tu.
+def test_darowizna_zawodowa_przy_liniowym_odmawia_w_odliczeniach(k: Kontekst) -> None:
+    liniowy = _firma(k, _caly_rok(JDG_LINIOWY))
+    with pytest.raises(Odmowa) as blad:
+        usluga.dodaj_darowizne(
+            liniowy,
+            date(2026, 5, 20),
+            RodzajDarowizny.KSZTALCENIE,
+            Decimal("10000"),
+            None,
+            None,
+            None,
+            "PL",
+            False,
+            False,
+            None,
+        )
+    assert blad.value.kod == "pit.darowizna_zawodowa_nie_tu"
+    assert blad.value.pole == "rodzaj"
+    assert "pit.zeznanie_kwota_zapisz" in blad.value.co_dalej
+
+
+# Ta sama darowizna przy skali zostaje w odliczeniach.
+def test_darowizna_zawodowa_przy_skali_zapisuje_sie_w_odliczeniach(k: Kontekst) -> None:
+    skala = _firma(k, _caly_rok(JDG_SKALA))
+    wpis = usluga.dodaj_darowizne(
+        skala,
+        date(2026, 5, 20),
+        RodzajDarowizny.KSZTALCENIE,
+        Decimal("500"),
+        None,
+        None,
+        None,
+        "PL",
+        False,
+        False,
+        None,
+    )
+    assert wpis > 0
+
+
+# Przypadek z uwagi r036 W2: JDG od 1.03.2026 wpłaca na IKZE 15.01.2026. Odliczenie należy do roku 2026,
+# więc dzień cech to koniec roku, a data wpłaty zostaje prawdziwa.
+def test_wydatek_sprzed_zalozenia_firmy_w_tym_roku_zapisuje_sie(k: Kontekst) -> None:
+    od_marca = _firma(k, (OkresCech(okno=Okno(od=date(2026, 3, 1), do=None), cechy=JDG_SKALA),))
+    assert usluga.dodaj_ikze(od_marca, date(2026, 1, 15), Decimal("11000"), None) > 0
+    assert len(usluga.lista_odliczen(od_marca, 2026, None).wiersze) == 1
+
+
+# Przypadek: firma zakończona 30.06.2026. Wcześniej sprawdzenie cech szukało 31.12 i odmawiało `firma.brak_cech`,
+# mimo że odliczenie z tego roku jest poprawne. Dzień sprawdzenia to ostatni dzień działalności.
+def test_firma_zakonczona_w_roku_odliczenie_sie_zapisuje_i_liczy(k: Kontekst) -> None:
+    zakonczona = _firma(k, (OkresCech(okno=Okno(od=date(2026, 1, 1), do=date(2026, 6, 30)), cechy=JDG_SKALA),))
+    operacja = next(op for op in OPERACJE_ODLICZEN if op.klucz == "pit.odliczenie_ikze_dodaj")
+    assert operacja.dzien_firmy is not None
+    dane = DodajIkze(data=date(2026, 3, 15), kwota=Decimal("11000"), wspolnik=None)
+    assert operacja.dzien_firmy(zakonczona, dane) == date(2026, 6, 30)
+    assert wykonanie._sprawdz_wejscie(zakonczona, operacja, dane) is None
+    usluga.dodaj_ikze(zakonczona, date(2026, 3, 15), Decimal("11000"), None)
+    wynik = usluga.odliczenia_roku(zakonczona, _roczne(zakonczona))
+    assert wynik.ikze.kwota("odliczenie").wartosc == Decimal("11000")
+
+
+def test_dzien_operacji_odliczenia_to_rok_zeznania() -> None:
+    operacja = next(op for op in OPERACJE_ODLICZEN if op.klucz == "pit.odliczenie_ikze_dodaj")
+    assert operacja.dzien(DodajIkze(data=date(2026, 1, 15), kwota=Decimal("11000"), wspolnik=None)) == date(2026, 12, 31)
 
 
 def test_cofniecie_nieczynnego_wpisu_odmawia(k: Kontekst) -> None:

@@ -19,7 +19,7 @@ from eliczydlo.moduly.ryczalt.dane_sankcja import DaneSankcji, PokazSankcje, Zap
 from eliczydlo.moduly.ryczalt.reguly_sankcja import SANKCJA
 from eliczydlo.moduly.ryczalt.usluga_sankcja import pokaz_sankcje, zapisz_decyzje
 from eliczydlo.przepisy.zbior import wczytaj
-from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, Opodatkowanie, OkresCech, StatusVat
+from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, Opodatkowanie, OkresCech, StatusVat, Wspolnik
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa
@@ -34,6 +34,9 @@ JDG_RYCZALT = Cechy(Forma.JDG, Ksiega.EWIDENCJA_RYCZALTU, Opodatkowanie.RYCZALT,
 JDG_KPIR_SKALA = Cechy(Forma.JDG, Ksiega.KPIR, Opodatkowanie.SKALA, StatusVat.CZYNNY)
 WSPOLNIK_RYCZALT = Cechy(Forma.SPOLKA_CYWILNA, Ksiega.EWIDENCJA_RYCZALTU, Opodatkowanie.RYCZALT, StatusVat.CZYNNY)
 SPOLKA_CYWILNA_KPIR = Cechy(Forma.SPOLKA_CYWILNA, Ksiega.KPIR, Opodatkowanie.U_WSPOLNIKOW, StatusVat.CZYNNY)
+SPOLKA_CYWILNA_EWIDENCJA = Cechy(
+    Forma.SPOLKA_CYWILNA, Ksiega.EWIDENCJA_RYCZALTU, Opodatkowanie.U_WSPOLNIKOW, StatusVat.CZYNNY
+)
 SPOLKA_ZOO = Cechy(Forma.SPOLKA_ZOO, Ksiega.KSIEGI_RACHUNKOWE, Opodatkowanie.CIT, StatusVat.CZYNNY)
 
 ROK_2026 = Okres(date(2026, 1, 1), date(2026, 12, 31))
@@ -132,7 +135,9 @@ def _kontekst_ryczaltowy(k: Kontekst) -> Kontekst:
 def test_podglad_pokazuje_ryczalt_przy_stawce_punktu(k: Kontekst) -> None:
     wynik = pokaz_sankcje(
         _kontekst_ryczaltowy(k),
-        PokazSankcje(dzien=DZIEN_2026, przychod=Decimal("10000"), punkt=Punkt.P2A, sprzedaz_rolna=False),
+        PokazSankcje(
+            dzien=DZIEN_2026, przychod=Decimal("10000"), punkt=Punkt.P2A, sprzedaz_rolna=False, wspolnik_id=None
+        ),
     )
     assert (wynik.podstawa, wynik.ryczalt) == (Decimal("10000"), Decimal("7000"))
 
@@ -140,7 +145,9 @@ def test_podglad_pokazuje_ryczalt_przy_stawce_punktu(k: Kontekst) -> None:
 def test_podglad_sprzedazy_rolnej_bierze_stawke_z_punktu_8(k: Kontekst) -> None:
     wynik = pokaz_sankcje(
         _kontekst_ryczaltowy(k),
-        PokazSankcje(dzien=DZIEN_2026, przychod=Decimal("10000"), punkt=Punkt.P3, sprzedaz_rolna=True),
+        PokazSankcje(
+            dzien=DZIEN_2026, przychod=Decimal("10000"), punkt=Punkt.P3, sprzedaz_rolna=True, wspolnik_id=None
+        ),
     )
     assert (wynik.podstawa, wynik.ryczalt) == (Decimal("10000"), Decimal("1000"))
 
@@ -149,7 +156,9 @@ def test_podglad_przy_zerowym_przychodzie_odmawia(k: Kontekst) -> None:
     with pytest.raises(Odmowa) as blad:
         pokaz_sankcje(
             _kontekst_ryczaltowy(k),
-            PokazSankcje(dzien=DZIEN_2026, przychod=Decimal("0"), punkt=Punkt.P2A, sprzedaz_rolna=False),
+            PokazSankcje(
+                dzien=DZIEN_2026, przychod=Decimal("0"), punkt=Punkt.P2A, sprzedaz_rolna=False, wspolnik_id=None
+            ),
         )
     assert (blad.value.kod, blad.value.pole) == ("ryczalt.sankcja_kwota", "przychod")
 
@@ -167,7 +176,9 @@ def test_podglad_spoza_ryczaltu_odmawia_kodem_formy(k: Kontekst) -> None:
     with pytest.raises(Odmowa) as blad:
         pokaz_sankcje(
             kontekst,
-            PokazSankcje(dzien=DZIEN_2026, przychod=Decimal("10000"), punkt=Punkt.P2A, sprzedaz_rolna=False),
+            PokazSankcje(
+                dzien=DZIEN_2026, przychod=Decimal("10000"), punkt=Punkt.P2A, sprzedaz_rolna=False, wspolnik_id=None
+            ),
         )
     assert blad.value.kod == "ryczalt.inna_forma"
 
@@ -177,13 +188,16 @@ def test_podglad_punktu_4_odmawia_bez_sumy_z_roku(k: Kontekst) -> None:
     with pytest.raises(Odmowa) as blad:
         pokaz_sankcje(
             _kontekst_ryczaltowy(k),
-            PokazSankcje(dzien=DZIEN_2026, przychod=Decimal("10000"), punkt=Punkt.P4, sprzedaz_rolna=False),
+            PokazSankcje(
+                dzien=DZIEN_2026, przychod=Decimal("10000"), punkt=Punkt.P4, sprzedaz_rolna=False, wspolnik_id=None
+            ),
         )
     assert blad.value.kod == "ryczalt.brak_sumy_punktu4"
 
 
 def test_zapis_decyzji_zapisuje_przychod_i_ryczalt(k: Kontekst) -> None:
-    wynik = zapisz_decyzje(k, ZapiszDecyzje(2026, None, Decimal("10000"), Decimal("7000")))
+    # Decyzja za rok wymaga ryczałtu w tym roku, więc firma testowa musi być na ryczalećcie.
+    wynik = zapisz_decyzje(_kontekst_ryczaltowy(k), ZapiszDecyzje(2026, None, Decimal("10000"), Decimal("7000")))
     assert kwota_wpisana(k, "ryczalt.decyzja_17", "przychod", ROK_2026) == Decimal("10000")
     assert kwota_wpisana(k, "ryczalt.decyzja_17", "ryczalt", ROK_2026) == Decimal("7000")
     assert wynik.zdanie == "Zapisano decyzję organu za 2026 rok: przychód 10 000,00 zł, ryczałt 7 000,00 zł."
@@ -203,3 +217,56 @@ def test_zapis_decyzji_z_ujemnym_ryczaltem_odmawia_i_nic_nie_zapisuje(k: Konteks
     assert (blad.value.kod, blad.value.pole) == ("ryczalt.sankcja_kwota", "ryczalt")
     assert kwota_wpisana(k, "ryczalt.decyzja_17", "przychod", ROK_2026) is None
     assert kwota_wpisana(k, "ryczalt.decyzja_17", "ryczalt", ROK_2026) is None
+
+
+def _kontekst_spolki(k: Kontekst, *wspolnicy: Wspolnik) -> Kontekst:
+    # Spółka cywilna z ewidencją ryczałtu: cechy spółki to U_WSPOLNIKOW, a podgląd liczy wspólnik.
+    firma = Firma(
+        id="firma-testowa",
+        nazwa="Firma testowa",
+        okresy=(OkresCech(okno=Okno(od=date(2026, 1, 1), do=None), cechy=SPOLKA_CYWILNA_EWIDENCJA),),
+        wspolnicy=wspolnicy,
+    )
+    return dataclasses.replace(k, firma=firma, przepisy=PRZEPISY)
+
+
+def _wspolnik_na_ryczalcie(id: str) -> Wspolnik:
+    return Wspolnik(
+        id=id,
+        nazwa="Przykładowy wspólnik",
+        udzial_licznik=1,
+        udzial_mianownik=2,
+        opodatkowanie=Opodatkowanie.RYCZALT,
+        okno=Okno(od=date(2026, 1, 1), do=None),
+    )
+
+
+def test_podglad_spolki_bez_wspolnika_odmawia_wyborem_wspolnika(k: Kontekst) -> None:
+    with pytest.raises(Odmowa) as blad:
+        pokaz_sankcje(
+            _kontekst_spolki(k, _wspolnik_na_ryczalcie("1")),
+            PokazSankcje(
+                dzien=DZIEN_2026, przychod=Decimal("5000"), punkt=Punkt.P5, sprzedaz_rolna=False, wspolnik_id=None
+            ),
+        )
+    assert blad.value.kod == "ryczalt.u_wspolnika"
+
+
+def test_podglad_spolki_liczy_czesc_wspolnika_na_ryczalcie(k: Kontekst) -> None:
+    # Część wspólnika 5 000 zł w punkcie 5: 5 razy 8,5 % to 2 125 zł, a granica 75 % nie wiąże.
+    wynik = pokaz_sankcje(
+        _kontekst_spolki(k, _wspolnik_na_ryczalcie("1")),
+        PokazSankcje(dzien=DZIEN_2026, przychod=Decimal("5000"), punkt=Punkt.P5, sprzedaz_rolna=False, wspolnik_id="1"),
+    )
+    assert (wynik.podstawa, wynik.ryczalt) == (Decimal("5000"), Decimal("2125"))
+
+
+def test_podglad_spolki_nieznanego_wspolnika_odmawia_brakiem_wspolnika(k: Kontekst) -> None:
+    with pytest.raises(Odmowa) as blad:
+        pokaz_sankcje(
+            _kontekst_spolki(k, _wspolnik_na_ryczalcie("1")),
+            PokazSankcje(
+                dzien=DZIEN_2026, przychod=Decimal("5000"), punkt=Punkt.P5, sprzedaz_rolna=False, wspolnik_id="2"
+            ),
+        )
+    assert blad.value.kod == "firma.brak_wspolnika"

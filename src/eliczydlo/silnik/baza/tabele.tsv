@@ -89,7 +89,7 @@ vat_zmiana_przeznaczenia|DECYZJA|vat
 vat_sprzedaz_rodzaj|DECYZJA|vat
 vat_stawka_krajowa_pozycji|DECYZJA|vat
 vat_wniosek_rachunek|KARTOTEKA|vat
-deklaracja_vat_ue_pozycja|DOKUMENT|vat
+deklaracja_vat_ue_pozycja|DZIENNIK|vat
 faktura_rr|DOKUMENT|vat
 rolnik_ryczaltowy|KARTOTEKA|vat
 okres_ubezpieczenia|KARTOTEKA|zus
@@ -116,7 +116,7 @@ wynagrodzenie_platnika_dra|KARTOTEKA|place
 dekret|ZAPIS|ksiegi
 zapis|ZAPIS|ksiegi
 konto|KARTOTEKA|ksiegi
-okres_obrotowy|OKNO|ksiegi
+okres_obrotowy|STAN|ksiegi
 polityka_rachunkowosci|OKNO|ksiegi
 dekret_kurs_waluty|DZIENNIK|ksiegi
 dekret_pomocniczy_faktury|DZIENNIK|ksiegi
@@ -162,7 +162,6 @@ uchwala_wspolnikow|DECYZJA|rdzen
 zawiazanie_spolki|KARTOTEKA|rdzen
 dane_spolki|OKNO|rdzen
 czlonek_zarzadu|KARTOTEKA|rdzen
-odpad_roczny|KARTOTEKA|rdzen
 zmiana_kapitalu|KARTOTEKA|rdzen
 zmiana_kapitalu_udzial|KARTOTEKA|rdzen
 udzialowiec|KARTOTEKA|rdzen
@@ -200,7 +199,6 @@ pojazd_potwierdzenie|DECYZJA|kpir
 zbycie_poza_ewidencja|DECYZJA|kpir
 odpis_roznica_cit|DZIENNIK|kpir
 faktura_rr_zaplata|ZAPIS|vat
-vat_sprzedaz_rodzaj|DECYZJA|vat
 vat_dokument_wlasny|KARTOTEKA|vat
 vat_dokument_stawka|KARTOTEKA|vat
 vat_dokument_zapis|KARTOTEKA|vat
@@ -232,10 +230,6 @@ inwestycja_pomoc|DECYZJA|pit
 inwestycja_utrata|DECYZJA|pit
 ip_rok|DECYZJA|pit
 ip_odliczenie|DECYZJA|pit
-inwestycja_zwolniona|KARTOTEKA|pit
-inwestycja_kwota|DECYZJA|pit
-inwestycja_pomoc|DECYZJA|pit
-inwestycja_utrata|DECYZJA|pit
 cit_budynek_miesiac|DECYZJA|cit
 cit_cfc_rok|DECYZJA|cit
 cit_darowizna|DECYZJA|cit
@@ -260,12 +254,3 @@ kontrola_celno_skarbowa|KARTOTEKA|ordynacja
 doradca_odpowiedz|DZIENNIK|doradca
 doradca_decyzja|DZIENNIK|doradca
 doradca_dowod|DECYZJA|doradca
-rachunek_bankowy|KARTOTEKA|bank
-kontrahent_sprawdzenie|DZIENNIK|bank
-zawiadomienie_zaw_nr|DOKUMENT|bank
-wyciag|DZIENNIK|bank
-wyciag_pozycja|DZIENNIK|bank
-wyciag_rozjazd_decyzja|DECYZJA|bank
-wyciag_pozycja_decyzja|DECYZJA|bank
-wyciag_pozycja_wplata|DECYZJA|bank
-bank_regula|KARTOTEKA|bank

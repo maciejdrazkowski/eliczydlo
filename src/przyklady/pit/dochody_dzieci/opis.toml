@@ -6,6 +6,8 @@ dochod_dzieci = "dochód dziecka bez pracy, rent, stypendiów i rzeczy do swobod
 prawo_pobierania_pozytkow = "czy rodzicowi przysługuje prawo pobierania pożytków ze źródeł przychodów dziecka"
 rozliczenie_wspolne = "czy małżonkowie rozliczają się wspólnie"
 separacja = "czy małżonkom orzeczono separację"
+jedyny_rodzic = "czy rodzic rozlicza się sam, bez drugiego rodzica w rozliczeniu"
+rodzice_sa_malzonkami = "czy rodzice są małżonkami rozliczanymi osobno"
 
 [kwoty]
 doliczenie = "Dochód dziecka do doliczenia"
@@ -13,7 +15,7 @@ doliczenie = "Dochód dziecka do doliczenia"
 [ustalenia]
 
 [odmowy]
-"pit.dzieci_separacja" = "małżonkowie w separacji, a rozliczają się osobno: przepis nie mówi, któremu z rodziców doliczyć dochód"
+"pit.dzieci_separacja" = "rodzice nie są małżonkami albo małżonkowie w separacji, a rozlicza się osobno: przepis nie mówi, któremu z rodziców doliczyć dochód"
 "pit.licz_dla_wspolnika" = "spółka cywilna bez wspólnika, program nie liczy podatku"
 "pit.podatnik_nie_osoba" = "podatnik to spółka z o.o., podatku dochodowego od osób fizycznych nie liczy się"
 "pit.przy_ryczalcie" = "JDG na ryczałcie, ten podatek się tu nie liczy"

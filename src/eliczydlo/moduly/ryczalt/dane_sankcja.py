@@ -27,6 +27,8 @@ class PokazSankcje:
     przychod: Decimal
     punkt: Punkt
     sprzedaz_rolna: bool
+    # Wspólnik spółki cywilnej, którego część przychodu to podgląd. Bez niego podgląd dotyczy firmy.
+    wspolnik_id: str | None
 
 
 @dataclass(frozen=True, slots=True)

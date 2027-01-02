@@ -1,6 +1,6 @@
 opis = "Korekta 1.04.2026 bez decyzji, CIT: 2 miesiące to 1.06, lecz nie wcześniej niż 30.06.2026; zwrot 30.06: zero (plan 4-18)."
 na_dzien = 2026-06-30
-brak = ["decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia"]
+brak = ["decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "rok_zeznania"]
 
 [cechy]
 forma = "SPOLKA_ZOO"

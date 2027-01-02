@@ -13,7 +13,7 @@ rok_pierwszej_korekty = "2029"
 rodzaj = "POZOSTALE_UZYWANE"
 kierunek = "UTRATA_PRAWA"
 podatek = "2300.00"
-odliczono_przy_zakupie = true
+odliczono_przed_zmiana = true
 koniec_okresu_oddania = 2027-12-31
 jednorazowo = false
 
@@ -74,7 +74,7 @@ powod = "wybiera gałąź przepisu, kwota tej danej nie wchodzi do rachunku"
 podstawy = []
 
 [[pominiete]]
-pole = "odliczono_przy_zakupie"
+pole = "odliczono_przed_zmiana"
 powod = "wybiera gałąź przepisu, kwota tej danej nie wchodzi do rachunku"
 podstawy = []
 
@@ -97,19 +97,6 @@ dzien = 2027-01-02
 pole = "rok_pierwszej_korekty"
 powod = "rok zmiany to rok dnia zdarzenia, ta gałąź reguły go nie czyta, więc nie wchodzi do rachunku"
 podstawy = []
-
-[sprawdzenie]
-sesja = "B122"
-dzien = 2027-01-02
-skrot = "a7a7611d8f98e7eb568357ef72f5d46294a7374b18db2fb8ed7f61fdbe2cd57f"
-podstawy = ["DU/2004/535 art. 91 ust. 7b; ust. 7c", "DU/1997/926 art. 12 § 3"]
-rachunek = "Zdarzenie 2029-01-02; 12 miesięcy od końca 2027-12-31 mija z końcem 2028-12-31 (art. 12 § 3 Ordynacji): po upływie 12 miesięcy od końca okresu oddania → korekty nie ma."
-
-[sprawdzenie.wynik]
-"kwota_razem" = "0.00"
-
-[sprawdzenie.ustalenia]
-"korekta" = false
 
 [uzgodnienie]
 sesja = "0-Main"

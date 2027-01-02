@@ -96,7 +96,10 @@ OPERACJE_INTERPRETACJI: tuple[OperacjaInterpretacji, ...] = (
     Operacja(
         klucz="ordynacja.interpretacja_uzupelnij",
         nazwa="Uzupełnij wniosek o interpretację",
-        opis="Wpisuje daty wydania, doręczenia i zmiany interpretacji oraz dni wyłączone z terminu.",
+        opis=(
+            "Wpisuje daty wydania, doręczenia i zmiany interpretacji oraz dni wyłączone z terminu. "
+            "Puste pole nie kasuje zapisanej daty."
+        ),
         skutek=Skutek.ZAPIS,
         polecenie=UzupelnijInterpretacje,
         wykonaj=usluga.uzupelnij_interpretacje,
@@ -104,7 +107,12 @@ OPERACJE_INTERPRETACJI: tuple[OperacjaInterpretacji, ...] = (
             PoleWejscia(nazwa="id", etykieta="Wniosek"),
             PoleWejscia(nazwa="dni_wylaczone", etykieta="Dni wyłączone z terminu"),
             PoleWejscia(nazwa="otrzymano", etykieta="Dzień otrzymania przez organ", nieobowiazkowe=True),
-            PoleWejscia(nazwa="wydano", etykieta="Dzień wydania interpretacji", nieobowiazkowe=True),
+            PoleWejscia(
+                nazwa="wydano",
+                etykieta="Dzień wydania interpretacji",
+                podpowiedz="Wymagany, gdy wpisujesz dzień doręczenia.",
+                nieobowiazkowe=True,
+            ),
             PoleWejscia(nazwa="doreczono", etykieta="Dzień doręczenia interpretacji", nieobowiazkowe=True),
             PoleWejscia(nazwa="zmieniono", etykieta="Dzień doręczenia zmienionej interpretacji", nieobowiazkowe=True),
             PoleWejscia(

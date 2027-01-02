@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum, auto
@@ -110,7 +111,6 @@ class ZmienFirme:
     email: str | None
     telefon: str | None
     pkd_glowny: str | None
-    pkd_pozostale: tuple[KodPkd, ...]
     adres_kraj: str
     adres_wojewodztwo: str | None
     adres_powiat: str | None
@@ -120,6 +120,9 @@ class ZmienFirme:
     adres_nr_domu: str
     adres_nr_lokalu: str | None
     adres_kod_pocztowy: str
+    # Pusta tabela nie usuwa zapisanych kodów. Usunięcie wymaga `usun_pkd_pozostale`. Formularz pokazuje zapisane kody.
+    pkd_pozostale: tuple[KodPkd, ...] = ()
+    usun_pkd_pozostale: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -215,3 +218,68 @@ class KartaFirmy:
     firma: DaneFirmy
     adres: str | None
     profile: tuple[OknoProfilu, ...]
+
+
+# Kształt zapisu adresu i PKD w `ustawienie`. Zapis (usługa zmiany firmy, przeniesienie) i odczyt idą tymi funkcjami.
+
+
+def adres_do_json(adres: AdresFirmy | None) -> str:
+    if adres is None:
+        return ""
+    dane: dict[str, str | None] = {
+        "kraj": adres.kraj,
+        "wojewodztwo": adres.wojewodztwo,
+        "powiat": adres.powiat,
+        "gmina": adres.gmina,
+        "miejscowosc": adres.miejscowosc,
+        "ulica": adres.ulica,
+        "nr_domu": adres.nr_domu,
+        "nr_lokalu": adres.nr_lokalu,
+        "kod_pocztowy": adres.kod_pocztowy,
+    }
+    return json.dumps(dane, ensure_ascii=False, sort_keys=True)
+
+
+def adres_z_json(tekst: str | None) -> AdresFirmy | None:
+    # Pusty zapis to brak adresu, tak jak zapisuje go `adres_do_json(None)`. Nie jest to błąd JSON.
+    if tekst is None or not tekst.strip():
+        return None
+    dane: dict[str, str | None] = json.loads(tekst)
+    return AdresFirmy(
+        kraj=_wymagany_klucz(dane, "kraj"),
+        wojewodztwo=dane.get("wojewodztwo"),
+        powiat=dane.get("powiat"),
+        gmina=dane.get("gmina"),
+        miejscowosc=_wymagany_klucz(dane, "miejscowosc"),
+        ulica=dane.get("ulica"),
+        nr_domu=_wymagany_klucz(dane, "nr_domu"),
+        nr_lokalu=dane.get("nr_lokalu"),
+        kod_pocztowy=_wymagany_klucz(dane, "kod_pocztowy"),
+    )
+
+
+def _wymagany_klucz(dane: dict[str, str | None], klucz: str) -> str:
+    wartosc = dane.get(klucz)
+    if wartosc is None:
+        raise ValueError(f"Adres firmy bez pola {klucz} to błąd danych.")
+    return wartosc
+
+
+def pkd_do_json(pkd: PkdFirmy | None) -> str:
+    if pkd is None:
+        return ""
+    return json.dumps({"glowny": pkd.glowny, "pozostale": list(pkd.pozostale)}, ensure_ascii=False, sort_keys=True)
+
+
+def pkd_z_json(tekst: str | None) -> PkdFirmy | None:
+    # Pusty zapis to brak PKD, tak jak zapisuje go `pkd_do_json(None)`. Nie jest to błąd JSON.
+    if tekst is None or not tekst.strip():
+        return None
+    dane: dict[str, object] = json.loads(tekst)
+    glowny = dane.get("glowny")
+    pozostale = dane.get("pozostale")
+    if not isinstance(glowny, str) or not isinstance(pozostale, list):
+        raise ValueError("Ustawienie PKD firmy ma zły kształt to błąd danych.")
+    if not all(isinstance(kod, str) for kod in pozostale):
+        raise ValueError("Ustawienie PKD firmy ma zły kształt to błąd danych.")
+    return PkdFirmy(glowny=glowny, pozostale=tuple(str(kod) for kod in pozostale))

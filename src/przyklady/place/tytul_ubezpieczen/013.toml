@@ -166,3 +166,21 @@ jak_pracownik = false
 [autor]
 sesja = "619-619-G12-PlacePrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B130"
+dzien = 2027-01-02
+skrot = "71cb879d331394eb853cd03d8ba3b5ce38c9f9a9bb235ba36bda601dbd189aec"
+podstawy = ["DU/1998/887 art. 9 ust. 2", "DU/1998/887 art. 9 ust. 2c", "DU/1998/887 art. 18 ust. 4 pkt 5a"]
+rachunek = "zlecenie 0.00 < 4950.00 i łącznie 4900.00 < 4950.00: wyjątek z ust. 2c nie działa, obowiązek z tej umowy (art. 9 ust. 2c: również z innych tytułów)"
+
+[sprawdzenie.ustalenia]
+"emerytalne_rentowe" = "OBOWIAZKOWE"
+"chorobowe" = "BRAK"
+"wypadkowe" = true
+"zdrowotne" = true
+"jak_pracownik" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/887 art. 12 ust. 1; DU/2026/1213 § 1. Tylko drugi rachunek podaje: DU/1998/887 art. 18 ust. 4 pkt 5a."

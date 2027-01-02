@@ -172,3 +172,21 @@ jak_pracownik = false
 [autor]
 sesja = "619-619-G12-PlacePrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B130"
+dzien = 2027-01-02
+skrot = "0771b9997f44febf1ee4a2c68ca5d6b6cc650245e24d11b4df9817ef0c4cdd7d"
+podstawy = ["DU/1998/887 art. 6 ust. 1 pkt 4", "DU/1998/887 art. 6 ust. 1 pkt 5", "DU/1998/887 art. 9 ust. 2", "DU/1998/887 art. 9 ust. 2a", "DU/1998/887 art. 18 ust. 8"]
+rachunek = "zlecenie 5652.00 >= 5652.00; zlecenie powstało przed działalnością (ust. 2)"
+
+[sprawdzenie.ustalenia]
+"emerytalne_rentowe" = "OBOWIAZKOWE"
+"chorobowe" = "BRAK"
+"wypadkowe" = true
+"zdrowotne" = true
+"jak_pracownik" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/887 art. 12 ust. 1; MP/2025/1206 poz. 1206. Tylko drugi rachunek podaje: DU/1998/887 art. 6 ust. 1 pkt 4; DU/1998/887 art. 6 ust. 1 pkt 5."

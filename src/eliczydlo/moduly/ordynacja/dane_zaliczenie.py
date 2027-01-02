@@ -23,7 +23,7 @@ class PodatekWplaty(Enum):
     ZUS = auto()
     LOKALNY = auto()
     INNY = auto()
-    # Art. 62 § 6 wyłącza wpłaty wskazane na te podatki z zaliczania na inne zaległości.
+    # Wpłaty wskazane na te podatki nie są zaliczane na inne zaległości.
     VAT_IMPORT = auto()
     AKCYZA_IMPORT = auto()
     RYCZALT_ZAGRANICZNY = auto()

@@ -19,7 +19,7 @@ vat = "ZWOLNIONY"
 
 [dane]
 ryczalt = "10000.00"
-przychod_razem = "100000.00"
+przychod_przed_odliczeniami = "100000.00"
 punkt4_dzialalnosci = "0.00"
 punkt4_najmu = "0.00"
 limit_malzonkow = false
@@ -140,7 +140,7 @@ podstawy = []
 [[rachunek]]
 krok = "udzial.X.N"
 dzialanie = "iloraz"
-z = ["krok.przychod.X.N", "dane.przychod_razem"]
+z = ["krok.przychod.X.N", "dane.przychod_przed_odliczeniami"]
 wynik = "0.30"
 podstawy = []
 
@@ -180,16 +180,9 @@ wynik = "0.00"
 podstawy = [3]
 
 [[rachunek]]
-krok = "roznica_do_ulgi"
-dzialanie = "roznica"
-z = ["krok.suma_roznic", "krok.doliczenie.D"]
-wynik = "0.00"
-podstawy = [6]
-
-[[rachunek]]
 krok = "roznica_nieujemna"
 dzialanie = "wieksza"
-z = ["krok.roznica_do_ulgi", "krok.zero"]
+z = ["krok.suma_roznic", "krok.zero"]
 wynik = "0.00"
 podstawy = []
 
@@ -215,18 +208,6 @@ abolicja = "0.00"
 [autor]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B118"
-dzien = 2027-01-02
-skrot = "5516d68180d5bf1d5629a182bc1b9b1020d9491f36bba62867a114cc6dbf1631"
-podstawy = ["DU/1991/350 art. 27 ust. 9", "DU/1998/930 art. 12 ust. 12"]
-rachunek = "odliczenie (art. 27 ust. 9): min(podatek 2000.00; 10000.00*30000.00/100000.00=3000.00)=2000.00"
-
-[sprawdzenie.wynik]
-"doliczenie" = "0.00"
-"odliczenie_zagraniczne" = "2000.00"
-"abolicja" = "0.00"
 
 [uzgodnienie]
 sesja = "0-Main"

@@ -5,7 +5,7 @@ Przykład powstaje w katalogu tymczasowym, więc test nie zależy od plików mod
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -13,9 +13,9 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.silnik.okres import Okres
-from przyklady.format import Przyklad, wczytaj
+from przyklady.format import OdmowaPrzykladu, Przyklad, wczytaj
 from przyklady.kalkulator import sprawdz_rachunek
-from przyklady.uruchom import zbuduj_dane
+from przyklady.uruchom import _bledy_pola_odmowy_typu, zbuduj_dane
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,6 +30,16 @@ class _Dane:
 class _Pakiet:
     nazwa: str
     miesiac: Okres
+
+
+@dataclass(frozen=True, slots=True)
+class _Koszt:
+    rodzaj: str
+
+
+@dataclass(frozen=True, slots=True)
+class _Koszty:
+    koszty: tuple[_Koszt, ...]
 
 
 def _przyklad_testowy(katalog: Path) -> Path:
@@ -117,8 +127,23 @@ def test_odmowa_z_polem_tabeli_przechodzi_rachunek(tmp_path: Path) -> None:
     assert sprawdz_rachunek(_wczytany(tmp_path)) == ()
 
 
+def test_pole_odmowy_elementu_listy_sprawdza_pole_dataklasy(tmp_path: Path) -> None:
+    # Pole odmowy w elemencie listy: istniejące pole dataklasy przechodzi, a brak takiego pola to błąd z jego nazwą.
+    p = _wczytany(tmp_path)
+    dane = {"koszty": ({"rodzaj": "materialy"},)}
+
+    def z_polem(pole: str) -> Przyklad:
+        odmowa = OdmowaPrzykladu(kod="kod.x", pole=pole, z=(), podstawy=())
+        return replace(p, dane=dane, oczekiwane=replace(p.oczekiwane, odmowa=odmowa))
+
+    assert _bledy_pola_odmowy_typu(z_polem("koszty.0.rodzaj"), _Koszty) == []
+    bledy = _bledy_pola_odmowy_typu(z_polem("koszty.0.brak"), _Koszty)
+    assert bledy and "odmowa.pole: koszty.0.brak" in bledy[0]
+
+
 def test_pole_odmowy_spoza_tabeli_jest_bledem(tmp_path: Path) -> None:
+    # Kalkulator nie zna typów reguły, więc pole bez wpisu w dataklasie zgłasza kontrola typu w `uruchom`.
     plik = _przyklad_testowy(tmp_path)
     plik.write_text(plik.read_text(encoding="utf-8").replace('pole = "miesiac.od"', 'pole = "miesiac.brak"'), encoding="utf-8")
-    bledy = sprawdz_rachunek(wczytaj(plik))
+    bledy = _bledy_pola_odmowy_typu(wczytaj(plik), _Dane)
     assert bledy and "odmowa.pole: miesiac.brak" in bledy[0]

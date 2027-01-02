@@ -140,3 +140,18 @@ podstawy = [4]
 [autor]
 sesja = "619-619-G12-PlacePrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B130"
+dzien = 2027-01-02
+skrot = "1a0e31e016fa40e852689a4b66eb5e05d03c0a7af5461dd1274e7b0eace7ca9f"
+podstawy = ["DU/1998/887 art. 9 ust. 2", "DU/1998/887 art. 9 ust. 2a"]
+rachunek = "zlecenie 5652.00 >= 5652.00: ust. 2 — kolejność działalności i zlecenia nieznana"
+
+[sprawdzenie.odmowa]
+kod = "place.brak_kolejnosci_tytulow"
+pole = "dzialalnosc_wczesniejsza"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/887 art. 18 ust. 8; MP/2025/1206 poz. 1206."

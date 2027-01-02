@@ -405,7 +405,7 @@ nowe = ["zlozenie"]
 klucz = ["id"]
 odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, z.kanal, z.rodzaj, z.okres, z.identyfikator, z.numer_dokumentu,
   CASE WHEN z.kwota_gr IS NULL THEN NULL ELSE printf('%s%d.%02d', CASE WHEN z.kwota_gr < 0 THEN '-' ELSE '' END, ABS(z.kwota_gr) / 100, ABS(z.kwota_gr) % 100) END AS kwota,
-  z.zlozono, z.status, z.zrodlo, z.sciezka_potwierdzenia, z.uwagi, z.utworzono, z.sha256_pliku
+  chwila_stara(z.zlozono) AS zlozono, z.status, z.zrodlo, z.sciezka_potwierdzenia, z.uwagi, z.utworzono, z.sha256_pliku
   FROM zlozenie z
   JOIN przeniesienie_id m ON m.nowa_tabela = 'zlozenie' AND m.nowe_id = z.id AND m.stara_tabela = 'zlozenie'"""
 [tabela.kolumny]

@@ -4,15 +4,36 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import date
+from fractions import Fraction
 from pathlib import Path
 
 import pytest
 
-from eliczydlo.moduly.rdzen.dane_osoby import Adres, AdresZagraniczny, AdresZus, Rola, UzupelnijOsobe, ZapiszOsobe
+from eliczydlo.moduly.rdzen.dane_osoby import (
+    Adres,
+    AdresZagraniczny,
+    AdresZus,
+    Rola,
+    UdzialWspolnika,
+    UstawWspolnikow,
+    UzupelnijOsobe,
+    ZapiszOsobe,
+)
 from eliczydlo.moduly.rdzen.numery import dane_z_pesel, sprawdz_nip, sprawdz_pesel
-from eliczydlo.moduly.rdzen.usluga_osoby import dane_zus_osoby, osoba, uzupelnij_osobe, zapisz_osobe
+from eliczydlo.moduly.rdzen.usluga_osoby import (
+    dane_zus_osoby,
+    osoba,
+    uzupelnij_osobe,
+    ustaw_wspolnikow,
+    wspolnicy,
+    zapisz_osobe,
+)
+from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, OkresCech, Opodatkowanie, StatusVat
+from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.transakcja import transakcja
 from tests.atrapy.kontekst import baza_testowa, kontekst_testowy
 
@@ -121,6 +142,110 @@ def test_pesel_z_innym_dniem_urodzenia_niezgodny(conn: sqlite3.Connection) -> No
         zapisz_osobe(k, _nowa(pesel="85030700009", data_urodzenia=date(1985, 3, 8)))
     assert blad.value.kod == "rdzen.pesel_niezgodny"
     assert blad.value.pole == "data_urodzenia"
+
+
+def _spolka_cywilna(conn: sqlite3.Connection) -> Kontekst:
+    cechy = Cechy(
+        forma=Forma.SPOLKA_CYWILNA,
+        ksiega=Ksiega.KPIR,
+        opodatkowanie=Opodatkowanie.U_WSPOLNIKOW,
+        vat=StatusVat.CZYNNY,
+    )
+    firma = Firma(
+        id="spolka-testowa",
+        nazwa="Spółka testowa",
+        okresy=(OkresCech(okno=Okno(od=date(2026, 1, 1), do=None), cechy=cechy),),
+    )
+    return replace(kontekst_testowy(conn), firma=firma)
+
+
+def _wspolnik(k: Kontekst, imie: str, nazwisko: str, osoba_id: int | None = None) -> int:
+    return zapisz_osobe(
+        k,
+        ZapiszOsobe(
+            id=osoba_id,
+            imie=imie,
+            nazwisko=nazwisko,
+            pesel=None,
+            data_urodzenia=date(1985, 3, 7),
+            kobieta=True,
+            nip=None,
+            rola=Rola.WSPOLNIK,
+            adres=BRAK_ADRESU,
+            kod_urzedu_skarbowego=None,
+        ),
+    )
+
+
+def test_zmiana_nazwiska_wspolnika_nie_podwaja_udzialu(conn: sqlite3.Connection) -> None:
+    # Po zmianie nazwiska jedno okno tej samej osoby obowiązuje w każdym dniu, a udziały sumują się do 1.
+    k = _spolka_cywilna(conn)
+    anna = _wspolnik(k, "Anna", "Testowa")
+    piotr = _wspolnik(k, "Piotr", "Próbny")
+    sklad = (
+        UdzialWspolnika(anna, 1, 2, Opodatkowanie.LINIOWY),
+        UdzialWspolnika(piotr, 1, 2, Opodatkowanie.LINIOWY),
+    )
+    ustaw_wspolnikow(k, UstawWspolnikow(od=date(2026, 1, 1), wspolnicy=sklad))
+    _wspolnik(k, "Anna", "Nowa", osoba_id=anna)
+    ustaw_wspolnikow(k, UstawWspolnikow(od=date(2026, 6, 1), wspolnicy=sklad))
+
+    assert [w.nazwa for w in wspolnicy(k, date(2026, 5, 31)) if w.osoba_id == anna] == ["Anna Testowa"]
+    assert [w.nazwa for w in wspolnicy(k, date(2026, 7, 1)) if w.osoba_id == anna] == ["Anna Nowa"]
+    assert sum(Fraction(w.licznik, w.mianownik) for w in wspolnicy(k, date(2026, 7, 1))) == 1
+
+
+def test_pusta_wartosc_przy_zmianie_nie_kasuje_zapisanej(conn: sqlite3.Connection) -> None:
+    # Ekran wraca z zapisanymi danymi, a zmiana jednego pola nie może skasować PESEL, urzędu ani adresu zagranicznego.
+    # Wartości z przepisów: PESEL 85030700009 daje 7.03.1985 i kobietę, bo dziesiąta cyfra 0 jest parzysta.
+    k = kontekst_testowy(conn)
+    zagraniczny = AdresZagraniczny(miejscowosc="Berlin", kod="10115", ulica="Unter den Linden", numer="1")
+    osoba_id = zapisz_osobe(
+        k,
+        replace(
+            _nowa(pesel="85030700009", data_urodzenia=None, kobieta=None, rola=Rola.OSOBA_WSPOLPRACUJACA),
+            kod_urzedu_skarbowego="1435",
+            adres=Adres(None, None, None, None, "Długa", "5", None, "31-000"),
+            adres_zagraniczny=zagraniczny,
+        ),
+    )
+    zapisz_osobe(
+        k,
+        replace(
+            _nowa(osoba_id=osoba_id, pesel=None, data_urodzenia=date(1985, 3, 7), kobieta=True, rola=Rola.OSOBA_WSPOLPRACUJACA),
+            adres=Adres(None, None, None, None, "Nowa", "5", None, "31-000"),
+        ),
+    )
+
+    zapisana = osoba(k, osoba_id)
+    assert zapisana.pesel == "85030700009"
+    assert zapisana.kod_urzedu_skarbowego == "1435"
+    assert zapisana.adres_zagraniczny == zagraniczny
+    assert zapisana.adres.ulica == "Nowa"
+
+
+def test_usun_nieobowiazkowe_kasuje_puste_pola(conn: sqlite3.Connection) -> None:
+    # Jawne usunięcie przez `usun_nieobowiazkowe` zeruje pola nieobowiązkowe, które są puste w formularzu
+    k = kontekst_testowy(conn)
+    osoba_id = zapisz_osobe(
+        k,
+        replace(
+            _nowa(pesel="85030700009", data_urodzenia=None, kobieta=None, rola=Rola.OSOBA_WSPOLPRACUJACA),
+            kod_urzedu_skarbowego="1435",
+        ),
+    )
+    zapisz_osobe(
+        k,
+        replace(
+            _nowa(osoba_id=osoba_id, pesel=None, data_urodzenia=date(1985, 3, 7), kobieta=True, rola=Rola.OSOBA_WSPOLPRACUJACA),
+            kod_urzedu_skarbowego=None,
+            usun_nieobowiazkowe=True,
+        ),
+    )
+
+    zapisana = osoba(k, osoba_id)
+    assert zapisana.pesel is None
+    assert zapisana.kod_urzedu_skarbowego is None
 
 
 def test_bez_pesel_wymagana_data_urodzenia(conn: sqlite3.Connection) -> None:

@@ -21,7 +21,7 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
         opis="Firma bez wniosków o interpretację: lista jest pusta.",
         przygotuj=_bez_stanu,
         teksty=(),
-        wynik=ListaInterpretacji(wiersze=()),
+        wynik=ListaInterpretacji(wiersze=(), uwagi=()),
     ),
     PrzykladOperacji(
         klucz="ordynacja.interpretacja_dodaj",

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from eliczydlo.moduly.ryczalt import usluga
 from eliczydlo.operacje.deklaracja import Menu
 from eliczydlo.strona.ekrany import Ekran, WidokEkranu
 
@@ -39,5 +40,6 @@ EKRAN = Ekran(
     nazwa="Nowy przychód",
     operacje=(OPERACJA,),
     widok=_widok,
-    menu=Menu("Ryczałt", 20),
+    # Pozycja tylko dla firmy, która prowadzi ewidencję ryczałtu. Adres dalej odmawia usługa, a nie menu
+    menu=Menu("Ryczałt", 20, widoczne=usluga.ewidencja_dzis),
 )

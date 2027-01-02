@@ -1,6 +1,6 @@
 opis = "Decyzja stwierdzająca nadpłatę 11.05.2026, w dniu przed końcem 2 miesięcy od wniosku, zwrot 11.06.2026 po 30 dniach od decyzji."
 na_dzien = 2026-06-11
-brak = ["zeznanie", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia"]
+brak = ["zeznanie", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "rok_zeznania"]
 
 [cechy]
 forma = "SPOLKA_ZOO"

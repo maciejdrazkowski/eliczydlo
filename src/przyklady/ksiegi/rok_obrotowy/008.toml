@@ -135,17 +135,17 @@ eli = "DU/1994/591"
 jednostka = "art. 3 ust. 1 pkt 9"
 cytat = "w drugiej połowie przyjętego roku obrotowego"
 
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1994/591 art. 2 ust. 1 pkt 1."
+
 [sprawdzenie]
-sesja = "B63"
+sesja = "B128"
 dzien = 2027-01-02
-skrot = "1d0b0086c0699263238a27ebaafca5a30f91c19250083eab21eab460dbddef71"
-podstawy = ["DU/1994/591 art. 2 ust. 1 pkt 1", "DU/1994/591 art. 3 ust. 1 pkt 9"]
-rachunek = "Start 2027-07-02 w drugiej polowie przyjetego roku 2027 (od 2027-01-01): rok laczony z rokiem 2028, koniec 2028-12-31; skracanie nie dotyczy."
+skrot = "7953b587d578eb1b7ccc0bf560fa590f307ad8b78c6b45231ca448aeece25ad8"
+podstawy = ["DU/1994/591 art. 3 pkt 9"]
+rachunek = "Start 2027-07-02 w drugiej polowie przyjetego roku 2027; rok polaczony z nastepnym, koniec 2028-12-31 (UoR art. 3 pkt 9)."
 
 [sprawdzenie.ustalenia]
 "granice_zgodne" = true
 "ostatni_dzien" = 2028-12-31
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1994/591 art. 2 ust. 1 pkt 1."

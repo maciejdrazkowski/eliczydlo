@@ -1,6 +1,6 @@
 opis = "Zaległość w akcyzie ujawniona w kontroli, zaniżenie 30 000 zł bez kwoty należnej: art. 56b obejmuje też akcyzę, a pkt 1 nie ma progu, więc stawka podwyższona. Art. 56ba dotyczy tylko VAT, więc nie wchodzi."
 na_dzien = 2026-01-26
-brak = ["termin_deklaracji", "korekta", "nalezna"]
+brak = ["termin_deklaracji", "korekta", "nalezna", "podzielona_platnosc"]
 
 [cechy]
 forma = "JDG"

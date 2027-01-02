@@ -59,3 +59,17 @@ podstawy = []
 [autor]
 sesja = "615-615-G9-PitInwestycje"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B149"
+dzien = 2027-01-02
+skrot = "160a2ffbf1483e48a87cadaa227d84fb9de2cc38756bc3e84f1192ff979e71a4"
+podstawy = ["DU/1991/350 art. 21 ust. 1 pkt 63b", "DU/2018/1162 art. 13 ust. 3"]
+rachunek = "odmowa pit.zwolnienie_nie_na_ryczalcie: brak obliczenia zwolnienia"
+
+[sprawdzenie.odmowa]
+kod = "pit.zwolnienie_nie_na_ryczalcie"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2025/469 art. 19; DU/2026/1542 art. 26 ust. 1."

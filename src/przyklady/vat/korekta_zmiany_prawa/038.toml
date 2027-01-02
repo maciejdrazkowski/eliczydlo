@@ -12,7 +12,7 @@ vat = "CZYNNY"
 rodzaj = "SRODEK_RUCHOMY"
 kierunek = "UTRATA_PRAWA"
 podatek = "4600.00"
-odliczono_przy_zakupie = true
+odliczono_przed_zmiana = true
 wartosc_poczatkowa = "20000.00"
 rok_oddania = "2026"
 rok_pierwszej_korekty = "2028"
@@ -189,7 +189,7 @@ podstawy = [1]
 [[rachunek]]
 krok = "korekta"
 dzialanie = "ustal"
-z = ["dane.odliczono_przy_zakupie", "dane.kierunek"]
+z = ["dane.odliczono_przed_zmiana", "dane.kierunek"]
 wynik = true
 podstawy = [1]
 
@@ -227,25 +227,6 @@ pierwszy_dzien_ujecia = 2029-01-01
 [autor]
 sesja = "559-G5-Vat"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B122"
-dzien = 2027-01-02
-skrot = "c04b35789181320cbc5861b881acf6c90a5b3257e959ab51125a4a9f6e6da02b"
-podstawy = ["DU/2004/535 art. 91 ust. 7a; ust. 2"]
-rachunek = "4600.00 / 5 = 920 → kwota_roczna 920.00; rok 2028 = proporcja 0.40: 920.00 × 0.40 = 368.00 → rata_roku_zmiany 920.00 − 368.00 = 552.00; kwota_razem = 552.00 + 2 × 920.00 = 2392.00"
-
-[sprawdzenie.wynik]
-"kwota_razem" = "2392.00"
-"kwota_roczna" = "920.00"
-"lata_pozostale" = "3"
-"czesc_roku_zmiany" = "368.00"
-"rata_roku_zmiany" = "552.00"
-
-[sprawdzenie.ustalenia]
-"korekta" = true
-"kierunek" = "zmniejsza"
-"pierwszy_dzien_ujecia" = 2029-01-01
 
 [uzgodnienie]
 sesja = "0-Main"

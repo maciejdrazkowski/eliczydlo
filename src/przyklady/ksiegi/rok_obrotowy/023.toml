@@ -34,16 +34,16 @@ kod = "przepisy.brak_reguly"
 z = ["na_dzien"]
 podstawy = []
 
-[sprawdzenie]
-sesja = "B22"
-dzien = 2027-01-02
-skrot = "a37b02ee3ba37e759182df195ca0035a00eac247cd1665f6d82e6184ecc6e0be"
-podstawy = ["DU/1994/591 art. 86"]
-rachunek = "Dzień 2022-11-01 przed 2022-11-02 (stan najstarszego tekstu DU/1994/591 w akty)."
-
-[sprawdzenie.odmowa]
-kod = "przepisy.brak_reguly"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1994/591 art. 86."
+
+[sprawdzenie]
+sesja = "B128"
+dzien = 2027-01-02
+skrot = "96754912b5aa267cafcc7a9fb2b2ce8a5eb201f0ac9518398e9ea3d8db3c769d"
+podstawy = ["DU/1994/591 art. 3 pkt 9 (brak tekstu na 2022-11-01)"]
+rachunek = "Dzien 2022-11-01 jest przed najstarszym tekstem UoR w pakiecie (stan 2022-11-02), wiec reguly programu brak."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"

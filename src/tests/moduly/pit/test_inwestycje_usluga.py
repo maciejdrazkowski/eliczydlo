@@ -12,10 +12,18 @@ import pytest
 
 from eliczydlo.moduly.pit import usluga_inwestycje as usluga
 from eliczydlo.moduly.pit.dane_inwestycje import DochodZwolniony, KwotyMiesiaca, PodstawaZwolnienia, RodzajPomocy
+from eliczydlo.moduly.rdzen.dane_osoby import Adres, Rola, UdzialWspolnika, UstawWspolnikow, ZapiszOsobe
+from eliczydlo.moduly.rdzen.usluga_osoby import (
+    ustaw_wspolnikow,
+    wspolnicy,
+    zamknij_okno_wspolnika,
+    zapisz_osobe,
+)
 from eliczydlo.przepisy.zbior import wczytaj
+from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, OkresCech, Opodatkowanie, StatusVat, Wspolnik
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.odmowa import Odmowa
-from eliczydlo.silnik.okres import Okres
+from eliczydlo.silnik.okres import Okno, Okres
 from eliczydlo.silnik.podstawa import Przepisy
 from tests.atrapy.kontekst import baza_testowa, kontekst_testowy
 
@@ -30,6 +38,36 @@ def k(tmp_path: Path, przepisy: Przepisy) -> Iterator[Kontekst]:
     conn = baza_testowa(tmp_path / "pit_inwestycje.sqlite")
     yield replace(kontekst_testowy(conn), przepisy=przepisy)
     conn.close()
+
+
+SPOLKA_CYWILNA = Cechy(
+    forma=Forma.SPOLKA_CYWILNA,
+    ksiega=Ksiega.KPIR,
+    opodatkowanie=Opodatkowanie.U_WSPOLNIKOW,
+    vat=StatusVat.ZWOLNIONY,
+)
+BRAK_ADRESU = Adres(None, None, None, None, None, None, None, None)
+PESEL_ANNY = "85030700009"
+PESEL_BEATY = "44051401458"
+
+
+def _odswiez(k: Kontekst) -> Kontekst:
+    # Firma wczytuje wspólników z bazy, tak jak przy każdym poleceniu programu.
+    wiersze = k.conn.execute(
+        'SELECT id, nazwa, udzial_licznik, udzial_mianownik, forma, od, "do" FROM wspolnik ORDER BY id'
+    ).fetchall()
+    wspolnicy_firmy = tuple(
+        Wspolnik(
+            id=str(wid),
+            nazwa=nazwa,
+            udzial_licznik=licznik,
+            udzial_mianownik=mianownik,
+            opodatkowanie=Opodatkowanie[forma],
+            okno=Okno(date.fromisoformat(od), None if do is None else date.fromisoformat(do)),
+        )
+        for wid, nazwa, licznik, mianownik, forma, od, do in wiersze
+    )
+    return replace(k, firma=replace(k.firma, wspolnicy=wspolnicy_firmy))
 
 
 def _kwoty(przychod: str, koszty: str) -> KwotyMiesiaca:
@@ -184,6 +222,76 @@ def test_cofniecie_pomocy_przywraca_odmowe_braku_pomocy(k: Kontekst) -> None:
 
 
 # Cofnięcie tego samego wpisu drugi raz nie ma czego cofać.
+# Przypadek z uwagi r033 W2 i r034 W3: wspólnik B odszedł 30.06.2026. Jego zwolnienie za 2026 liczy się z cech na dzień
+# członkostwa, a nie na 31.12, i bierze jego udział 1/2 w kwotach firmy z lutego i marca (10 000 i 4 000 zł na miesiąc).
+def _spolka_b_odszedl(k: Kontekst, ostatni_dzien_b: date) -> tuple[Kontekst, str]:
+    # Spółka cywilna z dwoma wspólnikami po 1/2 od 2026 r.; wspólnik B ma koniec okna na podany dzień.
+    spolka = replace(
+        k,
+        firma=Firma(
+            id="spolka-testowa",
+            nazwa="Spółka testowa",
+            okresy=(OkresCech(okno=Okno(od=date(2026, 1, 1), do=None), cechy=SPOLKA_CYWILNA),),
+        ),
+    )
+    anna = zapisz_osobe(spolka, _osoba("Anna", PESEL_ANNY))
+    beata = zapisz_osobe(spolka, _osoba("Beata", PESEL_BEATY))
+    ustaw_wspolnikow(
+        spolka,
+        UstawWspolnikow(
+            od=date(2026, 1, 1),
+            wspolnicy=(
+                UdzialWspolnika(osoba_id=anna, licznik=1, mianownik=2, forma=Opodatkowanie.SKALA),
+                UdzialWspolnika(osoba_id=beata, licznik=1, mianownik=2, forma=Opodatkowanie.SKALA),
+            ),
+        ),
+    )
+    spolka = _odswiez(spolka)
+    id_beaty = next(w.id for w in wspolnicy(spolka, date(2026, 12, 31)) if w.osoba_id == beata)
+    zamknij_okno_wspolnika(spolka, id_beaty, ostatni_dzien_b)
+    return _odswiez(spolka), id_beaty
+
+
+def test_wspolnik_ktory_odszedl_w_roku_dostaje_zwolnienie(k: Kontekst) -> None:
+    spolka, id_beaty = _spolka_b_odszedl(k, date(2026, 6, 30))
+    inwestycja_id = _sse_2026(spolka)
+    _wpisz_luty_i_marzec(spolka, inwestycja_id)
+    usluga.zapisz_pomoc(spolka, inwestycja_id, 2026, Decimal("50000"))
+    wynik = usluga.dochod_zwolniony_inwestycje(spolka, Okres.rok(2026), id_beaty)
+    assert wynik == (
+        DochodZwolniony(
+            podstawa=PodstawaZwolnienia.SSE,
+            przychod=Decimal("10000"),
+            koszty=Decimal("4000"),
+            dochod=Decimal("6000"),
+        ),
+    )
+
+
+# Przypadek z uwagi r034 W3: wspólnik odszedł 15.06, więc czerwiec liczy się z okna, które obejmuje jego początek (1/2),
+# a lipiec jest już poza oknem (0/1). Przed poprawką czerwiec dostawał 0/1.
+def test_udzial_miesiaca_gdy_wspolnik_odszedl_w_polowie_miesiaca(k: Kontekst) -> None:
+    spolka, id_beaty = _spolka_b_odszedl(k, date(2026, 6, 15))
+    udzial = usluga._udzial_na(spolka, id_beaty, 2026)
+    assert udzial(date(2026, 6, 30)) == (1, 2)
+    assert udzial(date(2026, 7, 31)) == (0, 1)
+
+
+def _osoba(imie: str, pesel: str) -> ZapiszOsobe:
+    return ZapiszOsobe(
+        id=None,
+        imie=imie,
+        nazwisko="Testowa",
+        pesel=pesel,
+        data_urodzenia=None,
+        kobieta=None,
+        nip=None,
+        rola=Rola.WSPOLNIK,
+        adres=BRAK_ADRESU,
+        kod_urzedu_skarbowego=None,
+    )
+
+
 def test_drugie_cofniecie_kwoty_odmawia(k: Kontekst) -> None:
     inwestycja_id = _sse_2026(k)
     luty, _ = _wpisz_luty_i_marzec(k, inwestycja_id)

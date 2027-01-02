@@ -1,4 +1,4 @@
-"""Tytuł ubezpieczeń i granica 26 lat: przykłady N-01 do N-05 i T-01 do T-25 z opisu kroku N06-place-1-4.
+"""Tytuł ubezpieczeń i granica 26 lat: przykłady N-01 do N-05 i T-01 do T-25 z opisu kroku N06-place-1-4, T-26 do T-29 z recenzji r045.
 
 Oczekiwane wartości są przepisane z opisu, a nie liczone kodem. Pola niewymienione w przykładzie mają wartości
 zerowe, `False`, `BRAK` albo `None`.
@@ -159,13 +159,37 @@ def _tytul(dane: DaneTytulu, dzien: date, cechy: Cechy = JDG) -> tuple[object, .
                 BAZA, tytul_obcy=TytulObcy.DZIALALNOSC, dzialalnosc_ulgowa=True,
                 podstawa_innego_tytulu=Decimal("4806"),
             ),
-            date(2026, 3, 31), JDG, BRAK_ZDROWOTNE, id="T-24",
+            date(2026, 3, 31), JDG, OBOWIAZKOWE_ZDROWOTNE, id="T-24",
         ),
         pytest.param(
             replace(
                 BAZA, uczen_lub_student=True, umowa_uaktywniajaca=True, data_urodzenia=date(2000, 5, 20),
             ),
             date(2026, 5, 19), JDG, OBOWIAZKOWE_ZDROWOTNE, id="T-25",
+        ),
+        pytest.param(
+            replace(
+                BAZA, podstawa=Decimal("6000"), tytul_obcy=TytulObcy.DZIALALNOSC, dzialalnosc_ulgowa=True,
+                podstawa_innego_tytulu=Decimal("5000"),
+            ),
+            date(2026, 3, 31), JDG, OBOWIAZKOWE_ZDROWOTNE, id="T-26",
+        ),
+        pytest.param(
+            replace(
+                BAZA, podstawa=Decimal("6000"), tytul_obcy=TytulObcy.DZIALALNOSC, dzialalnosc_ulgowa=True,
+            ),
+            date(2026, 3, 31), JDG, OBOWIAZKOWE_ZDROWOTNE, id="T-27",
+        ),
+        pytest.param(
+            replace(BAZA, prawo_do_emerytury=True, tytul_obcy=TytulObcy.DZIALALNOSC, podstawa=Decimal("3000")),
+            date(2026, 3, 31), JDG, OBOWIAZKOWE_ZDROWOTNE, id="T-28",
+        ),
+        pytest.param(
+            replace(
+                BAZA, prawo_do_emerytury=True, tytul_obcy=TytulObcy.DZIALALNOSC, podstawa=Decimal("5652"),
+                dzialalnosc_wczesniejsza=True,
+            ),
+            date(2026, 3, 31), JDG, OBOWIAZKOWE_ZDROWOTNE, id="T-29",
         ),
     ],
 )

@@ -368,9 +368,13 @@ def _po_ujeciu(
     k = p.klucz
     wierzytelnosc = p.rodzaj is RodzajZatoru.WIERZYTELNOSC
     # Zapłaty z tego okresu, po złożeniu zeznania, w którym ujęto kwotę. Wcześniejsze weszły już do stanu.
+    # Po końcu rozliczeń nie ma następnego okresu, więc zapłaty do złożenia zeznania zostają w ostatnim okresie.
+    gorna = d.okres.do
+    if d.koniec_rozliczen is not None and d.okres.do >= d.koniec_rozliczen:
+        gorna = max(d.okres.do, d.dzien_zlozenia)
     wplaty = tuple(
         zk for z, zk in zip(p.zaplaty, zaplaty, strict=True)
-        if d.okres.od <= z.dzien <= d.okres.do and z.dzien > stan.dzien_zlozenia
+        if d.okres.od <= z.dzien <= gorna and z.dzien > stan.dzien_zlozenia
     )
     zaplacono = r.suma(f"zaplacono_w_okresie.{k}", "Zapłaty w tym okresie", *wplaty)
     czesc_kwoty = r.proporcja(
@@ -408,10 +412,21 @@ def _po_ujeciu(
         )
 
     zwiekszenie = r.zero(f"zwiekszenie.{k}", "Zwiększenie przychodu", _POWOD_ZOBOWIAZANIE_STAN, ())
-    nowe = r.suma(f"nowe_zmniejszenie.{k}", "Zmniejszenie przychodu z zobowiązania", splaty, przepisy=(RYCZ_11_9,))
+    # Reszta z roku tego okresu idzie do `nowe` razem z zapłatami. W `stare` zostaje tylko inny rok, bo dwie pozycje z tym
+    # samym rokiem prawa dawałyby ten sam klucz odliczenia.
+    biezaca = tuple(z for z in stan.reszty if z.rok_prawa == d.okres.od.year)
+    poprzednie = tuple(z for z in stan.reszty if z.rok_prawa != d.okres.od.year)
+    reszta_biezaca = r.suma(
+        f"reszta_biezaca.{k}",
+        "Reszta z roku tego okresu",
+        *(r.dana(f"reszta_przed.{k}.{z.rok_prawa}", f"Reszta z roku {z.rok_prawa}", z.kwota, Jednostka.ZL) for z in biezaca),
+    )
+    nowe = r.suma(
+        f"nowe_zmniejszenie.{k}", "Zmniejszenie przychodu z zobowiązania", splaty, reszta_biezaca, przepisy=(RYCZ_11_9,)
+    )
     stare = tuple(
         (z.rok_prawa, r.dana(f"reszta_przed.{k}.{z.rok_prawa}", f"Reszta z roku {z.rok_prawa}", z.kwota, Jednostka.ZL))
-        for z in stan.reszty
+        for z in poprzednie
     )
     return _Wklad(klucz=k, dzien=dzien, ujeto=ujeto, splaty=splaty, zwiekszenie=zwiekszenie, nowe=nowe, stare=stare)
 

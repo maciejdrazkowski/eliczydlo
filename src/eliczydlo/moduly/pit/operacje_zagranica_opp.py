@@ -112,7 +112,11 @@ OPERACJE_ZAGRANICA_OPP: tuple[OperacjaZagranicyOpp, ...] = (
             ),
             PoleWejscia(
                 nazwa="praca_poza_ladem",
-                etykieta="Czy to praca albo usługi poza terytorium lądowym państw?",
+                etykieta=(
+                    "Czy cały dochód z objętych źródeł to etat, zlecenie od firmy albo kontrakt menedżerski "
+                    "wykonywany poza lądem państw? Przy działalności albo prawach autorskich odpowiedz nie, "
+                    "bo wtedy limit zostaje."
+                ),
             ),
         ),
         wynik=_WYNIK_KWOTY,

@@ -49,14 +49,14 @@ def nazwa_zrodla(zrodlo: ZrodloInformacji) -> str:
 
 
 def dodaj_informacje(k: Kontekst, p: DodajInformacje) -> WynikInformacji:
-    osoba_id = osoba_podatnika(k, p.wspolnik_id)
+    osoba_id = osoba_podatnika(k, p.rok, p.wspolnik_id)
     _sprawdz_dodania(k, p)
-    informacja_id = baza.dodaj(k.conn, osoba_id, p, k.zegar.teraz())
+    informacja_id = baza.dodaj_informacje(k.conn, osoba_id, p, k.zegar.teraz())
     return WynikInformacji(informacja_id, f"Zapisano informację {p.rodzaj.value} od płatnika {p.platnik_nazwa}.")
 
 
 def wycofaj_informacje(k: Kontekst, p: WycofajInformacje) -> WynikInformacji:
-    if not baza.wycofaj(k.conn, p.id, k.zegar.teraz()):
+    if not baza.wycofaj_informacje(k.conn, p.id, k.zegar.teraz()):
         raise Odmowa(
             "pit.informacja_nie_ma",
             "Nie ma takiej informacji albo już ją wycofano.",
@@ -68,7 +68,7 @@ def wycofaj_informacje(k: Kontekst, p: WycofajInformacje) -> WynikInformacji:
 
 def informacje_roku(k: Kontekst, rok: int, wspolnik_id: str | None = None) -> tuple[InformacjaPit, ...]:
     _sprawdz_rok(k, rok)
-    return baza.czynne(k.conn, rok, osoba_podatnika(k, wspolnik_id))
+    return baza.czynne_informacje(k.conn, rok, osoba_podatnika(k, rok, wspolnik_id))
 
 
 def zestawienie_informacji(k: Kontekst, rok: int, wspolnik_id: str | None = None) -> ZestawienieInformacji:

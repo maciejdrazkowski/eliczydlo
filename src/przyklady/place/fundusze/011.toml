@@ -232,3 +232,22 @@ zatrudnia_pracownika = true
 [autor]
 sesja = "619-619-G12-PlacePrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B129"
+dzien = 2027-01-02
+skrot = "4d194baba8ba25e41a785a416cc98a1377d7753695073900a6a872ad755f6078"
+podstawy = ["DU/2025/620 art. 259 ust. 1", "DU/2006/1121 art. 29 ust. 1", "DU/2025/1242 par. 1", "DU/2025/620 art. 263", "DU/2006/1121 art. 9a"]
+rachunek = "FP, FS i FGS = 0 (zwolnienie POWROT_Z_URLOPU trwa w tym miesiacu)."
+
+[sprawdzenie.wynik]
+"fp_fs" = "0.00"
+"fgsp" = "0.00"
+"podstawa_do_progu" = "5000.00"
+
+[sprawdzenie.ustalenia]
+"zatrudnia_pracownika" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2006/1121 art. 9b ust. 2; DU/2025/620 art. 2 pkt 28; DU/2025/620 art. 261. Tylko drugi rachunek podaje: DU/2006/1121 art. 29 ust. 1; DU/2006/1121 art. 9a; DU/2025/1242 par. 1; DU/2025/620 art. 259 ust. 1."

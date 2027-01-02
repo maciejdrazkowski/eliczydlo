@@ -91,10 +91,13 @@ def przelicz(k: Kontekst, p: PrzeliczKwote) -> Przeliczenie:
                 obliczenie = _policz(k, dane, cechy, p.dzien_odniesienia)
             except Odmowa as odmowa:
                 raise _w_formularzu(odmowa) from None
+            dzien_kursu = obliczenie.ustalenie("dzien_kursu").wartosc
+            if not isinstance(dzien_kursu, date):
+                raise ValueError("Kurs EBC bez dnia kursu to błąd programu.")
             return Przeliczenie(
                 kwota_zl=obliczenie.kwota("kwota_zl").wartosc,
                 kurs=obliczenie.kwota("kurs").wartosc,
-                dzien_kursu=obliczenie.ustalenie("dzien_kursu").wartosc,
+                dzien_kursu=dzien_kursu,
                 tabela=None,
                 obliczenie=obliczenie,
             )

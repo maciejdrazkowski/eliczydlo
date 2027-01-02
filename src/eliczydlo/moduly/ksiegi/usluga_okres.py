@@ -46,6 +46,15 @@ def wymagaj_ksiag(k: Kontekst, dzien: date) -> None:
         )
 
 
+def prowadzi_ksiegi_dzis(k: Kontekst) -> bool:
+    # Pozycja menu nie ma dnia, więc patrzy na dzień zegara. Firma bez cech na ten dzień ksiąg nie prowadzi.
+    try:
+        cechy = k.firma.na_dzien(k.zegar.dzis())
+    except Odmowa:
+        return False
+    return cechy.ksiega is Ksiega.KSIEGI_RACHUNKOWE
+
+
 def okresy_obrotowe(k: Kontekst) -> tuple[OkresObrotowy, ...]:
     return tuple(_okres(k, wiersz) for wiersz in baza_okres.lista(k.conn))
 

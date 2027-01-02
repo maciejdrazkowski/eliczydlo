@@ -1,6 +1,6 @@
 opis = "Nadpłata 32,00 zł nie przekracza dwukrotności kosztów upomnienia (16 zł): oprocentowania nie ma (plan 4-04)."
 na_dzien = 2026-07-01
-brak = ["wniosek", "decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia"]
+brak = ["wniosek", "decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "rok_zeznania"]
 
 [cechy]
 forma = "SPOLKA_ZOO"

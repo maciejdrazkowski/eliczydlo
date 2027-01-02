@@ -90,17 +90,3 @@ sposob = "poza_ryczaltem"
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B50"
-dzien = 2027-01-02
-skrot = "461503ed5aa7427f2f5e75e0811a3358eacfbb002c9b0855e3c6fb7797c79a91"
-podstawy = ["DU/1998/930 art. 12 ust. 1 pkt 7 lit. f", "DU/1997/926 art. 12 § 4"]
-rachunek = "Wycofanie 2021-01-15, sześć lat od 2021-02-01 upłynęło z końcem 2027-02-01, zbycie 2027-02-02 poza ryczałtem; kwoty 0.00"
-
-[sprawdzenie.wynik]
-"przychod_zbycia" = "0.00"
-
-[sprawdzenie.ustalenia]
-"szesc_lat_trwa" = false
-"sposob" = "poza_ryczaltem"

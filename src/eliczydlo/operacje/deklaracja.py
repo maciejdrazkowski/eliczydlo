@@ -189,6 +189,9 @@ class Operacja[D, W, R, P]:
     osobny_proces: bool = False
     dostepnosc: Callable[[Kontekst, date], Dostepnosc] | None = None
     dzien: Callable[[D], date] | None = None
+    # Dzień, na który sprawdza się cechy firmy przed regułą, gdy `dzien` wypada poza działalnością firmy
+    # (np. firma zakończona w roku). Bez tego pola sprawdza się `dzien`.
+    dzien_firmy: Callable[[Kontekst, D], date] | None = None
     stan_wyniku: Callable[[W], StanWykonania | OpisOdmowy] | None = None
     # str to id_polecenia wysyłki
     odczytaj_wynik: Callable[[Kontekst, str], W | None] | None = None

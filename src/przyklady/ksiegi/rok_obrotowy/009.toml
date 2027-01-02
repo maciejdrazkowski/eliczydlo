@@ -128,12 +128,16 @@ jednostka = "art. 8 ust. 3"
 cytat = "Okres ten nie może być krótszy niż dwanaście i dłuższy niż dwadzieścia trzy kolejne miesiące kalendarzowe."
 
 [sprawdzenie]
-sesja = "B22"
+sesja = "B128"
 dzien = 2027-01-02
-skrot = "f0cbed2df2c733e678cfe258ff9fecd496a192025903c9d59679348dca621331"
-podstawy = ["DU/1994/591 art. 3 ust. 1 pkt 9", "DU/1992/86 art. 8 ust. 3"]
-rachunek = "PO_ZMIANIE: 2027-01-01..2028-11-30 = 23 pełne miesiące: więcej niż 12 (art. 3 ust. 1 pkt 9) i nie więcej niż 23 (CIT art. 8 ust. 3)."
+skrot = "14e33435018d6d7c9bdad5f72f6e9d1402844ceee457fb915e2dc054fda25dc9"
+podstawy = ["DU/1994/591 art. 3 pkt 9", "DU/1992/86 art. 8 ust. 3"]
+rachunek = "Pierwszy rok po zmianie 2027-01-01 do 2028-11-30 = 23 miesiace: dluzej niz 12 (UoR art. 3 pkt 9) i nie dluzej niz 23 (CIT art. 8 ust. 3)."
 
 [sprawdzenie.ustalenia]
 "granice_zgodne" = true
 "ostatni_dzien" = 2028-11-30
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1994/591 art. 3 ust. 1 pkt 9. Tylko drugi rachunek podaje: DU/1994/591 art. 3 pkt 9."

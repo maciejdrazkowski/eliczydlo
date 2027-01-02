@@ -35,3 +35,17 @@ podstawy = []
 [autor]
 sesja = "558-G4-PitC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B140"
+dzien = 2027-01-02
+skrot = "a4fea9c5ecfa02c20921ea9485603050a53c004ae2747180d912d8e547424a90"
+podstawy = ["DU/1991/350 art. 27 ust. 1"]
+rachunek = "forma SPOLKA_ZOO, opodatkowanie CIT: podatnik nie jest osobą fizyczną; podatku dochodowego od osób fizycznych nie liczy się"
+
+[sprawdzenie.odmowa]
+kod = "pit.podatnik_nie_osoba"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 27 ust. 1."

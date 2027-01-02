@@ -10,6 +10,7 @@ opodatkowanie = "CIT"
 vat = "CZYNNY"
 
 [dane]
+korekta_poprawia_blad_organu = false
 termin_platnosci = 2027-04-30
 doreczono_korekte = 2027-05-10
 
@@ -88,6 +89,11 @@ dzialanie = "przyjmij"
 z = ["krok.sprzeciw_do"]
 wynik = 2027-05-24
 podstawy = [4]
+
+[[pominiete]]
+pole = "korekta_poprawia_blad_organu"
+powod = "bez własnej korekty flaga nie zmienia wyniku"
+podstawy = []
 
 [ustalenia]
 bez_odsetek_od = 2027-05-01

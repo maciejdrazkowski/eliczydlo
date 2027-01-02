@@ -219,7 +219,8 @@ def test_kopia_odrzuca_zapis_przez_strone_i_nie_rusza_pliku(tmp_path: Path) -> N
     dopisz_firme(ustawienia.rejestr, WpisFirmy(id=NIP_A, nazwa="Fikcyjna", config=_config_z_baza(tmp_path)))
     sr = srodowisko_strony(ustawienia, srodowisko_programu())
     sr = replace(sr, rejestr=Rejestr(moduly=(pcc_operacje,)))
-    app = aplikacja.utworz(ustawienia, sr)
+    # Rejestr tylko z PCC nie zna operacji ekranów programu, więc ekranów nie ma (patrz `utworz`)
+    app = aplikacja.utworz(ustawienia, sr, ekrany=())
     podlacz_operacje(app, ustawienia, sr)
     klucz = "klucz-sesji-kopia-zapis"
     cast("dict[str, Tozsamosc]", app.state.sesje)[klucz] = Tozsamosc(

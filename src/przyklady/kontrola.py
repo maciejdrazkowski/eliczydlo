@@ -131,16 +131,20 @@ def _wiersze_danych(dane: Mapping[str, WartoscDanej], prefiks: str = "") -> list
     # Wiersze tabeli wypisuje się z numerem, bo wykonawca sprawdza je po pozycji. Lista napisów idzie tak samo.
     wiersze: list[str] = []
     for klucz, wartosc in dane.items():
-        nazwa = f"{prefiks}{klucz}"
-        if isinstance(wartosc, tuple):
-            for numer, element in enumerate(wartosc):
-                if isinstance(element, Mapping):
-                    wiersze.extend(_wiersze_danych(element, f"{nazwa}.{numer}."))
-                else:
-                    wiersze.append(f"{nazwa}.{numer} = {_tekst(element)}")
-        else:
-            wiersze.append(f"{nazwa} = {_tekst(wartosc)}")
+        wiersze.extend(_wiersze_wartosci(f"{prefiks}{klucz}", wartosc))
     return wiersze
+
+
+def _wiersze_wartosci(nazwa: str, wartosc: WartoscDanej) -> list[str]:
+    # Tabela dostaje kropkę przed kluczami, a pozycja listy numer od zera, tak jak w `przyklady.format`.
+    if isinstance(wartosc, Mapping):
+        return _wiersze_danych(wartosc, f"{nazwa}.")
+    if isinstance(wartosc, tuple):
+        wiersze: list[str] = []
+        for numer, element in enumerate(wartosc):
+            wiersze.extend(_wiersze_wartosci(f"{nazwa}.{numer}", element))
+        return wiersze
+    return [f"{nazwa} = {_tekst(wartosc)}"]
 
 
 def _tekst(wartosc: Decimal | bool | date | str) -> str:

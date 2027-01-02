@@ -63,6 +63,12 @@ def _zdanie_zus(_: int) -> str:
     return "Zapisano rachunek składkowy ZUS."
 
 
+_KOLUMNY_RACHUNKOW: tuple[KolumnaWyniku[Rachunek], ...] = (
+    KolumnaWyniku(nazwa="nazwa", naglowek="Nazwa"),
+    KolumnaWyniku(nazwa="iban", naglowek="Numer"),
+    KolumnaWyniku(nazwa="waluta", naglowek="Waluta"),
+)
+
 # Bez jawnego typu mypy nie wnioskuje typu operacji, której R albo P zostaje Never.
 type OperacjaRachunku = (
     Operacja[PokazRachunki, ListaRachunkow, Rachunek, Never]
@@ -84,11 +90,7 @@ OPERACJE_RACHUNKU: tuple[OperacjaRachunku, ...] = (
         wykonaj=usluga_rachunek.rachunki_lista,
         pola=(PoleWejscia(nazwa="czyje", etykieta="Czyje rachunki", nazwy=_NAZWY_CZYJE, nieobowiazkowe=True),),
         wynik=WynikLista(
-            kolumny=(
-                KolumnaWyniku(nazwa="nazwa", naglowek="Nazwa"),
-                KolumnaWyniku(nazwa="iban", naglowek="Numer"),
-                KolumnaWyniku(nazwa="waluta", naglowek="Waluta"),
-            ),
+            kolumny=_KOLUMNY_RACHUNKOW,
             pusto="Nie ma rachunków.",
             dodaj="bank.rachunek_dodaj",
         ),

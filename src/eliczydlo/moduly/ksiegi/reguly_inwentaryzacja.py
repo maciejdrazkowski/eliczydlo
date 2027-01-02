@@ -129,6 +129,7 @@ def _czestotliwosc(r: Rachunek, d: DaneInwentaryzacji) -> None:
 
 
 def _okno(r: Rachunek, d: DaneInwentaryzacji, dzien: date) -> None:
+    przepis: tuple[Podstawa, ...]
     if d.powod is PowodInwentaryzacji.KONIEC_ROKU and d.rodzaj not in _BEZ_OKNA:
         termin = r.termin("ksiegi.termin_inwentaryzacji", dzien)
         if termin.najwczesniej is None:

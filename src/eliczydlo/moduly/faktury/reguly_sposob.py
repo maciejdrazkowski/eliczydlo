@@ -52,8 +52,10 @@ def sposob_wystawienia(r: Rachunek, d: DaneSposobuWystawienia) -> Obliczenie:
     r.obowiazuje("faktury.obowiazek_ksef")
     if d.wylaczenie is not Wylaczenie.BRAK:
         return _wylaczenie(r, d, ksef_dostepny)
-    if d.stan_ksef is StanKsef.AWARIA_CALKOWITA:
-        return _awaria_calkowita(r, d)
+    # Dzień zakończenia zapisuje się po komunikacie ministerstwa, więc w ostatnim dniu awaria już nie trwa i obowiązek
+    # wraca. Przepis nie podaje godziny, a ten odczyt chroni przed karą za fakturę poza KSeF.
+    if d.stan_ksef is StanKsef.AWARIA_CALKOWITA and not d.ostatni_dzien:
+        return _awaria_calkowita(r)
 
     wyjatek = _wyjatek_przejsciowy(r, d)
     if wyjatek is None:
@@ -103,12 +105,12 @@ def _podstawy_w_ksef(d: DaneSposobuWystawienia) -> tuple[Podstawa, ...]:
     return tuple(podstawy)
 
 
-def _awaria_calkowita(r: Rachunek, d: DaneSposobuWystawienia) -> Obliczenie:
-    # Przy awarii całkowitej KSeF wraca dopiero w dniu zakończenia, a przepis mówi o tym dniu wprost.
+def _awaria_calkowita(r: Rachunek) -> Obliczenie:
+    # W czasie awarii całkowitej faktury wystawia się poza KSeF i nie dosyła się ich.
     r.ustal("obowiazek", OBOWIAZEK_NAZWA, False, "Przy awarii całkowitej obowiązku nie ma.", (VAT_106NG,))
     r.ustal("mozna_poza_ksef", MOZNA_POZA_KSEF_NAZWA, True, "Przy awarii całkowitej wolno wystawić poza KSeF.", (VAT_106NG,))
     r.ustal("mozna_offline", MOZNA_OFFLINE_NAZWA, False, "Przy awarii całkowitej nie ma trybu offline.", (VAT_106NG,))
-    r.ustal("mozna_w_ksef", MOZNA_W_KSEF_NAZWA, d.ostatni_dzien, "KSeF wraca w ostatnim dniu komunikatu.", (VAT_106NG,))
+    r.ustal("mozna_w_ksef", MOZNA_W_KSEF_NAZWA, False, "W czasie awarii całkowitej KSeF nie działa.", (VAT_106NG,))
     return r.wynik()
 
 

@@ -110,17 +110,17 @@ eli = "DU/1994/591"
 jednostka = "art. 3 ust. 1 pkt 9"
 cytat = "rok kalendarzowy lub inny okres trwający 12 kolejnych pełnych miesięcy kalendarzowych"
 
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1992/86 art. 8 ust. 2."
+
 [sprawdzenie]
-sesja = "B22"
+sesja = "B128"
 dzien = 2027-01-02
-skrot = "db6e3585a136c1d78b3922d4938d4087e519ada98b3dd6e5195ae7f77983181b"
-podstawy = ["DU/1994/591 art. 3 ust. 1 pkt 9", "DU/1992/86 art. 8 ust. 2"]
-rachunek = "Pierwszy rok: start 2027-03-15, koniec 2027-12-31 = koniec roku przyjętego, ≤12 miesięcy (art. 3 ust. 1 pkt 9; CIT art. 8 ust. 2)."
+skrot = "bd132a3d0e7a0db052096f55d182708807e422d38bd5b9eaad48a0bdbf8f0e05"
+podstawy = ["DU/1994/591 art. 3 pkt 9", "DU/1992/86 art. 8 ust. 2"]
+rachunek = "Pierwszy rok od 2027-03-15 do 2027-12-31 (krocej niz 12 miesiecy); start w pierwszej polowie roku, wiec bez laczenia; koniec = koniec roku kalendarzowego (CIT art. 8 ust. 2)."
 
 [sprawdzenie.ustalenia]
 "granice_zgodne" = true
 "ostatni_dzien" = 2027-12-31
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1992/86 art. 8 ust. 2."

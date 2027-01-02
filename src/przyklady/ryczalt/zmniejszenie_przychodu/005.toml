@@ -67,14 +67,3 @@ cytat = "Jeżeli korekta przychodu nie jest spowodowana błędem rachunkowym lub
 eli = "DU/1998/930"
 jednostka = "art. 6 ust. 1e"
 cytat = "Jeżeli w okresie rozliczeniowym, w którym podatnik ma obowiązek dokonać zmniejszenia przychodów na podstawie art. 14 ust. 1m ustawy o podatku dochodowym, podatnik nie osiągnął przychodów lub osiągnięte przychody są niższe od kwoty zmniejszenia, podatnik dokonuje zmniejszenia w kolejnych okresach rozliczeniowych."
-
-[sprawdzenie]
-sesja = "B51"
-dzien = 2027-01-02
-skrot = "fa5e4074f07b3548b680b83578ec565b3c1993e7a24ebeab3e7ae57e03522898"
-podstawy = ["DU/1991/350 art. 14 ust. 1m", "DU/1998/930 art. 6 ust. 1e"]
-rachunek = "Reszta 100 mieści się w przychodzie z innych stawek 800, ale stawki nie wskazano: odmowa."
-
-[sprawdzenie.odmowa]
-kod = "ryczalt.zmniejszenie_inna_stawka"
-pole = "przychod_punktu_reszty"

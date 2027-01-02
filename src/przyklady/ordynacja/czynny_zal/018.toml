@@ -22,6 +22,7 @@ ujawnia_istotne_okolicznosci = true
 organ_finansowy = false
 uszczuplenie = "1"
 zaplacono_w_terminie_organu = true
+termin_organu_minal = false
 wylaczony_sprawca = false
 
 [[podstawa]]
@@ -33,6 +34,11 @@ cytat = "Nie podlega karze za przestępstwo skarbowe lub wykroczenie skarbowe sp
 eli = "DU/1999/930"
 jednostka = "art. 16a § 2"
 cytat = "przepis ten stosuje się tylko wtedy, gdy należność ta została uiszczona niezwłocznie, nie później jednak niż w terminie wyznaczonym przez finansowy organ postępowania przygotowawczego"
+
+[[podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 16 § 2"
+cytat = "Przepis § 1 stosuje się tylko wtedy, gdy w terminie wyznaczonym przez uprawniony organ postępowania przygotowawczego uiszczono w całości wymagalną należność publicznoprawną uszczuploną popełnionym czynem zabronionym."
 
 [[rachunek]]
 krok = "korekta_skuteczna"
@@ -47,6 +53,13 @@ dzialanie = "ustal"
 z = ["krok.korekta_skuteczna"]
 wynik = "korekta"
 podstawy = [1]
+
+[[rachunek]]
+krok = "oczekuje_zaplaty"
+dzialanie = "ustal"
+z = ["dane.uszczuplenie", "dane.zaplacono_w_terminie_organu", "dane.termin_organu_minal"]
+wynik = false
+podstawy = [3]
 
 [[rachunek]]
 krok = "skuteczne"
@@ -90,25 +103,16 @@ pole = "wylaczony_sprawca"
 powod = "skuteczna korekta: zawiadomienie się nie liczy, pole nie wchodzi do rachunku"
 podstawy = []
 
+[[pominiete]]
+pole = "termin_organu_minal"
+powod = "zapłacono w terminie, więc termin organu nie wchodzi do rachunku"
+podstawy = []
+
 [ustalenia]
+oczekuje_zaplaty = false
 droga = "korekta"
 skuteczne = true
 
 [autor]
 sesja = "324-E35-OrdC"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B64"
-dzien = 2027-01-02
-skrot = "945d04ad46ac44b70f01c84d7f921fef0c8e6d2051cffcf108d8ec0414b2eebe"
-podstawy = ["DU/1999/930 art. 16a § 1", "DU/1999/930 art. 16a § 2", "DU/1999/930 art. 16a § 3"]
-rachunek = "Korekta prawnie skuteczna; uszczuplenie 1 zł uiszczone w terminie (§ 2); brak wszczęcia i ujawnienia (§ 3); skuteczne."
-
-[sprawdzenie.ustalenia]
-"droga" = "korekta"
-"skuteczne" = true
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1999/930 art. 16a § 3."

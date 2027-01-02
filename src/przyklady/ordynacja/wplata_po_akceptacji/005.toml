@@ -10,6 +10,7 @@ opodatkowanie = "CIT_ESTONSKI"
 vat = "CZYNNY"
 
 [dane]
+zaakceptowane_automatycznie = true
 termin_platnosci = 2027-04-30
 
 [[fakt]]
@@ -61,6 +62,11 @@ dzialanie = "nastepny_roboczy"
 z = ["krok.informacja_bazowa"]
 wynik = 2027-05-31
 podstawy = [3]
+
+[[pominiete]]
+pole = "zaakceptowane_automatycznie"
+powod = "zapłaty nie ma w wyniku, więc flaga nie wchodzi do rachunku"
+podstawy = []
 
 [ustalenia]
 informacja_do = 2027-05-31

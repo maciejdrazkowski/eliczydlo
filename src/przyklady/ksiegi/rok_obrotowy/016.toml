@@ -46,17 +46,17 @@ eli = "DU/1992/86"
 jednostka = "art. 8 ust. 2a"
 cytat = "pierwszy rok podatkowy może trwać od dnia rozpoczęcia działalności do końca roku kalendarzowego następującego po roku, w którym rozpoczęto działalność"
 
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 8 ust. 2. Tylko drugi rachunek podaje: DU/1994/591 art. 3 ust. 1 pkt 9."
+
 [sprawdzenie]
-sesja = "B22"
+sesja = "B128"
 dzien = 2027-01-02
-skrot = "00461d570db1a3cef728211d156d0363602a9bbb7a5298cefe607d412c80a4ea"
-podstawy = ["DU/1994/591 art. 3 ust. 1 pkt 9", "DU/1992/86 art. 8 ust. 2a"]
-rachunek = "Pierwszy połączony: przyjęty początek 2027-04-01, nie 1 stycznia (art. 3 ust. 1 pkt 9 zd. 3)."
+skrot = "f310961a94373ccf6438ecae716328e1d985792686769e1223d91a5ce9b81f28"
+podstawy = ["DU/1992/86 art. 8 ust. 2a", "DU/1994/591 art. 3 pkt 9"]
+rachunek = "Przyjety rok od 2027-04-01 nie pokrywa sie z rokiem kalendarzowym; laczenie pierwszego roku z nastepnym tylko przy roku pokrywajacym sie z kalendarzowym (CIT art. 8 ust. 2a). Start 2027-10-15 w drugiej polowie przyjetego roku tego nie zastepuje."
 
 [sprawdzenie.odmowa]
 kod = "ksiegi.laczenie_tylko_kalendarzowy"
 pole = "przyjety_od"
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 8 ust. 2. Tylko drugi rachunek podaje: DU/1994/591 art. 3 ust. 1 pkt 9."

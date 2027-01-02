@@ -30,6 +30,7 @@ from eliczydlo.moduly.zus.dane_kartoteka import (
     WybierzTytul,
 )
 from eliczydlo.moduly.zus.dane_terminy import DaneChorobowego
+from eliczydlo.moduly.zus.reguly_terminy import WYBOR_CHOROBOWEGO
 from eliczydlo.moduly.zus.usluga_terminy import poczatek_chorobowego
 from eliczydlo.moduly.zus.usluga_zaplata import SkutekZmiany, skutek_zmiany
 from eliczydlo.silnik import dziennik, potwierdzenie
@@ -52,6 +53,8 @@ _OPERACJA_KONCA = "zus.okres_zakoncz"
 _OPERACJA_WSPOLNIKA = "zus.okres_wspolnika_zapisz"
 _OPERACJA_CHOROBOWEJ = "zus.okres_wspolnika_chorobowa_zmien"
 _OPERACJA_TYTULU = "zus.okres_wspolnika_tytul_wybierz"
+# Kod błędu przepisów, gdy na dzień nie ma wersji tabeli (tu: wykazu kodów tytułu sprzed 9.01.2025).
+_KOD_BRAKU_WYKAZU = "przepisy.brak_wartosci"
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,7 +159,7 @@ def podglad_zakoncz_okres(k: Kontekst, p: ZakonczOkres) -> SkutekZapisu:
     stary = _wymagany_okres(k, p.okres_id)
     osoba = _sprawdz_osobe(k, stary.osoba_id)
     _sprawdz_nakladanie(k, osoba, stary.id, stary.od, p.do)
-    skutek = _skutek(k, stary.osoba_id, stary.od, p.do, stary)
+    skutek = _skutek(k, (stary.osoba_id,), stary.od, p.do, stary)
     return SkutekZapisu(
         id=stary.id,
         przed=_opis_okresu(stary.od, stary.do, stary.kod_tytulu, stary.zakres, stary.podstawa_deklarowana),
@@ -188,20 +191,21 @@ def podglad_zapisz_okres_wspolnika(k: Kontekst, p: ZapiszOkresWspolnika) -> Skut
             pole="do",
         )
     do = None if p.trwa else p.do
+    uwagi: tuple[str, ...] = ()
     if p.kod_tytulu is not None:
-        _sprawdz_kod(k, p.kod_tytulu, do)
+        uwagi += _sprawdz_kod(k, p.kod_tytulu, do)
     if p.chorobowa is True:
-        _sprawdz_zgloszenie_chorobowego(k, kod=p.kod_tytulu or "", od=p.od, zgloszono=p.zgloszono)
+        uwagi += _sprawdz_zgloszenie_chorobowego(k, kod=p.kod_tytulu or "", od=p.od, zgloszono=p.zgloszono)
     _sprawdz_nakladanie_wspolnika(k, osoba, p.id, p.rodzaj, p.od, do)
     stary = None if p.id is None else _wymagany_okres_wspolnika(k, p.id)
     podstawa = _podstawa(p.zmiana_podstawy, p.podstawa_deklarowana, None if stary is None else stary.podstawa_deklarowana)
-    skutek = _skutek(k, p.osoba_id, p.od, do, None)
+    skutek = _skutek(k, _osoby_zmiany(p.osoba_id, stary), p.od, do, stary)
     return SkutekZapisu(
         id=p.id,
         przed="brak okresu" if stary is None else _opis_okresu_wspolnika(stary),
         po=_opis_okresu(p.od, do, p.kod_tytulu or "", (), podstawa),
         do_korekty=skutek.do_korekty,
-        uwagi=skutek.uwagi,
+        uwagi=(*skutek.uwagi, *uwagi),
     )
 
 
@@ -254,7 +258,7 @@ def zapisz_okres_wspolnika(k: Kontekst, p: ZapiszOkresWspolnika) -> WynikZapisu:
 def podglad_zmien_chorobowa(k: Kontekst, p: ZmienChorobowa) -> SkutekZapisu:
     okres = _wymagany_okres_wspolnika(k, p.okres_wspolnika_id)
     _sprawdz_pierwszy_dzien(p.od)
-    skutek = _skutek(k, okres.osoba_id, p.od, okres.do, None)
+    skutek = _skutek(k, (okres.osoba_id,), p.od, okres.do, None)
     return SkutekZapisu(
         id=None,
         przed=_opis_chorobowej(k, okres, p.od),
@@ -277,7 +281,7 @@ def zmien_chorobowa(k: Kontekst, p: ZmienChorobowa) -> WynikZapisu:
 def podglad_wybierz_tytul(k: Kontekst, p: WybierzTytul) -> SkutekZapisu:
     okres = _wymagany_okres_wspolnika(k, p.okres_wspolnika_id)
     _sprawdz_pierwszy_dzien(p.od)
-    skutek = _skutek(k, okres.osoba_id, p.od, okres.do, None)
+    skutek = _skutek(k, (okres.osoba_id,), p.od, okres.do, None)
     return SkutekZapisu(
         id=None,
         przed=_opis_tytulu(k, okres, p.od),
@@ -299,22 +303,22 @@ def wybierz_tytul(k: Kontekst, p: WybierzTytul) -> WynikZapisu:
 
 def _przygotuj_okres(k: Kontekst, p: ZapiszOkres) -> _Okres:
     osoba = _sprawdz_osobe(k, p.osoba_id)
-    _sprawdz_kod(k, p.kod_tytulu, p.do)
+    uwagi = _sprawdz_kod(k, p.kod_tytulu, p.do)
     stary = None if p.id is None else _wymagany_okres(k, p.id)
     if Skladka.CHOROBOWE in p.zakres:
-        _sprawdz_zgloszenie_chorobowego(k, kod=p.kod_tytulu, od=p.od, zgloszono=p.zgloszono)
+        uwagi += _sprawdz_zgloszenie_chorobowego(k, kod=p.kod_tytulu, od=p.od, zgloszono=p.zgloszono)
     if p.rezygnacja_z_ulgi:
         _sprawdz_rezygnacje(p.od, p.zgloszono)
     _sprawdz_nakladanie(k, osoba, p.id, p.od, p.do)
     wspolpracuje = _wspolpracuje_z(k, osoba, p.wspolpracuje_z, p.od, p.do)
     podstawa = _podstawa(p.zmiana_podstawy, p.podstawa_deklarowana, None if stary is None else stary.podstawa_deklarowana)
-    skutek = _skutek(k, p.osoba_id, p.od, p.do, stary)
+    skutek = _skutek(k, _osoby_zmiany(p.osoba_id, stary), p.od, p.do, stary)
     podglad = SkutekZapisu(
         id=p.id,
         przed="brak okresu" if stary is None else _opis_okresu(stary.od, stary.do, stary.kod_tytulu, stary.zakres, stary.podstawa_deklarowana),
         po=_opis_okresu(p.od, p.do, p.kod_tytulu, p.zakres, podstawa),
         do_korekty=skutek.do_korekty,
-        uwagi=skutek.uwagi,
+        uwagi=(*skutek.uwagi, *uwagi),
     )
     return _Okres(
         osoba_id=p.osoba_id,
@@ -337,24 +341,41 @@ def _sprawdz_osobe(k: Kontekst, osoba_id: int) -> DaneOsoby:
     raise Odmowa("zus.brak_osoby", "Nie ma takiej osoby w kartotece.", "Wybierz osobę z listy.", pole="osoba_id")
 
 
-def _sprawdz_kod(k: Kontekst, kod: str, do: date | None) -> None:
-    poprawny = len(kod) == 4 and all(znak in "0123456789" for znak in kod)
-    if not poprawny or nazwa_kodu_tytulu(k, kod, _dzien_okresu(k, do)) is None:
-        raise Odmowa(
-            "zus.kod_tytulu",
-            "Kod tytułu ma mieć cztery cyfry i być w wykazie.",
-            "Wybierz kod z listy.",
-            pole="kod_tytulu",
-        )
+def _sprawdz_kod(k: Kontekst, kod: str, do: date | None) -> tuple[str, ...]:
+    # Przed pierwszą wersją wykazu program nie zna nazw kodów. Kod z takiego dnia zapisuje się tak, jak podano, z uwagą.
+    if len(kod) == 4 and all(znak in "0123456789" for znak in kod):
+        dzien = _dzien_okresu(k, do)
+        try:
+            nazwa = nazwa_kodu_tytulu(k, kod, dzien)
+        except Odmowa as blad:
+            if blad.kod != _KOD_BRAKU_WYKAZU:
+                raise
+            return (
+                f"Wykazu kodów tytułu z dnia {_dzien(dzien)} program nie ma, więc kod {kod} zapisano tak, jak podano, bez sprawdzenia nazwy.",
+            )
+        if nazwa is not None:
+            return ()
+    raise Odmowa(
+        "zus.kod_tytulu",
+        "Kod tytułu ma mieć cztery cyfry i być w wykazie.",
+        "Wybierz kod z listy.",
+        pole="kod_tytulu",
+    )
 
 
-def _sprawdz_zgloszenie_chorobowego(k: Kontekst, *, kod: str, od: date, zgloszono: date | None) -> None:
+def _sprawdz_zgloszenie_chorobowego(k: Kontekst, *, kod: str, od: date, zgloszono: date | None) -> tuple[str, ...]:
     if zgloszono is None:
         raise Odmowa(
             "zus.brak_dnia_zgloszenia",
             "Do chorobowego potrzebny jest dzień zgłoszenia do ZUS.",
             "Podaj dzień złożenia zgłoszenia.",
             pole="zgloszono",
+        )
+    if od < WYBOR_CHOROBOWEGO.od:
+        # Reguła nie ma tekstu przepisu sprzed swojego pierwszego dnia, więc okres zapisuje się bez sprawdzenia terminu.
+        return (
+            f"Dla {_dzien(od)} program nie sprawdza terminu zgłoszenia ani początku chorobowego, "
+            f"bo nie ma tekstu przepisu na ten dzień. Najstarszy tekst w programie jest z {_dzien(WYBOR_CHOROBOWEGO.od)}.",
         )
     dane = DaneChorobowego(
         powstanie=od,
@@ -372,6 +393,7 @@ def _sprawdz_zgloszenie_chorobowego(k: Kontekst, *, kod: str, od: date, zgloszon
             "Zapisz dwa okresy: do dnia poprzedniego bez chorobowego i od tego dnia z chorobowym.",
             pole="zgloszono",
         )
+    return ()
 
 
 def _sprawdz_rezygnacje(od: date, zgloszono: date | None) -> None:
@@ -518,12 +540,19 @@ def _wymagany_okres_wspolnika(k: Kontekst, okres_id: int) -> OkresWspolnika:
     return okres
 
 
-def _skutek(k: Kontekst, osoba_id: int, od: date, do: date | None, stary: OkresOsoby | None) -> SkutekZmiany:
+def _osoby_zmiany(osoba_id: int, stary: OkresOsoby | OkresWspolnika | None) -> tuple[int, ...]:
+    # Stary okres może należeć do innej osoby, więc jej miesiące też trzeba sprawdzić.
+    return (osoba_id,) if stary is None else (osoba_id, stary.osoba_id)
+
+
+def _skutek(
+    k: Kontekst, osoby_ids: tuple[int, ...], od: date, do: date | None, stary: OkresOsoby | OkresWspolnika | None
+) -> SkutekZmiany:
     # Korekta liczy miesiące z obu wersji okresu, a otwarty koniec to dzisiaj, bo płatności są tylko do tej chwili.
     dzis = k.zegar.dzis()
     start = od if stary is None else min(od, stary.od)
     konce = [dzis, start] + [koniec for koniec in (do, None if stary is None else stary.do) if koniec is not None]
-    return skutek_zmiany(k, osoba_id, Okres(start, max(konce)))
+    return skutek_zmiany(k, osoby_ids, Okres(start, max(konce)))
 
 
 def _dzien_okresu(k: Kontekst, do: date | None) -> date:

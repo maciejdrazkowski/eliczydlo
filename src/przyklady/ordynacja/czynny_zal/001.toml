@@ -22,12 +22,18 @@ ujawnia_istotne_okolicznosci = true
 organ_finansowy = false
 uszczuplenie = "0"
 zaplacono_w_terminie_organu = false
+termin_organu_minal = false
 wylaczony_sprawca = false
 
 [[podstawa]]
 eli = "DU/1999/930"
 jednostka = "art. 16a § 1"
 cytat = "Nie podlega karze za przestępstwo skarbowe lub wykroczenie skarbowe sprawca czynu zabronionego dotyczącego złożenia deklaracji lub przesłania księgi, jeżeli po jego popełnieniu została złożona organowi podatkowemu prawnie skuteczna korekta deklaracji lub księgi"
+
+[[podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 16 § 2"
+cytat = "Przepis § 1 stosuje się tylko wtedy, gdy w terminie wyznaczonym przez uprawniony organ postępowania przygotowawczego uiszczono w całości wymagalną należność publicznoprawną uszczuploną popełnionym czynem zabronionym."
 
 [[rachunek]]
 krok = "korekta_skuteczna"
@@ -42,6 +48,13 @@ dzialanie = "ustal"
 z = ["krok.korekta_skuteczna"]
 wynik = "korekta"
 podstawy = [1]
+
+[[rachunek]]
+krok = "oczekuje_zaplaty"
+dzialanie = "ustal"
+z = ["dane.uszczuplenie", "dane.zaplacono_w_terminie_organu", "dane.termin_organu_minal"]
+wynik = false
+podstawy = [2]
 
 [[rachunek]]
 krok = "skuteczne"
@@ -85,25 +98,16 @@ pole = "wylaczony_sprawca"
 powod = "skuteczna korekta: zawiadomienie się nie liczy, pole nie wchodzi do rachunku"
 podstawy = []
 
+[[pominiete]]
+pole = "termin_organu_minal"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
 [ustalenia]
+oczekuje_zaplaty = false
 droga = "korekta"
 skuteczne = true
 
 [autor]
 sesja = "324-E35-OrdC"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B64"
-dzien = 2027-01-02
-skrot = "608784805c4a6ba107c0e74bb61676bd31aa0b1f57aa1fc1344b0d6b536142ec"
-podstawy = ["DU/1999/930 art. 16a § 1", "DU/1999/930 art. 16a § 2", "DU/1999/930 art. 16a § 3"]
-rachunek = "Korekta prawnie skuteczna (art. 16a § 1); uszczuplenie 0 zł, więc § 2 nie wymaga wpłaty; przed korektą nie wszczęto postępowania i czynu nie ujawniono (§ 3); czynny żal skuteczny."
-
-[sprawdzenie.ustalenia]
-"droga" = "korekta"
-"skuteczne" = true
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1999/930 art. 16a § 2; DU/1999/930 art. 16a § 3."

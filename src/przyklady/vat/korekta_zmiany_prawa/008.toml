@@ -13,7 +13,7 @@ rok_pierwszej_korekty = "2027"
 rodzaj = "NIERUCHOMOSC"
 kierunek = "NABYCIE_PRAWA"
 podatek = "3450.00"
-odliczono_przy_zakupie = false
+odliczono_przed_zmiana = false
 wartosc_poczatkowa = "15000.00"
 koniec_okresu_oddania = 2026-06-30
 jednorazowo = false
@@ -92,7 +92,7 @@ podstawy = [2]
 [[rachunek]]
 krok = "korekta"
 dzialanie = "ustal"
-z = ["dane.odliczono_przy_zakupie", "dane.kierunek"]
+z = ["dane.odliczono_przed_zmiana", "dane.kierunek"]
 wynik = true
 podstawy = [2]
 
@@ -131,21 +131,6 @@ dzien = 2027-01-02
 pole = "rok_pierwszej_korekty"
 powod = "rok zmiany to rok dnia zdarzenia, ta gałąź reguły go nie czyta, więc nie wchodzi do rachunku"
 podstawy = []
-
-[sprawdzenie]
-sesja = "B122"
-dzien = 2027-01-02
-skrot = "aa4ca4d40b47dfbf55785c45dac16e69c73feeec805c9c9b95afafa0f43c78cb"
-podstawy = ["DU/2004/535 art. 91 ust. 7b; ust. 7c", "DU/1997/926 art. 12 § 3"]
-rachunek = "Zdarzenie 2027-06-30; 12 miesięcy od 2026-06-30 mija z końcem 2027-06-30: zdarzenie w terminie → korekta całej kwoty 3450.00 (ust. 7c), zwiększa odliczenie."
-
-[sprawdzenie.wynik]
-"kwota_razem" = "3450.00"
-
-[sprawdzenie.ustalenia]
-"korekta" = true
-"kierunek" = "zwieksza"
-"pierwszy_dzien_ujecia" = 2027-06-30
 
 [uzgodnienie]
 sesja = "0-Main"

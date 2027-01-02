@@ -109,12 +109,12 @@ def test_zniknal_config_ostatniej_firmy_pokazuje_liste_ze_zdaniem(tmp_path: Path
     assert "nie znaleziono" in odpowiedz.text
 
 
-# Nagłówek strony programu ma przycisk „Zakończ program”.
-def test_naglowek_strony_ma_zakoncz_program(tmp_path: Path) -> None:
+# Przycisk „Zakończ program” stoi na stronie Więcej, a nie w nagłówku.
+def test_wiecej_ma_zakoncz_program(tmp_path: Path) -> None:
     ust = _ustawienia(tmp_path)
     klient = _zalogowany(ust, FIRMA_A)
 
-    odpowiedz = klient.get("/firmy")
+    odpowiedz = klient.get("/wiecej")
 
     assert odpowiedz.status_code == 200
     assert "Zakończ program" in odpowiedz.text

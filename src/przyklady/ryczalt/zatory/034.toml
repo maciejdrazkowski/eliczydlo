@@ -49,16 +49,6 @@ podstawy = []
 sesja = "329-E38-Zatory"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B49"
-dzien = 2027-01-02
-skrot = "2e730db60c3e5e40d7ce86210ce355a07522f1c0007e07ebf35f012c2908b16e"
-podstawy = ["DU/1998/930 art. 11 ust. 14", "DU/1998/930 art. 6 ust. 1"]
-rachunek = "Odmowa: nie ustalam kwot."
-
-[sprawdzenie.odmowa]
-kod = "ryczalt.u_wspolnika"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 11 ust. 14; DU/1998/930 art. 6 ust. 1."

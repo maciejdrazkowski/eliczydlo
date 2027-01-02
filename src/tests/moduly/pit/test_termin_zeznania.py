@@ -27,6 +27,7 @@ from eliczydlo.silnik.okres import Okno, Okres
 from eliczydlo.silnik.podstawa import Przepisy
 from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.transakcja import transakcja
+from eliczydlo.silnik.wybor import Stan
 from eliczydlo.silnik.zobowiazanie import PodatekPrzedawnienia
 from tests.atrapy.kontekst import baza_testowa, kontekst_testowy
 
@@ -291,3 +292,51 @@ def test_drugi_zapis_wyjazdu_zastepuje_pierwszy(k: Kontekst) -> None:
     usluga.zapisz_wyjazd(k, 2026, None, WyjazdPodatnika(dzien=date(2027, 3, 20), zwykly_termin_7a=False))
     usluga.zapisz_wyjazd(k, 2026, None, WyjazdPodatnika(dzien=date(2027, 3, 25), zwykly_termin_7a=False))
     assert usluga.wyjazd_zeznania(k, 2026, None) == WyjazdPodatnika(dzien=date(2027, 3, 25), zwykly_termin_7a=False)
+
+
+# R039 W1 i R042 W1: spółka cywilna ma termin przez wspólnika, więc bramka go nie odmawia.
+def test_r039_w1_spolka_cywilna_ma_termin_przez_wspolnika(k: Kontekst) -> None:
+    urzedy = _urzedy()
+    k_wspolnika, _anna_id = _spolka(k, (urzedy[0], urzedy[1]))
+    assert usluga.dostepnosc_terminu(k_wspolnika, date(2027, 4, 30)).stan is Stan.LICZY
+
+
+# R039 W4: wyjazd przed terminem i złożenie przed 15 lutego: zeznanie jest w terminie, a data nie przesuwa się na 15 lutego.
+def test_r039_w4_wyjazd_przed_terminem_zlozenie_przed_15_lutego_w_terminie(k: Kontekst) -> None:
+    usluga.zapisz_wyjazd(k, 2026, None, WyjazdPodatnika(dzien=date(2027, 1, 31), zwykly_termin_7a=False))
+    obliczenie = usluga.termin(k, 2026, None, date(2027, 1, 20), Rezydencja.OGRANICZONY)
+    assert _wartosc(obliczenie, "ostatni_dzien") == date(2027, 1, 30)
+    assert _wartosc(obliczenie, "uznane_za_zlozone") == date(2027, 1, 20)
+    assert _wartosc(obliczenie, "w_terminie") is True
+
+
+# R039 W4: wyjazd 1.03.2026 daje ostatni dzień 28.02.2026, a korekta z 1,5 % czyta miesiące z dnia zwykłego terminu.
+def test_r039_w4_wyjazd_1_marca_2026_nie_odrzuca_korekty_opp(k: Kontekst) -> None:
+    usluga.zapisz_wyjazd(k, 2026, None, WyjazdPodatnika(dzien=date(2026, 3, 1), zwykly_termin_7a=False))
+    obliczenie = usluga.termin(k, 2026, None, None, Rezydencja.OGRANICZONY)
+    assert _wartosc(obliczenie, "ostatni_dzien") == date(2026, 2, 28)
+    # 28.03.2026 to sobota, więc termin korekty przypada na poniedziałek 30.03.2026.
+    assert _wartosc(obliczenie, "termin_korekty_opp") == date(2026, 3, 30)
+
+
+# R042 W2: przejście na ryczałt od 1.01.2027 nie blokuje terminu za 2026 r., bo cechy bierze się z roku rozliczenia.
+def test_r042_w2_przejscie_na_ryczalt_nie_blokuje_terminu_za_poprzedni_rok(k: Kontekst) -> None:
+    ryczalt = Cechy(
+        forma=Forma.JDG,
+        ksiega=Ksiega.EWIDENCJA_RYCZALTU,
+        opodatkowanie=Opodatkowanie.RYCZALT,
+        vat=StatusVat.CZYNNY,
+    )
+    firma = Firma(
+        id="firma-testowa",
+        nazwa="Firma testowa",
+        okresy=(
+            OkresCech(okno=Okno(od=date(2000, 1, 1), do=date(2026, 12, 31)), cechy=JDG),
+            OkresCech(okno=Okno(od=date(2027, 1, 1), do=None), cechy=ryczalt),
+        ),
+        wspolnicy=(),
+    )
+    k_przejscie = replace(k, firma=firma)
+    # Dzień operacji to 30.04.2027, kiedy firma już jest na ryczałcie, ale termin za 2026 r. liczy się z cech 2026 r.
+    assert k_przejscie.firma.na_dzien(date(2027, 4, 30)).opodatkowanie is Opodatkowanie.RYCZALT
+    assert usluga.dostepnosc_terminu(k_przejscie, date(2027, 4, 30)).stan is Stan.LICZY

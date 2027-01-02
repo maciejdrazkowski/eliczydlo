@@ -84,7 +84,8 @@ def _zapytanie(ust: UstawieniaStrony, firma_id: str | None) -> Request:
     stan: dict[str, object] = {}
     if firma_id is not None:
         stan["tozsamosc"] = Tozsamosc(osoba="jan", firma_id=firma_id, csrf="token")
-    return Request({"type": "http", "app": aplikacja, "state": stan, "session": {}})
+    # Starlette czyta `query_string` przy każdym `query_params`, a przeglądarka zawsze go podaje
+    return Request({"type": "http", "app": aplikacja, "state": stan, "session": {}, "query_string": b""})
 
 
 def _migrowana_baza(sciezka: Path) -> None:

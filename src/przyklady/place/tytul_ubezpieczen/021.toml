@@ -1,4 +1,4 @@
-opis = "Działalność ulgowa z podstawą 1441,80 zł poniżej minimalnego wynagrodzenia: obowiązkowe emerytalne i rentowe z działalności."
+opis = "Działalność ulgowa z podstawą 1441,80 zł poniżej minimalnego wynagrodzenia: zlecenie obowiązkowe z obu tytułów."
 na_dzien = 2026-03-31
 brak = ["dzialalnosc_wczesniejsza"]
 
@@ -64,97 +64,60 @@ powod = "Pole prawo_do_emerytury nie wchodzi do tej ścieżki reguły, więc nie
 podstawy = []
 
 [[pominiete]]
-pole = "tytul_obcy"
-powod = "Pole tytul_obcy nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+pole = "dobrowolne_er"
+powod = "Pole dobrowolne_er nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
 podstawy = []
 
 [[pominiete]]
-pole = "dzialalnosc_ulgowa"
-powod = "Pole dzialalnosc_ulgowa nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+pole = "podstawa_innego_tytulu"
+powod = "Pole podstawa_innego_tytulu nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
 podstawy = []
 
-
-[[podstawa]]
-eli = "DU/2025/1242"
-jednostka = "§ 1"
-cytat = "Od dnia 1 stycznia 2026 r. ustala się minimalne wynagrodzenie za pracę w wysokości 4806 zł."
 
 [[podstawa]]
 eli = "DU/1998/887"
 jednostka = "art. 9 ust. 2a"
-cytat = "prowadząca jednocześnie pozarolniczą działalność, podlega obowiązkowo ubezpieczeniom emerytalnemu i rentowym z tytułu tej działalności"
-
-[[podstawa]]
-eli = "DU/1998/887"
-jednostka = "art. 9 ust. 2c"
-cytat = "podlega obowiązkowo ubezpieczeniom emerytalnemu i rentowym również z innych tytułów"
+cytat = "podlega obowiązkowo ubezpieczeniom emerytalnemu i rentowym z obu tytułów"
 
 [[podstawa]]
 eli = "DU/1998/887"
 jednostka = "art. 12 ust. 1"
 cytat = "Obowiązkowo ubezpieczeniu wypadkowemu podlegają osoby podlegające ubezpieczeniom emerytalnemu i rentowym."
 
-[[fakt]]
-id = "minimalne"
-klucz = "rdzen.minimalne_wynagrodzenie"
-wartosc = "4806"
-podstawy = [1]
-
-[[rachunek]]
-krok = "podstawa_innego_tytulu"
-dzialanie = "przyjmij"
-z = ["dane.podstawa_innego_tytulu"]
-wynik = "1441.8"
-podstawy = []
-
-[[rachunek]]
-krok = "minimalne"
-dzialanie = "przyjmij"
-z = ["fakt.minimalne"]
-wynik = "4806"
-podstawy = [1]
-
-[[rachunek]]
-krok = "inny_tytul_wystarcza"
-dzialanie = "porownaj:NIE_MNIEJSZE"
-z = ["krok.podstawa_innego_tytulu", "krok.minimalne"]
-wynik = false
-podstawy = [2, 3]
-
 [[rachunek]]
 krok = "emerytalne_rentowe"
 dzialanie = "ustal"
-z = ["krok.inny_tytul_wystarcza", "dane.dobrowolne_er", "dane.dobrowolne_chorobowe"]
+z = ["dane.tytul_obcy", "dane.dzialalnosc_ulgowa"]
 wynik = "OBOWIAZKOWE"
-podstawy = [2, 3]
+podstawy = [1]
 
 [[rachunek]]
 krok = "chorobowe"
 dzialanie = "ustal"
-z = ["krok.inny_tytul_wystarcza", "dane.dobrowolne_er", "dane.dobrowolne_chorobowe"]
+z = ["krok.emerytalne_rentowe", "dane.dobrowolne_chorobowe"]
 wynik = "BRAK"
-podstawy = [2, 3]
+podstawy = [1]
 
 [[rachunek]]
 krok = "wypadkowe"
 dzialanie = "ustal"
-z = ["krok.inny_tytul_wystarcza", "dane.dobrowolne_er", "dane.dobrowolne_chorobowe"]
+z = ["krok.emerytalne_rentowe"]
 wynik = true
-podstawy = [2, 3, 4]
+podstawy = [1, 2]
 
 [[rachunek]]
 krok = "zdrowotne"
 dzialanie = "ustal"
-z = ["krok.inny_tytul_wystarcza", "dane.dobrowolne_er", "dane.dobrowolne_chorobowe"]
+z = ["dane.tytul_obcy", "dane.dzialalnosc_ulgowa"]
 wynik = true
-podstawy = [2, 3]
+podstawy = [1]
 
 [[rachunek]]
 krok = "jak_pracownik"
 dzialanie = "ustal"
-z = ["krok.inny_tytul_wystarcza", "dane.dobrowolne_er", "dane.dobrowolne_chorobowe"]
+z = ["dane.tytul_obcy", "dane.dzialalnosc_ulgowa"]
 wynik = false
-podstawy = [2, 3]
+podstawy = [1]
 
 [ustalenia]
 emerytalne_rentowe = "OBOWIAZKOWE"
@@ -164,5 +127,23 @@ zdrowotne = true
 jak_pracownik = false
 
 [autor]
-sesja = "619-619-G12-PlacePrzyklady"
+sesja = "115-U1-Place"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B130"
+dzien = 2027-01-02
+skrot = "264df412686756a5c6522c3628f87604b49b9a6cc111034b2df50775ce7c7231"
+podstawy = ["DU/1998/887 art. 6 ust. 1 pkt 4", "DU/1998/887 art. 6 ust. 1 pkt 5", "DU/1998/887 art. 9 ust. 2", "DU/1998/887 art. 9 ust. 2a", "DU/1998/887 art. 18 ust. 8", "DU/1998/887 art. 18a", "DU/1998/887 art. 18c"]
+rachunek = "zlecenie 0.00 < 4806.00, łącznie 1441.80 < 4806.00: obowiązek z obu tytułów (art. 9 ust. 2a zd. 2 i 2c)"
+
+[sprawdzenie.ustalenia]
+"emerytalne_rentowe" = "OBOWIAZKOWE"
+"chorobowe" = "BRAK"
+"wypadkowe" = true
+"zdrowotne" = true
+"jak_pracownik" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/887 art. 12 ust. 1. Tylko drugi rachunek podaje: DU/1998/887 art. 18 ust. 8; DU/1998/887 art. 18a; DU/1998/887 art. 18c; DU/1998/887 art. 6 ust. 1 pkt 4; DU/1998/887 art. 6 ust. 1 pkt 5; DU/1998/887 art. 9 ust. 2."

@@ -1,4 +1,4 @@
-opis = "Jest przychód z innej stawki 1 zł, więc reszta wymaga wskazania stawki."
+opis = "Przychód z innej stawki 1 zł i reszta 100 zł: wszystkie przychody spadają do zera, a 99 zł przechodzi dalej."
 na_dzien = 2027-03-31
 brak = ["przychod_punktu_reszty"]
 
@@ -48,11 +48,31 @@ z = ["dane.przychod_innych_punktow", "krok.zero"]
 wynik = true
 podstawy = [2]
 
-[odmowa]
-kod = "ryczalt.zmniejszenie_inna_stawka"
-pole = "przychod_punktu_reszty"
-z = ["dane.przychod_punktu_reszty"]
+[[rachunek]]
+krok = "reszta_obejmuje_inne"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["krok.reszta", "dane.przychod_innych_punktow"]
+wynik = true
 podstawy = [2]
+
+[[rachunek]]
+krok = "z_punktu_reszty"
+dzialanie = "przyjmij"
+z = ["dane.przychod_innych_punktow"]
+wynik = "1"
+podstawy = [2]
+
+[[rachunek]]
+krok = "do_przeniesienia"
+dzialanie = "roznica"
+z = ["krok.reszta", "krok.z_punktu_reszty"]
+wynik = "99"
+podstawy = [2]
+
+[wynik]
+"z_punktu" = "200"
+"z_punktu_reszty" = "1"
+"do_przeniesienia" = "99"
 
 [autor]
 sesja = "305-E25-RyczaltB"
@@ -67,4 +87,3 @@ cytat = "Jeżeli korekta przychodu nie jest spowodowana błędem rachunkowym lub
 eli = "DU/1998/930"
 jednostka = "art. 6 ust. 1e"
 cytat = "Jeżeli w okresie rozliczeniowym, w którym podatnik ma obowiązek dokonać zmniejszenia przychodów na podstawie art. 14 ust. 1m ustawy o podatku dochodowym, podatnik nie osiągnął przychodów lub osiągnięte przychody są niższe od kwoty zmniejszenia, podatnik dokonuje zmniejszenia w kolejnych okresach rozliczeniowych."
-

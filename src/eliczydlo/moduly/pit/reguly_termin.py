@@ -59,11 +59,12 @@ def _termin(r: Rachunek, d: DaneTerminuZeznania, klucz: str) -> Obliczenie:
             "Dzień przed wyjazdem za granicę, bo osoba z ograniczonym obowiązkiem wyjeżdża przed terminem.",
             (PIT_45_7,),
         )
-    _termin_korekty_opp(r, ostatni)
+    _termin_korekty_opp(r, ostatni, t.dzien)
     if d.zlozono is None:
         return r.wynik()
     uznane = d.zlozono
-    if t.najwczesniej is not None and d.zlozono < t.najwczesniej:
+    # Przy wcześniejszym terminie z ust. 7 porównuje się dzień złożenia bez przesunięcia na początek zwykłego terminu.
+    if wczesniej is None and t.najwczesniej is not None and d.zlozono < t.najwczesniej:
         # Zeznanie złożone przed początkiem terminu uznaje się za złożone w dniu jego początku.
         uznane = t.najwczesniej
     r.ustal(
@@ -88,9 +89,10 @@ def _dzien_przed_wyjazdem(d: DaneTerminuZeznania, dzien_terminu: date) -> date |
     return dzien_przed(wyjazd.dzien)
 
 
-def _termin_korekty_opp(r: Rachunek, ostatni: date) -> None:
+def _termin_korekty_opp(r: Rachunek, ostatni: date, dzien_terminu: date) -> None:
     # Korekta z 1,5 % ma miesiąc od terminu, a termin na sobotę albo dzień wolny przesuwa się na dzień roboczy.
-    miesiac = r.przepis("pit.opp_korekta_miesiace", ostatni, jako="pit.opp_korekta_miesiace")
+    # Liczbę miesięcy czyta się z przepisu na zwykły dzień terminu, bo wcześniejszy dzień przed wyjazdem może wypaść przed 1.04.2026.
+    miesiac = r.przepis("pit.opp_korekta_miesiace", dzien_terminu, jako="pit.opp_korekta_miesiace")
     po_miesiacu = r.przesun(
         "termin_korekty_opp_po_miesiacu",
         "Ostatni dzień korekty przed przesunięciem na dzień roboczy",

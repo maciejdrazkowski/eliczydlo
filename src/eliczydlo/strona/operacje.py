@@ -48,8 +48,9 @@ from eliczydlo.silnik.slad import Kwota
 from eliczydlo.silnik.wybor import Gdy
 from eliczydlo.strona import dodatki_potwierdzenia
 from eliczydlo.strona.ekrany import Ekran, StanEkranu, WidokEkranu
+from eliczydlo.strona.dzialy import adres_operacji
 from eliczydlo.strona.firmy import dostep, firmy
-from eliczydlo.strona.menu import PROGRAM_TYLKO_LOKALNIE, adres_operacji
+from eliczydlo.strona.menu import PROGRAM_TYLKO_LOKALNIE
 from eliczydlo.strona.odmowy import status_formularza
 from eliczydlo.strona.pliki import nazwa_archiwum, odpowiedz_wyniku, wczytaj_plik
 from eliczydlo.strona.przeklad import formularz_z_odmowa, komunikat_z_odmowy
@@ -102,6 +103,12 @@ _KOD_BRAK_POLA = "operacje.brak_pola"
 _RESERWACJA = frozenset(
     {"csrf", "id_polecenia", "czynnosc", "miesiac", "wybrany", "filtr", "szukaj", "strona", "powrot", "dane", "skrot_podgladu", "przepisz", "wybrane"}
 )
+
+
+def _rezerwowane(op: OperacjaRejestru) -> frozenset[str]:
+    # Pole operacji o nazwie parametru strony (np. `strona`, `szukaj`, `miesiac`) jest wejściem operacji, więc parametr
+    # strony go nie zabiera. Nazwy spoza pól operacji nadal są tylko parametrami strony.
+    return _RESERWACJA.difference(pole.nazwa for pole in op.pola)
 _ROZMIAR_STRONY = 100
 _ID_POLECENIA = re.compile(r"[0-9a-f]{32}")
 # Adres pliku z wyniku, `/pliki/<klucz>`; klucz nie ma ukośnika ani znaków adresu
@@ -439,12 +446,13 @@ def formularz_operacji(k: Kontekst, op: OperacjaRejestru, stan: StanEkranu) -> F
     )
 
 
-def _dane_formularza(form: FormData) -> dict[str, str]:
+def _dane_formularza(form: FormData, op: OperacjaRejestru) -> dict[str, str]:
     # Pliki nie są tekstem, więc zostają poza wejściem tekstowym. Zaznaczona podpowiedź zastępuje tekst swojego pola.
+    rezerwowane = _rezerwowane(op)
     teksty = {
         klucz: wartosc
         for klucz, wartosc in form.multi_items()
-        if isinstance(wartosc, str) and klucz not in _RESERWACJA and not klucz.startswith(_PODPOWIEDZ)
+        if isinstance(wartosc, str) and klucz not in rezerwowane and not klucz.startswith(_PODPOWIEDZ)
     }
     for klucz, wartosc in form.multi_items():
         if klucz.startswith(_PODPOWIEDZ) and isinstance(wartosc, str):
@@ -533,7 +541,12 @@ def _adres_wiersza(
         return _adres_z(op.klucz, parametry + (("wybrany", identyfikator),))
     for czynnosc in lista.czynnosci:
         if czynnosc.blokada(wiersz) == "":
-            pary = tuple((pole, tekst_pola(_atrybut(wiersz, pole_wiersza))) for pole, pole_wiersza in czynnosc.z_wiersza)
+            # Pusta wartość wiersza nie trafia do adresu, bo formularz pokazuje pole puste, a nie zapisaną wartość
+            pary = tuple(
+                (pole, tekst_pola(wartosc))
+                for pole, pole_wiersza in czynnosc.z_wiersza
+                if (wartosc := _atrybut(wiersz, pole_wiersza)) is not None
+            )
             return _adres_z(czynnosc.operacja, pary)
     return ""
 
@@ -790,7 +803,7 @@ def _wejscie(op: OperacjaRejestru, teksty: Mapping[str, str]) -> dict[str, str]:
     # Pusty tekst z formularza to brak pola, a nie zła wartość. Para miesiąca składa się tutaj,
     # a nie przy wczytaniu, bo formularz po odmowie ma pokazać to, co wpisał użytkownik
     zlozone = _zloz_miesiace(teksty, _sciezki_miesiecy(op))
-    return {klucz: wartosc for klucz, wartosc in zlozone.items() if wartosc != "" and klucz not in _RESERWACJA}
+    return {klucz: wartosc for klucz, wartosc in zlozone.items() if wartosc != "" and klucz not in _rezerwowane(op)}
 
 
 def _uzupelnij_miesiac(
@@ -987,9 +1000,9 @@ async def _odczyt_formularza(
             co_dalej="Otwórz firmę do zapisu.",
         )
     parametry = _parametry(request)
-    teksty = _dane_formularza(form)
+    teksty = _dane_formularza(form, op)
     with sesja(s.sr, config, wykonawca, tylko_odczyt=True) as k:
-        return await _odczyt(s, op, request, k, config, wykonawca, teksty, parametry, pliki)
+        return await _odczyt(s, op, request, k, config, wykonawca, teksty, parametry, pliki, wyslano=True)
 
 
 async def _obsluz_get(s: _Strona, op: OperacjaRejestru, request: Request) -> Response:
@@ -998,14 +1011,14 @@ async def _obsluz_get(s: _Strona, op: OperacjaRejestru, request: Request) -> Res
     d = dostep(request)
     wykonawca = Wykonawca(osoba=ta.osoba, wejscie=Wejscie.STRONA)
     parametry = _parametry(request)
-    teksty = {klucz: wartosc for klucz, wartosc in parametry if klucz not in _RESERWACJA}
+    teksty = {klucz: wartosc for klucz, wartosc in parametry if klucz not in _rezerwowane(op)}
     with sesja(s.sr, d.config, wykonawca, tylko_odczyt=True) as k:
         if op.skutek is Skutek.ODCZYT:
             # Wynik plikowy wychodzi dopiero z POST-u z tokenem CSRF, więc GET tylko rysuje formularz
             if isinstance(op.wynik, WynikPlik):
                 formularz = _formularz(s, parametry, op, k, teksty, id_polecenia="")
                 return _odpowiedz(s, request, _widok_formularza(op, formularz), k)
-            return await _odczyt(s, op, request, k, d.config, wykonawca, teksty, parametry, {})
+            return await _odczyt(s, op, request, k, d.config, wykonawca, teksty, parametry, {}, wyslano=bool(teksty))
         widok = _widok_zapisu(s, op, k, parametry, teksty, id_polecenia=s.sr.nowe_id(), odmowy=_odmowy_dnia(k, op, teksty))
         return _odpowiedz(s, request, widok, k)
 
@@ -1020,17 +1033,18 @@ async def _odczyt(
     teksty: dict[str, str],
     parametry: tuple[tuple[str, str], ...],
     pliki: Mapping[str, Plik],
+    wyslano: bool,
 ) -> Response:
-    # Brak wymaganego pola daje formularz bez błędów, zła wartość formularz z błędem
     teksty = _uzupelnij_miesiac(op, teksty, miesiac_adresu(parametry, k.zegar.dzis()), puste_tez=True)
     wejscie = z_tekstow(op, _wejscie(op, teksty), pliki, FormyDaty.KALENDARZ)
     if isinstance(wejscie, tuple):
-        zle = tuple(opis for opis in wejscie if opis.kod != _KOD_BRAK_POLA)
+        # Brak wymaganego pola to błąd dopiero wtedy, gdy formularz wysłano; samo otwarcie pokazuje pusty formularz
+        pokaz = wejscie if wyslano else tuple(opis for opis in wejscie if opis.kod != _KOD_BRAK_POLA)
         formularz = _formularz(s, parametry, op, k, teksty, id_polecenia="")
-        if not zle:
+        if not pokaz:
             return _odpowiedz(s, request, _widok_formularza(op, formularz), k)
-        formularz, komunikat = formularz_z_odmowa(formularz, zle)
-        return _odpowiedz(s, request, _widok_formularza(op, formularz, komunikat), k, status_formularza(tuple(zle)))
+        formularz, komunikat = formularz_z_odmowa(formularz, pokaz)
+        return _odpowiedz(s, request, _widok_formularza(op, formularz, komunikat), k, status_formularza(pokaz))
     try:
         wynik = odczytaj(s.sr, config, wykonawca, op, wejscie)
     except Odmowa as odmowa:
@@ -1052,7 +1066,7 @@ async def _zapis(s: _Strona, op: OperacjaRejestru, request: Request) -> Response
     form = await request.form()
     identyfikator = _id_z_formularza(form)
     parametry = _parametry(request)
-    teksty = _dane_formularza(form)
+    teksty = _dane_formularza(form, op)
     if op.potwierdzenie is not None:
         return await _podglad_zapisu(s, op, request, parametry, teksty, identyfikator, d.config, wykonawca)
     # Bez potwierdzenia plik z formularza wchodzi do zapisu tak jak w wierszu poleceń; bez niego brakuje pola
@@ -1134,7 +1148,7 @@ async def _przelicz(s: _Strona, op: OperacjaRejestru, request: Request) -> Respo
     form = await request.form()
     czynnosc = form.get("czynnosc", "")
     # Zmień i Wróć z potwierdzenia wysyłają wszystkie teksty w `dane`, zwykły formularz wysyła pola
-    surowe = _dane_z_potwierdzenia(_tekst_formularza(form, "dane")) if "dane" in form else _dane_formularza(form)
+    surowe = _dane_z_potwierdzenia(_tekst_formularza(form, "dane")) if "dane" in form else _dane_formularza(form, op)
     teksty = _zastosuj_czynnosc(surowe, czynnosc if isinstance(czynnosc, str) else "", op)
     identyfikator = form.get("id_polecenia", "")
     if not isinstance(identyfikator, str) or _ID_POLECENIA.fullmatch(identyfikator) is None:

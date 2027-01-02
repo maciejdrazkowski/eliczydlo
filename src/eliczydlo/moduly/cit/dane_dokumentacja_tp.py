@@ -27,6 +27,8 @@ class StronaTransakcji(Enum):
 @dataclass(frozen=True, slots=True)
 class TransakcjaTp:
     id: int
+    # Nazwa transakcji jednorodnej. Dokumenty o tej samej nazwie sumuje się przed progiem (art. 11k ust. 4).
+    nazwa: str
     rodzaj: RodzajTransakcji
     strona: StronaTransakcji
     # Wartość bez VAT w złotych, już po przeliczeniu kursem NBP.
@@ -113,6 +115,8 @@ class PokazTransakcjeTp:
 @dataclass(frozen=True, slots=True)
 class ListaTransakcjiTp:
     wiersze: tuple[TransakcjaTp, ...]
+    # Strona czyta uwagi z każdej listy, także pustej (kontrakt WynikLista)
+    uwagi: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)

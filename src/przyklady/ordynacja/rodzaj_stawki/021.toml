@@ -1,6 +1,6 @@
 opis = "Korekta własna VAT bez daty korekty: ujawnienie KOREKTA_WLASNA wymaga korekty, więc odmowa brak danych stawki."
 na_dzien = 2026-08-03
-brak = ["korekta", "zanizenie", "nalezna"]
+brak = ["korekta", "zanizenie", "nalezna", "podzielona_platnosc"]
 
 [cechy]
 forma = "JDG"

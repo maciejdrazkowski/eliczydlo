@@ -43,17 +43,6 @@ podstawy = [1]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B50"
-dzien = 2027-01-02
-skrot = "a9a8bff3e89080b4c0ca27a30575ffdc9b58dc7dc3712bf18f399794b4aabb5b"
-podstawy = ["DU/1998/930 art. 12 ust. 1 pkt 7 lit. f, drugi tiret"]
-rachunek = "Składnik niskocenny bez wartości początkowej; nie da się rozstrzygnąć progu 1500 zł"
-
-[sprawdzenie.odmowa]
-kod = "ryczalt.brak_wartosci_poczatkowej"
-pole = "wartosc_poczatkowa"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 12 ust. 1 pkt 7 lit. f. Tylko drugi rachunek podaje: DU/1998/930 art. 12 ust. 1 pkt 7 lit. f, drugi tiret."

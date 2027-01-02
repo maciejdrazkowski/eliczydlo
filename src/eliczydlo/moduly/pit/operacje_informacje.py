@@ -204,7 +204,7 @@ OPERACJE_INFORMACJE: tuple[OperacjaInformacji, ...] = (
         polecenie=OdczytRoku,
         wykonaj=_zestawienie,
         pola=_POLA_ROKU,
-        wynik=WynikLista(
+        wynik=WynikLista[ZestawienieZrodla](
             kolumny=(
                 KolumnaWyniku(nazwa="zrodlo", naglowek="Źródło", nazwy=_NAZWY_ZRODLA),
                 KolumnaWyniku(nazwa="przychod", naglowek="Przychód"),

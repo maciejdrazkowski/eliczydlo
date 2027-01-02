@@ -46,7 +46,8 @@ def _brak_sprawozdania(pole: str) -> Odmowa:
         kod="cit.estonski_brak_sprawozdania",
         komunikat="Wybór ryczałtu w trakcie roku wymaga pierwszego dnia miesiąca, zamknięcia ksiąg i sprawozdania "
         "finansowego.",
-        co_dalej="Sprawdź, czy sprawozdanie przekazano Szefowi KAS do 31 stycznia 2027 r.",
+        co_dalej="Sprawdź, czy sprawozdanie przekazano Szefowi KAS do 31 stycznia 2027 r. "
+        "(gdy to sobota albo dzień wolny, do następnego dnia roboczego).",
         pole=pole,
         przepisy=_PRZEPISY_W_TRAKCIE_ROKU,
     )

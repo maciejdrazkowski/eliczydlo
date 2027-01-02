@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.moduly.pit import usluga_kasowa
+from eliczydlo.moduly.pit import operacje_kasowa, usluga_kasowa
 from eliczydlo.moduly.pit.dane_kasowa import DaneMetodyKasowej, OdczytMetodyKasowej, ZapiszMetodeKasowa
 from eliczydlo.moduly.pit.podstawy import RYC_6_1G
 from eliczydlo.moduly.pit.reguly_kasowa import METODA_KASOWA
@@ -293,6 +293,23 @@ def test_zapis_po_dacie_rozpoczecia_w_roku(k: Kontekst, monkeypatch: pytest.Monk
     )
     assert wynik.stosuje is True
     assert usluga_kasowa.metoda_kasowa(k, 2026) is True
+
+
+def test_firma_zalozona_po_roku_nie_ma_metody_za_ten_rok(k: Kontekst, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Firma od 4.01.2027 nie ma wyboru za 2026, więc łańcuch lat wstecz nie może odmówić przez brak cech z 1.01.2026.
+    monkeypatch.setattr(usluga_kasowa, "poczatek_dzialalnosci", lambda _k: date(2027, 1, 4))
+    assert usluga_kasowa.metoda_kasowa(k, 2026) is False
+    wynik = usluga_kasowa.zapisz_metode_kasowa(
+        k, ZapiszMetodeKasowa(rok=2027, stosuje=True, data_pisma=date(2027, 1, 20), przychod_poprzedni=None)
+    )
+    assert wynik.stosuje is True
+    assert usluga_kasowa.metoda_kasowa(k, 2027) is True
+
+
+def test_dzien_zapisu_w_roku_rozpoczecia_lezy_w_zyciu_firmy() -> None:
+    # Dzień operacji zapisu wypada w roku wyboru, nie 1 stycznia, bo 1 stycznia firma w roku rozpoczęcia jeszcze nie istnieje.
+    wybor = ZapiszMetodeKasowa(rok=2025, stosuje=True, data_pisma=date(2025, 6, 20), przychod_poprzedni=None)
+    assert operacje_kasowa._dzien_zapisu(wybor) == date(2025, 12, 31)
 
 
 def _wybor_2025(k: Kontekst) -> None:

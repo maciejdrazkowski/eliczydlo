@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, cast
 
-from eliczydlo.moduly.rdzen import usluga_zmiany_firmy
+from eliczydlo.moduly.rdzen import usluga_firma, usluga_zmiany_firmy
 from eliczydlo.moduly.rdzen.dane_zmiany_firmy import PokazZmiany
 from eliczydlo.operacje.deklaracja import WynikLista
 from eliczydlo.strona.ekrany import Ekran, WidokEkranu
@@ -65,12 +65,25 @@ def _tabela_zmian(stan: StanEkranu, lista: ListaZmian) -> Tabela:
     return replace(tabela, kolumny=kolumny, wiersze=tuple(wiersze))
 
 
+def _z_zapisanych_pkd(k: Kontekst, stan: StanEkranu) -> StanEkranu:
+    # Pierwsze wejście pokazuje zapisane dodatkowe kody PKD. Bez tego pusta tabela znaczyłaby „usuń wszystkie”.
+    if stan.wartosci:
+        return stan
+    biezace = usluga_firma.biezace_formularz(k)
+    # Pozycje tabeli numeruje się od 0 bez przerw, tak jak przyjmuje je wejście (`_pozycje` w `wejscie_danych`)
+    wartosci = tuple(
+        (f"pkd_pozostale.{nr}.kod", pozycja.kod) for nr, pozycja in enumerate(biezace.pkd_pozostale)
+    )
+    return replace(stan, wartosci=wartosci)
+
+
 def _widok(k: Kontekst, stan: StanEkranu) -> WidokEkranu:
     # Import w czasie pracy: `strona.operacje` importuje pakiet `strona.ekrany`, więc na poziomie modułu byłby cykl
-    from eliczydlo.strona.menu import adres_operacji
+    from eliczydlo.strona.dzialy import adres_operacji
     from eliczydlo.strona.operacje import formularz_operacji
     from eliczydlo.strona.przeklad import formularz_z_odmowa
 
+    stan = _z_zapisanych_pkd(k, stan)
     op = stan.rejestr.operacja(OPERACJA_ZMIANY_FIRMY)
     formularz = formularz_operacji(k, op, stan)
     komunikat = stan.komunikat

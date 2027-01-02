@@ -7,7 +7,7 @@ powod = "Ryczałt przed doliczeniami nie wchodzi do kwoty tego przykładu."
 podstawy = []
 
 [[pominiete]]
-pole = "przychod_razem"
+pole = "przychod_przed_odliczeniami"
 powod = "Przychód razem wchodzi tylko do podziału ryczałtu na kraje, a tu nie ma odliczenia."
 podstawy = []
 
@@ -39,7 +39,7 @@ vat = "ZWOLNIONY"
 
 [dane]
 ryczalt = "10000.00"
-przychod_razem = "100000.00"
+przychod_przed_odliczeniami = "100000.00"
 punkt4_dzialalnosci = "0.00"
 punkt4_najmu = "0.00"
 limit_malzonkow = false
@@ -130,17 +130,6 @@ podstawy = []
 [autor]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B48"
-dzien = 2027-01-02
-skrot = "8c4844b67040809c252272ab0f12a70f5cac6b515c453fd555ddcfee4482d332"
-podstawy = ["DU/1991/350 art. 27g ust. 3", "DU/1998/930 art. 12 ust. 12"]
-rachunek = "metoda odliczenia, brak danej raj – nie wiadomo, czy kraj stosuje szkodliwą konkurencję podatkową."
-
-[sprawdzenie.odmowa]
-kod = "ryczalt.zagranica_brak_kraju"
-pole = "kraje.0.raj"
 
 [uzgodnienie]
 sesja = "0-Main"

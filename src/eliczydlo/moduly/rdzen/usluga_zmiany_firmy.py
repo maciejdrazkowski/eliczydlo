@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from eliczydlo.moduly.rdzen import baza_zapisy, usluga_firma, usluga_zapisy
-from eliczydlo.moduly.rdzen.dane_firma import SprawdzZmiane, ZmianaDanych
+from eliczydlo.moduly.rdzen.dane_firma import SprawdzZmiane, ZmianaDanych, adres_z_json, pkd_z_json
 from eliczydlo.moduly.rdzen.dane_zmiany_firmy import (
     ListaZmian,
     PodgladWycofania,
@@ -116,10 +116,10 @@ def _opis(zmiana: ZmianaDanych, wartosc: str) -> str:
         case ZmianaDanych.NAZWA_FIRMY:
             return wartosc
         case ZmianaDanych.ADRES:
-            adres = usluga_firma._adres_z_json(wartosc)
+            adres = adres_z_json(wartosc)
             return _NIE_PODANO if adres is None else usluga_firma._napis_adresu(adres)
         case ZmianaDanych.PKD:
-            pkd = usluga_firma._pkd_z_json(wartosc)
+            pkd = pkd_z_json(wartosc)
             return _NIE_PODANO if pkd is None else ", ".join((pkd.glowny, *pkd.pozostale))
         case ZmianaDanych.KONTAKT:
             email, telefon = _kontakt(wartosc)

@@ -86,3 +86,20 @@ droga = "CEIDG_ALBO_ZUS"
 [autor]
 sesja = "573-G6-Zus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B132"
+dzien = 2027-01-02
+skrot = "210382a0475d10e13186a24c84e11a44dbd1b08e2546440722f7d55760952a05"
+podstawy = ["DU/1998/887 art. 36 ust. 3", "DU/1998/887 art. 36 ust. 4", "DU/1960/168 art. 57 § 1", "DU/1960/168 art. 57 § 4"]
+rachunek = "2026-10-03 + 7 dni = 2026-10-10 (sobota); § 4 przesuwa na 2026-10-12 (niedziela 2026-10-11 pomijana)."
+
+[sprawdzenie.ustalenia]
+"dokument" = "ZUA albo ZZA"
+"droga" = "CEIDG_ALBO_ZUS"
+"zus.termin_zgloszenia" = 2026-10-12
+"zus.termin_zgloszenia.ustawowy" = 2026-10-10
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/887 art. 123; DU/1998/887 art. 36b ust. 1; DU/1998/887 art. 43 ust. 1. Tylko drugi rachunek podaje: DU/1960/168 art. 57 § 1; DU/1998/887 art. 36 ust. 3."

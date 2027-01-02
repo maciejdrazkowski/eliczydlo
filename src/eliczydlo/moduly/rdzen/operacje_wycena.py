@@ -6,17 +6,7 @@ from typing import Never
 
 from eliczydlo.moduly.rdzen import usluga_wycena
 from eliczydlo.moduly.rdzen.dane_wycena import WycenMajatek, WynikWyceny
-from eliczydlo.operacje.deklaracja import Operacja, PoleWejscia, Skutek, WynikKarta
-from eliczydlo.silnik.kwoty import Jednostka, wartosc_tekst
-
-
-def _zdanie(w: WynikWyceny) -> str:
-    czesci = [
-        f"Wycena razem {wartosc_tekst(w.razem_wycena, Jednostka.ZL)}, "
-        f"na kapitał z aktualizacji wyceny {wartosc_tekst(w.na_kapital_z_aktualizacji, Jednostka.ZL)}.",
-    ]
-    czesci.extend(w.uwagi)
-    return " ".join(czesci)
+from eliczydlo.operacje.deklaracja import KolumnaWyniku, Operacja, PoleWejscia, Skutek, WynikLista
 
 
 type OperacjaWyceny = Operacja[WycenMajatek, WynikWyceny, Never, Never]
@@ -54,6 +44,15 @@ OPERACJE_WYCENA: tuple[OperacjaWyceny, ...] = (
                 etykieta="Rezerwa na koszty likwidacji w złotych z groszami",
             ),
         ),
-        wynik=WynikKarta(zdanie=_zdanie),
+        wynik=WynikLista(
+            kolumny=(
+                KolumnaWyniku(nazwa="nazwa", naglowek="Składnik"),
+                KolumnaWyniku(nazwa="wartosc_ksiegowa", naglowek="Wartość księgowa"),
+                KolumnaWyniku(nazwa="wycena", naglowek="Wycena"),
+                KolumnaWyniku(nazwa="roznica", naglowek="Różnica"),
+                KolumnaWyniku(nazwa="wartosc_zbywcza", naglowek="Wartość zbywcza", brak="nie dotyczy"),
+            ),
+            pusto="Nie ma składników do wyceny.",
+        ),
     ),
 )

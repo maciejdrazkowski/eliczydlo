@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import shutil
 from dataclasses import replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
@@ -71,10 +71,21 @@ def _zapytanie(ust: UstawieniaStrony, firma_id: str) -> Request:
     aplikacja = FastAPI()
     aplikacja.state.ustawienia = ust
     stan: dict[str, object] = {"tozsamosc": Tozsamosc(osoba="Anna Testowa", firma_id=firma_id, csrf=CSRF)}
-    return Request({"type": "http", "app": aplikacja, "state": stan, "session": {}})
+    return Request({"type": "http", "app": aplikacja, "state": stan, "session": {}, "query_string": b""})
 
 
-def _zaloz_firme(ust: UstawieniaStrony, katalog: Path, monkeypatch: pytest.MonkeyPatch) -> WpisFirmy:
+def _start_firmy_przed_rama(dzis: date) -> date:
+    # Domyślny miesiąc ramy to poprzedni miesiąc zegara, więc firma ma zacząć się co najmniej miesiąc wcześniej
+    miesiac_ramy = (dzis.replace(day=1) - timedelta(days=1)).replace(day=1)
+    return (miesiac_ramy - timedelta(days=1)).replace(day=1)
+
+
+def _zaloz_firme(
+    ust: UstawieniaStrony,
+    katalog: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    data_rozpoczecia: date = date(2027, 1, 1),
+) -> WpisFirmy:
     # Produkcyjna lista gotowych modułów jest pusta, więc zakładanie firmy w teście wymaga kompletu
     dom = katalog / NIP
     zalozenie = ZalozFirme(
@@ -83,7 +94,7 @@ def _zaloz_firme(ust: UstawieniaStrony, katalog: Path, monkeypatch: pytest.Monke
         forma=Forma.JDG,
         opodatkowanie=OpodatkowanieNowejFirmy.SKALA,
         vat=StatusVat.ZWOLNIONY,
-        data_rozpoczecia=date(2027, 1, 1),
+        data_rozpoczecia=data_rozpoczecia,
         katalog=str(dom),
         status_cit=None,
         zaliczki_cit=None,
@@ -210,7 +221,9 @@ def test_w_kopii_wiecej_nie_ma_motywu_i_nic_nie_zapisuje(tmp_path: Path) -> None
 
 def test_kazda_pozycja_wiecej_ma_dzialajacy_adres(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     ust = _ustawienia(tmp_path)
-    _zaloz_firme(ust, tmp_path, monkeypatch)
+    # Odmowa 409 za miesiąc sprzed startu firmy jest poprawna, więc firma zaczyna się przed miesiącem ramy z zegara testu
+    dzis = srodowisko_bez_operacji(tmp_path).zegar.dzis()
+    _zaloz_firme(ust, tmp_path, monkeypatch, data_rozpoczecia=_start_firmy_przed_rama(dzis))
     ramy: list[Rama] = []
     zbuduj = wiecej.zbuduj_rame
 
@@ -388,10 +401,11 @@ def test_w_kopii_zapis_motywu_nie_ma_trasy(tmp_path: Path) -> None:
     assert not (tmp_path / PLIK_OKNA).exists()
 
 
-def test_logowanie_bez_sesji_nie_pokazuje_odsylacza_wiecej(tmp_path: Path) -> None:
-    app = utworz(_ustawienia(tmp_path), srodowisko_bez_operacji(tmp_path), ekrany=())
+def test_logowanie_bez_sesji_nie_pokazuje_odsylacza_wiecej(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Logowanie jest tylko na serwerze, strona lokalna go nie ma
+    app = _serwer(tmp_path, monkeypatch)
 
-    with TestClient(app, base_url=ADRES, follow_redirects=False) as klient:
+    with TestClient(app, base_url=ORIGIN_SERWERA, follow_redirects=False) as klient:
         odpowiedz = klient.get("/logowanie")
 
     assert odpowiedz.status_code == 200

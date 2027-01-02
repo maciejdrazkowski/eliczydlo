@@ -96,7 +96,7 @@ OPERACJE: tuple[OperacjaKonta, ...] = (
                 ),
             ),
         ),
-        menu=Menu("Księgi", 20),
+        menu=Menu("Księgi", 20, widoczne=usluga.prowadzi_ksiegi_dzis),
     ),
     Operacja(
         klucz="ksiegi.konto_dodaj",

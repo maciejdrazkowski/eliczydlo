@@ -41,8 +41,9 @@ class DaneZagranicy:
     rok: Okres
     # Suma ryczałtu przed doliczeniami.
     ryczalt: Decimal
-    # Przychód razem po zatorach, na tej podstawie podział ryczałtu na kraje.
-    przychod_razem: Decimal
+    # Przychód razem przed odliczeniami, po zatorach. Od niego liczy się udział kraju, bo przychód kraju jest w ewidencji
+    # przed odliczeniami. Przychodu po odliczeniach nie ma w tej regule.
+    przychod_przed_odliczeniami: Decimal
     # Krajowy przychód punktu 4 roku, osobno z działalności i z najmu.
     punkt4_dzialalnosci: Decimal
     punkt4_najmu: Decimal

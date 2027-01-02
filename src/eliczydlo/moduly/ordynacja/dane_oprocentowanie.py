@@ -14,15 +14,15 @@ class ZrodloNadplaty(Enum):
     ZEZNANIE_ELEKTRONICZNE_PIT = auto()
     # Korekta złożona przed upływem terminu deklaracji (art. 77 § 2 pkt 1 i 3).
     KOREKTA_W_TERMINIE = auto()
-    # Korekta bez decyzji (art. 77 § 1 pkt 6).
+    # Korekta bez decyzji, gdy nadpłata nie została zwrócona w terminie.
     KOREKTA_BEZ_DECYZJI = auto()
-    # Decyzja stwierdzająca nadpłatę (art. 77 § 1 pkt 2).
+    # Decyzja stwierdzająca nadpłatę.
     STWIERDZENIE = auto()
-    # Decyzja o zmianie, uchyleniu albo stwierdzeniu nieważności (art. 77 § 1 pkt 1 i 3).
+    # Decyzja o zmianie, uchyleniu albo stwierdzeniu nieważności.
     UCHYLENIE_DECYZJI = auto()
-    # Orzeczenie Trybunału Konstytucyjnego albo Trybunału Sprawiedliwości UE (art. 77 § 1 pkt 4 i 4a).
+    # Orzeczenie Trybunału Konstytucyjnego albo Trybunału Sprawiedliwości UE.
     ORZECZENIE_TK_TSUE = auto()
-    # Zastosowanie się do interpretacji, która potem została zmieniona (art. 77 § 1 pkt 2 i 6).
+    # Zastosowanie się do interpretacji, która potem została zmieniona.
     INTERPRETACJA = auto()
     ZWROT_PODATKU = auto()
     # Zwrot VAT ma własne zasady w ustawie o VAT, więc program go nie liczy.
@@ -55,3 +55,6 @@ class DaneOprocentowania:
     zwrot: date | None
     opoznil_podatnik: bool
     przyczynil_sie_organ: bool
+    # Rok podatkowy zeznania PIT albo ryczałtu. Wymagany, gdy takie zeznanie złożono przed 15 lutego, bo wtedy
+    # zasada złożenia 15 lutego zależy od roku, za który zeznanie złożono.
+    rok_zeznania: int | None = None

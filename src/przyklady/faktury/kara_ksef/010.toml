@@ -1,4 +1,4 @@
-opis = "Awaria całkowita przy nieprzesłaniu faktury: kary nie ma, bo nie trzeba dosyłać."
+opis = "Awaria całkowita przy nieprzesłaniu faktury: kary nie ma, bo nie trzeba dosyłać. Wyłączenie z art. 106ni ust. 4 nie działa, bo nie ma niedopełnionego obowiązku."
 na_dzien = 2028-01-03
 brak = ["doreczono_decyzje"]
 
@@ -39,8 +39,8 @@ cytat = "W przypadku, o którym mowa w art. 106ne ust. 3, podatnik w okresie trw
 krok = "bez_postepowania_karnego"
 dzialanie = "ustal"
 z = ["dane.naruszenie", "dane.sposob"]
-wynik = true
-podstawy = [2]
+wynik = false
+podstawy = [2, 4]
 
 [[rachunek]]
 krok = "faktury.kary_ksef"
@@ -73,7 +73,7 @@ wartosc = true
 podstawy = [1]
 
 [ustalenia]
-bez_postepowania_karnego = true
+bez_postepowania_karnego = false
 "faktury.kary_ksef" = true
 
 [wynik]
@@ -82,3 +82,21 @@ gorna_granica = "0"
 [autor]
 sesja = "335-E44-Faktury"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B125"
+dzien = 2027-01-02
+skrot = "4703dc067f1ea9c7ef000cc121ce9456c4a8e30b3ec4b176ea0c4345b16dce8c"
+podstawy = ["DU/2004/535 art. 106ne ust. 3", "DU/2004/535 art. 106ng", "DU/2004/535 art. 106nf ust. 7", "DU/2026/1745 art. 2 pkt 1", "DU/2026/1745 art. 2 pkt 2 lit. b"]
+rachunek = "Awaria całkowita (art. 106ne ust. 3): faktura papierowa albo elektroniczna bez przesyłania (art. 106ng, art. 106nf ust. 7), a art. 106ni ust. 1 pkt 2 po zmianie nie obejmuje ust. 3, więc kara 0.00. Kary z art. 106ni ust. 1–3 obowiązują od 1.01.2028 (DU/2026/1745 art. 2 pkt 2 lit. b), więc kary_ksef = true."
+
+[sprawdzenie.wynik]
+"gorna_granica" = "0"
+
+[sprawdzenie.ustalenia]
+"bez_postepowania_karnego" = false
+"faktury.kary_ksef" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 106ni ust. 1; DU/2004/535 art. 106ni ust. 4. Tylko drugi rachunek podaje: DU/2004/535 art. 106ne ust. 3; DU/2004/535 art. 106nf ust. 7; DU/2026/1745 art. 2 pkt 2 lit. b."

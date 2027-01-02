@@ -124,3 +124,18 @@ podatek = "0"
 [autor]
 sesja = "558-G4-PitC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B140"
+dzien = 2027-01-02
+skrot = "ab05a2ea797b25786c3dd2d41c518247da432116b7b3665fd1ac295793de85be"
+podstawy = ["DU/1991/350 art. 27 ust. 1", "DU/1997/926 art. 63 § 1"]
+rachunek = "podstawa 30004 <= 120000: 0.12 x 30004 - 3600 = 0.48; końcówka poniżej 50 gr pomija się (art. 63 § 1) = 0"
+
+[sprawdzenie.wynik]
+"suma_dochodow" = "30004.00"
+"po_odliczeniach" = "30004.00"
+"dochod_do_opodatkowania" = "30004.00"
+"podstawa" = "30004"
+"podatek_przed_zaokragleniem" = "0.48"
+"podatek" = "0"

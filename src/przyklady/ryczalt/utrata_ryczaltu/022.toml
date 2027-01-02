@@ -58,18 +58,6 @@ eli = "DU/1998/930"
 jednostka = "art. 8 ust. 2"
 cytat = "podatnik ten traci w roku podatkowym prawo do opodatkowania w formie ryczałtu od przychodów ewidencjonowanych i, poczynając od dnia uzyskania tego przychodu do końca roku podatkowego, opłaca podatek dochodowy na ogólnych zasadach."
 
-[sprawdzenie]
-sesja = "B47"
-dzien = 2027-01-02
-skrot = "2970ba3b2e78348753b86b375ad1b98ec4150dfc3269ad922b0004dd5453e27d"
-podstawy = ["DU/1998/930 art. 8 ust. 2", "DU/1998/930 art. 6 ust. 1"]
-rachunek = "Spółka cywilna na ryczałcie (art. 6 ust. 1); czynności w ramach stosunku pracy powodują utratę ryczałtu z dniem 2027-05-15 (art. 8 ust. 2) do końca roku; od tego dnia skala."
-
-[sprawdzenie.ustalenia]
-"przysluguje" = false
-"ogolne_od" = 2027-05-15
-"ogolne_do" = 2027-12-31
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 6 ust. 1."

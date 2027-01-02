@@ -17,7 +17,9 @@ import pytest
 
 from eliczydlo.moduly.rdzen import usluga_obowiazki, usluga_zapisy
 from eliczydlo.moduly.rdzen.dane_obowiazki import OplataRodzaju, RodzajKorzystania, SprawdzSrodowisko, ZapiszZlozenieSrodowiska
+from eliczydlo.moduly.rdzen.dane_wplata_podatku import PodatekWplaty, ZapiszWplatePodatku
 from eliczydlo.moduly.rdzen.dane_zapisy import NowaWplata
+from eliczydlo.moduly.rdzen.usluga_wplata_podatku import zapisz_wplate_podatku
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okres
@@ -123,6 +125,35 @@ def test_zapis_roku_z_progiem_ponad_dozwolony_nie_zapisuje_nic(k: Kontekst) -> N
         _zapisz(k, 2026, _oplata(GAZY, "1000"), _oplata(ODPADY, "100"), prog="1200.01")
     assert blad.value.kod == "rdzen.prog_srodowiska_za_wysoki"
     assert usluga_zapisy.kwoty_wpisane(k, "srodowisko", Okres.rok(2026)) == ()
+
+
+def test_zapis_z_progiem_zero_nie_zapisuje_nic(k: Kontekst) -> None:
+    # Przypadek z recenzji: uchwała z progiem 0 zł przy gazach 500 zł jest odmową przed zapisem.
+    with pytest.raises(Odmowa) as blad:
+        _zapisz(k, 2026, _oplata(GAZY, "500"), prog="0")
+    assert blad.value.kod == "rdzen.prog_srodowiska_za_niski"
+    assert usluga_zapisy.kwoty_wpisane(k, "srodowisko", Okres.rok(2026)) == ()
+
+
+def test_wplata_srodowiska_przez_operacje_zamyka_dlug(k: Kontekst) -> None:
+    # Przypadek z recenzji: opłata 2026 za gazy 900 zł, przelew 900 zł z 20.03.2027 i wykaz złożony 20.03.2027.
+    _zapisz(k, 2026, _oplata(GAZY, "900"))
+    zapisz_wplate_podatku(
+        k,
+        ZapiszWplatePodatku(
+            rodzaj=PodatekWplaty.SRODOWISKO,
+            okres=Okres.rok(2026),
+            data=date(2027, 3, 20),
+            kwota=Decimal("900"),
+            zwrot=False,
+            wspolnik_id=None,
+            uwagi=None,
+        ),
+    )
+    _zlozenie(k, date(2027, 3, 20))
+    (pozycja,) = _pozycje(k)
+    assert pozycja.zostalo == Decimal("0")
+    assert pozycja.zalatwiono == date(2027, 3, 20)
 
 
 def test_odmowa_z_zapisanych_kwot_trafia_do_powodu_braku_kwoty(k: Kontekst) -> None:

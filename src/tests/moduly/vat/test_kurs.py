@@ -45,8 +45,12 @@ def _kurs(**zmiany: object) -> Obliczenie:
     return policz(WYBOR_KURS, dane, cechy=CZYNNY, na_dzien=dane.obowiazek, przepisy=PRZEPISY)
 
 
-def _zmiana(obecna: ZasadaKursu, nowa: ZasadaKursu, obecna_od: date, byla: bool, wniosek: date) -> Obliczenie:
-    dane = DaneZmianyZasady(obecna=obecna, nowa=nowa, obecna_od=obecna_od, byla_dochodowa=byla, wniosek=wniosek)
+def _zmiana(
+    obecna: ZasadaKursu, nowa: ZasadaKursu, obecna_od: date, poczatek: date | None, wniosek: date,
+) -> Obliczenie:
+    dane = DaneZmianyZasady(
+        obecna=obecna, nowa=nowa, obecna_od=obecna_od, poczatek_po_dochodowej=poczatek, wniosek=wniosek,
+    )
     return policz(WYBOR_ZMIANA_ZASADY, dane, cechy=CZYNNY, na_dzien=wniosek, przepisy=PRZEPISY)
 
 
@@ -156,18 +160,19 @@ def test_dzien_przed_1_lutego_2026_nie_ma_reguly() -> None:
 
 
 @pytest.mark.parametrize(
-    ("byla", "nowa", "obecna", "obecna_od", "wniosek", "obowiazuje_od", "najwczesniejsza"),
+    ("poczatek", "nowa", "obecna", "obecna_od", "wniosek", "obowiazuje_od", "najwczesniejsza"),
     [
-        # Zmiana działa od dnia wniosku. Wcześniej nie było zasady dochodowej, więc bez wiązania.
-        (False, DOCHODOWA, NBP, date(2027, 2, 10), date(2027, 2, 10), date(2027, 2, 10), None),
-        # Rezygnacja 1.02.2028 działa od tego dnia, czyli po dwunastu miesiącach od lutego 2027.
-        (True, NBP, DOCHODOWA, date(2027, 2, 10), date(2028, 2, 1), date(2028, 2, 1), date(2028, 2, 1)),
-        # Ponowny wybór 1.03.2029 spełnia dwanaście miesięcy od marca 2028, po rezygnacji w lutym 2028.
-        (True, DOCHODOWA, NBP, date(2028, 2, 1), date(2029, 3, 1), date(2029, 3, 1), date(2029, 3, 1)),
+        # Wybór działa od pierwszego dnia miesiąca wniosku. Wcześniej nie było zasady dochodowej, więc bez wiążenia.
+        (None, DOCHODOWA, NBP, date(2027, 2, 10), date(2027, 2, 10), date(2027, 2, 1), None),
+        # Rezygnacja 1.02.2028 działa od 1.03.2028, a wiążenie od lutego 2027 trwa do 1.02.2028.
+        (None, NBP, DOCHODOWA, date(2027, 2, 10), date(2028, 2, 1), date(2028, 3, 1), date(2028, 2, 1)),
+        # Ponowny wybór 1.03.2029 spełnia wiązanie po rezygnacji: zasada dochodowa kończy się 31.01.2028,
+        # więc 12 miesięcy od lutego 2028 kończy się w stycznia 2029, a wybór wolno od 1.02.2029.
+        (date(2028, 2, 1), DOCHODOWA, NBP, date(2028, 2, 1), date(2029, 3, 1), date(2029, 3, 1), date(2029, 2, 1)),
     ],
 )
 def test_zmiana_zasady_z_przykladow(
-    byla: bool,
+    poczatek: date | None,
     nowa: ZasadaKursu,
     obecna: ZasadaKursu,
     obecna_od: date,
@@ -175,7 +180,7 @@ def test_zmiana_zasady_z_przykladow(
     obowiazuje_od: date,
     najwczesniejsza: date | None,
 ) -> None:
-    o = _zmiana(obecna, nowa, obecna_od, byla, wniosek)
+    o = _zmiana(obecna, nowa, obecna_od, poczatek, wniosek)
     assert o.ustalenie("obowiazuje_od").wartosc == obowiazuje_od
     if najwczesniejsza is None:
         assert not any(u.klucz == "najwczesniejsza_zmiana" for u in o.ustalenia)
@@ -184,18 +189,18 @@ def test_zmiana_zasady_z_przykladow(
 
 
 @pytest.mark.parametrize(
-    ("byla", "nowa", "obecna", "obecna_od", "wniosek", "dalej"),
+    ("poczatek", "nowa", "obecna", "obecna_od", "wniosek", "dalej"),
     [
         # Rezygnacja 31.12.2027 działa od tego dnia, a dwanaście miesięcy wiązania trwa do 1.02.2028.
-        (True, NBP, DOCHODOWA, date(2027, 2, 10), date(2027, 12, 31), "Zmień zasadę od dnia 1.02.2028."),
-        # Ponowny wybór 31.01.2029 działa od tego dnia, a wiązanie po rezygnacji trwa do 1.03.2029.
-        (True, DOCHODOWA, NBP, date(2028, 2, 1), date(2029, 1, 31), "Zmień zasadę od dnia 1.03.2029."),
+        (None, NBP, DOCHODOWA, date(2027, 2, 10), date(2027, 12, 31), "Zmień zasadę od dnia 1.02.2028."),
+        # Ponowny wybór 31.01.2029 działa od 1.01.2029, a wiążenie po rezygnacji trwa do 31.01.2029.
+        (date(2028, 2, 1), DOCHODOWA, NBP, date(2028, 2, 1), date(2029, 1, 31), "Zmień zasadę od dnia 1.02.2029."),
     ],
 )
 def test_zmiana_zasady_krotsza_niz_12_miesiecy_odmawia(
-    byla: bool, nowa: ZasadaKursu, obecna: ZasadaKursu, obecna_od: date, wniosek: date, dalej: str,
+    poczatek: date | None, nowa: ZasadaKursu, obecna: ZasadaKursu, obecna_od: date, wniosek: date, dalej: str,
 ) -> None:
     with pytest.raises(Odmowa) as blad:
-        _zmiana(obecna, nowa, obecna_od, byla, wniosek)
+        _zmiana(obecna, nowa, obecna_od, poczatek, wniosek)
     assert blad.value.kod == "vat.kurs_zasada_wiaze"
     assert blad.value.co_dalej == dalej

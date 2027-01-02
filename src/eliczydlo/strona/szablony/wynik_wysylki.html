@@ -3,3 +3,5 @@
 {% from "skladniki.html" import naglowek, wynik_wysylki with context %}
 {% block tytul %}{{ e.tytul }}{% endblock %}
 {% block tresc %}{{ naglowek(e.tytul, "") }}{{ wynik_wysylki(e.wynik) }}{% endblock %}
+{# Odpytanie stanu co 2 s nie przedłuża sesji i nie ma pola do wpisywania, więc formularz przedłużenia tu nie stoi #}
+{% block sesja %}{% endblock %}

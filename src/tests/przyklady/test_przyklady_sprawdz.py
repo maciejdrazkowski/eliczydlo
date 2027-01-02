@@ -158,15 +158,25 @@ def test_cytat_32_na_33_procent_daje_blad_w_tekscie_aktu(tmp_path: Path) -> None
     assert any("cytatu nie ma" in b and "art. 27 ust. 1" in b for b in bledy), bledy
 
 
-def test_dotkniete_dla_du_2026_1213_par_1_wypisuje_zus_001_i_002() -> None:
-    assert dotkniete("DU/2026/1213", "§ 1") == (
-        "zus/podstawa_preferencyjna/001",
-        "zus/podstawa_preferencyjna/002",
+def _przyklad_z_podstawa(katalog: Path, nazwa: str, eli: str, jednostka: str) -> None:
+    # Podstawa idzie przed `[cechy]`, bo to klucze główne przykładu; inaczej trafiłaby do tabeli.
+    _zapisz_pit(katalog, nazwa)
+    tresc = _PRZYKLAD_PIT.replace(
+        "na_dzien = 2027-03-31\n",
+        f'na_dzien = 2027-03-31\n[[podstawa]]\neli = "{eli}"\njednostka = "{jednostka}"\ncytat = "przykladowy tekst"\n',
     )
+    (katalog / "pit" / nazwa / "001.toml").write_text(tresc, encoding="utf-8")
 
 
-def test_dotkniete_dla_nie_cytowanej_jednostki_jest_pusta() -> None:
-    assert dotkniete("DU/2026/1213", "§ 2") == ()
+def test_dotkniete_wypisuje_przyklady_z_ta_jednostka(drzewo_pit: Path) -> None:
+    _przyklad_z_podstawa(drzewo_pit, "cytuje", "DU/2026/1213", "§ 1")
+    _przyklad_z_podstawa(drzewo_pit, "inna_jednostka", "DU/2026/1213", "§ 2")
+    assert dotkniete("DU/2026/1213", "§ 1") == ("pit/cytuje/001",)
+
+
+def test_dotkniete_dla_nie_cytowanej_jednostki_jest_pusta(drzewo_pit: Path) -> None:
+    _przyklad_z_podstawa(drzewo_pit, "inna_jednostka", "DU/2026/1213", "§ 2")
+    assert dotkniete("DU/2026/1213", "§ 1") == ()
 
 
 _OPIS_PIT = """\

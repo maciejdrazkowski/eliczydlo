@@ -64,6 +64,15 @@ def _szkic(conn: sqlite3.Connection, **pola: int | str | None) -> int:
     return _wstaw(conn, "faktura_sprzedazy", {"seria": "FV", "rodzaj": "VAT", **_PODSTAWA, **pola})
 
 
+def _pozycja(conn: sqlite3.Connection, faktura_id: int) -> None:
+    # Zatwierdzenie bez pozycji odpada (trigger `baza.zapis_pusty`), więc zapis roboczy dostaje pozycję przed zatwierdzeniem.
+    _wstaw(
+        conn,
+        "faktura_sprzedazy_pozycja",
+        {"faktura_id": faktura_id, "czesc": "pozycja", "lp": 1, "stawka": "23", "zalacznik_15": 0, "utworzono": CHWILA},
+    )
+
+
 def _zatwierdz(
     conn: sqlite3.Connection,
     faktura_id: int,
@@ -72,6 +81,7 @@ def _zatwierdz(
     nr: int = 1,
     sposob: str | None = "KSEF",
 ) -> None:
+    _pozycja(conn, faktura_id)
     conn.execute(
         "UPDATE faktura_sprzedazy SET rok = 2026, nr_w_roku = ?, numer = ?, data_wystawienia = '2026-03-01', "
         "sposob = ?, wylaczenie = 'BRAK', dokument_kasowy = 'NIE', zatwierdzono = ? WHERE id = ?",
@@ -172,7 +182,7 @@ def test_numer_ksef_przy_poza_ksef_odpada(conn: sqlite3.Connection) -> None:
 
 def test_druga_otwarta_wysylka_tej_samej_faktury_odpada(conn: sqlite3.Connection) -> None:
     faktura_id = _szkic(conn)
-    wysylka = {"kanal": "API", "srodowisko": "test", "rozpoczeto": CHWILA, "utworzono": CHWILA,
+    wysylka = {"kanal": "KSEF", "srodowisko": "test", "rozpoczeto": CHWILA, "utworzono": CHWILA,
                "faktura_sprzedazy_id": faktura_id}
     pierwsza = _wstaw(conn, "wysylka", {"id_polecenia": "a" * 32, **wysylka})
 
@@ -232,6 +242,7 @@ def test_faktura_100000_i_korekta_minus_20000_daje_80000_w_sql_czynne(conn: sqli
         vat_gr=-3740,
         brutto_gr=-20000,
     )
+    _pozycja(conn, korekta)
     conn.execute(
         "UPDATE faktura_sprzedazy SET rok = 2026, nr_w_roku = 1, numer = 'FK/1/2026', data_wystawienia = '2026-03-02', "
         "sposob = 'KSEF', wylaczenie = 'BRAK', dokument_kasowy = 'NIE', zatwierdzono = ? WHERE id = ?",

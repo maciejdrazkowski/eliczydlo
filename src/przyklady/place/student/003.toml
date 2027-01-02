@@ -49,3 +49,13 @@ student_do_26 = false
 [autor]
 sesja = "574-G7-RyczPlace"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B129"
+dzien = 2027-01-02
+skrot = "8e5801b6c0a1657e88f852cb15f3cbf198973e4d5481990e9d476fac328b3068"
+podstawy = ["DU/1998/887 art. 6 ust. 4"]
+rachunek = "Data urodzenia 2001-05-10, 26. urodziny 2027-05-10, dzien 2027-05-11: od 26. urodzin, student_do_26 = false; kwoty brak."
+
+[sprawdzenie.ustalenia]
+"student_do_26" = false

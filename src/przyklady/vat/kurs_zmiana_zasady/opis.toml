@@ -5,14 +5,15 @@ dzien = "dzien_zdarzenia"
 obecna = "zasada obowiązująca przed wnioskiem: NBP, EBC albo PODATEK_DOCHODOWY"
 nowa = "zasada, na którą podatnik zmienia albo z której rezygnuje"
 obecna_od = "pierwszy dzień obecnej zasady z ustawienia"
-byla_dochodowa = "czy przed obecną zasadą obowiązywała zasada dochodowa"
+poczatek_po_dochodowej = "pierwszy dzień po ostatniej zasadzie dochodowej z ustawienia; brak, gdy zasady dochodowej jeszcze nie było"
 wniosek = "dzień wyboru albo rezygnacji"
 
 [kwoty]
 
 [ustalenia]
 obowiazuje_od = "pierwszy dzień, od którego obowiązuje nowa zasada"
-najwczesniejsza_zmiana = "najwcześniejszy dzień zmiany po 12 miesiącach od obecnej zasady; podany, gdy zmiana dotyczy rezygnacji albo ponownego wyboru"
+najwczesniejsza_zmiana = "najwcześniejszy dzień zmiany po 12 miesiącach; podany, gdy zmiana dotyczy rezygnacji albo ponownego wyboru zasady dochodowej"
 
 [odmowy]
-"vat.kurs_zasada_wiaze" = "zmiana wypada przed upływem 12 miesięcy od początku obecnej zasady dochodowej albo od ponownego wyboru"
+"vat.kurs_zasada_wiaze" = "zmiana wypada przed upływem 12 miesięcy: przy rezygnacji od początku obecnej zasady dochodowej, a przy ponownym wyborze od pierwszego dnia po ostatniej zasadzie dochodowej"
+"vat.kurs_zasada_bez_zmiany" = "wybrana zasada już obowiązuje, więc zmiana nie ma skutku i nie zaczyna nowego okresu 12 miesięcy"

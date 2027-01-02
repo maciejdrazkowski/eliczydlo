@@ -40,7 +40,7 @@ def przeksztalcenie_plan(k: Kontekst, p: DanePrzeksztalceniaSpolki) -> WynikPlan
         zdanie = f"Pierwsze zawiadomienie wysłać najpóźniej {_dzien(_termin(o, 'rdzen.zawiadomienie_miesiac_przed'))}."
     else:
         zdanie = "Zawiadomienia wspólników nie są wymagane."
-    return WynikPlanu(zdanie=zdanie, ustalenia=o.ustalenia)
+    return WynikPlanu(zdanie=_z_brakami(zdanie, o), ustalenia=o.ustalenia)
 
 
 def warunki_przeksztalcenia_jdg(k: Kontekst, p: SprawdzWarunkiJdg) -> WynikPlanu:
@@ -90,7 +90,7 @@ def polaczenie_plan(k: Kontekst, p: DanePolaczenia) -> WynikPlanu:
         zdanie = f"Plan połączenia ujawnić najpóźniej {_dzien(_termin(o, 'rdzen.plan_polaczenia_jawny'))}."
     else:
         zdanie = "Plan połączenia nie jest ogłaszany."
-    return WynikPlanu(zdanie=zdanie, ustalenia=o.ustalenia)
+    return WynikPlanu(zdanie=_z_brakami(zdanie, o), ustalenia=o.ustalenia)
 
 
 def podzial_spolki_plan(k: Kontekst, p: DanePodzialuSpolki) -> WynikPlanu:
@@ -102,7 +102,21 @@ def podzial_spolki_plan(k: Kontekst, p: DanePodzialuSpolki) -> WynikPlanu:
         przepisy=k.przepisy,
     )
     zdanie = f"Plan podziału ujawnić najpóźniej {_dzien(_termin(o, 'rdzen.podzial_szesc_tygodni'))}."
-    return WynikPlanu(zdanie=zdanie, ustalenia=o.ustalenia)
+    return WynikPlanu(zdanie=_z_brakami(zdanie, o), ustalenia=o.ustalenia)
+
+
+# Karta pokazuje tylko zdanie, więc każdy niespełniony warunek z reguły dopisuje się do niego.
+_NIESPELNIONE_WARUNKI: tuple[tuple[str, str], ...] = (
+    ("pierwsze_w_terminie", "Pierwsze zawiadomienie przyszło po terminie."),
+    ("odstep_zachowany", "Drugie zawiadomienie przyszło przed upływem odstępu."),
+    ("drugie_przed_uchwala", "Drugie zawiadomienie nie jest wysłane przed dniem uchwały."),
+    ("plan_w_terminie", "Plan ujawniono po terminie."),
+)
+
+
+def _z_brakami(zdanie: str, o: Obliczenie) -> str:
+    stan = {ustalenie.klucz: ustalenie.wartosc for ustalenie in o.ustalenia}
+    return " ".join([zdanie, *(tekst for klucz, tekst in _NIESPELNIONE_WARUNKI if stan.get(klucz) is False)])
 
 
 def _bool(o: Obliczenie, klucz: str) -> bool:

@@ -77,11 +77,9 @@ def _wpisy(k: Kontekst, osoba_id: int | None) -> tuple[_Wpis, ...]:
     wpisy: list[_Wpis] = []
     for rodzaj in RODZAJE_ZEZNAN:
         po_id = {d.id: d for d in deklaracje(k, rodzaj, None, osoba_id)}
-        pierwsze: dict[int, int] = {}
-        for d in po_id.values():
-            rok = d.okres.od.year
-            pierwsze[rok] = min(pierwsze.get(rok, d.id), d.id)
-        for z in zlozenia(k, KanalZlozenia.URZAD, rodzaj, None):
+        # Pierwotne zeznanie roku to najwcześniej przyjęte złożenie, a późniejsze złożenia roku to korekty.
+        przyjete_w_roku: set[int] = set()
+        for z in sorted(zlozenia(k, KanalZlozenia.URZAD, rodzaj, None), key=lambda z: z.zlozono):
             if z.status is not StatusZlozenia.PRZYJETE or z.deklaracja_id is None or z.osoba_id != osoba_id:
                 continue
             d = po_id[z.deklaracja_id]
@@ -89,9 +87,10 @@ def _wpisy(k: Kontekst, osoba_id: int | None) -> tuple[_Wpis, ...]:
             wpisy.append(
                 _Wpis(
                     ZlozoneZeznanie(rok, z.zlozono.date(), _dochod_zeznania(k, d.obliczenie_id)),
-                    korekta=d.id != pierwsze[rok],
+                    korekta=rok in przyjete_w_roku,
                 )
             )
+            przyjete_w_roku.add(rok)
     for kwota in kwoty_wpisane(k, RODZAJ_PODSTAWY, _OKRES_WPISOW, osoba_id):
         zlozono = _data_z_kodu(kwota.kod.removesuffix(SUFIKS_KOREKTY))
         # Przeniesione wiersze mają kod `przeniesione_*` bez dnia złożenia, więc nie wchodzą do zeznań.

@@ -10,8 +10,7 @@
 #   zrodlo               bez zmiany, zestaw wartości ten sam
 #   przychod             przeniesiona jako `przychod_gr`
 #   koszty_uzyskania     przeniesiona jako `koszty_gr`
-#   dochod               nowa tabela nie ma kolumny; gdy różni się od przychodu minus kosztów, decyduje sprawa
-#                        `pit_informacja_dochod`, a różnicę zapisuje się w `przyjete`
+#   dochod               nowa tabela nie ma kolumny; gdy różni się od przychodu minus kosztów, informacja się odmawia
 #   zaliczka             przeniesiona jako `zaliczka_gr`
 #   skladki_spoleczne    przeniesiona jako `skladki_spoleczne_gr`
 #   uwagi                bez zmiany

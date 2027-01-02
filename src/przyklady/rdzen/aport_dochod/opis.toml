@@ -1,4 +1,4 @@
-pytanie = "Ile dochodu daje wniesienie wkładu niepieniężnego przy przekształceniu działalności i czy wkład jest zwolniony z podatku? Stan liczy się na dzień wpisu spółki z wydruku."
+pytanie = "Ile dochodu daje wniesienie wkładu niepieniężnego przy przekształceniu działalności i czy wkład jest zwolniony z podatku? Dochód ma osoba fizyczna, która wnosi wkład, także gdy cechy w wydruku opisują spółkę. Stan liczy się na dzień wpisu spółki z wydruku."
 dzien = "dzien_zdarzenia"
 
 [pola]
@@ -16,7 +16,7 @@ dochod = "dochód z wkładu; ujemny oznacza stratę; 0 gdy wkład jest zwolniony
 
 [ustalenia]
 zwolnienie = "czy wkład jest zwolniony z art. 21 ust. 1 pkt 109"
-zeznanie = "nazwa formularza, w którym wykazuje się dochód, np. PIT-38, albo „brak” przy zwolnieniu"
+zeznanie = "symbol formularza zeznania rocznego osoby wnoszącej wkład, w zapisie PIT-NN, właściwy dla przepisu, według którego opodatkowany jest dochód z objęcia udziałów za wkład niepieniężny, albo „brak” przy zwolnieniu"
 
 [odmowy]
 "rdzen.aport_brak_uzasadnienia" = "przy przedsiębiorstwie z przejętymi wartościami nie wiadomo, czy wkład ma uzasadnienie gospodarcze"

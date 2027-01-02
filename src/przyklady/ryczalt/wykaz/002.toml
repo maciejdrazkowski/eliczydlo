@@ -95,17 +95,6 @@ podstawy = [3]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
 
-[sprawdzenie]
-sesja = "B48"
-dzien = 2027-01-02
-skrot = "7b1aacc01675a09e56c07a3266c1688b30553b64c2201f7280c9d314d64042ee"
-podstawy = ["DU/2025/1294 § 8 ust. 1 pkt 3–6"]
-rachunek = "brak określenia, KŚT, wartości początkowej i stawki amortyzacyjnej (§ 8 ust. 1 pkt 3–6); pierwsza brakująca w kolejności przepisu to określenie."
-
-[sprawdzenie.odmowa]
-kod = "ryczalt.wykaz_brak_danych"
-pole = "okreslenie"
-
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2025/1294 § 10 ust. 1; DU/2025/1294 § 8 ust. 1 pkt 3; DU/2025/1294 § 8 ust. 2. Tylko drugi rachunek podaje: DU/2025/1294 § 8 ust. 1 pkt 3–6."

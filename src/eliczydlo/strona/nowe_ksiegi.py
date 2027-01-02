@@ -154,10 +154,10 @@ def _ekran(request: Request, id: str) -> Response:
     config = _config(request, id)
     if (przekierowanie := _przekierowanie_zagubiona(config, id)) is not None:
         return przekierowanie
-    # Wynik i zlecenie leżą w katalogu stanu okna, więc pokazuje je tylko strona lokalna
+    # Wynik i zlecenie leżą w katalogu stanu okna, więc pokazuje je tylko strona lokalna, i tylko ich firmie
     ust = ustawienia_z_zadania(request)
     if ust.stan is not None:
-        po = stan_po_zleceniu(ust.stan)
+        po = stan_po_zleceniu(ust.stan, config)
         if po.wynik is not None:
             return _strona(request, 200, _ekran_wyniku(id, po.wynik))
         if po.zlecenie_czeka:

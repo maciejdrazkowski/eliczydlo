@@ -24,6 +24,7 @@ from eliczydlo.moduly.rdzen.usluga_wysylka_plikow import (
     katalogi_do_wyslania,
     nazwy_celow,
     odczytaj_wynik_plikow,
+    odmowa_plikow_bez_wyniku,
     wyslij_kopie_i_pliki,
 )
 from eliczydlo.silnik import dziennik, potwierdzenie
@@ -190,6 +191,9 @@ def odczytaj_wynik_kopii(k: Kontekst, id_polecenia: str) -> WynikWysylkiKopii | 
         pliki = odczytaj_wynik_plikow(k, id_polecenia)
     except Odmowa as blad:
         pliki_odmowa = blad.opis()
+    if pliki is None and pliki_odmowa is None:
+        # Baza wysłana, a pliki bez wyniku, więc wysyłka kopii nie może wyjść jako wykonana
+        pliki_odmowa = odmowa_plikow_bez_wyniku(k, id_polecenia)
     return WynikWysylkiKopii(
         nazwa=nazwa,
         cele=wynik_bazy.cele,

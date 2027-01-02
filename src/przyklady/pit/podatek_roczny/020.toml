@@ -124,3 +124,18 @@ podatek = "10800"
 [autor]
 sesja = "558-G4-PitC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B140"
+dzien = 2027-01-02
+skrot = "a59ed7c8c2519cc42fb8770a8c638eb417f16d8698d5f57315119e7195eec02d"
+podstawy = ["DU/1991/350 art. 27 ust. 1", "DU/1997/926 art. 63 § 1"]
+rachunek = "suma 119999.00 + inne 0.00 - odliczenia 0.00 = 119999; podstawa <= 120000: 0.12 x 119999 - 3600 = 10799.88; zaokrąglenie do złotych (0.88 >= 0.50 w górę) = 10800"
+
+[sprawdzenie.wynik]
+"suma_dochodow" = "119999.00"
+"po_odliczeniach" = "119999.00"
+"dochod_do_opodatkowania" = "119999.00"
+"podstawa" = "119999"
+"podatek_przed_zaokragleniem" = "10799.88"
+"podatek" = "10800"

@@ -70,3 +70,17 @@ podstawy = [1]
 [autor]
 sesja = "642-G15-CitKsiegi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B136"
+dzien = 2027-01-02
+skrot = "0cb5261c65219aa486f665c0b0899f621e110c3cf583e12651454c899fde266c"
+podstawy = ["DU/1992/86 art. 3 ust. 1"]
+rachunek = "forma JDG: podatnik nie jest spółką kapitałową, CIT się nie płaci."
+
+[sprawdzenie.odmowa]
+kod = "cit.nie_podatnik"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 1 ust. 1. Tylko drugi rachunek podaje: DU/1992/86 art. 3 ust. 1."

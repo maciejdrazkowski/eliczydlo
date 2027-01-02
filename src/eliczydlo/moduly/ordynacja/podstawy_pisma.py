@@ -20,7 +20,7 @@ KAS_35E_10_PKT_1 = Podstawa("DU/2016/1947", "art. 35e ust. 10 pkt 1")
 # Ustawa o KAS art. 35e ust. 10 pkt 2: pismo nieodebrane w okresie uznaje się za doręczone z upływem jego ostatniego dnia.
 KAS_35E_10_PKT_2 = Podstawa("DU/2016/1947", "art. 35e ust. 10 pkt 2")
 
-# Ordynacja podatkowa (DU/1997/926) art. 148 § 1 (pismo osobie fizycznej pod adresem, wręczenie), art. 150 § 4 (awizo) i art. 153 § 2 (odmowa przyjęcia).
+# Ordynacja podatkowa (DU/1997/926) art. 148 (pismo osobie fizycznej pod adresem, wręczenie), art. 150 (awizo) i art. 153 (odmowa przyjęcia).
 OP_148_1 = Podstawa("DU/1997/926", "art. 148 § 1")
 OP_150_4 = Podstawa("DU/1997/926", "art. 150 § 4")
 OP_153_2 = Podstawa("DU/1997/926", "art. 153 § 2")

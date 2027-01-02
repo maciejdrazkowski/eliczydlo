@@ -48,14 +48,3 @@ podstawy = [1]
 [autor]
 sesja = "208-R1-PrzykladyRyczalt"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B14"
-dzien = 2027-01-02
-skrot = "9e133c179f85babf5e530fc6f5c2aabb28a4cf8710b3ca76a340c43084322317"
-podstawy = ["DU/1998/930 art. 7 ust. 1"]
-rachunek = "Działalność się rozpoczyna, brak dnia pierwszego przychodu: nie ustalę dnia początku ryczałtu."
-
-[sprawdzenie.odmowa]
-kod = "ryczalt.brak_pierwszego_przychodu"
-pole = "pierwszy_przychod"

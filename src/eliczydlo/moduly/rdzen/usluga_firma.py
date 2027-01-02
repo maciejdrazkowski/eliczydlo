@@ -15,6 +15,10 @@ from datetime import date
 from eliczydlo.moduly.rdzen import baza_firma, usluga_kody, usluga_osoby, usluga_regon, usluga_zapisy
 from eliczydlo.moduly.rdzen.dane_firma import (
     AdresFirmy,
+    adres_do_json,
+    adres_z_json,
+    pkd_do_json,
+    pkd_z_json,
     DaneFirmy,
     DaneZmiany,
     DanePodatnika,
@@ -63,6 +67,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "rdzen.pkd_bledny",
     "rdzen.pkd_brak_glownego",
     "rdzen.pkd_powtorzony",
+    "rdzen.pkd_usun_z_kodami",
 )
 
 KLUCZ_NAZWY = "firma.nazwa"
@@ -79,6 +84,7 @@ _KLUCZE_TERMINOW = ("rdzen.termin_zmiany_ceidg", "rdzen.termin_aktualizacji_nip"
 # Ustawy nie mają przesunięcia z soboty na poniedziałek, więc program pokazuje dzień ustawowy bez korekty.
 _UWAGA_PRZESUNIECIA = "Nie znaleziono przesunięcia z soboty na poniedziałek, więc termin jest dniem wcześniejszym."
 _UWAGA_REGON_KRS = "REGON i KRS nie mają daty: zapisano je w podmiocie bez oświadczenia zmiany."
+_UWAGA_PKD_ZACHOWANE = "Dodatkowe kody PKD zostały bez zmian. Żeby je usunąć, zaznacz „Usuń wszystkie dodatkowe kody PKD”."
 _ZMIANA_SPRZED_REGULY = "Terminu dla tak dawnej zmiany program nie liczy."
 
 # Kody wpisywane w formularzu: wzór NN.NN.L i KRS z dziesięciu cyfr. Cyfry ASCII, bo tak przyjmuje rejestr.
@@ -157,72 +163,12 @@ def _nazwa(k: Kontekst, dzien: date) -> str:
     return nazwa
 
 
-def _wymagany_klucz(dane: dict[str, str | None], klucz: str) -> str:
-    wartosc = dane.get(klucz)
-    if wartosc is None:
-        raise ValueError(f"Adres firmy bez pola {klucz} to błąd danych.")
-    return wartosc
-
-
-def _adres_do_json(adres: AdresFirmy | None) -> str:
-    if adres is None:
-        return ""
-    dane: dict[str, str | None] = {
-        "kraj": adres.kraj,
-        "wojewodztwo": adres.wojewodztwo,
-        "powiat": adres.powiat,
-        "gmina": adres.gmina,
-        "miejscowosc": adres.miejscowosc,
-        "ulica": adres.ulica,
-        "nr_domu": adres.nr_domu,
-        "nr_lokalu": adres.nr_lokalu,
-        "kod_pocztowy": adres.kod_pocztowy,
-    }
-    return json.dumps(dane, ensure_ascii=False, sort_keys=True)
-
-
-def _adres_z_json(tekst: str | None) -> AdresFirmy | None:
-    if tekst is None:
-        return None
-    dane: dict[str, str | None] = json.loads(tekst)
-    return AdresFirmy(
-        kraj=_wymagany_klucz(dane, "kraj"),
-        wojewodztwo=dane.get("wojewodztwo"),
-        powiat=dane.get("powiat"),
-        gmina=dane.get("gmina"),
-        miejscowosc=_wymagany_klucz(dane, "miejscowosc"),
-        ulica=dane.get("ulica"),
-        nr_domu=_wymagany_klucz(dane, "nr_domu"),
-        nr_lokalu=dane.get("nr_lokalu"),
-        kod_pocztowy=_wymagany_klucz(dane, "kod_pocztowy"),
-    )
-
-
 def _adres(k: Kontekst, dzien: date) -> AdresFirmy | None:
-    return _adres_z_json(_ustawienie(k, KLUCZ_ADRESU, dzien))
-
-
-def _pkd_do_json(pkd: PkdFirmy | None) -> str:
-    if pkd is None:
-        return ""
-    return json.dumps({"glowny": pkd.glowny, "pozostale": list(pkd.pozostale)}, ensure_ascii=False, sort_keys=True)
-
-
-def _pkd_z_json(tekst: str | None) -> PkdFirmy | None:
-    if tekst is None:
-        return None
-    dane: dict[str, object] = json.loads(tekst)
-    glowny = dane.get("glowny")
-    pozostale = dane.get("pozostale")
-    if not isinstance(glowny, str) or not isinstance(pozostale, list):
-        raise ValueError("Ustawienie PKD firmy ma zły kształt to błąd danych.")
-    if not all(isinstance(kod, str) for kod in pozostale):
-        raise ValueError("Ustawienie PKD firmy ma zły kształt to błąd danych.")
-    return PkdFirmy(glowny=glowny, pozostale=tuple(str(kod) for kod in pozostale))
+    return adres_z_json(_ustawienie(k, KLUCZ_ADRESU, dzien))
 
 
 def _pkd(k: Kontekst, dzien: date) -> PkdFirmy | None:
-    return _pkd_z_json(_ustawienie(k, KLUCZ_PKD, dzien))
+    return pkd_z_json(_ustawienie(k, KLUCZ_PKD, dzien))
 
 
 def _kontakt_do_json(email: str | None, telefon: str | None) -> str:
@@ -453,18 +399,23 @@ def _pkd_z_formularza(glowny: str | None, pozostale: tuple[KodPkd, ...]) -> PkdF
 
 
 def biezace_formularz(k: Kontekst) -> ZmienFirme:
-    """Dane zapisane dziś, którymi formularz zmiany wypełnia pola. Pole `od` zostaje puste."""
+    """Dane zapisane ostatnio, którymi formularz zmiany wypełnia pola. Pole `od` ma dzisiejszy dzień.
+
+    Czyta ostatnie okna, bo zaplanowana zmiana już jest zapisana. Dzisiejsze wartości cofnęłyby ją przy zapisie
+    innego pola.
+    """
     dzien = k.zegar.dzis()
+    ostatni = date.max
     podmiot = baza_firma.podmiot_wiersz(k.conn)
-    pkd = _pkd(k, dzien)
-    adres = _adres(k, dzien)
+    pkd = _pkd(k, ostatni)
+    adres = _adres(k, ostatni)
     return ZmienFirme(
         od=dzien,
-        nazwa=_nazwa(k, dzien),
+        nazwa=_nazwa(k, ostatni),
         regon=podmiot["regon"],
         krs=podmiot["krs"],
-        email=_ustawienie(k, KLUCZ_EMAILU, dzien),
-        telefon=_ustawienie(k, KLUCZ_TELEFONU, dzien),
+        email=_ustawienie(k, KLUCZ_EMAILU, ostatni),
+        telefon=_ustawienie(k, KLUCZ_TELEFONU, ostatni),
         pkd_glowny=None if pkd is None else pkd.glowny,
         pkd_pozostale=() if pkd is None else tuple(KodPkd(kod) for kod in pkd.pozostale),
         adres_kraj="" if adres is None else adres.kraj,
@@ -489,6 +440,28 @@ def _slad_json(slad: SladZmiany) -> str:
     return json.dumps(dane, ensure_ascii=False, sort_keys=True)
 
 
+def _pozostale_do_zapisu(p: ZmienFirme, stary: PkdFirmy | None) -> tuple[tuple[KodPkd, ...], bool]:
+    """Dodatkowe kody PKD do zapisu i czy zapisane kody zostają bez zmian.
+
+    Pusta tabela nie jest poleceniem usunięcia: zostawia zapisane kody i mówi o tym w wyniku.
+    Usunięcie idzie tylko flagą, więc flaga razem z wpisanym kodem to sprzeczność i dostaje odmowę.
+    """
+    wpisane = [pozycja for pozycja in p.pkd_pozostale if _tekst(pozycja.kod) is not None]
+    if p.usun_pkd_pozostale:
+        if wpisane:
+            raise Odmowa(
+                "rdzen.pkd_usun_z_kodami",
+                "Zaznaczono usunięcie dodatkowych kodów PKD, a tabela ma wpisane kody.",
+                "Wyczyść tabelę albo odznacz usunięcie.",
+                pole="usun_pkd_pozostale",
+            )
+        return (), False
+    if wpisane:
+        return p.pkd_pozostale, False
+    zapisane = () if stary is None else stary.pozostale
+    return tuple(KodPkd(kod) for kod in zapisane), bool(zapisane)
+
+
 def zmien_firme(k: Kontekst, p: ZmienFirme) -> WynikZmianyFirmy:
     nazwa = _wymagany(p.nazwa, "nazwa")
     regon = _tekst(p.regon)
@@ -506,7 +479,9 @@ def zmien_firme(k: Kontekst, p: ZmienFirme) -> WynikZmianyFirmy:
         nr_lokalu=_tekst(p.adres_nr_lokalu),
         kod_pocztowy=_wymagany(p.adres_kod_pocztowy, "adres_kod_pocztowy"),
     )
-    pkd = _pkd_z_formularza(p.pkd_glowny, p.pkd_pozostale)
+    stary_pkd = _pkd(k, p.od)
+    pozostale, zachowano_pkd = _pozostale_do_zapisu(p, stary_pkd)
+    pkd = _pkd_z_formularza(p.pkd_glowny, pozostale)
     forma = k.firma.na_dzien(p.od).forma
     if krs is not None:
         if forma is not Forma.SPOLKA_ZOO:
@@ -528,7 +503,6 @@ def zmien_firme(k: Kontekst, p: ZmienFirme) -> WynikZmianyFirmy:
     stary_email = _ustawienie(k, KLUCZ_EMAILU, p.od)
     stary_telefon = _ustawienie(k, KLUCZ_TELEFONU, p.od)
     stary_adres = _adres(k, p.od)
-    stary_pkd = _pkd(k, p.od)
 
     zmienia_nazwa = nazwa != stara_nazwa
     zmienia_email = email != stary_email
@@ -551,7 +525,7 @@ def zmien_firme(k: Kontekst, p: ZmienFirme) -> WynikZmianyFirmy:
     if zmienia_nazwa:
         oswiadczenia.append((ZmianaDanych.NAZWA_FIRMY, stara_nazwa, nazwa))
     if zmienia_adres:
-        oswiadczenia.append((ZmianaDanych.ADRES, _adres_do_json(stary_adres), _adres_do_json(adres)))
+        oswiadczenia.append((ZmianaDanych.ADRES, adres_do_json(stary_adres), adres_do_json(adres)))
     if zmienia_email or zmienia_telefon:
         oswiadczenia.append(
             (
@@ -561,7 +535,7 @@ def zmien_firme(k: Kontekst, p: ZmienFirme) -> WynikZmianyFirmy:
             )
         )
     if zmienia_pkd:
-        oswiadczenia.append((ZmianaDanych.PKD, _pkd_do_json(stary_pkd), _pkd_do_json(pkd)))
+        oswiadczenia.append((ZmianaDanych.PKD, pkd_do_json(stary_pkd), pkd_do_json(pkd)))
 
     zapisane: list[ZapisanaZmiana] = []
     with transakcja(k.conn):
@@ -573,9 +547,9 @@ def zmien_firme(k: Kontekst, p: ZmienFirme) -> WynikZmianyFirmy:
         if zmienia_telefon:
             usluga_zapisy.zmien_ustawienie(k, KLUCZ_TELEFONU, telefon or "", p.od)
         if zmienia_adres:
-            usluga_zapisy.zmien_ustawienie(k, KLUCZ_ADRESU, _adres_do_json(adres), p.od)
+            usluga_zapisy.zmien_ustawienie(k, KLUCZ_ADRESU, adres_do_json(adres), p.od)
         if zmienia_pkd:
-            usluga_zapisy.zmien_ustawienie(k, KLUCZ_PKD, _pkd_do_json(pkd), p.od)
+            usluga_zapisy.zmien_ustawienie(k, KLUCZ_PKD, pkd_do_json(pkd), p.od)
         if zmienia_regon or zmienia_krs:
             baza_firma.ustaw_regon_krs(k.conn, regon, krs)
             dziennik.zapisz(
@@ -598,8 +572,12 @@ def zmien_firme(k: Kontekst, p: ZmienFirme) -> WynikZmianyFirmy:
                 k.zegar.dzis(),
             )
             zapisane.append(ZapisanaZmiana(id=oswiadczenie_id, zmiana=zmiana, wynik=wynik))
-    uwagi = (_UWAGA_REGON_KRS,) if zmienia_regon or zmienia_krs else ()
-    return WynikZmianyFirmy(od=p.od, zmiany=tuple(zapisane), uwagi=uwagi)
+    uwagi: list[str] = []
+    if zmienia_regon or zmienia_krs:
+        uwagi.append(_UWAGA_REGON_KRS)
+    if zachowano_pkd:
+        uwagi.append(_UWAGA_PKD_ZACHOWANE)
+    return WynikZmianyFirmy(od=p.od, zmiany=tuple(zapisane), uwagi=tuple(uwagi))
 
 
 def zmien_urzad(k: Kontekst, p: ZmienUrzad) -> ZmienionyProfil:

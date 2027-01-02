@@ -1,0 +1,72 @@
+opis = "JDG, najstarszy termin 1.10.2026, badanie 1.01.2027: koniec opóźnienia równo z badaniem, brak podstawy."
+na_dzien = 2027-01-01
+brak = ["utrata_zdolnosci", "dlugi", "majatek", "przewaga_od"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+najstarszy_termin = 2026-10-01
+
+[[fakt]]
+id = "opoznienie"
+klucz = "rdzen.niewyplacalnosc_opoznienie"
+wartosc = "3"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/2003/535"
+jednostka = "art. 11 ust. 1"
+cytat = "Dłużnik jest niewypłacalny, jeżeli utracił zdolność do wykonywania swoich wymagalnych zobowiązań pieniężnych."
+
+[[podstawa]]
+eli = "DU/2003/535"
+jednostka = "art. 11 ust. 1a"
+cytat = "Domniemywa się, że dłużnik utracił zdolność do wykonywania swoich wymagalnych zobowiązań pieniężnych, jeżeli opóźnienie w wykonaniu zobowiązań pieniężnych przekracza trzy miesiące."
+
+[[podstawa]]
+eli = "DU/2003/535"
+jednostka = "art. 11 ust. 2"
+cytat = "Dłużnik będący osobą prawną albo jednostką organizacyjną nieposiadającą osobowości prawnej, której odrębna ustawa przyznaje zdolność prawną, jest niewypłacalny także wtedy, gdy jego zobowiązania pieniężne przekraczają wartość jego majątku, a stan ten utrzymuje się przez okres przekraczający dwadzieścia cztery miesiące."
+
+[[podstawa]]
+eli = "DU/2003/535"
+jednostka = "art. 21 ust. 1"
+cytat = "Dłużnik jest obowiązany, niepóźniej niż w terminie trzydziestu dni od dnia, w którym wystąpiła podstawa do ogłoszenia upadłości, zgłosić w sądzie wniosek o ogłoszenie upadłości."
+
+[[podstawa]]
+eli = "DU/2003/535"
+jednostka = "art. 21 ust. 2"
+cytat = "obowiązek, o którym mowa w ust. 1, spoczywa na każdym, kto na podstawie ustawy, umowy spółki lub statutu ma prawo do prowadzenia spraw dłużnika i do jego reprezentowania, samodzielnie lub łącznie z innymi osobami."
+
+[[rachunek]]
+krok = "opoznienie_koniec"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.najstarszy_termin", "fakt.opoznienie"]
+wynik = 2027-01-01
+podstawy = [2]
+
+[[rachunek]]
+krok = "plynnosc_przekroczona"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["krok.opoznienie_koniec", "na_dzien"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "niewyplacalny"
+dzialanie = "ustal"
+z = ["krok.plynnosc_przekroczona"]
+wynik = false
+podstawy = [1, 2]
+
+[ustalenia]
+niewyplacalny = false
+opoznienie_koniec = 2027-01-01
+
+[autor]
+sesja = "307-E27-RdzenA"
+dzien = 2027-01-02
