@@ -70,3 +70,17 @@ jest_przychodem = false
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B11"
+dzien = 2027-01-02
+skrot = "219bdbbfbf69a02cdc949641ec8046c41778b1887a3287623da48b53aaf45274"
+podstawy = ["DU/1991/350 art. 14 ust. 2 pkt 6", "DU/1991/350 art. 14 ust. 3 pkt 6"]
+rachunek = "3000.00 - 3000.00 = 0.00 (umorzenie wyłączone: restrukturyzacja, upadłość lub pożyczka z Funduszu Pracy)"
+
+[sprawdzenie.wynik]
+"kwota" = "3000.00"
+"przychod" = "0.00"
+
+[sprawdzenie.ustalenia]
+"jest_przychodem" = false

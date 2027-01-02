@@ -10,6 +10,7 @@ wpis = "dzień wpisu spółki do rejestru, od którego liczą się terminy"
 [ustalenia]
 termin_wkladow = "dzień, do którego trzeba pokryć kapitał zakładowy"
 termin_oswiadczenia = "dzień, do którego zarząd składa oświadczenie o wniesieniu wkładów"
+wklady_przy_wzorcu = "czy terminy wkładów i oświadczenia dotyczą tej umowy: tylko przy wzorcu, przy akcie notarialnym nie"
 
 [odmowy]
 "rdzen.tylko_spolka_zoo" = "zasada dotyczy tylko spółki z o.o., a przy JDG i spółce cywilnej program odmawia"

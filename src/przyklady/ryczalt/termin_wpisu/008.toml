@@ -29,3 +29,13 @@ podstawy = []
 [autor]
 sesja = "208-R1-PrzykladyRyczalt"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B15"
+dzien = 2027-01-02
+skrot = "9a644a878bd6d926ed4cc865378a8c09a3aaba46f5c8cfe6147b9e8b1871b346"
+podstawy = []
+rachunek = "ksiega=KPIR: termin wpisu do ewidencji ryczałtu nie dotyczy tej księgi"
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.inna_ksiega"

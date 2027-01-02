@@ -197,7 +197,14 @@ def _wypelnij[T: DataclassInstance](
     rozpakowane = {pole.nazwa: _rozpakuj(hints[pole.nazwa]) for pole in pola}
     krotki = {nazwa for nazwa, (_, typ) in rozpakowane.items() if typing.get_origin(typ) is tuple}
     plikowe = {nazwa for nazwa, (_, typ) in rozpakowane.items() if typ is Plik}
-    tekstowe = set(rozpakowane) - krotki - plikowe
+    # Pojedyncza dataklasa z polami (np. adres) dostaje klucze `nazwa.pole`, bo nie ma indeksu pozycji
+    pojedyncze = {
+        pole.nazwa
+        for pole in pola
+        if pole.pozycje and dataclasses.is_dataclass(rozpakowane[pole.nazwa][1])
+    }
+    tekstowe = set(rozpakowane) - krotki - plikowe - pojedyncze
+    zagniezdzone_dozwolone = krotki | pojedyncze
 
     proste, zagniezdzone = _rozdziel(teksty)
     proste_pliki, zagniezdzone_pliki = _rozdziel(pliki)
@@ -209,10 +216,10 @@ def _wypelnij[T: DataclassInstance](
         if klucz not in plikowe:
             bledy.append(_nieznane(prefiks + klucz))
     for glowa, reszta in zagniezdzone.items():
-        if glowa not in krotki:
+        if glowa not in zagniezdzone_dozwolone:
             bledy.extend(_nieznane(f"{prefiks}{glowa}.{podklucz}") for podklucz in reszta)
     for glowa, reszta_pliku in zagniezdzone_pliki.items():
-        if glowa not in krotki:
+        if glowa not in zagniezdzone_dozwolone:
             bledy.extend(_nieznane(f"{prefiks}{glowa}.{podklucz}") for podklucz in reszta_pliku)
 
     # Pole z wartością domyślną w dataclassie nie jest wymagane: brak odpowiedzi to ta wartość, nie odmowa.
@@ -252,6 +259,16 @@ def _wypelnij[T: DataclassInstance](
                     bledy.append(blad.z_polem(nazwa).opis())
             if plik is not None or not ma_domyslna:
                 wartosci[pole.nazwa] = plik
+        elif pole.nazwa in pojedyncze:
+            podpola = zagniezdzone.get(pole.nazwa, {})
+            podpliki = zagniezdzone_pliki.get(pole.nazwa, {})
+            obiekt: object = None
+            if podpola or podpliki:
+                obiekt = _wypelnij(_klasa(typ), pole.pozycje, podpola, podpliki, f"{nazwa}.", bledy, formy)
+            elif not nieobowiazkowe and not ma_domyslna:
+                bledy.append(_brak(pole, nazwa))
+            if obiekt is not None or not ma_domyslna:
+                wartosci[pole.nazwa] = obiekt
         else:
             tekst = proste.get(pole.nazwa, "").strip()
             if tekst:
@@ -494,6 +511,10 @@ def _na_teksty(pola: tuple[PoleWejscia, ...], dane: object, prefiks: str, wynik:
             for indeks, element in enumerate(wartosc):
                 _na_teksty(pole.pozycje, element, f"{nazwa}.{indeks}.", wynik)
             continue
+        if pole.pozycje:
+            # Pojedyncza dataklasa zapisuje się kluczami `nazwa.pole`, tak jak wpisuje ją użytkownik
+            _na_teksty(pole.pozycje, wartosc, f"{nazwa}.", wynik)
+            continue
         wynik.append((nazwa, tekst_pola(wartosc)))
 
 
@@ -542,3 +563,5 @@ def _sprawdz_gdy(
         if isinstance(wartosc, tuple):
             for indeks, element in enumerate(wartosc):
                 _sprawdz_gdy(pole.pozycje, element, cechy, f"{nazwa}.{indeks}.", bledy)
+        elif pole.pozycje and wartosc is not None:
+            _sprawdz_gdy(pole.pozycje, wartosc, cechy, f"{nazwa}.", bledy)

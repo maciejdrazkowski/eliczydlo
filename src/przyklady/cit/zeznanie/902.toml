@@ -28,3 +28,13 @@ dzien = 2027-01-02
 eli = "DU/1992/86"
 jednostka = "art. 1 ust. 1"
 cytat = "Ustawa reguluje opodatkowanie podatkiem dochodowym dochodów osób prawnych i spółek kapitałowych w organizacji."
+
+[sprawdzenie]
+sesja = "B05"
+dzien = 2027-01-02
+skrot = "298126eee690f087667b8cd9109b1fdfc7c2b832d8a2ea7d4dff75cab4406687"
+podstawy = ["DU/1992/86 art. 1 ust. 1"]
+rachunek = "Cecha forma = JDG: osoba fizyczna poza CIT; brak terminu CIT."
+
+[sprawdzenie.odmowa]
+kod = "cit.nie_podatnik"

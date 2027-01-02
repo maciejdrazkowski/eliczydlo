@@ -50,3 +50,14 @@ dzien = 2027-01-02
 [ustalenia]
 zachowany = false
 dzien_pisma = 2026-04-28
+
+[sprawdzenie]
+sesja = "B07"
+dzien = 2027-01-02
+skrot = "bf90778ef54c56ae0ab57399133b857ba1288ac14ad386a7d1465d6cd3da3054"
+podstawy = ["DU/1997/926 art. 12 § 6 pkt 2"]
+rachunek = "POCZTA_POZA_UE: liczy się dzień otrzymania przez polską placówkę (2026-04-28), nie nadanie 2026-04-20; 2026-04-28 > termin 2026-04-27."
+
+[sprawdzenie.ustalenia]
+"zachowany" = false
+"dzien_pisma" = 2026-04-28

@@ -1,6 +1,6 @@
-opis = "O-15: Faktura papierowa 31.01.2026, przed oknem KSeF: bez znacznika, typ BRAK."
-na_dzien = 2026-01-31
-brak = ["nr_ksef", "offline", "offline_inny", "poza_ksef", "metoda_kasowa_sprzedawcy", "grupa_towarow"]
+opis = "O-16: papierowa faktura poza KSeF 28.02.2026: znacznik BFK, typ BRAK."
+na_dzien = 2026-02-28
+brak = ["nr_ksef", "grupa_gtu"]
 
 [cechy]
 forma = "JDG"
@@ -9,113 +9,82 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
-kierunek = "SPRZEDAZ"
-rodzaj = "FAKTURA"
+strona = "SPRZEDAZ"
+dowod = "FAKTURA"
+poza_ksef = true
+offline = false
+offline_inny = false
 faktura_z_kasy = false
+powiazanie = false
+tylko_skarb_panstwa = false
+metoda_kasowa_sprzedawcy = false
 
-[[okres]]
-id = "przed_ksef"
-klucz = "vat.oznaczenia_przed_ksef"
-wartosc = true
+[[podstawa]]
+eli = "DU/2019/1988"
+jednostka = "§ 10 ust. 4 pkt 3"
+cytat = "o których mowa w art. 32 ust. 2 pkt 1 ustawy - oznaczenie „TP”"
+
+[[podstawa]]
+eli = "DU/2019/1988"
+jednostka = "§ 10 ust. 4b"
+cytat = "nie stosuje się w przypadku dostaw towarów oraz świadczenia usług, gdy powiązania między nabywcą a dokonującym dostawy towarów lub usługodawcą wynikają wyłącznie z powiązania ze Skarbem Państwa lub jednostkami samorządu terytorialnego, lub ich związkami"
+
+[[podstawa]]
+eli = "DU/2019/1988"
+jednostka = "§ 10 ust. 5"
+cytat = "Ewidencja zawiera następujące oznaczenia dowodów sprzedaży"
+
+[[podstawa]]
+eli = "DU/2019/1988"
+jednostka = "§ 11 ust. 2 pkt 1"
+cytat = "podatku naliczonego z tytułu importu towarów, w tym importu towarów rozliczanego zgodnie z art. 33a ustawy - oznaczenie „IMP”"
+
+[[podstawa]]
+eli = "DU/2019/1988"
+jednostka = "§ 11 ust. 8"
+cytat = "Ewidencja, o której mowa w ust. 1, zawiera następujące oznaczenia dowodów nabycia"
+
+[[rachunek]]
+krok = "znacznik"
+dzialanie = "ustal"
+z = ["dane.strona", "dane.dowod", "dane.poza_ksef", "dane.offline", "dane.offline_inny", "dane.faktura_z_kasy"]
+wynik = "BFK"
 podstawy = [3]
-
-[[okres]]
-id = "fp_z_kasy"
-klucz = "vat.fp_z_kasy"
-wartosc = false
-podstawy = [2]
-
-[[podstawa]]
-eli = "DU/2025/1800"
-jednostka = "§ 10 ust. 5 pkt 1 lit. c"
-cytat = "„FP” – faktura, o której mowa w art. 106h ust. 1 ustawy"
-
-[[podstawa]]
-eli = "DU/2025/1800"
-jednostka = "§ 11c"
-cytat = "W okresie od dnia 1 lutego 2026 r. do dnia 31 grudnia 2026 r. zawarte w ewidencji oznaczenie „FP” obejmuje fakturę, o której mowa w art. 106h ust. 1 ustawy, oraz fakturę elektroniczną i fakturę w postaci papierowej wystawione przy użyciu kas rejestrujących."
-
-[[podstawa]]
-eli = "DU/2025/1800"
-jednostka = "zał. 1 cz. II"
-cytat = "jest wykazywany w ewidencji, o ile został on nadany i nastąpiło to do dnia przesłania ewidencji"
-
-[[podstawa]]
-eli = "DU/2025/1800"
-jednostka = "§ 11 ust. 8 pkt 2 lit. a"
-cytat = "„DI” – dowód inny niż faktura"
-
-[[podstawa]]
-eli = "DU/2025/1800"
-jednostka = "§ 10 ust. 5 pkt 2 lit. b"
-cytat = "„RO” – zbiorczy dowód sprzedaży z kas rejestrujących"
-
-[[podstawa]]
-eli = "DU/2025/1800"
-jednostka = "§ 10 ust. 5 pkt 2 lit. c"
-cytat = "„WEW” – dowód wewnętrzny"
-
-[[podstawa]]
-eli = "DU/2025/1800"
-jednostka = "§ 11 ust. 8 pkt 2 lit. b"
-cytat = "„VAT RR” – faktura VAT RR potwierdzająca nabycie produktów rolnych"
-
-[[podstawa]]
-eli = "DU/2025/1800"
-jednostka = "§ 11 ust. 8 pkt 1 lit. c"
-cytat = "„MK” – faktura wystawiona przez podatnika będącego dostawcą lub usługodawcą, który wybrał metodę kasową rozliczeń określoną w art. 21 ustawy"
-
-[[podstawa]]
-eli = "DU/2021/1179"
-jednostka = "zał. 1"
-cytat = "towarów, o których mowa w art. 103 ust. 5aa ustawy – oznaczenie „GTU_02”"
-
-[[rachunek]]
-krok = "okno"
-dzialanie = "przyjmij"
-z = ["okres.przed_ksef"]
-wynik = true
-podstawy = []
-
-[[rachunek]]
-krok = "fp"
-dzialanie = "przyjmij"
-z = ["okres.fp_z_kasy"]
-wynik = false
-podstawy = []
 
 [[rachunek]]
 krok = "typ"
 dzialanie = "ustal"
-z = ["dane.rodzaj", "dane.kierunek", "dane.faktura_z_kasy", "okres.fp_z_kasy"]
+z = ["dane.strona", "dane.dowod", "dane.faktura_z_kasy"]
 wynik = "BRAK"
-podstawy = [1, 2, 5, 6, 7]
+podstawy = [3]
 
 [[rachunek]]
 krok = "imp"
 dzialanie = "ustal"
-z = ["dane.kierunek", "dane.rodzaj"]
+z = ["dane.strona", "dane.dowod"]
 wynik = false
 podstawy = [4]
 
 [[rachunek]]
 krok = "mk"
 dzialanie = "ustal"
-z = ["dane.kierunek"]
+z = ["dane.strona", "dane.metoda_kasowa_sprzedawcy"]
 wynik = false
-podstawy = [8]
+podstawy = [5]
 
 [[rachunek]]
-krok = "wykazac_gtu"
+krok = "tp"
 dzialanie = "ustal"
-z = ["dane.rodzaj", "dane.kierunek"]
+z = ["dane.strona", "dane.dowod", "dane.powiazanie", "dane.tylko_skarb_panstwa"]
 wynik = false
-podstawy = [9]
+podstawy = [1, 2]
 
 [ustalenia]
+znacznik = "BFK"
 typ = "BRAK"
 imp = false
 mk = false
+tp = false
 
 [autor]
 sesja = "317-E29-VatA"

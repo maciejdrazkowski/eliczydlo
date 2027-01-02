@@ -363,6 +363,17 @@ def _pole_formularza(
     )
 
 
+def _pola_dataklasy(
+    k: Kontekst, pole: PoleWejscia, typy: Mapping[str, object], wartosci: Mapping[str, str], dzien: date
+) -> tuple[Pole, ...]:
+    # Pojedyncza dataklasa (np. adres) to zwykłe pola `nazwa.pole` w sekcji swojego pola, tak jak przyjmuje je POST
+    typy_podpol = typy_pol(cast("type", _rozpakuj(typy[pole.nazwa])[0]))
+    return tuple(
+        _pole_formularza(k, sub, typy_podpol[sub.nazwa], wartosci, dzien, f"{pole.nazwa}.{sub.nazwa}")
+        for sub in pole.pozycje
+    )
+
+
 def _tabela_pol(
     k: Kontekst, pole: PoleWejscia, typy: Mapping[str, object], wartosci: Mapping[str, str], dzien: date
 ) -> TabelaPol:
@@ -392,14 +403,19 @@ def formularz_operacji(k: Kontekst, op: OperacjaRejestru, stan: StanEkranu) -> F
     for pole in op.pola:
         if cechy is not None and not pole.gdy.pasuje(cechy):
             continue
-        if pole.pozycje:
+        if pole.pozycje and typing.get_origin(_rozpakuj(typy[pole.nazwa])[0]) is tuple:
             czesci.append(_tabela_pol(k, pole, typy, wartosci, dzien))
             continue
-        widoczne = _pole_formularza(k, pole, typy[pole.nazwa], wartosci, dzien, pole.nazwa)
-        if czesci and isinstance(czesci[-1], tuple) and czesci[-1][0] == pole.sekcja:
-            czesci[-1][1].append(widoczne)
-        else:
-            czesci.append((pole.sekcja, [widoczne]))
+        widoczne_pola = (
+            _pola_dataklasy(k, pole, typy, wartosci, dzien)
+            if pole.pozycje
+            else (_pole_formularza(k, pole, typy[pole.nazwa], wartosci, dzien, pole.nazwa),)
+        )
+        for widoczne in widoczne_pola:
+            if czesci and isinstance(czesci[-1], tuple) and czesci[-1][0] == pole.sekcja:
+                czesci[-1][1].append(widoczne)
+            else:
+                czesci.append((pole.sekcja, [widoczne]))
     adres = adres_operacji(op.klucz)
     identyfikator = "formularz-" + op.klucz.replace(".", "-")
     if op.skutek is Skutek.ODCZYT:
@@ -448,7 +464,11 @@ def _zbierz_miesiace(pola: tuple[PoleWejscia, ...], typy: Mapping[str, object], 
         nazwa = prefiks + pole.nazwa
         if pole.pozycje:
             element, _ = _rozpakuj(typy[pole.nazwa])
-            _zbierz_miesiace(pole.pozycje, typy_pol(cast("type", typing.get_args(element)[0])), nazwa + ".*.", wynik)
+            if typing.get_origin(element) is tuple:
+                _zbierz_miesiace(pole.pozycje, typy_pol(cast("type", typing.get_args(element)[0])), nazwa + ".*.", wynik)
+            else:
+                # Pojedyncza dataklasa idzie pod `nazwa.pole`, bez numeru pozycji
+                _zbierz_miesiace(pole.pozycje, typy_pol(cast("type", element)), nazwa + ".", wynik)
         elif _rozpakuj(typy[pole.nazwa])[0] is Okres:
             wynik.add(nazwa)
 

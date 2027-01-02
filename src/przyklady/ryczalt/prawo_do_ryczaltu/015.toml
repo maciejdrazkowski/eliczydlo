@@ -53,3 +53,18 @@ podstawy = [1, 2]
 [autor]
 sesja = "208-R1-PrzykladyRyczalt"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B14"
+dzien = 2027-01-02
+skrot = "b1e31ab1ff079f4a9123d79636e5eaa6e993a93769b1324acc6e5eeed69e9425"
+podstawy = ["DU/1998/930 art. 6 ust. 4 pkt 1", "DU/1998/930 art. 4 ust. 2"]
+rachunek = "Brak przychodu z poprzedniego roku (samodzielnego i spółki): limitu nie da się sprawdzić."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.brak_przychodu_roku"
+pole = "przychod_samodzielny"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 6 ust. 4 pkt 1 lit. a; DU/1998/930 art. 6 ust. 4 pkt 1 lit. b. Tylko drugi rachunek podaje: DU/1998/930 art. 4 ust. 2; DU/1998/930 art. 6 ust. 4 pkt 1."

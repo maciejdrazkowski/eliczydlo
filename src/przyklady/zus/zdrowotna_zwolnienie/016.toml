@@ -1,0 +1,73 @@
+opis = "Maj 2026, liniowy: zasiłek macierzyński 1000,01 zł ponad próg świadczenia rodzicielskiego 1000 zł; brak zwolnienia z art. 82 ust. 9a."
+na_dzien = 2026-05-31
+brak = ["swiadczenie", "podstawa_etatu", "przychod"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+zasilek = "1000.01"
+stopien = "BRAK"
+
+[dane.miesiac]
+od = 2026-05-01
+do = 2026-05-31
+
+[[pominiete]]
+pole = "miesiac"
+powod = "Miesiąc wyznacza dzień odczytu progu świadczenia rodzicielskiego, nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "stopien"
+powod = "Bez zwolnienia z ust. 9a warunek stopnia niepełnosprawności nie wchodzi do rachunku przy braku świadczenia i stopnia BRAK."
+podstawy = []
+
+[[fakt]]
+id = "prog"
+klucz = "rdzen.swiadczenie_rodzicielskie"
+wartosc = "1000"
+dzien = 2026-05-01
+podstawy = [2]
+
+[[rachunek]]
+krok = "zasilek_w_limicie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.zasilek", "fakt.prog"]
+wynik = false
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "zwolnienie"
+dzialanie = "ustal"
+z = ["krok.zasilek_w_limicie"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "zwolnienie_przepis"
+dzialanie = "ustal"
+z = ["krok.zwolnienie"]
+wynik = "nie dotyczy"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 82 ust. 9a"
+cytat = "Składka na ubezpieczenie zdrowotne nie jest opłacana przez osobę, której zasiłek macierzyński nie przekracza miesięcznie kwoty świadczenia rodzicielskiego, o którym mowa w przepisach o świadczeniach rodzinnych, od tytułu do objęcia obowiązkiem ubezpieczenia zdrowotnego, o którym mowa w art. 66 ust. 1 pkt 1 lit. c, lub tytułu, o którym mowa w art. 66 ust. 1 pkt 1a."
+
+[[podstawa]]
+eli = "DU/2003/2255"
+jednostka = "art. 17c ust. 5"
+cytat = "Świadczenie rodzicielskie przysługuje w wysokości 1000,00 zł miesięcznie, z uwzględnieniem ust. 6."
+
+[ustalenia]
+zwolnienie = false
+zwolnienie_przepis = "nie dotyczy"
+
+[autor]
+sesja = "336-E45-Zus"
+dzien = 2027-01-02

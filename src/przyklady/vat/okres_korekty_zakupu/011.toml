@@ -1,4 +1,4 @@
-opis = "ZMNIEJSZENIE, wystawiona 16.05.2025, otrzymana 20.05.2025, uzgodniono i spełniono 16.05.2025: najstarszy okres."
+opis = "ZMNIEJSZENIE, wystawiona 16.05.2025, otrzymana 20.05.2025, uzgodniono i spełniono 16.05.2025: dawne brzmienie, najstarszy okres."
 na_dzien = 2025-05-16
 brak = ["dzien_przyczyny"]
 
@@ -9,7 +9,7 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
-rodzaj = "ZMNIEJSZENIE"
+kierunek = "ZMNIEJSZENIE"
 wystawiono = 2025-05-16
 otrzymano = 2025-05-20
 prawo_do_odliczenia = true
@@ -17,26 +17,20 @@ odliczono_oryginal = true
 warunki_uzgodniono = 2025-05-16
 warunki_spelniono = 2025-05-16
 
-[[okres]]
-id = "stare_brzmienie"
-klucz = "vat.korekta_stare_brzmienie"
-wartosc = true
-podstawy = [2]
-
 [[podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 86 ust. 19a"
 cytat = "nabywca towaru lub usługi jest obowiązany do zmniejszenia kwoty podatku naliczonego w rozliczeniu za okres, w którym otrzymał fakturę korygującą"
 
 [[podstawa]]
+eli = "DU/2021/2076"
+jednostka = "art. 1 pkt 4 lit. a"
+cytat = "w rozliczeniu za okres, w którym warunki obniżenia podstawy opodatkowania dla dostawy towarów lub świadczenia usług lub kwoty podatku wykazanego na fakturze zostały uzgodnione z dostawcą towarów lub usługodawcą"
+
+[[podstawa]]
 eli = "DU/2023/1598"
 jednostka = "art. 11"
 cytat = "Do faktur korygujących wystawionych przed dniem wejścia w życie niniejszej ustawy stosuje się przepisy art. 29a i art. 86 ustawy zmienianej w art. 1, w brzmieniu dotychczasowym."
-
-[[podstawa]]
-eli = "DU/2021/2076"
-jednostka = "art. 1 pkt 4 lit. a"
-cytat = "nabywca towaru lub usługi jest obowiązany do zmniejszenia kwoty podatku naliczonego w rozliczeniu za okres, w którym te warunki zostały spełnione"
 
 [[rachunek]]
 krok = "prawo"
@@ -46,17 +40,10 @@ wynik = true
 podstawy = []
 
 [[rachunek]]
-krok = "rodzaj"
+krok = "odliczono"
 dzialanie = "przyjmij"
-z = ["dane.rodzaj"]
-wynik = "ZMNIEJSZENIE"
-podstawy = []
-
-[[rachunek]]
-krok = "wystawiono"
-dzialanie = "przyjmij"
-z = ["dane.wystawiono"]
-wynik = 2025-05-16
+z = ["dane.odliczono_oryginal"]
+wynik = true
 podstawy = []
 
 [[rachunek]]
@@ -67,18 +54,25 @@ wynik = 2025-05-20
 podstawy = []
 
 [[rachunek]]
-krok = "stare"
-dzialanie = "przyjmij"
-z = ["okres.stare_brzmienie"]
+krok = "korekta"
+dzialanie = "ustal"
+z = ["krok.prawo"]
 wynik = true
-podstawy = []
+podstawy = [1]
 
 [[rachunek]]
-krok = "odliczono"
-dzialanie = "przyjmij"
-z = ["dane.odliczono_oryginal"]
-wynik = true
-podstawy = []
+krok = "kierunek"
+dzialanie = "ustal"
+z = ["dane.kierunek"]
+wynik = "zmniejsza"
+podstawy = [1]
+
+[[rachunek]]
+krok = "razem_z_odliczeniem"
+dzialanie = "ustal"
+z = ["krok.odliczono"]
+wynik = false
+podstawy = [1]
 
 [[rachunek]]
 krok = "uzgodniono"
@@ -95,35 +89,27 @@ wynik = 2025-05-16
 podstawy = []
 
 [[rachunek]]
-krok = "korekta"
-dzialanie = "ustal"
-z = ["krok.prawo"]
-wynik = true
-podstawy = [3]
-
-[[rachunek]]
-krok = "razem_z_odliczeniem"
-dzialanie = "ustal"
-z = ["krok.odliczono"]
+krok = "spelniono_pozniej"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["krok.spelniono", "krok.uzgodniono"]
 wynik = false
-podstawy = [3]
-
-[[rachunek]]
-krok = "pozniejszy"
-dzialanie = "porownaj_dni:NIE_MNIEJSZE"
-z = ["dane.warunki_spelniono", "dane.warunki_uzgodniono"]
-wynik = true
-podstawy = [3]
+podstawy = [2]
 
 [[rachunek]]
 krok = "dzien_ujecia"
 dzialanie = "ustal"
-z = ["krok.spelniono", "krok.uzgodniono", "krok.pozniejszy"]
+z = ["krok.spelniono", "krok.uzgodniono"]
 wynik = 2025-05-16
-podstawy = [3]
+podstawy = [2, 3]
+
+[[pominiete]]
+pole = "wystawiono"
+powod = "nie wchodzi do rachunku przy tym rodzaju dowodu"
+podstawy = []
 
 [ustalenia]
 korekta = true
+kierunek = "zmniejsza"
 razem_z_odliczeniem = false
 dzien_ujecia = 2025-05-16
 

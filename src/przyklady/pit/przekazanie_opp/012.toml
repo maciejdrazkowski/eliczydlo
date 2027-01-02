@@ -31,3 +31,18 @@ podstawy = []
 [autor]
 sesja = "264-E12-Pit-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B10"
+dzien = 2027-01-02
+skrot = "fc7ec43f82e4d078dd63588273928720ba1fb744604faee50a603dd791c7b9ff"
+podstawy = ["DU/1991/350 art. 45c ust. 1", "DU/1991/350 art. 45c ust. 3"]
+rachunek = "kwota ujemna: program jej nie przyjmuje"
+
+[sprawdzenie.odmowa]
+kod = "pit.kwota_ujemna"
+pole = "wskazana_kwota"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 45c ust. 1; DU/1991/350 art. 45c ust. 3."

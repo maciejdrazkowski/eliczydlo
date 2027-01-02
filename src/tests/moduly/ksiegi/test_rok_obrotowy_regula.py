@@ -93,7 +93,7 @@ def test_1_1_zwykly_rok_od_1_stycznia_dwanascie_miesiecy_zgodny() -> None:
 def test_1_2_zwykly_rok_zle_granice_do() -> None:
     blad = _odmowa(date(2027, 1, 1), date(2027, 12, 30), RodzajOkresu.ZWYKLY)
     assert blad.kod == "ksiegi.zle_granice_roku"
-    assert blad.pole == "do"
+    assert blad.pole == "okres.do"
     assert "31.12.2027" in blad.komunikat
 
 
@@ -134,7 +134,7 @@ def test_1_7_pierwszy_rok_laczony_od_przed_druga_polowa_nie_druga_polowa() -> No
         przyjety_od=date(2027, 1, 1),
     )
     assert blad.kod == "ksiegi.nie_druga_polowa"
-    assert blad.pole == "od"
+    assert blad.pole == "okres.od"
 
 
 def test_1_8_pierwszy_rok_laczony_spolka_cywilna_od_2_lipca_zgodny() -> None:
@@ -156,13 +156,13 @@ def test_1_9_rok_po_zmianie_dwadziescia_trzy_miesiace_zgodny() -> None:
 def test_1_10_rok_po_zmianie_dwadziescia_cztery_miesiace_zle_granice() -> None:
     blad = _odmowa(date(2027, 1, 1), date(2028, 12, 31), RodzajOkresu.PO_ZMIANIE)
     assert blad.kod == "ksiegi.zle_granice_roku"
-    assert blad.pole == "do"
+    assert blad.pole == "okres.do"
 
 
 def test_1_11_rok_po_zmianie_dwanascie_miesiecy_zle_granice() -> None:
     blad = _odmowa(date(2027, 1, 1), date(2027, 12, 31), RodzajOkresu.PO_ZMIANIE)
     assert blad.kod == "ksiegi.zle_granice_roku"
-    assert blad.pole == "do"
+    assert blad.pole == "okres.do"
 
 
 def test_1_12_koniec_ksiag_bez_podstawy_okres_pola() -> None:
@@ -221,7 +221,7 @@ def test_1_18_laczony_rok_od_poczatku_nastepnego_roku_nie_druga_polowa() -> None
         przyjety_od=date(2027, 1, 1),
     )
     assert blad.kod == "ksiegi.nie_druga_polowa"
-    assert blad.pole == "od"
+    assert blad.pole == "okres.od"
 
 
 def test_1_19_skrocenie_roku_bez_limitu_dwunastu_miesiecy_zgodne() -> None:
@@ -244,7 +244,7 @@ def test_1_20_skrocenie_roku_poza_pierwotnym_koncem_zle_granice() -> None:
         koniec_przed_skroceniem=date(2028, 12, 31),
     )
     assert blad.kod == "ksiegi.zle_granice_roku"
-    assert blad.pole == "do"
+    assert blad.pole == "okres.do"
 
 
 def test_1_21_pierwszy_rok_po_skroceniu_od_otwarcia_ksiag_zgodny() -> None:

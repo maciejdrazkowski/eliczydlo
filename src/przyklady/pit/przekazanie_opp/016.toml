@@ -30,3 +30,17 @@ podstawy = []
 [autor]
 sesja = "264-E12-Pit-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B10"
+dzien = 2027-01-02
+skrot = "622cbfd4b374921d05e725e3b214dd4d3b9987477b2668c544ac54a7c4039ced"
+podstawy = ["DU/1991/350 art. 45c ust. 1", "DU/1991/350 art. 45c ust. 3"]
+rachunek = "spółka z o.o.: PIT nie dotyczy"
+
+[sprawdzenie.odmowa]
+kod = "pit.podatnik_nie_osoba"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 45c ust. 1; DU/1991/350 art. 45c ust. 3."

@@ -30,3 +30,14 @@ dzien = 2027-01-02
 pole = "wylaczony"
 powod = "JDG nie składa sprawozdania, odmowa zapada przez formę, pole nie wchodzi do rachunku"
 podstawy = []
+
+[sprawdzenie]
+sesja = "B06"
+dzien = 2027-01-02
+skrot = "215810ae1d1f90dfeccafab496e4b8042474a2d6e4886b6b58de513e571b6809"
+podstawy = ["DU/2013/403 art. 13a ust. 1"]
+rachunek = "Nie zapisano, czy dane firmy są na liście Ministra Finansów. Wynik: odmowa."
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.sprawozdanie_brak_danych"
+pole = "na_liscie"

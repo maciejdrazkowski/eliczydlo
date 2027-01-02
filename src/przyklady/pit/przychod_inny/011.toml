@@ -59,3 +59,17 @@ jest_przychodem = true
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B11"
+dzien = 2027-01-02
+skrot = "4c7c354b2bc47b9d3b25118ab5a6b6bc678fe7672ed612ff06bcd8be3172415c"
+podstawy = ["DU/1991/350 art. 14 ust. 2 pkt 6"]
+rachunek = "700.00 - 0.00 = 700.00 (przedawnione zobowiązanie)"
+
+[sprawdzenie.wynik]
+"kwota" = "700.00"
+"przychod" = "700.00"
+
+[sprawdzenie.ustalenia]
+"jest_przychodem" = true

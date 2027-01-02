@@ -38,3 +38,14 @@ przychod_podatnika = "5000.00"
 [autor]
 sesja = "173-E5-PrzykladyRyczaltZus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B14"
+dzien = 2027-01-02
+skrot = "84cc1fedec43a72dfbfa2392e20869672a20c266964b0bdfb33b7088157c95ef"
+podstawy = ["DU/1998/930 art. 12 ust. 5"]
+rachunek = "10000.00 × 1 = 10000.00; 10000.00 / 2 = 5000.0000 → 5000.00"
+
+[sprawdzenie.wynik]
+"iloczyn_udzialu" = "10000.00"
+"przychod_podatnika" = "5000.00"

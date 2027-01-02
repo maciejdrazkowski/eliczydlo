@@ -39,3 +39,13 @@ podstawy = [1]
 [autor]
 sesja = "205-V1-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B16"
+dzien = 2027-01-02
+skrot = "c2a3ed43423e150c66f23149710e411692cf2a2c41fc9824efbdecc240df891e"
+podstawy = ["DU/2004/535 art. 113 ust. 1"]
+rachunek = "vat=CZYNNY: zwolnienie z limitu nie dotyczy."
+
+[sprawdzenie.odmowa]
+kod = "vat.limit_czynny"

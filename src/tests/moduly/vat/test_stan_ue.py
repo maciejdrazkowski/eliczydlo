@@ -188,7 +188,7 @@ def test_brak_rejestracji_vat_ue_odmawia(k: Kontekst) -> None:
     with pytest.raises(Odmowa) as blad:
         _pozycja(k, _dane(GrupaUe.WDT, ("100.00",), zarejestrowany_ue=False))
     assert blad.value.kod == "vat.ue_brak_rejestracji"
-    assert blad.value.pole == "miesiac"
+    assert blad.value.pole == "zarejestrowany_ue"
 
 
 def test_niewazny_numer_odmawia(k: Kontekst) -> None:

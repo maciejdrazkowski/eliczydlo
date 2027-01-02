@@ -44,7 +44,7 @@ def ostroznosc_zoo(r: Rachunek, d: DaneOstroznosci) -> Obliczenie:
             "ksiegi.ostroznosc_wymagana",
             "Ta jednostka nie może zrezygnować z zasady ostrożności.",
             "Odznacz rezygnację.",
-            pole="rezygnacja_z_ostroznosci",
+            pole="rezygnuje",
             przepisy=(UOR_7_2C_2,),
         )
     r.ustal(
@@ -68,7 +68,7 @@ def ostroznosc_osoby(r: Rachunek, d: DaneOstroznosci) -> Obliczenie:
             "ksiegi.ostroznosc_wymagana",
             "Ta jednostka nie może zrezygnować z zasady ostrożności.",
             "Odznacz rezygnację.",
-            pole="rezygnacja_z_ostroznosci",
+            pole="rezygnuje",
             przepisy=(UOR_7_2B,),
         )
     r.ustal(

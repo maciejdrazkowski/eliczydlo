@@ -47,7 +47,8 @@ def _ryzyko(r: Rachunek, d: DaneRachunku) -> bool:
         r, "dostawca_nieczynny", "Dostawca nie jest czynnym podatnikiem VAT", not d.dostawca_czynny, OP_117BA_1,
     ):
         return False
-    prog = r.przepis("rdzen.platnosc_przez_rachunek_prog")
+    # Art. 117ba § 3 pkt 1 wyłącza transakcje spoza art. 19 Prawa przedsiębiorców, czyli do 15 000 zł włącznie.
+    prog = r.przepis("pit.platnosc_prog_rachunku")
     wartosc = r.dana("wartosc_transakcji", "Wartość transakcji brutto", d.wartosc_transakcji, Jednostka.ZL)
     if r.porownaj(
         "do_progu", "Transakcja nie przekracza progu", wartosc, Relacja.NIE_WIEKSZE, prog, (OP_117BA_3_1,),
@@ -80,7 +81,7 @@ def _ryzyko(r: Rachunek, d: DaneRachunku) -> bool:
             przepisy=(OP_117BA_1,),
         )
     # Tu zostaje tylko „nie ma w wykazie”: zawiadomienie ZAW-NR w terminie od pierwszej zapłaty wyłącza ryzyko.
-    termin = r.termin("rdzen.termin_zawiadomienia_o_rachunku", d.pierwsza_zaplata, wersja_na=r.dzien)
+    termin = r.termin("rdzen.termin_zawiadomienia_o_rachunku", d.pierwsza_zaplata, wersja_na=r.dzien, jako="termin")
     w_terminie = d.zawiadomienie is not None and r.porownaj_dni(
         "zawiadomienie_w_terminie", "Zawiadomienie w terminie", d.zawiadomienie, Relacja.NIE_WIEKSZE, termin.dzien,
         (OP_117BA_3_2,),

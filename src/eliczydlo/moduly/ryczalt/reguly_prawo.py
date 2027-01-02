@@ -111,7 +111,7 @@ def prawo_do_ryczaltu(r: Rachunek, d: DanePrawa) -> Obliczenie:
             przepisy=(U_6_4_1A, U_6_4_1B),
         )
     if d.kurs is None or d.dzien_kursu is None:
-        raise _z_opisu(BRAK_KURSU, "kurs", (U_4_2,))
+        raise _z_opisu(BRAK_KURSU, "kurs" if d.kurs is None else "dzien_kursu", (U_4_2,))
 
     # Dzień kursu wynika z art. 4 ust. 2, więc kurs z innego dnia nie nadaje się do limitu.
     t = r.termin("ryczalt.dzien_kursu_limitu", d.poczatek_roku)

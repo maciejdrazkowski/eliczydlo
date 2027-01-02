@@ -5,7 +5,7 @@ brak = ["data_rezygnacji", "rozpoczecie"]
 [cechy]
 forma = "JDG"
 ksiega = "EWIDENCJA_RYCZALTU"
-opodatkowanie = "SKALA"
+opodatkowanie = "RYCZALT"
 vat = "CZYNNY"
 
 [dane]

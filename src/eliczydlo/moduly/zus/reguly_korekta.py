@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 
 from eliczydlo.moduly.zus.dane_korekta import DaneKorekty, PrzyczynaKorekty
-from eliczydlo.moduly.zus.podstawy import SUS_18_8A, SUS_41_6A, SUS_41_6B, SUS_47_3A
+from eliczydlo.moduly.zus.podstawy import SUS_18_8A, SUS_41_6A, SUS_41_6B, SUS_47_3, SUS_47_3A
 from eliczydlo.silnik.kwoty import Jednostka
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno
@@ -59,13 +59,13 @@ def _korekta(r: Rachunek, d: DaneKorekty) -> Obliczenie:
         "Różnica przekracza próg albo podstawa jest zadeklarowana.",
         (SUS_41_6A, SUS_41_6B),
     )
-    # Gdy korekta dotyczy tylko danych z deklaracji, raport imienny się nie składa.
+    # Gdy korekta dotyczy tylko danych z deklaracji, raport imienny się nie składa. Art. 47 ust. 3 wymaga raportu razem z deklaracją, a ust. 3a zwalnia z niego przy zmianie tylko w deklaracji.
     r.ustal(
         "raport_korygujacy",
         "Raport korygujący",
         not d.tylko_deklaracja,
         "Przy zmianie tylko w deklaracji raportu nie składa się.",
-        (SUS_47_3A,),
+        (SUS_47_3, SUS_47_3A),
     )
     # Kontrola ma dłuższy termin, bo liczy się od protokołu, a nie od stwierdzenia w firmie.
     klucz = KLUCZ_TERMINU_PO_KONTROLI if d.przyczyna is PrzyczynaKorekty.KONTROLA else KLUCZ_TERMINU

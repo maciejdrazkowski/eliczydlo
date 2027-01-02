@@ -1,6 +1,16 @@
 opis = "Podatek 1 640,01: różnica 1 359,99 to abolicja."
 na_dzien = 2026-12-31
 
+[[pominiete]]
+pole = "limit_malzonkow"
+powod = "Oświadczenie małżonków wybiera limit z faktu, a nie wchodzi do kwoty."
+podstawy = []
+
+[[pominiete]]
+pole = "rok"
+powod = "Rok podatkowy wyznacza dzień przykładu, a nie wchodzi do kwoty."
+podstawy = []
+
 [cechy]
 forma = "JDG"
 ksiega = "EWIDENCJA_RYCZALTU"
@@ -55,32 +65,159 @@ podstawy = [3]
 id = "powiazany"
 klucz = "ryczalt.punkt4_powiazany"
 wartosc = false
-podstawy = [4]
+podstawy = [7]
 
 [[podstawa]]
 eli = "DU/1998/930"
 jednostka = "art. 12 ust. 1 pkt 4"
-cytat = "8,5 % przychodów do kwoty 100 000 zł oraz 12,5 % przychodów od nadwyżki ponad kwotę 100 000 zł"
+cytat = "8,5 % przychodów do kwoty 100 000 zł oraz 12,5 % przychodów od nadwyżki ponad kwotę 100 000 zł z tytułu:"
 
 [[podstawa]]
 eli = "DU/1998/930"
 jednostka = "art. 12 ust. 13"
-cytat = "W przypadku małżonków, którzy złożyli oświadczenie określone w ust. 6"
+cytat = "W przypadku małżonków, którzy złożyli oświadczenie określone w ust. 6, kwota przychodów, o której mowa w ust. 1 pkt 4, wynosi 200 000 zł."
 
 [[podstawa]]
 eli = "DU/1991/350"
 jednostka = "art. 27g ust. 2"
-cytat = "Odliczenie to nie może jednak przekroczyć kwoty 1360 zł."
+cytat = "Odliczeniu podlega kwota stanowiąca różnicę między podatkiem obliczonym zgodnie z art. 27 ust. 9 albo 9a a kwotą podatku obliczonego od dochodów ze źródeł, o których mowa w ust. 1, przy zastosowaniu do tych dochodów zasad określonych w art. 27 ust. 8. Odliczenie to nie może jednak przekroczyć kwoty 1360 zł."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27 ust. 8"
+cytat = "dochody te łączy się z dochodami osiągniętymi na terytorium Rzeczypospolitej Polskiej. W tym przypadku od podatku obliczonego od łącznej sumy dochodów odlicza się kwotę równą podatkowi dochodowemu zapłaconemu w obcym państwie."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27 ust. 9"
+cytat = "Odliczenie to nie może jednak przekroczyć tej części podatku obliczonego przed dokonaniem odliczenia, która proporcjonalnie przypada na dochód uzyskany w obcym państwie."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27g ust. 1"
+cytat = "ma prawo odliczyć od podatku dochodowego, obliczonego zgodnie z art. 27, kwotę obliczoną zgodnie z ust. 2."
 
 [[podstawa]]
 eli = "DU/2026/1585"
 jednostka = "art. 4 ust. 1"
 cytat = "Przepisy ustaw zmienianych w art. 1 i art. 3, w brzmieniu nadanym niniejszą ustawą, stosuje się do dochodów (przychodów) uzyskanych od dnia 1 stycznia 2027 r."
 
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.ryczalt"]
+wynik = "0.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "doliczenie.D"
+dzialanie = "zero"
+z = ["dane.punkt4_dzialalnosci"]
+wynik = "0.00"
+podstawy = [4]
+
+[[rachunek]]
+krok = "doliczenie.N"
+dzialanie = "zero"
+z = ["dane.punkt4_najmu"]
+wynik = "0.00"
+podstawy = [4]
+
+[[rachunek]]
+krok = "doliczenie"
+dzialanie = "suma"
+z = ["krok.doliczenie.D", "krok.doliczenie.N"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "przychod.X.D"
+dzialanie = "przyjmij"
+z = ["dane.kraje.0.przychod"]
+wynik = "30000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "udzial.X.D"
+dzialanie = "iloraz"
+z = ["krok.przychod.X.D", "dane.przychod_razem"]
+wynik = "0.30"
+podstawy = []
+
+[[rachunek]]
+krok = "granica.X.D"
+dzialanie = "iloczyn"
+z = ["dane.ryczalt", "krok.udzial.X.D"]
+wynik = "3000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "podatek.X.D"
+dzialanie = "przyjmij"
+z = ["dane.kraje.0.podatek_zaplacony"]
+wynik = "1640.01"
+podstawy = []
+
+[[rachunek]]
+krok = "odliczenie.X.D"
+dzialanie = "mniejsza"
+z = ["krok.podatek.X.D", "krok.granica.X.D"]
+wynik = "1640.01"
+podstawy = [5]
+
+[[rachunek]]
+krok = "roznica.X.D"
+dzialanie = "roznica"
+z = ["krok.granica.X.D", "krok.odliczenie.X.D"]
+wynik = "1359.99"
+podstawy = []
+
+[[rachunek]]
+krok = "odliczenie_zagraniczne"
+dzialanie = "suma"
+z = ["krok.odliczenie.X.D"]
+wynik = "1640.01"
+podstawy = []
+
+[[rachunek]]
+krok = "suma_roznic"
+dzialanie = "suma"
+z = ["krok.roznica.X.D"]
+wynik = "1359.99"
+podstawy = []
+
+[[rachunek]]
+krok = "roznica_do_ulgi"
+dzialanie = "roznica"
+z = ["krok.suma_roznic", "krok.doliczenie.D"]
+wynik = "1359.99"
+podstawy = [6]
+
+[[rachunek]]
+krok = "roznica_nieujemna"
+dzialanie = "wieksza"
+z = ["krok.roznica_do_ulgi", "krok.zero"]
+wynik = "1359.99"
+podstawy = []
+
+[[rachunek]]
+krok = "limit_ulgi"
+dzialanie = "przyjmij"
+z = ["fakt.ulga"]
+wynik = "1360.00"
+podstawy = []
+
+[[rachunek]]
+krok = "abolicja"
+dzialanie = "mniejsza"
+z = ["krok.roznica_nieujemna", "krok.limit_ulgi"]
+wynik = "1359.99"
+podstawy = [3]
+
 [wynik]
-"doliczenie" = "0.00"
-"odliczenie_zagraniczne" = "1640.01"
-"abolicja" = "1359.99"
+doliczenie = "0.00"
+odliczenie_zagraniczne = "1640.01"
+abolicja = "1359.99"
 
 [autor]
 sesja = "306-E26-RyczaltC"

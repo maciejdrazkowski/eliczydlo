@@ -2,7 +2,7 @@ pytanie = "Ile wynoszą zyski niepodzielone, zyski odniesione na kapitały i str
 dzien = "koniec_roku_podatkowego"
 
 [pola]
-lata = "lata zysku i strat spółki, jeden wpis na rok, od najstarszego; wpis z na_ryczalcie = false to rok sprzed ryczałtu"
+lata = "lata zysku i strat spółki, jeden wpis na rok, od najstarszego; wpis z na_ryczalcie = false to rok sprzed ryczałtu. strata_pokryta to całe pokrycie straty tego roku, także z zysku późniejszego roku ryczałtu (art. 28m ust. 1 pkt 1 lit. b), bo strata niepokryta to strata minus strata_pokryta"
 rozdysponowane_po_ryczalcie = "suma dochodu rozdysponowanego po ryczałcie, odejmowana od zysków niepodzielonych z lat ryczałtu; zero, gdy takich pozycji nie ma"
 
 [kwoty]

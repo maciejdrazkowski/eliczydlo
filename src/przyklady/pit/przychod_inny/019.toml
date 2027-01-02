@@ -59,3 +59,21 @@ jest_przychodem = true
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B11"
+dzien = 2027-01-02
+skrot = "2de3476c01a8efab4c2dc04005d0525bdd2ef59ac8946d3b1c8dece0d37b31bb"
+podstawy = ["DU/1991/350 art. 14 ust. 2 pkt 10 lit. a", "DU/1997/926 art. 63 § 1"]
+rachunek = "15.00 -> 15 (zaokrąglenie do pełnych złotych)"
+
+[sprawdzenie.wynik]
+"kwota" = "15.00"
+"przychod" = "15.00"
+
+[sprawdzenie.ustalenia]
+"jest_przychodem" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 14 ust. 2 pkt 10. Tylko drugi rachunek podaje: DU/1991/350 art. 14 ust. 2 pkt 10 lit. a; DU/1997/926 art. 63 § 1."

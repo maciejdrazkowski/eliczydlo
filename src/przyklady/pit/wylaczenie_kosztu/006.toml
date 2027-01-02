@@ -53,3 +53,16 @@ jest_kosztem = true
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B12"
+dzien = 2027-01-02
+skrot = "073db75b707ef5bce0dc7fc91daa9a7da8bc072c76302faa382167da0cdb3467"
+podstawy = ["DU/1991/350 art. 23 ust. 1 pkt 33"]
+rachunek = "800.00 (inwestycja_trwa = false); pkt 33 nie wyłącza → koszt 800.00"
+
+[sprawdzenie.wynik]
+"koszt" = "800.00"
+
+[sprawdzenie.ustalenia]
+"jest_kosztem" = true

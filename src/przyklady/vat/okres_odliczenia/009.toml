@@ -32,3 +32,14 @@ podstawy = [2]
 [autor]
 sesja = "206-V2-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B16"
+dzien = 2027-01-02
+skrot = "5b5879e5d561a9b15b51d060e6ead227a4e50db6017c291eb415a30b0f2dabac"
+podstawy = ["DU/2004/535 art. 86 ust. 1", "DU/2004/535 art. 88 ust. 1"]
+rachunek = "Brak pola odliczenie_dozwolone: nie wiadomo, czy zakaz z art. 88 ust. 1 obejmuje zakup."
+
+[sprawdzenie.odmowa]
+kod = "vat.brak_odpowiedzi_o_zakazie"
+pole = "odliczenie_dozwolone"

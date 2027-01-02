@@ -64,6 +64,8 @@ class RokKapitalu:
     pokrycie_strat_sprzed: Decimal
     pokrycie_innych_strat: Decimal
     na_kapitaly: Decimal
+    # Całe pokrycie straty tego roku, także z zysku późniejszych lat ryczałtu (art. 28m ust. 1 pkt 1 lit. b).
+    # Strata niepokryta to strata minus strata_pokryta.
     strata_pokryta: Decimal
 
 

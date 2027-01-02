@@ -47,3 +47,13 @@ podstawy = []
 [autor]
 sesja = "267-E15-Ord-Korekty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B07"
+dzien = 2027-01-02
+skrot = "9fdd4926879fe37d1fb351d9ded57d3f52433193baaff49768a9214247276532"
+podstawy = []
+rachunek = "Spółka z o.o. płaci CIT, a nie PIT, więc reguła zwrotu nie liczy terminu."
+
+[sprawdzenie.odmowa]
+kod = "pit.podatnik_nie_osoba"

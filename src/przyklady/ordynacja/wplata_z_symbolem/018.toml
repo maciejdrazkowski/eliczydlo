@@ -21,32 +21,26 @@ od = 2027-01-01
 do = 2027-01-31
 
 [[fakt]]
-id = "symbol"
-klucz = "place.tytul_wplaty/pit_4r/symbol"
-wartosc = "PIT-4R"
-podstawy = [1]
-
-[[fakt]]
 id = "bank"
-klucz = "ordynacja.mikrorachunek_czesci/bank/symbol"
-wartosc = "10100071"
+klucz = "ordynacja.mikrorachunek_czesci"
+wartosc = "bank"
 podstawy = [3]
 
 [[fakt]]
 id = "uzupelnienie"
-klucz = "ordynacja.mikrorachunek_czesci/uzupelnienie/symbol"
-wartosc = "222"
+klucz = "ordynacja.mikrorachunek_czesci"
+wartosc = "uzupelnienie"
 podstawy = [3]
 
 [[fakt]]
 id = "typ"
-klucz = "ordynacja.mikrorachunek_czesci/nip/symbol"
-wartosc = "2"
+klucz = "ordynacja.mikrorachunek_czesci"
+wartosc = "nip"
 podstawy = [5]
 
 [[podstawa]]
 eli = "DU/2026/1510"
-jednostka = "załącznik, część II lp. 2"
+jednostka = "załącznik"
 cytat = "wynikający z obowiązku zapłaty zaliczek na podatek dochodowy dokonywanej"
 
 [[podstawa]]
@@ -72,7 +66,7 @@ cytat = "numer PESEL, to należy wpisać P"
 [[rachunek]]
 krok = "symbol"
 dzialanie = "ustal"
-z = ["dane.symbol", "dane.zaplata", "fakt.symbol"]
+z = ["dane.symbol", "dane.zaplata"]
 wynik = "PIT-4R"
 podstawy = [1]
 

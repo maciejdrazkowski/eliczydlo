@@ -57,3 +57,18 @@ dzien = 2027-01-02
 [ustalenia]
 zachowany = true
 dzien_pisma = 2026-04-27
+
+[sprawdzenie]
+sesja = "B07"
+dzien = 2027-01-02
+skrot = "09acb9ad72c6c2ffac6d268102a8c81a0a783da7c8cee5146e9d979e397fc4c1"
+podstawy = ["DU/1997/926 art. 12 § 6 pkt 1", "DU/2020/2320 art. 41 ust. 1"]
+rachunek = "E_DORECZENIA: wysłano 2026-04-27 = termin 2026-04-27, dowód otrzymania true; wysłanie przed upływem terminu przy dowodzie zachowuje termin (art. 12 § 6 pkt 1)."
+
+[sprawdzenie.ustalenia]
+"zachowany" = true
+"dzien_pisma" = 2026-04-27
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2020/2320 art. 41. Tylko drugi rachunek podaje: DU/2020/2320 art. 41 ust. 1."

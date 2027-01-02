@@ -1,4 +1,4 @@
-opis = "Forma z 2025 roku to liniowy, bez oświadczeń i bez przychodu: liniowy obowiązuje dalej."
+opis = "Liniowy w 2025 roku, bez przychodu i oświadczeń w 2026: liniowy obowiązuje dalej."
 na_dzien = 2026-12-31
 brak = ["pierwszy_przychod", "usluga_dla_pracodawcy"]
 
@@ -11,8 +11,8 @@ vat = "CZYNNY"
 [dane]
 rok = "2026"
 zrodlo = "DZIALALNOSC"
-oswiadczenia = []
 forma_poprzedniego_roku = "LINIOWY"
+oswiadczenia = []
 
 [[podstawa]]
 eli = "DU/1991/350"
@@ -21,22 +21,17 @@ cytat = "Podatnicy mogą wybrać sposób opodatkowania dochodów z pozarolniczej
 
 [[podstawa]]
 eli = "DU/1991/350"
-jednostka = "art. 9a ust. 1"
-cytat = "Dochody osiągnięte przez podatników ze źródła, o którym mowa w art. 10 ust. 1 pkt 3, są opodatkowane na zasadach określonych w art. 27, z zastrzeżeniem ust. 2 i 3, chyba że podatnicy złożą właściwemu naczelnikowi urzędu skarbowego sporządzone na piśmie oświadczenie o zastosowaniu opodatkowania w formie ryczałtu od przychodów ewidencjonowanych określonego w ustawie o zryczałtowanym podatku dochodowym."
-
-[[podstawa]]
-eli = "DU/1991/350"
 jednostka = "art. 9a ust. 3"
-cytat = "podatnik ten traci w roku podatkowym prawo do opodatkowania w sposób określony w art. 30c i jest obowiązany do wpłacenia zaliczek od dochodu osiągniętego od początku roku, obliczonych przy zastosowaniu skali podatkowej, o której mowa w art. 27 ust. 1"
+cytat = "Jeżeli podatnik, który wybrał sposób opodatkowania, o którym mowa w ust. 2, uzyska z działalności gospodarczej prowadzonej samodzielnie lub z tytułu prawa do udziału w zysku spółki niebędącej osobą prawną przychody ze świadczenia usług na rzecz byłego lub obecnego pracodawcy, odpowiadających czynnościom, które podatnik lub co najmniej jeden ze wspólników:"
 
 [[pominiete]]
 pole = "rok"
-powod = "Rok wyboru jest w dacie zdarzeń; do rachunku nie wchodzi osobno."
+powod = "rok wyboru jest w dacie zdarzeń; do wyniku nie wchodzi osobno"
 podstawy = []
 
 [[pominiete]]
 pole = "oswiadczenia"
-powod = "Dana nie wchodzi do rachunku w tym stanie faktycznym."
+powod = "brak oświadczeń w roku: forma wynika z poprzedniego roku albo ze skali"
 podstawy = []
 
 [[rachunek]]
@@ -47,25 +42,18 @@ wynik = false
 podstawy = [1]
 
 [[rachunek]]
-krok = "forma_przed_utrata"
-dzialanie = "ustal"
-z = ["dane.forma_poprzedniego_roku"]
-wynik = "LINIOWY"
-podstawy = [2, 1]
-
-[[rachunek]]
 krok = "utrata_liniowego"
 dzialanie = "ustal"
-z = ["krok.forma_przed_utrata"]
+z = ["dane.zrodlo"]
 wynik = false
-podstawy = [3]
+podstawy = [2]
 
 [[rachunek]]
 krok = "forma"
 dzialanie = "ustal"
-z = ["krok.forma_przed_utrata", "krok.utrata_liniowego"]
+z = ["dane.forma_poprzedniego_roku"]
 wynik = "LINIOWY"
-podstawy = [2, 1]
+podstawy = [1]
 
 [ustalenia]
 spoznione = false

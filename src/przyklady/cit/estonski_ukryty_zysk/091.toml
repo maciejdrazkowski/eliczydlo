@@ -54,3 +54,17 @@ podstawy = []
 [autor]
 sesja = "300-E20-CitEst1"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B02"
+dzien = 2027-01-02
+skrot = "f4b11b973006afd33eb6ef7094ba0a3d373213573ea73cf0e5efcc5bbaebf7c3"
+podstawy = ["DU/1992/86 art. 28j ust. 1"]
+rachunek = "forma SPOLKA_CYWILNA nie jest spółką na ryczałcie - brak pozycji"
+
+[sprawdzenie.odmowa]
+kod = "cit.nie_podatnik"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1992/86 art. 28j ust. 1."

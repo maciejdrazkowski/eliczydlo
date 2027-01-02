@@ -45,7 +45,7 @@ wynik = "0.00"
 podstawy = []
 
 [[rachunek]]
-krok = "limit"
+krok = "darowizny.limit"
 dzialanie = "iloczyn"
 z = ["krok.dochod", "fakt.limit"]
 wynik = "0.00"
@@ -54,12 +54,12 @@ podstawy = [1]
 [[rachunek]]
 krok = "odliczenie"
 dzialanie = "mniejsza"
-z = ["krok.kwota", "krok.limit"]
+z = ["krok.kwota", "krok.darowizny.limit"]
 wynik = "0.00"
 podstawy = [2]
 
 [wynik]
-limit = "0.00"
+"darowizny.limit" = "0.00"
 odliczenie = "0.00"
 
 [ustalenia]

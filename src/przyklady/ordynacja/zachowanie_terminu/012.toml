@@ -44,3 +44,14 @@ dzien = 2027-01-02
 [ustalenia]
 zachowany = true
 dzien_pisma = 2025-01-27
+
+[sprawdzenie]
+sesja = "B07"
+dzien = 2027-01-02
+skrot = "79c09d38c6d99c34d8e450477dcb84e0a46b59ff9754244da027bec222c83b26"
+podstawy = ["DU/1997/926 art. 12 § 6 pkt 2"]
+rachunek = "POCZTA_POLSKA: nadane 2025-01-27 = termin 2025-01-27 (art. 12 § 6 pkt 2; tekst DU/1997/926 stan 2024-12-17)."
+
+[sprawdzenie.ustalenia]
+"zachowany" = true
+"dzien_pisma" = 2025-01-27

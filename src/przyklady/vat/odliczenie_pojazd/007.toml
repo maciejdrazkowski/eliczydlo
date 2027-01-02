@@ -18,26 +18,21 @@ zlozenie_vat26 = 2026-10-27
 id = "udzial"
 klucz = "vat.pojazd_odliczenie_udzial"
 wartosc = "0.50"
-podstawy = [5]
+podstawy = [4]
 
 [[fakt]]
 id = "miesiecy"
 klucz = "vat.pojazd_vat26"
 wartosc = "1"
 czesc = "miesiecy_po"
-podstawy = [2]
+podstawy = [1]
 
 [[fakt]]
 id = "dzien"
 klucz = "vat.pojazd_vat26"
 wartosc = "25"
 czesc = "dzien"
-podstawy = [2]
-
-[[podstawa]]
-eli = "DU/2004/535"
-jednostka = "art. 86a ust. 4 pkt 1"
-cytat = "sposób wykorzystywania tych pojazdów przez podatnika, zwłaszcza określony w ustalonych przez niego zasadach ich używania, dodatkowo potwierdzony prowadzoną przez podatnika dla tych pojazdów ewidencją przebiegu pojazdu, wyklucza ich użycie do celów niezwiązanych z działalnością gospodarczą"
+podstawy = [1]
 
 [[podstawa]]
 eli = "DU/2004/535"
@@ -64,35 +59,35 @@ krok = "vat.pojazd_vat26.ustawowy"
 dzialanie = "dzien_miesiaca"
 z = ["dane.pierwszy_wydatek", "fakt.miesiecy", "fakt.dzien"]
 wynik = 2026-10-25
-podstawy = [2]
+podstawy = [1]
 
 [[rachunek]]
 krok = "vat.pojazd_vat26"
 dzialanie = "nastepny_roboczy"
 z = ["krok.vat.pojazd_vat26.ustawowy"]
 wynik = 2026-10-26
-podstawy = [4]
+podstawy = [3]
 
 [[rachunek]]
 krok = "termin_vat26"
 dzialanie = "ustal"
 z = ["krok.vat.pojazd_vat26"]
 wynik = 2026-10-26
-podstawy = [2]
+podstawy = [1]
 
 [[rachunek]]
 krok = "pelne_od"
 dzialanie = "ustal"
 z = ["dane.zlozenie_vat26"]
 wynik = 2026-10-01
-podstawy = [3]
+podstawy = [2]
 
 [[rachunek]]
 krok = "udzial"
 dzialanie = "ustal"
 z = ["dane.podstawa", "dane.dzien", "krok.pelne_od", "fakt.udzial"]
 wynik = "0.50"
-podstawy = [1]
+podstawy = [4]
 
 [wynik]
 udzial = "0.50"

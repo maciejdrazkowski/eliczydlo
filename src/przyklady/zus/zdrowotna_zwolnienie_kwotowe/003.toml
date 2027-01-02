@@ -3,9 +3,9 @@ na_dzien = 2026-05-31
 brak = ["swiadczenie", "podstawa_etatu", "przychod"]
 
 [cechy]
-forma = "SPOLKA_CYWILNA"
+forma = "JDG"
 ksiega = "KPIR"
-opodatkowanie = "LINIOWY"
+opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
@@ -35,12 +35,12 @@ podstawy = []
 
 [[podstawa]]
 eli = "DU/2003/2255"
-jednostka = "art. 17c ust. 5 (tekst DU/2025/1208)"
+jednostka = "art. 17c ust. 5"
 cytat = "Świadczenie rodzicielskie przysługuje w wysokości 1000,00 zł miesięcznie, z uwzględnieniem ust. 6."
 
 [[podstawa]]
 eli = "DU/2003/2255"
-jednostka = "art. 17c ust. 5 (tekst DU/2026/1240)"
+jednostka = "art. 17c ust. 5"
 cytat = "Świadczenie rodzicielskie przysługuje w wysokości 1000,00 zł miesięcznie, z uwzględnieniem ust. 6."
 
 [[podstawa]]
@@ -60,14 +60,14 @@ krok = "zwolnienie"
 dzialanie = "ustal"
 z = ["krok.zasilek_w_limicie"]
 wynik = false
-podstawy = []
+podstawy = [3]
 
 [[rachunek]]
 krok = "zwolnienie_przepis"
 dzialanie = "ustal"
 z = ["krok.zasilek_w_limicie"]
 wynik = "nie dotyczy"
-podstawy = []
+podstawy = [3]
 
 [ustalenia]
 zwolnienie = false

@@ -65,3 +65,21 @@ jest_przychodem = true
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B11"
+dzien = 2027-01-02
+skrot = "e8ebd069708872658ecfdf2fddcf6dc69befe3b6e7dd1b08c13341497301953e"
+podstawy = ["DU/1991/350 art. 14 ust. 2 pkt 6", "DU/1991/350 art. 14 ust. 3 pkt 6"]
+rachunek = "3000.00 - 0.00 = 3000.00 (umorzone zobowiązanie)"
+
+[sprawdzenie.wynik]
+"kwota" = "3000.00"
+"przychod" = "3000.00"
+
+[sprawdzenie.ustalenia]
+"jest_przychodem" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 14 ust. 3 pkt 6."

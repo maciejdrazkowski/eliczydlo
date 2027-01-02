@@ -67,3 +67,18 @@ najwczesniej = 2027-03-31
 [autor]
 sesja = "206-V2-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B16"
+dzien = 2027-01-02
+skrot = "b916acdd9401453b6f72a4649220ac07cdda345f4a300dd237a07921e9df2477"
+podstawy = ["DU/2004/535 art. 86 ust. 1", "DU/2004/535 art. 88 ust. 1", "DU/2004/535 art. 86 ust. 10", "DU/2004/535 art. 86 ust. 10b pkt 1"]
+rachunek = "najpóźniejszy z dni: obowiązek u sprzedawcy 2027-03-31, otrzymanie 2027-03-31, brak zaplaty = 2027-03-31."
+
+[sprawdzenie.ustalenia]
+"odliczenie" = true
+"najwczesniej" = 2027-03-31
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 86 ust. 10e."

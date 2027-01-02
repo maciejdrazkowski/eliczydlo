@@ -37,7 +37,7 @@ from eliczydlo.silnik.okres import Okno, dzien_po
 from eliczydlo.silnik.podstawa import Podstawa
 from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Obliczenie
-from eliczydlo.silnik.wybor import Brak, Gdy, Stan, Wiersz, Wybor
+from eliczydlo.silnik.wybor import Brak, Gdy, Podmiot, Stan, Wiersz, Wybor
 
 KLUCZ_OPOZNIENIA = "rdzen.niewyplacalnosc_opoznienie"
 KLUCZ_MAJATKU = "rdzen.niewyplacalnosc_majatek"
@@ -181,7 +181,7 @@ def niewyplacalnosc_osoby(r: Rachunek, d: DaneNiewyplacalnosci) -> Obliczenie:
             "Dłużnik",
             "każdy wspólnik",
             "W spółce cywilnej dłużnikiem jest każdy wspólnik.",
-            (PU_11_1,),
+            (PU_21_2,),
         )
     _niewyplacalnosc(r, (plynnosc,), (PU_11_1, PU_11_1A))
     return r.wynik()
@@ -373,6 +373,7 @@ def koniec_decyzji_osoby_trzeciej(r: Rachunek, d: DaneDecyzji) -> Obliczenie:
 NIEWYPLACALNOSC: Wybor[DaneNiewyplacalnosci] = Wybor(
     klucz="rdzen.niewyplacalnosc",
     od=OD_NIEWYPLACALNOSCI,
+    dotyczy=(Podmiot.FIRMA, Podmiot.WSPOLNIK),
     wiersze=(
         Wiersz(
             gdy=Gdy(forma=(Forma.JDG, Forma.SPOLKA_CYWILNA)),

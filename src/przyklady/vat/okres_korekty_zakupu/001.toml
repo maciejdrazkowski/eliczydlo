@@ -9,61 +9,22 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
-rodzaj = "ZMNIEJSZENIE"
+kierunek = "ZMNIEJSZENIE"
 wystawiono = 2026-02-01
 otrzymano = 2026-03-03
 prawo_do_odliczenia = true
 odliczono_oryginal = true
-
-[[okres]]
-id = "stare_brzmienie"
-klucz = "vat.korekta_stare_brzmienie"
-wartosc = false
-podstawy = [2]
 
 [[podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 86 ust. 19a"
 cytat = "nabywca towaru lub usługi jest obowiązany do zmniejszenia kwoty podatku naliczonego w rozliczeniu za okres, w którym otrzymał fakturę korygującą"
 
-[[podstawa]]
-eli = "DU/2023/1598"
-jednostka = "art. 11"
-cytat = "Do faktur korygujących wystawionych przed dniem wejścia w życie niniejszej ustawy stosuje się przepisy art. 29a i art. 86 ustawy zmienianej w art. 1, w brzmieniu dotychczasowym."
-
 [[rachunek]]
 krok = "prawo"
 dzialanie = "przyjmij"
 z = ["dane.prawo_do_odliczenia"]
 wynik = true
-podstawy = []
-
-[[rachunek]]
-krok = "rodzaj"
-dzialanie = "przyjmij"
-z = ["dane.rodzaj"]
-wynik = "ZMNIEJSZENIE"
-podstawy = []
-
-[[rachunek]]
-krok = "wystawiono"
-dzialanie = "przyjmij"
-z = ["dane.wystawiono"]
-wynik = 2026-02-01
-podstawy = []
-
-[[rachunek]]
-krok = "otrzymano"
-dzialanie = "przyjmij"
-z = ["dane.otrzymano"]
-wynik = 2026-03-03
-podstawy = []
-
-[[rachunek]]
-krok = "stare"
-dzialanie = "przyjmij"
-z = ["okres.stare_brzmienie"]
-wynik = false
 podstawy = []
 
 [[rachunek]]
@@ -74,10 +35,24 @@ wynik = true
 podstawy = []
 
 [[rachunek]]
+krok = "otrzymano"
+dzialanie = "przyjmij"
+z = ["dane.otrzymano"]
+wynik = 2026-03-03
+podstawy = []
+
+[[rachunek]]
 krok = "korekta"
 dzialanie = "ustal"
 z = ["krok.prawo"]
 wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "kierunek"
+dzialanie = "ustal"
+z = ["dane.kierunek"]
+wynik = "zmniejsza"
 podstawy = [1]
 
 [[rachunek]]
@@ -94,8 +69,14 @@ z = ["krok.otrzymano"]
 wynik = 2026-03-03
 podstawy = [1]
 
+[[pominiete]]
+pole = "wystawiono"
+powod = "nie wchodzi do rachunku przy tym rodzaju dowodu"
+podstawy = []
+
 [ustalenia]
 korekta = true
+kierunek = "zmniejsza"
 razem_z_odliczeniem = false
 dzien_ujecia = 2026-03-03
 

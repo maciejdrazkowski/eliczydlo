@@ -29,3 +29,17 @@ przychod = "1000.00"
 [autor]
 sesja = "173-E5-PrzykladyRyczaltZus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B15"
+dzien = 2027-01-02
+skrot = "f7c51c7e97bae42f14b0a8fc85aaee50650b72b661eb1e7e3930374dcfb55231"
+podstawy = ["DU/1991/350 art. 14 ust. 1 zd. 2"]
+rachunek = "1230.00 - 230.00 = 1000.00"
+
+[sprawdzenie.wynik]
+"przychod" = "1000.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 14 ust. 1. Tylko drugi rachunek podaje: DU/1991/350 art. 14 ust. 1 zd. 2."

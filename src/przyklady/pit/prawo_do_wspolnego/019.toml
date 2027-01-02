@@ -117,3 +117,17 @@ przysluguje = true
 [autor]
 sesja = "265-E13-Pit-Wspolne"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B10"
+dzien = 2027-01-02
+skrot = "f4f2f627b61c8440f812ca760384bf5e35f731d0f4aabdd9d94d784745f9ccea"
+podstawy = ["DU/1991/350 art. 6 ust. 4c pkt 2"]
+rachunek = "samotny rodzic; dziecko z rodzajem ZASILEK_LUB_RENTA; brak drugiego rodzica"
+
+[sprawdzenie.ustalenia]
+"przysluguje" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 6 ust. 4c; DU/1991/350 art. 6 ust. 4c pkt 3; DU/1991/350 art. 6 ust. 4e; DU/1991/350 art. 6 ust. 4f; DU/2003/1268 art. 6 ust. 1; MP/2026/220 pkt 1 lit. a. Tylko drugi rachunek podaje: DU/1991/350 art. 6 ust. 4c pkt 2."

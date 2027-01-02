@@ -72,3 +72,20 @@ wydatek_niezwiazany = "1000.00"
 [autor]
 sesja = "301-E21-CitEst2"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B02"
+dzien = 2027-01-02
+skrot = "b19d8b887cc065ed2a264a186ef2a4310fc01cc7ab48e75f88dac81c41fd7095"
+podstawy = ["DU/1992/86 art. 28m ust. 1 pkt 3", "DU/2026/1585 art. 2 pkt 16 lit. b"]
+rachunek = "1000.00 - 0.00 = 1000.00"
+
+[sprawdzenie.wynik]
+"wydatek_niezwiazany" = "1000.00"
+
+[sprawdzenie.ustalenia]
+"nowe_brzmienie" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2026/1585 art. 2 pkt 16; DU/2026/1585 art. 4 ust. 2; DU/2026/1585 art. 6. Tylko drugi rachunek podaje: DU/1992/86 art. 28m ust. 1 pkt 3."

@@ -1,0 +1,19 @@
+pytanie = "Ile wynosi opłata skarbowa za złożenie dokumentu stwierdzającego udzielenie pełnomocnictwa w urzędzie lub sądzie i od kiedy się ją płaci?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "rodzaj pełnomocnictwa: DEKLARACJE_ELEKTRONICZNE, OGOLNE_PODATKOWE albo INNE"
+adresat = "komu dokument złożono: URZAD_ALBO_SAD albo KSEF_LUB_KONTRAHENT"
+bliska_osoba = "czy pełnomocnictwo udzielono małżonkowi, wstępnemu, zstępnemu lub rodzeństwu"
+ubezpieczenia = "czy sprawa dotyczy ubezpieczenia społecznego lub zdrowotnego"
+stosunki = "liczba stosunków pełnomocnictwa (prokury) w złożonym dokumencie"
+
+[kwoty]
+oplata = "opłata skarbowa w złotych za złożenie dokumentu; 0 gdy zwolnienie albo poza zakresem"
+
+[ustalenia]
+platna = "czy za złożenie dokumentu należy się opłata skarbowa"
+termin_zaplaty = "dzień, z którym powstaje obowiązek zapłaty opłaty skarbowej"
+
+[odmowy]
+"rdzen.brak_pelnomocnika" = "w dokumencie nie ma żadnego stosunku pełnomocnictwa, więc nie ma czego opłacić"

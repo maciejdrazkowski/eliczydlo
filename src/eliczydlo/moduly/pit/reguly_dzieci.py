@@ -55,7 +55,7 @@ def ulga_na_dzieci(r: Rachunek, d: DaneUlgiNaDzieci) -> Obliczenie:
     z_prawem = [indeks for indeks in kolejnosc if _ma_prawo(d.dzieci[indeks])]
     # Próg dotyczy tylko jednego dziecka w roku. Przy dwojgu i więcej kwoty idą bez progu.
     if len(z_prawem) == 1 and d.dzieci[z_prawem[0]].orzeczenie is not True:
-        if not _dochod_w_limicie(r, d, z_prawem[0]):
+        if not _dochod_w_limicie(r, d):
             # Brak odpowiedzi o orzeczenie zmienia wynik, więc bez niej program nie zgaduje.
             if d.dzieci[z_prawem[0]].orzeczenie is None:
                 raise Odmowa(
@@ -148,7 +148,7 @@ def _zero(r: Rachunek, powod: str) -> Obliczenie:
     return r.wynik(przysluguje, odliczenie, zwrot)
 
 
-def _dochod_w_limicie(r: Rachunek, d: DaneUlgiNaDzieci, indeks: int) -> bool:
+def _dochod_w_limicie(r: Rachunek, d: DaneUlgiNaDzieci) -> bool:
     stan = d.stan
     if stan is None:
         raise Odmowa(
@@ -207,8 +207,8 @@ def _dochod_w_limicie(r: Rachunek, d: DaneUlgiNaDzieci, indeks: int) -> bool:
                 raise Odmowa(
                     "pit.dzieci_brak_samotnosci",
                     "Nie wiadomo, czy samotnie wychowujesz dziecko, a od tego zależy ulga.",
-                    "Zaznacz tak albo nie przy dziecku.",
-                    pole=f"dzieci.{indeks}.samotnie_wychowuje",
+                    "Wskaż, czy wychowujesz dziecko samotnie.",
+                    pole="stan",
                     przepisy=(PIT_27F_2_1A, PIT_27F_2_1B),
                 )
             return samotny

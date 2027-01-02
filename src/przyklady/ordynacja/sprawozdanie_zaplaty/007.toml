@@ -30,3 +30,17 @@ podstawy = []
 pole = "wylaczony"
 powod = "odmowa zapada przed czytaniem danych, pole nie wchodzi do rachunku"
 podstawy = []
+
+[sprawdzenie]
+sesja = "B06"
+dzien = 2027-01-02
+skrot = "f0d83c882079dad131cf66a7837c61fc623680fd5c0b7ff0a9f7cbb7847979fe"
+podstawy = ["DU/2013/403 art. 13a ust. 1"]
+rachunek = "Dzień 2022-12-31 przed stanem najwcześniejszego tekstu ustawy (2023-07-12): brak reguły. Wynik: odmowa."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2013/403 art. 13a ust. 1."

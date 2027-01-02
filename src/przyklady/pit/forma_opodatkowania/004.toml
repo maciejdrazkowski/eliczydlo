@@ -1,4 +1,4 @@
-opis = "Przychód 5 maja, termin wyboru wypada w sobotę 20 czerwca, więc przesuwa się na 22 czerwca; oświadczenie w tym dniu jest w terminie."
+opis = "Przychód 5 maja, termin 20 czerwca wypada w sobotę, przesunięty na 22 czerwca; oświadczenie 22 czerwca: liniowy."
 na_dzien = 2026-12-31
 brak = ["forma_poprzedniego_roku", "usluga_dla_pracodawcy"]
 
@@ -12,38 +12,9 @@ vat = "CZYNNY"
 rok = "2026"
 zrodlo = "DZIALALNOSC"
 pierwszy_przychod = 2026-05-05
-
 [[dane.oswiadczenia]]
 rodzaj = "LINIOWY"
 zlozono = 2026-06-22
-
-[[fakt]]
-id = "lin_mies"
-klucz = "pit.wybor_formy"
-czesc = "miesiecy_po"
-wartosc = "1"
-podstawy = [1]
-
-[[fakt]]
-id = "lin_dzien"
-klucz = "pit.wybor_formy"
-czesc = "dzien"
-wartosc = "20"
-podstawy = [1]
-
-[[fakt]]
-id = "ryc_mies"
-klucz = "ryczalt.oswiadczenie"
-czesc = "miesiecy_po"
-wartosc = "1"
-podstawy = [1]
-
-[[fakt]]
-id = "ryc_dzien"
-klucz = "ryczalt.oswiadczenie"
-czesc = "dzien"
-wartosc = "20"
-podstawy = [1]
 
 [[podstawa]]
 eli = "DU/1991/350"
@@ -53,62 +24,66 @@ cytat = "Podatnicy mogą wybrać sposób opodatkowania dochodów z pozarolniczej
 [[podstawa]]
 eli = "DU/1997/926"
 jednostka = "art. 12 § 5"
-cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy, chyba że ustawy podatkowe stanowią inaczej."
-
-[[podstawa]]
-eli = "DU/1991/350"
-jednostka = "art. 9a ust. 1"
-cytat = "Dochody osiągnięte przez podatników ze źródła, o którym mowa w art. 10 ust. 1 pkt 3, są opodatkowane na zasadach określonych w art. 27, z zastrzeżeniem ust. 2 i 3, chyba że podatnicy złożą właściwemu naczelnikowi urzędu skarbowego sporządzone na piśmie oświadczenie o zastosowaniu opodatkowania w formie ryczałtu od przychodów ewidencjonowanych określonego w ustawie o zryczałtowanym podatku dochodowym."
+cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
 
 [[podstawa]]
 eli = "DU/1991/350"
 jednostka = "art. 9a ust. 3"
-cytat = "podatnik ten traci w roku podatkowym prawo do opodatkowania w sposób określony w art. 30c i jest obowiązany do wpłacenia zaliczek od dochodu osiągniętego od początku roku, obliczonych przy zastosowaniu skali podatkowej, o której mowa w art. 27 ust. 1"
+cytat = "Jeżeli podatnik, który wybrał sposób opodatkowania, o którym mowa w ust. 2, uzyska z działalności gospodarczej prowadzonej samodzielnie lub z tytułu prawa do udziału w zysku spółki niebędącej osobą prawną przychody ze świadczenia usług na rzecz byłego lub obecnego pracodawcy, odpowiadających czynnościom, które podatnik lub co najmniej jeden ze wspólników:"
+
+[[fakt]]
+id = "lin_miesiecy_po"
+klucz = "pit.wybor_formy"
+wartosc = "1"
+czesc = "miesiecy_po"
+podstawy = [1, 2]
+
+[[fakt]]
+id = "lin_dzien"
+klucz = "pit.wybor_formy"
+wartosc = "20"
+czesc = "dzien"
+podstawy = [1, 2]
 
 [[pominiete]]
 pole = "rok"
-powod = "Rok wyboru jest w dacie zdarzeń; do rachunku nie wchodzi osobno."
-podstawy = []
-
-[[pominiete]]
-pole = "zrodlo"
-powod = "Źródło wybiera przepis i do rachunku nie wchodzi osobno."
+powod = "rok wyboru jest w dacie zdarzeń; do wyniku nie wchodzi osobno"
 podstawy = []
 
 [[rachunek]]
-krok = "termin_bazowy"
+krok = "termin_dzien"
 dzialanie = "dzien_miesiaca"
-z = ["dane.pierwszy_przychod", "fakt.lin_mies", "fakt.lin_dzien"]
+z = ["dane.pierwszy_przychod", "fakt.lin_miesiecy_po", "fakt.lin_dzien"]
 wynik = 2026-06-20
-podstawy = [1]
+podstawy = [1, 2]
 
 [[rachunek]]
 krok = "termin"
 dzialanie = "nastepny_roboczy"
-z = ["krok.termin_bazowy"]
+z = ["krok.termin_dzien"]
 wynik = 2026-06-22
 podstawy = [1, 2]
 
 [[rachunek]]
-krok = "termin_osw_0_bazowy"
+krok = "termin.0_dzien"
 dzialanie = "dzien_miesiaca"
-z = ["dane.pierwszy_przychod", "fakt.ryc_mies", "fakt.ryc_dzien"]
+z = ["dane.pierwszy_przychod", "fakt.lin_miesiecy_po", "fakt.lin_dzien"]
 wynik = 2026-06-20
-podstawy = [1]
+podstawy = [1, 2]
 
 [[rachunek]]
-krok = "termin_osw_0"
+krok = "termin.0"
 dzialanie = "nastepny_roboczy"
-z = ["krok.termin_osw_0_bazowy"]
+z = ["krok.termin.0_dzien"]
 wynik = 2026-06-22
 podstawy = [1, 2]
 
 [[rachunek]]
 krok = "w_terminie.0"
 dzialanie = "porownaj_dni:NIE_WIEKSZE"
-z = ["dane.oswiadczenia.0.zlozono", "krok.termin_osw_0"]
+z = ["dane.oswiadczenia.0.zlozono", "krok.termin.0"]
 wynik = true
-podstawy = [1]
+podstawy = [1, 2]
 
 [[rachunek]]
 krok = "spoznione"
@@ -118,30 +93,23 @@ wynik = false
 podstawy = [1]
 
 [[rachunek]]
-krok = "forma_przed_utrata"
-dzialanie = "ustal"
-z = ["dane.oswiadczenia.0.rodzaj", "krok.w_terminie.0"]
-wynik = "SKALA"
-podstawy = [3, 1]
-
-[[rachunek]]
 krok = "utrata_liniowego"
 dzialanie = "ustal"
-z = ["krok.forma_przed_utrata"]
+z = ["dane.zrodlo"]
 wynik = false
-podstawy = [4]
+podstawy = [3]
 
 [[rachunek]]
 krok = "forma"
 dzialanie = "ustal"
-z = ["krok.forma_przed_utrata", "krok.utrata_liniowego"]
-wynik = "SKALA"
-podstawy = [3, 1]
+z = ["dane.zrodlo", "dane.oswiadczenia.0.rodzaj"]
+wynik = "LINIOWY"
+podstawy = [1]
 
 [ustalenia]
 spoznione = false
 utrata_liniowego = false
-forma = "SKALA"
+forma = "LINIOWY"
 
 [autor]
 sesja = "331-E40-PitWaluty"

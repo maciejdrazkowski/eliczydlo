@@ -42,3 +42,18 @@ podstawy = [1, 2]
 [autor]
 sesja = "266-E14-Ord-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B07"
+dzien = 2027-01-02
+skrot = "b99690b49be76bd34ce8c02bc6a8f07138d7ebd38a0bdff674d2cd6fe2fa8fbf"
+podstawy = ["DU/1997/926 art. 12 § 6 pkt 1", "DU/2020/2320 art. 41 ust. 1"]
+rachunek = "E_DORECZENIA, wysłano 2026-04-27; nie wiadomo, czy system wydał dowód otrzymania, a art. 12 § 6 pkt 1 tego wymaga."
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.brak_dowodu_otrzymania"
+pole = "dowod_otrzymania"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2020/2320 art. 41. Tylko drugi rachunek podaje: DU/2020/2320 art. 41 ust. 1."

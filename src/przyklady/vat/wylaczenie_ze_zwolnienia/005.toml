@@ -24,3 +24,18 @@ podstawy = [1]
 [autor]
 sesja = "205-V1-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B16"
+dzien = 2027-01-02
+skrot = "b007bb9876350dbc925132cb53b36de620a118b90f298b82fbed28225fae0497"
+podstawy = ["DU/2004/535 art. 113 ust. 1", "DU/2004/535 art. 113 ust. 13"]
+rachunek = "Brak pola sprawdzono: nie wiadomo, czy sprzedaż jest wyłączona ze zwolnienia."
+
+[sprawdzenie.odmowa]
+kod = "vat.brak_odpowiedzi_o_wylaczeniach"
+pole = "sprawdzono"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2004/535 art. 113 ust. 1."

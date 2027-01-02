@@ -214,3 +214,22 @@ podstawy = []
 [autor]
 sesja = "174-E6-PrzykladyOrdKsiegi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B07"
+dzien = 2027-01-02
+skrot = "69a5085339eb11d4ae3978ea7fe932cad5e48a1cc14f42edf4425b99d01e905d"
+podstawy = ["DU/1997/926 art. 62 § 1"]
+rachunek = "Terminy 2026-04-20 i 2026-04-27 są po dniu wpłaty 2026-04-01, więc to zobowiązania, nie zaległości. Wskazany VAT: A 500 w całości (art. 62 § 1 zd. 1); reszta 100 na B (najwcześniejszy termin, 2026-04-20); nadwyżka 0.00."
+
+[sprawdzenie.wynik]
+"na_koszty" = "0"
+"nadwyzka" = "0"
+"na_naleznosc@A" = "500"
+"na_odsetki@A" = "0"
+"na_naleznosc@B" = "100"
+"na_odsetki@B" = "0"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 55 § 2; DU/1997/926 art. 62 § 1a; DU/1997/926 art. 63 § 3. Tylko drugi rachunek podaje: DU/1997/926 art. 62 § 1."

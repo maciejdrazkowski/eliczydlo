@@ -25,3 +25,14 @@ podstawy = [1]
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B16"
+dzien = 2027-01-02
+skrot = "cd51e525ab72392a4284c01db0e1537b1755f4bcd9f9fef5f3fb1e51ce45382b"
+podstawy = ["DU/2004/535 art. 96b ust. 2"]
+rachunek = "2021-12-31 < 2022-01-01: najwcześniejszy dzień wykazu dla roku 2027 to 5 lat przed rokiem sprawdzenia."
+
+[sprawdzenie.odmowa]
+kod = "vat.wykaz_za_dawno"
+pole = "dzien"

@@ -47,3 +47,13 @@ odliczenie = false
 [autor]
 sesja = "206-V2-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B16"
+dzien = 2027-01-02
+skrot = "74d4ebc63d13f561fe3ee1039b6bf683d60ed3367a7e7634d3efee97432b14c5"
+podstawy = ["DU/2004/535 art. 86 ust. 1", "DU/2004/535 art. 88 ust. 1"]
+rachunek = "odliczenie_dozwolone=false: zakaz obejmuje zakup (art. 88 ust. 1), brak odliczenia."
+
+[sprawdzenie.ustalenia]
+"odliczenie" = false

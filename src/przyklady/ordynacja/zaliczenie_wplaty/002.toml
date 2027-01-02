@@ -148,3 +148,20 @@ podstawy = []
 [autor]
 sesja = "174-E6-PrzykladyOrdKsiegi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B07"
+dzien = 2027-01-02
+skrot = "8361276e0ad9860c095687647ea12609f8a28ba3056f5e89913dea39e25f9257"
+podstawy = ["DU/1997/926 art. 55 § 2", "DU/1997/926 art. 62 § 1", "DU/1997/926 art. 63 § 3"]
+rachunek = "Zaległość A 1000 + 50 nie pokryta (wpłata 100): art. 55 § 2: 100 × 1000/1050 = 95.24 na należność, 100 × 50/1050 = 4.76 na odsetki; nadwyżka 0.00."
+
+[sprawdzenie.wynik]
+"na_koszty" = "0"
+"nadwyzka" = "0"
+"na_naleznosc@A" = "95.24"
+"na_odsetki@A" = "4.76"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 62 § 1a. Tylko drugi rachunek podaje: DU/1997/926 art. 62 § 1."

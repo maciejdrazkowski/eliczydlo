@@ -47,3 +47,13 @@ odliczenie = false
 [autor]
 sesja = "206-V2-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B16"
+dzien = 2027-01-02
+skrot = "57a8cdd08cc0ce2c0b57ed4dffd87f0139982efe8a97344b57a517e586c5791c"
+podstawy = ["DU/2004/535 art. 86 ust. 1", "DU/2004/535 art. 88 ust. 1"]
+rachunek = "zwiazek_z_opodatkowana=false: w tym zakresie brak prawa do obniżenia (art. 86 ust. 1), brak odliczenia."
+
+[sprawdzenie.ustalenia]
+"odliczenie" = false

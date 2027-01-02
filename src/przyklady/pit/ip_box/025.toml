@@ -1,0 +1,391 @@
+opis = "Jedno prawo IP Box z dwoma częściami: udział 1/2 w 60 000 zł i udział 1/4 w 20 000 zł daje dochód 35 000 zł, podatek 1 750 zł."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+prawa = [
+  { id = "1", mozna_ustalic = true, utracone = false, czesci = [ { przychod = "100000.00", koszt = "40000.00", udzial_licznik = "1", udzial_mianownik = "2" }, { przychod = "20000.00", koszt = "0.00", udzial_licznik = "1", udzial_mianownik = "4" } ], nexus_a = "1.00", nexus_b = "0.00", nexus_c = "0.00", nexus_d = "0.00", br_biezace = "0.00", straty = [  ], br_reszty = [  ] },
+]
+
+[[fakt]]
+id = "stawka"
+klucz = "pit.ip_box_stawka"
+wartosc = "0.05"
+podstawy = [1]
+
+[[fakt]]
+id = "mnoznik"
+klucz = "pit.ip_box_mnoznik"
+wartosc = "1.3"
+podstawy = [2]
+
+[[fakt]]
+id = "maksimum"
+klucz = "pit.ip_box_wskaznik_max"
+wartosc = "1"
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30ca ust. 1"
+cytat = "wynosi 5 % podstawy opodatkowania"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30ca ust. 4"
+cytat = "w którym poszczególne litery oznaczają koszty faktycznie poniesione przez podatnika na"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30ca ust. 6"
+cytat = "jest większa od 1, przyjmuje się, że wartość ta wynosi 1"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "zaokrągla się do pełnych złotych w ten sposób, że końcówki kwot wynoszące mniej niż 50 groszy pomija się, a końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30ca ust. 10"
+cytat = "O wysokość straty z kwalifikowanych praw własności intelektualnej poniesionej w roku podatkowym obniża się dochód osiągnięty w najbliższych kolejno następujących po sobie 5 latach podatkowych"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26e ust. 8"
+cytat = "dokonuje się w zeznaniach za kolejno następujące po sobie sześć lat podatkowych następujących bezpośrednio po roku, w którym podatnik skorzystał lub miał prawo skorzystać z odliczenia"
+
+[[rachunek]]
+krok = "przychod_l_0_0"
+dzialanie = "iloczyn"
+z = ["dane.prawa.0.czesci.0.przychod", "dane.prawa.0.czesci.0.udzial_licznik"]
+wynik = "100000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "przychod_n_0_0"
+dzialanie = "iloraz"
+z = ["krok.przychod_l_0_0", "dane.prawa.0.czesci.0.udzial_mianownik"]
+wynik = "50000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "przychod_u_0_0"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.przychod_n_0_0"]
+wynik = "50000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "koszt_l_0_0"
+dzialanie = "iloczyn"
+z = ["dane.prawa.0.czesci.0.koszt", "dane.prawa.0.czesci.0.udzial_licznik"]
+wynik = "40000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "koszt_n_0_0"
+dzialanie = "iloraz"
+z = ["krok.koszt_l_0_0", "dane.prawa.0.czesci.0.udzial_mianownik"]
+wynik = "20000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "koszt_u_0_0"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.koszt_n_0_0"]
+wynik = "20000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "netto_0_0"
+dzialanie = "roznica"
+z = ["krok.przychod_n_0_0", "krok.koszt_n_0_0"]
+wynik = "30000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "przychod_l_0_1"
+dzialanie = "iloczyn"
+z = ["dane.prawa.0.czesci.1.przychod", "dane.prawa.0.czesci.1.udzial_licznik"]
+wynik = "20000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "przychod_n_0_1"
+dzialanie = "iloraz"
+z = ["krok.przychod_l_0_1", "dane.prawa.0.czesci.1.udzial_mianownik"]
+wynik = "5000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "przychod_u_0_1"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.przychod_n_0_1"]
+wynik = "5000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "koszt_l_0_1"
+dzialanie = "iloczyn"
+z = ["dane.prawa.0.czesci.1.koszt", "dane.prawa.0.czesci.1.udzial_licznik"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "koszt_n_0_1"
+dzialanie = "iloraz"
+z = ["krok.koszt_l_0_1", "dane.prawa.0.czesci.1.udzial_mianownik"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "koszt_u_0_1"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.koszt_n_0_1"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "netto_0_1"
+dzialanie = "roznica"
+z = ["krok.przychod_n_0_1", "krok.koszt_n_0_1"]
+wynik = "5000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "netto_0"
+dzialanie = "suma"
+z = ["krok.netto_0_0", "krok.netto_0_1"]
+wynik = "35000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "zero_0"
+dzialanie = "zero"
+z = ["krok.netto_0"]
+wynik = "0.00"
+podstawy = [5]
+
+[[rachunek]]
+krok = "dochod_0"
+dzialanie = "wieksza"
+z = ["krok.netto_0", "krok.zero_0"]
+wynik = "35000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "strata_surowa_0"
+dzialanie = "roznica"
+z = ["krok.zero_0", "krok.netto_0"]
+wynik = "-35000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "strata_zapis_0"
+dzialanie = "wieksza"
+z = ["krok.strata_surowa_0", "krok.zero_0"]
+wynik = "0.00"
+podstawy = [5]
+
+[[rachunek]]
+krok = "br_limit_0"
+dzialanie = "mniejsza"
+z = ["dane.prawa.0.br_biezace", "krok.dochod_0"]
+wynik = "0.00"
+podstawy = [6]
+
+[[rachunek]]
+krok = "br_uzyto_0"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.br_limit_0"]
+wynik = "0.00"
+podstawy = [6]
+
+[[rachunek]]
+krok = "do_wskaznika_surowy_0"
+dzialanie = "roznica"
+z = ["krok.dochod_0", "krok.br_uzyto_0"]
+wynik = "35000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "do_wskaznika_0"
+dzialanie = "wieksza"
+z = ["krok.do_wskaznika_surowy_0", "krok.zero_0"]
+wynik = "35000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "nexus_ab_0"
+dzialanie = "suma"
+z = ["dane.prawa.0.nexus_a", "dane.prawa.0.nexus_b"]
+wynik = "1.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "licznik_0"
+dzialanie = "iloczyn"
+z = ["krok.nexus_ab_0", "fakt.mnoznik"]
+wynik = "1.300"
+podstawy = [2]
+
+[[rachunek]]
+krok = "mianownik_0"
+dzialanie = "suma"
+z = ["dane.prawa.0.nexus_a", "dane.prawa.0.nexus_b", "dane.prawa.0.nexus_c", "dane.prawa.0.nexus_d"]
+wynik = "1.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "wskaznik_surowy_0"
+dzialanie = "iloraz"
+z = ["krok.licznik_0", "krok.mianownik_0"]
+wynik = "1.3"
+podstawy = [2]
+
+[[rachunek]]
+krok = "wskaznik_0"
+dzialanie = "mniejsza"
+z = ["krok.wskaznik_surowy_0", "fakt.maksimum"]
+wynik = "1"
+podstawy = [3]
+
+[[rachunek]]
+krok = "kwalifikowany_0"
+dzialanie = "iloczyn"
+z = ["krok.do_wskaznika_0", "krok.wskaznik_0"]
+wynik = "35000.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "poza_5_0"
+dzialanie = "roznica"
+z = ["krok.do_wskaznika_0", "krok.kwalifikowany_0"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "kwal_suma"
+dzialanie = "suma"
+z = ["krok.kwalifikowany_0"]
+wynik = "35000.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.kwal_suma"]
+wynik = "35000"
+podstawy = [4]
+
+[[rachunek]]
+krok = "podatek_surowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "fakt.stawka"]
+wynik = "1750.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podatek_surowy"]
+wynik = "1750"
+podstawy = [4]
+
+[[rachunek]]
+krok = "poza_5_suma"
+dzialanie = "suma"
+z = ["krok.poza_5_0"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dochod_poza_5"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.poza_5_suma"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "netto_suma"
+dzialanie = "suma"
+z = ["krok.netto_0"]
+wynik = "35000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "dochod_wylaczony_surowy"
+dzialanie = "roznica"
+z = ["krok.netto_suma", "krok.dochod_poza_5"]
+wynik = "35000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "dochod_wylaczony"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.dochod_wylaczony_surowy"]
+wynik = "35000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "przychod_razem"
+dzialanie = "suma"
+z = ["krok.przychod_u_0_0", "krok.przychod_u_0_1"]
+wynik = "55000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "koszt_razem"
+dzialanie = "suma"
+z = ["krok.koszt_u_0_0", "krok.koszt_u_0_1"]
+wynik = "20000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "dochod_razem_surowy"
+dzialanie = "suma"
+z = ["krok.dochod_0"]
+wynik = "35000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "dochod_razem"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.dochod_razem_surowy"]
+wynik = "35000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "br_razem"
+dzialanie = "suma"
+z = ["krok.br_uzyto_0"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "strata_razem"
+dzialanie = "suma"
+z = ["krok.strata_zapis_0"]
+wynik = "0.00"
+podstawy = [5]
+
+[wynik]
+podstawa = "35000"
+podatek = "1750"
+dochod_wylaczony = "35000.00"
+dochod_poza_5 = "0.00"
+przychod_razem = "55000.00"
+koszt_razem = "20000.00"
+dochod_razem = "35000.00"
+br_razem = "0.00"
+strata_razem = "0.00"
+
+[autor]
+sesja = "330-E39-PitBR"
+dzien = 2027-01-02

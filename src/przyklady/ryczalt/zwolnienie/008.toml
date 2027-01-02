@@ -1,6 +1,11 @@
 opis = "Senior w roku: zwolnienie 60 000 z 80 000 przychodu części, zostaje 20 000."
 na_dzien = 2026-12-31
 
+[[pominiete]]
+pole = "okres"
+powod = "Okres wyznacza na_dzien, a nie wchodzi do kwoty."
+podstawy = []
+
 [cechy]
 forma = "JDG"
 ksiega = "EWIDENCJA_RYCZALTU"
@@ -28,15 +33,57 @@ jednostka = "art. 21 ust. 44"
 cytat = "nie może w roku podatkowym przekroczyć kwoty 85 528 zł"
 
 [[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.zwolnione_narastajaco"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
 krok = "roznica_okresu"
 dzialanie = "roznica"
 z = ["dane.zwolnione_narastajaco", "dane.zwolnione_wczesniej"]
 wynik = "60000.00"
 podstawy = []
 
+[[rachunek]]
+krok = "kwota_okresu"
+dzialanie = "wieksza"
+z = ["krok.roznica_okresu", "krok.zero"]
+wynik = "60000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "suma_wag"
+dzialanie = "suma"
+z = ["dane.wagi.0"]
+wynik = "60000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "zwolnione"
+dzialanie = "mniejsza"
+z = ["krok.kwota_okresu", "krok.suma_wag"]
+wynik = "60000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zwolnione.D_85"
+dzialanie = "suma"
+z = ["dane.wagi.0"]
+wynik = "60000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "po_zwolnieniu.D_85"
+dzialanie = "roznica"
+z = ["dane.czesci.0.przychod", "krok.zwolnione.D_85"]
+wynik = "20000.00"
+podstawy = []
+
 [wynik]
-"zwolnione" = "60000.00"
 "po_zwolnieniu.D_85" = "20000.00"
+"zwolnione" = "60000.00"
 
 [autor]
 sesja = "306-E26-RyczaltC"

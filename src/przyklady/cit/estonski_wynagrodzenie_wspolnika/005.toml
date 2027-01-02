@@ -97,3 +97,17 @@ dochod = "5726.95"
 [autor]
 sesja = "300-E20-CitEst1"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B02"
+dzien = 2027-01-02
+skrot = "dd797cd80ee923e622acde58d8241dd2a26ebf460be4f1342711cd9937f7b2fb"
+podstawy = ["DU/1992/86 art. 28m ust. 4 pkt 1", "DU/1992/86 art. 28c pkt 2a", "MP/2025/1118 przeciętne wynagrodzenie w sektorze przedsiębiorstw"]
+rachunek = "limit = 5 x min(12000.00; 8854.61) = 44273.05; max(0; 50000.00 - 44273.05) = 5726.95"
+
+[sprawdzenie.wynik]
+"dochod" = "5726.95"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: MP/2025/1118 poz. 1118. Tylko drugi rachunek podaje: MP/2025/1118 przeciętne wynagrodzenie w sektorze przedsiębiorstw."

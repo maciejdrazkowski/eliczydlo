@@ -12,7 +12,13 @@ from eliczydlo.moduly.ordynacja.dane_wplata import (
     TypIdentyfikatora,
     TytulWplaty,
 )
-from eliczydlo.moduly.ordynacja.podstawy import OP_61B_1, OP_61B_2
+from eliczydlo.moduly.ordynacja.podstawy import (
+    OP_61B_1,
+    OP_61B_2,
+    OP_61B_2_PKT_3,
+    OP_POLE_09,
+    ZALACZNIK_DU_2026_1510,
+)
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno, Okres
 from eliczydlo.silnik.podstawa import Podstawa
@@ -49,6 +55,26 @@ DOZWOLONE_OKRESY: dict[TytulWplaty, frozenset[RodzajOkresu]] = {
 
 # PIT-4R jest miesięczny, a PIT-8AR roczny, więc po symbolu nie zawężamy okresu.
 _OKRESY_Z_SYMBOLEM = frozenset(RodzajOkresu)
+
+
+def _lp_zalacznika(czesc: str, lp: int) -> Podstawa:
+    return Podstawa("DU/2026/1510", f"załącznik, część {czesc} lp. {lp}")
+
+
+# Miejsce symbolu formularza w załączniku do DU/2026/1510 wg tytułu: cz. I osoby prawne, II osoby fizyczne.
+_LP_SYMBOLU: dict[TytulWplaty, Podstawa] = {
+    TytulWplaty.CIT_ZALICZKA: _lp_zalacznika("I", 1),
+    TytulWplaty.CIT_8: _lp_zalacznika("I", 4),
+    TytulWplaty.PIT_ZALICZKA_SKALA: _lp_zalacznika("II", 1),
+    TytulWplaty.PIT_ZALICZKA_LINIOWY: _lp_zalacznika("II", 22),
+    TytulWplaty.PIT_36: _lp_zalacznika("II", 7),
+    TytulWplaty.PIT_36L: _lp_zalacznika("II", 8),
+    TytulWplaty.PIT_28: _lp_zalacznika("II", 5),
+    TytulWplaty.RYCZALT: _lp_zalacznika("II", 21),
+    TytulWplaty.DANINA: _lp_zalacznika("XI", 1),
+    TytulWplaty.JPK_V7K: _lp_zalacznika("IV", 1),
+    TytulWplaty.JPK_V7M: _lp_zalacznika("IV", 2),
+}
 
 _NIP = re.compile(r"[0-9]{10}")
 _PESEL = re.compile(r"[0-9]{11}")
@@ -96,6 +122,7 @@ def _zloz(
     r: Rachunek,
     d: DaneWplaty | DaneWplatyZSymbolem,
     symbol: str,
+    podstawa_symbolu: Podstawa,
     dozwolone: frozenset[RodzajOkresu],
 ) -> Obliczenie:
     rodzaj = _rodzaj_okresu(d.okres)
@@ -105,7 +132,7 @@ def _zloz(
             "Ta wpłata nie dotyczy takiego okresu.",
             "Wybierz miesiąc, kwartał albo rok.",
             pole="okres",
-            przepisy=(OP_61B_2,),
+            przepisy=(podstawa_symbolu, OP_61B_2),
         )
     czesci = r.tabela("ordynacja.mikrorachunek_czesci")
     # Bez rejestracji VAT płaci się numerem PESEL, a NIP dostaje firma zarejestrowana albo prowadząca kasę.
@@ -117,7 +144,7 @@ def _zloz(
                 "Do tej wpłaty potrzebny jest NIP.",
                 "Uzupełnij NIP.",
                 pole="nip",
-                przepisy=(OP_61B_2,),
+                przepisy=(OP_61B_1, OP_61B_2),
             )
         # Sumy kontrolnej NIP tu nie sprawdzamy: przykład 11-01 składa numer testowy bez kontroli NIP, więc reguła patrzy tylko na długość.
         if _NIP.fullmatch(d.nip) is None:
@@ -126,7 +153,7 @@ def _zloz(
                 "Numer ma błędną długość albo cyfrę kontrolną.",
                 "Popraw numer.",
                 pole="nip",
-                przepisy=(OP_61B_2,),
+                przepisy=(OP_61B_1, OP_61B_2, OP_POLE_09),
             )
         identyfikator = d.nip
         znak_typu = czesci.dla_kodu("nip").symbol
@@ -138,7 +165,7 @@ def _zloz(
                 "Do tej wpłaty potrzebny jest PESEL, bo ta osoba nie jest zarejestrowana w VAT.",
                 "Uzupełnij PESEL w danych podatnika.",
                 pole="pesel",
-                przepisy=(OP_61B_2,),
+                przepisy=(OP_61B_1, OP_61B_2),
             )
         if not _pesel_poprawny(d.pesel):
             raise Odmowa(
@@ -146,7 +173,7 @@ def _zloz(
                 "Numer ma błędną długość albo cyfrę kontrolną.",
                 "Popraw numer.",
                 pole="pesel",
-                przepisy=(OP_61B_2,),
+                przepisy=(OP_61B_1, OP_61B_2, OP_POLE_09),
             )
         identyfikator = d.pesel
         znak_typu = czesci.dla_kodu("pesel").symbol
@@ -163,11 +190,12 @@ def _zloz(
     tytul = f"{symbol} {okres} / {etykieta} {identyfikator}"
     podstawy: tuple[Podstawa, ...] = (OP_61B_1, OP_61B_2)
     r.ustal("typ_identyfikatora", "Typ identyfikatora", "N" if typ is TypIdentyfikatora.NIP else "P",
-            "Litera pola 09 formularza.", podstawy)
-    r.ustal("identyfikator", "Identyfikator płatnika", identyfikator, "NIP albo PESEL z danych.", podstawy)
+            "Litera pola 09 formularza.", (*podstawy, OP_POLE_09))
+    r.ustal("identyfikator", "Identyfikator płatnika", identyfikator, "NIP albo PESEL z danych.",
+            (*podstawy, OP_61B_2_PKT_3))
     r.ustal("numer", "Numer mikrorachunku", numer, "Dwie cyfry kontrolne i korpus z banku, znaku i identyfikatora.",
-            podstawy)
-    r.ustal("symbol", "Symbol formularza", symbol, "Symbol z tabeli.", podstawy)
+            (*podstawy, OP_61B_2_PKT_3))
+    r.ustal("symbol", "Symbol formularza", symbol, "Symbol z tabeli.", (*podstawy, podstawa_symbolu))
     r.ustal("okres", "Okres na przelewie", okres, "Rok, kwartał albo miesiąc wpłaty.", podstawy)
     r.ustal("tytul", "Tytuł przelewu", tytul, "Symbol, okres i etykieta identyfikatora.", podstawy)
     return r.wynik()
@@ -175,11 +203,11 @@ def _zloz(
 
 def wplata(r: Rachunek, d: DaneWplaty) -> Obliczenie:
     symbol = r.tabela("ordynacja.symbol_platnosci").dla_kodu(d.tytul.name.lower()).symbol
-    return _zloz(r, d, symbol, DOZWOLONE_OKRESY[d.tytul])
+    return _zloz(r, d, symbol, _LP_SYMBOLU[d.tytul], DOZWOLONE_OKRESY[d.tytul])
 
 
 def wplata_z_symbolem(r: Rachunek, d: DaneWplatyZSymbolem) -> Obliczenie:
-    return _zloz(r, d, d.symbol, _OKRESY_Z_SYMBOLEM)
+    return _zloz(r, d, d.symbol, ZALACZNIK_DU_2026_1510, _OKRESY_Z_SYMBOLEM)
 
 
 WYBOR_WPLATA = Wybor[DaneWplaty](

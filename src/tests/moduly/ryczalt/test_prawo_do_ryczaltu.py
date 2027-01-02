@@ -169,17 +169,17 @@ def test_l9_oba_przychody_puste_odmawiaja() -> None:
     assert blad.value.pole == "przychod_samodzielny"
 
 
-# L10: brak kursu albo dnia kursu odmawia, a odmowa wskazuje pole kursu.
+# L10: brak kursu albo dnia kursu odmawia, a odmowa wskazuje pole, którego brakuje.
 @pytest.mark.parametrize(
-    ("kurs", "dzien_kursu"),
-    [(None, date(2026, 10, 1)), (KURS, None)],
+    ("kurs", "dzien_kursu", "pole"),
+    [(None, date(2026, 10, 1), "kurs"), (KURS, None, "dzien_kursu")],
 )
-def test_l10_brak_kursu_albo_dnia_kursu_odmawia(kurs: Decimal | None, dzien_kursu: date | None) -> None:
+def test_l10_brak_kursu_albo_dnia_kursu_odmawia(kurs: Decimal | None, dzien_kursu: date | None, pole: str) -> None:
     with pytest.raises(Odmowa) as blad:
         _prawo(_dane(date(2027, 1, 1), dzien_kursu=dzien_kursu, kurs=kurs, samodzielny=Decimal("100")))
 
     assert blad.value.kod == "ryczalt.brak_kursu"
-    assert blad.value.pole == "kurs"
+    assert blad.value.pole == pole
 
 
 # L11: sama spółka z pustym przychodem samodzielnym liczy się bez odmowy, a działalność samodzielna pomija się.

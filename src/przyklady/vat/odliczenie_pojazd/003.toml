@@ -14,11 +14,6 @@ dzien = 2026-09-10
 
 [[podstawa]]
 eli = "DU/2004/535"
-jednostka = "art. 86a ust. 5"
-cytat = "Warunku prowadzenia ewidencji przebiegu pojazdu nie stosuje się w przypadku pojazdów samochodowych:"
-
-[[podstawa]]
-eli = "DU/2004/535"
 jednostka = "art. 86a ust. 3 pkt 1 lit. b"
 cytat = "konstrukcyjnie przeznaczone do przewozu co najmniej 10 osób łącznie z kierowcą, jeżeli z dokumentów wydanych na podstawie przepisów o ruchu drogowym wynika takie przeznaczenie;"
 
@@ -34,7 +29,7 @@ krok = "udzial"
 dzialanie = "ustal"
 z = ["dane.podstawa", "dane.dzien"]
 wynik = "1"
-podstawy = [2]
+podstawy = [1]
 
 [wynik]
 udzial = "1"

@@ -36,7 +36,7 @@ pole = "zabezpieczona"
 powod = "Odmowa zapada przed liczeniem początku biegu, więc zabezpieczenie nie wchodzi do rachunku."
 podstawy = []
 
-[[odmowa]]
+[odmowa]
 kod = "zus.zawieszenia_nakladaja_sie"
 pole = "zawieszenia"
 z = ["dane.zawieszenia.0.od", "dane.zawieszenia.1.od"]

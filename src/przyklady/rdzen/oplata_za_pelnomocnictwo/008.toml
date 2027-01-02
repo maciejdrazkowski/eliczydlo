@@ -1,0 +1,57 @@
+opis = "Dokument bez żadnego stosunku pełnomocnictwa: odmowa, bo nie ma czego opłacić."
+na_dzien = 2027-01-15
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "INNE"
+adresat = "URZAD_ALBO_SAD"
+bliska_osoba = false
+ubezpieczenia = false
+stosunki = "0"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "bez stosunku pełnomocnictwa rodzaj dokumentu nie wpływa na opłatę"
+podstawy = [1]
+
+[[pominiete]]
+pole = "adresat"
+powod = "bez stosunku pełnomocnictwa adresat dokumentu nie wpływa na opłatę"
+podstawy = [1]
+
+[[pominiete]]
+pole = "bliska_osoba"
+powod = "bez stosunku pełnomocnictwa nie ma pełnomocnika, któremu by się to odnosiło"
+podstawy = [1]
+
+[[pominiete]]
+pole = "ubezpieczenia"
+powod = "bez stosunku pełnomocnictwa nie ma sprawy, której by to dotyczyło"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2006/1635"
+jednostka = "zał. 1 cz. IV"
+cytat = "od każdego stosunku oraz jego odpis, wypis lub kopia"
+
+[[rachunek]]
+krok = "stosunki"
+dzialanie = "przyjmij"
+z = ["dane.stosunki"]
+wynik = "0"
+podstawy = []
+
+[odmowa]
+kod = "rdzen.brak_pelnomocnika"
+z = ["dane.stosunki"]
+pole = "stosunki"
+podstawy = [1]
+
+[autor]
+sesja = "348-E48-PlaceB"
+dzien = 2027-01-02

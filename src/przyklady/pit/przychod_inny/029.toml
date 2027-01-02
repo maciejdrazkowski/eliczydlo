@@ -32,3 +32,18 @@ podstawy = []
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B11"
+dzien = 2027-01-02
+skrot = "c8b622cd0a08cdb9428f6e7df7714bfe19b54c6073da6db76b5ec2c4132535a0"
+podstawy = ["DU/1991/350 art. 14 ust. 2 pkt 4"]
+rachunek = "Kwota -0.01 jest ujemna; przychód nie powstaje."
+
+[sprawdzenie.odmowa]
+kod = "pit.kwota_ujemna"
+pole = "kwota"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 14 ust. 2 pkt 4."

@@ -67,6 +67,14 @@ def dodaj_transakcje_tp(k: Kontekst, p: DodajTransakcjeTp) -> TransakcjaTp:
             "Popraw kwotę.",
             pole="kwota",
         )
+    # Zwolnienie bez podstawy zostawia nieznany przepis, więc program odmawia zamiast zapisać transakcję bez niej
+    if p.zwolnienie and not (p.podstawa_zwolnienia or "").strip():
+        raise Odmowa(
+            "cit.tp_podstawa_brak",
+            "Transakcja jest zwolniona z dokumentacji, ale nie podano podstawy zwolnienia.",
+            "Wpisz przepis, na podstawie którego transakcja jest zwolniona.",
+            pole="podstawa_zwolnienia",
+        )
     wartosc = _wartosc_zl(k, p)
     teraz = k.zegar.teraz()
     with transakcja(k.conn):

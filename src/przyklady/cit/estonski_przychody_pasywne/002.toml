@@ -136,3 +136,17 @@ spelniony = false
 [autor]
 sesja = "302-E22-CitEst3"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B01"
+dzien = 2027-01-02
+skrot = "aee0d8622130ee67c042e97b2f4a1c89491bff689cbef491b08f03060e662ae3"
+podstawy = ["DU/1992/86 art. 28j ust. 1 pkt 2 lit. a-g"]
+rachunek = "pasywne 100000.00 z przychodow 200000.00 = 50.00 %; warunek \"mniej niz 50 %\": niespelniony."
+
+[sprawdzenie.ustalenia]
+"spelniony" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 28j ust. 1 pkt 2; DU/1992/86 art. 28j ust. 1 pkt 2 lit. g. Tylko drugi rachunek podaje: DU/1992/86 art. 28j ust. 1 pkt 2 lit. a-g."

@@ -20,3 +20,18 @@ podstawy = []
 [autor]
 sesja = "173-E5-PrzykladyRyczaltZus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B15"
+dzien = 2027-01-02
+skrot = "87a6654f6d5d757178f6932b844442046e41119f5470e1bdc9a8ef3d9ecff454"
+podstawy = ["DU/1991/350 art. 14 ust. 1 zd. 1"]
+rachunek = "kwota 0.00 <= 0"
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.kwota_niedodatnia"
+pole = "kwota_dowodu"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 14 ust. 1 zd. 1."

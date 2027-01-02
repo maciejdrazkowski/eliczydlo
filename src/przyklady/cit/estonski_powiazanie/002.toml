@@ -54,3 +54,17 @@ powiazany = true
 [autor]
 sesja = "302-E22-CitEst3"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B01"
+dzien = 2027-01-02
+skrot = "6c49584502d88b1b028b246e99c8e57744b5823a075456d3df71a07538adf8ab"
+podstawy = ["DU/1992/86 art. 28c pkt 1", "DU/1992/86 art. 11a ust. 1 pkt 4", "DU/1992/86 art. 11a ust. 2 pkt 1 lit. a-c i pkt 3"]
+rachunek = "udzial 0.05 (5 %) wobec progu 5 % (art. 28c pkt 1); inne powiazanie: nie; powiazany: tak."
+
+[sprawdzenie.ustalenia]
+"powiazany" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1992/86 art. 11a ust. 2 pkt 1 lit. a-c i pkt 3."

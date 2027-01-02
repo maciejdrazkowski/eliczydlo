@@ -46,3 +46,13 @@ podstawy = []
 [autor]
 sesja = "174-E6-PrzykladyOrdKsiegi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B06"
+dzien = 2027-01-02
+skrot = "6e6e60d02ded88eb095bf48517c8456eb150c909b8ced6cb9e64892249d5ec8f"
+podstawy = ["DU/1997/926 art. 61 § 3 pkt 1"]
+rachunek = "JDG z KPiR, kanał GOTOWKA, mikro=false, opłata skarbowa=false, związany=false: podatek niezwiązany z działalnością: art. 61 § 3 pkt 1 wyłącza § 1, brak ograniczenia formy; dozwolona=true."
+
+[sprawdzenie.ustalenia]
+"dozwolona" = true

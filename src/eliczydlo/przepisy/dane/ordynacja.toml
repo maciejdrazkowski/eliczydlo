@@ -1131,8 +1131,8 @@ od = 2027-01-01
 od_rodzaj = "wprowadzony"
 od_podstawa = { eli = "DU/2026/1098", jednostka = "art. 46" }
 wzor = { typ = "po_miesiacach", liczba = 1 }
-przesuniecie = "BRAK"
-podstawy = [{ eli = "DU/2016/1947", jednostka = "art. 35cc ust. 1" }]
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2016/1947", jednostka = "art. 35cc ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
 [[termin]]
 klucz = "ordynacja.wplata_po_informacji"
@@ -1145,7 +1145,7 @@ od_rodzaj = "wprowadzony"
 od_podstawa = { eli = "DU/2026/1098", jednostka = "art. 46" }
 wzor = { typ = "po_dniach", liczba = 7 }
 przesuniecie = "NASTEPNY_ROBOCZY"
-podstawy = [{ eli = "DU/2016/1947", jednostka = "art. 35cc ust. 1" }]
+podstawy = [{ eli = "DU/2016/1947", jednostka = "art. 35cc ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
 [[termin]]
 klucz = "ordynacja.sprzeciw_od_korekty"
@@ -1158,7 +1158,7 @@ od_rodzaj = "wprowadzony"
 od_podstawa = { eli = "DU/1997/926", jednostka = "art. 274 § 3" }
 wzor = { typ = "po_dniach", liczba = 14 }
 przesuniecie = "NASTEPNY_ROBOCZY"
-podstawy = [{ eli = "DU/1997/926", jednostka = "art. 274 § 3" }]
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 274 § 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
 [[termin]]
 klucz = "ordynacja.dzien_nastepny_roboczy"

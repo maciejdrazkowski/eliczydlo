@@ -60,3 +60,19 @@ powod_wylaczenia = "Kosmetyki sprzedawane na odległość"
 [autor]
 sesja = "205-V1-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B16"
+dzien = 2027-01-02
+skrot = "d18d8b527f22e75646f251cbb1d4d76daf9cabcd32744436bedf08d6cdcf4e37"
+podstawy = ["DU/2004/535 art. 113 ust. 1", "DU/2004/535 art. 113 ust. 13 pkt 1 lit. f"]
+rachunek = "na 2027-06-30 czynność C1 ODLEGLOSC_20_42 obowiązuje od 2027-06-01 do 2027-12-31: zwolnienie nie przysługuje od 2027-06-01 (art. 113 ust. 13 pkt 1 lit. f)."
+
+[sprawdzenie.ustalenia]
+"zwolnienie_dostepne" = false
+"pierwszy_dzien_bez_zwolnienia" = 2027-06-01
+"powod_wylaczenia" = "Kosmetyki sprzedawane na odległość"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 113 ust. 13. Tylko drugi rachunek podaje: DU/2004/535 art. 113 ust. 1; DU/2004/535 art. 113 ust. 13 pkt 1 lit. f."

@@ -129,3 +129,20 @@ podstawy = []
 [autor]
 sesja = "174-E6-PrzykladyOrdKsiegi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B07"
+dzien = 2027-01-02
+skrot = "6d924788ca2ab7edd93a3cee3912f22ba0081875751e70009565b282322a4669"
+podstawy = ["DU/1997/926 art. 62 § 1", "DU/1997/926 art. 63 § 3"]
+rachunek = "Wpłata 1050.01 pokrywa zaległość A w całości; nadwyżka 0.01 (grosze zostają, art. 63 § 3)."
+
+[sprawdzenie.wynik]
+"na_koszty" = "0"
+"nadwyzka" = "0.01"
+"na_naleznosc@A" = "1000"
+"na_odsetki@A" = "50"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 55 § 2; DU/1997/926 art. 62 § 1a. Tylko drugi rachunek podaje: DU/1997/926 art. 62 § 1; DU/1997/926 art. 63 § 3."

@@ -100,3 +100,17 @@ przysluguje = true
 [autor]
 sesja = "265-E13-Pit-Wspolne"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B10"
+dzien = 2027-01-02
+skrot = "4d6ab1afcc5d6bf6566ff52e0c70eab9a4464ee39ec08ed95b7060d58312168e"
+podstawy = ["DU/1991/350 art. 6 ust. 2 pkt 2"]
+rachunek = "ślub 2026-12-30, wspólność od dnia zawarcia do końca roku"
+
+[sprawdzenie.ustalenia]
+"przysluguje" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 6 ust. 2; DU/1991/350 art. 6 ust. 8 pkt 1; DU/1991/350 art. 6 ust. 8 pkt 2."

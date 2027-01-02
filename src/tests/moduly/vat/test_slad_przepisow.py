@@ -80,28 +80,24 @@ def test_korekta_zmiany_prawa_ujmuje_od_pierwszego_dnia_roku_z_art_91_ust_3() ->
     assert o.ustalenie("korekta").przepisy == (VAT_91_7,)
 
 
-@pytest.mark.parametrize(
-    ("dane", "przepisy"),
-    [
-        pytest.param(
-            DaneMediaNajem(rodzaj=None, wykonanie=date(2027, 3, 1), faktura=None, termin_platnosci=date(2027, 3, 10),
-                           import_uslug=False, procedura_szczegolna=True),
-            (ART_19A_5A_PKT_1,),
-            id="procedura_szczegolna",
-        ),
-        pytest.param(
-            DaneMediaNajem(rodzaj=None, wykonanie=date(2027, 3, 1), faktura=None, termin_platnosci=date(2027, 3, 10),
-                           import_uslug=True, procedura_szczegolna=False),
-            (ART_19A_5_PKT_4,),
-            id="import_uslug",
-        ),
-    ],
-)
-def test_najem_cytuje_przepis_dla_importu_i_procedury(dane: DaneMediaNajem, przepisy: tuple) -> None:
-    # Import usług i procedura szczególna mają własne przepisy w ust. 5 pkt 4 i ust. 5a pkt 1 (art. 19a).
+def test_procedura_szczegolna_najmu_cytuje_art_19a_ust_5a_pkt_1() -> None:
+    # Procedura szczególna wyłącza zasadę z faktury od 1.01.2027, a jej przepis to art. 19a ust. 5a pkt 1.
+    dane = DaneMediaNajem(
+        rodzaj=None, wykonanie=date(2027, 3, 1), faktura=None, termin_platnosci=date(2027, 3, 10),
+        import_uslug=False, procedura_szczegolna=True,
+    )
     o = policz(WYBOR_MEDIA_NAJEM, dane, cechy=CZYNNY, na_dzien=dane.wykonanie, przepisy=PRZEPISY)
-    klucz = "procedura_szczegolna" if dane.procedura_szczegolna else "import_uslug"
-    assert o.ustalenie(klucz).przepisy == przepisy
+    assert o.ustalenie("procedura_szczegolna").przepisy == (ART_19A_5A_PKT_1,)
+
+
+def test_import_uslug_najmu_odmawia_z_art_19a_ust_5_pkt_4() -> None:
+    dane = DaneMediaNajem(
+        rodzaj=None, wykonanie=date(2027, 3, 1), faktura=None, termin_platnosci=date(2027, 3, 10),
+        import_uslug=True, procedura_szczegolna=False,
+    )
+    with pytest.raises(Odmowa) as blad:
+        policz(WYBOR_MEDIA_NAJEM, dane, cechy=CZYNNY, na_dzien=dane.wykonanie, przepisy=PRZEPISY)
+    assert blad.value.przepisy == (ART_19A_5_PKT_4,)
 
 
 def test_zaliczka_przed_wykonaniem_cytuje_art_19a_ust_8() -> None:
@@ -121,7 +117,7 @@ def test_podstawa_zwolnienia_w_adnotacjach_cytuje_art_113_ust_1_i_9() -> None:
     assert VAT_113_1 in o.ustalenie("podstawa_zwolnienia").przepisy
 
 
-def test_okres_odliczenia_z_platnoscia_kasowa_liczy_zapłatę_i_cytuje_art_86_10e() -> None:
+def test_okres_odliczenia_z_platnoscia_kasowa_cytuje_art_86_10e() -> None:
     # Przy metodzie kasowej późniejsza zapłata wyznacza dzień odliczenia, a reguła cytuje art. 86 ust. 10e.
     dane = DaneOdliczenia(
         obowiazek_u_sprzedawcy=date(2027, 1, 10), otrzymanie=date(2027, 1, 5), zaplata_kasowa=date(2027, 2, 1),

@@ -14,7 +14,31 @@ przyczyna = "UCHWALA_NOTARIALNA"
 ogloszenie = 2027-03-15
 likwidatorzy_sadowi = false
 
+[[pominiete]]
+pole = "otwarcie"
+powod = "odmowa zapada przed odczytem terminów, bo likwidacja dotyczy tylko spółki z o.o."
+podstawy = []
+
+[[pominiete]]
+pole = "przyczyna"
+powod = "odmowa zapada przed odczytem terminów, bo likwidacja dotyczy tylko spółki z o.o."
+podstawy = []
+
+[[pominiete]]
+pole = "ogloszenie"
+powod = "odmowa zapada przed odczytem terminów, bo likwidacja dotyczy tylko spółki z o.o."
+podstawy = []
+
+[[pominiete]]
+pole = "likwidatorzy_sadowi"
+powod = "odmowa zapada przed odczytem terminów, bo likwidacja dotyczy tylko spółki z o.o."
+podstawy = []
+
 [odmowa]
 kod = "rdzen.likwidacja_tylko_spolka"
-z = ["cechy.forma"]
+z = []
 podstawy = []
+
+[autor]
+sesja = "67-K1-N10-4-2"
+dzien = 2027-01-02

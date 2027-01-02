@@ -79,3 +79,17 @@ podstawy = []
 [autor]
 sesja = "265-E13-Pit-Wspolne"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B09"
+dzien = 2027-01-02
+skrot = "745616da717ad266bd16ea52934dac598fce3c751f557903d74def29f9378436"
+podstawy = []
+rachunek = "Brak obliczenia: odmowa wg kodu programu."
+
+[sprawdzenie.odmowa]
+kod = "pit.przy_ryczalcie"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 27 ust. 1; DU/1991/350 art. 27 ust. 8; DU/1991/350 art. 27 ust. 9; DU/1991/350 art. 30c ust. 1; DU/1991/350 art. 30c ust. 4; DU/1997/926 art. 63 § 1."

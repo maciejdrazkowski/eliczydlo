@@ -47,3 +47,16 @@ jest_kosztem = false
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B12"
+dzien = 2027-01-02
+skrot = "4b862835f09c76e9bab690c3215455e567542bdff3e03db72a9d5f613b9fab09"
+podstawy = ["DU/1991/350 art. 23 ust. 1 pkt 23"]
+rachunek = "300.00 (rodzaj REPREZENTACJA wyłączony); pkt 23 wyłącza → koszt 0.00"
+
+[sprawdzenie.wynik]
+"koszt" = "0.00"
+
+[sprawdzenie.ustalenia]
+"jest_kosztem" = false

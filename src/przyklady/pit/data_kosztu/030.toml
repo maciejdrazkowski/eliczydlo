@@ -82,3 +82,21 @@ data_poniesienia = 2026-12-28
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B08"
+dzien = 2027-01-02
+skrot = "e11c673dcaa1666c20ef142ae4f769aae758732e6f506edde0a3072ca5af6e18"
+podstawy = ["DU/1991/350 art. 22 ust. 1", "DU/1991/350 art. 22 ust. 4"]
+rachunek = "kwota 0.01, KPiR bez memorialu, rok poniesienia 2026 -> 2026: 0.01"
+
+[sprawdzenie.wynik]
+"koszt_roku" = "0.01"
+
+[sprawdzenie.ustalenia]
+"jest_kosztem" = true
+"data_poniesienia" = 2026-12-28
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 22 ust. 1."

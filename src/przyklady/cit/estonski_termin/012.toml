@@ -48,7 +48,7 @@ podstawy = [1]
 id = "przyspieszony"
 klucz = "cit.estonski_termin_przyspieszony"
 czesc = "liczba"
-wartosc = "-1"
+wartosc = "1"
 podstawy = [3]
 
 [[rachunek]]
@@ -80,9 +80,23 @@ wynik = true
 podstawy = [3]
 
 [[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.zdarzenie_przyspieszajace"]
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "roznica"
+dzialanie = "roznica"
+z = ["krok.zero", "fakt.przyspieszony"]
+wynik = "-1"
+podstawy = [3]
+
+[[rachunek]]
 krok = "termin_przyspieszony"
 dzialanie = "przesun:DNI"
-z = ["dane.zdarzenie_przyspieszajace", "fakt.przyspieszony"]
+z = ["dane.zdarzenie_przyspieszajace", "krok.roznica"]
 wynik = 2028-03-29
 podstawy = [3]
 

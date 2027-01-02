@@ -16,6 +16,7 @@ _BAZA = Przyklad(
     brak=(),
     dni_wolne=(),
     fakty=(),
+    okresy=(),
     podstawy=(),
     pominiete=(),
     rachunek=(),

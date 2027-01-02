@@ -38,7 +38,7 @@ podstawy = [1, 2]
 
 [odmowa]
 kod = "ksiegi.korekta_mieszane_znaki"
-pole = "pozycje"
+pole = "najmniejsza"
 z = ["krok.tylko_dodatnie", "krok.tylko_ujemne"]
 podstawy = [1, 2]
 

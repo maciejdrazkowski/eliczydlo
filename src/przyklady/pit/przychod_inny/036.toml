@@ -59,3 +59,17 @@ jest_przychodem = false
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B11"
+dzien = 2027-01-02
+skrot = "b4e5538c5687975cb07de8bf59cfdfa3b070b9e92a975ec3df3c42aa5e062494"
+podstawy = ["DU/1991/350 art. 14 ust. 2 pkt 4"]
+rachunek = "0.00 - 0.00 = 0.00 (kara umowna)"
+
+[sprawdzenie.wynik]
+"kwota" = "0.00"
+"przychod" = "0.00"
+
+[sprawdzenie.ustalenia]
+"jest_przychodem" = false

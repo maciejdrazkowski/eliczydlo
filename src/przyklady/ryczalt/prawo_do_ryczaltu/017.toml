@@ -27,6 +27,11 @@ pole = "przychod_samodzielny"
 powod = "Przychód samodzielny nie wchodzi do rachunku w tym przykładzie."
 podstawy = [1]
 
+[[pominiete]]
+pole = "kurs"
+powod = "Kurs bez dnia nie nadaje się do limitu, więc nie wchodzi do kwoty."
+podstawy = [1]
+
 [cechy]
 forma = "JDG"
 ksiega = "EWIDENCJA_RYCZALTU"
@@ -48,7 +53,7 @@ cytat = "Kwoty wyrażone w euro przelicza się na walutę polską według średn
 
 [odmowa]
 kod = "ryczalt.brak_kursu"
-pole = "kurs"
+pole = "dzien_kursu"
 z = []
 podstawy = [1]
 

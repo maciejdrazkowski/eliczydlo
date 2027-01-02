@@ -546,3 +546,23 @@ cytat = "a w przypadku gdy rokiem podatkowym nie jest okres kolejnych dwunastu m
 eli = "DU/2026/1585"
 jednostka = "art. 2 pkt 15 lit. a"
 cytat = "ponosi miesięcznie wydatki w kwocie stanowiącej co najmniej trzykrotność przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw z tytułu wypłaty wynagrodzeń wynikających z umowy o pracę lub umowy innej niż umowa o pracę, zawartych z co najmniej 3 osobami fizycznymi"
+
+[sprawdzenie]
+sesja = "B03"
+dzien = 2027-01-02
+skrot = "893804e593dcccb81e0dc2996ff80038c48101afbe758035dea5a745d420f81c"
+podstawy = ["DU/1992/86 art. 28j ust. 1 pkt 3 lit. a", "DU/1992/86 art. 28j ust. 1 pkt 3 lit. b", "DU/1992/86 art. 28c pkt 2a", "MP/2026/1032 przeciętne miesięczne wynagrodzenie 9386.28 zł", "DU/2026/1585 art. 2 pkt 15 lit. a; art. 4 ust. 2"]
+rachunek = "dni z 3 etatami 0 wobec 300 → nie; wydatki praca+inne min 0.00 wobec 3 × 9386.28 = 28158.84, osoby razem min 0 wobec 3 → nie; rok działalności 2: start nie. Wynik: niespełniony (brak)."
+
+[sprawdzenie.ustalenia]
+"start_dzialalnosci" = false
+"dwanascie_miesiecy" = true
+"dni_etatow" = false
+"wydatki_wystarczaja" = false
+"osoby_wystarczaja" = false
+"spelniony" = false
+"sposob" = "brak"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 28j ust. 2 pkt 2; DU/2026/1585 art. 2 pkt 15 lit. a; DU/2026/1585 art. 4 ust. 2; MP/2026/1032 obwieszczenie o przeciętnym wynagrodzeniu. Tylko drugi rachunek podaje: DU/1992/86 art. 28c pkt 2a; DU/2026/1585 art. 2 pkt 15 lit. a; art. 4 ust. 2; MP/2026/1032 przeciętne miesięczne wynagrodzenie 9386.28 zł."

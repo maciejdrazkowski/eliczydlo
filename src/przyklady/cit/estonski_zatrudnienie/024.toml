@@ -232,3 +232,19 @@ cytat = "zatrudnia na podstawie umowy o pracę co najmniej 3 osoby w przeliczeni
 eli = "DU/1992/86"
 jednostka = "art. 28j ust. 2 pkt 2"
 cytat = "z tym że począwszy od drugiego roku podatkowego podatnik jest obowiązany do corocznego zwiększenia zatrudnienia o co najmniej 1 etat w pełnym wymiarze czasu pracy"
+
+[sprawdzenie]
+sesja = "B03"
+dzien = 2027-01-02
+skrot = "1f7f8153a765bc3aaa3ba8ab82ed9d0e9f1d63e81b110c69f10a98321943a5b7"
+podstawy = ["DU/1992/86 art. 28j ust. 1 pkt 3 lit. a", "DU/1992/86 art. 28j ust. 1 pkt 3 lit. b", "DU/1992/86 art. 28c pkt 2a", "MP/2026/1032 przeciętne miesięczne wynagrodzenie 9386.28 zł", "DU/2026/1585 art. 2 pkt 15 lit. a; art. 4 ust. 2", "DU/1992/86 art. 28j ust. 2 pkt 2"]
+rachunek = "dni z 3 etatami 0 wobec 300 → nie; wydatki praca+inne min 0.00 wobec 3 × 9386.28 = 28158.84, osoby razem min 0 wobec 3 → nie; rok działalności 3: start tak. Wynik: spełniony (start)."
+
+[sprawdzenie.ustalenia]
+"start_dzialalnosci" = true
+"spelniony" = true
+"sposob" = "start"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1992/86 art. 28c pkt 2a; DU/1992/86 art. 28j ust. 1 pkt 3 lit. b; DU/2026/1585 art. 2 pkt 15 lit. a; art. 4 ust. 2; MP/2026/1032 przeciętne miesięczne wynagrodzenie 9386.28 zł."

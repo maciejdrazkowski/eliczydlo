@@ -117,3 +117,17 @@ przysluguje = false
 [autor]
 sesja = "265-E13-Pit-Wspolne"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B10"
+dzien = 2027-01-02
+skrot = "5ae485f1f65b2a4d0cfc77d4764aeab0f648a754b6dcfde818c3170a2a04f50c"
+podstawy = ["DU/1991/350 art. 6 ust. 4f"]
+rachunek = "wychowuje_z_drugim_rodzicem = true: ust. 4f wyłącza sposób z ust. 4d"
+
+[sprawdzenie.ustalenia]
+"przysluguje" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 6 ust. 4c; DU/1991/350 art. 6 ust. 4c pkt 3; DU/1991/350 art. 6 ust. 4e; DU/2003/1268 art. 6 ust. 1; MP/2026/220 pkt 1 lit. a."

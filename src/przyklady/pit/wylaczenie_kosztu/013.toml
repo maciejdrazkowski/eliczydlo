@@ -26,3 +26,18 @@ podstawy = []
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B12"
+dzien = 2027-01-02
+skrot = "f3038c401cf9af436899f884f4a86919067c861f1402131520b3ece06f7b64f8"
+podstawy = ["DU/1991/350 art. 23 ust. 1"]
+rachunek = "Kwota wydatku -1.00 jest ujemna."
+
+[sprawdzenie.odmowa]
+kod = "pit.kwota_ujemna"
+pole = "kwota"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 23 ust. 1."

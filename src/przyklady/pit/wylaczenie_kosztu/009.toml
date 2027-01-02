@@ -53,3 +53,16 @@ jest_kosztem = false
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B12"
+dzien = 2027-01-02
+skrot = "b4ab7409877ab7974392bc886fe00219779f996a1a3c81adb9f0065e8cb98133"
+podstawy = ["DU/1991/350 art. 23 ust. 1 pkt 44"]
+rachunek = "700.00 (ubytek_zwolniony_z_akcyzy = false); pkt 44 wyłącza → koszt 0.00"
+
+[sprawdzenie.wynik]
+"koszt" = "0.00"
+
+[sprawdzenie.ustalenia]
+"jest_kosztem" = false

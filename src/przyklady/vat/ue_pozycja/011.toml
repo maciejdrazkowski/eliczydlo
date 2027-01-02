@@ -1,5 +1,5 @@
 opis = "Numer VAT UE kontrahenta jest nieważny, więc nie wolno wykazać pozycji."
-na_dzien = 2026-03-25
+na_dzien = 2026-02-28
 
 [cechy]
 forma = "JDG"

@@ -1,0 +1,71 @@
+opis = "Marzec 2027, skala: świadczenie 2500 zł i przychód 500 zł; najniższa emerytury od 1.03.2027 nie jest znana, więc odmowa przepisy.brak_wartosci."
+na_dzien = 2027-03-31
+brak = ["zasilek", "podstawa_etatu"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+swiadczenie = "2500.00"
+stopien = "BRAK"
+przychod = "500.00"
+
+[dane.miesiac]
+od = 2027-03-01
+do = 2027-03-31
+
+[[pominiete]]
+pole = "miesiac"
+powod = "Miesiąc wyznacza dzień odczytu przepisów, nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "stopien"
+powod = "Bez stopnia niepełnosprawności ust. 9 nie wchodzi; odmowa zapada przy ust. 8."
+podstawy = []
+
+[[pominiete]]
+pole = "przychod"
+powod = "Przychód czytany dopiero przy najniższej emeryturze, której nie ma, więc odmowa zapada przed rachunkiem."
+podstawy = []
+
+[[fakt]]
+id = "minimalne"
+klucz = "rdzen.minimalne_wynagrodzenie"
+wartosc = "4950"
+dzien = 2027-03-01
+podstawy = [3]
+
+[[rachunek]]
+krok = "swiadczenie_w_limicie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.swiadczenie", "fakt.minimalne"]
+wynik = true
+podstawy = [2, 3]
+
+[[podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 82 ust. 8"
+cytat = "Składka na ubezpieczenie zdrowotne nie jest opłacana przez osobę, której świadczenie emerytalne lub rentowe nie przekracza miesięcznie kwoty minimalnego wynagrodzenia, od tytułu do objęcia obowiązkiem ubezpieczenia zdrowotnego"
+
+[[podstawa]]
+eli = "MP/2026/220"
+jednostka = "pkt 1 lit. a"
+cytat = "1978,49 zł miesięcznie – emerytura, renta rodzinna i renta dla osób całkowicie niezdolnych do pracy"
+
+[[podstawa]]
+eli = "DU/2026/1213"
+jednostka = "art. 1"
+cytat = "Od dnia 1 stycznia 2027 r. ustala się minimalne wynagrodzenie za pracę w wysokości 4950 zł."
+
+[odmowa]
+kod = "przepisy.brak_wartosci"
+z = ["dane.miesiac.od"]
+podstawy = [2]
+
+[autor]
+sesja = "336-E45-Zus"
+dzien = 2027-01-02

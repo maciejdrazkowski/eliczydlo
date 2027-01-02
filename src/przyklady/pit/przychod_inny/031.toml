@@ -32,3 +32,14 @@ podstawy = [1, 2]
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B11"
+dzien = 2027-01-02
+skrot = "483600cd726152cd446b95afb3c00cf27a475342eb9ba10aa0ffd3f4462eeaa8"
+podstawy = ["DU/1991/350 art. 14 ust. 2 pkt 8", "DU/1991/350 art. 11 ust. 2b"]
+rachunek = "Brak pola odplatnosc, potrzebnego do ustalenia wartości przychodu (art. 11 ust. 2b)."
+
+[sprawdzenie.odmowa]
+kod = "pit.przychod_brak_danych"
+pole = "odplatnosc"

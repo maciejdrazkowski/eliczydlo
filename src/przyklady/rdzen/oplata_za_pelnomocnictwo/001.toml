@@ -1,0 +1,56 @@
+opis = "Pełnomocnictwo do podpisywania deklaracji elektronicznie, złożone w urzędzie, jeden stosunek: zwolnione, 0 zł."
+na_dzien = 2027-01-15
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "DEKLARACJE_ELEKTRONICZNE"
+adresat = "URZAD_ALBO_SAD"
+bliska_osoba = false
+ubezpieczenia = false
+stosunki = "1"
+
+[[podstawa]]
+eli = "DU/2006/1635"
+jednostka = "zał. 1 cz. IV pkt 5"
+cytat = "jeżeli dotyczy podpisywania deklaracji podatkowych składanych za pomocą środków komunikacji elektronicznej"
+
+[[podstawa]]
+eli = "DU/2006/1635"
+jednostka = "art. 1 ust. 1 pkt 2"
+cytat = "w sprawie z zakresu administracji publicznej lub w postępowaniu sądowym"
+
+[[rachunek]]
+krok = "stosunki"
+dzialanie = "przyjmij"
+z = ["dane.stosunki"]
+wynik = "1"
+podstawy = []
+
+[[rachunek]]
+krok = "platna"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.adresat", "dane.bliska_osoba", "dane.ubezpieczenia"]
+wynik = false
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "oplata"
+dzialanie = "zero"
+z = ["krok.platna"]
+wynik = "0.00"
+podstawy = [1]
+
+[wynik]
+oplata = "0.00"
+
+[ustalenia]
+platna = false
+
+[autor]
+sesja = "348-E48-PlaceB"
+dzien = 2027-01-02

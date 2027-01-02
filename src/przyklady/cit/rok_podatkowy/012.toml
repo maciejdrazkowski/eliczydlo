@@ -61,3 +61,17 @@ cytat = "niedłużej jednak niż dwanaście kolejnych miesięcy kalendarzowych"
 eli = "DU/1992/86"
 jednostka = "art. 8 ust. 3"
 cytat = "Okres ten nie może być krótszy niż dwanaście i dłuższy niż dwadzieścia trzy kolejne miesiące kalendarzowe."
+
+[sprawdzenie]
+sesja = "B04"
+dzien = 2027-01-02
+skrot = "656e8f594b370202f2fe9a74d34e766f1fcffcba79e8b6df9e46c8e5d7e30ea5"
+podstawy = ["DU/1992/86 art. 8 ust. 3"]
+rachunek = "PO_ZMIANIE 2026-01-01 do 2027-10-31 = 22 miesiące, w granicy 12–23 (art. 8 ust. 3)."
+
+[sprawdzenie.ustalenia]
+"rok_poprawny" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 8 ust. 1; DU/1992/86 art. 8 ust. 2."

@@ -1,6 +1,11 @@
 opis = "Zwolnienie dzielone między części z wagą, najem bez wagi: 2 000 zł na 1 000 i 3 000."
 na_dzien = 2026-01-31
 
+[[pominiete]]
+pole = "okres"
+powod = "Okres wyznacza na_dzien, a nie wchodzi do kwoty."
+podstawy = []
+
 [cechy]
 forma = "JDG"
 ksiega = "EWIDENCJA_RYCZALTU"
@@ -40,17 +45,122 @@ jednostka = "art. 21 ust. 44"
 cytat = "nie może w roku podatkowym przekroczyć kwoty 85 528 zł"
 
 [[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.zwolnione_narastajaco"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
 krok = "roznica_okresu"
 dzialanie = "roznica"
 z = ["dane.zwolnione_narastajaco", "dane.zwolnione_wczesniej"]
 wynik = "2000.00"
 podstawy = []
 
+[[rachunek]]
+krok = "kwota_okresu"
+dzialanie = "wieksza"
+z = ["krok.roznica_okresu", "krok.zero"]
+wynik = "2000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "suma_wag"
+dzialanie = "suma"
+z = ["dane.wagi.0", "dane.wagi.1", "dane.wagi.2"]
+wynik = "4000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "zwolnione"
+dzialanie = "mniejsza"
+z = ["krok.kwota_okresu", "krok.suma_wag"]
+wynik = "2000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zwolnione.N_85"
+dzialanie = "zero"
+z = ["krok.zwolnione"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zwolnione.wagi"
+dzialanie = "suma"
+z = ["dane.wagi.0", "dane.wagi.1"]
+wynik = "4000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "zwolnione.D_30.udzial"
+dzialanie = "iloraz"
+z = ["dane.wagi.0", "krok.zwolnione.wagi"]
+wynik = "0.25"
+podstawy = []
+
+[[rachunek]]
+krok = "zwolnione.D_30.przed_granica"
+dzialanie = "iloczyn"
+z = ["krok.zwolnione", "krok.zwolnione.D_30.udzial"]
+wynik = "500.00"
+podstawy = []
+
+[[rachunek]]
+krok = "zwolnione.D_30"
+dzialanie = "mniejsza"
+z = ["krok.zwolnione.D_30.przed_granica", "dane.wagi.0"]
+wynik = "500.00"
+podstawy = []
+
+[[rachunek]]
+krok = "zwolnione.D_170.wczesniej"
+dzialanie = "suma"
+z = ["krok.zwolnione.D_30"]
+wynik = "500.00"
+podstawy = []
+
+[[rachunek]]
+krok = "zwolnione.D_170.przed_granica"
+dzialanie = "roznica"
+z = ["krok.zwolnione", "krok.zwolnione.D_170.wczesniej"]
+wynik = "1500.00"
+podstawy = []
+
+[[rachunek]]
+krok = "zwolnione.D_170"
+dzialanie = "mniejsza"
+z = ["krok.zwolnione.D_170.przed_granica", "dane.wagi.1"]
+wynik = "1500.00"
+podstawy = []
+
+[[rachunek]]
+krok = "po_zwolnieniu.D_30"
+dzialanie = "roznica"
+z = ["dane.czesci.0.przychod", "krok.zwolnione.D_30"]
+wynik = "500.00"
+podstawy = []
+
+[[rachunek]]
+krok = "po_zwolnieniu.D_170"
+dzialanie = "roznica"
+z = ["dane.czesci.1.przychod", "krok.zwolnione.D_170"]
+wynik = "1500.00"
+podstawy = []
+
+[[rachunek]]
+krok = "po_zwolnieniu.N_85"
+dzialanie = "roznica"
+z = ["dane.czesci.2.przychod", "krok.zwolnione.N_85"]
+wynik = "2000.00"
+podstawy = []
+
 [wynik]
-"zwolnione" = "2000.00"
 "po_zwolnieniu.D_30" = "500.00"
 "po_zwolnieniu.D_170" = "1500.00"
 "po_zwolnieniu.N_85" = "2000.00"
+"zwolnione" = "2000.00"
 
 [autor]
 sesja = "306-E26-RyczaltC"

@@ -1,0 +1,66 @@
+opis = "Brak kosztów prac nad prawem: dochód 60 000 zł, wszystkie koszty wskaźnika nexus zero, program odmawia przy prawie z dochodem."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+prawa = [
+  { id = "1", mozna_ustalic = true, utracone = false, czesci = [ { przychod = "100000.00", koszt = "40000.00", udzial_licznik = "1", udzial_mianownik = "1" } ], nexus_a = "0.00", nexus_b = "0.00", nexus_c = "0.00", nexus_d = "0.00", br_biezace = "0.00", straty = [  ], br_reszty = [  ] },
+]
+
+[[fakt]]
+id = "mnoznik"
+klucz = "pit.ip_box_mnoznik"
+wartosc = "1.3"
+podstawy = [1]
+
+[[fakt]]
+id = "maksimum"
+klucz = "pit.ip_box_wskaznik_max"
+wartosc = "1"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30ca ust. 4"
+cytat = "w którym poszczególne litery oznaczają koszty faktycznie poniesione przez podatnika na"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30ca ust. 6"
+cytat = "jest większa od 1, przyjmuje się, że wartość ta wynosi 1"
+
+[[rachunek]]
+krok = "netto_0"
+dzialanie = "roznica"
+z = ["dane.prawa.0.czesci.0.przychod", "dane.prawa.0.czesci.0.koszt"]
+wynik = "60000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "nexus_ab_0"
+dzialanie = "suma"
+z = ["dane.prawa.0.nexus_a", "dane.prawa.0.nexus_b"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "mianownik_0"
+dzialanie = "suma"
+z = ["dane.prawa.0.nexus_a", "dane.prawa.0.nexus_b", "dane.prawa.0.nexus_c", "dane.prawa.0.nexus_d"]
+wynik = "0.00"
+podstawy = [1]
+
+[odmowa]
+kod = "pit.ip_box_bez_kosztow"
+pole = "prawa.0.nexus_a"
+z = ["dane.prawa.0.nexus_a", "dane.prawa.0.nexus_b", "dane.prawa.0.nexus_c", "dane.prawa.0.nexus_d"]
+podstawy = [1]
+
+[autor]
+sesja = "330-E39-PitBR"
+dzien = 2027-01-02

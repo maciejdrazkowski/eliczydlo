@@ -60,3 +60,19 @@ powod_wylaczenia = "Usługi jubilerskie"
 [autor]
 sesja = "205-V1-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B16"
+dzien = 2027-01-02
+skrot = "ab8ec501dc2802d898251bc64b72f390b503c1cce0e196d1bd2358a0ba8d7d59"
+podstawy = ["DU/2004/535 art. 113 ust. 1", "DU/2004/535 art. 113 ust. 13 pkt 2 lit. c"]
+rachunek = "na 2027-06-30 czynność C1 JUBILERSKIE obowiązuje od 2027-06-01 do 2027-12-31: zwolnienie nie przysługuje od 2027-06-01 (art. 113 ust. 13 pkt 2 lit. c)."
+
+[sprawdzenie.ustalenia]
+"zwolnienie_dostepne" = false
+"pierwszy_dzien_bez_zwolnienia" = 2027-06-01
+"powod_wylaczenia" = "Usługi jubilerskie"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 113 ust. 13. Tylko drugi rachunek podaje: DU/2004/535 art. 113 ust. 1; DU/2004/535 art. 113 ust. 13 pkt 2 lit. c."

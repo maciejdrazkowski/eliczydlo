@@ -2,7 +2,7 @@ pytanie = "Ile wynosi odliczenie korekty zakupu: w okresie otrzymania faktury ko
 dzien = "dzien_zdarzenia"
 
 [pola]
-rodzaj = "ZMNIEJSZENIE albo ZWIEKSZENIE podatku naliczonego"
+kierunek = "ZMNIEJSZENIE albo ZWIEKSZENIE podatku naliczonego"
 wystawiono = "dzień wystawienia faktury korygującej; na nim liczy się okres ewidencji"
 otrzymano = "dzień otrzymania faktury korygującej"
 prawo_do_odliczenia = "czy zakup dawał prawo do odliczenia"
@@ -17,6 +17,7 @@ warunki_spelniono = "dzień spełnienia warunków obniżenia; dawne brzmienie"
 korekta = "czy korekta wchodzi do rozliczenia"
 razem_z_odliczeniem = "czy korekta jest ujęta razem z odliczeniem, bez osobnego dnia"
 dzien_ujecia = "dzień ujęcia korekty w rozliczeniu"
+kierunek = "kierunek korekty: zmniejsza albo zwieksza"
 
 [odmowy]
 "vat.brak_prawa_z_oryginalu" = "brak odpowiedzi, czy zakup dawał prawo do odliczenia"

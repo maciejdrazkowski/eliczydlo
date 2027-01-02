@@ -1,12 +1,13 @@
 opis = "Przedsiębiorca ma zezwolenie SSE; w grudniu 2026 koszty 350 000 zł przewyższają przychód 300 000 zł, więc dochód zwolniony to zero."
 na_dzien = 2026-12-31
-brak = ["dzien_wszczecia", "dzien_startu_pomocy", "dzien_utraty"]
+brak = ["dzien_startu_pomocy", "dzien_utraty"]
 [cechy]
 forma = "JDG"
 ksiega = "KPIR"
 opodatkowanie = "SKALA"
 vat = "CZYNNY"
 [dane]
+dzien_wszczecia = 2020-03-01
 dzien_wydania = 2020-03-01
 dzien_konca = 2026-12-31
 rodzaj_pomocy = "INWESTYCJA"
@@ -24,9 +25,13 @@ podatek_zwolniony = "19000.00"
 na_terenie_z_decyzji = true
 obejscie_prawa = false
 [[pominiete]]
+pole = "dzien_wszczecia"
+powod = "zezwolenie SSE nie ma dnia wszczęcia; ten dzień nie wchodzi do wyniku"
+podstawy = []
+[[pominiete]]
 pole = "rodzaj_pomocy"
-powod = "zezwolenie SSE dotyczy inwestycji w strefie, więc rodzaj pomocy nie zmienia wyniku"
-podstawy = [1]
+powod = "rodzaj pomocy nie zmienia wyniku tego przykładu"
+podstawy = []
 [[podstawa]]
 eli = "DU/1991/350"
 jednostka = "art. 21 ust. 1 pkt 63a"
@@ -36,51 +41,87 @@ eli = "DU/1991/350"
 jednostka = "art. 21 ust. 5a"
 cytat = "Zwolnienia podatkowe, o których mowa w ust. 1 pkt 63a i 63b, przysługują podatnikowi wyłącznie odpowiednio z tytułu dochodów uzyskanych z działalności gospodarczej prowadzonej na terenie określonym w zezwoleniu"
 [[rachunek]]
-krok = "koniec"
+krok = "m0_koniec"
 dzialanie = "koniec_miesiaca"
 z = ["dane.miesiace.0.poczatek"]
 wynik = 2026-12-31
 podstawy = []
 [[rachunek]]
-krok = "od_wydania"
+krok = "m0_od_wydania"
 dzialanie = "porownaj_dni:NIE_MNIEJSZE"
-z = ["krok.koniec", "dane.dzien_wydania"]
+z = ["krok.m0_koniec", "dane.dzien_wydania"]
 wynik = true
 podstawy = []
 [[rachunek]]
-krok = "przed_koncem"
+krok = "m0_przed_koncem"
 dzialanie = "porownaj_dni:NIE_WIEKSZE"
 z = ["dane.miesiace.0.poczatek", "dane.dzien_konca"]
 wynik = true
 podstawy = []
 [[rachunek]]
-krok = "wlicza"
+krok = "m0_wlicza"
 dzialanie = "ustal"
-z = ["krok.od_wydania", "krok.przed_koncem", "dane.miesiace.0.kwoty.na_terenie_z_decyzji", "dane.miesiace.0.kwoty.obejscie_prawa"]
+z = ["krok.m0_od_wydania", "krok.m0_przed_koncem", "dane.miesiace.0.kwoty.na_terenie_z_decyzji", "dane.miesiace.0.kwoty.obejscie_prawa"]
 wynik = true
 podstawy = [1, 2]
 [[rachunek]]
-krok = "przychod_m"
-dzialanie = "przyjmij"
-z = ["dane.miesiace.0.kwoty.przychod"]
+krok = "m0_przychod_iloczyn"
+dzialanie = "iloczyn"
+z = ["dane.miesiace.0.kwoty.przychod", "dane.miesiace.0.udzial_licznik"]
 wynik = "300000.00"
-podstawy = [1]
+podstawy = []
 [[rachunek]]
-krok = "koszty_m"
-dzialanie = "przyjmij"
-z = ["dane.miesiace.0.kwoty.koszty"]
+krok = "m0_przychod_u"
+dzialanie = "iloraz"
+z = ["krok.m0_przychod_iloczyn", "dane.miesiace.0.udzial_mianownik"]
+wynik = "300000.00"
+podstawy = []
+[[rachunek]]
+krok = "m0_przychod_wl"
+dzialanie = "ustal"
+z = ["krok.m0_wlicza", "krok.m0_przychod_u"]
+wynik = "300000.00"
+podstawy = [1, 2]
+[[rachunek]]
+krok = "m0_koszty_iloczyn"
+dzialanie = "iloczyn"
+z = ["dane.miesiace.0.kwoty.koszty", "dane.miesiace.0.udzial_licznik"]
 wynik = "350000.00"
-podstawy = [1]
+podstawy = []
 [[rachunek]]
-krok = "podatek_m"
-dzialanie = "przyjmij"
-z = ["dane.miesiace.0.kwoty.podatek_zwolniony"]
+krok = "m0_koszty_u"
+dzialanie = "iloraz"
+z = ["krok.m0_koszty_iloczyn", "dane.miesiace.0.udzial_mianownik"]
+wynik = "350000.00"
+podstawy = []
+[[rachunek]]
+krok = "m0_koszty_wl"
+dzialanie = "ustal"
+z = ["krok.m0_wlicza", "krok.m0_koszty_u"]
+wynik = "350000.00"
+podstawy = [1, 2]
+[[rachunek]]
+krok = "m0_podatek_wl"
+dzialanie = "ustal"
+z = ["krok.m0_wlicza", "dane.miesiace.0.kwoty.podatek_zwolniony"]
 wynik = "19000.00"
-podstawy = [1]
+podstawy = [1, 2]
+[[rachunek]]
+krok = "przychod"
+dzialanie = "suma"
+z = ["krok.m0_przychod_wl"]
+wynik = "300000.00"
+podstawy = []
+[[rachunek]]
+krok = "koszty"
+dzialanie = "suma"
+z = ["krok.m0_koszty_wl"]
+wynik = "350000.00"
+podstawy = []
 [[rachunek]]
 krok = "podatek_zwolniony"
 dzialanie = "suma"
-z = ["krok.podatek_m"]
+z = ["krok.m0_podatek_wl"]
 wynik = "19000.00"
 podstawy = []
 [[rachunek]]
@@ -88,25 +129,25 @@ krok = "w_limicie"
 dzialanie = "porownaj:NIE_WIEKSZE"
 z = ["krok.podatek_zwolniony", "dane.pomoc_na_poczatek_roku"]
 wynik = true
+podstawy = [1]
+[[rachunek]]
+krok = "dochod_roznica"
+dzialanie = "roznica"
+z = ["krok.przychod", "krok.koszty"]
+wynik = "-50000.00"
 podstawy = []
 [[rachunek]]
-krok = "przychod"
-dzialanie = "suma"
-z = ["krok.przychod_m"]
-wynik = "300000.00"
-podstawy = []
-[[rachunek]]
-krok = "koszty"
-dzialanie = "suma"
-z = ["krok.koszty_m"]
-wynik = "350000.00"
-podstawy = []
-[[rachunek]]
-krok = "dochod_zwolniony"
+krok = "zero_dochod"
 dzialanie = "zero"
 z = ["krok.przychod"]
 wynik = "0.00"
-podstawy = [1]
+podstawy = [1, 2]
+[[rachunek]]
+krok = "dochod_zwolniony"
+dzialanie = "wieksza"
+z = ["krok.dochod_roznica", "krok.zero_dochod"]
+wynik = "0.00"
+podstawy = []
 [wynik]
 przychod = "300000.00"
 koszty = "350000.00"

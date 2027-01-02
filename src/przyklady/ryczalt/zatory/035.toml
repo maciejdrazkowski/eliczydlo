@@ -1,0 +1,50 @@
+opis = "Spółka z o.o. na CIT: ryczałt tej formy nie dotyczy, więc zatory nie wchodzą do rachunku i podatnik dostaje odmowę formy."
+na_dzien = 2026-12-31
+brak = ["koniec_rozliczen"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "ZWOLNIONY"
+
+[dane]
+okres = { od = 2026-01-01, do = 2026-12-31 }
+dzien_zlozenia = 2027-04-30
+czesci = [{ kod = "D_170", zrodlo = "DZIALALNOSC", stawka = "0.17", przychod = "5000" }]
+wagi = ["5000"]
+pozycje = [{ klucz = "s1", numer = "FV/2026/35", rodzaj = "WIERZYTELNOSC", kwota = "1000", brutto = "1000", termin_zaplaty = 2026-10-02, data_dokumentu = 2026-09-01, zaplaty = [], udzial_licznik = "1", udzial_mianownik = "1", korzysta = true, dluznik_w_postepowaniu = false, dzialalnosc_w_polsce = true, powiazani = false, w_kosztach_pit = false, przychod_kasowy = false }]
+
+[[pominiete]]
+pole = "okres"
+powod = "Odmowa formy zapada przed liczeniem zatorów, więc okres nie wchodzi do wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "dzien_zlozenia"
+powod = "Odmowa formy zapada przed liczeniem zatorów, więc dzień złożenia nie wchodzi do wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "czesci"
+powod = "Odmowa formy zapada przed liczeniem zatorów, więc części przychodu nie wchodzą do wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "wagi"
+powod = "Odmowa formy zapada przed liczeniem zatorów, więc wagi nie wchodzą do wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "pozycje"
+powod = "Odmowa formy zapada przed liczeniem zatorów, więc pozycje nie wchodzą do wyniku."
+podstawy = []
+
+[odmowa]
+kod = "ryczalt.spolka_zoo"
+z = []
+podstawy = []
+
+[autor]
+sesja = "329-E38-Zatory"
+dzien = 2027-01-02

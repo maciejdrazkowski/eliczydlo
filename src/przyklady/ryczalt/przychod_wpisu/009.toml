@@ -20,3 +20,18 @@ podstawy = []
 [autor]
 sesja = "173-E5-PrzykladyRyczaltZus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B15"
+dzien = 2027-01-02
+skrot = "ee8ee610424c034388a1aaf7241b86e8a80671a24c0f11691334f79da7e72e5b"
+podstawy = ["DU/1991/350 art. 14 ust. 1 zd. 2"]
+rachunek = "VAT należny -1.00 < 0"
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.vat_ujemny"
+pole = "vat_nalezny"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 14 ust. 1 zd. 2."

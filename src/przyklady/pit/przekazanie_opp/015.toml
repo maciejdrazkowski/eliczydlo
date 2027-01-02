@@ -30,3 +30,17 @@ podstawy = []
 [autor]
 sesja = "264-E12-Pit-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B10"
+dzien = 2027-01-02
+skrot = "28d7566578fdeeb4825ea6bb59de252a00d2438537d7f0dafc61344c21676ab3"
+podstawy = ["DU/1991/350 art. 45c ust. 1", "DU/1991/350 art. 45c ust. 3"]
+rachunek = "spółka cywilna: dochód liczy się u wspólników"
+
+[sprawdzenie.odmowa]
+kod = "pit.licz_dla_wspolnika"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 45c ust. 1; DU/1991/350 art. 45c ust. 3."

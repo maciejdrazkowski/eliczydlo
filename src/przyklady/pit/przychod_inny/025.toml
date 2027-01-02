@@ -43,3 +43,14 @@ podstawy = [1]
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B11"
+dzien = 2027-01-02
+skrot = "2569b868f47c7ba0af1d3e2e1195d1b99082327185d8d624de4f1dccbc85e83e"
+podstawy = ["DU/1991/350 art. 14 ust. 3 pkt 13"]
+rachunek = "Brak pola z_agencji_z_budzetu, potrzebnego do ustalenia wyłączenia z art. 14 ust. 3 pkt 13."
+
+[sprawdzenie.odmowa]
+kod = "pit.przychod_brak_danych"
+pole = "z_agencji_z_budzetu"

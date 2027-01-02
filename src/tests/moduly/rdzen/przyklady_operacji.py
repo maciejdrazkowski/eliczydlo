@@ -675,5 +675,21 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
     ),
     _bez_configu("rdzen.wznow", (("zawieszenie_id", "1"), ("dzien_wznowienia", "2026-01-01"))),
     _bez_configu("rdzen.zawieszenie_wycofaj", (("zawieszenie_id", "1"), ("powod", "Test"))),
-    _bez_configu("rdzen.osoba_zapisz", (("imie", "Test"), ("nazwisko", "Test"), ("rola", "WLASCICIEL"))),
+    PrzykladOperacji(
+        klucz="rdzen.osoba_zapisz",
+        opis="Osoba współpracująca bez PESEL, z adresem podanym polami adres.<pole>: osoba dostaje numer 1.",
+        przygotuj=_bez_stanu,
+        teksty=(
+            ("imie", "Anna"),
+            ("nazwisko", "Testowa"),
+            ("rola", "OSOBA_WSPOLPRACUJACA"),
+            ("data_urodzenia", "1980-03-10"),
+            ("kobieta", "tak"),
+            ("adres.miejscowosc", "Przykładowo"),
+            ("adres.ulica", "Ulica Testowa"),
+            ("adres.nr_domu", "1"),
+            ("adres.kod_pocztowy", "00-001"),
+        ),
+        wynik=1,
+    ),
 )

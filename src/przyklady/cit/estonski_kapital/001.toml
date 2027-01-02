@@ -18,7 +18,7 @@ wyplacono_wspolnikom = "0"
 pokrycie_strat_sprzed = "0"
 pokrycie_innych_strat = "0"
 na_kapitaly = "0"
-strata_pokryta = "3000"
+strata_pokryta = "8000"
 
 [[dane.lata]]
 koniec = 2026-12-31
@@ -118,7 +118,7 @@ podstawy = []
 krok = "lata.0.strata_pokryta"
 dzialanie = "przyjmij"
 z = ["dane.lata.0.strata_pokryta"]
-wynik = "3000"
+wynik = "8000"
 podstawy = []
 
 [[rachunek]]
@@ -167,7 +167,7 @@ podstawy = [1, 2, 3]
 krok = "lata.0.strata_niepokryta"
 dzialanie = "roznica"
 z = ["krok.lata.0.strata", "krok.lata.0.strata_pokryta"]
-wynik = "5000"
+wynik = "0"
 podstawy = [1, 2, 3]
 
 [[rachunek]]
@@ -510,7 +510,7 @@ podstawy = [1, 2, 3]
 krok = "straty_niepokryte_sprzed"
 dzialanie = "suma"
 z = ["krok.lata.0.strata_niepokryta", "krok.lata.1.strata_niepokryta"]
-wynik = "5000"
+wynik = "0"
 podstawy = [1, 2, 3]
 
 [[rachunek]]
@@ -565,7 +565,7 @@ podstawy = [1, 2, 3]
 [wynik]
 zyski_niepodzielone_sprzed = "25000"
 zyski_na_kapitalach_sprzed = "15000"
-straty_niepokryte_sprzed = "5000"
+straty_niepokryte_sprzed = "0"
 zyski_niepodzielone_ryczaltu = "25000"
 zyski_na_kapitalach_ryczaltu = "20000"
 straty_niepokryte_ryczaltu = "12000"

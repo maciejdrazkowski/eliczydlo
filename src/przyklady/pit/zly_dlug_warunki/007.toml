@@ -149,3 +149,21 @@ cytat = "wynikających z transakcji handlowych"
 [autor]
 sesja = "263-E11-Pit-ZleDlugi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B13"
+dzien = 2027-01-02
+skrot = "16ebccb30d95e17ff93e4b1e85d81d2c4c546b9d1c9b14f088852148ff2a7843"
+podstawy = ["DU/1991/350 art. 26i ust. 9"]
+rachunek = "brak prawa: brak transakcji handlowej; część objęta ulgą 0.00"
+
+[sprawdzenie.wynik]
+"czesc_dlugu" = "0"
+
+[sprawdzenie.ustalenia]
+"spelnione" = false
+"powod" = "nie_handlowa"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 26i ust. 1; DU/1991/350 art. 26i ust. 11."

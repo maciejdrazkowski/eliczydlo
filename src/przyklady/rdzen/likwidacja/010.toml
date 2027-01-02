@@ -14,8 +14,60 @@ przyczyna = "UCHWALA_NOTARIALNA"
 ogloszenie = 2027-02-28
 likwidatorzy_sadowi = false
 
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 274 § 2"
+cytat = "Likwidację prowadzi się pod firmą spółki z dodaniem oznaczenia „w likwidacji”."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 116b § 1"
+cytat = "Likwidatorzy spółki, z wyjątkiem likwidatorów ustanowionych przez sąd, odpowiadają za zaległości podatkowe spółki powstałe w czasie likwidacji."
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 279"
+cytat = "Likwidatorzy powinni ogłosić o rozwiązaniu spółki i otwarciu likwidacji, wzywając wierzycieli do zgłoszenia ich wierzytelności w terminie trzech miesięcy od dnia tego ogłoszenia."
+
+[[pominiete]]
+pole = "przyczyna"
+powod = "rodzaj rozwiązania wybiera ścieżkę, do rachunku nie wchodzi; przy uchwale notarialnej umowy w S24 nie sprawdza się"
+podstawy = []
+
+[[rachunek]]
+krok = "oznaczenie_firmy"
+dzialanie = "ustal"
+z = ["dane.otwarcie"]
+wynik = "w likwidacji"
+podstawy = [1]
+
+[[rachunek]]
+krok = "odpowiadaja_likwidatorzy"
+dzialanie = "ustal"
+z = ["dane.likwidatorzy_sadowi"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "ogloszono"
+dzialanie = "ustal"
+z = ["dane.ogloszenie"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "ogloszenie_przed_otwarciem"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.ogloszenie", "dane.otwarcie"]
+wynik = true
+podstawy = []
+
 [odmowa]
 kod = "rdzen.likwidacja_ogloszenie_za_wczesne"
 pole = "ogloszenie"
 z = ["dane.ogloszenie", "dane.otwarcie"]
 podstawy = []
+
+[autor]
+sesja = "67-K1-N10-4-2"
+dzien = 2027-01-02

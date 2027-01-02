@@ -108,3 +108,17 @@ przysluguje = true
 [autor]
 sesja = "265-E13-Pit-Wspolne"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B10"
+dzien = 2027-01-02
+skrot = "852881cdd7452bbef1c9c80d8215457c4e9ee94aea29dab3f587ce58638c8133"
+podstawy = ["DU/1991/350 art. 6a ust. 1", "DU/1991/350 art. 6a ust. 2 pkt 1"]
+rachunek = "zgon 2027-02-10 po roku podatkowym i przed zeznaniem 2027-03-01; wspólność w roku"
+
+[sprawdzenie.ustalenia]
+"przysluguje" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 6 ust. 2; DU/1991/350 art. 6 ust. 8 pkt 1; DU/1991/350 art. 6 ust. 8 pkt 2; DU/1991/350 art. 6a. Tylko drugi rachunek podaje: DU/1991/350 art. 6a ust. 1; DU/1991/350 art. 6a ust. 2 pkt 1."

@@ -22,26 +22,26 @@ do = 2026-12-31
 
 [[fakt]]
 id = "symbol"
-klucz = "ordynacja.symbol_platnosci/cit_8/symbol"
-wartosc = "CIT-8"
+klucz = "ordynacja.symbol_platnosci"
+wartosc = "cit_8"
 podstawy = [1]
 
 [[fakt]]
 id = "bank"
-klucz = "ordynacja.mikrorachunek_czesci/bank/symbol"
-wartosc = "10100071"
+klucz = "ordynacja.mikrorachunek_czesci"
+wartosc = "bank"
 podstawy = [3]
 
 [[fakt]]
 id = "uzupelnienie"
-klucz = "ordynacja.mikrorachunek_czesci/uzupelnienie/symbol"
-wartosc = "222"
+klucz = "ordynacja.mikrorachunek_czesci"
+wartosc = "uzupelnienie"
 podstawy = [3]
 
 [[fakt]]
 id = "typ"
-klucz = "ordynacja.mikrorachunek_czesci/nip/symbol"
-wartosc = "2"
+klucz = "ordynacja.mikrorachunek_czesci"
+wartosc = "nip"
 podstawy = [5]
 
 [[podstawa]]

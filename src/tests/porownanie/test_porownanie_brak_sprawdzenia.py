@@ -22,6 +22,7 @@ def _przyklad(ze_sprawdzeniem: bool) -> Przyklad:
         brak=(),
         dni_wolne=(),
         fakty=(),
+        okresy=(),
         podstawy=(),
         pominiete=(),
         rachunek=(),

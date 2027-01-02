@@ -69,3 +69,17 @@ termin_zwrotu = 2027-04-01
 [autor]
 sesja = "267-E15-Ord-Korekty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B07"
+dzien = 2027-01-02
+skrot = "a67b3fa2c3f3a660574c5e8efa2ebe5af515474ceda409c713514fd491cdbe96"
+podstawy = ["DU/1997/926 art. 77 § 1 pkt 5a", "DU/1997/926 art. 12 § 1"]
+rachunek = "PIT, elektronicznie, złożono 2027-02-01, uznano za złożone 2027-02-15; 45 dni od 2027-02-15 = 2027-04-01 (czwartek)."
+
+[sprawdzenie.ustalenia]
+"termin_zwrotu" = 2027-04-01
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 1."

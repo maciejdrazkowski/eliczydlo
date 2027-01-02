@@ -52,3 +52,17 @@ dzien = 2027-01-02
 
 [ustalenia]
 zachowany = false
+
+[sprawdzenie]
+sesja = "B07"
+dzien = 2027-01-02
+skrot = "9f972b49dba920273b78f12c57e3a242003843167bd5eea32526d7747f9491ac"
+podstawy = ["DU/1997/926 art. 12 § 6 pkt 1", "DU/2020/2320 art. 41 ust. 1"]
+rachunek = "E_DORECZENIA bez dowodu otrzymania (false): art. 12 § 6 pkt 1 nie zachodzi, a wydruk nie podaje innego dnia wpływu; termin niezachowany."
+
+[sprawdzenie.ustalenia]
+"zachowany" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2020/2320 art. 41. Tylko drugi rachunek podaje: DU/2020/2320 art. 41 ust. 1."

@@ -49,6 +49,9 @@ def wplata_zaliczki(r: Rachunek, d: DaneWplaty) -> Obliczenie:
         wymagane = r.suma("wymagane", "Wymagane za okres", wczesniej, przepisy=(PIT_44_10, PIT_44_7A))
     elif d.tryb is TrybZaliczek.UPROSZCZONE:
         # Ust. 15 wymienia tylko zaliczki z ust. 3 i 3f do 3h, więc uproszczona nie ma progu.
+        if d.zaliczka is None:
+            # Zaliczka uproszczona bez kwoty to błąd danych, bo tylko ten tryb ją podaje.
+            raise ValueError("Zaliczka uproszczona wymaga kwoty zaliczki za okres.")
         zaliczka = r.dana("zaliczka", "Zaliczka uproszczona za okres", d.zaliczka, Jednostka.ZL)
         wymagane = r.suma("wymagane", "Wymagane za okres", wczesniej, zaliczka, przepisy=(PIT_44_15,))
     else:
@@ -109,8 +112,8 @@ def zaliczki_kwartalne(r: Rachunek, d: DaneKwartalnych) -> Obliczenie:
             "pit.kwartalne_niedozwolone",
             "Zaliczki kwartalne może płacić mały podatnik albo osoba, która zaczyna działalność.",
             "Wybierz zaliczki miesięczne.",
-            pole="zaliczki",
-            przepisy=(PIT_44_3G,),
+            pole="sprzedaz_brutto_poprzedni_rok",
+            przepisy=(PIT_44_3G, PIT_5A_20),
         )
     r.ustal(
         "wykazac_w_zeznaniu",

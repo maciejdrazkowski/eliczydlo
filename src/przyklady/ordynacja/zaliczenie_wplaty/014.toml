@@ -41,3 +41,14 @@ podstawy = []
 [autor]
 sesja = "174-E6-PrzykladyOrdKsiegi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B07"
+dzien = 2027-01-02
+skrot = "7a6d8b833dad1c52339ab9701ef56c4a01b136e1794751265f8d50a42c498bf0"
+podstawy = []
+rachunek = "Dług A występuje na liście dwa razy; zaliczenia nie ustala się."
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.dlug_powtorzony"
+pole = "dlugi.1.id"

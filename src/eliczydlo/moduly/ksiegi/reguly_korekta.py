@@ -32,7 +32,7 @@ def korekta_zapisow(r: Rachunek, d: DaneKorekty) -> Obliczenie:
             kod="ksiegi.korekta_mieszane_znaki",
             komunikat="Korekta ma kwoty dodatnie i ujemne albo zero.",
             co_dalej="Zapisz dwa dowody korygujące: osobno kwoty dodatnie, osobno ujemne.",
-            pole="pozycje",
+            pole="najmniejsza",
             przepisy=(UOR_25_1_2, UOR_25_2),
         )
     return r.wynik()

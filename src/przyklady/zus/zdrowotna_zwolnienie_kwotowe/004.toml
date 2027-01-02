@@ -37,19 +37,24 @@ pole = "przychod"
 powod = "Wybór zasiłkowy nie ocenia przychodu, przychód ocenia wybór zdrowotna_zwolnienie."
 podstawy = []
 
+[[podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 82 ust. 9a"
+cytat = "Składka na ubezpieczenie zdrowotne nie jest opłacana przez osobę, której zasiłek macierzyński nie przekracza miesięcznie kwoty świadczenia rodzicielskiego, o którym mowa w przepisach o świadczeniach rodzinnych, od tytułu do objęcia obowiązkiem ubezpieczenia zdrowotnego, o którym mowa w art. 66 ust. 1 pkt 1 lit. c, lub tytułu, o którym mowa w art. 66 ust. 1 pkt 1a."
+
 [[rachunek]]
 krok = "zwolnienie"
 dzialanie = "ustal"
-z = []
+z = ["na_dzien"]
 wynik = false
-podstawy = []
+podstawy = [1]
 
 [[rachunek]]
 krok = "zwolnienie_przepis"
 dzialanie = "ustal"
-z = []
+z = ["na_dzien"]
 wynik = "nie dotyczy"
-podstawy = []
+podstawy = [1]
 
 [ustalenia]
 zwolnienie = false

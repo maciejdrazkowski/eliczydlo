@@ -20,40 +20,24 @@ pole = "obnizenie_deklarowanej"
 powod = "Obniżenie podstawy to odmowa, a ten przykład jej nie dotyczy."
 podstawy = []
 
-[[rachunek]]
-krok = "prog"
-dzialanie = "przyjmij"
-z = ["fakt.prog"]
-wynik = "2.20"
-podstawy = [1]
-
-[[rachunek]]
-krok = "prog_nieprzekroczony"
-dzialanie = "porownaj:NIE_WIEKSZE"
-z = ["dane.roznica_podstawy", "krok.prog"]
-wynik = true
-podstawy = [1]
+[[pominiete]]
+pole = "roznica_podstawy"
+powod = "Przy zadeklarowanej podstawie każda zmiana wymaga korekty, więc różnica nie wchodzi do rachunku."
+podstawy = [2]
 
 [[rachunek]]
 krok = "korekta_wymagana"
 dzialanie = "ustal"
-z = ["dane.podstawa_deklarowana", "krok.prog_nieprzekroczony"]
+z = ["dane.podstawa_deklarowana"]
 wynik = true
-podstawy = [2, 5]
+podstawy = [1, 2]
 
 [[rachunek]]
 krok = "raport_korygujacy"
 dzialanie = "ustal"
 z = ["dane.tylko_deklaracja"]
 wynik = true
-podstawy = [5, 6]
-
-[[rachunek]]
-krok = "po_kontroli"
-dzialanie = "ustal"
-z = ["dane.przyczyna"]
-wynik = false
-podstawy = [4]
+podstawy = [4, 5]
 
 [[rachunek]]
 krok = "zus.termin_korekty"
@@ -61,12 +45,6 @@ dzialanie = "przesun:DNI"
 z = ["dane.dzien", "fakt.termin"]
 wynik = 2027-03-10
 podstawy = [3]
-
-[[fakt]]
-id = "prog"
-klucz = "zus.korekta_prog_podstawy"
-wartosc = "2.20"
-podstawy = [1]
 
 [[fakt]]
 id = "termin"
@@ -89,11 +67,6 @@ cytat = "Przepisu ust. 6a nie stosuje się w przypadku, gdy podstawę wymiaru sk
 eli = "DU/1998/887"
 jednostka = "art. 41 ust. 7a"
 cytat = "Płatnik składek jest obowiązany złożyć imienny raport miesięczny korygujący, o którym mowa w ust. 6, w terminie 7 dni od dnia stwierdzenia nieprawidłowości we własnym zakresie lub otrzymania zawiadomienia o stwierdzeniu nieprawidłowości przez Zakład"
-
-[[podstawa]]
-eli = "DU/1998/887"
-jednostka = "art. 41 ust. 7b pkt 2"
-cytat = "imienny raport miesięczny korygujący powinien być złożony niepóźniej niż w terminie 30 dni od dnia otrzymania protokołu kontroli"
 
 [[podstawa]]
 eli = "DU/1998/887"

@@ -1,4 +1,4 @@
-opis = "ZWIEKSZENIE, wystawiona 4.05.2027, przyczyna 10.04.2027, otrzymana 5.05.2027: prawo nie wcześniej niż w okresie otrzymania."
+opis = "ZWIĘKSZENIE, wystawiona 4.05.2027, przyczyna 10.04.2027, otrzymana 5.05.2027: ujęcie od dnia otrzymania."
 na_dzien = 2027-05-04
 brak = ["odliczono_oryginal", "warunki_uzgodniono", "warunki_spelniono"]
 
@@ -9,73 +9,32 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
-rodzaj = "ZWIEKSZENIE"
+kierunek = "ZWIEKSZENIE"
 wystawiono = 2027-05-04
 otrzymano = 2027-05-05
 prawo_do_odliczenia = true
 dzien_przyczyny = 2027-04-10
 
-[[okres]]
-id = "stare_brzmienie"
-klucz = "vat.korekta_stare_brzmienie"
-wartosc = false
-podstawy = [2]
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 29a ust. 17"
+cytat = "korekty tej podstawy dokonuje się w rozliczeniu za okres rozliczeniowy, w którym zaistniała przyczyna zwiększenia podstawy opodatkowania"
 
 [[podstawa]]
 eli = "DU/2004/535"
-jednostka = "art. 86 ust. 19a"
-cytat = "nabywca towaru lub usługi jest obowiązany do zmniejszenia kwoty podatku naliczonego w rozliczeniu za okres, w którym otrzymał fakturę korygującą"
-
-[[podstawa]]
-eli = "DU/2023/1598"
-jednostka = "art. 11"
-cytat = "Do faktur korygujących wystawionych przed dniem wejścia w życie niniejszej ustawy stosuje się przepisy art. 29a i art. 86 ustawy zmienianej w art. 1, w brzmieniu dotychczasowym."
+jednostka = "art. 86 ust. 10"
+cytat = "Prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego powstaje w rozliczeniu za okres, w którym w odniesieniu do nabytych lub importowanych przez podatnika towarów i usług powstał obowiązek podatkowy."
 
 [[podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 86 ust. 10b pkt 1"
-cytat = "powstaje nie wcześniej niż w rozliczeniu za okres, w którym podatnik otrzymał fakturę lub dokument celny"
+cytat = "powstaje niewcześniej niż w rozliczeniu za okres, w którym podatnik otrzymał fakturę lub dokument celny"
 
 [[rachunek]]
 krok = "prawo"
 dzialanie = "przyjmij"
 z = ["dane.prawo_do_odliczenia"]
 wynik = true
-podstawy = []
-
-[[rachunek]]
-krok = "rodzaj"
-dzialanie = "przyjmij"
-z = ["dane.rodzaj"]
-wynik = "ZWIEKSZENIE"
-podstawy = []
-
-[[rachunek]]
-krok = "wystawiono"
-dzialanie = "przyjmij"
-z = ["dane.wystawiono"]
-wynik = 2027-05-04
-podstawy = []
-
-[[rachunek]]
-krok = "otrzymano"
-dzialanie = "przyjmij"
-z = ["dane.otrzymano"]
-wynik = 2027-05-05
-podstawy = []
-
-[[rachunek]]
-krok = "przyczyna"
-dzialanie = "przyjmij"
-z = ["dane.dzien_przyczyny"]
-wynik = 2027-04-10
-podstawy = []
-
-[[rachunek]]
-krok = "stare"
-dzialanie = "przyjmij"
-z = ["okres.stare_brzmienie"]
-wynik = false
 podstawy = []
 
 [[rachunek]]
@@ -86,21 +45,34 @@ wynik = true
 podstawy = [1]
 
 [[rachunek]]
-krok = "pozniejszy"
-dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+krok = "kierunek"
+dzialanie = "ustal"
+z = ["dane.kierunek"]
+wynik = "zwieksza"
+podstawy = [1]
+
+[[rachunek]]
+krok = "otrzymano_pozniej"
+dzialanie = "porownaj_dni:WIEKSZE"
 z = ["dane.otrzymano", "dane.dzien_przyczyny"]
 wynik = true
-podstawy = [3]
+podstawy = [2, 3, 1]
 
 [[rachunek]]
 krok = "dzien_ujecia"
 dzialanie = "ustal"
-z = ["krok.otrzymano", "krok.przyczyna", "krok.pozniejszy"]
+z = ["dane.otrzymano", "dane.dzien_przyczyny"]
 wynik = 2027-05-05
-podstawy = [3]
+podstawy = [3, 1]
+
+[[pominiete]]
+pole = "wystawiono"
+powod = "nie wchodzi do rachunku przy tym rodzaju dowodu"
+podstawy = []
 
 [ustalenia]
 korekta = true
+kierunek = "zwieksza"
 dzien_ujecia = 2027-05-05
 
 [autor]

@@ -150,3 +150,20 @@ cytat = "Przepisy ust. 1–16 stosuje się odpowiednio w przypadku uregulowania 
 [autor]
 sesja = "263-E11-Pit-ZleDlugi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B13"
+dzien = 2027-01-02
+skrot = "38fb7be9c0374e726c8d2b905309f75bbb9e68c9cb8121fd363f1c7c986bbc45"
+podstawy = ["DU/1991/350 art. 26i ust. 1 pkt 1", "DU/1991/350 art. 26i ust. 5", "DU/1991/350 art. 26i ust. 9", "DU/1991/350 art. 26i ust. 10 pkt 1", "DU/1991/350 art. 26i ust. 10 pkt 2", "DU/1991/350 art. 26i ust. 10 pkt 3", "DU/1991/350 art. 26i ust. 11", "DU/1991/350 art. 26i ust. 13", "DU/1991/350 art. 26i ust. 18"]
+rachunek = "10000.00 x 12300.00/12300.00 x 1/1 = 10000.0000 -> 10000.00"
+
+[sprawdzenie.wynik]
+"czesc_dlugu" = "10000.00"
+
+[sprawdzenie.ustalenia]
+"spelnione" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 26i ust. 1; DU/1991/350 art. 26i ust. 17. Tylko drugi rachunek podaje: DU/1991/350 art. 26i ust. 1 pkt 1; DU/1991/350 art. 26i ust. 10 pkt 1; DU/1991/350 art. 26i ust. 10 pkt 3; DU/1991/350 art. 26i ust. 13; DU/1991/350 art. 26i ust. 18; DU/1991/350 art. 26i ust. 5; DU/1991/350 art. 26i ust. 9."

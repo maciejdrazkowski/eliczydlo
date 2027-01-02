@@ -78,3 +78,17 @@ cytat = "nie posiada udziałów (akcji) w kapitale innej spółki, tytułów ucz
 eli = "DU/1992/86"
 jednostka = "art. 28j ust. 1 pkt 6"
 cytat = "nie sporządza za okres opodatkowania ryczałtem sprawozdań finansowych zgodnie z MSR"
+
+[sprawdzenie]
+sesja = "B02"
+dzien = 2027-01-02
+skrot = "18d36641be4c7e8426ef85194e15cf9d3bf51f01f101183e0264742c1de0b26b"
+podstawy = ["DU/1992/86 art. 28j ust. 1 pkt 4", "DU/1992/86 art. 28j ust. 1 pkt 5", "DU/1992/86 art. 28j ust. 1 pkt 6"]
+rachunek = "spelniony = false (koniunkcja czterech warunków)"
+
+[sprawdzenie.ustalenia]
+"wspolnicy_tylko_osoby_fizyczne" = true
+"wspolnicy_bez_praw_z_fundacji_i_trustow" = true
+"brak_udzialow_i_praw_w_innych_podmiotach" = true
+"brak_sprawozdan_msr" = false
+"spelniony" = false

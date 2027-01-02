@@ -17,15 +17,34 @@ likwidatorzy_sadowi = false
 [[podstawa]]
 eli = "DU/2000/1037"
 jednostka = "art. 270 pkt 2"
-cytat = "uchwała wspólników o rozwiązaniu spółki, stwierdzona protokołem sporządzonym przez notariusza"
+cytat = "uchwała wspólników o rozwiązaniu spółki albo o przeniesieniu siedziby spółki za granicę, stwierdzona protokołem sporządzonym przez notariusza"
 
 [[podstawa]]
 eli = "DU/2000/1037"
 jednostka = "art. 270 pkt 2(1)"
-cytat = "w przypadku spółki, której umowa została zawarta przy wykorzystaniu wzorca umowy"
+cytat = "w przypadku spółki, której umowa została zawarta przy wykorzystaniu wzorca umowy, również uchwała wspólników o rozwiązaniu spółki opatrzona przez wszystkich wspólników kwalifikowanym podpisem elektronicznym, podpisem zaufanym lub podpisem osobistym"
+
+[[pominiete]]
+pole = "otwarcie"
+powod = "odmowa zapada przed odczytem terminów, bo nie wiadomo, czy umowa była w S24"
+podstawy = []
+
+[[pominiete]]
+pole = "ogloszenie"
+powod = "odmowa zapada przed odczytem terminów, bo nie wiadomo, czy umowa była w S24"
+podstawy = []
+
+[[pominiete]]
+pole = "likwidatorzy_sadowi"
+powod = "odmowa zapada przed odczytem terminów, bo nie wiadomo, czy umowa była w S24"
+podstawy = []
 
 [odmowa]
 kod = "rdzen.likwidacja_brak_wzorca"
 pole = "umowa_z_wzorca"
 z = ["dane.przyczyna"]
 podstawy = [1, 2]
+
+[autor]
+sesja = "67-K1-N10-4-2"
+dzien = 2027-01-02

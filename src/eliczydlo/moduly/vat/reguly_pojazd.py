@@ -7,7 +7,10 @@ from decimal import Decimal
 
 from eliczydlo.moduly.vat.dane_pojazd import DaneKorektyPojazdu, DanePojazdu, PodstawaPelnego, Zmiana
 from eliczydlo.moduly.vat.podstawy import (
-    VAT_86A_5_1,
+    VAT_86A_3_1_B,
+    VAT_86A_4_1,
+    VAT_86A_4_2,
+    VAT_86A_5_1_C,
     VAT_86A_12,
     VAT_86A_13,
     VAT_88_4,
@@ -19,7 +22,7 @@ from eliczydlo.silnik.firma import StatusVat
 from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno
-from eliczydlo.silnik.podstawa import Przepisy
+from eliczydlo.silnik.podstawa import Podstawa, Przepisy
 from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.wybor import Brak, Gdy, Stan, Wiersz, Wybor
@@ -57,12 +60,34 @@ def termin_vat26(przepisy: Przepisy, pierwszy_wydatek: date, przeslanie_jpk: dat
     return termin_vat26_z_jpk(przepisy.termin(KLUCZ_VAT26, pierwszy_wydatek, None).dzien, przeslanie_jpk)
 
 
+def _podstawa_bez_ewidencji(podstawa: PodstawaPelnego) -> Podstawa:
+    # Każda z tych podstaw zwalnia z ewidencji i daje pełne odliczenie, więc jej przepis idzie do śladu.
+    match podstawa:
+        case PodstawaPelnego.KONSTRUKCJA:
+            return VAT_86A_4_2
+        case PodstawaPelnego.DZIESIEC_OSOB:
+            return VAT_86A_3_1_B
+        case PodstawaPelnego.ODPRZEDAZ_NAJEM:
+            return VAT_86A_5_1_C
+        case _:
+            raise ValueError(f"Podstawa {podstawa.name} nie zwalnia z ewidencji.")
+
+
+def _pelny_z_ewidencji(r: Rachunek) -> Obliczenie:
+    # Ewidencja potwierdza wyłączne używanie w działalności, więc cały VAT odlicza się na podstawie z ust. 4 pkt 1.
+    r.ustal(
+        "ewidencja_potwierdza", "Ewidencja potwierdza używanie wyłącznie w działalności", True,
+        "Pojazd uznaje się za wykorzystywany wyłącznie do działalności.", (VAT_86A_4_1,),
+    )
+    return r.wynik(r.dana("udzial", "Część podatku do odliczenia", Decimal(1), Jednostka.ULAMEK))
+
+
 def odliczenie_pojazd(r: Rachunek, d: DanePojazdu) -> Obliczenie:
     if d.podstawa is PodstawaPelnego.BRAK:
         return r.wynik(r.przepis("vat.pojazd_odliczenie_udzial", jako="udzial"))
     if d.podstawa is not PodstawaPelnego.EWIDENCJA:
-        # Bez ewidencji i VAT-26 odlicza się cały VAT, bo podstawa z art. 86a ust. 5 pkt 1 tego nie wymaga.
-        r.ustal("ewidencja_niewymagana", "Ewidencja przebiegu nie jest wymagana", True, "Pojazd nie wymaga ewidencji.", (VAT_86A_5_1,))
+        # Bez ewidencji odlicza się cały VAT, bo przepis z podstawy (ust. 3 pkt 1 lit. b, ust. 4 pkt 2 albo ust. 5 pkt 1 lit. c) ją zwalnia.
+        r.ustal("ewidencja_niewymagana", "Ewidencja przebiegu nie jest wymagana", True, "Pojazd nie wymaga ewidencji.", (_podstawa_bez_ewidencji(d.podstawa),))
         return r.wynik(r.dana("udzial", "Część podatku do odliczenia", Decimal(1), Jednostka.ULAMEK))
     if d.pierwszy_wydatek is None:
         raise Odmowa(
@@ -82,13 +107,13 @@ def odliczenie_pojazd(r: Rachunek, d: DanePojazdu) -> Obliczenie:
         return r.wynik(r.przepis("vat.pojazd_odliczenie_udzial", jako="udzial"))
     if d.zlozenie_vat26 <= termin_dzien:
         # Złożenie w terminie daje pełne odliczenie od wydatku.
-        return r.wynik(r.dana("udzial", "Część podatku do odliczenia", Decimal(1), Jednostka.ULAMEK))
+        return _pelny_z_ewidencji(r)
     # Po terminie pełne odliczenie przychodzi dopiero od pierwszego dnia miesiąca złożenia (ust. 13).
     od = date(d.zlozenie_vat26.year, d.zlozenie_vat26.month, 1)
     r.ustal("pelne_od", "Pełne odliczenie od", od, "Pierwszy dzień miesiąca złożenia po terminie.", (VAT_86A_13,))
     if d.dzien < od:
         return r.wynik(r.przepis("vat.pojazd_odliczenie_udzial", jako="udzial"))
-    return r.wynik(r.dana("udzial", "Część podatku do odliczenia", Decimal(1), Jednostka.ULAMEK))
+    return _pelny_z_ewidencji(r)
 
 
 def korekta_pojazd(r: Rachunek, d: DaneKorektyPojazdu) -> Obliczenie:

@@ -44,3 +44,14 @@ dzien = 2027-01-02
 [ustalenia]
 zachowany = true
 dzien_pisma = 2026-04-27
+
+[sprawdzenie]
+sesja = "B07"
+dzien = 2027-01-02
+skrot = "741ef61727b6f24fcf62b9b0be69c6674d6914f8b5cacf319e3a2fc132b92322"
+podstawy = ["DU/1997/926 art. 12 § 6 pkt 2"]
+rachunek = "KONSULAT: złożone w polskim urzędzie konsularnym 2026-04-27 = termin (art. 12 § 6 pkt 2)."
+
+[sprawdzenie.ustalenia]
+"zachowany" = true
+"dzien_pisma" = 2026-04-27

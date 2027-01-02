@@ -4,7 +4,7 @@ dzien = "dzien_zdarzenia"
 [pola]
 dluznik = "rodzaj dłużnika: NIEPUBLICZNY, PUBLICZNY albo PUBLICZNY_LECZNICZY; wybiera stawkę"
 odcinki = "odcinki długu, każdy w jednym półroczu i jednym roku kalendarzowym: okres dni (oba końce włącznie) i kwota"
-spelniono_swiadczenie = "czy wierzyciel spełnił swoje świadczenie; odmowę zgłasza usługa"
+spelniono_swiadczenie = "czy wierzyciel spełnił swoje świadczenie; odmowę zgłasza reguła"
 obie_strony_objete = "czy obie strony są przedsiębiorcami, podmiotami publicznymi, osobami wolnego zawodu albo oddziałami"
 upadlosc_lub_restrukturyzacja = "czy dług jest objęty upadłością albo restrukturyzacją"
 wyzsza_stopa_umowna = "czy strony uzgodniły wyższe odsetki niż ustawowe"

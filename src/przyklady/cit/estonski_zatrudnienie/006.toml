@@ -163,3 +163,21 @@ cytat = "a w przypadku gdy rokiem podatkowym nie jest okres kolejnych dwunastu m
 eli = "DU/1992/86"
 jednostka = "art. 28j ust. 2 pkt 2"
 cytat = "warunek, o którym mowa w ust. 1 pkt 3, nie dotyczy roku rozpoczęcia tej działalności i 2 lat podatkowych bezpośrednio po nim następujących"
+
+[sprawdzenie]
+sesja = "B03"
+dzien = 2027-01-02
+skrot = "1fb828192223a574e2039834bdac8f7163c13ca7479bf464f278457fd29750e6"
+podstawy = ["DU/1992/86 art. 28j ust. 1 pkt 3 lit. a (82 % dni)", "DU/1992/86 art. 28j ust. 1 pkt 3 lit. b", "DU/1992/86 art. 28c pkt 2a", "MP/2026/1032 przeciętne miesięczne wynagrodzenie 9386.28 zł", "DU/2026/1585 art. 2 pkt 15 lit. a; art. 4 ust. 2"]
+rachunek = "dni z 3 etatami 124 wobec 82 % z 150 dni = 123.00 → tak; wydatki praca+inne min 0.00 wobec 3 × 9386.28 = 28158.84, osoby razem min 0 wobec 3 → nie; rok działalności brak (ponad 3 lata): start nie dotyczy. Wynik: spełniony (etaty)."
+
+[sprawdzenie.ustalenia]
+"start_dzialalnosci" = false
+"dwanascie_miesiecy" = false
+"dni_etatow" = true
+"spelniony" = true
+"sposob" = "etaty"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 28j ust. 1 pkt 3 lit. a; DU/1992/86 art. 28j ust. 2 pkt 2. Tylko drugi rachunek podaje: DU/1992/86 art. 28c pkt 2a; DU/1992/86 art. 28j ust. 1 pkt 3 lit. a (82 % dni); DU/1992/86 art. 28j ust. 1 pkt 3 lit. b; DU/2026/1585 art. 2 pkt 15 lit. a; art. 4 ust. 2; MP/2026/1032 przeciętne miesięczne wynagrodzenie 9386.28 zł."

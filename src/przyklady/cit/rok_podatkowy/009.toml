@@ -33,3 +33,18 @@ cytat = "wówczas rokiem podatkowym jest okres kolejnych dwunastu miesięcy kale
 eli = "DU/1992/86"
 jednostka = "art. 8 ust. 2"
 cytat = "niedłużej jednak niż dwanaście kolejnych miesięcy kalendarzowych"
+
+[sprawdzenie]
+sesja = "B04"
+dzien = 2027-01-02
+skrot = "94a6f6475f8ea6cfcbccae6a95097f891f733151928acd2fe432e41a5d40728c"
+podstawy = ["DU/1992/86 art. 8 ust. 3"]
+rachunek = "PO_ZMIANIE 2026-01-01 do 2026-11-30 = 11 miesięcy; okres po zmianie roku nie może być krótszy niż 12 miesięcy (art. 8 ust. 3)."
+
+[sprawdzenie.odmowa]
+kod = "cit.rok_podatkowy_niedozwolony"
+pole = "okres"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 8 ust. 1; DU/1992/86 art. 8 ust. 2. Tylko drugi rachunek podaje: DU/1992/86 art. 8 ust. 3."

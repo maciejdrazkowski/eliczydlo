@@ -245,6 +245,16 @@ def test_pozyczka_warunki_tak_nie(
     assert _uproszczenie(_licz_pozyczke(dane)) is oczekiwane
 
 
+def _stopa_w_sladzie(obliczenie: Obliczenie) -> bool:
+    return any(u.klucz == "stopa_zmienna" for u in obliczenie.ustalenia)
+
+
+def test_pozyczka_stopa_zmienna_tylko_od_roku_2027() -> None:
+    # Przed 2027 warunku stopy nie ma w śladzie, nawet gdy stopa jest zmienna (DU/2026/1585 art. 4 ust. 2 pkt 1).
+    assert not _stopa_w_sladzie(_licz_pozyczke(_pozyczka(poczatek_roku=date(2026, 1, 1), stopa=True)))
+    assert _stopa_w_sladzie(_licz_pozyczke(_pozyczka(poczatek_roku=date(2027, 1, 1), stopa=True)))
+
+
 def test_pozyczka_przyklad_008_brak_stopy_odmowa() -> None:
     with pytest.raises(Odmowa) as blad:
         _licz_pozyczke(_pozyczka(poczatek_roku=date(2027, 1, 1), stopa=None))

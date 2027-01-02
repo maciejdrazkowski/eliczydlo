@@ -199,3 +199,21 @@ data_poniesienia = 2027-01-01
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B08"
+dzien = 2027-01-02
+skrot = "c45e7ace00f54da940a8eb207cd88d1e5be407fe336bd9614e677817232a476d"
+podstawy = ["DU/1991/350 art. 22 ust. 1", "DU/1991/350 art. 22 ust. 5", "DU/1991/350 art. 22 ust. 5a pkt 2", "DU/1991/350 art. 22 ust. 6"]
+rachunek = "poniesiony 2027-01-01, po zakonczeniu roku przychodu 2026, przed terminem zeznania 2027-04-30 (art. 45 ust. 1) -> ust. 5a pkt 2 -> rok przychodu 2026: 3650.00; 2027: 0.00"
+
+[sprawdzenie.wynik]
+"koszt_roku" = "3650.00"
+
+[sprawdzenie.ustalenia]
+"jest_kosztem" = true
+"data_poniesienia" = 2027-01-01
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 22 ust. 5a; DU/1991/350 art. 22 ust. 5b; DU/1991/350 art. 45 ust. 1; DU/1997/926 art. 12 § 5. Tylko drugi rachunek podaje: DU/1991/350 art. 22 ust. 1; DU/1991/350 art. 22 ust. 5a pkt 2; DU/1991/350 art. 22 ust. 6."

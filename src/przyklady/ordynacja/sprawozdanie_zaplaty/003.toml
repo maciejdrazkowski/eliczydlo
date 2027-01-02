@@ -29,3 +29,13 @@ skladane = false
 [autor]
 sesja = "94-W5-PrzykladyA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B06"
+dzien = 2027-01-02
+skrot = "70b49569db795ec1093d8ea3b5d5d5570f8c3c2fd3aadb77b25d093d292be1ff"
+podstawy = ["DU/2013/403 art. 13a ust. 1"]
+rachunek = "Spółka, na_liscie=false: art. 13a ust. 1 obejmuje podmioty z danymi podanymi w art. 27b ust. 1 CIT; poza listą → skladane=false."
+
+[sprawdzenie.ustalenia]
+"skladane" = false

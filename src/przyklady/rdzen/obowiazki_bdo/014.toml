@@ -117,7 +117,7 @@ podstawy = []
 [[rachunek]]
 krok = "ewidencja_wytworcy"
 dzialanie = "ustal"
-z = ["dane.odpady"]
+z = ["dane.transport_cudzych"]
 wynik = false
 podstawy = [1, 5]
 

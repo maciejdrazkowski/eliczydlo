@@ -211,3 +211,14 @@ podatek = "4800"
 [autor]
 sesja = "265-E13-Pit-Wspolne"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B09"
+dzien = 2027-01-02
+skrot = "0a9c490a06df3a0d59b4f2566d38bef97ccd8874f18759c4792c8d32a339a8e4"
+podstawy = ["DU/1991/350 art. 6 ust. 2", "DU/1991/350 art. 27 ust. 1", "DU/1997/926 art. 63 § 1"]
+rachunek = "(100000 + 0) / 2 = 50000; skala(50000) = 2400 (zaokr.); podatek = 2 x 2400 = 4800"
+
+[sprawdzenie.wynik]
+"polowa_sumy_zaokraglona" = "50000"
+"podatek" = "4800"

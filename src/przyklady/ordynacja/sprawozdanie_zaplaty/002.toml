@@ -57,3 +57,13 @@ skladane = true
 [autor]
 sesja = "94-W5-PrzykladyA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B06"
+dzien = 2027-01-02
+skrot = "5de00fe0e0858126786b078a3a150ef9dd139253f555f92e864db670e26d0199"
+podstawy = ["DU/2013/403 art. 13a ust. 1"]
+rachunek = "Spółka z o.o. na liście (na_liscie=true), niewyłączona, dzień 2027-12-31: art. 13a ust. 1 → sprawozdanie składane."
+
+[sprawdzenie.ustalenia]
+"skladane" = true

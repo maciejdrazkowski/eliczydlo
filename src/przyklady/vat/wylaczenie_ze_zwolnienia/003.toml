@@ -38,3 +38,17 @@ zwolnienie_dostepne = true
 [autor]
 sesja = "205-V1-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B16"
+dzien = 2027-01-02
+skrot = "97054489c41c811a101192263290adf6a7f019163f9297d0b8c69b15c616b4c1"
+podstawy = ["DU/2004/535 art. 113 ust. 1"]
+rachunek = "na 2027-06-30 żadna czynność z wykazu nie obejmuje dnia: zwolnienie dostępne."
+
+[sprawdzenie.ustalenia]
+"zwolnienie_dostepne" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 113 ust. 13. Tylko drugi rachunek podaje: DU/2004/535 art. 113 ust. 1."

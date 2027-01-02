@@ -37,3 +37,17 @@ dzien = 2027-01-02
 eli = "DU/1992/86"
 jednostka = "art. 1 ust. 1"
 cytat = "Ustawa reguluje opodatkowanie podatkiem dochodowym dochodów osób prawnych i spółek kapitałowych w organizacji."
+
+[sprawdzenie]
+sesja = "B04"
+dzien = 2027-01-02
+skrot = "e7bc5e926af315110f97bd3934fd24b7a8632e8fb903b7bc23f8c5643e9e14c2"
+podstawy = ["DU/1992/86 art. 1 ust. 1-2"]
+rachunek = "JDG (KPIR, podatek liniowy) nie jest podatnikiem CIT; brak pola do sprawdzenia roku."
+
+[sprawdzenie.odmowa]
+kod = "cit.nie_podatnik"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 1 ust. 1. Tylko drugi rachunek podaje: DU/1992/86 art. 1 ust. 1-2."

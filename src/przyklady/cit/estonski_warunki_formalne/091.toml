@@ -46,3 +46,17 @@ dzien = 2027-01-02
 eli = "DU/1992/86"
 jednostka = "art. 1 ust. 1"
 cytat = "Ustawa reguluje opodatkowanie podatkiem dochodowym dochodów osób prawnych i spółek kapitałowych w organizacji."
+
+[sprawdzenie]
+sesja = "B02"
+dzien = 2027-01-02
+skrot = "35bbee5679fc398f0ccd035620450c1365e065c932609a96f5a41078fe9700b7"
+podstawy = ["DU/1992/86 art. 28j ust. 1"]
+rachunek = "forma SPOLKA_CYWILNA nie jest spółką na ryczałcie - brak pozycji"
+
+[sprawdzenie.odmowa]
+kod = "cit.nie_podatnik"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 1 ust. 1. Tylko drugi rachunek podaje: DU/1992/86 art. 28j ust. 1."

@@ -55,3 +55,17 @@ kwota = "150.00"
 [autor]
 sesja = "264-E12-Pit-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B10"
+dzien = 2027-01-02
+skrot = "87cb4762bac2b33d4ef48ef3dbe0ba7fcc62c96cb5b1233726d093228ad271d3"
+podstawy = ["DU/1991/350 art. 45c ust. 1", "DU/1991/350 art. 45c ust. 3"]
+rachunek = "10000.00 x 1.5 % = 150 -> limit 150.00; brak wskazanej kwoty -> 150.00"
+
+[sprawdzenie.wynik]
+"kwota" = "150.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 45c ust. 3."

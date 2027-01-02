@@ -107,3 +107,20 @@ praca_poza_ladem = true
 [autor]
 sesja = "265-E13-Pit-Wspolne"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B12"
+dzien = 2027-01-02
+skrot = "9d75a2ecc7f8c60bb6e3d80d6a930a7f8031f4774871173df9c4676f2a4648dc"
+podstawy = ["DU/1991/350 art. 27g ust. 1", "DU/1991/350 art. 27g ust. 2", "DU/1991/350 art. 27g ust. 5", "DU/1997/926 art. 63 § 1"]
+rachunek = "10000 - 5000 = 5000; limit 1360 nie stosuje się (praca poza lądem): odliczenie 5000."
+
+[sprawdzenie.wynik]
+"odliczenie" = "5000.00"
+
+[sprawdzenie.ustalenia]
+"praca_poza_ladem" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 27g ust. 3; DU/1991/350 art. 27g ust. 4. Tylko drugi rachunek podaje: DU/1997/926 art. 63 § 1."

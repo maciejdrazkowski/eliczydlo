@@ -238,8 +238,9 @@ def wczytaj(plik: Path) -> Przyklad:
     )
     # Fakt i okres dzielą jedną przestrzeń id, bo w `z` obie nazwy są źródłami `fakt.<id>` i `okres.<id>`.
     _unikalne(id, "fakt.id", [*(f.id for f in fakty), *(o.id for o in okresy)])
+    napisowe = _ustalenia_napisowe(tab.get("ustalenia", {}))
     rachunek = tuple(
-        _krok(id, f"rachunek.{n}", t, liczba)
+        _krok(id, f"rachunek.{n}", t, liczba, napisowe)
         for n, t in enumerate(_tablice(id, "rachunek", tab.get("rachunek", [])), start=1)
     )
     _unikalne(id, "rachunek.krok", [k.krok for k in rachunek])
@@ -448,18 +449,31 @@ def _podstawa(id: str, pole: str, t: Mapping[str, object]) -> PodstawaPrzykladu:
     )
 
 
-def _krok(id: str, pole: str, t: Mapping[str, object], liczba: int) -> KrokRachunku:
+def _ustalenia_napisowe(ustalenia: object) -> frozenset[str]:
+    """Nazwy ustaleń zapisanych w [ustalenia] jako napis, np. numer rachunku."""
+    if not isinstance(ustalenia, Mapping):
+        return frozenset()
+    return frozenset(k for k, v in ustalenia.items() if isinstance(v, str))
+
+
+def _krok(
+    id: str, pole: str, t: Mapping[str, object], liczba: int, napisowe: frozenset[str]
+) -> KrokRachunku:
     _klucze(
         id,
         pole,
         t,
         frozenset({"krok", "dzialanie", "z", "wynik", "podstawy"}),
     )
+    krok = _napis(id, f"{pole}.krok", t["krok"])
+    dzialanie = _napis(id, f"{pole}.dzialanie", t["dzialanie"])
+    # Ustalenie napisowe zostaje napisem, nawet gdy zapisano same cyfry, bo porównuje się je dokładnie jak napis.
+    tekstowy = dzialanie == "ustal" and krok in napisowe and isinstance(t["wynik"], str)
     return KrokRachunku(
-        krok=_napis(id, f"{pole}.krok", t["krok"]),
-        dzialanie=_napis(id, f"{pole}.dzialanie", t["dzialanie"]),
+        krok=krok,
+        dzialanie=dzialanie,
         z=_napisy(id, f"{pole}.z", t["z"]),
-        wynik=_skalar(id, f"{pole}.wynik", t["wynik"]),
+        wynik=t["wynik"] if tekstowy else _skalar(id, f"{pole}.wynik", t["wynik"]),
         podstawy=_numery_podstaw(id, f"{pole}.podstawy", t["podstawy"], liczba),
     )
 

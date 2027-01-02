@@ -101,3 +101,18 @@ kod = "ksiegi.dekret_niezbilansowany"
 pole = "pozycje"
 z = ["krok.suma_wn", "krok.suma_ma"]
 podstawy = [1]
+
+[sprawdzenie]
+sesja = "B05"
+dzien = 2027-01-02
+skrot = "b7f10df28fde622a4d8eda07a3bfe3de1c8d50bf24501b9a04c8f6b3428fc0f0"
+podstawy = ["DU/1994/591 art. 15 ust. 1", "DU/1994/591 art. 23 ust. 2 pkt 4"]
+rachunek = "Suma WN 1230,00; suma MA 1230,01: różnica 0,01, tolerancja 0."
+
+[sprawdzenie.odmowa]
+kod = "ksiegi.dekret_niezbilansowany"
+pole = "pozycje"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1994/591 art. 23 ust. 2 pkt 4."

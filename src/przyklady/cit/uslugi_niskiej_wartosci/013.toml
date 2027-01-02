@@ -185,3 +185,26 @@ dzien = 2027-01-02
 pole = "nabycie"
 powod = "wybiera wariant porównania narzutu, w rachunku jest tylko wynik porównania"
 podstawy = []
+
+[sprawdzenie]
+sesja = "B04"
+dzien = 2027-01-02
+skrot = "436d6858bd5f24fb4dc4c474c5ccaa15fc860c8982b6ba060683c6d38203d347"
+podstawy = ["DU/1992/86 art. 11f ust. 1 pkt 1-3", "DU/1992/86 art. 11f ust. 2 pkt 1-4", "DU/1992/86 art. 11d ust. 1 pkt 3-4", "DU/1992/86 art. 11n pkt 10"]
+rachunek = "Nabycie, narzut 0.05 <= 0.05; udział 1 % <= 2 %; usługa odsprzedawana dalej (ust. 2 pkt 4 nie spełniony, chyba że wyjątek z art. 11n pkt 10): uproszczenia nie ma."
+
+[sprawdzenie.ustalenia]
+"uproszczenie" = false
+"narzut_w_granicy" = true
+"udzial_obcych_w_granicy" = true
+"metoda_dopuszczalna" = true
+"usluga_spoza_raju" = true
+"kalkulacja" = true
+"z_zalacznika_6" = true
+"wspomagajace" = true
+"nie_glowna_dzialalnosc_grupy" = true
+"nie_odsprzedaz" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 11f ust. 1; DU/1992/86 art. 11f ust. 1 pkt 1; DU/1992/86 art. 11f ust. 1 pkt 1 lit. a; DU/1992/86 art. 11f ust. 1 pkt 1 lit. b; DU/1992/86 art. 11f ust. 1 pkt 2; DU/1992/86 art. 11f ust. 1 pkt 3; DU/1992/86 art. 11f ust. 2; DU/1992/86 art. 11f ust. 2 pkt 1; DU/1992/86 art. 11f ust. 2 pkt 2; DU/1992/86 art. 11f ust. 2 pkt 3; DU/1992/86 art. 11f ust. 2 pkt 4; DU/1992/86 art. 11n pkt 11. Tylko drugi rachunek podaje: DU/1992/86 art. 11d ust. 1 pkt 3-4; DU/1992/86 art. 11f ust. 1 pkt 1-3; DU/1992/86 art. 11f ust. 2 pkt 1-4; DU/1992/86 art. 11n pkt 10."

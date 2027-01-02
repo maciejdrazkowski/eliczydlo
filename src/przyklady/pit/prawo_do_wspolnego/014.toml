@@ -117,3 +117,17 @@ przysluguje = true
 [autor]
 sesja = "265-E13-Pit-Wspolne"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B10"
+dzien = 2027-01-02
+skrot = "93e985c77bbe3cc1a0f55c7d736c44665b4b93b09c4de1c627d73e03cf3f077b"
+podstawy = ["DU/1991/350 art. 6 ust. 4c pkt 1"]
+rachunek = "samotny rodzic; dziecko małoletnie ur. 2015-05-01; brak drugiego rodzica wychowującego"
+
+[sprawdzenie.ustalenia]
+"przysluguje" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 6 ust. 4c; DU/1991/350 art. 6 ust. 4c pkt 3; DU/1991/350 art. 6 ust. 4e; DU/1991/350 art. 6 ust. 4f; DU/2003/1268 art. 6 ust. 1; MP/2026/220 pkt 1 lit. a. Tylko drugi rachunek podaje: DU/1991/350 art. 6 ust. 4c pkt 1."

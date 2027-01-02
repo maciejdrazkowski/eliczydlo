@@ -42,3 +42,18 @@ podstawy = [1, 2]
 [autor]
 sesja = "267-E15-Ord-Korekty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B06"
+dzien = 2027-01-02
+skrot = "a1650a3e5206e0af0483e2bfaff21b212b43eb2d07e81e31a58207fd16294246"
+podstawy = ["DU/1991/350 art. 45 ust. 1b"]
+rachunek = "Sprawa PODATEK_DOCHODOWY_ROKU: urząd według osobnych przepisów PIT, nie według art. 18–18b Ordynacji. Wynik: odmowa."
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.urzad_podatku_dochodowego"
+pole = "sprawa"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 18 § 2."

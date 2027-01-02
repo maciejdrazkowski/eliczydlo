@@ -36,3 +36,17 @@ urzad = "Alfa"
 [autor]
 sesja = "267-E15-Ord-Korekty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B06"
+dzien = 2027-01-02
+skrot = "161dcdd7848ac8989c63980bb652285285d932b16d7b87b313d53d8445011f5d"
+podstawy = ["DU/1997/926 art. 18 § 1"]
+rachunek = "Okres rozliczeniowy, bez zmiany adresu: urząd Alfa (art. 18 § 1 — organ z pierwszego dnia okresu)."
+
+[sprawdzenie.ustalenia]
+"urzad" = "Alfa"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1997/926 art. 18 § 1."

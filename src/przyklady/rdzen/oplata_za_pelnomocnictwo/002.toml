@@ -1,0 +1,82 @@
+opis = "Pełnomocnictwo szczególne do urzędu skarbowego, jeden stosunek: 17 zł, płatne od złożenia 15.01.2027."
+na_dzien = 2027-01-15
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "INNE"
+adresat = "URZAD_ALBO_SAD"
+bliska_osoba = false
+ubezpieczenia = false
+stosunki = "1"
+
+[[fakt]]
+id = "oplata"
+klucz = "rdzen.oplata_pelnomocnictwo"
+wartosc = "17"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/2006/1635"
+jednostka = "art. 1 ust. 1 pkt 2"
+cytat = "w sprawie z zakresu administracji publicznej lub w postępowaniu sądowym"
+
+[[podstawa]]
+eli = "DU/2006/1635"
+jednostka = "zał. 1 cz. IV"
+cytat = "od każdego stosunku oraz jego odpis, wypis lub kopia"
+
+[[podstawa]]
+eli = "DU/2006/1635"
+jednostka = "art. 6 ust. 1 pkt 4"
+cytat = "od złożenia dokumentu stwierdzającego udzielenie pełnomocnictwa lub prokury oraz od jego odpisu, wypisu lub kopii – z chwilą złożenia dokumentu w organie administracji publicznej, sądzie lub podmiocie, o którym mowa w art. 1 ust. 2"
+
+[[rachunek]]
+krok = "stosunki"
+dzialanie = "przyjmij"
+z = ["dane.stosunki"]
+wynik = "1"
+podstawy = []
+
+[[rachunek]]
+krok = "stawka"
+dzialanie = "przyjmij"
+z = ["fakt.oplata"]
+wynik = "17.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "platna"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.adresat", "dane.bliska_osoba", "dane.ubezpieczenia"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "oplata"
+dzialanie = "iloczyn"
+z = ["krok.stawka", "krok.stosunki"]
+wynik = "17.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "termin_zaplaty"
+dzialanie = "przyjmij"
+z = ["na_dzien"]
+wynik = 2027-01-15
+podstawy = [3]
+
+[wynik]
+oplata = "17.00"
+
+[ustalenia]
+platna = true
+termin_zaplaty = 2027-01-15
+
+[autor]
+sesja = "348-E48-PlaceB"
+dzien = 2027-01-02

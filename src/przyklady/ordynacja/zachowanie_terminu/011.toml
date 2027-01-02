@@ -31,3 +31,14 @@ podstawy = [1]
 [autor]
 sesja = "266-E14-Ord-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B07"
+dzien = 2027-01-02
+skrot = "b444dba7e28e77d107e3663c82d9cc13cc8f4170ea5f7934476458f8b0458ab6"
+podstawy = ["DU/1997/926 art. 12 § 6 pkt 2"]
+rachunek = "POCZTA_POLSKA bez daty nadania (brak wyslano); dnia pisma nie da się ustalić."
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.brak_daty_pisma"
+pole = "wyslano"

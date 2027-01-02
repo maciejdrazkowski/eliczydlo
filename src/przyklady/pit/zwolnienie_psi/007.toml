@@ -1,0 +1,243 @@
+opis = "Jak w przykładzie 006, ale w okresie sam czerwiec 2028; start 10 czerwca 2028 obejmuje cały miesiąc."
+na_dzien = 2028-12-31
+brak = ["dzien_utraty"]
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+[dane]
+dzien_wszczecia = 2027-01-01
+dzien_wydania = 2027-03-01
+dzien_konca = 2042-03-01
+dzien_startu_pomocy = 2028-06-10
+rodzaj_pomocy = "INWESTYCJA"
+pomoc_na_poczatek_roku = "50000.00"
+[[dane.miesiace]]
+poczatek = 2028-06-01
+koniec = 2028-06-30
+w_okresie = true
+udzial_licznik = "1"
+udzial_mianownik = "1"
+[dane.miesiace.kwoty]
+przychod = "300000.00"
+koszty = "200000.00"
+podatek_zwolniony = "19000.00"
+na_terenie_z_decyzji = true
+obejscie_prawa = false
+[[pominiete]]
+pole = "dzien_wszczecia"
+powod = "dzień wszczęcia wyznacza wersję przedziału czasu, a ten odczyt jest we fakcie z tym dniem"
+podstawy = []
+[[pominiete]]
+pole = "rodzaj_pomocy"
+powod = "rodzaj pomocy nie zmienia wyniku tego przykładu"
+podstawy = []
+[[okres]]
+id = "nowe_zasady"
+klucz = "pit.psi_nowe_zasady"
+wartosc = true
+dzien = 2027-03-01
+podstawy = [2]
+[[fakt]]
+id = "czas_min"
+klucz = "rdzen.psi_czas_min"
+wartosc = "15"
+dzien = 2027-01-01
+podstawy = [4]
+[[fakt]]
+id = "czas_max"
+klucz = "rdzen.psi_czas_max"
+wartosc = "20"
+dzien = 2027-01-01
+podstawy = [4]
+[[fakt]]
+id = "ksiegi_lata"
+klucz = "rdzen.psi_przechowanie_ksiag"
+czesc = "lat_po"
+wartosc = "10"
+podstawy = [5]
+[[fakt]]
+id = "ksiegi_miesiac"
+klucz = "rdzen.psi_przechowanie_ksiag"
+czesc = "miesiac"
+wartosc = "12"
+podstawy = [5]
+[[fakt]]
+id = "ksiegi_dzien"
+klucz = "rdzen.psi_przechowanie_ksiag"
+czesc = "dzien"
+wartosc = "31"
+podstawy = [5]
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 1 pkt 63b"
+cytat = "dochody podatników, z zastrzeżeniem ust. 5a–5cd, uzyskane z działalności gospodarczej określonej w decyzji o wsparciu"
+[[podstawa]]
+eli = "DU/2026/1542"
+jednostka = "art. 26 ust. 1"
+cytat = "Przepisy art. 21 ust. 1 pkt 63b, ust. 5a, 5aa, 5caa i 5cb ustawy zmienianej w art. 4, w brzmieniu nadanym niniejszą ustawą, stosuje się do dochodów uzyskanych z działalności gospodarczej określonej w decyzji o wsparciu wydanej po dniu 31 grudnia 2026 r."
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 5aa"
+cytat = "dochody te są wolne od podatku począwszy od miesiąca, w którym:"
+[[podstawa]]
+eli = "DU/2026/1542"
+jednostka = "art. 1 pkt 5 lit. b"
+cytat = "Decyzję o wsparciu wydaje się na czas oznaczony, niekrótszy niż 15 i nie dłuższy niż 20 lat."
+[[podstawa]]
+eli = "DU/2025/469"
+jednostka = "art. 19"
+cytat = "przechowują księgi i związane z ich prowadzeniem dokumenty do czasu upływu terminu przedawnienia roszczeń"
+[[rachunek]]
+krok = "czas_od"
+dzialanie = "przesun:LATA"
+z = ["dane.dzien_wydania", "fakt.czas_min"]
+wynik = 2042-03-01
+podstawy = [4]
+[[rachunek]]
+krok = "czas_do"
+dzialanie = "przesun:LATA"
+z = ["dane.dzien_wydania", "fakt.czas_max"]
+wynik = 2047-03-01
+podstawy = [4]
+[[rachunek]]
+krok = "czas_ok_od"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["dane.dzien_konca", "krok.czas_od"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "czas_ok_do"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.dzien_konca", "krok.czas_do"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "czas_ok"
+dzialanie = "ustal"
+z = ["krok.czas_ok_od", "krok.czas_ok_do"]
+wynik = true
+podstawy = [4]
+[[rachunek]]
+krok = "m0_koniec"
+dzialanie = "koniec_miesiaca"
+z = ["dane.miesiace.0.poczatek"]
+wynik = 2028-06-30
+podstawy = []
+[[rachunek]]
+krok = "m0_od_wydania"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["krok.m0_koniec", "dane.dzien_wydania"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m0_przed_koncem"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.miesiace.0.poczatek", "dane.dzien_konca"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m0_od_startu"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["krok.m0_koniec", "dane.dzien_startu_pomocy"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m0_wlicza"
+dzialanie = "ustal"
+z = ["krok.m0_od_wydania", "krok.m0_przed_koncem", "krok.m0_od_startu", "okres.nowe_zasady", "dane.miesiace.0.kwoty.na_terenie_z_decyzji", "dane.miesiace.0.kwoty.obejscie_prawa"]
+wynik = true
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m0_przychod_iloczyn"
+dzialanie = "iloczyn"
+z = ["dane.miesiace.0.kwoty.przychod", "dane.miesiace.0.udzial_licznik"]
+wynik = "300000.00"
+podstawy = []
+[[rachunek]]
+krok = "m0_przychod_u"
+dzialanie = "iloraz"
+z = ["krok.m0_przychod_iloczyn", "dane.miesiace.0.udzial_mianownik"]
+wynik = "300000.00"
+podstawy = []
+[[rachunek]]
+krok = "m0_przychod_wl"
+dzialanie = "ustal"
+z = ["krok.m0_wlicza", "krok.m0_przychod_u"]
+wynik = "300000.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m0_koszty_iloczyn"
+dzialanie = "iloczyn"
+z = ["dane.miesiace.0.kwoty.koszty", "dane.miesiace.0.udzial_licznik"]
+wynik = "200000.00"
+podstawy = []
+[[rachunek]]
+krok = "m0_koszty_u"
+dzialanie = "iloraz"
+z = ["krok.m0_koszty_iloczyn", "dane.miesiace.0.udzial_mianownik"]
+wynik = "200000.00"
+podstawy = []
+[[rachunek]]
+krok = "m0_koszty_wl"
+dzialanie = "ustal"
+z = ["krok.m0_wlicza", "krok.m0_koszty_u"]
+wynik = "200000.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m0_podatek_wl"
+dzialanie = "ustal"
+z = ["krok.m0_wlicza", "dane.miesiace.0.kwoty.podatek_zwolniony"]
+wynik = "19000.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "przychod"
+dzialanie = "suma"
+z = ["krok.m0_przychod_wl"]
+wynik = "300000.00"
+podstawy = []
+[[rachunek]]
+krok = "koszty"
+dzialanie = "suma"
+z = ["krok.m0_koszty_wl"]
+wynik = "200000.00"
+podstawy = []
+[[rachunek]]
+krok = "podatek_zwolniony"
+dzialanie = "suma"
+z = ["krok.m0_podatek_wl"]
+wynik = "19000.00"
+podstawy = []
+[[rachunek]]
+krok = "w_limicie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.podatek_zwolniony", "dane.pomoc_na_poczatek_roku"]
+wynik = true
+podstawy = [1]
+[[rachunek]]
+krok = "dochod_roznica"
+dzialanie = "roznica"
+z = ["krok.przychod", "krok.koszty"]
+wynik = "100000.00"
+podstawy = []
+[[rachunek]]
+krok = "zero_dochod"
+dzialanie = "zero"
+z = ["krok.przychod"]
+wynik = "0.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "dochod_zwolniony"
+dzialanie = "wieksza"
+z = ["krok.dochod_roznica", "krok.zero_dochod"]
+wynik = "100000.00"
+podstawy = []
+[wynik]
+przychod = "300000.00"
+koszty = "200000.00"
+dochod_zwolniony = "100000.00"
+[ustalenia]
+[autor]
+sesja = "332-E41-PitZwolnienia"
+dzien = 2027-01-02

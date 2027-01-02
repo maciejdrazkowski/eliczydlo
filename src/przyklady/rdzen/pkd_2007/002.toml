@@ -1,0 +1,34 @@
+opis = "Przedsiębiorca jednoosobowy, bez zmiany wpisu, pierwszy dzień po okresie przejściowym: PKD 2007 nie wolno."
+na_dzien = 2027-01-01
+brak = ["zmiana_wpisu"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[[okres]]
+id = "przejsciowo"
+klucz = "rdzen.pkd_2007_przejsciowo"
+wartosc = false
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2024/1936"
+jednostka = "§ 2 ust. 1"
+cytat = "można stosować klasyfikację PKD 2007 do działalności oznaczonej zgodnie z tą klasyfikacją przed dniem wejścia w życie niniejszego rozporządzenia, jednak nie dłużej niż do dnia 31 grudnia 2026 r."
+
+[[rachunek]]
+krok = "wolno"
+dzialanie = "ustal"
+z = ["okres.przejsciowo"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+wolno = false
+
+[autor]
+sesja = "348-E48-PlaceB"
+dzien = 2027-01-02

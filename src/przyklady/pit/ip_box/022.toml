@@ -1,0 +1,32 @@
+opis = "Spółka cywilna: IP Box rozlicza wspólnik według udziału, program odmawia i wskazuje wspólnika."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+prawa = [
+  { id = "1", mozna_ustalic = true, utracone = false, czesci = [ { przychod = "100000.00", koszt = "40000.00", udzial_licznik = "1", udzial_mianownik = "1" } ], nexus_a = "1.00", nexus_b = "0.00", nexus_c = "0.00", nexus_d = "0.00", br_biezace = "0.00", straty = [  ], br_reszty = [  ] },
+]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 8 ust. 2 pkt 2"
+cytat = "ulg podatkowych związanych z prowadzoną działalnością w formie spółki niebędącej osobą prawną"
+
+[[pominiete]]
+pole = "prawa"
+powod = "Przy tej formie program odmawia przed rachunkiem, więc dane prawa nie wchodzą do obliczeń."
+podstawy = [1]
+
+[odmowa]
+kod = "pit.ip_box_u_wspolnika"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "330-E39-PitBR"
+dzien = 2027-01-02

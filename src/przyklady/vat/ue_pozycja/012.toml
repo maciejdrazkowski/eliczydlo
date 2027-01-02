@@ -1,5 +1,5 @@
 opis = "Numeru VAT UE nie sprawdzono: to nie jest nieważny numer, tylko brak wyniku."
-na_dzien = 2026-03-25
+na_dzien = 2026-02-28
 brak = ["numer_wazny"]
 
 [cechy]

@@ -59,3 +59,17 @@ jest_przychodem = true
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B11"
+dzien = 2027-01-02
+skrot = "058b0c6cad3dccacbb50b3c7f94753d3c6ccc3ebd68c10bf1e851819b18677cd"
+podstawy = ["DU/1991/350 art. 14 ust. 2 pkt 9"]
+rachunek = "50.00 - 0.00 = 50.00 (wynagrodzenie za obsługę PPE)"
+
+[sprawdzenie.wynik]
+"kwota" = "50.00"
+"przychod" = "50.00"
+
+[sprawdzenie.ustalenia]
+"jest_przychodem" = true

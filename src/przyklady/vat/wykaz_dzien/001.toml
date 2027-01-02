@@ -57,3 +57,13 @@ dozwolony = true
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B16"
+dzien = 2027-01-02
+skrot = "8dd8ae1d37e0a205fa3053e0be4b4720b2679af3158dcdcab9a895e534276d0f"
+podstawy = ["DU/2004/535 art. 96b ust. 2"]
+rachunek = "rok sprawdzenia 2027: wykaz od 2022-01-01; 2022-01-01 >= 2022-01-01 -> dozwolony."
+
+[sprawdzenie.ustalenia]
+"dozwolony" = true

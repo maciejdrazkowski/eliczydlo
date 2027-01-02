@@ -28,3 +28,14 @@ podstawy = [1]
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B11"
+dzien = 2027-01-02
+skrot = "0cfc93a16e5617f0c3a293da7a8490230cdd491c317fc073bdadf7be690762d1"
+podstawy = ["DU/1991/350 art. 14 ust. 2 pkt 2"]
+rachunek = "Brak pola na_srodek_trwaly, potrzebnego do ustalenia wyłączenia z art. 14 ust. 2 pkt 2."
+
+[sprawdzenie.odmowa]
+kod = "pit.przychod_brak_danych"
+pole = "na_srodek_trwaly"

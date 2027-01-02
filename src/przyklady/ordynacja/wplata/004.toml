@@ -22,26 +22,26 @@ do = 2027-03-31
 
 [[fakt]]
 id = "symbol"
-klucz = "ordynacja.symbol_platnosci/pit_zaliczka_skala/symbol"
-wartosc = "PIT"
+klucz = "ordynacja.symbol_platnosci"
+wartosc = "pit_zaliczka_skala"
 podstawy = [1]
 
 [[fakt]]
 id = "bank"
-klucz = "ordynacja.mikrorachunek_czesci/bank/symbol"
-wartosc = "10100071"
+klucz = "ordynacja.mikrorachunek_czesci"
+wartosc = "bank"
 podstawy = [3]
 
 [[fakt]]
 id = "uzupelnienie"
-klucz = "ordynacja.mikrorachunek_czesci/uzupelnienie/symbol"
-wartosc = "222"
+klucz = "ordynacja.mikrorachunek_czesci"
+wartosc = "uzupelnienie"
 podstawy = [3]
 
 [[fakt]]
 id = "typ"
-klucz = "ordynacja.mikrorachunek_czesci/pesel/symbol"
-wartosc = "1"
+klucz = "ordynacja.mikrorachunek_czesci"
+wartosc = "pesel"
 podstawy = [5]
 
 [[podstawa]]

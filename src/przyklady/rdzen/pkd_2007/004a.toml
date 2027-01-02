@@ -1,0 +1,50 @@
+opis = "Spółka z o.o. złożyła wniosek o zmianę przedmiotu 10.05.2026; dzień przed wnioskiem: PKD 2007 wolno."
+na_dzien = 2026-05-09
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+zmiana_wpisu = 2026-05-10
+
+[[okres]]
+id = "przejsciowo"
+klucz = "rdzen.pkd_2007_przejsciowo"
+wartosc = true
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2024/1936"
+jednostka = "§ 2 ust. 3"
+cytat = "stosują klasyfikację PKD 2025"
+
+[[rachunek]]
+krok = "termin_wniosku"
+dzialanie = "przyjmij"
+z = ["dane.zmiana_wpisu"]
+wynik = 2026-05-10
+podstawy = []
+
+[[rachunek]]
+krok = "przed_wnioskiem"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["na_dzien", "krok.termin_wniosku"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "wolno"
+dzialanie = "ustal"
+z = ["krok.przed_wnioskiem"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+wolno = true
+
+[autor]
+sesja = "348-E48-PlaceB"
+dzien = 2027-01-02

@@ -149,3 +149,21 @@ cytat = "jeżeli zostały zaliczone do kosztów uzyskania przychodów na podstaw
 [autor]
 sesja = "263-E11-Pit-ZleDlugi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B13"
+dzien = 2027-01-02
+skrot = "a098119401254f04b8eeaf60cf6a8abfc9badca45d65ed83a4da9f04952f385e"
+podstawy = ["DU/1991/350 art. 26i ust. 13"]
+rachunek = "brak prawa: wierzytelność zaliczona do kosztów innymi przepisami; część objęta ulgą 0.00"
+
+[sprawdzenie.wynik]
+"czesc_dlugu" = "0"
+
+[sprawdzenie.ustalenia]
+"spelnione" = false
+"powod" = "w_kosztach_inaczej"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 26i ust. 1; DU/1991/350 art. 26i ust. 11."

@@ -1,0 +1,150 @@
+opis = "Przedsiębiorca wrócił do kraju w 2024 roku; w 2026 roku jest w trzecim roku zwolnienia i ma 10 000 zł przychodu, który jest zwolniony z tytułu powrotu."
+na_dzien = 2026-12-31
+brak = ["rodzina", "senior"]
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+[dane]
+zwolnione_u_platnikow = "0.00"
+[[dane.przychody]]
+dzien = 2026-12-31
+kwota = "10000.00"
+udzial_licznik = "1"
+udzial_mianownik = "1"
+[dane.powrot]
+rok_przeniesienia = "2024"
+od_nastepnego_roku = false
+warunki = true
+[[fakt]]
+id = "limit"
+klucz = "rdzen.limit_przychodow_zwolnionych"
+wartosc = "85528.00"
+podstawy = [5]
+[[fakt]]
+id = "powrot_lata"
+klucz = "rdzen.ulga_powrot_lata"
+wartosc = "4"
+podstawy = [2]
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 1"
+cytat = "Wolne od podatku dochodowego są:"
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 1 pkt 152"
+cytat = "przychody podatnika, który przeniósł miejsce zamieszkania na terytorium Rzeczypospolitej Polskiej, do wysokości nieprzekraczającej w roku podatkowym kwoty 85 528 zł, osiągnięte:"
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 1 pkt 153"
+cytat = "który w roku podatkowym w stosunku do co najmniej czworga dzieci"
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 1 pkt 154"
+cytat = "otrzymane przez podatnika po ukończeniu 60. roku życia w przypadku kobiety i 65. roku życia w przypadku mężczyzny"
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 44"
+cytat = "Suma przychodów zwolnionych od podatku na podstawie ust. 1 pkt 148 i 152–154 nie może w roku podatkowym przekroczyć kwoty 85 528 zł."
+[[rachunek]]
+krok = "pozostalo_przed_tytulami"
+dzialanie = "roznica"
+z = ["fakt.limit", "dane.zwolnione_u_platnikow"]
+wynik = "85528.00"
+podstawy = [5]
+[[rachunek]]
+krok = "przychod"
+dzialanie = "suma"
+z = ["dane.przychody.0.kwota"]
+wynik = "10000.00"
+podstawy = []
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["krok.przychod"]
+wynik = "0.00"
+podstawy = [1]
+[[rachunek]]
+krok = "przychod_niezwolniony"
+dzialanie = "wieksza"
+z = ["krok.przychod", "krok.zero"]
+wynik = "10000.00"
+podstawy = [1]
+[[rachunek]]
+krok = "powrot_w_okresie"
+dzialanie = "ustal"
+z = ["dane.powrot.rok_przeniesienia", "na_dzien"]
+wynik = true
+podstawy = [2]
+[[rachunek]]
+krok = "zwolnione_powrot"
+dzialanie = "mniejsza"
+z = ["krok.przychod_niezwolniony", "krok.pozostalo_przed_tytulami"]
+wynik = "10000.00"
+podstawy = [2]
+[[rachunek]]
+krok = "przychod_po_powrocie"
+dzialanie = "roznica"
+z = ["krok.przychod_niezwolniony", "krok.zwolnione_powrot"]
+wynik = "0.00"
+podstawy = [5]
+[[rachunek]]
+krok = "limit_po_powrocie"
+dzialanie = "roznica"
+z = ["krok.pozostalo_przed_tytulami", "krok.zwolnione_powrot"]
+wynik = "75528.00"
+podstawy = [5]
+[[rachunek]]
+krok = "zwolnione_rodzina"
+dzialanie = "zero"
+z = ["krok.przychod_po_powrocie"]
+wynik = "0.00"
+podstawy = [3]
+[[rachunek]]
+krok = "przychod_po_rodzinie"
+dzialanie = "roznica"
+z = ["krok.przychod_po_powrocie", "krok.zwolnione_rodzina"]
+wynik = "0.00"
+podstawy = [5]
+[[rachunek]]
+krok = "limit_po_rodzinie"
+dzialanie = "roznica"
+z = ["krok.limit_po_powrocie", "krok.zwolnione_rodzina"]
+wynik = "75528.00"
+podstawy = [5]
+[[rachunek]]
+krok = "zwolnione_senior"
+dzialanie = "zero"
+z = ["krok.przychod_po_rodzinie"]
+wynik = "0.00"
+podstawy = [4]
+[[rachunek]]
+krok = "prawo"
+dzialanie = "ustal"
+z = ["krok.powrot_w_okresie"]
+wynik = true
+podstawy = [5]
+[[rachunek]]
+krok = "zwolnione_dzialalnosc"
+dzialanie = "suma"
+z = ["krok.zwolnione_powrot", "krok.zwolnione_rodzina", "krok.zwolnione_senior"]
+wynik = "10000.00"
+podstawy = [5]
+[[rachunek]]
+krok = "limit_pozostaly"
+dzialanie = "roznica"
+z = ["krok.limit_po_rodzinie", "krok.zwolnione_senior"]
+wynik = "75528.00"
+podstawy = [5]
+[wynik]
+zwolnione_powrot = "10000.00"
+zwolnione_rodzina = "0.00"
+zwolnione_senior = "0.00"
+zwolnione_dzialalnosc = "10000.00"
+limit_pozostaly = "75528.00"
+[ustalenia]
+prawo = true
+[autor]
+sesja = "E53-PitZwolnienieA"
+dzien = 2027-01-02

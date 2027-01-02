@@ -1,0 +1,999 @@
+opis = "Para 16 miesięcy, część 2027: od marca do grudnia 2027 po 10 000 zł dochodu miesięcznie, zwolnione od startu pomocy 1 marca 2027."
+na_dzien = 2027-12-31
+brak = ["dzien_utraty"]
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+[dane]
+dzien_wszczecia = 2026-12-31
+dzien_wydania = 2027-03-01
+dzien_konca = 2037-03-01
+dzien_startu_pomocy = 2027-03-01
+rodzaj_pomocy = "PRACA"
+pomoc_na_poczatek_roku = "50000.00"
+[[dane.miesiace]]
+poczatek = 2027-03-01
+koniec = 2027-03-31
+w_okresie = true
+udzial_licznik = "1"
+udzial_mianownik = "1"
+[dane.miesiace.kwoty]
+przychod = "10000.00"
+koszty = "0.00"
+podatek_zwolniony = "1900.00"
+na_terenie_z_decyzji = true
+obejscie_prawa = false
+[[dane.miesiace]]
+poczatek = 2027-04-01
+koniec = 2027-04-30
+w_okresie = true
+udzial_licznik = "1"
+udzial_mianownik = "1"
+[dane.miesiace.kwoty]
+przychod = "10000.00"
+koszty = "0.00"
+podatek_zwolniony = "1900.00"
+na_terenie_z_decyzji = true
+obejscie_prawa = false
+[[dane.miesiace]]
+poczatek = 2027-05-01
+koniec = 2027-05-31
+w_okresie = true
+udzial_licznik = "1"
+udzial_mianownik = "1"
+[dane.miesiace.kwoty]
+przychod = "10000.00"
+koszty = "0.00"
+podatek_zwolniony = "1900.00"
+na_terenie_z_decyzji = true
+obejscie_prawa = false
+[[dane.miesiace]]
+poczatek = 2027-06-01
+koniec = 2027-06-30
+w_okresie = true
+udzial_licznik = "1"
+udzial_mianownik = "1"
+[dane.miesiace.kwoty]
+przychod = "10000.00"
+koszty = "0.00"
+podatek_zwolniony = "1900.00"
+na_terenie_z_decyzji = true
+obejscie_prawa = false
+[[dane.miesiace]]
+poczatek = 2027-07-01
+koniec = 2027-07-31
+w_okresie = true
+udzial_licznik = "1"
+udzial_mianownik = "1"
+[dane.miesiace.kwoty]
+przychod = "10000.00"
+koszty = "0.00"
+podatek_zwolniony = "1900.00"
+na_terenie_z_decyzji = true
+obejscie_prawa = false
+[[dane.miesiace]]
+poczatek = 2027-08-01
+koniec = 2027-08-31
+w_okresie = true
+udzial_licznik = "1"
+udzial_mianownik = "1"
+[dane.miesiace.kwoty]
+przychod = "10000.00"
+koszty = "0.00"
+podatek_zwolniony = "1900.00"
+na_terenie_z_decyzji = true
+obejscie_prawa = false
+[[dane.miesiace]]
+poczatek = 2027-09-01
+koniec = 2027-09-30
+w_okresie = true
+udzial_licznik = "1"
+udzial_mianownik = "1"
+[dane.miesiace.kwoty]
+przychod = "10000.00"
+koszty = "0.00"
+podatek_zwolniony = "1900.00"
+na_terenie_z_decyzji = true
+obejscie_prawa = false
+[[dane.miesiace]]
+poczatek = 2027-10-01
+koniec = 2027-10-31
+w_okresie = true
+udzial_licznik = "1"
+udzial_mianownik = "1"
+[dane.miesiace.kwoty]
+przychod = "10000.00"
+koszty = "0.00"
+podatek_zwolniony = "1900.00"
+na_terenie_z_decyzji = true
+obejscie_prawa = false
+[[dane.miesiace]]
+poczatek = 2027-11-01
+koniec = 2027-11-30
+w_okresie = true
+udzial_licznik = "1"
+udzial_mianownik = "1"
+[dane.miesiace.kwoty]
+przychod = "10000.00"
+koszty = "0.00"
+podatek_zwolniony = "1900.00"
+na_terenie_z_decyzji = true
+obejscie_prawa = false
+[[dane.miesiace]]
+poczatek = 2027-12-01
+koniec = 2027-12-31
+w_okresie = true
+udzial_licznik = "1"
+udzial_mianownik = "1"
+[dane.miesiace.kwoty]
+przychod = "10000.00"
+koszty = "0.00"
+podatek_zwolniony = "1900.00"
+na_terenie_z_decyzji = true
+obejscie_prawa = false
+[[pominiete]]
+pole = "dzien_wszczecia"
+powod = "dzień wszczęcia wyznacza wersję przedziału czasu, a ten odczyt jest we fakcie z tym dniem"
+podstawy = []
+[[pominiete]]
+pole = "rodzaj_pomocy"
+powod = "rodzaj pomocy nie zmienia wyniku tego przykładu"
+podstawy = []
+[[okres]]
+id = "nowe_zasady"
+klucz = "pit.psi_nowe_zasady"
+wartosc = true
+dzien = 2027-03-01
+podstawy = [2]
+[[fakt]]
+id = "czas_min"
+klucz = "rdzen.psi_czas_min"
+wartosc = "10"
+dzien = 2026-12-31
+podstawy = [4]
+[[fakt]]
+id = "czas_max"
+klucz = "rdzen.psi_czas_max"
+wartosc = "15"
+dzien = 2026-12-31
+podstawy = [4]
+[[fakt]]
+id = "ksiegi_lata"
+klucz = "rdzen.psi_przechowanie_ksiag"
+czesc = "lat_po"
+wartosc = "10"
+podstawy = [5]
+[[fakt]]
+id = "ksiegi_miesiac"
+klucz = "rdzen.psi_przechowanie_ksiag"
+czesc = "miesiac"
+wartosc = "12"
+podstawy = [5]
+[[fakt]]
+id = "ksiegi_dzien"
+klucz = "rdzen.psi_przechowanie_ksiag"
+czesc = "dzien"
+wartosc = "31"
+podstawy = [5]
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 1 pkt 63b"
+cytat = "dochody podatników, z zastrzeżeniem ust. 5a–5cd, uzyskane z działalności gospodarczej określonej w decyzji o wsparciu"
+[[podstawa]]
+eli = "DU/2026/1542"
+jednostka = "art. 26 ust. 1"
+cytat = "Przepisy art. 21 ust. 1 pkt 63b, ust. 5a, 5aa, 5caa i 5cb ustawy zmienianej w art. 4, w brzmieniu nadanym niniejszą ustawą, stosuje się do dochodów uzyskanych z działalności gospodarczej określonej w decyzji o wsparciu wydanej po dniu 31 grudnia 2026 r."
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 5aa"
+cytat = "dochody te są wolne od podatku począwszy od miesiąca, w którym:"
+[[podstawa]]
+eli = "DU/2018/1162"
+jednostka = "art. 13 ust. 3"
+cytat = "Decyzję o wsparciu wydaje się na czas oznaczony, nie krótszy niż 10 lat i nie dłuższy niż 15."
+[[podstawa]]
+eli = "DU/2025/469"
+jednostka = "art. 19"
+cytat = "przechowują księgi i związane z ich prowadzeniem dokumenty do czasu upływu terminu przedawnienia roszczeń"
+[[rachunek]]
+krok = "czas_od"
+dzialanie = "przesun:LATA"
+z = ["dane.dzien_wydania", "fakt.czas_min"]
+wynik = 2037-03-01
+podstawy = [4]
+[[rachunek]]
+krok = "czas_do"
+dzialanie = "przesun:LATA"
+z = ["dane.dzien_wydania", "fakt.czas_max"]
+wynik = 2042-03-01
+podstawy = [4]
+[[rachunek]]
+krok = "czas_ok_od"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["dane.dzien_konca", "krok.czas_od"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "czas_ok_do"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.dzien_konca", "krok.czas_do"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "czas_ok"
+dzialanie = "ustal"
+z = ["krok.czas_ok_od", "krok.czas_ok_do"]
+wynik = true
+podstawy = [4]
+[[rachunek]]
+krok = "m0_koniec"
+dzialanie = "koniec_miesiaca"
+z = ["dane.miesiace.0.poczatek"]
+wynik = 2027-03-31
+podstawy = []
+[[rachunek]]
+krok = "m0_od_wydania"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["krok.m0_koniec", "dane.dzien_wydania"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m0_przed_koncem"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.miesiace.0.poczatek", "dane.dzien_konca"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m0_od_startu"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["krok.m0_koniec", "dane.dzien_startu_pomocy"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m0_wlicza"
+dzialanie = "ustal"
+z = ["krok.m0_od_wydania", "krok.m0_przed_koncem", "krok.m0_od_startu", "okres.nowe_zasady", "dane.miesiace.0.kwoty.na_terenie_z_decyzji", "dane.miesiace.0.kwoty.obejscie_prawa"]
+wynik = true
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m0_przychod_iloczyn"
+dzialanie = "iloczyn"
+z = ["dane.miesiace.0.kwoty.przychod", "dane.miesiace.0.udzial_licznik"]
+wynik = "10000.00"
+podstawy = []
+[[rachunek]]
+krok = "m0_przychod_u"
+dzialanie = "iloraz"
+z = ["krok.m0_przychod_iloczyn", "dane.miesiace.0.udzial_mianownik"]
+wynik = "10000.00"
+podstawy = []
+[[rachunek]]
+krok = "m0_przychod_wl"
+dzialanie = "ustal"
+z = ["krok.m0_wlicza", "krok.m0_przychod_u"]
+wynik = "10000.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m0_koszty_iloczyn"
+dzialanie = "iloczyn"
+z = ["dane.miesiace.0.kwoty.koszty", "dane.miesiace.0.udzial_licznik"]
+wynik = "0.00"
+podstawy = []
+[[rachunek]]
+krok = "m0_koszty_u"
+dzialanie = "iloraz"
+z = ["krok.m0_koszty_iloczyn", "dane.miesiace.0.udzial_mianownik"]
+wynik = "0.00"
+podstawy = []
+[[rachunek]]
+krok = "m0_koszty_wl"
+dzialanie = "ustal"
+z = ["krok.m0_wlicza", "krok.m0_koszty_u"]
+wynik = "0.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m0_podatek_wl"
+dzialanie = "ustal"
+z = ["krok.m0_wlicza", "dane.miesiace.0.kwoty.podatek_zwolniony"]
+wynik = "1900.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m1_koniec"
+dzialanie = "koniec_miesiaca"
+z = ["dane.miesiace.1.poczatek"]
+wynik = 2027-04-30
+podstawy = []
+[[rachunek]]
+krok = "m1_od_wydania"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["krok.m1_koniec", "dane.dzien_wydania"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m1_przed_koncem"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.miesiace.1.poczatek", "dane.dzien_konca"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m1_od_startu"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["krok.m1_koniec", "dane.dzien_startu_pomocy"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m1_wlicza"
+dzialanie = "ustal"
+z = ["krok.m1_od_wydania", "krok.m1_przed_koncem", "krok.m1_od_startu", "okres.nowe_zasady", "dane.miesiace.1.kwoty.na_terenie_z_decyzji", "dane.miesiace.1.kwoty.obejscie_prawa"]
+wynik = true
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m1_przychod_iloczyn"
+dzialanie = "iloczyn"
+z = ["dane.miesiace.1.kwoty.przychod", "dane.miesiace.1.udzial_licznik"]
+wynik = "10000.00"
+podstawy = []
+[[rachunek]]
+krok = "m1_przychod_u"
+dzialanie = "iloraz"
+z = ["krok.m1_przychod_iloczyn", "dane.miesiace.1.udzial_mianownik"]
+wynik = "10000.00"
+podstawy = []
+[[rachunek]]
+krok = "m1_przychod_wl"
+dzialanie = "ustal"
+z = ["krok.m1_wlicza", "krok.m1_przychod_u"]
+wynik = "10000.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m1_koszty_iloczyn"
+dzialanie = "iloczyn"
+z = ["dane.miesiace.1.kwoty.koszty", "dane.miesiace.1.udzial_licznik"]
+wynik = "0.00"
+podstawy = []
+[[rachunek]]
+krok = "m1_koszty_u"
+dzialanie = "iloraz"
+z = ["krok.m1_koszty_iloczyn", "dane.miesiace.1.udzial_mianownik"]
+wynik = "0.00"
+podstawy = []
+[[rachunek]]
+krok = "m1_koszty_wl"
+dzialanie = "ustal"
+z = ["krok.m1_wlicza", "krok.m1_koszty_u"]
+wynik = "0.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m1_podatek_wl"
+dzialanie = "ustal"
+z = ["krok.m1_wlicza", "dane.miesiace.1.kwoty.podatek_zwolniony"]
+wynik = "1900.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m2_koniec"
+dzialanie = "koniec_miesiaca"
+z = ["dane.miesiace.2.poczatek"]
+wynik = 2027-05-31
+podstawy = []
+[[rachunek]]
+krok = "m2_od_wydania"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["krok.m2_koniec", "dane.dzien_wydania"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m2_przed_koncem"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.miesiace.2.poczatek", "dane.dzien_konca"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m2_od_startu"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["krok.m2_koniec", "dane.dzien_startu_pomocy"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m2_wlicza"
+dzialanie = "ustal"
+z = ["krok.m2_od_wydania", "krok.m2_przed_koncem", "krok.m2_od_startu", "okres.nowe_zasady", "dane.miesiace.2.kwoty.na_terenie_z_decyzji", "dane.miesiace.2.kwoty.obejscie_prawa"]
+wynik = true
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m2_przychod_iloczyn"
+dzialanie = "iloczyn"
+z = ["dane.miesiace.2.kwoty.przychod", "dane.miesiace.2.udzial_licznik"]
+wynik = "10000.00"
+podstawy = []
+[[rachunek]]
+krok = "m2_przychod_u"
+dzialanie = "iloraz"
+z = ["krok.m2_przychod_iloczyn", "dane.miesiace.2.udzial_mianownik"]
+wynik = "10000.00"
+podstawy = []
+[[rachunek]]
+krok = "m2_przychod_wl"
+dzialanie = "ustal"
+z = ["krok.m2_wlicza", "krok.m2_przychod_u"]
+wynik = "10000.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m2_koszty_iloczyn"
+dzialanie = "iloczyn"
+z = ["dane.miesiace.2.kwoty.koszty", "dane.miesiace.2.udzial_licznik"]
+wynik = "0.00"
+podstawy = []
+[[rachunek]]
+krok = "m2_koszty_u"
+dzialanie = "iloraz"
+z = ["krok.m2_koszty_iloczyn", "dane.miesiace.2.udzial_mianownik"]
+wynik = "0.00"
+podstawy = []
+[[rachunek]]
+krok = "m2_koszty_wl"
+dzialanie = "ustal"
+z = ["krok.m2_wlicza", "krok.m2_koszty_u"]
+wynik = "0.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m2_podatek_wl"
+dzialanie = "ustal"
+z = ["krok.m2_wlicza", "dane.miesiace.2.kwoty.podatek_zwolniony"]
+wynik = "1900.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m3_koniec"
+dzialanie = "koniec_miesiaca"
+z = ["dane.miesiace.3.poczatek"]
+wynik = 2027-06-30
+podstawy = []
+[[rachunek]]
+krok = "m3_od_wydania"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["krok.m3_koniec", "dane.dzien_wydania"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m3_przed_koncem"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.miesiace.3.poczatek", "dane.dzien_konca"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m3_od_startu"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["krok.m3_koniec", "dane.dzien_startu_pomocy"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m3_wlicza"
+dzialanie = "ustal"
+z = ["krok.m3_od_wydania", "krok.m3_przed_koncem", "krok.m3_od_startu", "okres.nowe_zasady", "dane.miesiace.3.kwoty.na_terenie_z_decyzji", "dane.miesiace.3.kwoty.obejscie_prawa"]
+wynik = true
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m3_przychod_iloczyn"
+dzialanie = "iloczyn"
+z = ["dane.miesiace.3.kwoty.przychod", "dane.miesiace.3.udzial_licznik"]
+wynik = "10000.00"
+podstawy = []
+[[rachunek]]
+krok = "m3_przychod_u"
+dzialanie = "iloraz"
+z = ["krok.m3_przychod_iloczyn", "dane.miesiace.3.udzial_mianownik"]
+wynik = "10000.00"
+podstawy = []
+[[rachunek]]
+krok = "m3_przychod_wl"
+dzialanie = "ustal"
+z = ["krok.m3_wlicza", "krok.m3_przychod_u"]
+wynik = "10000.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m3_koszty_iloczyn"
+dzialanie = "iloczyn"
+z = ["dane.miesiace.3.kwoty.koszty", "dane.miesiace.3.udzial_licznik"]
+wynik = "0.00"
+podstawy = []
+[[rachunek]]
+krok = "m3_koszty_u"
+dzialanie = "iloraz"
+z = ["krok.m3_koszty_iloczyn", "dane.miesiace.3.udzial_mianownik"]
+wynik = "0.00"
+podstawy = []
+[[rachunek]]
+krok = "m3_koszty_wl"
+dzialanie = "ustal"
+z = ["krok.m3_wlicza", "krok.m3_koszty_u"]
+wynik = "0.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m3_podatek_wl"
+dzialanie = "ustal"
+z = ["krok.m3_wlicza", "dane.miesiace.3.kwoty.podatek_zwolniony"]
+wynik = "1900.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m4_koniec"
+dzialanie = "koniec_miesiaca"
+z = ["dane.miesiace.4.poczatek"]
+wynik = 2027-07-31
+podstawy = []
+[[rachunek]]
+krok = "m4_od_wydania"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["krok.m4_koniec", "dane.dzien_wydania"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m4_przed_koncem"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.miesiace.4.poczatek", "dane.dzien_konca"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m4_od_startu"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["krok.m4_koniec", "dane.dzien_startu_pomocy"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m4_wlicza"
+dzialanie = "ustal"
+z = ["krok.m4_od_wydania", "krok.m4_przed_koncem", "krok.m4_od_startu", "okres.nowe_zasady", "dane.miesiace.4.kwoty.na_terenie_z_decyzji", "dane.miesiace.4.kwoty.obejscie_prawa"]
+wynik = true
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m4_przychod_iloczyn"
+dzialanie = "iloczyn"
+z = ["dane.miesiace.4.kwoty.przychod", "dane.miesiace.4.udzial_licznik"]
+wynik = "10000.00"
+podstawy = []
+[[rachunek]]
+krok = "m4_przychod_u"
+dzialanie = "iloraz"
+z = ["krok.m4_przychod_iloczyn", "dane.miesiace.4.udzial_mianownik"]
+wynik = "10000.00"
+podstawy = []
+[[rachunek]]
+krok = "m4_przychod_wl"
+dzialanie = "ustal"
+z = ["krok.m4_wlicza", "krok.m4_przychod_u"]
+wynik = "10000.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m4_koszty_iloczyn"
+dzialanie = "iloczyn"
+z = ["dane.miesiace.4.kwoty.koszty", "dane.miesiace.4.udzial_licznik"]
+wynik = "0.00"
+podstawy = []
+[[rachunek]]
+krok = "m4_koszty_u"
+dzialanie = "iloraz"
+z = ["krok.m4_koszty_iloczyn", "dane.miesiace.4.udzial_mianownik"]
+wynik = "0.00"
+podstawy = []
+[[rachunek]]
+krok = "m4_koszty_wl"
+dzialanie = "ustal"
+z = ["krok.m4_wlicza", "krok.m4_koszty_u"]
+wynik = "0.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m4_podatek_wl"
+dzialanie = "ustal"
+z = ["krok.m4_wlicza", "dane.miesiace.4.kwoty.podatek_zwolniony"]
+wynik = "1900.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m5_koniec"
+dzialanie = "koniec_miesiaca"
+z = ["dane.miesiace.5.poczatek"]
+wynik = 2027-08-31
+podstawy = []
+[[rachunek]]
+krok = "m5_od_wydania"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["krok.m5_koniec", "dane.dzien_wydania"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m5_przed_koncem"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.miesiace.5.poczatek", "dane.dzien_konca"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m5_od_startu"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["krok.m5_koniec", "dane.dzien_startu_pomocy"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m5_wlicza"
+dzialanie = "ustal"
+z = ["krok.m5_od_wydania", "krok.m5_przed_koncem", "krok.m5_od_startu", "okres.nowe_zasady", "dane.miesiace.5.kwoty.na_terenie_z_decyzji", "dane.miesiace.5.kwoty.obejscie_prawa"]
+wynik = true
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m5_przychod_iloczyn"
+dzialanie = "iloczyn"
+z = ["dane.miesiace.5.kwoty.przychod", "dane.miesiace.5.udzial_licznik"]
+wynik = "10000.00"
+podstawy = []
+[[rachunek]]
+krok = "m5_przychod_u"
+dzialanie = "iloraz"
+z = ["krok.m5_przychod_iloczyn", "dane.miesiace.5.udzial_mianownik"]
+wynik = "10000.00"
+podstawy = []
+[[rachunek]]
+krok = "m5_przychod_wl"
+dzialanie = "ustal"
+z = ["krok.m5_wlicza", "krok.m5_przychod_u"]
+wynik = "10000.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m5_koszty_iloczyn"
+dzialanie = "iloczyn"
+z = ["dane.miesiace.5.kwoty.koszty", "dane.miesiace.5.udzial_licznik"]
+wynik = "0.00"
+podstawy = []
+[[rachunek]]
+krok = "m5_koszty_u"
+dzialanie = "iloraz"
+z = ["krok.m5_koszty_iloczyn", "dane.miesiace.5.udzial_mianownik"]
+wynik = "0.00"
+podstawy = []
+[[rachunek]]
+krok = "m5_koszty_wl"
+dzialanie = "ustal"
+z = ["krok.m5_wlicza", "krok.m5_koszty_u"]
+wynik = "0.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m5_podatek_wl"
+dzialanie = "ustal"
+z = ["krok.m5_wlicza", "dane.miesiace.5.kwoty.podatek_zwolniony"]
+wynik = "1900.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m6_koniec"
+dzialanie = "koniec_miesiaca"
+z = ["dane.miesiace.6.poczatek"]
+wynik = 2027-09-30
+podstawy = []
+[[rachunek]]
+krok = "m6_od_wydania"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["krok.m6_koniec", "dane.dzien_wydania"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m6_przed_koncem"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.miesiace.6.poczatek", "dane.dzien_konca"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m6_od_startu"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["krok.m6_koniec", "dane.dzien_startu_pomocy"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m6_wlicza"
+dzialanie = "ustal"
+z = ["krok.m6_od_wydania", "krok.m6_przed_koncem", "krok.m6_od_startu", "okres.nowe_zasady", "dane.miesiace.6.kwoty.na_terenie_z_decyzji", "dane.miesiace.6.kwoty.obejscie_prawa"]
+wynik = true
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m6_przychod_iloczyn"
+dzialanie = "iloczyn"
+z = ["dane.miesiace.6.kwoty.przychod", "dane.miesiace.6.udzial_licznik"]
+wynik = "10000.00"
+podstawy = []
+[[rachunek]]
+krok = "m6_przychod_u"
+dzialanie = "iloraz"
+z = ["krok.m6_przychod_iloczyn", "dane.miesiace.6.udzial_mianownik"]
+wynik = "10000.00"
+podstawy = []
+[[rachunek]]
+krok = "m6_przychod_wl"
+dzialanie = "ustal"
+z = ["krok.m6_wlicza", "krok.m6_przychod_u"]
+wynik = "10000.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m6_koszty_iloczyn"
+dzialanie = "iloczyn"
+z = ["dane.miesiace.6.kwoty.koszty", "dane.miesiace.6.udzial_licznik"]
+wynik = "0.00"
+podstawy = []
+[[rachunek]]
+krok = "m6_koszty_u"
+dzialanie = "iloraz"
+z = ["krok.m6_koszty_iloczyn", "dane.miesiace.6.udzial_mianownik"]
+wynik = "0.00"
+podstawy = []
+[[rachunek]]
+krok = "m6_koszty_wl"
+dzialanie = "ustal"
+z = ["krok.m6_wlicza", "krok.m6_koszty_u"]
+wynik = "0.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m6_podatek_wl"
+dzialanie = "ustal"
+z = ["krok.m6_wlicza", "dane.miesiace.6.kwoty.podatek_zwolniony"]
+wynik = "1900.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m7_koniec"
+dzialanie = "koniec_miesiaca"
+z = ["dane.miesiace.7.poczatek"]
+wynik = 2027-10-31
+podstawy = []
+[[rachunek]]
+krok = "m7_od_wydania"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["krok.m7_koniec", "dane.dzien_wydania"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m7_przed_koncem"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.miesiace.7.poczatek", "dane.dzien_konca"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m7_od_startu"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["krok.m7_koniec", "dane.dzien_startu_pomocy"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m7_wlicza"
+dzialanie = "ustal"
+z = ["krok.m7_od_wydania", "krok.m7_przed_koncem", "krok.m7_od_startu", "okres.nowe_zasady", "dane.miesiace.7.kwoty.na_terenie_z_decyzji", "dane.miesiace.7.kwoty.obejscie_prawa"]
+wynik = true
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m7_przychod_iloczyn"
+dzialanie = "iloczyn"
+z = ["dane.miesiace.7.kwoty.przychod", "dane.miesiace.7.udzial_licznik"]
+wynik = "10000.00"
+podstawy = []
+[[rachunek]]
+krok = "m7_przychod_u"
+dzialanie = "iloraz"
+z = ["krok.m7_przychod_iloczyn", "dane.miesiace.7.udzial_mianownik"]
+wynik = "10000.00"
+podstawy = []
+[[rachunek]]
+krok = "m7_przychod_wl"
+dzialanie = "ustal"
+z = ["krok.m7_wlicza", "krok.m7_przychod_u"]
+wynik = "10000.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m7_koszty_iloczyn"
+dzialanie = "iloczyn"
+z = ["dane.miesiace.7.kwoty.koszty", "dane.miesiace.7.udzial_licznik"]
+wynik = "0.00"
+podstawy = []
+[[rachunek]]
+krok = "m7_koszty_u"
+dzialanie = "iloraz"
+z = ["krok.m7_koszty_iloczyn", "dane.miesiace.7.udzial_mianownik"]
+wynik = "0.00"
+podstawy = []
+[[rachunek]]
+krok = "m7_koszty_wl"
+dzialanie = "ustal"
+z = ["krok.m7_wlicza", "krok.m7_koszty_u"]
+wynik = "0.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m7_podatek_wl"
+dzialanie = "ustal"
+z = ["krok.m7_wlicza", "dane.miesiace.7.kwoty.podatek_zwolniony"]
+wynik = "1900.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m8_koniec"
+dzialanie = "koniec_miesiaca"
+z = ["dane.miesiace.8.poczatek"]
+wynik = 2027-11-30
+podstawy = []
+[[rachunek]]
+krok = "m8_od_wydania"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["krok.m8_koniec", "dane.dzien_wydania"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m8_przed_koncem"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.miesiace.8.poczatek", "dane.dzien_konca"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m8_od_startu"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["krok.m8_koniec", "dane.dzien_startu_pomocy"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m8_wlicza"
+dzialanie = "ustal"
+z = ["krok.m8_od_wydania", "krok.m8_przed_koncem", "krok.m8_od_startu", "okres.nowe_zasady", "dane.miesiace.8.kwoty.na_terenie_z_decyzji", "dane.miesiace.8.kwoty.obejscie_prawa"]
+wynik = true
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m8_przychod_iloczyn"
+dzialanie = "iloczyn"
+z = ["dane.miesiace.8.kwoty.przychod", "dane.miesiace.8.udzial_licznik"]
+wynik = "10000.00"
+podstawy = []
+[[rachunek]]
+krok = "m8_przychod_u"
+dzialanie = "iloraz"
+z = ["krok.m8_przychod_iloczyn", "dane.miesiace.8.udzial_mianownik"]
+wynik = "10000.00"
+podstawy = []
+[[rachunek]]
+krok = "m8_przychod_wl"
+dzialanie = "ustal"
+z = ["krok.m8_wlicza", "krok.m8_przychod_u"]
+wynik = "10000.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m8_koszty_iloczyn"
+dzialanie = "iloczyn"
+z = ["dane.miesiace.8.kwoty.koszty", "dane.miesiace.8.udzial_licznik"]
+wynik = "0.00"
+podstawy = []
+[[rachunek]]
+krok = "m8_koszty_u"
+dzialanie = "iloraz"
+z = ["krok.m8_koszty_iloczyn", "dane.miesiace.8.udzial_mianownik"]
+wynik = "0.00"
+podstawy = []
+[[rachunek]]
+krok = "m8_koszty_wl"
+dzialanie = "ustal"
+z = ["krok.m8_wlicza", "krok.m8_koszty_u"]
+wynik = "0.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m8_podatek_wl"
+dzialanie = "ustal"
+z = ["krok.m8_wlicza", "dane.miesiace.8.kwoty.podatek_zwolniony"]
+wynik = "1900.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m9_koniec"
+dzialanie = "koniec_miesiaca"
+z = ["dane.miesiace.9.poczatek"]
+wynik = 2027-12-31
+podstawy = []
+[[rachunek]]
+krok = "m9_od_wydania"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["krok.m9_koniec", "dane.dzien_wydania"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m9_przed_koncem"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.miesiace.9.poczatek", "dane.dzien_konca"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m9_od_startu"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["krok.m9_koniec", "dane.dzien_startu_pomocy"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "m9_wlicza"
+dzialanie = "ustal"
+z = ["krok.m9_od_wydania", "krok.m9_przed_koncem", "krok.m9_od_startu", "okres.nowe_zasady", "dane.miesiace.9.kwoty.na_terenie_z_decyzji", "dane.miesiace.9.kwoty.obejscie_prawa"]
+wynik = true
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m9_przychod_iloczyn"
+dzialanie = "iloczyn"
+z = ["dane.miesiace.9.kwoty.przychod", "dane.miesiace.9.udzial_licznik"]
+wynik = "10000.00"
+podstawy = []
+[[rachunek]]
+krok = "m9_przychod_u"
+dzialanie = "iloraz"
+z = ["krok.m9_przychod_iloczyn", "dane.miesiace.9.udzial_mianownik"]
+wynik = "10000.00"
+podstawy = []
+[[rachunek]]
+krok = "m9_przychod_wl"
+dzialanie = "ustal"
+z = ["krok.m9_wlicza", "krok.m9_przychod_u"]
+wynik = "10000.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m9_koszty_iloczyn"
+dzialanie = "iloczyn"
+z = ["dane.miesiace.9.kwoty.koszty", "dane.miesiace.9.udzial_licznik"]
+wynik = "0.00"
+podstawy = []
+[[rachunek]]
+krok = "m9_koszty_u"
+dzialanie = "iloraz"
+z = ["krok.m9_koszty_iloczyn", "dane.miesiace.9.udzial_mianownik"]
+wynik = "0.00"
+podstawy = []
+[[rachunek]]
+krok = "m9_koszty_wl"
+dzialanie = "ustal"
+z = ["krok.m9_wlicza", "krok.m9_koszty_u"]
+wynik = "0.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "m9_podatek_wl"
+dzialanie = "ustal"
+z = ["krok.m9_wlicza", "dane.miesiace.9.kwoty.podatek_zwolniony"]
+wynik = "1900.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "przychod"
+dzialanie = "suma"
+z = ["krok.m0_przychod_wl", "krok.m1_przychod_wl", "krok.m2_przychod_wl", "krok.m3_przychod_wl", "krok.m4_przychod_wl", "krok.m5_przychod_wl", "krok.m6_przychod_wl", "krok.m7_przychod_wl", "krok.m8_przychod_wl", "krok.m9_przychod_wl"]
+wynik = "100000.00"
+podstawy = []
+[[rachunek]]
+krok = "koszty"
+dzialanie = "suma"
+z = ["krok.m0_koszty_wl", "krok.m1_koszty_wl", "krok.m2_koszty_wl", "krok.m3_koszty_wl", "krok.m4_koszty_wl", "krok.m5_koszty_wl", "krok.m6_koszty_wl", "krok.m7_koszty_wl", "krok.m8_koszty_wl", "krok.m9_koszty_wl"]
+wynik = "0.00"
+podstawy = []
+[[rachunek]]
+krok = "podatek_zwolniony"
+dzialanie = "suma"
+z = ["krok.m0_podatek_wl", "krok.m1_podatek_wl", "krok.m2_podatek_wl", "krok.m3_podatek_wl", "krok.m4_podatek_wl", "krok.m5_podatek_wl", "krok.m6_podatek_wl", "krok.m7_podatek_wl", "krok.m8_podatek_wl", "krok.m9_podatek_wl"]
+wynik = "19000.00"
+podstawy = []
+[[rachunek]]
+krok = "w_limicie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.podatek_zwolniony", "dane.pomoc_na_poczatek_roku"]
+wynik = true
+podstawy = [1]
+[[rachunek]]
+krok = "dochod_roznica"
+dzialanie = "roznica"
+z = ["krok.przychod", "krok.koszty"]
+wynik = "100000.00"
+podstawy = []
+[[rachunek]]
+krok = "zero_dochod"
+dzialanie = "zero"
+z = ["krok.przychod"]
+wynik = "0.00"
+podstawy = [1, 3]
+[[rachunek]]
+krok = "dochod_zwolniony"
+dzialanie = "wieksza"
+z = ["krok.dochod_roznica", "krok.zero_dochod"]
+wynik = "100000.00"
+podstawy = []
+[wynik]
+przychod = "100000.00"
+koszty = "0.00"
+dochod_zwolniony = "100000.00"
+[ustalenia]
+[autor]
+sesja = "332-E41-PitZwolnienia"
+dzien = 2027-01-02

@@ -64,8 +64,8 @@ podstawy = [2]
 
 [odmowa]
 kod = "pit.dzieci_brak_samotnosci"
-pole = "dzieci.0.samotnie_wychowuje"
-z = ["dane.dochod", "dane.stan"]
+pole = "stan"
+z = ["dane.dochod", "dane.stan", "dane.dzieci.0.data_urodzenia"]
 podstawy = [1, 2]
 
 [autor]

@@ -75,3 +75,18 @@ kod = "ksiegi.korekta_pola"
 pole = "koryguje_id"
 z = ["dane.polecenie.rodzaj_dowodu"]
 podstawy = [1]
+
+[sprawdzenie]
+sesja = "B05"
+dzien = 2027-01-02
+skrot = "ac02fe921c684fb53c7d3d4f0cdf809a04798d87be1e04bb3b3af5a982380ae4"
+podstawy = ["DU/1994/591 art. 20 ust. 3 pkt 2", "DU/1994/591 art. 25 ust. 1 pkt 2"]
+rachunek = "Rodzaj KORYGUJACY bez koryguje_id i powod_korekty; WN 1230,00 = MA 1230,00."
+
+[sprawdzenie.odmowa]
+kod = "ksiegi.korekta_pola"
+pole = "koryguje_id"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1994/591 art. 25 ust. 1 pkt 2."

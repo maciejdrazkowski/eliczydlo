@@ -1,0 +1,32 @@
+opis = "Ryczałt: IP Box nie działa przy ryczałcie, program odmawia bez liczenia podstawy."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "CZYNNY"
+
+[dane]
+prawa = [
+  { id = "1", mozna_ustalic = true, utracone = false, czesci = [ { przychod = "100000.00", koszt = "40000.00", udzial_licznik = "1", udzial_mianownik = "1" } ], nexus_a = "1.00", nexus_b = "0.00", nexus_c = "0.00", nexus_d = "0.00", br_biezace = "0.00", straty = [  ], br_reszty = [  ] },
+]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30cb ust. 3"
+cytat = "W przypadku gdy na podstawie ksiąg rachunkowych lub ewidencji, o której mowa w ust. 2, nie jest możliwe ustalenie dochodu (straty) z kwalifikowanych praw własności intelektualnej, podatnik jest obowiązany do zapłaty podatku zgodnie z art. 27 lub art. 30c."
+
+[[pominiete]]
+pole = "prawa"
+powod = "Przy tej formie program odmawia przed rachunkiem, więc dane prawa nie wchodzą do obliczeń."
+podstawy = [1]
+
+[odmowa]
+kod = "pit.ip_box_ryczalt"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "330-E39-PitBR"
+dzien = 2027-01-02

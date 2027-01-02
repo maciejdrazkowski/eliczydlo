@@ -36,3 +36,14 @@ podstawy = [1]
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B12"
+dzien = 2027-01-02
+skrot = "d23bafc8b26a277d356913b90017334efff7fde4ad57f4caea051a630dd3dd3a"
+podstawy = ["DU/1991/350 art. 23 ust. 1 pkt 44"]
+rachunek = "Brak odpowiedzi ubytek_zwolniony_z_akcyzy: od niej zależy pkt 44."
+
+[sprawdzenie.odmowa]
+kod = "pit.wydatek_brak_odpowiedzi"
+pole = "ubytek_zwolniony_z_akcyzy"

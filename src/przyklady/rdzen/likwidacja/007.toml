@@ -1,4 +1,4 @@
-opis = "Ogłoszenie 15.02.2027 w sobotę i niedzielę: wierzyciele do 17.05.2027, podział od 17.08.2027."
+opis = "Ogłoszenie 15.02.2027 w poniedziałek: wierzyciele do 17.05.2027 (termin wypada w sobotę), podział od 17.08.2027."
 na_dzien = 2027-02-01
 brak = ["umowa_z_wzorca", "podzial", "zobowiazania_splacone"]
 
@@ -20,7 +20,7 @@ klucz = "rdzen.likwidacja_wezwanie"
 czesc = "liczba"
 wartosc = "3"
 dzien = 2027-02-15
-podstawy = [1, 2]
+podstawy = [3]
 
 [[fakt]]
 id = "podzial"
@@ -28,27 +28,7 @@ klucz = "rdzen.likwidacja_podzial_majatku"
 czesc = "liczba"
 wartosc = "6"
 dzien = 2027-02-15
-podstawy = [3, 2]
-
-[[podstawa]]
-eli = "DU/2000/1037"
-jednostka = "art. 279"
-cytat = "w terminie trzech miesięcy od dnia tego ogłoszenia"
-
-[[podstawa]]
-eli = "DU/1964/93"
-jednostka = "art. 115"
-cytat = "termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą"
-
-[[podstawa]]
-eli = "DU/2000/1037"
-jednostka = "art. 286 § 1"
-cytat = "nie może nastąpić przed upływem sześciu miesięcy od daty ogłoszenia o otwarciu likwidacji"
-
-[[podstawa]]
-eli = "DU/2000/1037"
-jednostka = "art. 275 § 2"
-cytat = "nie można dokonywać podziału majątku spółki przed spłaceniem wszystkich zobowiązań"
+podstawy = [5]
 
 [[podstawa]]
 eli = "DU/2000/1037"
@@ -58,17 +38,97 @@ cytat = "Likwidację prowadzi się pod firmą spółki z dodaniem oznaczenia „
 [[podstawa]]
 eli = "DU/1997/926"
 jednostka = "art. 116b § 1"
-cytat = "Likwidatorzy spółki, z wyjątkiem likwidatorów ustanowionych przez sąd, odpowiadają za zaległości podatkowe"
+cytat = "Likwidatorzy spółki, z wyjątkiem likwidatorów ustanowionych przez sąd, odpowiadają za zaległości podatkowe spółki powstałe w czasie likwidacji."
 
 [[podstawa]]
 eli = "DU/2000/1037"
-jednostka = "art. 270 pkt 2"
-cytat = "uchwała wspólników o rozwiązaniu spółki, stwierdzona protokołem sporządzonym przez notariusza"
+jednostka = "art. 279"
+cytat = "Likwidatorzy powinni ogłosić o rozwiązaniu spółki i otwarciu likwidacji, wzywając wierzycieli do zgłoszenia ich wierzytelności w terminie trzech miesięcy od dnia tego ogłoszenia."
+
+[[podstawa]]
+eli = "DU/1964/93"
+jednostka = "art. 115"
+cytat = "Jeżeli koniec terminu do wykonania czynności przypada na dzień uznany ustawowo za wolny od pracy lub na sobotę, termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą."
 
 [[podstawa]]
 eli = "DU/2000/1037"
-jednostka = "art. 270 pkt 2(1)"
-cytat = "w przypadku spółki, której umowa została zawarta przy wykorzystaniu wzorca umowy"
+jednostka = "art. 286 § 1"
+cytat = "Podział między wspólników majątku pozostałego po zaspokojeniu lub zabezpieczeniu wierzycieli nie może nastąpić przed upływem sześciu miesięcy od daty ogłoszenia o otwarciu likwidacji i wezwaniu wierzycieli."
+
+[[pominiete]]
+pole = "przyczyna"
+powod = "rodzaj rozwiązania wybiera ścieżkę, do rachunku nie wchodzi; przy uchwale notarialnej umowy w S24 nie sprawdza się"
+podstawy = []
+
+[[rachunek]]
+krok = "oznaczenie_firmy"
+dzialanie = "ustal"
+z = ["dane.otwarcie"]
+wynik = "w likwidacji"
+podstawy = [1]
+
+[[rachunek]]
+krok = "odpowiadaja_likwidatorzy"
+dzialanie = "ustal"
+z = ["dane.likwidatorzy_sadowi"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "ogloszono"
+dzialanie = "ustal"
+z = ["dane.ogloszenie"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "ogloszenie_przed_otwarciem"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.ogloszenie", "dane.otwarcie"]
+wynik = false
+podstawy = []
+
+[[rachunek]]
+krok = "rdzen.likwidacja_wezwanie.ustawowy"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.ogloszenie", "fakt.wezwanie"]
+wynik = 2027-05-15
+podstawy = [3]
+
+[[rachunek]]
+krok = "rdzen.likwidacja_wezwanie"
+dzialanie = "nastepny_roboczy"
+z = ["krok.rdzen.likwidacja_wezwanie.ustawowy"]
+wynik = 2027-05-17
+podstawy = [4]
+
+[[rachunek]]
+krok = "rdzen.likwidacja_podzial_majatku.ustawowy"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.ogloszenie", "fakt.podzial"]
+wynik = 2027-08-15
+podstawy = [5]
+
+[[rachunek]]
+krok = "rdzen.likwidacja_podzial_majatku"
+dzialanie = "nastepny_roboczy"
+z = ["krok.rdzen.likwidacja_podzial_majatku.ustawowy"]
+wynik = 2027-08-16
+podstawy = [4]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [5]
+
+[[rachunek]]
+krok = "podzial_od"
+dzialanie = "przesun:DNI"
+z = ["krok.rdzen.likwidacja_podzial_majatku", "krok.jeden"]
+wynik = 2027-08-17
+podstawy = [5]
 
 [ustalenia]
 oznaczenie_firmy = "w likwidacji"

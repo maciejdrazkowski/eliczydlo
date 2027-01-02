@@ -170,3 +170,18 @@ kod = "ksiegi.zle_przeliczenie"
 pole = "pozycje.0.kwota"
 z = ["krok.roznica_kursu.0", "dane.tolerancja"]
 podstawy = [4, 5]
+
+[sprawdzenie]
+sesja = "B05"
+dzien = 2027-01-02
+skrot = "659e02b3e710ec51a808837fa37f7a2c1a11b0b5ee22889c7ca53eacab13deb9"
+podstawy = ["DU/1994/591 art. 30 ust. 2 pkt 2", "DU/1994/591 art. 21 ust. 3"]
+rachunek = "100,00 EUR x 4,2650 = 426,50 PLN; kwota 426,53; różnica 0,03 > tolerancja 0,02."
+
+[sprawdzenie.odmowa]
+kod = "ksiegi.zle_przeliczenie"
+pole = "pozycje.0.kwota"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1994/591 art. 15 ust. 1; DU/1994/591 art. 21 ust. 1 pkt 6; DU/1994/591 art. 23 ust. 3; DU/1994/591 art. 24 ust. 5 pkt 3. Tylko drugi rachunek podaje: DU/1994/591 art. 30 ust. 2 pkt 2."

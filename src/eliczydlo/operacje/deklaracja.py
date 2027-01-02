@@ -335,3 +335,6 @@ def _pola_z_typami(
             (element, *_) = typing.get_args(typ)
             if isinstance(element, type) and dataclasses.is_dataclass(element):
                 yield from _pola_z_typami(klucz, pole.pozycje, typy_pol(element))
+        elif pole.pozycje and isinstance(typ, type) and dataclasses.is_dataclass(typ):
+            # Pojedyncza dataklasa (np. adres) ma PoleWejscia dla każdego swojego pola, tak jak lista pozycji
+            yield from _pola_z_typami(klucz, pole.pozycje, typy_pol(typ))

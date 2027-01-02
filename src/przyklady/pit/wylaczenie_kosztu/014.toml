@@ -47,3 +47,16 @@ jest_kosztem = true
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B12"
+dzien = 2027-01-02
+skrot = "9ce80e0137fa231b6cd78a9234cf52ff0ea6fee9ff81fe490f7e763e0acbc2f0"
+podstawy = ["DU/1991/350 art. 23 ust. 1 pkt 19"]
+rachunek = "0.00 (inna kara umowna nie jest wymieniona w pkt 19); pkt 19 nie wyłącza → koszt 0.00"
+
+[sprawdzenie.wynik]
+"koszt" = "0.00"
+
+[sprawdzenie.ustalenia]
+"jest_kosztem" = true

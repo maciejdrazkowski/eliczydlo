@@ -25,3 +25,18 @@ podstawy = []
 [autor]
 sesja = "264-E12-Pit-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B10"
+dzien = 2027-01-02
+skrot = "38df9a74ebd82a504be9c3c4857d44b2fbbb9e2a76993313e939b6ef5e70aac4"
+podstawy = ["DU/1991/350 art. 45c ust. 1", "DU/1991/350 art. 45c ust. 3"]
+rachunek = "brak numeru KRS: brak wniosku (art. 45c ust. 3)"
+
+[sprawdzenie.odmowa]
+kod = "pit.opp_brak_krs"
+pole = "krs"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 45c ust. 1; DU/1991/350 art. 45c ust. 3."

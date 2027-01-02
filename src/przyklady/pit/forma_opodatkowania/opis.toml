@@ -18,4 +18,3 @@ utrata_liniowego = "Utrata podatku liniowego z przychodów od pracodawcy"
 
 [odmowy]
 "pit.dzialy_bez_ryczaltu" = "dział specjalny i oświadczenie o ryczałcie"
-"pit.forma_przychod_nieznany" = "kod w KODY_ODMOW reguły; reguła go nie zgłasza, więc przykładu nie ma"

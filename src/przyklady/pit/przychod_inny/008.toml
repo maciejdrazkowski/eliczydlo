@@ -59,3 +59,17 @@ jest_przychodem = true
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B11"
+dzien = 2027-01-02
+skrot = "2927f8dd7ce4e9ff287b12b378747b1e76e70fb0c257cae2e934d7a65d87bcb1"
+podstawy = ["DU/1991/350 art. 14 ust. 2 pkt 5"]
+rachunek = "12.34 - 0.00 = 12.34 (odsetki od środków na rachunku w działalności)"
+
+[sprawdzenie.wynik]
+"kwota" = "12.34"
+"przychod" = "12.34"
+
+[sprawdzenie.ustalenia]
+"jest_przychodem" = true

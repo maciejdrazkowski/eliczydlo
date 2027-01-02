@@ -5,7 +5,7 @@ dzien = "koniec_okresu"
 miesiac = "miesiąc, za który ocenia się zwolnienie; wyznacza dzień odczytu, nie wchodzi do rachunku"
 swiadczenie = "emerytura albo renta za miesiąc; brak, gdy osoba jej nie pobiera"
 stopien = "stopień niepełnosprawności obowiązujący przez cały miesiąc: BRAK, LEKKI, UMIARKOWANY albo ZNACZNY"
-zasilek = "zasiłek macierzyński miesięcznie; ocenia go osobny wybór zwolnienia zasiłkowego"
+zasilek = "zasiłek macierzyński miesięcznie; gdy podano, zwolnienie ocenia się z progiem świadczenia rodzicielskiego (ust. 9a) i przychód nie wchodzi do rachunku; brak, gdy zasiłku nie pobiera"
 podstawa_etatu = "podstawa składek społecznych z etatu; brak, gdy osoba nie jest pracownikiem"
 przychod = "przychód z działalności w miesiącu; brak, gdy nie jest znany"
 

@@ -21,7 +21,7 @@ pierwsza_zaplata = 2027-03-01
 
 [[pominiete]]
 pole = "wartosc_transakcji"
-powod = "Art. 117ba § 1 Ordynacji nie ma progu kwotowego; kwota nie zmienia skutku."
+powod = "Dostawca nie jest czynnym podatnikiem VAT, więc próg kwotowy nie jest sprawdzany."
 podstawy = [1]
 
 [[podstawa]]

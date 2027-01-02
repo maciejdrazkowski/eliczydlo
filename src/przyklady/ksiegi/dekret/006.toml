@@ -82,3 +82,18 @@ kod = "ksiegi.ujecie_przed_operacja"
 pole = "data_ujecia"
 z = ["dane.polecenie.data_ujecia", "dane.polecenie.data_operacji"]
 podstawy = [1]
+
+[sprawdzenie]
+sesja = "B05"
+dzien = 2027-01-02
+skrot = "f5855e72e7a89d61a099e680fb5208fe8d97d2e329f8ed43dd461cf4350e08c9"
+podstawy = ["DU/1994/591 art. 20 ust. 1", "DU/1994/591 art. 21 ust. 1 pkt 4"]
+rachunek = "Operacja 2027-03-10; ujęcie 2027-03-09 (wcześniej niż operacja)."
+
+[sprawdzenie.odmowa]
+kod = "ksiegi.ujecie_przed_operacja"
+pole = "data_ujecia"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1994/591 art. 4 ust. 3 pkt 2. Tylko drugi rachunek podaje: DU/1994/591 art. 20 ust. 1; DU/1994/591 art. 21 ust. 1 pkt 4."

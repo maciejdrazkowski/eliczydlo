@@ -1,6 +1,6 @@
-opis = "O-19: Firma ZWOLNIONA z VAT: znacznika nie wyliczamy, odmowa tylko czynnego."
+opis = "O-19: podatnik zwolniony z VAT w lutym 2026: odmowa, ewidencja oznaczeń tylko dla czynnego."
 na_dzien = 2026-02-28
-brak = ["kierunek", "rodzaj", "nr_ksef", "offline", "offline_inny", "poza_ksef", "faktura_z_kasy", "metoda_kasowa_sprzedawcy", "grupa_towarow"]
+brak = ["grupa_gtu"]
 
 [cechy]
 forma = "JDG"
@@ -8,9 +8,71 @@ ksiega = "KPIR"
 opodatkowanie = "SKALA"
 vat = "ZWOLNIONY"
 
+[dane]
+strona = "SPRZEDAZ"
+dowod = "FAKTURA"
+nr_ksef = "KSEF-2026-0019"
+poza_ksef = false
+offline = false
+offline_inny = false
+faktura_z_kasy = false
+powiazanie = false
+tylko_skarb_panstwa = false
+metoda_kasowa_sprzedawcy = false
+
+[[pominiete]]
+pole = "strona"
+powod = "nie wchodzi do rachunku przy tym rodzaju dowodu"
+podstawy = []
+
+[[pominiete]]
+pole = "dowod"
+powod = "nie wchodzi do rachunku przy tym rodzaju dowodu"
+podstawy = []
+
+[[pominiete]]
+pole = "nr_ksef"
+powod = "nie wchodzi do rachunku przy tym rodzaju dowodu"
+podstawy = []
+
+[[pominiete]]
+pole = "poza_ksef"
+powod = "nie wchodzi do rachunku przy tym rodzaju dowodu"
+podstawy = []
+
+[[pominiete]]
+pole = "offline"
+powod = "nie wchodzi do rachunku przy tym rodzaju dowodu"
+podstawy = []
+
+[[pominiete]]
+pole = "offline_inny"
+powod = "nie wchodzi do rachunku przy tym rodzaju dowodu"
+podstawy = []
+
+[[pominiete]]
+pole = "faktura_z_kasy"
+powod = "nie wchodzi do rachunku przy tym rodzaju dowodu"
+podstawy = []
+
+[[pominiete]]
+pole = "powiazanie"
+powod = "nie wchodzi do rachunku przy tym rodzaju dowodu"
+podstawy = []
+
+[[pominiete]]
+pole = "tylko_skarb_panstwa"
+powod = "nie wchodzi do rachunku przy tym rodzaju dowodu"
+podstawy = []
+
+[[pominiete]]
+pole = "metoda_kasowa_sprzedawcy"
+powod = "nie wchodzi do rachunku przy tym rodzaju dowodu"
+podstawy = []
+
 [odmowa]
 kod = "vat.tylko_czynny"
-z = ["na_dzien"]
+z = []
 podstawy = []
 
 [autor]

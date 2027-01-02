@@ -1169,7 +1169,7 @@ def _sprawdz_pola(
                     przepisy=(),
                 )
         if pole.pozycje and wartosc is not None:
-            for pozycja in wartosc:
+            for pozycja in _elementy_pozycji(wartosc):
                 opis = _sprawdz_pola(pole.pozycje, pozycja, cechy, w_podgladzie=w_podgladzie)
                 if opis is not None:
                     return opis
@@ -1302,6 +1302,11 @@ def _do_wyjatku(opis: OpisOdmowy) -> Odmowa:
     )
 
 
+def _elementy_pozycji(wartosc: object) -> tuple[object, ...]:
+    # Lista pozycji to krotka wierszy, a pojedyncza dataklasa (np. adres) to jeden element
+    return wartosc if isinstance(wartosc, tuple) else (wartosc,)
+
+
 def _pola_wszystkie(pola: tuple[PoleWejscia, ...]) -> Iterator[PoleWejscia]:
     # Pola na każdym poziomie: pola dataklasy i, po każdym z nich, pola jego pozycji
     for pole in pola:
@@ -1315,7 +1320,7 @@ def _wartosci_pol(pola: tuple[PoleWejscia, ...], dane: object) -> Iterator[objec
         wartosc = getattr(dane, pole.nazwa)
         yield wartosc
         if pole.pozycje and wartosc is not None:
-            for pozycja in wartosc:
+            for pozycja in _elementy_pozycji(wartosc):
                 yield from _wartosci_pol(pole.pozycje, pozycja)
 
 
@@ -1329,7 +1334,10 @@ def _przeksztalc_pola[D: DataclassInstance](
         wartosc = getattr(dane, pole.nazwa)
         wejscie = wartosc
         if pole.pozycje and wartosc is not None:
-            wejscie = tuple(_przeksztalc_pola(pole.pozycje, pozycja, zamien) for pozycja in wartosc)
+            if isinstance(wartosc, tuple):
+                wejscie = tuple(_przeksztalc_pola(pole.pozycje, pozycja, zamien) for pozycja in wartosc)
+            else:
+                wejscie = _przeksztalc_pola(pole.pozycje, wartosc, zamien)
         nowa = zamien(pole, wejscie)
         if nowa is not wartosc:
             zmiany[pole.nazwa] = nowa

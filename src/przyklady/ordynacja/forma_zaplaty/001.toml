@@ -41,3 +41,17 @@ podstawy = []
 [autor]
 sesja = "174-E6-PrzykladyOrdKsiegi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B06"
+dzien = 2027-01-02
+skrot = "9143562c71c9459bd96660513a0728b8da353b5debe18609a5be72fb4bcaeb49"
+podstawy = ["DU/1997/926 art. 61 § 1 pkt 1"]
+rachunek = "JDG z KPiR, kanał PRZELEW, mikro=false, opłata skarbowa=false, związany=true: przelew: art. 61 § 1 pkt 1; dozwolona=true."
+
+[sprawdzenie.ustalenia]
+"dozwolona" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 61 § 1. Tylko drugi rachunek podaje: DU/1997/926 art. 61 § 1 pkt 1."

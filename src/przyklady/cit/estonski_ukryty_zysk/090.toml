@@ -54,3 +54,17 @@ podstawy = []
 [autor]
 sesja = "300-E20-CitEst1"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B02"
+dzien = 2027-01-02
+skrot = "c648e42a69d903e7a48a6141ef5683e529e046074ab55ef394af3f914a8b01a7"
+podstawy = ["DU/1992/86 art. 28j ust. 1"]
+rachunek = "forma JDG nie jest spółką na ryczałcie - brak pozycji"
+
+[sprawdzenie.odmowa]
+kod = "cit.nie_podatnik"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1992/86 art. 28j ust. 1."

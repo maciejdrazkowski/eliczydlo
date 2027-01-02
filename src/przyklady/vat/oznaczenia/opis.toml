@@ -2,15 +2,17 @@ pytanie = "Jakie znacznik faktury i typ dokumentu wpisać w ewidencji: czy jest 
 dzien = "dzien_zdarzenia"
 
 [pola]
-kierunek = "SPRZEDAZ albo ZAKUP"
-rodzaj = "FAKTURA, FAKTURA_DO_PARAGONU, ZBIORCZY_KASA, WEWNETRZNY, INNY, IMPORT albo FAKTURA_RR"
+strona = "SPRZEDAZ albo ZAKUP"
+dowod = "FAKTURA, FAKTURA_DO_PARAGONU, ZBIORCZY_KASA, WEWNETRZNY, INNY, IMPORT albo FAKTURA_RR"
 nr_ksef = "numer identyfikujący fakturę w Krajowym Systemie e-Faktur; brak, gdy nie nadano"
+poza_ksef = "faktura papierowa albo elektroniczna poza KSeF"
 offline = "faktura offline, bez numeru KSeF na dzień złożenia ewidencji"
 offline_inny = "dowód wystawiony w innej formie offline"
-poza_ksef = "faktura papierowa albo poza KSeF"
 faktura_z_kasy = "faktura wystawiona przy użyciu kasy rejestrującej"
+grupa_gtu = "kody GTU po przecinku, np. GTU_02; brak, gdy towar poza grupami"
+powiazanie = "powiązanie nabywcy z firmą (art. 32 ust. 2 pkt 1); brak, gdy nie wiadomo"
+tylko_skarb_panstwa = "powiązanie tylko przez Skarb Państwa albo jednostki samorządu"
 metoda_kasowa_sprzedawcy = "sprzedawca zastosował metodę kasową; tylko zakup"
-grupa_towarow = "grupa towarów, np. GTU_02; gdy podana"
 
 [kwoty]
 
@@ -20,8 +22,10 @@ typ = "typ dokumentu w ewidencji: RO, WEW, FP, VAT_RR albo BRAK"
 imp = "czy to import towarów przy zakupie"
 mk = "czy sprzedawca wybrał metodę kasową"
 gtu = "oznaczenie grupy towarów, gdy wykazywane"
+tp = "oznaczenie TP: powiązanie nabywcy, bez powiązania tylko przez Skarb Państwa"
 
 [odmowy]
 "vat.brak_znacznika_ksef" = "faktura nie ma numeru KSeF ani oznaczenia OFF, BFK lub DI"
+"vat.oznaczenie_nieznane" = "podany kod GTU nie obowiązuje na dzień zdarzenia"
+"vat.powiazanie_nieznane" = "przy sprzedaży nie wiadomo, czy nabywca jest powiązany z firmą"
 "vat.tylko_czynny" = "ta czynność dotyczy tylko czynnego podatnika VAT"
-

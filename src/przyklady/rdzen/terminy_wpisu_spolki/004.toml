@@ -1,0 +1,41 @@
+opis = "Akt notarialny, wpis 12.03.2026: terminy wkładów i oświadczenia nie dotyczą, więc program ich nie pokazuje."
+na_dzien = 2026-03-12
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+forma = "NOTARIALNA"
+wpis = 2026-03-12
+
+[[pominiete]]
+pole = "wpis"
+powod = "przy akcie notarialnym nie powstaje termin wkładów, więc dzień wpisu nie wchodzi do rachunku"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 158 § 1(1)"
+cytat = "W przypadku spółki, której umowę zawarto przy wykorzystaniu wzorca umowy, na pokrycie kapitału zakładowego wnosi się wyłącznie wkłady pieniężne."
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 167 § 4"
+cytat = "nie stosuje się do zgłoszenia spółki, której umowę zawarto przy wykorzystaniu wzorca umowy"
+
+[[rachunek]]
+krok = "wklady_przy_wzorcu"
+dzialanie = "ustal"
+z = ["dane.forma"]
+wynik = false
+podstawy = [1, 2]
+
+[ustalenia]
+wklady_przy_wzorcu = false
+
+[autor]
+sesja = "308-E28-RdzenB"
+dzien = 2027-01-02

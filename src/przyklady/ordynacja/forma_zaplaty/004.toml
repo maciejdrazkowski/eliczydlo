@@ -31,3 +31,13 @@ dozwolona = true
 [autor]
 sesja = "174-E6-PrzykladyOrdKsiegi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B06"
+dzien = 2027-01-02
+skrot = "1e780106494bc9562dde50d44eb10061c74e8c90fe1f4af7cb6bed4f66564fc8"
+podstawy = ["DU/1997/926 art. 61 § 1b"]
+rachunek = "JDG z KPiR, kanał GOTOWKA, mikro=true, opłata skarbowa=false, związany=true: gotówka dla mikroprzedsiębiorcy: art. 61 § 1b; dozwolona=true."
+
+[sprawdzenie.ustalenia]
+"dozwolona" = true

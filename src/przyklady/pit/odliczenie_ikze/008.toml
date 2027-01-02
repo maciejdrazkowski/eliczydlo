@@ -53,3 +53,18 @@ ponad_limit = "0.40"
 [autor]
 sesja = "172-E4-PrzykladyPitB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B08"
+dzien = 2027-01-02
+skrot = "a50d34b759346272a7f0ee817ea6cc9ef7bdd0191a8b47b0ea0f1953b4549506"
+podstawy = ["DU/1991/350 art. 26 ust. 1 pkt 2b", "DU/2004/1205 art. 13a ust. 1", "MP/2026/1062 pkt 2 obwieszczenia"]
+rachunek = "wplaty 12040.00; limit 1,2x 2027 = 12039.60; odliczenie min = 12039.60; ponad limit = 0.40"
+
+[sprawdzenie.wynik]
+"odliczenie" = "12039.60"
+"ponad_limit" = "0.40"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: MP/2026/1062 pkt 1. Tylko drugi rachunek podaje: DU/2004/1205 art. 13a ust. 1; MP/2026/1062 pkt 2 obwieszczenia."

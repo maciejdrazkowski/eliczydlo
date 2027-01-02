@@ -162,3 +162,19 @@ podatek_po_odliczeniu = "11400.00"
 [autor]
 sesja = "265-E13-Pit-Wspolne"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B09"
+dzien = 2027-01-02
+skrot = "b9ea5fe6d0efe64ea25f722905c41b1ebfcbeae5d4291583203963fcc25b5dd1"
+podstawy = ["DU/1991/350 art. 30c ust. 1", "DU/1991/350 art. 30c ust. 4", "DU/1997/926 art. 63 § 1"]
+rachunek = "19% x 100000 = 19000; DE: zaplacono 7600.01, limit 7600, odliczono 7600; po odliczeniu = 19000 - 7600 = 11400"
+
+[sprawdzenie.wynik]
+"podatek_obliczony" = "19000.00"
+"odliczenie_zagraniczne" = "7600.00"
+"podatek_po_odliczeniu" = "11400.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 27 ust. 1; DU/1991/350 art. 27 ust. 8; DU/1991/350 art. 27 ust. 9."

@@ -10,7 +10,7 @@ vat = "CZYNNY"
 
 [dane]
 rodzaj = "PRZYCHOD"
-waluta = "EUR"
+waluta = "PLN"
 kwota_wal = "100"
 
 [dane.kurs_poczatkowy]

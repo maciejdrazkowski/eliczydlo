@@ -27,6 +27,7 @@ class RodzajRoku(Enum):
     ZWYKLY = "zwykly"
     PIERWSZY = "pierwszy"
     PO_ZMIANIE = "po_zmianie"
+    # Rok kończący się zamknięciem ksiąg rachunkowych (art. 8 ust. 6), krótszy niż 12 miesięcy.
     SKROCONY = "skrocony"
 
 

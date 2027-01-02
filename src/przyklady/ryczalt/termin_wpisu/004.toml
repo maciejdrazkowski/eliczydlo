@@ -62,3 +62,13 @@ w_terminie = true
 [autor]
 sesja = "208-R1-PrzykladyRyczalt"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B15"
+dzien = 2027-01-02
+skrot = "ddccad34e9629022ad7f78d37f2692681e1c73b6118494708dc2279cac15a964"
+podstawy = ["DU/2021/2414 § 6", "DU/1997/926 art. 12 § 5"]
+rachunek = "uzyskanie 2025-12-31 -> termin 2026-01-20; wpis 2026-01-20 <= 2026-01-20 -> true"
+
+[sprawdzenie.ustalenia]
+"w_terminie" = true

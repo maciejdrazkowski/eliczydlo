@@ -27,3 +27,18 @@ podstawy = [1]
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B11"
+dzien = 2027-01-02
+skrot = "106afde1b5c89efd56ce08eeb2f928d97111d2e5f664914afe08445edcee3748"
+podstawy = ["DU/1991/350 art. 14 ust. 2 pkt 6", "DU/1991/350 art. 14 ust. 3 pkt 6"]
+rachunek = "Brak pola umorzenie_wylaczone, potrzebnego do wyłączenia z art. 14 ust. 2 pkt 6 i ust. 3 pkt 6."
+
+[sprawdzenie.odmowa]
+kod = "pit.przychod_brak_danych"
+pole = "umorzenie_wylaczone"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 14 ust. 3 pkt 6."

@@ -140,6 +140,12 @@ KAS_83_1C = Podstawa("DU/2016/1947", "art. 83 ust. 1c")
 # Art. 61b § 1 i § 2: wpłata na mikrorachunek podatkowy każdego podatnika, płatnika i urzędu oraz składnia jego numeru.
 OP_61B_1 = Podstawa("DU/1997/926", "art. 61b § 1")
 OP_61B_2 = Podstawa("DU/1997/926", "art. 61b § 2")
+# Art. 61b § 2 pkt 3: numer porządkowy rachunku, w którym jest identyfikator podatnika albo płatnika.
+OP_61B_2_PKT_3 = Podstawa("DU/1997/926", "art. 61b § 2 pkt 3")
+# Objaśnienie pola 09 formularza wpłaty: NIP albo PESEL, a litera N albo P.
+OP_POLE_09 = Podstawa("DU/2026/537", "objaśnienie pola 09")
+# Załącznik do DU/2026/1510: symbol formularza na przelewie jest w wykazie rodzajów płatności.
+ZALACZNIK_DU_2026_1510 = Podstawa("DU/2026/1510", "załącznik")
 
 # Art. 76b § 1a pkt 2 i § 1c pkt 2: zwrot podatku w 30 dni od deklaracji, a oprocentowanie po tym terminie.
 OP_76B_1A_PKT_2 = Podstawa("DU/1997/926", "art. 76b § 1a pkt 2")

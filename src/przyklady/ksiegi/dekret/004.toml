@@ -75,3 +75,18 @@ kod = "ksiegi.dekret_niepelny"
 pole = "opis"
 z = ["dane.polecenie.opis"]
 podstawy = [1]
+
+[sprawdzenie]
+sesja = "B05"
+dzien = 2027-01-02
+skrot = "bfb5ba4f51f5620df79591884f5ca088b1232187e84b544e7e89f2d10d55c685"
+podstawy = ["DU/1994/591 art. 21 ust. 1 pkt 3", "DU/1994/591 art. 23 ust. 2 pkt 3"]
+rachunek = "Pole opis puste (''); pozostałe dane kompletne, WN 1230,00 = MA 1230,00."
+
+[sprawdzenie.odmowa]
+kod = "ksiegi.dekret_niepelny"
+pole = "opis"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1994/591 art. 23 ust. 2. Tylko drugi rachunek podaje: DU/1994/591 art. 21 ust. 1 pkt 3; DU/1994/591 art. 23 ust. 2 pkt 3."

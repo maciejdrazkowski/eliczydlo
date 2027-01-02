@@ -87,3 +87,18 @@ kod = "ksiegi.zly_miesiac_ujecia"
 pole = "data_ujecia"
 z = ["dane.polecenie.data_operacji", "dane.polecenie.data_ujecia"]
 podstawy = [2]
+
+[sprawdzenie]
+sesja = "B05"
+dzien = 2027-01-02
+skrot = "4afb6bebfa171d3ab32255eeeceab4e489a237358083e69232ac139810cdf39b"
+podstawy = ["DU/1994/591 art. 21 ust. 1 pkt 6", "DU/1994/591 art. 24 ust. 3"]
+rachunek = "Operacja 2027-01-31 (styczeń), ujęcie 2027-02-03 (luty); dowód ZEWNETRZNY_OBCY, niekorygujący."
+
+[sprawdzenie.odmowa]
+kod = "ksiegi.zly_miesiac_ujecia"
+pole = "data_ujecia"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1994/591 art. 20 ust. 1; DU/1994/591 art. 4 ust. 3 pkt 2. Tylko drugi rachunek podaje: DU/1994/591 art. 21 ust. 1 pkt 6; DU/1994/591 art. 24 ust. 3."

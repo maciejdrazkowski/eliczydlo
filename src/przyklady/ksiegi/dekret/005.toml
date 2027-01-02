@@ -75,3 +75,18 @@ kod = "ksiegi.zla_kwota"
 pole = "pozycje.0.kwota"
 z = ["dane.polecenie.pozycje.0.kwota"]
 podstawy = [1]
+
+[sprawdzenie]
+sesja = "B05"
+dzien = 2027-01-02
+skrot = "bcb429c418d052ee927de89f8673f29d1466f99e403108f7ab268649eb7945d5"
+podstawy = ["DU/1994/591 art. 23 ust. 2 pkt 4"]
+rachunek = "Pozycja 402 WN ma kwotę 0,00 (zerowa); suma WN 0,00 różna od MA 1230,00."
+
+[sprawdzenie.odmowa]
+kod = "ksiegi.zla_kwota"
+pole = "pozycje.0.kwota"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1994/591 art. 23 ust. 2. Tylko drugi rachunek podaje: DU/1994/591 art. 23 ust. 2 pkt 4."

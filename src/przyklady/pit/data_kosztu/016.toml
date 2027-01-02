@@ -82,3 +82,21 @@ data_poniesienia = 2026-03-01
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B08"
+dzien = 2027-01-02
+skrot = "786a2f9c1a6dedbedacf191eabca8f5b7caae3f4ae5af6e3aa5197e086c8b980"
+podstawy = ["DU/1991/350 art. 22 ust. 1", "DU/1991/350 art. 22 ust. 5e"]
+rachunek = "ZANIECHANA_INWESTYCJA; zbycie 2026-09-05 -> ust. 5e: potracalne w dacie zbycia, w roku 2026: 3650.00"
+
+[sprawdzenie.wynik]
+"koszt_roku" = "3650.00"
+
+[sprawdzenie.ustalenia]
+"jest_kosztem" = true
+"data_poniesienia" = 2026-03-01
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 22 ust. 1."

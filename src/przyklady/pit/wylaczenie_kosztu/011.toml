@@ -36,3 +36,14 @@ podstawy = [1]
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B12"
+dzien = 2027-01-02
+skrot = "0af9ad66692d24c0276da83570048b42895b2a93ef32e745280c9c3491c73f43"
+podstawy = ["DU/1991/350 art. 23 ust. 1 pkt 33"]
+rachunek = "Brak odpowiedzi inwestycja_trwa: od niej zależy pkt 33."
+
+[sprawdzenie.odmowa]
+kod = "pit.wydatek_brak_odpowiedzi"
+pole = "inwestycja_trwa"

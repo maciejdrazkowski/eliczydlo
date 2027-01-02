@@ -1,0 +1,84 @@
+opis = "Wierzytelność bez odpowiedzi, czy działalność jest opodatkowana w Polsce: rozliczenie się nie zaczyna i podatnik dostaje odmowę z brakującym polem."
+na_dzien = 2026-12-31
+brak = ["koniec_rozliczen"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+okres = { od = 2026-01-01, do = 2026-12-31 }
+dzien_zlozenia = 2027-04-30
+czesci = [{ kod = "D_170", zrodlo = "DZIALALNOSC", stawka = "0.17", przychod = "5000" }]
+wagi = ["5000"]
+pozycje = [{ klucz = "s1", numer = "FV/2026/29", rodzaj = "WIERZYTELNOSC", kwota = "1000", brutto = "1000", termin_zaplaty = 2026-10-02, data_dokumentu = 2026-09-01, zaplaty = [], udzial_licznik = "1", udzial_mianownik = "1", korzysta = true, dluznik_w_postepowaniu = false, powiazani = false, w_kosztach_pit = false, przychod_kasowy = false }]
+
+[[pominiete]]
+pole = "okres"
+powod = "Odmowa zapada przed rachunkiem, więc okres nie wchodzi do wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "dzien_zlozenia"
+powod = "Odmowa zapada przed rachunkiem, więc dzień złożenia nie wchodzi do wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "czesci"
+powod = "Odmowa zapada przed rachunkiem, więc części przychodu nie wchodzą do wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "wagi"
+powod = "Odmowa zapada przed rachunkiem, więc wagi nie wchodzą do wyniku."
+podstawy = []
+
+[[fakt]]
+id = "dni"
+klucz = "ryczalt.zatory_dni"
+wartosc = "90"
+podstawy = [1]
+
+[[fakt]]
+id = "wiek"
+klucz = "ryczalt.zatory_wiek_dokumentu"
+wartosc = "2"
+podstawy = [3]
+
+[[fakt]]
+id = "przeniesienie"
+klucz = "ryczalt.zatory_przeniesienie"
+wartosc = "3"
+podstawy = [4]
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 11 ust. 4"
+cytat = "w którym upłynęło 90 dni od dnia upływu terminu zapłaty określonego na fakturze lub rachunku lub w umowie"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 11 ust. 11"
+cytat = "Okres 90 dni, o którym mowa w ust. 4, liczy się począwszy od pierwszego dnia następującego po określonym na fakturze lub rachunku lub w umowie upływie terminu do uregulowania zobowiązania"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 11 ust. 10"
+cytat = "od daty wystawienia faktury lub rachunku lub zawarcia umowy dokumentującej wierzytelność nie upłynęły 2 lata, licząc od końca roku kalendarzowego, w którym wystawiono fakturę lub rachunek"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 11 ust. 5"
+cytat = "nie dłużej jednak niż przez okres trzech lat, licząc od końca roku podatkowego, za który powstało prawo do zmniejszenia"
+
+[odmowa]
+kod = "ryczalt.zator_brak_odpowiedzi"
+pole = "pozycje.0.dzialalnosc_w_polsce"
+z = ["dane.pozycje.0.numer"]
+podstawy = []
+
+[autor]
+sesja = "329-E38-Zatory"
+dzien = 2027-01-02

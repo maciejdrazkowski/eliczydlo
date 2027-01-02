@@ -1,6 +1,11 @@
 opis = "Lipiec: narastająco 14 000, wcześniej 6 000, zwolnione 8 000 z części 9 000."
 na_dzien = 2026-07-31
 
+[[pominiete]]
+pole = "okres"
+powod = "Okres wyznacza na_dzien, a nie wchodzi do kwoty."
+podstawy = []
+
 [cechy]
 forma = "JDG"
 ksiega = "EWIDENCJA_RYCZALTU"
@@ -28,15 +33,71 @@ jednostka = "art. 21 ust. 44"
 cytat = "nie może w roku podatkowym przekroczyć kwoty 85 528 zł"
 
 [[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.zwolnione_narastajaco"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
 krok = "roznica_okresu"
 dzialanie = "roznica"
 z = ["dane.zwolnione_narastajaco", "dane.zwolnione_wczesniej"]
 wynik = "8000.00"
 podstawy = []
 
+[[rachunek]]
+krok = "kwota_okresu"
+dzialanie = "wieksza"
+z = ["krok.roznica_okresu", "krok.zero"]
+wynik = "8000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "suma_wag"
+dzialanie = "suma"
+z = ["dane.wagi.0"]
+wynik = "9000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "zwolnione"
+dzialanie = "mniejsza"
+z = ["krok.kwota_okresu", "krok.suma_wag"]
+wynik = "8000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zwolnione.wagi"
+dzialanie = "suma"
+z = ["dane.wagi.0"]
+wynik = "9000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "zwolnione.D_85.przed_granica"
+dzialanie = "przyjmij"
+z = ["krok.zwolnione"]
+wynik = "8000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "zwolnione.D_85"
+dzialanie = "mniejsza"
+z = ["krok.zwolnione.D_85.przed_granica", "dane.wagi.0"]
+wynik = "8000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "po_zwolnieniu.D_85"
+dzialanie = "roznica"
+z = ["dane.czesci.0.przychod", "krok.zwolnione.D_85"]
+wynik = "1000.00"
+podstawy = []
+
 [wynik]
-"zwolnione" = "8000.00"
 "po_zwolnieniu.D_85" = "1000.00"
+"zwolnione" = "8000.00"
 
 [autor]
 sesja = "306-E26-RyczaltC"

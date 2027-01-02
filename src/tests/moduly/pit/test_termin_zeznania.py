@@ -11,6 +11,7 @@ import pytest
 
 from eliczydlo.moduly.pit import usluga_zeznanie_termin as usluga
 from eliczydlo.moduly.pit.dane_termin import Rezydencja, WyjazdPodatnika
+from eliczydlo.moduly.pit.podstawy import PIT_45_7A
 from eliczydlo.moduly.pit.usluga import termin_platnosci
 from eliczydlo.moduly.rdzen import baza, usluga_kody
 from eliczydlo.moduly.rdzen.dane_firma import ZmienUrzad
@@ -185,6 +186,7 @@ def test_1_07c_wybor_zwyklego_terminu_przywraca_30_04(k: Kontekst) -> None:
     usluga.zapisz_wyjazd(k, 2026, None, WyjazdPodatnika(dzien=date(2027, 3, 20), zwykly_termin_7a=True))
     obliczenie = usluga.termin(k, 2026, None, None, Rezydencja.OGRANICZONY)
     assert _wartosc(obliczenie, "ostatni_dzien") == date(2027, 4, 30)
+    assert PIT_45_7A in obliczenie.ustalenie("ostatni_dzien").przepisy
 
 
 # 1-08: wyjazd po terminie nie przesuwa terminu.
@@ -194,12 +196,11 @@ def test_1_08_wyjazd_po_terminie_nie_przesuwa(k: Kontekst) -> None:
     assert _wartosc(obliczenie, "ostatni_dzien") == date(2027, 4, 30)
 
 
-# 1-09: zeznania za rok nie można złożyć przed końcem tego roku.
-def test_1_09_zlozone_przed_koncem_roku_odmawia(k: Kontekst) -> None:
-    with pytest.raises(Odmowa) as blad:
-        usluga.termin(k, 2026, None, date(2026, 12, 31), Rezydencja.POLSKA)
-    assert blad.value.kod == "pit.zeznanie_zlozone_przed_koncem_roku"
-    assert blad.value.pole == "zlozono"
+# 1-09: zeznanie z 31.12 roku podatkowego nie jest odmowa; przed terminem uznaje się je za złożone 15.02 (art. 45 ust. 1).
+def test_1_09_zlozone_przed_terminem_uznane_za_zlozone_15_lutego(k: Kontekst) -> None:
+    obliczenie = usluga.termin(k, 2026, None, date(2026, 12, 31), Rezydencja.POLSKA)
+    assert _wartosc(obliczenie, "uznane_za_zlozone") == date(2027, 2, 15)
+    assert _wartosc(obliczenie, "w_terminie") is True
 
 
 # 1-10: przy POLSKA liczy się urząd z dnia złożenia, nie z 31 grudnia.
@@ -218,7 +219,7 @@ def test_1_11_polska_bez_urzedu_odmawia(k: Kontekst) -> None:
     with pytest.raises(Odmowa) as blad:
         usluga.urzad(k, 2026, None, date(2027, 3, 1), Rezydencja.POLSKA, None)
     assert blad.value.kod == "pit.zeznanie_brak_urzedu"
-    assert blad.value.pole == "urzad"
+    assert blad.value.pole == "urzad_w_dniu"
 
 
 # 1-12: WYJECHAL składa zeznanie do urzędu z ostatniego miejsca w Polsce, czyli dnia przed wyjazdem.
@@ -276,7 +277,7 @@ def test_1_18_wspolnik_bez_kodu_urzedu_odmawia(k: Kontekst) -> None:
     with pytest.raises(Odmowa) as blad:
         usluga.urzad(k_wspolnika, 2026, anna_id, date(2027, 3, 1), Rezydencja.POLSKA, None)
     assert blad.value.kod == "pit.zeznanie_brak_urzedu"
-    assert blad.value.pole == "urzad"
+    assert blad.value.pole == "urzad_w_dniu"
 
 
 # 1-19: termin płatności rocznego PIT to ostatni dzień zeznania, a VAT takiego terminu z zeznania nie ma.

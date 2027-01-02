@@ -1,4 +1,4 @@
-opis = "Rok skrócony od 1 stycznia do 30 czerwca 2026, sześć miesięcy: poprawny."
+opis = "Rok SKROCONY od 1 stycznia do 30 czerwca 2026, sześć miesięcy: poprawny. Rok kończy się zamknięciem ksiąg z art. 8 ust. 6, dlatego dzień 30.06.2026 to dzień zamknięcia ksiąg, a nie 31.12."
 na_dzien = 2026-06-30
 
 [cechy]

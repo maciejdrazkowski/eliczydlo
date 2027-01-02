@@ -80,3 +80,14 @@ najwczesniej = 2027-03-13
 [autor]
 sesja = "206-V2-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B16"
+dzien = 2027-01-02
+skrot = "6c8ce0412a257deb670a2ad709d0c5ee89b001201ffd58bd4d063a1a5f024de3"
+podstawy = ["DU/2004/535 art. 86 ust. 1", "DU/2004/535 art. 88 ust. 1", "DU/2004/535 art. 86 ust. 10", "DU/2004/535 art. 86 ust. 10b pkt 1", "DU/2004/535 art. 86 ust. 10e"]
+rachunek = "najpóźniejszy z dni: obowiązek u sprzedawcy 2027-03-10, otrzymanie 2027-03-12, zapłata kasowa 2027-03-13 = 2027-03-13."
+
+[sprawdzenie.ustalenia]
+"odliczenie" = true
+"najwczesniej" = 2027-03-13

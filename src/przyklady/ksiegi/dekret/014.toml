@@ -77,3 +77,18 @@ kod = "ksiegi.dowod_zastepczy_zakazany"
 pole = "rodzaj_dowodu"
 z = ["dane.polecenie.rodzaj_dowodu", "dane.polecenie.zakup_vat_lub_metale"]
 podstawy = [1]
+
+[sprawdzenie]
+sesja = "B05"
+dzien = 2027-01-02
+skrot = "81052509e2c995f401d6cd07e9fe2a9c5427099a7344df57fa512dfe50d62d23"
+podstawy = ["DU/1994/591 art. 20 ust. 4 zdanie drugie"]
+rachunek = "Rodzaj ZASTEPCZY przy zakup_vat_lub_metale = true."
+
+[sprawdzenie.odmowa]
+kod = "ksiegi.dowod_zastepczy_zakazany"
+pole = "rodzaj_dowodu"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1994/591 art. 20 ust. 4. Tylko drugi rachunek podaje: DU/1994/591 art. 20 ust. 4 zdanie drugie."

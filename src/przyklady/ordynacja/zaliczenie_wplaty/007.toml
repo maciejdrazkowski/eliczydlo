@@ -214,3 +214,22 @@ podstawy = []
 [autor]
 sesja = "174-E6-PrzykladyOrdKsiegi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B07"
+dzien = 2027-01-02
+skrot = "d38005c153b570ee191b6c9c26fe21e605c5eea5aa221194fe533c6befaa2814"
+podstawy = ["DU/1997/926 art. 62 § 1"]
+rachunek = "Wskazany VAT: zaległość A (2026-02-25) 1000 spłacona w całości; reszta 200 idzie na zaległość B (PIT, 2026-01-20); nadwyżka 0.00."
+
+[sprawdzenie.wynik]
+"na_koszty" = "0"
+"nadwyzka" = "0"
+"na_naleznosc@A" = "1000"
+"na_odsetki@A" = "0"
+"na_naleznosc@B" = "200"
+"na_odsetki@B" = "0"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 55 § 2; DU/1997/926 art. 62 § 1a; DU/1997/926 art. 63 § 3. Tylko drugi rachunek podaje: DU/1997/926 art. 62 § 1."

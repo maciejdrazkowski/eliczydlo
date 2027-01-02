@@ -1,0 +1,31 @@
+opis = "Pracownik na ryczałcie ma 88 528 zł przychodu z PIT-11, z czego 85 528 zł zwolnione; koszty z pracy nie są rozliczane na ryczałcie."
+na_dzien = 2026-12-31
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "CZYNNY"
+[dane]
+przychod = "88528.00"
+zwolnione = "85528.00"
+koszty = "3000.00"
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22 ust. 3b"
+cytat = "W przypadku zastosowania zwolnienia, o którym mowa w art. 21 ust. 1 pkt 148 i 152–154, koszty uzyskania przychodów z tytułu stosunku służbowego, stosunku pracy, pracy nakładczej, spółdzielczego stosunku pracy oraz z umów zlecenia, o których mowa w art. 13 pkt 8, stosuje się w wysokości nieprzekraczającej tej części przychodów z danego źródła, która podlega opodatkowaniu."
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 44"
+cytat = "Suma przychodów zwolnionych od podatku na podstawie ust. 1 pkt 148 i 152–154 nie może w roku podatkowym przekroczyć kwoty 85 528 zł."
+[[fakt]]
+id = "limit"
+klucz = "rdzen.limit_przychodow_zwolnionych"
+wartosc = "85528.00"
+podstawy = [2]
+[odmowa]
+kod = "pit.koszty_pracownicze_tylko_skala"
+z = ["dane.przychod", "dane.zwolnione", "dane.koszty", "fakt.limit"]
+podstawy = []
+[autor]
+sesja = "332-E41-PitZwolnienia"
+dzien = 2027-01-02

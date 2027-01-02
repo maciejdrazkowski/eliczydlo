@@ -66,3 +66,17 @@ cytat = "Okres ten nie może być krótszy niż dwanaście i dłuższy niż dwad
 eli = "DU/1992/86"
 jednostka = "art. 8 ust. 2a"
 cytat = "pierwszy rok podatkowy może trwać od dnia rozpoczęcia działalności do końca roku kalendarzowego następującego po roku, w którym rozpoczęto działalność"
+
+[sprawdzenie]
+sesja = "B04"
+dzien = 2027-01-02
+skrot = "e1a6f0ad043769aa081935ff98f20a53e708338ebc7d0609e21bc4edc5a3a5db"
+podstawy = ["DU/1992/86 art. 8 ust. 2a"]
+rachunek = "PIERWSZY, start 2026-07-01 (druga połowa roku kalendarzowego), koniec 2027-12-31 = koniec roku kalendarzowego następującego po roku rozpoczęcia (art. 8 ust. 2a)."
+
+[sprawdzenie.ustalenia]
+"rok_poprawny" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 8 ust. 1; DU/1992/86 art. 8 ust. 2; DU/1992/86 art. 8 ust. 3."

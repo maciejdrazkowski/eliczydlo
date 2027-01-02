@@ -1,6 +1,21 @@
 opis = "Wyłączenie: krajowy 100 000 i zagraniczny 100 000, T(200 000) = 21 000 daje doliczenie 2 000."
 na_dzien = 2026-12-31
 
+[[pominiete]]
+pole = "przychod_razem"
+powod = "Przychód razem wchodzi tylko do podziału ryczałtu na kraje, a tu nie ma odliczenia."
+podstawy = []
+
+[[pominiete]]
+pole = "limit_malzonkow"
+powod = "Oświadczenie małżonków wybiera limit z faktu, a nie wchodzi do kwoty."
+podstawy = []
+
+[[pominiete]]
+pole = "rok"
+powod = "Rok podatkowy wyznacza dzień przykładu, a nie wchodzi do kwoty."
+podstawy = []
+
 [cechy]
 forma = "JDG"
 ksiega = "EWIDENCJA_RYCZALTU"
@@ -55,32 +70,271 @@ podstawy = [3]
 id = "powiazany"
 klucz = "ryczalt.punkt4_powiazany"
 wartosc = false
-podstawy = [4]
+podstawy = [7]
 
 [[podstawa]]
 eli = "DU/1998/930"
 jednostka = "art. 12 ust. 1 pkt 4"
-cytat = "8,5 % przychodów do kwoty 100 000 zł oraz 12,5 % przychodów od nadwyżki ponad kwotę 100 000 zł"
+cytat = "8,5 % przychodów do kwoty 100 000 zł oraz 12,5 % przychodów od nadwyżki ponad kwotę 100 000 zł z tytułu:"
 
 [[podstawa]]
 eli = "DU/1998/930"
 jednostka = "art. 12 ust. 13"
-cytat = "W przypadku małżonków, którzy złożyli oświadczenie określone w ust. 6"
+cytat = "W przypadku małżonków, którzy złożyli oświadczenie określone w ust. 6, kwota przychodów, o której mowa w ust. 1 pkt 4, wynosi 200 000 zł."
 
 [[podstawa]]
 eli = "DU/1991/350"
 jednostka = "art. 27g ust. 2"
-cytat = "Odliczenie to nie może jednak przekroczyć kwoty 1360 zł."
+cytat = "Odliczeniu podlega kwota stanowiąca różnicę między podatkiem obliczonym zgodnie z art. 27 ust. 9 albo 9a a kwotą podatku obliczonego od dochodów ze źródeł, o których mowa w ust. 1, przy zastosowaniu do tych dochodów zasad określonych w art. 27 ust. 8. Odliczenie to nie może jednak przekroczyć kwoty 1360 zł."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27 ust. 8"
+cytat = "dochody te łączy się z dochodami osiągniętymi na terytorium Rzeczypospolitej Polskiej. W tym przypadku od podatku obliczonego od łącznej sumy dochodów odlicza się kwotę równą podatkowi dochodowemu zapłaconemu w obcym państwie."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27 ust. 9"
+cytat = "Odliczenie to nie może jednak przekroczyć tej części podatku obliczonego przed dokonaniem odliczenia, która proporcjonalnie przypada na dochód uzyskany w obcym państwie."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27g ust. 1"
+cytat = "ma prawo odliczyć od podatku dochodowego, obliczonego zgodnie z art. 27, kwotę obliczoną zgodnie z ust. 2."
 
 [[podstawa]]
 eli = "DU/2026/1585"
 jednostka = "art. 4 ust. 1"
 cytat = "Przepisy ustaw zmienianych w art. 1 i art. 3, w brzmieniu nadanym niniejszą ustawą, stosuje się do dochodów (przychodów) uzyskanych od dnia 1 stycznia 2027 r."
 
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.ryczalt"]
+wynik = "0.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "punkt4_krajowy.D"
+dzialanie = "przyjmij"
+z = ["dane.punkt4_dzialalnosci"]
+wynik = "100000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "punkt4_zagraniczny.D"
+dzialanie = "przyjmij"
+z = ["dane.kraje.0.punkt4"]
+wynik = "100000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "punkt4_razem.D"
+dzialanie = "suma"
+z = ["krok.punkt4_krajowy.D", "krok.punkt4_zagraniczny.D"]
+wynik = "200000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "limit.D"
+dzialanie = "przyjmij"
+z = ["fakt.limit"]
+wynik = "100000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "stawka.D"
+dzialanie = "przyjmij"
+z = ["fakt.stawka"]
+wynik = "0.085"
+podstawy = []
+
+[[rachunek]]
+krok = "stawka_nadwyzki.D"
+dzialanie = "przyjmij"
+z = ["fakt.nadwyzka"]
+wynik = "0.125"
+podstawy = []
+
+[[rachunek]]
+krok = "podatek_razem.D.zero"
+dzialanie = "zero"
+z = ["dane.ryczalt"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatek_razem.D.do_limitu"
+dzialanie = "mniejsza"
+z = ["krok.punkt4_razem.D", "krok.limit.D"]
+wynik = "100000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "podatek_razem.D.nadwyzka"
+dzialanie = "roznica"
+z = ["krok.punkt4_razem.D", "krok.limit.D"]
+wynik = "100000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "podatek_razem.D.ponad_limit"
+dzialanie = "wieksza"
+z = ["krok.podatek_razem.D.nadwyzka", "krok.podatek_razem.D.zero"]
+wynik = "100000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "podatek_razem.D.podstawowy"
+dzialanie = "iloczyn"
+z = ["krok.podatek_razem.D.do_limitu", "krok.stawka.D"]
+wynik = "8500.00"
+podstawy = []
+
+[[rachunek]]
+krok = "podatek_razem.D.nadwyzkowy"
+dzialanie = "iloczyn"
+z = ["krok.podatek_razem.D.ponad_limit", "krok.stawka_nadwyzki.D"]
+wynik = "12500.00"
+podstawy = []
+
+[[rachunek]]
+krok = "podatek_razem.D"
+dzialanie = "suma"
+z = ["krok.podatek_razem.D.podstawowy", "krok.podatek_razem.D.nadwyzkowy"]
+wynik = "21000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "podatek_krajowy.D.zero"
+dzialanie = "zero"
+z = ["dane.ryczalt"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatek_krajowy.D.do_limitu"
+dzialanie = "mniejsza"
+z = ["krok.punkt4_krajowy.D", "krok.limit.D"]
+wynik = "100000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "podatek_krajowy.D.nadwyzka"
+dzialanie = "roznica"
+z = ["krok.punkt4_krajowy.D", "krok.limit.D"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "podatek_krajowy.D.ponad_limit"
+dzialanie = "wieksza"
+z = ["krok.podatek_krajowy.D.nadwyzka", "krok.podatek_krajowy.D.zero"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "podatek_krajowy.D.podstawowy"
+dzialanie = "iloczyn"
+z = ["krok.podatek_krajowy.D.do_limitu", "krok.stawka.D"]
+wynik = "8500.00"
+podstawy = []
+
+[[rachunek]]
+krok = "podatek_krajowy.D.nadwyzkowy"
+dzialanie = "iloczyn"
+z = ["krok.podatek_krajowy.D.ponad_limit", "krok.stawka_nadwyzki.D"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "podatek_krajowy.D"
+dzialanie = "suma"
+z = ["krok.podatek_krajowy.D.podstawowy", "krok.podatek_krajowy.D.nadwyzkowy"]
+wynik = "8500.00"
+podstawy = []
+
+[[rachunek]]
+krok = "stopa.D"
+dzialanie = "iloraz"
+z = ["krok.podatek_razem.D", "krok.punkt4_razem.D"]
+wynik = "0.105"
+podstawy = []
+
+[[rachunek]]
+krok = "krajowy_po_stopie.D"
+dzialanie = "iloczyn"
+z = ["krok.punkt4_krajowy.D", "krok.stopa.D"]
+wynik = "10500.00"
+podstawy = []
+
+[[rachunek]]
+krok = "doliczenie.D"
+dzialanie = "roznica"
+z = ["krok.krajowy_po_stopie.D", "krok.podatek_krajowy.D"]
+wynik = "2000.00"
+podstawy = [4]
+
+[[rachunek]]
+krok = "doliczenie.N"
+dzialanie = "zero"
+z = ["dane.punkt4_najmu"]
+wynik = "0.00"
+podstawy = [4]
+
+[[rachunek]]
+krok = "doliczenie"
+dzialanie = "suma"
+z = ["krok.doliczenie.D", "krok.doliczenie.N"]
+wynik = "2000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "odliczenie_zagraniczne"
+dzialanie = "zero"
+z = ["dane.ryczalt"]
+wynik = "0.00"
+podstawy = [5]
+
+[[rachunek]]
+krok = "suma_roznic"
+dzialanie = "zero"
+z = ["dane.ryczalt"]
+wynik = "0.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "roznica_do_ulgi"
+dzialanie = "roznica"
+z = ["krok.suma_roznic", "krok.doliczenie.D"]
+wynik = "-2000.00"
+podstawy = [6]
+
+[[rachunek]]
+krok = "roznica_nieujemna"
+dzialanie = "wieksza"
+z = ["krok.roznica_do_ulgi", "krok.zero"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "limit_ulgi"
+dzialanie = "przyjmij"
+z = ["fakt.ulga"]
+wynik = "1360.00"
+podstawy = []
+
+[[rachunek]]
+krok = "abolicja"
+dzialanie = "mniejsza"
+z = ["krok.roznica_nieujemna", "krok.limit_ulgi"]
+wynik = "0.00"
+podstawy = [3]
+
 [wynik]
-"doliczenie" = "2000.00"
-"odliczenie_zagraniczne" = "0.00"
-"abolicja" = "0.00"
+doliczenie = "2000.00"
+odliczenie_zagraniczne = "0.00"
+abolicja = "0.00"
 
 [autor]
 sesja = "306-E26-RyczaltC"

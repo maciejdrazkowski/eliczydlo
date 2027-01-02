@@ -1,5 +1,5 @@
 opis = "Usługa 300,00 rozliczona przez nabywcę trafia do informacji."
-na_dzien = 2026-03-25
+na_dzien = 2026-02-28
 
 [cechy]
 forma = "JDG"
@@ -25,7 +25,7 @@ cytat = "usługach, do których stosuje się art. 28b"
 [[podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 100 ust. 10"
-cytat = "zobowiązanym do zapłaty podatku od wartości dodanej na terytorium państwa członkowskiego"
+cytat = "Na potrzeby ust. 1 pkt 4 zobowiązanym do zapłaty podatku od wartości dodanej na terytorium państwa"
 
 [[rachunek]]
 krok = "wykazac"

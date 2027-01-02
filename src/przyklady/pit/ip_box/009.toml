@@ -1,0 +1,77 @@
+opis = "Dochodu z prawa nie da się ustalić z ksiąg: dochód zostaje w skali, kwoty IP Box zero i ustalenie poza stawką 5 %."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+prawa = [
+  { id = "1", mozna_ustalic = false, utracone = false, czesci = [ { przychod = "100000.00", koszt = "40000.00", udzial_licznik = "1", udzial_mianownik = "1" } ], nexus_a = "0.00", nexus_b = "0.00", nexus_c = "0.00", nexus_d = "0.00", br_biezace = "0.00", straty = [  ], br_reszty = [  ] },
+]
+
+[[fakt]]
+id = "stawka"
+klucz = "pit.ip_box_stawka"
+wartosc = "0.05"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30cb ust. 3"
+cytat = "W przypadku gdy na podstawie ksiąg rachunkowych lub ewidencji, o której mowa w ust. 2, nie jest możliwe ustalenie dochodu (straty) z kwalifikowanych praw własności intelektualnej, podatnik jest obowiązany do zapłaty podatku zgodnie z art. 27 lub art. 30c."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30ca ust. 1"
+cytat = "wynosi 5 % podstawy opodatkowania"
+
+[[rachunek]]
+krok = "poza.1"
+dzialanie = "ustal"
+z = ["dane.prawa.0.mozna_ustalic"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zero"
+z = ["krok.poza.1"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatek"
+dzialanie = "zero"
+z = ["krok.poza.1"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dochod_poza_5"
+dzialanie = "zero"
+z = ["krok.poza.1"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dochod_wylaczony"
+dzialanie = "zero"
+z = ["krok.poza.1"]
+wynik = "0.00"
+podstawy = [1]
+
+[wynik]
+podstawa = "0"
+podatek = "0"
+dochod_wylaczony = "0.00"
+dochod_poza_5 = "0.00"
+
+[ustalenia]
+"poza.1" = true
+
+[autor]
+sesja = "330-E39-PitBR"
+dzien = 2027-01-02

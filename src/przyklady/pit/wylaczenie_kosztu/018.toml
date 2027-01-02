@@ -30,3 +30,17 @@ podstawy = []
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B12"
+dzien = 2027-01-02
+skrot = "7698dc81e4b2d03de45b21c2407d41dc811ccdedfe9a07d088f5009dbf2163a3"
+podstawy = ["DU/1991/350 art. 3 ust. 1"]
+rachunek = "Spółka z o.o. płaci CIT, nie PIT."
+
+[sprawdzenie.odmowa]
+kod = "pit.podatnik_nie_osoba"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 3 ust. 1."

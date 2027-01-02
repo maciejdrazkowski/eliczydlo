@@ -42,3 +42,13 @@ urzad = "Alfa"
 [autor]
 sesja = "267-E15-Ord-Korekty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B06"
+dzien = 2027-01-02
+skrot = "25848f8e71946c829e54a86e88ae87b06d5c3d3fbabf13f2fb9a977835e8cad2"
+podstawy = ["DU/1997/926 art. 18 § 1"]
+rachunek = "Okres rozliczeniowy, zmiana adresu w okresie: art. 18 § 1 zachowuje organ z pierwszego dnia okresu: Alfa."
+
+[sprawdzenie.ustalenia]
+"urzad" = "Alfa"

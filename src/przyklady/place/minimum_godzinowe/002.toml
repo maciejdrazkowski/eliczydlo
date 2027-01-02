@@ -33,6 +33,11 @@ eli = "DU/2002/1679"
 jednostka = "art. 8a ust. 2"
 cytat = "przysługuje wynagrodzenie w wysokości obliczonej z uwzględnieniem minimalnej stawki godzinowej ustalonej zgodnie z art. 2 ust. 3a, 3b i 5"
 
+[[podstawa]]
+eli = "DU/2002/1679"
+jednostka = "art. 8d ust. 1"
+cytat = "Przepisów art. 8a-8c nie stosuje się do:"
+
 [[rachunek]]
 krok = "wynagrodzenie"
 dzialanie = "przyjmij"
@@ -88,6 +93,13 @@ dzialanie = "wieksza"
 z = ["krok.surowy", "krok.zero"]
 wynik = "1.00"
 podstawy = [3]
+
+[[rachunek]]
+krok = "zastosowanie"
+dzialanie = "ustal"
+z = ["dane.wylaczone"]
+wynik = true
+podstawy = [4]
 
 [wynik]
 brakuje = "1.00"

@@ -130,3 +130,22 @@ jest_przychodem = true
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B11"
+dzien = 2027-01-02
+skrot = "eff9c5a59cc9220c8b8e8a6489345e14cb671c67faeddb55db33a748f6811747"
+podstawy = ["DU/1991/350 art. 14 ust. 2 pkt 2", "DU/1991/350 art. 14 ust. 3 pkt 13", "DU/1991/350 art. 14 ust. 9", "DU/1991/350 art. 45 ust. 1"]
+rachunek = "10000.00 - 0.00 = 10000.00 (dotacja na środek trwały, art. 14 ust. 2 pkt 2; oświadczenie z art. 14 ust. 9 w terminie do 2026-04-30)"
+
+[sprawdzenie.wynik]
+"kwota" = "10000.00"
+"przychod" = "10000.00"
+
+[sprawdzenie.ustalenia]
+"oswiadczenie_w_terminie" = true
+"jest_przychodem" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 5. Tylko drugi rachunek podaje: DU/1991/350 art. 14 ust. 3 pkt 13."

@@ -35,6 +35,7 @@ from eliczydlo.moduly.ordynacja.reguly_decyzja import WYBORY as WYBORY_DECYZJA
 from eliczydlo.moduly.ordynacja.dane_interpretacja import DaneMilczacej, DaneOchrony, DaneOplaty
 from eliczydlo.moduly.ordynacja.reguly_e_us import KODY_ODMOW as KODY_ODMOW_E_US
 from eliczydlo.moduly.ordynacja.reguly_e_us import WYBORY_E_US
+from eliczydlo.moduly.ordynacja.reguly_handlowe import KODY_ODMOW as KODY_ODMOW_HANDLOWE
 from eliczydlo.moduly.ordynacja.reguly_handlowe import ODSETKI_HANDLOWE, REKOMPENSATA_HANDLOWA
 from eliczydlo.moduly.ordynacja.reguly_interpretacja import KODY_ODMOW as KODY_ODMOW_INTERPRETACJA
 from eliczydlo.moduly.ordynacja.reguly_interpretacja import WYBORY_INTERPRETACJA
@@ -136,6 +137,7 @@ WYBORY: tuple[
 
 KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_ODSETKI,
+    *KODY_ODMOW_HANDLOWE,
     *KODY_ODMOW_SPRAWOZDANIA,
     *KODY_ODMOW_TERMIN_ZAPLATY,
     *KODY_ODMOW_ZALICZENIA,

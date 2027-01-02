@@ -717,9 +717,9 @@ odnawiane = "nie"
 gdzie_szukac = "art. 17c ust. 5 ustawy z 2003 r. o świadczeniach rodzinnych"
 
 [[fakt.wersja]]
-od = 2026-08-05
+od = 2025-08-13
 od_rodzaj = "znany_od"
-odczytano_z = "DU/2026/1240"
+odczytano_z = "DU/2025/1208"
 wartosc = "1000"
 podstawy = [{ eli = "DU/2003/2255", jednostka = "art. 17c ust. 5" }]
 

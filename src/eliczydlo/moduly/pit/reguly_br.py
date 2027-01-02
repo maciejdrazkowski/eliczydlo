@@ -20,6 +20,8 @@ from eliczydlo.moduly.pit.podstawy import (
     PIT_26E_5,
     PIT_26E_6,
     PIT_26E_7,
+    PIT_26E_7_1,
+    PIT_26E_7_2,
     PIT_26E_8,
     PIT_26EA_1,
     PIT_26EA_1_1,
@@ -87,7 +89,7 @@ def koszty_kwalifikowane(r: Rachunek, d: KosztyBr) -> Obliczenie:
     grupa_zwykla_cbr = r.suma("grupa_zwykla_cbr", "Koszty zwykłe centrum po udziale", *zwykle_cbr)
     grupa_patent = r.suma("grupa_patent", "Koszty patentu po udziale", *patenty)
     grupa_patent_cbr = r.suma("grupa_patent_cbr", "Koszty patentu centrum po udziale", *patenty_cbr)
-    grupa_cbr = r.suma("grupa_cbr", "Budynki i usługi centrum po udziale", *cbr)
+    grupa_cbr = r.suma("grupa_cbr", "Budynki i usługi centrum po udziale", *cbr, przepisy=(PIT_26E_3A,))
 
     if d.pomoc_wykluczona:
         r.ustal(
@@ -232,7 +234,7 @@ def _mnoznik_patentu_cbr(d: KosztyBr, grupa_patent_cbr: Kwota, podwyzszony: Kwot
                 "Nie wiadomo, czy firma jest mała lub średnia.",
                 "Uzupełnij odpowiedzi do ulgi B+R za ten rok.",
                 pole="msp",
-                przepisy=(PIT_26E_7,),
+                przepisy=(PIT_26E_7_1, PIT_26E_7_2),
             )
         # Bez kosztów patentu centrum mnożnik nie wpływa na wynik, więc brak odpowiedzi tu nie blokuje liczenia.
         return podstawowy

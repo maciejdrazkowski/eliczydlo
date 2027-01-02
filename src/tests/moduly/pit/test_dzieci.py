@@ -216,7 +216,7 @@ def test_samotnosc_nieustalona_odmawia_gdy_progi_daja_inny_wynik(przepisy: Przep
     with pytest.raises(Odmowa) as blad:
         _policz(przepisy, _dane(_dziecko(), stan=StanRodziny.SAMOTNOSC_NIEUSTALONA, dochod="60000"))
     assert blad.value.kod == "pit.dzieci_brak_samotnosci"
-    assert blad.value.pole == "dzieci.0.samotnie_wychowuje"
+    assert blad.value.pole == "stan"
 
 
 @pytest.mark.parametrize(

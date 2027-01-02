@@ -200,7 +200,21 @@ def pozyczka_uproszczona(r: Rachunek, d: DanePozyczkiTp) -> Obliczenie:
         (CIT_11G_1_4,),
     )
 
-    stopa_ok = not stopa_wymagana or d.stopa_zmienna_co_3_miesiace is True
+    # Warunek stopy zmiennej istnieje tylko, gdy przepis obowiązuje (rok zaczynający się po 31.12.2026, art. 4 ust. 2 pkt 1
+    # DU/2026/1585). Przed tym rokiem ustalenia nie ma, bo nie ma czego sprawdzać.
+    stopa = (
+        (
+            _warunek(
+                r,
+                "stopa_zmienna",
+                "Stopa zmienna, aktualizowana co najmniej co 3 miesiące, gdy rok zaczyna się od 2027",
+                d.stopa_zmienna_co_3_miesiace is True,
+                (CIT_11G_1_1, CIT_11G_STOPA),
+            ),
+        )
+        if stopa_wymagana
+        else ()
+    )
     wszystkie = (
         okres_ok,
         poziom_ok,
@@ -219,13 +233,7 @@ def pozyczka_uproszczona(r: Rachunek, d: DanePozyczkiTp) -> Obliczenie:
             not raj,
             (CIT_11G_1_5,),
         ),
-        _warunek(
-            r,
-            "stopa_zmienna",
-            "Stopa zmienna, aktualizowana co najmniej co 3 miesiące, gdy rok zaczyna się od 2027",
-            stopa_ok,
-            (CIT_11G_1_1, CIT_11G_STOPA),
-        ),
+        *stopa,
     )
     uproszczenie = all(wszystkie)
     r.ustal(

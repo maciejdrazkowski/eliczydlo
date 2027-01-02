@@ -17,7 +17,6 @@ koszty = "Koszty z decyzji"
 dochod_zwolniony = "Dochód zwolniony"
 
 [ustalenia]
-ksiegi_do = "Księgi roku trzeba trzymać do tej daty"
 
 [odmowy]
 "pit.psi_brak_startu" = "decyzja wydana po 2026 roku bez dnia startu pomocy"

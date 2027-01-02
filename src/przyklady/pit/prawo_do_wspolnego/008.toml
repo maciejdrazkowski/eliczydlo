@@ -150,3 +150,17 @@ przysluguje = true
 [autor]
 sesja = "265-E13-Pit-Wspolne"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B10"
+dzien = 2027-01-02
+skrot = "a7da7a39b8b7079a3b4a6c05923d1015ada7c0a2ba0566e2658a1f40056a2b2a"
+podstawy = ["DU/1991/350 art. 6 ust. 4c pkt 3", "DU/1991/350 art. 6 ust. 4e", "DU/2003/1268 art. 6 ust. 1", "MP/2026/220 pkt 1 lit. a"]
+rachunek = "samotny rodzic; dziecko uczące się 2004-03-10, dochód 23741.87 <= 12 x 1978.49 = 23741.88 (ust. 4e nie wyłącza)"
+
+[sprawdzenie.ustalenia]
+"przysluguje" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 6 ust. 4c; DU/1991/350 art. 6 ust. 4f."

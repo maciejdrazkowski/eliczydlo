@@ -28,16 +28,6 @@ eli = "DU/2004/535"
 jednostka = "art. 31b ust. 4"
 cytat = "Przepisów ust. 1 i 2 nie stosuje się, jeżeli do przeliczenia kwot stosowanych do określenia podstawy opodatkowania wyrażonych w walucie obcej podatnik wybrał zasady przeliczenia, o których mowa w art. 31a ust. 2a."
 
-[[podstawa]]
-eli = "DU/2004/535"
-jednostka = "art. 31a ust. 4"
-cytat = "kwoty stosowane do określenia podstawy opodatkowania wyrażone w walucie obcej mogą być przeliczane na złote zgodnie z przepisami celnymi stosowanymi na potrzeby obliczania wartości celnej importowanych towarów."
-
-[[podstawa]]
-eli = "DU/2004/535"
-jednostka = "art. 31a ust. 2"
-cytat = "W przypadku gdy podatnik wystawia fakturę przed powstaniem obowiązku podatkowego, a kwoty stosowane do określenia podstawy opodatkowania są określone na tej fakturze w walucie obcej, przeliczenia na złote dokonuje się według kursu średniego danej waluty obcej ogłoszonego przez Narodowy Bank Polski na ostatni dzień roboczy poprzedzający dzień wystawienia faktury."
-
 [[rachunek]]
 krok = "dochodowa"
 dzialanie = "ustal"
@@ -46,25 +36,11 @@ wynik = true
 podstawy = [1]
 
 [[rachunek]]
-krok = "opust_wylaczony"
+krok = "opust_z_korekty_wylaczony"
 dzialanie = "ustal"
 z = ["dane.zmiana", "dane.kurs_z_korekty"]
 wynik = true
 podstawy = [2]
-
-[[rachunek]]
-krok = "celny"
-dzialanie = "ustal"
-z = ["dane.kurs_celny_wybrany"]
-wynik = false
-podstawy = [3]
-
-[[rachunek]]
-krok = "przed_obowiazkiem"
-dzialanie = "porownaj_dni:MNIEJSZE"
-z = ["dane.faktura", "dane.obowiazek"]
-wynik = false
-podstawy = [4]
 
 [[rachunek]]
 krok = "dzien_odniesienia"

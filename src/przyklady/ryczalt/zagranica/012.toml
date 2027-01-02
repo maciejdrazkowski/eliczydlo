@@ -1,6 +1,36 @@
 opis = "Od 2027 przychód od podmiotu powiązanego w punkcie 4: odmowa, program nie liczy stopy."
 na_dzien = 2027-12-31
 
+[[pominiete]]
+pole = "ryczalt"
+powod = "Ryczałt przed doliczeniami nie wchodzi do kwoty tego przykładu."
+podstawy = []
+
+[[pominiete]]
+pole = "przychod_razem"
+powod = "Przychód razem wchodzi tylko do podziału ryczałtu na kraje, a tu nie ma odliczenia."
+podstawy = []
+
+[[pominiete]]
+pole = "punkt4_dzialalnosci"
+powod = "Krajowy punkt 4 z działalności nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "punkt4_najmu"
+powod = "Krajowy punkt 4 z najmu nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "limit_malzonkow"
+powod = "Oświadczenie małżonków wybiera limit z faktu, a nie wchodzi do kwoty."
+podstawy = []
+
+[[pominiete]]
+pole = "rok"
+powod = "Rok podatkowy wyznacza dzień przykładu, a nie wchodzi do kwoty."
+podstawy = []
+
 [cechy]
 forma = "JDG"
 ksiega = "EWIDENCJA_RYCZALTU"
@@ -56,22 +86,37 @@ podstawy = [3]
 id = "powiazany"
 klucz = "ryczalt.punkt4_powiazany"
 wartosc = true
-podstawy = [4]
+podstawy = [7]
 
 [[podstawa]]
 eli = "DU/1998/930"
 jednostka = "art. 12 ust. 1 pkt 4"
-cytat = "8,5 % przychodów do kwoty 100 000 zł oraz 12,5 % przychodów od nadwyżki ponad kwotę 100 000 zł"
+cytat = "8,5 % przychodów do kwoty 100 000 zł oraz 12,5 % przychodów od nadwyżki ponad kwotę 100 000 zł z tytułu:"
 
 [[podstawa]]
 eli = "DU/1998/930"
 jednostka = "art. 12 ust. 13"
-cytat = "W przypadku małżonków, którzy złożyli oświadczenie określone w ust. 6"
+cytat = "W przypadku małżonków, którzy złożyli oświadczenie określone w ust. 6, kwota przychodów, o której mowa w ust. 1 pkt 4, wynosi 200 000 zł."
 
 [[podstawa]]
 eli = "DU/1991/350"
 jednostka = "art. 27g ust. 2"
-cytat = "Odliczenie to nie może jednak przekroczyć kwoty 1360 zł."
+cytat = "Odliczeniu podlega kwota stanowiąca różnicę między podatkiem obliczonym zgodnie z art. 27 ust. 9 albo 9a a kwotą podatku obliczonego od dochodów ze źródeł, o których mowa w ust. 1, przy zastosowaniu do tych dochodów zasad określonych w art. 27 ust. 8. Odliczenie to nie może jednak przekroczyć kwoty 1360 zł."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27 ust. 8"
+cytat = "dochody te łączy się z dochodami osiągniętymi na terytorium Rzeczypospolitej Polskiej. W tym przypadku od podatku obliczonego od łącznej sumy dochodów odlicza się kwotę równą podatkowi dochodowemu zapłaconemu w obcym państwie."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27 ust. 9"
+cytat = "Odliczenie to nie może jednak przekroczyć tej części podatku obliczonego przed dokonaniem odliczenia, która proporcjonalnie przypada na dochód uzyskany w obcym państwie."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27g ust. 1"
+cytat = "ma prawo odliczyć od podatku dochodowego, obliczonego zgodnie z art. 27, kwotę obliczoną zgodnie z ust. 2."
 
 [[podstawa]]
 eli = "DU/2026/1585"

@@ -23,6 +23,8 @@ KODY_ODMOW: tuple[str, ...] = ("ryczalt.zagranica_brak_kraju", "ryczalt.zagranic
 _POWOD_ZERA = "Zero jako dolna granica, żeby wynik nie był ujemny."
 _POWOD_BRAK_WYLACZENIA = "Bez przychodu z punktu 4 objętego wyłączeniem nie ma doliczenia."
 _POWOD_BEZ_PRZYCHODU = "Przychód razem to zero, więc ryczałt nie dzieli się na kraje."
+_POWOD_BRAK_ODLICZENIA = "Żaden kraj nie ma metody odliczenia, więc nie ma czego odliczyć."
+_POWOD_BRAK_ROZNICY = "Żaden kraj z działalności nie daje różnicy do ulgi."
 
 
 def dochody_zagraniczne(r: Rachunek, d: DaneZagranicy) -> Obliczenie:
@@ -43,11 +45,19 @@ def dochody_zagraniczne(r: Rachunek, d: DaneZagranicy) -> Obliczenie:
         odliczenia.append(odliczenie)
         if roznica is not None:
             roznice.append(roznica)
-    odliczenie_zagraniczne = r.suma(
-        "odliczenie_zagraniczne", "Odliczenie podatku zapłaconego za granicą", *odliczenia
-    )
+    if odliczenia:
+        odliczenie_zagraniczne = r.suma(
+            "odliczenie_zagraniczne", "Odliczenie podatku zapłaconego za granicą", *odliczenia
+        )
+    else:
+        odliczenie_zagraniczne = r.zero(
+            "odliczenie_zagraniczne", "Odliczenie podatku zapłaconego za granicą", _POWOD_BRAK_ODLICZENIA, (PIT_27_9,)
+        )
     # Art. 27g ust. 2 liczy jedną różnicę z całego dochodu, więc doliczenie odejmuje się raz od sumy krajów.
-    suma_roznic = r.suma("suma_roznic", "Suma różnic z krajów przed doliczeniem", *roznice)
+    if roznice:
+        suma_roznic = r.suma("suma_roznic", "Suma różnic z krajów przed doliczeniem", *roznice)
+    else:
+        suma_roznic = r.zero("suma_roznic", "Suma różnic z krajów przed doliczeniem", _POWOD_BRAK_ROZNICY, (PIT_27G_2,))
     roznica_do_ulgi = r.roznica(
         "roznica_do_ulgi",
         "Różnica do ulgi po doliczeniu z wyłączenia",
@@ -105,7 +115,7 @@ def _wylaczenie(r: Rachunek, d: DaneZagranicy, zrodlo: ZrodloPrzychodu) -> Kwota
     )
     razem = r.suma(f"punkt4_razem.{litera}", f"Punkt 4 razem: {litera}", krajowy_kwota, zagraniczny_kwota)
     if razem.wartosc == 0:
-        return r.zero(f"doliczenie.{litera}", f"Doliczenie z wyłączenia: {litera}", _POWOD_BRAK_WYLACZENIA, ())
+        return r.zero(f"doliczenie.{litera}", f"Doliczenie z wyłączenia: {litera}", _POWOD_BRAK_WYLACZENIA, (PIT_27_8,))
     podatek_razem = _podatek_punkt4(r, f"podatek_razem.{litera}", razem, limit, stawka, stawka_nadwyzki)
     podatek_krajowy = _podatek_punkt4(r, f"podatek_krajowy.{litera}", krajowy_kwota, limit, stawka, stawka_nadwyzki)
     stopa = r.iloraz(f"stopa.{litera}", f"Średnia stawka punktu 4: {litera}", podatek_razem, razem)

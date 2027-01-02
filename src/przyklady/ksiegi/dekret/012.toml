@@ -75,3 +75,18 @@ kod = "ksiegi.dowod_zastepczy"
 pole = "uzasadnienie_braku"
 z = ["dane.polecenie.rodzaj_dowodu"]
 podstawy = [1]
+
+[sprawdzenie]
+sesja = "B05"
+dzien = 2027-01-02
+skrot = "a82c82076a20028d15ddd51d6350acbaafdd26b2287149c8827b8287527bdd9d"
+podstawy = ["DU/1994/591 art. 20 ust. 3 pkt 3", "DU/1994/591 art. 20 ust. 4"]
+rachunek = "Rodzaj ZASTEPCZY bez uzasadnienia_braku; WN 1230,00 = MA 1230,00."
+
+[sprawdzenie.odmowa]
+kod = "ksiegi.dowod_zastepczy"
+pole = "uzasadnienie_braku"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1994/591 art. 20 ust. 3 pkt 3."

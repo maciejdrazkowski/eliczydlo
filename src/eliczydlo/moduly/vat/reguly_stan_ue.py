@@ -38,7 +38,7 @@ def _brak_rejestracji() -> Odmowa:
         kod="vat.ue_brak_rejestracji",
         komunikat="Firma nie jest zarejestrowana do VAT UE.",
         co_dalej="Złóż VAT-R i zapisz datę z potwierdzenia rejestracji.",
-        pole="miesiac",
+        pole="zarejestrowany_ue",
         przepisy=(ART_100_1,),
     )
 
@@ -49,7 +49,7 @@ def _numer_niesprawdzony() -> Odmowa:
         kod="vat.numer_ue_niesprawdzony",
         komunikat="Nie sprawdzono, czy kontrahent ma ważny numer VAT UE.",
         co_dalej="Sprawdź numer w VIES i zapisz wynik przy kontrahencie.",
-        pole="numer",
+        pole="numer_wazny",
         przepisy=(ART_100_8_PKT_2,),
     )
 
@@ -59,7 +59,7 @@ def _zly_numer() -> Odmowa:
         kod="vat.ue_zly_numer",
         komunikat="Kontrahent nie ma ważnego numeru VAT UE.",
         co_dalej="Sprawdź numer w VIES i popraw kontrahenta.",
-        pole="numer",
+        pole="numer_wazny",
         przepisy=(ART_100_8_PKT_2,),
     )
 

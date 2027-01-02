@@ -30,3 +30,17 @@ podstawy = []
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B12"
+dzien = 2027-01-02
+skrot = "3ee589f16224fa54c831539e744c3911d9da5a50dfb02432d3117997deb575f9"
+podstawy = ["DU/1991/350 art. 23 ust. 1 pkt 23"]
+rachunek = "Brak tekstu DU/1991/350 na 2024-02-05 w archiwum (najwcześniejszy stan 2024-02-06)."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 23 ust. 1 pkt 23."

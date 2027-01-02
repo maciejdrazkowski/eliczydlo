@@ -24,3 +24,13 @@ podstawy = []
 [autor]
 sesja = "173-E5-PrzykladyRyczaltZus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B15"
+dzien = 2027-01-02
+skrot = "e0239d4eae4ef5b88c2b85242d8e5b71b9d6bcfb4d2873a4328d9ddadbdf06d7"
+podstawy = []
+rachunek = "ksiega=KPIR: wpis do ewidencji ryczałtu nie dotyczy tej księgi"
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.inna_ksiega"

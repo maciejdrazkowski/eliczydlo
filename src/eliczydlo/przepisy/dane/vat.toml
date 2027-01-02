@@ -373,6 +373,16 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 91 ust. 2 zdanie pierwsze ustawy o VAT (5 lat od roku oddania)"
 
+# Tekst DU/2025/775 (stan 16.05.2025) ma tę samą wartość, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "5"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 91 ust. 2" }]
+
 # Stary rejestr: od 2004-05-01 do bez końca.
 [[fakt.wersja]]
 od = 2026-08-26
@@ -389,6 +399,16 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 91 ust. 2 zdanie pierwsze ustawy o VAT (10 lat od roku oddania dla nieruchomości i prawa wieczystego użytkowania gruntu)"
 
+# Tekst DU/2025/775 (stan 16.05.2025) ma tę samą wartość, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "10"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 91 ust. 2" }]
+
 # Stary rejestr: od 2004-05-01 do bez końca.
 [[fakt.wersja]]
 od = 2026-08-26
@@ -404,6 +424,16 @@ jednostka = "MIESIACE"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 91 ust. 7c ustawy o VAT (12 miesięcy od końca okresu oddania)"
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma tę samą wartość, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "12"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 91 ust. 7c" }]
 
 # Stary rejestr: od 2004-05-01 do bez końca.
 [[fakt.wersja]]
@@ -500,6 +530,16 @@ jednostka = "ZL"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 91 ust. 2 i 7a ustawy o VAT (wartość początkowa powyżej 15 000 zł)"
+
+# Tekst DU/2025/775 (stan 16.05.2025) ma tę samą wartość, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "15000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 91 ust. 2" }, { eli = "DU/2004/535", jednostka = "art. 91 ust. 7a" }]
 
 # Stary rejestr: od 2004-05-01 do bez końca.
 [[fakt.wersja]]
@@ -1175,6 +1215,7 @@ nazwa = "Próg wartości początkowej środka, od którego obowiązuje korekta V
 jednostka = "ZL"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
+gdzie_szukac = "art. 91 ust. 2 i 7a ustawy o VAT (wartość początkowa powyżej 15 000 zł)"
 
 [[fakt.wersja]]
 od = 2025-05-16

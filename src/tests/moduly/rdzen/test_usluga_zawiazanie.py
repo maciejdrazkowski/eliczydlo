@@ -17,6 +17,7 @@ import pytest
 from eliczydlo.moduly.rdzen import usluga_zawiazanie
 from eliczydlo.moduly.rdzen.dane_zawiazanie import (
     CofnijZdarzenieSpolki,
+    DaneTerminowWpisu,
     PokazZawiazanie,
     StanSpolki,
     WycofajZawiazanie,
@@ -25,6 +26,7 @@ from eliczydlo.moduly.rdzen.dane_zawiazanie import (
     ZapiszZawiazanie,
 )
 from eliczydlo.moduly.rdzen.dane_zlozenia import FormaUmowy
+from eliczydlo.moduly.rdzen.reguly_zawiazanie import TERMINY_WPISU
 from eliczydlo.moduly.rdzen.usluga_spolka import dostepnosc
 from eliczydlo.moduly.rdzen.usluga_zobowiazania import zobowiazania
 from eliczydlo.przepisy.zbior import wczytaj
@@ -32,6 +34,7 @@ from eliczydlo.silnik import dziennik
 from eliczydlo.silnik.baza.okno import na_dzien
 from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, OkresCech, Opodatkowanie, StatusVat
 from eliczydlo.silnik.kontekst import Kontekst
+from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno, Okres
 from eliczydlo.silnik.zegar import WARSZAWA, Zegar
@@ -141,6 +144,41 @@ def test_wklady_s24_po_wpisie_maja_termin_po_7_dniach(k: Kontekst) -> None:
     terminy = {z.klucz: z.termin.dzien for z in zobowiazania(k, _ROK)}
     assert terminy["rdzen.wklady_s24"] == date(2027, 4, 8)
     assert terminy["rdzen.oswiadczenie_wkladow"] == date(2027, 4, 8)
+
+
+def _terminy_wpisu(k: Kontekst, forma: FormaUmowy, wpis: date):
+    return policz(
+        TERMINY_WPISU,
+        DaneTerminowWpisu(forma=forma, wpis=wpis),
+        cechy=k.firma.na_dzien(wpis),
+        na_dzien=wpis,
+        przepisy=k.przepisy,
+    )
+
+
+def test_przy_wzorcu_wklady_i_oswiadczenie_maja_termin_7_dni(k: Kontekst) -> None:
+    wynik = _terminy_wpisu(k, FormaUmowy.S24, date(2027, 4, 1))
+    assert wynik.termin("termin_wkladow").dzien == date(2027, 4, 8)
+    assert wynik.termin("termin_oswiadczenia").dzien == date(2027, 4, 8)
+
+
+def test_przy_akcie_notarialnym_wklady_i_oswiadczenie_nie_maja_terminu(k: Kontekst) -> None:
+    # Art. 158 § 1(1) i art. 167 § 4 KSH dotyczą tylko umowy przy wzorcu, więc przy akcie notarialnym terminów nie ma.
+    wynik = _terminy_wpisu(k, FormaUmowy.NOTARIALNA, date(2027, 4, 1))
+    assert wynik.termin("termin_wkladow") is None
+    assert wynik.termin("termin_oswiadczenia") is None
+    assert wynik.ustalenie("wklady_przy_wzorcu").wartosc is False
+
+
+def test_przy_akcie_notarialnym_lista_nie_pokazuje_wkladow(k: Kontekst) -> None:
+    umowa_id = _umowa(k)
+    usluga_zawiazanie.zapisz_wpis_krs(k, ZapiszWpisKrs(date(2027, 4, 1)))
+    usluga_zawiazanie.zapisz_zawiazanie(
+        k, _zawiazanie(umowa_id, zgloszono=date(2027, 3, 5), podpisali_wszyscy=True)
+    )
+    klucze = {z.klucz for z in zobowiazania(k, _ROK)}
+    assert "rdzen.wklady_s24" not in klucze
+    assert "rdzen.oswiadczenie_wkladow" not in klucze
 
 
 # Odmowy usługi i reguły: każdy kod z opisu ma test.

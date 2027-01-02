@@ -23,6 +23,7 @@ _BEZ_SPRAWDZENIA = Przyklad(
     brak=(),
     dni_wolne=(),
     fakty=(),
+    okresy=(),
     podstawy=(),
     pominiete=(),
     rachunek=(),

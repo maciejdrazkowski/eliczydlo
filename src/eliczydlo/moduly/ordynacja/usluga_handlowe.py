@@ -9,12 +9,11 @@ from eliczydlo.moduly.ordynacja.dane_handlowe import (
     DaneRekompensaty,
     DlugHandlowy,
     PoliczDlugHandlowy,
-    RodzajDluznika,
 )
 from eliczydlo.moduly.ordynacja.dane_odsetki_roczne import OdcinekDlugu
-from eliczydlo.moduly.ordynacja.podstawy_handlowe import TH_2
 from eliczydlo.moduly.ordynacja.reguly_handlowe import (
     KLUCZ_TERMINU_KURSU,
+    KODY_ODMOW as KODY_ODMOW_ODSETEK,
     ODSETKI_HANDLOWE,
     REKOMPENSATA_HANDLOWA,
 )
@@ -25,10 +24,7 @@ from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okres, dzien_po
 
 KODY_ODMOW: tuple[str, ...] = (
-    "ordynacja.nie_transakcja_handlowa",
-    "ordynacja.swiadczenie_niespelnione",
-    "ordynacja.dlug_w_upadlosci",
-    "ordynacja.odsetki_umowne",
+    *KODY_ODMOW_ODSETEK,
     "ordynacja.zaplata_przed_opoznieniem",
     "ordynacja.wplaty_ponad_dlug",
 )
@@ -36,7 +32,6 @@ KODY_ODMOW: tuple[str, ...] = (
 
 def dlug_handlowy(k: Kontekst, p: PoliczDlugHandlowy) -> DlugHandlowy:
     """Odsetki handlowe od dnia wymagalności do dnia zapłaty, potem rekompensata w euro z kursem NBP."""
-    _kontrola_flag(p)
     przed = sum((w.kwota for w in p.wplaty if w.dzien < p.wymagalne_od), Decimal(0))
     # Wpłaty sprzed opóźnienia, które pokryły cały dług, oznaczają, że zapłata nie była spóźniona.
     if p.zaplacono < p.wymagalne_od or przed == p.swiadczenie:
@@ -78,40 +73,6 @@ def dlug_handlowy(k: Kontekst, p: PoliczDlugHandlowy) -> DlugHandlowy:
         przepisy=k.przepisy,
     )
     return DlugHandlowy(odsetki=odsetki, rekompensata=rekompensata, dzien_kursu=dzien_kursu)
-
-
-def _kontrola_flag(p: PoliczDlugHandlowy) -> None:
-    # Kolejność jak w tabeli odmów: pierwsza spełniona przyczyna dostaje swój komunikat.
-    if not p.obie_strony_objete:
-        raise Odmowa(
-            "ordynacja.nie_transakcja_handlowa",
-            "Te odsetki należą się tylko między firmami i podmiotami publicznymi.",
-            "Dla konsumenta policz zwykłe odsetki ustawowe.",
-            pole="obie_strony_objete",
-            przepisy=(TH_2,),
-        )
-    if not p.spelniono_swiadczenie:
-        raise Odmowa(
-            "ordynacja.swiadczenie_niespelnione",
-            "Odsetki należą się dopiero po dostawie towaru albo wykonaniu usługi.",
-            "Wróć tu po wykonaniu umowy.",
-            pole="spelniono_swiadczenie",
-        )
-    if p.upadlosc_lub_restrukturyzacja:
-        raise Odmowa(
-            "ordynacja.dlug_w_upadlosci",
-            "Dług jest objęty upadłością albo restrukturyzacją.",
-            "Zgłoś go w tym postępowaniu.",
-            pole="upadlosc_lub_restrukturyzacja",
-        )
-    # Art. 8 ust. 1 przy dłużniku publicznym nie ma zastrzeżenia o wyższych odsetkach, więc odmowa tylko dla reszty.
-    if p.wyzsza_stopa_umowna and p.dluznik is RodzajDluznika.NIEPUBLICZNY:
-        raise Odmowa(
-            "ordynacja.odsetki_umowne",
-            "Umowa ma wyższe odsetki niż ustawowe.",
-            "Policz je według umowy.",
-            pole="wyzsza_stopa_umowna",
-        )
 
 
 def _odcinki(p: PoliczDlugHandlowy, przed: Decimal) -> tuple[OdcinekDlugu, ...]:

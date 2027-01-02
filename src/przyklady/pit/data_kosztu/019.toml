@@ -48,3 +48,18 @@ podstawy = [1]
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B08"
+dzien = 2027-01-02
+skrot = "7b103770c5989d94abf2fc8b016e1c7d3d32d6a77867c81a201d9214ba7308ac"
+podstawy = ["DU/1991/350 art. 22 ust. 4", "DU/1991/350 art. 22 ust. 6"]
+rachunek = "brak odpowiedzi rozliczenie_memorialowe (KPiR): nie wiadomo, czy stosowac ust. 4, czy ust. 5-6 -> brak wyniku"
+
+[sprawdzenie.odmowa]
+kod = "pit.koszt_brak_danych"
+pole = "rozliczenie_memorialowe"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 22 ust. 4."

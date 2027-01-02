@@ -148,3 +148,20 @@ podstawy = []
 [autor]
 sesja = "174-E6-PrzykladyOrdKsiegi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B07"
+dzien = 2027-01-02
+skrot = "aef140a0f8fb01c40cd35af1a676d591cabaf24643ac725c248a7b3b990c45c1"
+podstawy = ["DU/1997/926 art. 55 § 2", "DU/1997/926 art. 62 § 1", "DU/1997/926 art. 63 § 3"]
+rachunek = "Wpłata 1049.99 nie pokrywa 1050: art. 55 § 2: 1049.99 × 1000/1050 = 999.99 na należność, reszta 50.00 na odsetki; nadwyżka 0.00."
+
+[sprawdzenie.wynik]
+"na_koszty" = "0"
+"nadwyzka" = "0"
+"na_naleznosc@A" = "999.99"
+"na_odsetki@A" = "50"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 62 § 1a. Tylko drugi rachunek podaje: DU/1997/926 art. 62 § 1."

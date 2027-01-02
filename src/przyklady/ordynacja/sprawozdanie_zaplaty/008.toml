@@ -34,3 +34,13 @@ podstawy = []
 pole = "wylaczony"
 powod = "JDG nie składa sprawozdania, odmowa zapada przez formę, pole nie wchodzi do rachunku"
 podstawy = []
+
+[sprawdzenie]
+sesja = "B06"
+dzien = 2027-01-02
+skrot = "fdcbd8c8c678b5ff91004dc60eda326609366ad00a17fa0d33f384e2e1f22146"
+podstawy = ["DU/2013/403 art. 13a ust. 1"]
+rachunek = "Forma JDG (nie spółka kapitałowa z CIT): art. 13a ust. 1 nie dotyczy. Wynik: odmowa."
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.sprawozdanie_nie_dotyczy"

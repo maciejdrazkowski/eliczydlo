@@ -92,3 +92,17 @@ przysluguje = false
 [autor]
 sesja = "265-E13-Pit-Wspolne"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B10"
+dzien = 2027-01-02
+skrot = "75f1ba2f67edf911201a1ce67ca8dcdf86fc1ea9df535a405d7f42fc9b4cf863"
+podstawy = ["DU/1991/350 art. 6 ust. 8 pkt 1"]
+rachunek = "dane.liniowy_lub_ryczalt = true: ust. 8 blokuje wspólne opodatkowanie"
+
+[sprawdzenie.ustalenia]
+"przysluguje" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 6 ust. 2; DU/1991/350 art. 6 ust. 8 pkt 2."

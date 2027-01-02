@@ -27,6 +27,7 @@ KKS_16_5_PKT_1 = Podstawa("DU/1999/930", "art. 16 § 5 pkt 1")
 KKS_16_5_PKT_2 = Podstawa("DU/1999/930", "art. 16 § 5 pkt 2")
 KKS_16_6 = Podstawa("DU/1999/930", "art. 16 § 6")
 KKS_16A_1 = Podstawa("DU/1999/930", "art. 16a § 1")
+KKS_16A_2 = Podstawa("DU/1999/930", "art. 16a § 2")
 KKS_16A_3 = Podstawa("DU/1999/930", "art. 16a § 3")
 KKS_48_1 = Podstawa("DU/1999/930", "art. 48 § 1")
 KKS_48_2 = Podstawa("DU/1999/930", "art. 48 § 2")
@@ -43,9 +44,9 @@ def _powod(r: Rachunek, klucz: str, nazwa: str, zachodzi: bool, przepisy: tuple[
     return zachodzi
 
 
-def _droga_korekty(d: DaneCzynnegoZalu, jest_uszczuplenie: bool) -> bool:
-    # Korekta z art. 16a działa tylko dla deklaracji albo księgi, bez postępowania i bez ujawnienia, a przy uszczupleniu po zapłacie.
-    return (
+def _korekta_skuteczna(r: Rachunek, d: DaneCzynnegoZalu, jest_uszczuplenie: bool) -> bool:
+    # Art. 16a § 1: korekta deklaracji albo księgi; § 2 przy uszczupleniu; § 3 wyklucza wcześniejsze postępowanie.
+    zachodzi = (
         d.czyn is CzynZabroniony.DEKLARACJA_LUB_KSIEGA
         and d.zlozono_korekte
         and d.korekta_prawnie_skuteczna
@@ -53,6 +54,13 @@ def _droga_korekty(d: DaneCzynnegoZalu, jest_uszczuplenie: bool) -> bool:
         and not d.ujawniono_w_postepowaniu
         and (not jest_uszczuplenie or d.zaplacono_w_terminie_organu)
     )
+    podstawy = (KKS_16A_1, KKS_16A_2, KKS_16A_3) if jest_uszczuplenie else (KKS_16A_1, KKS_16A_3)
+    opis = "Korekta wystarcza." if zachodzi else "Korekta nie wystarcza."
+    r.ustal(
+        "korekta_skuteczna", "Korekta prawnie skuteczna, bez postępowania i z uiszczonym uszczupleniem",
+        zachodzi, opis, podstawy,
+    )
+    return zachodzi
 
 
 def czynny_zal(r: Rachunek, d: DaneCzynnegoZalu) -> Obliczenie:
@@ -69,11 +77,11 @@ def czynny_zal(r: Rachunek, d: DaneCzynnegoZalu) -> Obliczenie:
     jest_uszczuplenie = r.porownaj(
         "jest_uszczuplenie", "Jest uszczuplenie", uszczuplenie, Relacja.WIEKSZE, zero, (KKS_16_2,),
     )
-    if _droga_korekty(d, jest_uszczuplenie):
+    if _korekta_skuteczna(r, d, jest_uszczuplenie):
         r.ustal(
             "droga", "Droga czynnego żalu", "korekta",
             "Korekta prawnie skuteczna, złożona przed wszczęciem postępowania.",
-            (KKS_16A_1, KKS_16A_3, KKS_16_2),
+            (KKS_16A_1, KKS_16A_3),
         )
         r.ustal("skuteczne", "Czynny żal skuteczny", True, "Korekta wystarcza.", (KKS_16A_1,))
         return r.wynik()
@@ -89,7 +97,7 @@ def czynny_zal(r: Rachunek, d: DaneCzynnegoZalu) -> Obliczenie:
     powody = (
         _powod(r, "powod_brak_formy", "Nie złożono zawiadomienia", d.forma is None, (KKS_16_4,)),
         _powod(
-            r, "powod_brak_istotnych_okolicznosci", "Zawiadomienie nie ujawnia istotnych okoliczności",
+            r, "powod_brak_okolicznosci", "Zawiadomienie nie ujawnia istotnych okoliczności",
             not d.ujawnia_istotne_okolicznosci, (KKS_16_1,),
         ),
         _powod(r, "powod_wiedza_organu", "Organ miał już udokumentowaną wiadomość", d.organ_wiedzial, (KKS_16_5_PKT_1,)),
@@ -99,7 +107,7 @@ def czynny_zal(r: Rachunek, d: DaneCzynnegoZalu) -> Obliczenie:
         ),
         _powod(r, "powod_wylaczony_sprawca", "Sprawca wyłączony z czynnego żalu", d.wylaczony_sprawca, (KKS_16_6,)),
         _powod(
-            r, "powod_niezaplacone_uszczuplenie", "Uszczuplenie nie zapłacone w terminie",
+            r, "powod_nieuiszczone_uszczuplenie", "Uszczuplenie nie zapłacone w terminie",
             jest_uszczuplenie and not d.zaplacono_w_terminie_organu, (KKS_16_2,),
         ),
     )

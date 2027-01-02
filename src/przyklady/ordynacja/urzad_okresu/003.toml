@@ -42,3 +42,13 @@ urzad = "Beta"
 [autor]
 sesja = "267-E15-Ord-Korekty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B06"
+dzien = 2027-01-02
+skrot = "b7cd3cb65d9d41ae71f8a1ee313553e9a7476532ab1028cf2c071ae845ae7b43"
+podstawy = ["DU/1997/926 art. 18a § 1"]
+rachunek = "Zmiana po zakończeniu okresu, brak postępowania: art. 18a § 1 — organ po zmianie dla poprzedniego okresu: Beta."
+
+[sprawdzenie.ustalenia]
+"urzad" = "Beta"

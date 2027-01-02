@@ -41,3 +41,17 @@ podstawy = []
 [autor]
 sesja = "174-E6-PrzykladyOrdKsiegi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B06"
+dzien = 2027-01-02
+skrot = "d7943ede2e6202a39d88ca2372e958ca6f615376bf78a26f178243416234ac15"
+podstawy = ["DU/1997/926 art. 61 § 1 pkt 2"]
+rachunek = "JDG z KPiR, kanał INSTRUMENT_POZA_E_URZEDEM, mikro=false, opłata skarbowa=false, związany=true: kanał INSTRUMENT_POZA_E_URZEDEM poza e-Urzędem: art. 61 § 1 pkt 2 wymaga konta w e-Urzędzie; dozwolona=false."
+
+[sprawdzenie.ustalenia]
+"dozwolona" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 61 § 1. Tylko drugi rachunek podaje: DU/1997/926 art. 61 § 1 pkt 2."

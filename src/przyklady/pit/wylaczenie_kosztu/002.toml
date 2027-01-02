@@ -47,3 +47,16 @@ jest_kosztem = false
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B12"
+dzien = 2027-01-02
+skrot = "a95bdd2007b5ee83c468850f3e56bb50bc6c1c7b2c0d94e1c269c2ed34d36ba6"
+podstawy = ["DU/1991/350 art. 23 ust. 1 pkt 15"]
+rachunek = "500.00 (rodzaj GRZYWNA wyłączony); pkt 15 wyłącza → koszt 0.00"
+
+[sprawdzenie.wynik]
+"koszt" = "0.00"
+
+[sprawdzenie.ustalenia]
+"jest_kosztem" = false

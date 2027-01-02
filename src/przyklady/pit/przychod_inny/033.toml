@@ -28,3 +28,18 @@ podstawy = [1]
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B11"
+dzien = 2027-01-02
+skrot = "ad2101c186c8f1bc5ed1e743cbe2357b0f0470359d5ea97427fcc6eede3db19d"
+podstawy = ["DU/1991/350 art. 14 ust. 2 pkt 7", "DU/1991/350 art. 14 ust. 2a"]
+rachunek = "Brak pola wierzytelnosc_ogolem, potrzebnego do proporcji z art. 14 ust. 2a."
+
+[sprawdzenie.odmowa]
+kod = "pit.przychod_brak_danych"
+pole = "wierzytelnosc_ogolem"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 14 ust. 2a."

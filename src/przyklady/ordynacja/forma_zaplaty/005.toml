@@ -31,3 +31,17 @@ dozwolona = false
 [autor]
 sesja = "174-E6-PrzykladyOrdKsiegi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B06"
+dzien = 2027-01-02
+skrot = "bdff7ca858723e318896115d3e75969e79b8fa4e57a7fa2e032f8195e6fecdae"
+podstawy = ["DU/1997/926 art. 61 § 1"]
+rachunek = "JDG z KPiR, kanał GOTOWKA, mikro=false, opłata skarbowa=false, związany=true: gotówka poza wyjątkami § 1a i § 1b: art. 61 § 1 jej nie wymienia; dozwolona=false."
+
+[sprawdzenie.ustalenia]
+"dozwolona" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 61 § 1b. Tylko drugi rachunek podaje: DU/1997/926 art. 61 § 1."

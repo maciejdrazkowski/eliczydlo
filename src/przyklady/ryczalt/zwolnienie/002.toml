@@ -1,6 +1,11 @@
 opis = "Zwolnienie równe limitowi 85 528 zł i przychodowi części, zostaje 0."
 na_dzien = 2026-01-31
 
+[[pominiete]]
+pole = "okres"
+powod = "Okres wyznacza na_dzien, a nie wchodzi do kwoty."
+podstawy = []
+
 [cechy]
 forma = "JDG"
 ksiega = "EWIDENCJA_RYCZALTU"
@@ -28,15 +33,57 @@ jednostka = "art. 21 ust. 44"
 cytat = "nie może w roku podatkowym przekroczyć kwoty 85 528 zł"
 
 [[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.zwolnione_narastajaco"]
+wynik = "0.00"
+podstawy = [1]
+
+[[rachunek]]
 krok = "roznica_okresu"
 dzialanie = "roznica"
 z = ["dane.zwolnione_narastajaco", "dane.zwolnione_wczesniej"]
 wynik = "85528.00"
 podstawy = []
 
+[[rachunek]]
+krok = "kwota_okresu"
+dzialanie = "wieksza"
+z = ["krok.roznica_okresu", "krok.zero"]
+wynik = "85528.00"
+podstawy = []
+
+[[rachunek]]
+krok = "suma_wag"
+dzialanie = "suma"
+z = ["dane.wagi.0"]
+wynik = "85528.00"
+podstawy = []
+
+[[rachunek]]
+krok = "zwolnione"
+dzialanie = "mniejsza"
+z = ["krok.kwota_okresu", "krok.suma_wag"]
+wynik = "85528.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zwolnione.D_170"
+dzialanie = "suma"
+z = ["dane.wagi.0"]
+wynik = "85528.00"
+podstawy = []
+
+[[rachunek]]
+krok = "po_zwolnieniu.D_170"
+dzialanie = "roznica"
+z = ["dane.czesci.0.przychod", "krok.zwolnione.D_170"]
+wynik = "0.00"
+podstawy = []
+
 [wynik]
-"zwolnione" = "85528.00"
 "po_zwolnieniu.D_170" = "0.00"
+"zwolnione" = "85528.00"
 
 [autor]
 sesja = "306-E26-RyczaltC"

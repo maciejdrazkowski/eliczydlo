@@ -110,7 +110,7 @@ def zawieszenie_krs(r: Rachunek, d: DaneZawieszenia) -> Obliczenie:
             "rdzen.zawieszenie_przed_wnioskiem",
             "Zawieszenie spółki nie może zacząć się przed dniem złożenia wniosku.",
             "Popraw datę.",
-            pole="od",
+            pole="dzien_wniosku",
             przepisy=(PP_24_3,),
         )
     najpozniej = r.przesun(

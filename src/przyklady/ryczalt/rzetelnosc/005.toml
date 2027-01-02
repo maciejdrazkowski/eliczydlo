@@ -25,3 +25,18 @@ podstawy = []
 [autor]
 sesja = "208-R1-PrzykladyRyczalt"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B15"
+dzien = 2027-01-02
+skrot = "7b429a7a773b5f41a9e6063da7a9fefd6ee35d090742a618eacec66872634f68"
+podstawy = ["DU/2025/1294 § 3 ust. 4 pkt 1"]
+rachunek = "bledne_wpisy -1.00 < 0: odmowa"
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.kwota_ujemna"
+pole = "bledne_wpisy"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2025/1294 § 3 ust. 4 pkt 1."

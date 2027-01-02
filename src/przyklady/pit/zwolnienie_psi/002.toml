@@ -1,4 +1,4 @@
-opis = "Decyzja o wsparciu wszczęta i wydana w 2020 roku kończy się 28 lutego 2030 roku, czyli po 9 latach i 11 miesiącach, krócej niż 10 lat; program odmawia."
+opis = "Decyzja o wsparciu wszczęta i wydana 1 marca 2020 roku kończy się 28 lutego 2030 roku, czyli po 9 latach i 11 miesiącach; program odmawia."
 na_dzien = 2026-12-31
 brak = ["dzien_startu_pomocy", "dzien_utraty"]
 [cechy]
@@ -24,6 +24,22 @@ koszty = "200000.00"
 podatek_zwolniony = "19000.00"
 na_terenie_z_decyzji = true
 obejscie_prawa = false
+[[pominiete]]
+pole = "dzien_wszczecia"
+powod = "dzień wszczęcia wyznacza wersję przedziału czasu, a ten odczyt jest we fakcie z tym dniem"
+podstawy = []
+[[pominiete]]
+pole = "rodzaj_pomocy"
+powod = "rodzaj pomocy nie zmienia wyniku tego przykładu"
+podstawy = []
+[[pominiete]]
+pole = "pomoc_na_poczatek_roku"
+powod = "nie wchodzi do wyniku ani odmowy tego przykładu"
+podstawy = []
+[[pominiete]]
+pole = "miesiace"
+powod = "nie wchodzi do odmowy tego przykładu"
+podstawy = []
 [[okres]]
 id = "nowe_zasady"
 klucz = "pit.psi_nowe_zasady"
@@ -42,10 +58,24 @@ klucz = "rdzen.psi_czas_max"
 wartosc = "15"
 dzien = 2020-03-01
 podstawy = [3]
-[[pominiete]]
-pole = "rodzaj_pomocy"
-powod = "rodzaj pomocy nie zmienia przedziału czasu decyzji"
-podstawy = [1]
+[[fakt]]
+id = "ksiegi_lata"
+klucz = "rdzen.psi_przechowanie_ksiag"
+czesc = "lat_po"
+wartosc = "10"
+podstawy = [4]
+[[fakt]]
+id = "ksiegi_miesiac"
+klucz = "rdzen.psi_przechowanie_ksiag"
+czesc = "miesiac"
+wartosc = "12"
+podstawy = [4]
+[[fakt]]
+id = "ksiegi_dzien"
+klucz = "rdzen.psi_przechowanie_ksiag"
+czesc = "dzien"
+wartosc = "31"
+podstawy = [4]
 [[podstawa]]
 eli = "DU/1991/350"
 jednostka = "art. 21 ust. 1 pkt 63b"
@@ -58,10 +88,44 @@ cytat = "Przepisy art. 21 ust. 1 pkt 63b, ust. 5a, 5aa, 5caa i 5cb ustawy zmieni
 eli = "DU/2018/1162"
 jednostka = "art. 13 ust. 3"
 cytat = "Decyzję o wsparciu wydaje się na czas oznaczony, nie krótszy niż 10 lat i nie dłuższy niż 15."
+[[podstawa]]
+eli = "DU/2025/469"
+jednostka = "art. 19"
+cytat = "przechowują księgi i związane z ich prowadzeniem dokumenty do czasu upływu terminu przedawnienia roszczeń"
+[[rachunek]]
+krok = "czas_od"
+dzialanie = "przesun:LATA"
+z = ["dane.dzien_wydania", "fakt.czas_min"]
+wynik = 2030-03-01
+podstawy = [3]
+[[rachunek]]
+krok = "czas_do"
+dzialanie = "przesun:LATA"
+z = ["dane.dzien_wydania", "fakt.czas_max"]
+wynik = 2035-03-01
+podstawy = [3]
+[[rachunek]]
+krok = "czas_ok_od"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["dane.dzien_konca", "krok.czas_od"]
+wynik = false
+podstawy = []
+[[rachunek]]
+krok = "czas_ok_do"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.dzien_konca", "krok.czas_do"]
+wynik = true
+podstawy = []
+[[rachunek]]
+krok = "czas_ok"
+dzialanie = "ustal"
+z = ["krok.czas_ok_od", "krok.czas_ok_do"]
+wynik = false
+podstawy = [3]
 [odmowa]
 kod = "pit.psi_zly_czas"
 pole = "dzien_konca"
-z = ["dane.dzien_wszczecia", "dane.dzien_wydania", "dane.dzien_konca", "fakt.czas_min", "fakt.czas_max", "okres.nowe_zasady", "dane.miesiace.0.kwoty.przychod", "dane.pomoc_na_poczatek_roku", "dane.rodzaj_pomocy"]
+z = ["krok.czas_ok_od", "krok.czas_ok_do", "dane.dzien_konca"]
 podstawy = [3]
 [autor]
 sesja = "332-E41-PitZwolnienia"

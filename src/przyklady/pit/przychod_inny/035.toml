@@ -48,3 +48,17 @@ podstawy = []
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B11"
+dzien = 2027-01-02
+skrot = "4c6d4f3a1cd84363365fc9bbea00c808c3814d5d618bf98faaa4080830644d80"
+podstawy = ["DU/1991/350 art. 14 ust. 2 pkt 2"]
+rachunek = "Dzień otrzymania 2025-01-08 jest przed 9.01.2025; brak tekstu obowiązującego na ten dzień."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 14 ust. 2 pkt 2."

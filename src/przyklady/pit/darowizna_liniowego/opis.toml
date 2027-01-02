@@ -6,7 +6,7 @@ kwota = "kwota dokonanej darowizny, bez minusa, art. 30c ust. 2 pkt 4"
 dochod_po_stracie = "dochód po odliczeniu straty, przed składkami i darowizną, art. 30c ust. 2 i art. 9"
 
 [kwoty]
-limit = "Limit darowizny, 6 % dochodu po stracie"
+"darowizny.limit" = "Limit darowizny, 6 % dochodu po stracie"
 odliczenie = "Darowizna odliczona od dochodu"
 
 [ustalenia]

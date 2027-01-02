@@ -21,6 +21,7 @@ from eliczydlo.moduly.rdzen.podstawy import (
     KSH_158_1_1,
     KSH_161,
     KSH_163_5,
+    KSH_167_4,
     KSH_167_4_3,
     KSH_167_5_1,
     KSH_169_1,
@@ -113,8 +114,22 @@ def termin_zgloszenia(r: Rachunek, d: DaneTerminuZgloszenia) -> Obliczenie:
 
 
 def terminy_wpisu(r: Rachunek, d: DaneTerminowWpisu) -> Obliczenie:
-    r.termin("rdzen.termin_wkladow_s24", d.wpis, jako="termin_wkladow")
-    r.termin("rdzen.termin_oswiadczenia_wkladow", d.wpis, jako="termin_oswiadczenia")
+    match d.forma:
+        case FormaUmowy.S24:
+            r.termin("rdzen.termin_wkladow_s24", d.wpis, jako="termin_wkladow")
+            r.termin("rdzen.termin_oswiadczenia_wkladow", d.wpis, jako="termin_oswiadczenia")
+        case FormaUmowy.NOTARIALNA:
+            # Terminy wkładów i oświadczenia są tylko przy umowie przy wzorcu (art. 158 § 1(1), art. 167 § 4 KSH),
+            # więc przy akcie notarialnym nie ma ich wcale: w wyniku termin_wkladow i termin_oswiadczenia to None.
+            r.ustal(
+                "wklady_przy_wzorcu",
+                "Terminy wkładów dotyczą umowy przy wzorcu",
+                False,
+                "Przy akcie notarialnym nie ma terminu wniesienia wkładów ani oświadczenia zarządu.",
+                (KSH_158_1_1, KSH_167_4),
+            )
+        case _:
+            assert_never(d.forma)
     return r.wynik()
 
 

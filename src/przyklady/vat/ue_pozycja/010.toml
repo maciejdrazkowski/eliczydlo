@@ -1,5 +1,5 @@
 opis = "Brak rejestracji VAT UE: informacja nie powstaje."
-na_dzien = 2026-03-25
+na_dzien = 2026-02-28
 brak = ["numer_wazny"]
 
 [cechy]

@@ -137,3 +137,17 @@ przysluguje = true
 [autor]
 sesja = "265-E13-Pit-Wspolne"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B10"
+dzien = 2027-01-02
+skrot = "ddeae1ae4fa655ff2a0a52103f8ff0973bef28f5b788155805ca690c66c6a351"
+podstawy = ["DU/1991/350 art. 6 ust. 3a", "DU/1991/350 art. 6 ust. 11", "DU/1991/350 art. 6 ust. 12"]
+rachunek = "nierezydent: przychody w PL 75001.00 / 100000.00 = 0.75001 >= 0.75; certyfikat i wymiana = true"
+
+[sprawdzenie.ustalenia]
+"przysluguje" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 6 ust. 2; DU/1991/350 art. 6 ust. 4g; DU/1991/350 art. 6 ust. 8 pkt 1; DU/1991/350 art. 6 ust. 8 pkt 2. Tylko drugi rachunek podaje: DU/1991/350 art. 6 ust. 11; DU/1991/350 art. 6 ust. 12."

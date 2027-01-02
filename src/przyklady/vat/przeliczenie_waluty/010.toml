@@ -21,7 +21,7 @@ przeznaczenie = "PODSTAWA"
 id = "przed"
 klucz = "vat.kurs_nbp_dzien"
 czesc = "liczba"
-wartosc = "-1"
+wartosc = "1"
 podstawy = [1]
 
 [[podstawa]]

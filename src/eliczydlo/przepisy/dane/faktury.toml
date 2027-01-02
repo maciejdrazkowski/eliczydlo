@@ -183,7 +183,7 @@ gdzie_szukac = "ustawa o VAT, dział XIII, przepisy epizodyczne dotyczące faktu
 od = 2026-04-01
 do = 2026-12-31
 koniec = "uchylony"
-od_rodzaj = "przepis"
+od_rodzaj = "wprowadzony"
 od_podstawa = { eli = "DU/2004/535", jednostka = "art. 145m ust. 1" }
 podstawy = [{ eli = "DU/2004/535", jednostka = "art. 145m ust. 1" }, { eli = "DU/2004/535", jednostka = "art. 145m ust. 2" }]
 
@@ -197,7 +197,7 @@ gdzie_szukac = "ustawa o VAT, dział XIII, przepisy epizodyczne dotyczące faktu
 od = 2026-02-01
 do = 2026-12-31
 koniec = "uchylony"
-od_rodzaj = "przepis"
+od_rodzaj = "wprowadzony"
 od_podstawa = { eli = "DU/2004/535", jednostka = "art. 145n ust. 1" }
 podstawy = [{ eli = "DU/2004/535", jednostka = "art. 145n ust. 1 pkt 1" }, { eli = "DU/2004/535", jednostka = "art. 145n ust. 1 pkt 2" }]
 

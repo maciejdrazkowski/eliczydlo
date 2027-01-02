@@ -116,3 +116,21 @@ jest_przychodem = false
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B11"
+dzien = 2027-01-02
+skrot = "4c3735e58ab430cac6b8766e6c882cbb808a9bfd1202dac00b7f1ea3fa577c71"
+podstawy = ["DU/1991/350 art. 14 ust. 2 pkt 2", "DU/1991/350 art. 14 ust. 3 pkt 13"]
+rachunek = "10000.00 - 10000.00 = 0.00 (kwota od agencji wykonawczej z budżetu, art. 14 ust. 3 pkt 13; brak oświadczenia z art. 14 ust. 9 w terminie)"
+
+[sprawdzenie.wynik]
+"kwota" = "10000.00"
+"przychod" = "0.00"
+
+[sprawdzenie.ustalenia]
+"jest_przychodem" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 14 ust. 9; DU/1991/350 art. 45 ust. 1; DU/1997/926 art. 12 § 5. Tylko drugi rachunek podaje: DU/1991/350 art. 14 ust. 2 pkt 2; DU/1991/350 art. 14 ust. 3 pkt 13."

@@ -74,7 +74,7 @@ def _sprawdz(d: DanePrzekazania) -> None:
             kod="vat.przekazanie_kwota",
             komunikat="Wartość musi być większa od zera.",
             co_dalej="Podaj cenę zakupu albo koszt bez VAT.",
-            pole="wartosc",
+            pole="podstawa",
             przepisy=(_podstawa_przepis(d),),
         )
     if d.rodzaj in _TOWARY and d.prawo_do_odliczenia is None:

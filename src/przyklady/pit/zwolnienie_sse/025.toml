@@ -1,0 +1,53 @@
+opis = "Firma na ryczałcie nie ma dochodu, do którego zwolnienie się odnosi, więc program odmawia."
+na_dzien = 2026-12-31
+brak = ["dzien_startu_pomocy", "dzien_utraty"]
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "CZYNNY"
+[dane]
+dzien_wszczecia = 2020-03-01
+dzien_wydania = 2020-03-01
+dzien_konca = 2026-12-31
+rodzaj_pomocy = "INWESTYCJA"
+pomoc_na_poczatek_roku = "50000.00"
+[[dane.miesiace]]
+poczatek = 2026-12-01
+koniec = 2026-12-31
+w_okresie = true
+udzial_licznik = "1"
+udzial_mianownik = "1"
+[dane.miesiace.kwoty]
+przychod = "300000.00"
+koszty = "200000.00"
+podatek_zwolniony = "19000.00"
+na_terenie_z_decyzji = true
+obejscie_prawa = false
+[[pominiete]]
+pole = "dzien_wszczecia"
+powod = "zezwolenie SSE nie ma dnia wszczęcia; ten dzień nie wchodzi do wyniku"
+podstawy = []
+[[pominiete]]
+pole = "rodzaj_pomocy"
+powod = "rodzaj pomocy nie zmienia wyniku tego przykładu"
+podstawy = []
+[[pominiete]]
+pole = "pomoc_na_poczatek_roku"
+powod = "nie wchodzi do wyniku ani odmowy tego przykładu"
+podstawy = []
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 1 pkt 63a"
+cytat = "dochody podatników, z zastrzeżeniem ust. 5a–5cd, uzyskane z działalności gospodarczej prowadzonej na terenie specjalnej strefy ekonomicznej na podstawie zezwolenia"
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 5a"
+cytat = "Zwolnienia podatkowe, o których mowa w ust. 1 pkt 63a i 63b, przysługują podatnikowi wyłącznie odpowiednio z tytułu dochodów uzyskanych z działalności gospodarczej prowadzonej na terenie określonym w zezwoleniu"
+[odmowa]
+kod = "pit.zwolnienie_nie_na_ryczalcie"
+z = ["dane.dzien_wydania", "dane.dzien_konca", "dane.miesiace.0.poczatek"]
+podstawy = []
+[autor]
+sesja = "332-E41-PitZwolnienia"
+dzien = 2027-01-02

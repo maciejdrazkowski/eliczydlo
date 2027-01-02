@@ -18,7 +18,8 @@ class TrybZaliczek(Enum):
 class DaneWplaty:
     tryb: TrybZaliczek
     # Należna zaliczka za okres, z wyniku zaliczki na skali albo liniowym albo z zaliczki uproszczonej.
-    zaliczka: Decimal
+    # Brak wartości jest tylko poza zaliczkami uproszczonymi.
+    zaliczka: Decimal | None
     # Podatek od początku roku do końca okresu. Brak wartości jest tylko przy zaliczkach uproszczonych.
     podatek_od_poczatku_roku: Decimal | None
     wymagane_wczesniej: Decimal

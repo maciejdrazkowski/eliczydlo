@@ -88,3 +88,19 @@ jest_przychodem = false
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B11"
+dzien = 2027-01-02
+skrot = "f56ee5ce1dc25765b7388cea14ba92590ff77afd16ad2bf5572138678915f43e"
+podstawy = ["DU/1991/350 art. 14 ust. 2 pkt 8", "DU/1991/350 art. 11 ust. 2b"]
+rachunek = "800.00 - 800.00 = 0.00 -> 0.00"
+
+[sprawdzenie.wynik]
+"kwota" = "800.00"
+"odplatnosc" = "800.00"
+"nadwyzka" = "0.00"
+"przychod" = "0.00"
+
+[sprawdzenie.ustalenia]
+"jest_przychodem" = false

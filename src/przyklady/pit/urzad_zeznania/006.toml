@@ -5,7 +5,7 @@ brak = ["urzad_ostatni", "urzad_zagraniczny"]
 [cechy]
 forma = "SPOLKA_CYWILNA"
 ksiega = "KPIR"
-opodatkowanie = "U_WSPOLNIKOW"
+opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]

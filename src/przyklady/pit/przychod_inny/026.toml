@@ -39,3 +39,18 @@ podstawy = [1]
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B11"
+dzien = 2027-01-02
+skrot = "a566f73f399a37af6494d3619bfc196d2a981d1ed543b9a6aac660950f1865f0"
+podstawy = ["DU/1991/350 art. 14 ust. 2 pkt 7", "DU/1991/350 art. 14 ust. 2a"]
+rachunek = "Zwrot 3000.01 jest większy niż cała wierzytelność 3000.00."
+
+[sprawdzenie.odmowa]
+kod = "pit.wierzytelnosc_kwoty"
+pole = "kwota"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 14 ust. 2a."

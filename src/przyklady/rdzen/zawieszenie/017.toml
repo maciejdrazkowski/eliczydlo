@@ -39,7 +39,7 @@ cytat = "niewcześniej niż w dniu złożenia wniosku"
 
 [odmowa]
 kod = "rdzen.zawieszenie_przed_wnioskiem"
-pole = "od"
+pole = "dzien_wniosku"
 z = ["na_dzien", "dane.dzien_wniosku"]
 podstawy = [1]
 

@@ -116,17 +116,16 @@ z = ["dane.pozyczkodawca_z_raju"]
 wynik = true
 podstawy = [5]
 [[rachunek]]
-krok = "stopa_zmienna"
-dzialanie = "ustal"
-z = ["krok.stopa_wymagana", "dane.stopa_zmienna_co_3_miesiace"]
-wynik = true
-podstawy = [1, 6]
-[[rachunek]]
 krok = "uproszczenie"
 dzialanie = "ustal"
-z = ["krok.okres_w_granicy", "krok.poziom_w_granicy", "krok.bez_innych_oplat", "krok.oprocentowanie_z_obwieszczenia", "krok.pozyczkodawca_spoza_raju", "krok.stopa_zmienna"]
+z = ["krok.okres_w_granicy", "krok.poziom_w_granicy", "krok.bez_innych_oplat", "krok.oprocentowanie_z_obwieszczenia", "krok.pozyczkodawca_spoza_raju"]
 wynik = false
 podstawy = [1, 7]
+
+[[pominiete]]
+pole = "stopa_zmienna_co_3_miesiace"
+powod = "przed rokiem 2027 warunku stopy nie ma, pole nie wchodzi do rachunku"
+podstawy = [6]
 
 [ustalenia]
 okres_w_granicy = true
@@ -134,7 +133,6 @@ poziom_w_granicy = true
 bez_innych_oplat = false
 oprocentowanie_z_obwieszczenia = true
 pozyczkodawca_spoza_raju = true
-stopa_zmienna = true
 uproszczenie = false
 
 [autor]

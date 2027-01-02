@@ -76,3 +76,14 @@ kod = "ksiegi.dowod_zastepczy_pytanie"
 pole = "zakup_vat_lub_metale"
 z = ["dane.polecenie.rodzaj_dowodu"]
 podstawy = [1]
+
+[sprawdzenie]
+sesja = "B05"
+dzien = 2027-01-02
+skrot = "ba053f7e7606d98df85f7626ffb579e98eb2e5a970b32d63b29b489fb5df70ae"
+podstawy = ["DU/1994/591 art. 20 ust. 4"]
+rachunek = "Rodzaj ZASTEPCZY z uzasadnieniem; brak odpowiedzi, czy zakup VAT lub skup metali."
+
+[sprawdzenie.odmowa]
+kod = "ksiegi.dowod_zastepczy_pytanie"
+pole = "zakup_vat_lub_metale"

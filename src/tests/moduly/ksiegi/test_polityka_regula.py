@@ -89,7 +89,7 @@ def test_7_5_zoo_rezygnuje_z_ostroznosci_odmawia() -> None:
     with pytest.raises(Odmowa) as blad:
         _ostroznosc(rezygnuje=True)
     assert blad.value.kod == "ksiegi.ostroznosc_wymagana"
-    assert blad.value.pole == "rezygnacja_z_ostroznosci"
+    assert blad.value.pole == "rezygnuje"
 
 
 def test_7_6_jdg_rezygnuje_bez_kategorii_jest_warunkowo() -> None:

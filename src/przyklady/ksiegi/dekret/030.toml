@@ -129,3 +129,14 @@ kod = "ksiegi.mieszane_znaki"
 pole = "pozycje"
 z = ["krok.najmniejsza", "krok.najwieksza"]
 podstawy = [1]
+
+[sprawdzenie]
+sesja = "B05"
+dzien = 2027-01-02
+skrot = "4c5629043bf2810b12a5b91ced3d67788e01c21a54905d0d6cdb3600ecdfab39"
+podstawy = ["DU/1994/591 art. 25 ust. 1 pkt 2"]
+rachunek = "Pozycje 402 WN +1000,00 i 402 WN -100,00 oraz 210 MA 900,00: znaki dodatnie i ujemne w jednym zapisie; suma WN 900,00 = MA 900,00."
+
+[sprawdzenie.odmowa]
+kod = "ksiegi.mieszane_znaki"
+pole = "pozycje"

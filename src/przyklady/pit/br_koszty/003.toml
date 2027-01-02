@@ -18,6 +18,11 @@ koszty = [
   { id = "3", rodzaj = "USLUGI_CBR", kwota = "500.00", czesc_br = "1", calosc = "1", zwrocono = "0.00", w_zwolnieniu = false, odliczony_inaczej = false, badania_podstawowe = false, umowa_z_uczelnia = false, w_statusie_cbr = true, udzial_licznik = "1", udzial_mianownik = "1" },
 ]
 
+[[pominiete]]
+pole = "pomoc_wykluczona"
+powod = "Pomoc nie wyklucza odliczeń (false), więc ta odpowiedź nie zmienia kwot w rachunku."
+podstawy = []
+
 [[fakt]]
 id = "podwyzszony"
 klucz = "pit.br_limit_podwyzszony"
@@ -45,6 +50,13 @@ cytat = "200 % kosztów, o których mowa w ust. 2–3a"
 eli = "DU/1991/350"
 jednostka = "art. 26e ust. 3c"
 cytat = "nie może przekroczyć 10 % przychodów podatnika"
+
+[[rachunek]]
+krok = "msp"
+dzialanie = "przyjmij"
+z = ["dane.msp"]
+wynik = true
+podstawy = []
 
 [[rachunek]]
 krok = "koszt.1.czesc_razy"

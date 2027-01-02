@@ -61,3 +61,17 @@ cytat = "niedłużej jednak niż dwanaście kolejnych miesięcy kalendarzowych"
 eli = "DU/1992/86"
 jednostka = "art. 8 ust. 3"
 cytat = "Okres ten nie może być krótszy niż dwanaście i dłuższy niż dwadzieścia trzy kolejne miesiące kalendarzowe."
+
+[sprawdzenie]
+sesja = "B04"
+dzien = 2027-01-02
+skrot = "a85e3efeb400254311c82495d458f22fa7a4bc5428037ea71f4f40ab15b80cb8"
+podstawy = ["DU/1992/86 art. 8 ust. 1"]
+rachunek = "ZWYKLY 2026-01-01 do 2026-12-31: rok kalendarzowy (art. 8 ust. 1); opodatkowanie ryczałtem od dochodów spółek nie zmienia art. 8."
+
+[sprawdzenie.ustalenia]
+"rok_poprawny" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 8 ust. 2; DU/1992/86 art. 8 ust. 3."

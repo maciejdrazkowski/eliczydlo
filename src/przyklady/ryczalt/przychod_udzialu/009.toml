@@ -35,3 +35,17 @@ podstawy = []
 [autor]
 sesja = "173-E5-PrzykladyRyczaltZus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B14"
+dzien = 2027-01-02
+skrot = "2c9069d25177df331b315cdb857003f3f36f662628221979c4d555b5b27f647e"
+podstawy = ["DU/1998/930 art. 6 ust. 1"]
+rachunek = "Spółka z o.o. na CIT: przychodu z udziału nie liczy się w ryczałcie."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.spolka_zoo"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 6 ust. 1."

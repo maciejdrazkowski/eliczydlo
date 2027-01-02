@@ -214,3 +214,22 @@ podstawy = []
 [autor]
 sesja = "174-E6-PrzykladyOrdKsiegi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B07"
+dzien = 2027-01-02
+skrot = "480d3e5a1714e974313dda309090f5e0504939704f07b027f6abb6b4600001ca"
+podstawy = ["DU/1997/926 art. 62 § 1"]
+rachunek = "Wskazany CIT, a zaległości w CIT brak: art. 62 § 1 zd. 2 (najwcześniejsza zaległość spośród wszystkich): B 500 w całości, A 700; nadwyżka 0.00."
+
+[sprawdzenie.wynik]
+"na_koszty" = "0"
+"nadwyzka" = "0"
+"na_naleznosc@A" = "700"
+"na_odsetki@A" = "0"
+"na_naleznosc@B" = "500"
+"na_odsetki@B" = "0"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 55 § 2; DU/1997/926 art. 62 § 1a; DU/1997/926 art. 63 § 3. Tylko drugi rachunek podaje: DU/1997/926 art. 62 § 1."

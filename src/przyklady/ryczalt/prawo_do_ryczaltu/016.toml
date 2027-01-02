@@ -60,3 +60,18 @@ podstawy = [1]
 [autor]
 sesja = "208-R1-PrzykladyRyczalt"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B14"
+dzien = 2027-01-02
+skrot = "627a30745598cfaff34b902f156ae91b76163438e20e3c3fa7548c5b0b414f7f"
+podstawy = ["DU/1998/930 art. 6 ust. 4 pkt 1", "DU/1998/930 art. 4 ust. 2"]
+rachunek = "Brak kursu euro: limitu w złotych nie da się obliczyć."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.brak_kursu"
+pole = "kurs"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 6 ust. 4 pkt 1."

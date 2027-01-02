@@ -1,0 +1,27 @@
+opis = "Spółka z o.o.: IP Box rozlicza spółka w module CIT, program odmawia."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+prawa = [
+  { id = "1", mozna_ustalic = true, utracone = false, czesci = [ { przychod = "100000.00", koszt = "40000.00", udzial_licznik = "1", udzial_mianownik = "1" } ], nexus_a = "1.00", nexus_b = "0.00", nexus_c = "0.00", nexus_d = "0.00", br_biezace = "0.00", straty = [  ], br_reszty = [  ] },
+]
+
+[[pominiete]]
+pole = "prawa"
+powod = "Przy tej formie program odmawia przed rachunkiem, więc dane prawa nie wchodzą do obliczeń."
+podstawy = []
+
+[odmowa]
+kod = "pit.ip_box_spolka"
+z = []
+podstawy = []
+
+[autor]
+sesja = "330-E39-PitBR"
+dzien = 2027-01-02

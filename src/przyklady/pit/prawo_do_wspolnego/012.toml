@@ -124,3 +124,17 @@ przysluguje = false
 [autor]
 sesja = "265-E13-Pit-Wspolne"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B10"
+dzien = 2027-01-02
+skrot = "abf251121ae827362b79f041426c3f46a90b632bf20a97489703750c204d89e9"
+podstawy = ["DU/1991/350 art. 6 ust. 4c pkt 3"]
+rachunek = "dziecko ur. 2001-01-01 ukończy 25 lat 2026-01-01: brak dni w roku 2026 poniżej 25 lat"
+
+[sprawdzenie.ustalenia]
+"przysluguje" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 6 ust. 4c; DU/1991/350 art. 6 ust. 4e; DU/1991/350 art. 6 ust. 4f; DU/2003/1268 art. 6 ust. 1; MP/2026/220 pkt 1 lit. a."

@@ -32,3 +32,13 @@ podstawy = []
 [autor]
 sesja = "303-E23-CitEst4"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B04"
+dzien = 2027-01-02
+skrot = "a509802b461edf6edc7a7dcebd6cc4bc334d1a19921e46accc47a28720e9bb90"
+podstawy = []
+rachunek = "Dzień 2026-03-17 jest przed najstarszym przeczytanym tekstem DU/1992/86 (DU-2026-554-U, stan 2026-03-18), więc stanu prawnego nie ma."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"

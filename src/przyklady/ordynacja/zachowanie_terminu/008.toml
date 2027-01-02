@@ -50,3 +50,14 @@ dzien = 2027-01-02
 [ustalenia]
 zachowany = false
 dzien_pisma = 2026-04-28
+
+[sprawdzenie]
+sesja = "B07"
+dzien = 2027-01-02
+skrot = "d26f6def66d83ccad989b9d2ff171725013077944f7bb32d19d7288e24473292"
+podstawy = ["DU/1997/926 art. 12 § 6"]
+rachunek = "KURIER: dotarło do urzędu 2026-04-28 > termin 2026-04-27; termin niezachowany."
+
+[sprawdzenie.ustalenia]
+"zachowany" = false
+"dzien_pisma" = 2026-04-28

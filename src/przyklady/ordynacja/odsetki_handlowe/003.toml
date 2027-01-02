@@ -27,21 +27,21 @@ id = "rok_2025"
 klucz = "rdzen.dni_roku_odsetek"
 wartosc = "365"
 dzien = 2025-12-31
-podstawy = [8]
+podstawy = [7]
 
 [[fakt]]
 id = "stopa_1"
 klucz = "ordynacja.odsetki_handlowe"
 wartosc = "0.14"
 dzien = 2026-01-01
-podstawy = [5, 9]
+podstawy = [5, 8]
 
 [[fakt]]
 id = "rok_2026"
 klucz = "rdzen.dni_roku_odsetek"
 wartosc = "365"
 dzien = 2026-01-01
-podstawy = [10]
+podstawy = [9]
 
 [[podstawa]]
 eli = "DU/2013/403"
@@ -50,7 +50,7 @@ cytat = "Przepisy ustawy stosuje się do transakcji handlowych, których wyłąc
 
 [[podstawa]]
 eli = "DU/2013/403"
-jednostka = "art. 7 ust. 1 pkt 1"
+jednostka = "art. 8 ust. 1 pkt 1"
 cytat = "wierzyciel spełnił swoje świadczenie"
 
 [[podstawa]]
@@ -72,11 +72,6 @@ cytat = "odsetki w wysokości równej sumie stopy referencyjnej Narodowego Banku
 eli = "MP/2025/602"
 jednostka = "pkt 2"
 cytat = "15,25 % w stosunku rocznym"
-
-[[podstawa]]
-eli = "DU/2013/403"
-jednostka = "art. 7 ust. 1"
-cytat = "za okres od dnia wymagalności świadczenia pieniężnego do dnia zapłaty"
 
 [[podstawa]]
 eli = "MP/2025/602"
@@ -112,7 +107,7 @@ krok = "licznik_0"
 dzialanie = "iloczyn"
 z = ["dane.odcinki.0.kwota", "fakt.stopa_0", "krok.dni_0"]
 wynik = "5566.2500"
-podstawy = [7]
+podstawy = [4]
 
 [[rachunek]]
 krok = "dni_1"
@@ -126,7 +121,7 @@ krok = "licznik_1"
 dzialanie = "iloczyn"
 z = ["dane.odcinki.1.kwota", "fakt.stopa_1", "krok.dni_1"]
 wynik = "5110.00"
-podstawy = [7]
+podstawy = [4]
 
 [[rachunek]]
 krok = "licznik_rok_2025"

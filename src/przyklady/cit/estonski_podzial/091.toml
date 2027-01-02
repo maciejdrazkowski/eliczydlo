@@ -53,3 +53,17 @@ podstawy = []
 [autor]
 sesja = "300-E20-CitEst1"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B01"
+dzien = 2027-01-02
+skrot = "7c5873b0d8514e9620e371a02b874f687741aba017f1ab0631234cb9c1a9dfb2"
+podstawy = ["DU/1992/86 art. 3 ust. 1"]
+rachunek = "Forma spoza CIT: brak wyniku."
+
+[sprawdzenie.odmowa]
+kod = "cit.nie_podatnik"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1992/86 art. 3 ust. 1."

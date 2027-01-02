@@ -1,5 +1,5 @@
 opis = "WDT trójstronna 900,00 trafia do informacji ze znacznikiem 2."
-na_dzien = 2026-03-25
+na_dzien = 2026-02-28
 
 [cechy]
 forma = "JDG"
@@ -25,7 +25,7 @@ cytat = "wewnątrzwspólnotowych dostawach towarów w rozumieniu art. 13 ust. 1 
 [[podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 100 ust. 9"
-cytat = "informacja podsumowująca powinna dodatkowo zawierać adnotację"
+cytat = "W przypadku transakcji, o której mowa w art. 136, informacja podsumowująca powinna dodatkowo zawierać"
 
 [[rachunek]]
 krok = "wykazac"

@@ -78,13 +78,13 @@ def test_korekta_1_kwoty_tylko_dodatnie_sa_dopuszczone() -> None:
 def test_korekta_2_zero_i_dodatnia_daje_odmowe_mieszanych_znakow() -> None:
     blad = _korekta_odmowa("0.00", "0.01")
     assert blad.kod == "ksiegi.korekta_mieszane_znaki"
-    assert blad.pole == "pozycje"
+    assert blad.pole == "najmniejsza"
 
 
 def test_korekta_3_ujemna_i_zero_daje_odmowe_mieszanych_znakow() -> None:
     blad = _korekta_odmowa("-0.01", "0.00")
     assert blad.kod == "ksiegi.korekta_mieszane_znaki"
-    assert blad.pole == "pozycje"
+    assert blad.pole == "najmniejsza"
 
 
 def test_korekta_4_kwoty_tylko_ujemne_sa_dopuszczone() -> None:
@@ -96,7 +96,7 @@ def test_korekta_4_kwoty_tylko_ujemne_sa_dopuszczone() -> None:
 def test_korekta_5_ujemna_i_dodatnia_daje_odmowe_mieszanych_znakow() -> None:
     blad = _korekta_odmowa("-0.01", "0.01")
     assert blad.kod == "ksiegi.korekta_mieszane_znaki"
-    assert blad.pole == "pozycje"
+    assert blad.pole == "najmniejsza"
 
 
 def test_korekta_9_pierwszy_dzien_okna_liczy_jak_przyklad_1() -> None:

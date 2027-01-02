@@ -19,12 +19,16 @@ from eliczydlo.moduly.ordynacja.podstawy_e_us import (
     KAS_35CB_3,
     KAS_35CC_1,
     KAS_35CC_3,
+    OP_12_1,
+    OP_193A_1,
     OP_193A_1A_1,
+    OP_274_2,
+    OP_46,
 )
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno, dzien_po
 from eliczydlo.silnik.podstawa import Podstawa
-from eliczydlo.silnik.rachunek import Rachunek
+from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.wybor import Gdy, Wiersz, Wybor
 
@@ -32,16 +36,18 @@ KODY_ODMOW: tuple[str, ...] = ("ordynacja.brak_doreczenia_korekty",)
 
 # Przepisy o pismach automatycznych w e-US obowiązują od 1.01.2027, bo art. 35ca mówi o podatnikach.
 _OD_AUTOMATU = date(2027, 1, 1)
-# Żądanie JPK obowiązuje od nowelizacji z 21.04.2026.
-_OD_JPK = date(2026, 4, 21)
+# Żądanie JPK: art. 193a § 1 i § 1a pkt 1 są w tekście ze stanem 17.12.2024 (najstarszym w akty.toml). Nowelizacja z 21.04.2026 zmieniła § 1a pkt 2, nie pkt 1.
+_OD_JPK = date(2024, 12, 17)
 
 
 def pismo_automatyczne(r: Rachunek, d: DanePismaAutomatycznego) -> Obliczenie:
+    # Okres pism automatycznych zaczyna się 1.01.2027 (art. 46 DU/2026/1098). Odczyt zostaje w śladzie.
+    r.obowiazuje("ordynacja.pisma_automatyczne", jako="pisma")
     if d.odrzucono or d.zlozono_inaczej:
         # Odrzucone albo złożone inaczej pismo nie jest zaakceptowane, bez względu na dane.
         r.ustal(
             "zaakceptowane", "Pismo zaakceptowane", False,
-            "Pismo odrzucono albo złożono inaczej.", (KAS_35CA_6,),
+            "Pismo odrzucono albo złożono inaczej.", (KAS_35CA_6, OP_46),
         )
         return r.wynik()
     if d.zatwierdzono is not None:
@@ -52,12 +58,12 @@ def pismo_automatyczne(r: Rachunek, d: DanePismaAutomatycznego) -> Obliczenie:
     else:
         r.ustal(
             "zaakceptowane", "Pismo zaakceptowane", False,
-            "Brakuje danych do automatycznej akceptacji.", (KAS_35CA_4,),
+            "Brakuje danych do automatycznej akceptacji.", (KAS_35CA_4, OP_46),
         )
         r.ustal("uwaga", "Uwaga", "Złóż to pismo samodzielnie.", "Pismo bez pełnych danych.", (KAS_35CA_4,))
         return r.wynik()
     r.ustal("zlozone_dnia", "Dzień złożenia pisma", zlozone, "Dzień złożenia według przepisu.", (przepis,))
-    r.ustal("zaakceptowane", "Pismo zaakceptowane", True, "Pismo złożono automatycznie albo po zatwierdzeniu.", (przepis,))
+    r.ustal("zaakceptowane", "Pismo zaakceptowane", True, "Pismo złożono automatycznie albo po zatwierdzeniu.", (przepis, OP_46))
     return r.wynik()
 
 
@@ -67,16 +73,17 @@ def wplata_po_akceptacji(r: Rachunek, d: DaneWplatyPoAkceptacji) -> Obliczenie:
     if d.doreczono_informacje is not None:
         zaplac_do = r.termin("ordynacja.wplata_po_informacji", d.doreczono_informacje, jako="zaplac_do").dzien
     zaplacono = d.zaplacono
-    # Wpłata po terminie płatności, a przed końcem terminu z informacji, albo przed samą informacją, nie ma odsetek.
-    bez = zaplacono is not None and zaplacono > d.termin_platnosci and (zaplac_do is None or zaplacono <= zaplac_do)
+    # Zapłata do końca terminu z informacji, a gdy informacji nie ma, także przed nią, nie rodzi odsetek za zwłokę (art. 35cc ust. 3).
+    bez = zaplacono is not None and (zaplac_do is None or zaplacono <= zaplac_do)
     r.ustal(
         "bez_odsetek", "Wpłata bez odsetek", bez,
-        "Zapłata po terminie płatności i w terminie z informacji albo przed nią.", (KAS_35CC_3,),
+        "Zapłata w terminie z informacji albo przed nią.", (KAS_35CC_3,),
     )
-    if zaplacono is not None and bez:
+    # Okres zaczyna się dnia po terminie płatności, więc zapłata w tym dniu albo wcześniej okresu nie ma.
+    if bez and zaplacono is not None and zaplacono > d.termin_platnosci:
         r.ustal(
             "bez_odsetek_od", "Pierwszy dzień bez odsetek", dzien_po(d.termin_platnosci),
-            "Dzień po terminie płatności.", (KAS_35CC_3,),
+            "Dzień po terminie płatności.", (KAS_35CC_3, OP_12_1),
         )
         r.ustal("bez_odsetek_do", "Ostatni dzień bez odsetek", zaplacono, "Dzień zapłaty.", (KAS_35CC_3,))
     return r.wynik()
@@ -91,8 +98,12 @@ def korekta_organu(r: Rachunek, d: DaneKorektyOrganu) -> Obliczenie:
         do, przepis = d.wlasna_korekta, KAS_35CB_3
     else:
         sprzeciw = r.termin("ordynacja.sprzeciw_od_korekty", d.doreczono_korekte, jako="sprzeciw").dzien
-        # Gdy są obie daty, liczy się własna korekta złożona przed doręczeniem korekty organu.
-        if d.wlasna_korekta is not None and d.wlasna_korekta < d.doreczono_korekte:
+        # Gdy są obie daty, liczy się własna korekta złożona przed doręczeniem korekty organu (ust. 3).
+        przed_doreczeniem = d.wlasna_korekta is not None and r.porownaj_dni(
+            "przed_doreczeniem", "Własna korekta przed doręczeniem korekty organu",
+            d.wlasna_korekta, Relacja.MNIEJSZE, d.doreczono_korekte, (KAS_35CB_3,),
+        )
+        if przed_doreczeniem:
             do, przepis = d.wlasna_korekta, KAS_35CB_3
         else:
             do, przepis = sprzeciw, KAS_35CB_2
@@ -102,7 +113,7 @@ def korekta_organu(r: Rachunek, d: DaneKorektyOrganu) -> Obliczenie:
             "Podaj dzień doręczenia informacji o korekcie albo dzień własnej korekty.",
             "Dzień jest w poświadczeniu doręczenia.",
             pole="doreczono_korekte",
-            przepisy=(KAS_35CB_2,),
+            przepisy=(OP_274_2,),
         )
     bez = do >= od
     r.ustal(
@@ -110,7 +121,7 @@ def korekta_organu(r: Rachunek, d: DaneKorektyOrganu) -> Obliczenie:
         "Okres bez odsetek od dnia po terminie płatności do końca sprzeciwu albo własnej korekty.", (przepis,),
     )
     if bez:
-        r.ustal("bez_odsetek_od", "Pierwszy dzień bez odsetek", od, "Dzień po terminie płatności.", (KAS_35CB_2,))
+        r.ustal("bez_odsetek_od", "Pierwszy dzień bez odsetek", od, "Dzień po terminie płatności.", (przepis, OP_12_1))
         r.ustal("bez_odsetek_do", "Ostatni dzień bez odsetek", do, "Koniec sprzeciwu albo własnej korekty.", (przepis,))
     return r.wynik()
 
@@ -120,7 +131,7 @@ def zadanie_jpk(r: Rachunek, d: DaneZadaniaJpk) -> Obliczenie:
     moze = d.prowadzone_programem and d.dokument is not DokumentZadany.FAKTURA_KSEF
     r.ustal(
         "moze_zadac", "Organ może żądać dokumentu w JPK", moze,
-        "Dokument prowadzony programem, który nie jest fakturą w KSeF.", (OP_193A_1A_1,),
+        "Dokument prowadzony programem, który nie jest fakturą w KSeF.", (OP_193A_1, OP_193A_1A_1),
     )
     return r.wynik()
 

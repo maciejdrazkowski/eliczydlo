@@ -60,3 +60,19 @@ powod_wylaczenia = "Towary akcyzowe, oprócz energii elektrycznej, wyrobów tyto
 [autor]
 sesja = "205-V1-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B16"
+dzien = 2027-01-02
+skrot = "3ae913b1c687cc5c13a38a026fc6aa42d20a1c5f8daed4b3264c27343b8328f1"
+podstawy = ["DU/2004/535 art. 113 ust. 1", "DU/2004/535 art. 113 ust. 13 pkt 1 lit. b"]
+rachunek = "na 2027-06-30 czynność C1 AKCYZA obowiązuje od 2027-06-01 do 2027-12-31: zwolnienie nie przysługuje od 2027-06-01 (art. 113 ust. 13 pkt 1 lit. b)."
+
+[sprawdzenie.ustalenia]
+"zwolnienie_dostepne" = false
+"pierwszy_dzien_bez_zwolnienia" = 2027-06-01
+"powod_wylaczenia" = "Towary akcyzowe, oprócz energii elektrycznej, wyrobów tytoniowych i samochodów osobowych będących środkami trwałymi"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 113 ust. 13. Tylko drugi rachunek podaje: DU/2004/535 art. 113 ust. 1; DU/2004/535 art. 113 ust. 13 pkt 1 lit. b."

@@ -20,12 +20,17 @@ koszty = [
 kod = "pit.br_brak_msp"
 pole = "msp"
 z = ["dane.msp"]
-podstawy = [1]
+podstawy = [1, 2]
 
 [[podstawa]]
 eli = "DU/1991/350"
 jednostka = "art. 26e ust. 7 pkt 1"
 cytat = "w przypadku gdy podatnik, o którym mowa w ust. 3a, jest mikroprzedsiębiorcą, małym lub średnim przedsiębiorcą"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26e ust. 7 pkt 2"
+cytat = "w przypadku pozostałych podatników, o których mowa w ust. 3a"
 
 [autor]
 sesja = "171-E3-PrzykladyPitA"

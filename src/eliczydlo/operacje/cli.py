@@ -211,27 +211,42 @@ def _dodaj_operacje(polecenia: argparse._SubParsersAction[argparse.ArgumentParse
     _dodaj_pola(parser, op)
 
 
-def _dodaj_pola(parser: argparse.ArgumentParser, op: OperacjaRejestru) -> None:
+def _opcje_pol(op: OperacjaRejestru) -> tuple[tuple[str, PoleWejscia, object], ...]:
+    # Opcja idzie pod nazwą pola. Pojedyncza dataklasa (np. adres) rozwija się do opcji `adres.<pole>`,
+    # a lista pozycji idzie tylko przez --dane, bo jedna opcja nie opisze listy.
     typy = typy_pol(op.polecenie)
-    wiele = _pole_wiele(op)
+    wynik: list[tuple[str, PoleWejscia, object]] = []
     for pole in op.pola:
         typ = _bez_braku(typy.get(pole.nazwa))
         if typing.get_origin(typ) is tuple:
-            # Pozycje idą tylko przez --dane, bo jedna opcja nie opisze listy
             continue
+        if pole.pozycje:
+            typy_podpol = typy_pol(typing.cast("type", typ))
+            for sub in pole.pozycje:
+                podtyp = _bez_braku(typy_podpol.get(sub.nazwa))
+                if typing.get_origin(podtyp) is not tuple:
+                    wynik.append((f"{pole.nazwa}.{sub.nazwa}", sub, podtyp))
+        else:
+            wynik.append((pole.nazwa, pole, typ))
+    return tuple(wynik)
+
+
+def _dodaj_pola(parser: argparse.ArgumentParser, op: OperacjaRejestru) -> None:
+    wiele = _pole_wiele(op)
+    for nazwa, pole, typ in _opcje_pol(op):
         pomoc = pole.etykieta + (f" ({pole.podpowiedz})" if pole.podpowiedz else "")
         if isinstance(typ, type) and issubclass(typ, Enum):
             # Wybór przyjmuje nazwę członka, więc pomoc podaje tę samą pisownię
             pomoc += ": " + ", ".join(wartosc.name for wartosc in typ)
         if pole.poufne:
             # Pole poufne nie ma opcji w pomocy: wartość wolno podać tylko przez pytanie bez echa
-            parser.add_argument(_flaga(pole.nazwa), dest=_dest(pole.nazwa), help=argparse.SUPPRESS)
+            parser.add_argument(_flaga(nazwa), dest=_dest(nazwa), help=argparse.SUPPRESS)
             continue
         parser.add_argument(
-            _flaga(pole.nazwa),
-            dest=_dest(pole.nazwa),
-            metavar=pole.nazwa.upper(),
-            action="append" if pole.nazwa == wiele else "store",
+            _flaga(nazwa),
+            dest=_dest(nazwa),
+            metavar=nazwa.upper(),
+            action="append" if nazwa == wiele else "store",
             help=_bez_procentow(pomoc),
         )
 
@@ -821,8 +836,7 @@ def _zbierz_pola(ns: argparse.Namespace, op: OperacjaRejestru) -> _Podane:
     pole_wiele = _pole_wiele(op)
     pliki: dict[str, Plik] = {}
     wiele: tuple[str, ...] = ()
-    for pole in op.pola:
-        nazwa = pole.nazwa
+    for nazwa, pole, _ in _opcje_pol(op):
         # Wartość z --dane przepadłaby po cichu, bo te pola biorą dane z opcji albo z pytania
         if nazwa in teksty and pole.poufne:
             raise _BladSkladni(f"pole poufne {nazwa} podaje się pytaniem bez echa, a nie w --dane")

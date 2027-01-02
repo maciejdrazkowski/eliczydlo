@@ -47,3 +47,16 @@ jest_kosztem = false
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B12"
+dzien = 2027-01-02
+skrot = "a5f5fa658f22a460fc02acf49d360ec5c42604617278d3d3306d700b890aaac2"
+podstawy = ["DU/1991/350 art. 23 ust. 1 pkt 19"]
+rachunek = "1000.00 (rodzaj KARA_ZA_WADY_LUB_ZWLOKE wyłączony); pkt 19 wyłącza → koszt 0.00"
+
+[sprawdzenie.wynik]
+"koszt" = "0.00"
+
+[sprawdzenie.ustalenia]
+"jest_kosztem" = false

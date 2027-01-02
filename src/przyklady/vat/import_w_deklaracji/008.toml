@@ -39,11 +39,11 @@ cytat = "Podatnik zarejestrowany jako podatnik VAT czynny może rozliczyć kwot�
 [[podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 33a ust. 6a pkt 1"
-cytat = "w terminie 4 miesięcy, licząc od miesiąca następującego po miesiącu, w którym powstał obowiązek podatkowy z tytułu importu tych towarów"
+cytat = "może dokonać korekty deklaracji podatkowej w terminie 4 miesięcy, licząc od miesiąca"
 [[podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 33a ust. 2 pkt 1"
-cytat = "wydanych niewcześniej niż 6 miesięcy przed dokonaniem importu"
+cytat = "wydanych nie wcześniej niż 6 miesięcy przed dokonaniem importu"
 
 [[rachunek]]
 krok = "dokumenty"

@@ -15,5 +15,4 @@ ostatni_dzien = "Ostatni dzień złożenia i zapłaty"
 w_terminie = "Czy zeznanie złożono w terminie"
 
 [odmowy]
-"pit.zeznanie_zlozone_przed_koncem_roku" = "zeznanie złożono przed końcem roku podatkowego, którego dotyczy"
 "przepisy.brak_reguly" = "termin wypada przed 1.04.2026, kiedy reguła terminu jeszcze nie obowiązuje"

@@ -39,21 +39,14 @@ krok = "korekta_wymagana"
 dzialanie = "ustal"
 z = ["dane.podstawa_deklarowana", "krok.prog_nieprzekroczony"]
 wynik = true
-podstawy = [1, 4]
+podstawy = [1]
 
 [[rachunek]]
 krok = "raport_korygujacy"
 dzialanie = "ustal"
 z = ["dane.tylko_deklaracja"]
 wynik = true
-podstawy = [4, 5]
-
-[[rachunek]]
-krok = "po_kontroli"
-dzialanie = "ustal"
-z = ["dane.przyczyna"]
-wynik = false
-podstawy = [3]
+podstawy = [3, 4]
 
 [[rachunek]]
 krok = "zus.termin_korekty"
@@ -84,11 +77,6 @@ cytat = "Nie koryguje się danych podanych w imiennym raporcie miesięcznym w pr
 eli = "DU/1998/887"
 jednostka = "art. 41 ust. 7a"
 cytat = "Płatnik składek jest obowiązany złożyć imienny raport miesięczny korygujący, o którym mowa w ust. 6, w terminie 7 dni od dnia stwierdzenia nieprawidłowości we własnym zakresie lub otrzymania zawiadomienia o stwierdzeniu nieprawidłowości przez Zakład"
-
-[[podstawa]]
-eli = "DU/1998/887"
-jednostka = "art. 41 ust. 7b pkt 2"
-cytat = "imienny raport miesięczny korygujący powinien być złożony niepóźniej niż w terminie 30 dni od dnia otrzymania protokołu kontroli"
 
 [[podstawa]]
 eli = "DU/1998/887"

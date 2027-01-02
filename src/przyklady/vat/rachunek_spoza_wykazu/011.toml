@@ -19,15 +19,33 @@ rachunek_banku_z_informacja = false
 zlecenie = 2027-03-01
 pierwsza_zaplata = 2027-03-01
 
-[[pominiete]]
-pole = "wartosc_transakcji"
-powod = "Art. 117ba § 1 Ordynacji nie ma progu kwotowego; kwota nie zmienia skutku."
-podstawy = [1]
+[[fakt]]
+id = "prog"
+klucz = "pit.platnosc_prog_rachunku"
+wartosc = "15000"
+podstawy = [3]
 
 [[podstawa]]
 eli = "DU/1997/926"
 jednostka = "art. 117ba § 3 pkt 5"
 cytat = "wynika z faktury dokumentującej czynności z tytułu wewnątrzwspólnotowego nabycia towarów, importu towarów, importu usług lub dostawy towarów rozliczanej przez nabywcę"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 117ba § 3 pkt 1"
+cytat = "wynika z transakcji innej niż określona w art. 19 ustawy z dnia 6 marca 2018 r."
+
+[[podstawa]]
+eli = "DU/2018/646"
+jednostka = "art. 19 pkt 2"
+cytat = "jednorazowa wartość transakcji, bez względu na liczbę wynikających z niej płatności, przekracza 15 000 zł lub równowartość tej kwoty"
+
+[[rachunek]]
+krok = "do_progu"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.wartosc_transakcji", "fakt.prog"]
+wynik = false
+podstawy = [2]
 
 [[rachunek]]
 krok = "ryzyko"

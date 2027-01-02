@@ -1,0 +1,12 @@
+pytanie = "Czy w tym dniu wolno jeszcze użyć kodu PKD 2007 zamiast PKD 2025 w działalności, której dotyczy przykład?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+zmiana_wpisu = "JDG: dzień zmiany wpisu w CEIDG, gdy zmienia przedmiot działalności według PKD. Spółka: dzień wniosku o zmianę przedmiotu działalności. Bez zmiany brak."
+
+[kwoty]
+
+[ustalenia]
+wolno = "czy wolno użyć kodu PKD 2007 w dniu przykładu"
+
+[odmowy]

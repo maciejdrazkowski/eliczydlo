@@ -52,3 +52,16 @@ miesci_sie = true
 [autor]
 sesja = "208-R1-PrzykladyRyczalt"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B15"
+dzien = 2027-01-02
+skrot = "99686320a80ec7a0c47a4afcd9ba7905340bea3f1c3344f973f396ff7833ebb7"
+podstawy = ["DU/2021/2414 § 11 ust. 3 pkt 1"]
+rachunek = "0,5% × 200000.00 = 1000.00; błędy 1000.00 <= granica -> true"
+
+[sprawdzenie.wynik]
+"granica" = "1000.00"
+
+[sprawdzenie.ustalenia]
+"miesci_sie" = true

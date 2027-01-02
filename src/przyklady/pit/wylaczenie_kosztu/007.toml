@@ -47,3 +47,16 @@ jest_kosztem = false
 [autor]
 sesja = "262-E10-Pit-Daty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B12"
+dzien = 2027-01-02
+skrot = "ab5ef2a985bc6ad1dc8d6fc3352ceda9cfbcfb14d77e4b99f58f7c067ade0c53"
+podstawy = ["DU/1991/350 art. 23 ust. 1 pkt 37"]
+rachunek = "200.00 (rodzaj SKLADKI_OD_NAGROD_Z_ZYSKU wyłączony); pkt 37 wyłącza → koszt 0.00"
+
+[sprawdzenie.wynik]
+"koszt" = "0.00"
+
+[sprawdzenie.ustalenia]
+"jest_kosztem" = false

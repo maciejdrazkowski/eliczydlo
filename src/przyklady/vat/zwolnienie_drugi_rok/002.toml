@@ -140,3 +140,22 @@ poprzedni_rok_ponad_limit = true
 [autor]
 sesja = "205-V1-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B16"
+dzien = 2027-01-02
+skrot = "60aa5ae6ca9c75f2bb03da557172609de9451a9922f0e7e30887c4557368da08"
+podstawy = ["DU/2004/535 art. 113 ust. 1", "DU/2004/535 art. 113 ust. 9", "DU/2004/535 art. 113 ust. 10", "DU/2004/535 art. 113 ust. 11"]
+rachunek = "limit roku rozpoczęcia = 240000 x 73/365 = 48000.00; sprzedaż 2026 = 48000.01 > limit: utrata zwolnienia w roku poprzednim (ust. 10); ust. 11 nie pozwala skorzystać w roku badania."
+
+[sprawdzenie.wynik]
+"limit_proporcjonalny_grosze" = "48000.00"
+"wartosc_poprzedniego_roku" = "48000.01"
+
+[sprawdzenie.ustalenia]
+"zwolnienie" = false
+"poprzedni_rok_ponad_limit" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2025/896 art. 2 ust. 2. Tylko drugi rachunek podaje: DU/2004/535 art. 113 ust. 10; DU/2004/535 art. 113 ust. 9."

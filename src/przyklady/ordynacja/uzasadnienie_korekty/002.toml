@@ -82,3 +82,17 @@ wymagane = false
 [autor]
 sesja = "267-E15-Ord-Korekty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B06"
+dzien = 2027-01-02
+skrot = "7e2beac205b388675d143f32c534fcff5d50add090c224243e31928aa81c53b5"
+podstawy = ["DU/1997/926 art. 81 § 2b"]
+rachunek = "spadek zobowiązania = 30000.00 − 30000.00 = 0.00; nadpłata wykazana w korekcie = 10000.00; nadpłata 10000.00 ≤ 10000.00 → wymagane=false."
+
+[sprawdzenie.wynik]
+"spadek_zobowiazania" = "0.00"
+"nadplata" = "10000.00"
+
+[sprawdzenie.ustalenia]
+"wymagane" = false

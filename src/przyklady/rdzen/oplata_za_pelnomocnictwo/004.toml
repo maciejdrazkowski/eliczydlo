@@ -1,0 +1,56 @@
+opis = "Pełnomocnictwo dla brata, jeden stosunek: zwolnione, bo udzielone rodzeństwu, 0 zł."
+na_dzien = 2027-01-15
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "INNE"
+adresat = "URZAD_ALBO_SAD"
+bliska_osoba = true
+ubezpieczenia = false
+stosunki = "1"
+
+[[podstawa]]
+eli = "DU/2006/1635"
+jednostka = "zał. 1 cz. IV pkt 3"
+cytat = "jeżeli pełnomocnictwo udzielane jest małżonkowi, wstępnemu, zstępnemu lub rodzeństwu"
+
+[[podstawa]]
+eli = "DU/2006/1635"
+jednostka = "art. 1 ust. 1 pkt 2"
+cytat = "w sprawie z zakresu administracji publicznej lub w postępowaniu sądowym"
+
+[[rachunek]]
+krok = "stosunki"
+dzialanie = "przyjmij"
+z = ["dane.stosunki"]
+wynik = "1"
+podstawy = []
+
+[[rachunek]]
+krok = "platna"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.adresat", "dane.bliska_osoba", "dane.ubezpieczenia"]
+wynik = false
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "oplata"
+dzialanie = "zero"
+z = ["krok.platna"]
+wynik = "0.00"
+podstawy = [1]
+
+[wynik]
+oplata = "0.00"
+
+[ustalenia]
+platna = false
+
+[autor]
+sesja = "348-E48-PlaceB"
+dzien = 2027-01-02

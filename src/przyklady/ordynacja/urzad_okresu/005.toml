@@ -37,3 +37,14 @@ podstawy = [1]
 [autor]
 sesja = "267-E15-Ord-Korekty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B06"
+dzien = 2027-01-02
+skrot = "31c81ebca2cc59824e430a91028e2a59874b16af6fc6b26eaf9043f0f69e4f0d"
+podstawy = ["DU/1997/926 art. 18a § 1"]
+rachunek = "Zmiana po zakończeniu okresu, nie podano urzędu po zmianie: art. 18a § 1 nie da się zastosować. Wynik: odmowa."
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.brak_urzedu_po_zmianie"
+pole = "urzad_po_zmianie"

@@ -27,6 +27,7 @@ from eliczydlo.moduly.zus.podstawy_zdrowotna import (
     UZ_81_2YA,
     UZ_81_2ZA,
     UZ_81_2ZD,
+    UZ_82_8,
     UZ_82_8_PKT1,
     UZ_82_9A,
     UZ_82_10_PKT1,
@@ -115,7 +116,7 @@ def _swiadczenie(r: Rachunek, ocena: _Zwolnienie, d: DaneZwolnienia) -> bool:
         swiadczenie,
         Relacja.NIE_WIEKSZE,
         minimum,
-        (UZ_82_8_PKT1,),
+        (UZ_82_8, UZ_82_8_PKT1),
     ):
         return False
     return r.porownaj(
@@ -192,15 +193,15 @@ def _zwolnij(r: Rachunek, podstawa: Podstawa) -> Obliczenie:
     return r.wynik()
 
 
-def _nie_zwolniony(r: Rachunek) -> Obliczenie:
+def _nie_zwolniony(r: Rachunek, podstawy: tuple[Podstawa, ...] = ()) -> Obliczenie:
     r.ustal(
         "zwolnienie",
         "Zwolnienie ze składki zdrowotnej",
         False,
         "Żaden warunek zwolnienia z art. 82 nie jest spełniony.",
-        (),
+        podstawy,
     )
-    r.ustal("zwolnienie_przepis", "Przepis zwolnienia", "nie dotyczy", "Bez zwolnienia nie ma przepisu.", ())
+    r.ustal("zwolnienie_przepis", "Przepis zwolnienia", "nie dotyczy", "Bez zwolnienia nie ma przepisu.", podstawy)
     return r.wynik()
 
 
@@ -230,7 +231,8 @@ def zwolnienie_zasilek(r: Rachunek, d: DaneZwolnienia) -> Obliczenie:
     # Osoba współpracująca i wspólnik spółki z o.o. mają zwolnienie tylko z zasiłku, bo przychodu ich tytuł nie ustala.
     if _zasilek(r, d):
         return _zwolnij(r, UZ_82_9A)
-    return _nie_zwolniony(r)
+    # Brak zwolnienia z ust. 9a wynika z tego samego przepisu, więc ślad niesie jego podstawę.
+    return _nie_zwolniony(r, (UZ_82_9A,))
 
 
 def _skladka_kwotowa(r: Rachunek, d: DaneKwotowe, udzial_klucz: str | None, podstawa: Podstawa) -> Obliczenie:

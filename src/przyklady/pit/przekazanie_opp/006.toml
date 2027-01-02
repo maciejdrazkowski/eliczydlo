@@ -67,3 +67,13 @@ kwota = "150.00"
 [autor]
 sesja = "264-E12-Pit-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B10"
+dzien = 2027-01-02
+skrot = "f4829a7ac997ecfb21d273d5ba4387a6786267ace9d3d0a75ca78face8c313fc"
+podstawy = ["DU/1991/350 art. 45c ust. 1", "DU/1991/350 art. 45c ust. 3"]
+rachunek = "10000.00 x 1.5 % = 150 -> limit 150.00; wskazana 150.00 -> 150.00"
+
+[sprawdzenie.wynik]
+"kwota" = "150.00"
