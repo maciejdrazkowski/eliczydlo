@@ -52,3 +52,15 @@ rodzaj_zgloszenia = "zgłoszenie VAT-R"
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B99"
+dzien = 2027-01-02
+skrot = "bf500e7dbff85893d651477b8f0ba32bae72257fee14c82f620d37182c9c4bd5"
+podstawy = ["DU/2004/535 art. 96 ust. 5 pkt 1"]
+rachunek = "Pierwsza sprzedaż opodatkowana 2027-03-01: termin przed dniem sprzedaży = 2027-02-28; niezarejestrowany, więc zgłoszenie rejestracyjne."
+
+[sprawdzenie.ustalenia]
+"obowiazek" = true
+"rodzaj_zgloszenia" = "zgłoszenie VAT-R"
+"vat.vat_r_pierwsza_sprzedaz" = 2027-02-28

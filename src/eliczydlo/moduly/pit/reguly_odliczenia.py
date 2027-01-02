@@ -122,7 +122,7 @@ def _brak_liniowy(od: date) -> Brak:
         stan=Stan.NIE_DOTYCZY,
         kod="pit.odliczenie_nie_dla_liniowego",
         komunikat="Tego odliczenia nie ma przy podatku liniowym.",
-        co_dalej="Ulgę rehabilitacyjną rozlicza się na skali albo przy ryczałcie.",
+        co_dalej="Ulgę rehabilitacyjną rozlicza się na skali albo przy ryczałcie. Jeśli masz też dochody na skali, rozlicz odliczenie w PIT-36 albo PIT-37.",
         okno=Okno(od, None),
     )
 
@@ -455,7 +455,7 @@ ODLICZENIA_OD_DOCHODU = Wybor[DaneOdliczen](
             stan=Stan.NIE_DOTYCZY,
             kod="pit.odliczenie_nie_dla_liniowego",
             komunikat="Tego odliczenia nie ma przy podatku liniowym.",
-            co_dalej="Darowiznę na kształcenie zawodowe rozlicza zeznanie PIT-36L.",
+            co_dalej="Darowiznę na kształcenie zawodowe rozlicza zeznanie PIT-36L. Jeśli masz też dochody na skali, rozlicz odliczenie w PIT-36 albo PIT-37.",
             okno=Okno(OD, None),
         ),
         Wiersz(Gdy(opodatkowanie=(Opodatkowanie.RYCZALT,)), odliczenia_od_dochodu, Okno(OD, None)),

@@ -71,3 +71,14 @@ zwolnienie_przepis = "nie dotyczy"
 [autor]
 sesja = "336-E45-Zus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B99"
+dzien = 2027-01-02
+skrot = "fc133348e3e8a74a75c4ae71b4d09d194086135994b18743e965d944621f733c"
+podstawy = ["DU/2004/2135 art. 82 ust. 9a", "DU/2003/2255 art. 17c ust. 5"]
+rachunek = "Zasiłek 1000,01 > 1000,00 zł: warunek ust. 9a niespełniony; brak innego tytulu zwolnienia."
+
+[sprawdzenie.ustalenia]
+"zwolnienie" = false
+"zwolnienie_przepis" = "nie dotyczy"

@@ -194,3 +194,22 @@ dzien = 2027-01-02
 pole = "rodzaj"
 powod = "wybiera wariant stawki z przepisów, do rachunku nie wchodzi jako kwota"
 podstawy = []
+
+[sprawdzenie]
+sesja = "B101"
+dzien = 2027-01-02
+skrot = "008da402943f61119e7a4444d35e40e1e5ed07d594f11f62e8e6973395af1740"
+podstawy = ["DU/1997/926 art. 53 § 1", "DU/1997/926 art. 54 § 1 pkt 5", "DU/1997/926 art. 56 § 1", "DU/1997/926 art. 56c", "DU/1997/926 art. 63 § 1", "DU/2005/1373 § 2 ust. 1", "DU/2005/1373 § 4 ust. 1 pkt 1", "DU/2005/1373 § 2 ust. 2"]
+rachunek = "odsetki surowe = 100000 x 14.50% x 1/365 + 100000 x 13.50% x 1/365 = 76.7123287671; zaokr. do zł (art. 63 § 1) = 77; próg 8,70 zł: w_progu=false, odsetki = 77"
+
+[sprawdzenie.wynik]
+"odsetki_surowe" = "76.71232876712328767123287671"
+"odsetki_naliczone" = "77"
+"odsetki" = "77"
+
+[sprawdzenie.ustalenia]
+"w_progu" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 53 § 4; DU/1997/926 art. 55 § 2. Tylko drugi rachunek podaje: DU/1997/926 art. 53 § 1; DU/2005/1373 § 2 ust. 2; DU/2005/1373 § 4 ust. 1 pkt 1."

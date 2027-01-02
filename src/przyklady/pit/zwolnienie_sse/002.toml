@@ -47,3 +47,17 @@ podstawy = [1]
 [autor]
 sesja = "332-E41-PitZwolnienia"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B82"
+dzien = 2027-01-02
+skrot = "bbe92a3bcb3b12c8fafbd6e9530f30668d06e24ab52dcfd0055bef7c6957bcc1"
+podstawy = ["DU/2026/1542 art. 4 pkt 1 lit. a; art. 30 pkt 1", "DU/1991/350 art. 21 ust. 1 pkt 63a"]
+rachunek = "rok 2027: zwolnienie z pkt 63a uchylone; kwoty nie liczone."
+
+[sprawdzenie.odmowa]
+kod = "pit.sse_uchylone"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2026/1542 art. 4 pkt 1 lit. a. Tylko drugi rachunek podaje: DU/1991/350 art. 21 ust. 1 pkt 63a; DU/2026/1542 art. 4 pkt 1 lit. a; art. 30 pkt 1."

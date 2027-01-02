@@ -1,0 +1,43 @@
+opis = "Dzień 31.12.2025 jest przed 1.01.2026, więc program nie zna przepisu na ten dzień."
+na_dzien = 2025-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dochod_dzieci = "10000.00"
+prawo_pobierania_pozytkow = true
+rozliczenie_wspolne = false
+separacja = false
+
+[[pominiete]]
+pole = "dochod_dzieci"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "prawo_pobierania_pozytkow"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "rozliczenie_wspolne"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "separacja"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = []
+podstawy = []
+
+[autor]
+sesja = "557-G3-PitB"
+dzien = 2027-01-02

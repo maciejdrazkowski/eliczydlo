@@ -137,3 +137,18 @@ podstawy = [7]
 [autor]
 sesja = "334-E43-PitZaliczki"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B80"
+dzien = 2027-01-02
+skrot = "54aaba9e588fe1710d9c953b7b69b9e25b89b82009fcf97a7d49f31a67f66583"
+podstawy = ["DU/1991/350 art. 44 ust. 6h-6j", "MP/2025/1274 obwieszczenie: 14100 zl na 2026"]
+rachunek = "Odmowa: forma liniowa, brak skladki zdrowotnej w miesiacu; obnizka z ust. 6j zmienia kwote zaliczki."
+
+[sprawdzenie.odmowa]
+kod = "pit.brak_zdrowotnej"
+pole = "zdrowotna_w_miesiacu"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 27 ust. 1; DU/1991/350 art. 44 ust. 6b; DU/1991/350 art. 44 ust. 6e; DU/1991/350 art. 44 ust. 6h; DU/1991/350 art. 44 ust. 6j; DU/1997/926 art. 63 § 1. Tylko drugi rachunek podaje: DU/1991/350 art. 44 ust. 6h-6j; MP/2025/1274 obwieszczenie: 14100 zl na 2026."

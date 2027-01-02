@@ -1,5 +1,5 @@
-opis = "Spółka z o.o. chce wybrać ryczałt od 1.01.2027 w roku obrotowym od 1.07.2026; od 2027 r. wybór w trakcie roku nie jest możliwy."
-na_dzien = 2026-12-31
+opis = "Spółka z o.o. chce wybrać ryczałt od 1.04.2027 w roku obrotowym od 1.01.2027 do 31.12.2027; od 2027 r. wybór w trakcie roku nie jest możliwy, więc odmowa przy obu odczytach art. 4 ust. 2."
+na_dzien = 2027-04-01
 brak = ["sprawozdanie_przekazane_kas"]
 
 [cechy]
@@ -9,25 +9,25 @@ opodatkowanie = "CIT"
 vat = "CZYNNY"
 
 [dane]
-pierwszy_dzien = 2027-01-01
-poczatek_roku_obrotowego = 2026-07-01
-koniec_roku_obrotowego = 2027-06-30
+pierwszy_dzien = 2027-04-01
+poczatek_roku_obrotowego = 2027-01-01
+koniec_roku_obrotowego = 2027-12-31
 ksiegi_zamkniete_dzien_wczesniej = true
 sprawozdanie_sporzadzone = true
 
 [[pominiete]]
 pole = "koniec_roku_obrotowego"
 powod = "odmowa przed liczeniem roku, bo od 1.01.2027 r. wybór w trakcie roku nie jest możliwy"
-podstawy = [4]
+podstawy = [3]
 
 [[pominiete]]
 pole = "ksiegi_zamkniete_dzien_wczesniej"
-powod = "odmowa przed sprawdzeniem ksiąg"
+powod = "odmowa przed sprawdzeniem ksiąg, bo warunek z art. 28j ust. 5 nie obowiązuje od 1.01.2027 r."
 podstawy = [1]
 
 [[pominiete]]
 pole = "sprawozdanie_sporzadzone"
-powod = "odmowa przed sprawdzeniem sprawozdania"
+powod = "odmowa przed sprawdzeniem sprawozdania, bo warunek z art. 28j ust. 5 nie obowiązuje od 1.01.2027 r."
 podstawy = [1]
 
 [[podstawa]]
@@ -54,7 +54,7 @@ cytat = "Rokiem podatkowym podatnika opodatkowanego ryczałtem jest rok obrotowy
 id = "nowe_brzmienie"
 klucz = "cit.estonski_nowe_brzmienie"
 wartosc = true
-dzien = 2027-01-01
+dzien = 2027-04-01
 podstawy = [3]
 
 [[rachunek]]
@@ -78,5 +78,5 @@ z = ["dane.pierwszy_dzien"]
 podstawy = [1, 2, 4]
 
 [autor]
-sesja = "302-E22-CitEst3"
+sesja = "560-R1-Cit"
 dzien = 2027-01-02

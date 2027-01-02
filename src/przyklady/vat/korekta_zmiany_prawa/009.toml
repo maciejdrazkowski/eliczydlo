@@ -78,3 +78,18 @@ dzien = 2027-01-02
 pole = "rok_pierwszej_korekty"
 powod = "rok zmiany to rok dnia zdarzenia, ta gałąź reguły go nie czyta, więc nie wchodzi do rachunku"
 podstawy = []
+
+[sprawdzenie]
+sesja = "B95"
+dzien = 2027-01-02
+skrot = "36e79720a9a07077e7105f489094b064bb090b6c4aeac3bcf8335950ebdfce37"
+podstawy = ["DU/2004/535 art. 91 ust. 7d"]
+rachunek = "Towar niewykorzystany w dniu zmiany (ust. 7d): podatek 1150.00 w całości; kwota_razem 1150.00."
+
+[sprawdzenie.wynik]
+"kwota_razem" = "1150.00"
+
+[sprawdzenie.ustalenia]
+"korekta" = true
+"kierunek" = "zwieksza"
+"pierwszy_dzien_ujecia" = 2027-06-14

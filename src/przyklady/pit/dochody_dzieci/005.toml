@@ -1,0 +1,67 @@
+opis = "Podatek liniowy, rozliczenie osobne, dziecko ma 10 000 zł dochodu i rodzic pobiera pożytki: do dochodu rodzica dolicza się połowę, 5 000 zł."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dochod_dzieci = "10000.00"
+prawo_pobierania_pozytkow = true
+rozliczenie_wspolne = false
+separacja = false
+
+[[pominiete]]
+pole = "prawo_pobierania_pozytkow"
+powod = "prawo jest warunkiem gałęzi, sama wartość nie wchodzi do kwoty"
+podstawy = [1]
+
+[[pominiete]]
+pole = "rozliczenie_wspolne"
+powod = "wybiera gałąź połowy, sama wartość nie wchodzi do kwoty"
+podstawy = [2]
+
+[[pominiete]]
+pole = "separacja"
+powod = "przy rozliczeniu osobnym odmowa z separacji nie zachodzi"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 7 ust. 1"
+cytat = "dolicza się do dochodów rodziców, chyba że rodzicom nie przysługuje prawo pobierania pożytków ze źródeł przychodów dzieci."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 7 ust. 2"
+cytat = "Jeżeli małżonkowie podlegają odrębnemu opodatkowaniu, dochody małoletnich dzieci dolicza się po połowie do dochodu każdego z małżonków."
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [2]
+
+[[rachunek]]
+krok = "dwa"
+dzialanie = "suma"
+z = ["krok.jeden", "krok.jeden"]
+wynik = "2"
+podstawy = [2]
+
+[[rachunek]]
+krok = "doliczenie"
+dzialanie = "iloraz"
+z = ["dane.dochod_dzieci", "krok.dwa"]
+wynik = "5000.00"
+podstawy = [2]
+
+[wynik]
+doliczenie = "5000.00"
+
+[autor]
+sesja = "557-G3-PitB"
+dzien = 2027-01-02

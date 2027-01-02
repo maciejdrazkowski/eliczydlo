@@ -32,3 +32,13 @@ wolno = false
 [autor]
 sesja = "348-E48-PlaceB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B87"
+dzien = 2027-01-02
+skrot = "37cce1ecb14b526a99280a35b7a2e815a2bc113c6a6caeab44ccbf70764b9cdd"
+podstawy = ["DU/2024/1936 § 2 ust. 1"]
+rachunek = "2027-01-01 > 2026-12-31 (PKD 2007 do 31.12.2026 wlacznie, bez zmiany wpisu) -> false"
+
+[sprawdzenie.ustalenia]
+"wolno" = false

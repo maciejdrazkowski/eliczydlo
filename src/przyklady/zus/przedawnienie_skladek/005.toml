@@ -53,3 +53,13 @@ nie_przedawnia_sie = true
 [autor]
 sesja = "336-E45-Zus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B99"
+dzien = 2027-01-02
+skrot = "638fdb2708147bb58c1b6e95005e71cb49deb55fa9b00af6b3a0a92b28188bae"
+podstawy = ["DU/1998/887 art. 24 ust. 5"]
+rachunek = "Naleznosc zabezpieczona hipoteka lub zastawem (art. 24 ust. 5): nie przedawnia się, brak daty końca."
+
+[sprawdzenie.ustalenia]
+"nie_przedawnia_sie" = true

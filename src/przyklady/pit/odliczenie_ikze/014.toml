@@ -1,0 +1,31 @@
+opis = "Dzień 31.03.2026 jest przed 1.04.2026, więc program nie zna odliczenia IKZE na ten dzień."
+na_dzien = 2026-03-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+wplaty = "5000.00"
+prowadzi_dzialalnosc = true
+
+[[pominiete]]
+pole = "wplaty"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "prowadzi_dzialalnosc"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = []
+podstawy = []
+
+[autor]
+sesja = "557-G3-PitB"
+dzien = 2027-01-02

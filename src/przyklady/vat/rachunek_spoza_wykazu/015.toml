@@ -55,3 +55,17 @@ ryzyko = false
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B98"
+dzien = 2027-01-02
+skrot = "afbb4fd8e4b7f18d6cf0c181c1210846cbe4dd4066952898301bd7d37ff2fed9"
+podstawy = ["DU/1997/926 art. 117ba § 3 pkt 1"]
+rachunek = "Kontrahent nie jest przedsiębiorcą -> transakcja nie jest z art. 19 Prawa przedsiębiorców -> § 3 pkt 1 wyłącza odpowiedzialność; termin nie istnieje."
+
+[sprawdzenie.ustalenia]
+"ryzyko" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2018/646 art. 19 pkt 2."

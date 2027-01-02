@@ -88,3 +88,18 @@ podstawy = [1]
 [autor]
 sesja = "334-E43-PitZaliczki"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B80"
+dzien = 2027-01-02
+skrot = "71bdb5cfdec3b3354c28c41d3aea1aaf29e3ccfa96fb0f7b06d95fa77d6e5239"
+podstawy = ["DU/1991/350 art. 44 ust. 6b pkt 1-2"]
+rachunek = "Odmowa: dochod z zeznan 30000.00 i 30000.00 nie przekracza 30000 zl (ust. 6b); wplaty uproszczone niemozliwe."
+
+[sprawdzenie.odmowa]
+kod = "pit.uproszczone_brak_dochodu"
+pole = "zlozone_rok_wczesniej"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 27 ust. 1; DU/1991/350 art. 44 ust. 6b; DU/1991/350 art. 44 ust. 6e. Tylko drugi rachunek podaje: DU/1991/350 art. 44 ust. 6b pkt 1-2."

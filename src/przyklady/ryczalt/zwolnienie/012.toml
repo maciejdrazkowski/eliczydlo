@@ -55,3 +55,17 @@ podstawy = []
 [autor]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B93"
+dzien = 2027-01-02
+skrot = "34e81dd2069a82f1cb87c3643ecb6a72fca50bbab48e44f3168cbf89241a1edc"
+podstawy = ["DU/1991/350 art. 21 ust. 1 pkt 152–154 i ust. 44 (tekst DU/2025/163)"]
+rachunek = "KPiR, opodatkowanie SKALA: ryczalt nie jest forma opodatkowania, zwolnienie z pkt 152–154 nie dotyczy; odmowa."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.inna_forma"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 21 ust. 1 pkt 152–154 i ust. 44 (tekst DU/2025/163)."

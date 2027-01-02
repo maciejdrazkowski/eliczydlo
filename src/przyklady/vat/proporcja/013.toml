@@ -97,3 +97,20 @@ szacunek = false
 [autor]
 sesja = "206-V2-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B97"
+dzien = 2027-01-02
+skrot = "787f2d8e3e2ff875bc95ff27c6bf7565cf39df227a3744d072f6589dec5d28b4"
+podstawy = ["DU/2004/535 art. 90 ust. 3-4"]
+rachunek = "15000.00/30001.00 = 49.998% -> w gore 50% = 0.50"
+
+[sprawdzenie.wynik]
+"proporcja" = "0.50"
+
+[sprawdzenie.ustalenia]
+"szacunek" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 90 ust. 10 pkt 1; DU/2004/535 art. 90 ust. 4; DU/2004/535 art. 90 ust. 8; DU/2004/535 art. 90 ust. 9. Tylko drugi rachunek podaje: DU/2004/535 art. 90 ust. 3-4."

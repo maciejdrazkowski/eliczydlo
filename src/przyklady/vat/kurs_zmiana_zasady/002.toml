@@ -72,3 +72,18 @@ podstawy = [2, 3]
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B96"
+dzien = 2027-01-02
+skrot = "7d4fb3ea745abc41d0ef3ba47c898ff8abc901ae2d1bca2b8142854e61d26a00"
+podstawy = ["DU/2004/535 art. 31a ust. 2b"]
+rachunek = "Wybór PDOF w lutym 2027 wiąże 12 kolejnych miesięcy, czyli do stycznia 2028 (ust. 2b); rezygnacja z 2027-12-31 wypada w tym okresie, najwcześniej 2028-02-01."
+
+[sprawdzenie.odmowa]
+kod = "vat.kurs_zasada_wiaze"
+pole = "wniosek"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 31a ust. 2a; DU/2004/535 art. 31a ust. 2c."

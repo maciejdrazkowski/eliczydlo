@@ -109,3 +109,19 @@ podstawy = []
 [autor]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B93"
+dzien = 2027-01-02
+skrot = "4dba0945103c42b4621522009f8703bdf08a16816756cdc5f2518100fd02f498"
+podstawy = ["DU/1991/350 art. 21 ust. 1 pkt 152–154 i ust. 44 (tekst DU/2025/163)"]
+rachunek = "Zwolnienie narastajaco 70000.00 − wczesniej 0 = 70000.00; ograniczone suma wag 70000.00 i limitem 85 528 − 0: 70000.00 zl; podzial proporcjonalnie do wag czesci."
+
+[sprawdzenie.wynik]
+"po_zwolnieniu.D_30" = "0.00"
+"po_zwolnieniu.D_170" = "0.00"
+"zwolnione" = "70000.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 21 ust. 44. Tylko drugi rachunek podaje: DU/1991/350 art. 21 ust. 1 pkt 152–154 i ust. 44 (tekst DU/2025/163)."

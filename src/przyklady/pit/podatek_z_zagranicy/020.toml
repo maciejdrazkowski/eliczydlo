@@ -1,0 +1,49 @@
+opis = "Spółka z o.o. z dochodem z zagranicy płaci CIT: program odmawia liczenia podatku od osób fizycznych."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "100000.00"
+na_polowe = false
+dochod_laczny = "100000.00"
+dochod_zwolniony = "0"
+kraje = []
+
+[[pominiete]]
+pole = "podstawa"
+powod = "odmowa następuje przed liczeniem, więc pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "na_polowe"
+powod = "odmowa następuje przed liczeniem, więc pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "dochod_laczny"
+powod = "odmowa następuje przed liczeniem, więc pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "dochod_zwolniony"
+powod = "odmowa następuje przed liczeniem, więc pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "kraje"
+powod = "odmowa następuje przed liczeniem, więc pole nie wchodzi do rachunku"
+podstawy = []
+
+[odmowa]
+kod = "pit.podatnik_nie_osoba"
+z = []
+podstawy = []
+
+[autor]
+sesja = "558-G4-PitC"
+dzien = 2027-01-02

@@ -60,3 +60,17 @@ ryzyko = false
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B98"
+dzien = 2027-01-02
+skrot = "5f1a950451b276dec571af02fe836d36c4bd892d1c1a16647a9fd3588a5b5826"
+podstawy = ["DU/1997/926 art. 117ba § 1"]
+rachunek = "Rachunek JEST w wykazie na dzień zlecenia -> art. 117ba § 1 nie zachodzi; zawiadomienie nie jest potrzebne, termin nie istnieje."
+
+[sprawdzenie.ustalenia]
+"ryzyko" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 117ba § 3 pkt 1; DU/2018/646 art. 19 pkt 2."

@@ -1,0 +1,71 @@
+opis = "Styczeń 2027 r., zaliczka płatnika PIT-4R, osoba fizyczna bez VAT i bez PESEL: odmowa, bo do tej wpłaty potrzebny jest PESEL."
+na_dzien = 2027-02-20
+brak = ["pesel"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "ZWOLNIONY"
+
+[dane]
+symbol = "PIT-4R"
+zaplata = 2027-02-20
+osoba_fizyczna = true
+podatnik_vat = false
+nierejestrowana_z_kasa = false
+nip = "2134567890"
+
+[dane.okres]
+od = 2027-01-01
+do = 2027-01-31
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 61b § 1"
+cytat = "Wpłata podatków, opłat oraz niepodatkowych należności budżetowych dokonywana na rachunek urzędu skarbowego jest realizowana przy użyciu rachunku bankowego urzędu skarbowego albo identyfikującego podatnika, płatnika lub urząd skarbowy indywidualnego rachunku podatkowego (mikrorachunek podatkowy)."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 61b § 2"
+cytat = "Struktura mikrorachunku podatkowego jest zgodna z formatem Numeru Rachunku Bankowego i zawiera:"
+
+[odmowa]
+kod = "ordynacja.brak_pesel"
+pole = "pesel"
+z = ["dane.pesel"]
+podstawy = [1, 2]
+
+[[pominiete]]
+pole = "symbol"
+powod = "odmowa zapada przed złożeniem numeru, więc symbol formularza nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "zaplata"
+powod = "dzień zapłaty jest dniem przykładu, a odmowa nie liczy terminu ani wersji przepisu"
+podstawy = []
+
+[[pominiete]]
+pole = "okres"
+powod = "okres jest poprawny, ale odmowa zapada przed złożeniem tytułu, więc nie wchodzi do śladu"
+podstawy = []
+
+[[pominiete]]
+pole = "podatnik_vat"
+powod = "niezarejestrowana w VAT osoba fizyczna płaci PESEL, więc sam status VAT jest tu warunkiem trasy, a nie wartością"
+podstawy = []
+
+[[pominiete]]
+pole = "nierejestrowana_z_kasa"
+powod = "brak działalności z kasą rejestrującą kieruje na PESEL bez zmiany odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "nip"
+powod = "na trasie PESEL NIP nie jest czytany, więc obecność numeru nie wchodzi do odmowy"
+podstawy = []
+
+[autor]
+sesja = "556-G2-OrdB"
+dzien = 2027-01-02

@@ -1,0 +1,49 @@
+opis = "Spółka cywilna z dochodem z zagranicy: podatek liczy się u wspólników, program odmawia."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "100000.00"
+na_polowe = false
+dochod_laczny = "100000.00"
+dochod_zwolniony = "0"
+kraje = []
+
+[[pominiete]]
+pole = "podstawa"
+powod = "odmowa następuje przed liczeniem, więc pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "na_polowe"
+powod = "odmowa następuje przed liczeniem, więc pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "dochod_laczny"
+powod = "odmowa następuje przed liczeniem, więc pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "dochod_zwolniony"
+powod = "odmowa następuje przed liczeniem, więc pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "kraje"
+powod = "odmowa następuje przed liczeniem, więc pole nie wchodzi do rachunku"
+podstawy = []
+
+[odmowa]
+kod = "pit.licz_dla_wspolnika"
+z = []
+podstawy = []
+
+[autor]
+sesja = "558-G4-PitC"
+dzien = 2027-01-02

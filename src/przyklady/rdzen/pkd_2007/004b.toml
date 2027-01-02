@@ -48,3 +48,17 @@ wolno = false
 [autor]
 sesja = "348-E48-PlaceB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B87"
+dzien = 2027-01-02
+skrot = "68bb42f2851ae1087190eb5f799147d0913f1e2ec56c799054c1c7abc269b284"
+podstawy = ["DU/2024/1936 § 2 ust. 1 i 3"]
+rachunek = "2026-05-10 >= 2026-05-10 (dzien wniosku o zmiane przedmiotu dzialalnosci, spolka ust. 3) -> false"
+
+[sprawdzenie.ustalenia]
+"wolno" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2024/1936 § 2 ust. 3. Tylko drugi rachunek podaje: DU/2024/1936 § 2 ust. 1 i 3."

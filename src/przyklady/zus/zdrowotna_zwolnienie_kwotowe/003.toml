@@ -76,3 +76,14 @@ zwolnienie_przepis = "nie dotyczy"
 [autor]
 sesja = "349-E49-Wplaty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B99"
+dzien = 2027-01-02
+skrot = "b8ce194a7c8379cfdb1ae67699c092a83d9f654c7d6cd4040f86055399cbfd9f"
+podstawy = ["DU/2004/2135 art. 82 ust. 9a", "DU/2003/2255 art. 17c ust. 5"]
+rachunek = "Zasiłek 1000,01 > 1000,00 zł: zwolnienie z ust. 9a nie przysługuje."
+
+[sprawdzenie.ustalenia]
+"zwolnienie" = false
+"zwolnienie_przepis" = "nie dotyczy"

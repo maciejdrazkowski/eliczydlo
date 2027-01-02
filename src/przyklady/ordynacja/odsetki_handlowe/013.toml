@@ -54,3 +54,14 @@ podstawy = [1]
 [autor]
 sesja = "324-E35-OrdC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B65"
+dzien = 2027-01-02
+skrot = "1be84a27312d8eaa1c6de1bd0c4323767ee6c9333d0aafe4225bd074c11dc387"
+podstawy = ["DU/2013/403 art. 2"]
+rachunek = "Odmowa: strona nie jest przedsiebiorca, podmiotem publicznym, osoba wolnego zawodu ani oddzialem."
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.nie_transakcja_handlowa"
+pole = "obie_strony_objete"

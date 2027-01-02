@@ -156,3 +156,15 @@ dochod_zwolniony = "100000.00"
 [autor]
 sesja = "332-E41-PitZwolnienia"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B82"
+dzien = 2027-01-02
+skrot = "3c4942da1afcb19f45274fc934ea949654f57bdf4ec9c40f8d92c14ee7bd0e52"
+podstawy = ["DU/1991/350 art. 21 ust. 1 pkt 63a", "DU/1991/350 art. 21 ust. 5a"]
+rachunek = "przychod 300000.00 - koszty 200000.00 = dochod 100000.00; dochod zwolniony 100000.00 (max 0); podatek zwolniony z wydruku 19000.00 <= pomoc 19000.00; miesiecy w okresie: 1"
+
+[sprawdzenie.wynik]
+"przychod" = "300000.00"
+"koszty" = "200000.00"
+"dochod_zwolniony" = "100000.00"

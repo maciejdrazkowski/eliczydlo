@@ -54,3 +54,18 @@ podstawy = [1]
 [autor]
 sesja = "334-E43-PitZaliczki"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B80"
+dzien = 2027-01-02
+skrot = "4e7c08925b36ab5124ee21bc51530baff6246d13764e0d66b880f7fc9e27e292"
+podstawy = ["DU/1991/350 art. 44 ust. 6b pkt 1-2"]
+rachunek = "Odmowa: brak zeznan w roku poprzedzajacym i dwa lata wczesniej (ust. 6b pkt 1-2)."
+
+[sprawdzenie.odmowa]
+kod = "pit.uproszczone_brak_zeznania"
+pole = "zlozone_rok_wczesniej"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 44 ust. 6b. Tylko drugi rachunek podaje: DU/1991/350 art. 44 ust. 6b pkt 1-2."

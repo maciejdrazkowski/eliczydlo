@@ -4,7 +4,7 @@ dzien = "dzien_zdarzenia"
 [pola]
 rodzaj = "rodzaj terminu z wykazu ustawy: zawiadomienie, CIT-8E, podział, rozdysponowanie, nieujawnione operacje, jednorazowa zapłata, miesięczny, zmiana wartości, oświadczenie, zmiana oświadczenia, informacja o wspólniku"
 zdarzenie = "dzień zdarzenia, od którego liczy się termin; przy zawiadomieniu pierwszy dzień roku, przy wypłacie dzień wypłaty"
-zdarzenie_przyspieszajace = "dzień zdarzenia, które przyspiesza termin zapłaty ryczałtu od rozdysponowanego dochodu; brak, gdy nie zaszło"
+zdarzenie_przyspieszajace = "dzień zdarzenia przed terminem zapłaty ryczałtu od rozdysponowanego dochodu, które przyspiesza ten termin; brak, gdy nie zaszło"
 
 [kwoty]
 
@@ -18,4 +18,4 @@ termin = "dzień, w którym upływa termin po przesunięciu na dzień roboczy, p
 [[watpliwosc]]
 pole = "zdarzenie_przyspieszajace"
 jednostka = "art. 28t ust. 3"
-opis = "Przepis mówi, że termin zapłaty upływa z dniem poprzedzającym dzień zdarzenia, ale nie mówi wprost, czy zdarzenie wypadające w ostatnim dniu terminu go skraca. Odczyt ostrożniejszy (w programie i w przykładzie 013): zdarzenie 31.03.2028 skraca termin, który upływa 30.03.2028. Drugi odczyt: zdarzenie skraca termin tylko wtedy, gdy wypada przed jego ostatnim dniem, więc przy zdarzeniu 31.03.2028 termin zostaje 31.03.2028. Ordynacja podatkowa art. 2a (DU/1997/926): niedające się usunąć wątpliwości co do treści przepisów prawa podatkowego rozstrzyga się na korzyść podatnika, a to przemawia za drugim odczytem, czyli przeciwko wyborowi 30.03.2028. Do decyzji właściciela."
+opis = "Zdarzenie przyspiesza termin tylko wtedy, gdy wypada przed terminem zapłaty ryczałtu; w dniu terminu termin zostaje. Program porównuje zdarzenie z terminem po przesunięciu z dnia wolnego, a nie z terminem ustawowym: art. 12 § 5 Ordynacji podatkowej (DU/1997/926) mówi: „za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy”, a art. 28t ust. 3 mówi o terminie zapłaty, czyli o tym dniu. Odczyt zgodny z brzmieniem (w programie i w przykładzie 013): art. 28t ust. 3 zaczyna się od słów „Jeżeli przed terminem zapłaty ryczałtu”, więc skrócenie wymaga zdarzenia wcześniejszego niż termin. Zdarzenie 31.03.2028 przy terminie 31.03.2028 zostawia termin 31.03.2028, a zdarzenie 30.03.2028 skraca go do 29.03.2028. Odczyt odrzucony: zdarzenie w ostatnim dniu terminu też go skraca, do dnia poprzedzającego zdarzenie (30.03.2028). Odrzucony, bo przepis wiąże skrócenie z wypadnięciem zdarzenia przed terminem, a ten odczyt dodaje przypadek zdarzenia w dniu terminu, którego w tekście nie ma. Art. 2a Ordynacji daje ten sam wynik, ale nie jest tu potrzebny, bo brzmienie nie budzi wątpliwości."

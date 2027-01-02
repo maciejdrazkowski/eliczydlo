@@ -1,0 +1,110 @@
+opis = "Małżonek zmarł 28.02.2027, dzień przed złożeniem zeznania 1.03.2027: prawo do wspólnego rozliczenia przysługuje (art. 6a)."
+na_dzien = 2026-12-31
+brak = ["slub", "nierezydent"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+sposob = "PO_SMIERCI_MALZONKA"
+rok = "2026"
+wspolnosc = true
+zgon = 2027-02-28
+zeznanie = 2027-03-01
+stan_samotny = false
+wychowuje_z_drugim_rodzicem = false
+dzieci = []
+liniowy_lub_ryczalt = false
+tonazowy_lub_okretowy = false
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 2"
+cytat = "mogą być, z zastrzeżeniem ust. 8, na wspólny wniosek wyrażony w zeznaniu podatkowym, opodatkowani łącznie od sumy swoich dochodów"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6a"
+cytat = "może być także złożony przez podatnika, który pozostawał w związku małżeńskim w roku podatkowym, a jego małżonek zmarł w trakcie roku podatkowego albo zmarł po upływie roku podatkowego przed złożeniem zeznania podatkowego za ten rok"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 8 pkt 1"
+cytat = "a) art. 30c lub"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 6 ust. 8 pkt 2"
+cytat = "podlega opodatkowaniu na zasadach wynikających z ustawy z dnia 24 sierpnia 2006 r. o podatku tonażowym"
+
+[[pominiete]]
+pole = "sposob"
+powod = "wybiera gałąź po śmierci małżonka, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "stan_samotny"
+powod = "czytany tylko przy samotnym rodzicu"
+podstawy = []
+
+[[pominiete]]
+pole = "wychowuje_z_drugim_rodzicem"
+powod = "czytany tylko przy samotnym rodzicu"
+podstawy = []
+
+[[pominiete]]
+pole = "dzieci"
+powod = "czytane tylko przy samotnym rodzicu"
+podstawy = []
+
+[[rachunek]]
+krok = "wspolnosc"
+dzialanie = "ustal"
+z = ["dane.wspolnosc"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "zgon_od_poczatku_roku"
+dzialanie = "ustal"
+z = ["dane.zgon", "dane.rok"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "zgon_przed_zeznaniem"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.zgon", "dane.zeznanie"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "liniowy_lub_ryczalt"
+dzialanie = "ustal"
+z = ["dane.liniowy_lub_ryczalt"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "tonazowy_lub_okretowy"
+dzialanie = "ustal"
+z = ["dane.tonazowy_lub_okretowy"]
+wynik = false
+podstawy = [4]
+
+[[rachunek]]
+krok = "przysluguje"
+dzialanie = "ustal"
+z = ["krok.wspolnosc", "krok.zgon_od_poczatku_roku", "krok.zgon_przed_zeznaniem", "krok.liniowy_lub_ryczalt", "krok.tonazowy_lub_okretowy"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+przysluguje = true
+
+[autor]
+sesja = "557-G3-PitB"
+dzien = 2027-01-02

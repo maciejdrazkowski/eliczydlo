@@ -35,3 +35,14 @@ dzien = 2027-01-02
 pole = "rok_pierwszej_korekty"
 powod = "rok zmiany to rok dnia zdarzenia, ta gałąź reguły go nie czyta, więc nie wchodzi do rachunku"
 podstawy = []
+
+[sprawdzenie]
+sesja = "B95"
+dzien = 2027-01-02
+skrot = "792ddc3c94e850f3eae0fa63927f1d51c8083ffea9cc633a6dd3508577c2992d"
+podstawy = ["DU/2004/535 art. 91 ust. 7c"]
+rachunek = "Brak dnia oddania do używania (koniec okresu oddania), a od niego zależy termin 12 miesięcy z ust. 7c. Odmowa."
+
+[sprawdzenie.odmowa]
+kod = "vat.brak_dnia_oddania"
+pole = "koniec_okresu_oddania"

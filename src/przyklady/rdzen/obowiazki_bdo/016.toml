@@ -254,3 +254,25 @@ wpis_wymagany = true
 [autor]
 sesja = "344-P6-RdzenA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B86"
+dzien = 2027-01-02
+skrot = "5e5264646573a3c214a61338e72dcf257460ef6437fa1e775dbc2a5dc5a3fa0d"
+podstawy = ["DU/2013/21 art. 66 ust. 1", "DU/2013/21 art. 67 ust. 1", "DU/2013/21 art. 51 ust. 1 pkt 2", "DU/2013/21 art. 75 ust. 1 pkt 1", "DU/2013/21 art. 76 ust. 1"]
+rachunek = "niebezp. 0 Mg, nieniebezp. 6 Mg; obowiązek ewidencji: 1 poz. poza wyłączeniem; ewidencja wytwórcy tak, uproszczona nie; transport cudzych nie; pozwolenie: wpis z urzędu"
+
+[sprawdzenie.ustalenia]
+"ewidencja_wytworcy" = true
+"uproszczona" = false
+"ewidencja_transportu" = false
+"rdzen.termin_sprawozdania_bdo" = 2027-03-15
+"wpis_transport" = false
+"wpis_ewidencja" = false
+"wpis_na_wniosek" = false
+"wpis_z_urzedu" = true
+"wpis_wymagany" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1960/168 art. 57 § 4; DU/2013/21 art. 50 ust. 1 pkt 5 lit. b; DU/2013/21 art. 50 ust. 1 pkt 5 lit. e; DU/2013/21 art. 50 ust. 2; DU/2013/21 art. 51 ust. 1 pkt 1; DU/2013/21 art. 51 ust. 2 pkt 4; DU/2013/21 art. 66 ust. 4 pkt 1 lit. a; DU/2013/21 art. 66 ust. 4 pkt 4; DU/2013/21 art. 71 pkt 1 lit. a; DU/2013/21 art. 71 pkt 1 lit. b; DU/2013/21 art. 71 pkt 2; DU/2013/21 art. 76 ust. 5; DU/2024/1644 § 1; DU/2024/1644 § 3. Tylko drugi rachunek podaje: DU/2013/21 art. 67 ust. 1; DU/2013/21 art. 75 ust. 1 pkt 1."

@@ -78,3 +78,18 @@ podstawy = [1]
 [autor]
 sesja = "206-V2-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B97"
+dzien = 2027-01-02
+skrot = "a18c0094394cb9d5605a55fa210236b3d1238c5bff2ddab8f56c41a771aafe78"
+podstawy = ["DU/2004/535 art. 90 ust. 3-4", "DU/2004/535 art. 90 ust. 8-9"]
+rachunek = "Proporcja wymaga szacunku, a brak proporcji szacunkowej: brak wyniku."
+
+[sprawdzenie.odmowa]
+kod = "vat.proporcja_szacunkowa_brak"
+pole = "szacunkowa"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 90 ust. 10 pkt 1; DU/2004/535 art. 90 ust. 8; DU/2004/535 art. 90 ust. 9. Tylko drugi rachunek podaje: DU/2004/535 art. 90 ust. 3-4; DU/2004/535 art. 90 ust. 8-9."

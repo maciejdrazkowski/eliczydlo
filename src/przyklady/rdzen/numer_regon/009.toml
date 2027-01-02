@@ -40,3 +40,14 @@ podstawy = [1]
 [autor]
 sesja = "270-E18-Rdzen"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B86"
+dzien = 2027-01-02
+skrot = "04346c91289a2cee476a9b9c8c470582659b0389d9c7bf4c9d514776717702c8"
+podstawy = ["DU/2015/2009 § 12 ust. 3"]
+rachunek = "w numerze są znaki inne niż cyfry (§ 12 ust. 3)"
+
+[sprawdzenie.odmowa]
+kod = "rdzen.regon_znaki"
+pole = "numer"

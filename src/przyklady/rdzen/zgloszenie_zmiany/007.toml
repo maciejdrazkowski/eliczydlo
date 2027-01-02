@@ -43,3 +43,14 @@ cytat = "Wniosek o wpis do Rejestru powinien być złożony nie później niż w
 [autor]
 sesja = "308-E28-RdzenB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B88"
+dzien = 2027-01-02
+skrot = "281046631d302fa13ad26387a13947a7760f29a1a622742f512ed9d4abca7ef6"
+podstawy = ["DU/1997/769 art. 22"]
+rachunek = "Wniosek do KRS w 7 dni od zdarzenia 2026-03-10 → 2026-03-17."
+
+[sprawdzenie.ustalenia]
+"gdzie" = "KRS"
+"ksiegi.termin_wniosku_krs" = 2026-03-17

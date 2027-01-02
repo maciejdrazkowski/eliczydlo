@@ -57,3 +57,19 @@ rodzaj_zgloszenia = "aktualizacja VAT-R"
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B99"
+dzien = 2027-01-02
+skrot = "d3988a79b6b98c99798502a58f2eb03440ccea7cca2b3ab3f0a3b28017b6f8b4"
+podstawy = ["DU/2004/535 art. 96 ust. 5 pkt 2", "DU/2004/535 art. 113 ust. 5"]
+rachunek = "Utrata zwolnienia 2027-06-14: termin przed dniem utraty = 2027-06-13 (= 2027-06-14 - 1 dzień); zarejestrowany, więc aktualizacja."
+
+[sprawdzenie.ustalenia]
+"obowiazek" = true
+"rodzaj_zgloszenia" = "aktualizacja VAT-R"
+"vat.vat_r_utrata_zwolnienia" = 2027-06-13
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 96 ust. 5. Tylko drugi rachunek podaje: DU/2004/535 art. 113 ust. 5."

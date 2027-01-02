@@ -56,3 +56,13 @@ cytat = "może być zmniejszona o zaliczaną do przychodów należnych wartość
 [autor]
 sesja = "263-E11-Pit-ZleDlugi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B81"
+dzien = 2027-01-02
+skrot = "35469d5a5b683ae98d3b3f024a0e65c99116613f9458b9f4d671f78abc0b9702"
+podstawy = ["DU/1991/350 art. 26i ust. 1"]
+rachunek = "Odmowa: podatnik to spółka kapitałowa (CIT), PIT tu nie liczy; brak wyniku."
+
+[sprawdzenie.odmowa]
+kod = "pit.podatnik_nie_osoba"

@@ -39,3 +39,13 @@ podstawy = [1]
 [autor]
 sesja = "349-E49-Wplaty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B99"
+dzien = 2027-01-02
+skrot = "494e4f2eed1a2811f93ffb867ebeb7947d892eadc759f490421a3f5b6624d573"
+podstawy = ["DU/2003/2255 art. 17c ust. 5"]
+rachunek = "Brak kwoty świadczenia rodzicielskiego na 2025-01-31: w zasobie najwcześniejszy tekst DU/2003/2255 ma stan 2025-08-13, więc nie ma tekstu obowiązującego w dniu odczytu."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_wartosci"

@@ -1,0 +1,196 @@
+opis = "Skala, podstawa 60 000,44 zł i dochód zwolniony 59 999,56 zł: stopa 0,09 z sumy 120 000 zł, podstawa zaokrąglona w dół do 60 000 zł, podatek 5 400 zł."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "60000.44"
+na_polowe = false
+dochod_laczny = "60000.44"
+dochod_zwolniony = "59999.56"
+kraje = []
+
+[[fakt]]
+id = "stawka1"
+klucz = "pit.skala/1/stawka"
+wartosc = "0.12"
+podstawy = [5]
+
+[[fakt]]
+id = "zmniejszenie1"
+klucz = "pit.skala/1/zmniejszenie"
+wartosc = "3600"
+podstawy = [5]
+
+[[fakt]]
+id = "granica"
+klucz = "pit.skala/2/ponad"
+wartosc = "120000"
+podstawy = [5]
+
+[[fakt]]
+id = "stala2"
+klucz = "pit.skala/2/stala"
+wartosc = "10800"
+podstawy = [5]
+
+[[fakt]]
+id = "stawka2"
+klucz = "pit.skala/2/stawka"
+wartosc = "0.32"
+podstawy = [5]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27 ust. 9"
+cytat = "dochody te łączy się z dochodami ze źródeł przychodów położonych na terytorium Rzeczypospolitej Polskiej"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27 ust. 8"
+cytat = "ustala się stopę procentową tego podatku do tak obliczonej sumy dochodów"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "zaokrągla się do pełnych złotych"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30c ust. 4"
+cytat = "Odliczenie to nie może jednak przekroczyć tej części podatku obliczonego przed dokonaniem odliczenia, która proporcjonalnie przypada na dochód uzyskany w obcym państwie"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27 ust. 1"
+cytat = "12 % minus kwota zmniejszająca podatek 3600 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 30c ust. 1"
+cytat = "wynosi 19 % podstawy obliczenia podatku"
+
+[[pominiete]]
+pole = "kraje"
+powod = "bez krajów nie ma kroków na kraj, odliczenie liczy się jako zero"
+podstawy = []
+
+[[rachunek]]
+krok = "na_polowe"
+dzialanie = "ustal"
+z = ["dane.na_polowe"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "dzielnik"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "przyjmij"
+z = ["dane.podstawa"]
+wynik = "60000.44"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dochod_laczny"
+dzialanie = "przyjmij"
+z = ["dane.dochod_laczny"]
+wynik = "60000.44"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dochod_zwolniony"
+dzialanie = "przyjmij"
+z = ["dane.dochod_zwolniony"]
+wynik = "59999.56"
+podstawy = [2]
+
+[[rachunek]]
+krok = "suma_dochodow"
+dzialanie = "suma"
+z = ["krok.podstawa", "krok.dochod_zwolniony"]
+wynik = "120000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "suma_na_osobe"
+dzialanie = "iloraz"
+z = ["krok.suma_dochodow", "krok.dzielnik"]
+wynik = "120000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatek_od_sumy"
+dzialanie = "ustal"
+z = ["krok.suma_na_osobe"]
+wynik = "10800.00"
+podstawy = [5]
+
+[[rachunek]]
+krok = "stopa"
+dzialanie = "iloraz"
+z = ["krok.podatek_od_sumy", "krok.suma_na_osobe"]
+wynik = "0.09"
+podstawy = [2]
+
+[[rachunek]]
+krok = "podstawa_na_osobe"
+dzialanie = "iloraz"
+z = ["krok.podstawa", "krok.dzielnik"]
+wynik = "60000.44"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa_na_osobe_zaokraglona"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.podstawa_na_osobe"]
+wynik = "60000"
+podstawy = [3]
+
+[[rachunek]]
+krok = "iloczyn_stopy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa_na_osobe_zaokraglona", "krok.stopa"]
+wynik = "5400.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "podatek_obliczony"
+dzialanie = "iloczyn"
+z = ["krok.iloczyn_stopy", "krok.dzielnik"]
+wynik = "5400.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "odliczenie_zagraniczne"
+dzialanie = "zero"
+z = ["krok.podatek_obliczony"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podatek_po_odliczeniu"
+dzialanie = "roznica"
+z = ["krok.podatek_obliczony", "krok.odliczenie_zagraniczne"]
+wynik = "5400.00"
+podstawy = [1]
+
+
+[wynik]
+podatek_obliczony = "5400.00"
+odliczenie_zagraniczne = "0.00"
+podatek_po_odliczeniu = "5400.00"
+
+[autor]
+sesja = "558-G4-PitC"
+dzien = 2027-01-02
+

@@ -1,0 +1,88 @@
+opis = "Start działalności 3.10.2026 przy JDG: ZUA i zgłoszenie w 7 dni, 10.10 to sobota, termin na 12.10.2026."
+na_dzien = 2026-10-03
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zdarzenie = "POWSTANIE_OBOWIAZKU"
+dzien = 2026-10-03
+mzp = false
+
+[[fakt]]
+id = "liczba"
+klucz = "zus.termin_zgloszenia"
+wartosc = "7"
+czesc = "liczba"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 36 ust. 4"
+cytat = "dokonuje się w terminie 7 dni od daty powstania obowiązku ubezpieczenia"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 43 ust. 1"
+cytat = "w terminie 7 dni od:"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 36b ust. 1"
+cytat = "mogą dokonywać zgłoszeń, o których mowa w art. 36 ust. 1 i 11, lub"
+
+[[podstawa]]
+eli = "DU/1960/168"
+jednostka = "art. 57 § 4"
+cytat = "Jeżeli koniec terminu do wykonania czynności przypada na dzień uznany ustawowo za wolny od pracy lub na sobotę, termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą."
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 123"
+cytat = "W sprawach uregulowanych ustawą stosuje się przepisy Kodeksu postępowania administracyjnego, chyba że ustawa stanowi inaczej."
+
+[[rachunek]]
+krok = "dokument"
+dzialanie = "ustal"
+z = ["dane.zdarzenie"]
+wynik = "ZUA albo ZZA"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "droga"
+dzialanie = "ustal"
+z = ["na_dzien"]
+wynik = "CEIDG_ALBO_ZUS"
+podstawy = [3]
+
+[[rachunek]]
+krok = "zus.termin_zgloszenia.ustawowy"
+dzialanie = "przesun:DNI"
+z = ["dane.dzien", "fakt.liczba"]
+wynik = 2026-10-10
+podstawy = [1]
+
+[[rachunek]]
+krok = "zus.termin_zgloszenia"
+dzialanie = "nastepny_roboczy"
+z = ["krok.zus.termin_zgloszenia.ustawowy"]
+wynik = 2026-10-12
+podstawy = [4, 5]
+
+[[pominiete]]
+pole = "mzp"
+powod = "bez Małego ZUS Plus termin liczy się od dnia zdarzenia, flaga nie zmienia wyniku"
+podstawy = [1]
+
+[ustalenia]
+dokument = "ZUA albo ZZA"
+droga = "CEIDG_ALBO_ZUS"
+"zus.termin_zgloszenia" = 2026-10-12
+"zus.termin_zgloszenia.ustawowy" = 2026-10-10
+
+[autor]
+sesja = "573-G6-Zus"
+dzien = 2027-01-02

@@ -56,3 +56,13 @@ cytat = "może być zmniejszona o zaliczaną do przychodów należnych wartość
 [autor]
 sesja = "263-E11-Pit-ZleDlugi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B81"
+dzien = 2027-01-02
+skrot = "cce2663f21d2404d40937884ea90a00f93c591babc79433a23c45c1fc48f24f7"
+podstawy = ["DU/1991/350 art. 26i ust. 1"]
+rachunek = "Odmowa: JDG na ryczałcie, złe długi rozlicza ustawa o ryczałcie; brak wyniku."
+
+[sprawdzenie.odmowa]
+kod = "pit.zle_dlugi_ryczalt"

@@ -47,3 +47,14 @@ eli = "DU/1998/930"
 jednostka = "art. 8 ust. 1 pkt 2"
 cytat = "korzystających, na podstawie odrębnych przepisów, z okresowego zwolnienia od podatku dochodowego;"
 
+[sprawdzenie]
+sesja = "B90"
+dzien = 2027-01-02
+skrot = "5751bbe85d210a4d38be811a22be4ad58c1ec562fabb4d153635fd47d930addd"
+podstawy = ["DU/1998/930 art. 8 ust. 1 pkt 2"]
+rachunek = "ZWOLNIENIE_OKRESOWE; okresowe zwolnienie od podatku: wyłączenie od 1 stycznia; przysługuje = false."
+
+[sprawdzenie.ustalenia]
+"przysluguje" = false
+"ogolne_od" = 2027-01-01
+"ogolne_do" = 2027-12-31

@@ -54,3 +54,16 @@ platna = false
 [autor]
 sesja = "348-E48-PlaceB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B87"
+dzien = 2027-01-02
+skrot = "37b4ee08455b1169d8eaf9c3c17145c269674fe3b2ae7e0a1554e0392178ef3b"
+podstawy = ["DU/2006/1635 art. 1 ust. 1 pkt 2", "DU/2006/1635 art. 2 ust. 1 pkt 1 lit. b"]
+rachunek = "sprawa ubezpieczenia spolecznego/zdrowotnego: zwolnienie -> 0.00"
+
+[sprawdzenie.wynik]
+"oplata" = "0.00"
+
+[sprawdzenie.ustalenia]
+"platna" = false

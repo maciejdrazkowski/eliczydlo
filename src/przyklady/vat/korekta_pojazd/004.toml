@@ -125,3 +125,17 @@ korekta = "0.00"
 [autor]
 sesja = "320-E31-VatC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B93"
+dzien = 2027-01-02
+skrot = "f8dacf4736b4e6cbefb4c6cd123c89bbd19320f12b50fb18ae27899706d21d46"
+podstawy = ["DU/2004/535 art. 90b ust. 1 pkt 1–2, ust. 4–6 (tekst DU/2026/1263)"]
+rachunek = "Podatek 12000, wartosc poczatkowa 80000 (okno 60 mies.), zmiana NA_FIRMOWE w 60. miesiacu od nabycia, odliczone 0.5, proporcja 1; brak warunku pkt 1 ani pkt 2 albo zmiana poza oknem; korekta 0.00."
+
+[sprawdzenie.wynik]
+"korekta" = "0.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 90b ust. 1; DU/2004/535 art. 90b ust. 2; DU/2004/535 art. 90b ust. 4; DU/2004/535 art. 90b ust. 5; DU/2004/535 art. 90b ust. 6. Tylko drugi rachunek podaje: DU/2004/535 art. 90b ust. 1 pkt 1–2, ust. 4–6 (tekst DU/2026/1263)."

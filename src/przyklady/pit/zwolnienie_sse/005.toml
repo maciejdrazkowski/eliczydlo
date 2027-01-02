@@ -138,3 +138,18 @@ podstawy = [1]
 [autor]
 sesja = "332-E41-PitZwolnienia"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B82"
+dzien = 2027-01-02
+skrot = "e6915019ed2d9fc00db9305dc9a6bc43e4fae02863873e8af559f7740897da12"
+podstawy = ["DU/1991/350 art. 21 ust. 1 pkt 63a"]
+rachunek = "podatek zwolniony 19000.00 > pomoc pozostala 18999.00: odmowa, kwoty nie liczone."
+
+[sprawdzenie.odmowa]
+kod = "pit.zwolnienie_ponad_pomoc"
+pole = "miesiace.0.kwoty.podatek_zwolniony"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 21 ust. 5a."

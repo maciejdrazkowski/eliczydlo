@@ -42,3 +42,14 @@ zasada_kursu = "NBP"
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B96"
+dzien = 2027-01-02
+skrot = "044232d5bc410318c2819569be8c338df76e5fee74ff763f2d9b24cce85b821e"
+podstawy = ["DU/2004/535 art. 31a ust. 1"]
+rachunek = "Obowiązek z 2026-02-01 nie jest przed 1.02.2026; ust. 1: NBP z ostatniego dnia roboczego przed 2026-02-01, czyli piątek 2026-01-30."
+
+[sprawdzenie.ustalenia]
+"dzien_odniesienia" = 2026-02-01
+"zasada_kursu" = "NBP"

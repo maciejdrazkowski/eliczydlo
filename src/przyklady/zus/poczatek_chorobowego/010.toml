@@ -1,0 +1,89 @@
+opis = "Powstanie 4.10.2026, siódmy dzień wypada w niedzielę, zgłoszenie 12.10.2026 w terminie: chorobowe od 4.10.2026."
+na_dzien = 2026-10-04
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+powstanie = 2026-10-04
+zlozono = 2026-10-12
+wskazany_dzien = 2026-10-04
+mzp_od_stycznia = false
+
+[[fakt]]
+id = "siedem"
+klucz = "zus.termin_zgloszenia"
+wartosc = "7"
+czesc = "liczba"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 36 ust. 4"
+cytat = "dokonuje się w terminie 7 dni od daty powstania obowiązku ubezpieczenia"
+
+[[podstawa]]
+eli = "DU/1960/168"
+jednostka = "art. 57 § 4"
+cytat = "Jeżeli koniec terminu do wykonania czynności przypada na dzień uznany ustawowo za wolny od pracy lub na sobotę, termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą."
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 123"
+cytat = "W sprawach uregulowanych ustawą stosuje się przepisy Kodeksu postępowania administracyjnego, chyba że ustawa stanowi inaczej."
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 14 ust. 1"
+cytat = "niewcześniej jednak niż od dnia, w którym zgłoszenie zostało złożone w Zakładzie"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 14 ust. 1a"
+cytat = "tylko wówczas, gdy zgłoszenie do ubezpieczeń emerytalnego i rentowych zostanie dokonane w terminie określonym w art. 36 ust. 4 albo 4b"
+
+[[rachunek]]
+krok = "zus.termin_zgloszenia.ustawowy"
+dzialanie = "przesun:DNI"
+z = ["dane.powstanie", "fakt.siedem"]
+wynik = 2026-10-11
+podstawy = [1]
+
+[[rachunek]]
+krok = "zus.termin_zgloszenia"
+dzialanie = "nastepny_roboczy"
+z = ["krok.zus.termin_zgloszenia.ustawowy"]
+wynik = 2026-10-12
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "w_terminie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.zlozono", "krok.zus.termin_zgloszenia"]
+wynik = true
+podstawy = [4]
+
+[[rachunek]]
+krok = "chorobowe_od"
+dzialanie = "ustal"
+z = ["dane.wskazany_dzien", "dane.powstanie", "dane.zlozono", "krok.w_terminie"]
+wynik = 2026-10-04
+podstawy = [4, 5]
+
+[[pominiete]]
+pole = "mzp_od_stycznia"
+powod = "przy wyłączonym Małym ZUS Plus termin liczy się od dnia powstania, flaga nie zmienia wyniku"
+podstawy = [5]
+
+[ustalenia]
+w_terminie = true
+"zus.termin_zgloszenia" = 2026-10-12
+"zus.termin_zgloszenia.ustawowy" = 2026-10-11
+chorobowe_od = 2026-10-04
+
+[autor]
+sesja = "573-G6-Zus"
+dzien = 2027-01-02

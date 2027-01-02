@@ -1,4 +1,4 @@
-pytanie = "Czy spółka z o.o. na CIT może od pierwszego dnia miesiąca wybrać ryczałt od dochodów spółek w trakcie roku obrotowego, od kiedy trwa jej pierwszy rok ryczałtu i na podstawie czego? Stan liczy się na 31.12.2026 z wydruku."
+pytanie = "Czy spółka z o.o. na CIT może od pierwszego dnia miesiąca wybrać ryczałt od dochodów spółek w trakcie roku obrotowego, od kiedy trwa jej pierwszy rok ryczałtu i na podstawie czego? Stan liczy się na 31.12.2026 z wydruku, a w przykładach 008 i 009 na dzień wyboru, bo ustawa z 2026 r. wchodzi w życie 1.01.2027 r. (art. 6)."
 dzien = "dzien_zdarzenia"
 
 [pola]
@@ -16,11 +16,11 @@ rok_od = "pierwszy dzień roku podatkowego ryczałtu"
 rok_do = "ostatni dzień roku podatkowego ryczałtu"
 
 [odmowy]
-"cit.estonski_brak_sprawozdania" = "wybór w trakcie roku bez pierwszego dnia miesiąca, bez zamkniętych ksiąg albo bez sprawozdania; pole wskazuje brakującą daną"
+"cit.estonski_brak_sprawozdania" = "wybór w trakcie roku bez pierwszego dnia miesiąca, bez zamkniętych ksiąg albo bez sprawozdania; pole wskazuje pierwszą niespełnioną przesłankę: najpierw sporządzenie sprawozdania, potem przekazanie Szefowi KAS (art. 28j ust. 5 wymienia zamknięcie ksiąg i sporządzenie, a przekazanie wynika z DU/2026/1585 art. 5 ust. 1)"
 "cit.estonski_tylko_od_poczatku_roku" = "od 1.01.2027 r. ryczałt zaczyna się tylko z początkiem roku podatkowego (brzmienie od 2027 r.)"
 "cit.nie_podatnik" = "forma inna niż spółka z o.o., np. JDG albo spółka cywilna, nie płaci CIT"
 
 [[watpliwosc]]
 pole = "pierwszy_dzien"
 jednostka = "DU/2026/1585 art. 4 ust. 2"
-opis = "Wynik zostaje: odmowa cit.estonski_tylko_od_poczatku_roku w przykładach 008 i 009. Art. 4 ust. 2 stosuje nowe brzmienie (bez art. 28j ust. 5) do dochodów uzyskanych w roku podatkowym rozpoczynającym się po 31.12.2026. Odczyt A (w programie, ostrożniejszy): pierwszy rok ryczałtu od 1.01.2027 podlega nowemu brzmieniu, więc wyboru w trakcie roku nie ma. Odczyt B: wybór robi się w roku obrotowym rozpoczętym 1.07.2026, więc działają stare przepisy: wybór w trakcie roku jest możliwy, jeżeli księgi zamknięto na 31.12.2026 i sporządzono sprawozdanie (art. 28j ust. 5). Kryterium w brzmieniu przepisu to początek roku podatkowego, a rok podatkowy ryczałtu to rok obrotowy (art. 28e ust. 1 CIT). W przykładach ten rok zaczyna się 1.07.2026, więc brzmienie przemawia za odczytem B, a odczyt A opiera się na dacie początku ryczałtu. Ordynacja podatkowa art. 2a (DU/1997/926): niedające się usunąć wątpliwości co do treści przepisów prawa podatkowego rozstrzyga się na korzyść podatnika, co też przemawia za odczytem B. Do decyzji właściciela."
+opis = "Dla roku rozpoczętego przed 2027 r. (np. rok obrotowy od 1.07.2026) brzmienie nie rozstrzyga, od którego dnia liczyć, więc są dwa odczyty. Odczyt A (w regule): pierwszy dzień ryczałtu, czyli dzień wyboru, w 2027 r. podlega nowemu brzmieniu (bez art. 28j ust. 5), więc wyboru w trakcie roku nie ma. Odczyt B: rok podatkowy ryczałtu, czyli rok obrotowy (art. 28e ust. 1 CIT), rozpoczęty 1.07.2026 r. podlega starym przepisom, więc wybór w trakcie roku jest możliwy, jeżeli na ostatni dzień miesiąca poprzedzającego pierwszy miesiąc ryczałtu zamknięto księgi i sporządzono sprawozdanie (art. 28j ust. 5). Kryterium w brzmieniu przepisu to początek roku podatkowego, a rok rozpoczęty 1.07.2026 r. zaczyna się przed 1.01.2027 r., co przemawia za odczytem B. Ordynacja podatkowa art. 2a (DU/1997/926): niedające się usunąć wątpliwości co do treści przepisów prawa podatkowego rozstrzyga się na korzyść podatnika, co też przemawia za odczytem B. Przykłady 008 i 009 mają rok obrotowy od 1.01.2027 r., więc oba odczyty dają tam odmowę cit.estonski_tylko_od_poczatku_roku i przykłady nie zależą od odczytu. Do decyzji właściciela."

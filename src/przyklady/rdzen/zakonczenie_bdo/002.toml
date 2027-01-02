@@ -42,3 +42,14 @@ zlozyc_sprawozdanie = "nie składa"
 [autor]
 sesja = "307-E27-RdzenA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B88"
+dzien = 2027-01-02
+skrot = "2bfa1cc491d5858075ab5521e1d8a06ebd8e3866eeb67d5755681e5503ddba5e"
+podstawy = ["DU/2013/21 art. 60 ust. 1", "DU/2013/21 art. 76 ust. 3"]
+rachunek = "Brak wpisu w BDO, więc art. 60 ust. 1 nie ma zastosowania; wykreslic = brak wpisu. Sprawozdania za rok zaprzestania podmiot nie składa (art. 76 ust. 3 nie ma zastosowania)."
+
+[sprawdzenie.ustalenia]
+"wykreslic" = "brak wpisu"
+"zlozyc_sprawozdanie" = "nie składa"

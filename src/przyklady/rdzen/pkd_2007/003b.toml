@@ -48,3 +48,13 @@ wolno = true
 [autor]
 sesja = "348-E48-PlaceB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B87"
+dzien = 2027-01-02
+skrot = "2002aeda9606ae1a58cda88b5439f33062b7c3ae49967447acf19dc22e6291f1"
+podstawy = ["DU/2024/1936 § 2 ust. 2"]
+rachunek = "2026-05-10 <= 2026-05-10 (dzien dokonania zmiany wpisu CEIDG, ust. 2) -> true"
+
+[sprawdzenie.ustalenia]
+"wolno" = true

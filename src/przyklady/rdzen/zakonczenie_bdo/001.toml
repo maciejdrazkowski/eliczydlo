@@ -80,3 +80,14 @@ zlozyc_sprawozdanie = 2027-03-17
 [autor]
 sesja = "307-E27-RdzenA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B88"
+dzien = 2027-01-02
+skrot = "009bafaeea7ae80b469dc8174b6bc08c79b51aef608efe9be3b5a2a57809deb0"
+podstawy = ["DU/2013/21 art. 60 ust. 1", "DU/2013/21 art. 76 ust. 3"]
+rachunek = "Wpis w BDO: tak. Wykreślenie: 14 dni od trwałego zaprzestania 2027-03-10 (art. 60 ust. 1) → 2027-03-24. Sprawozdanie za rok zaprzestania: 7 dni od zaprzestania 2027-03-10 (art. 76 ust. 3) → 2027-03-17."
+
+[sprawdzenie.ustalenia]
+"wykreslic" = 2027-03-24
+"zlozyc_sprawozdanie" = 2027-03-17

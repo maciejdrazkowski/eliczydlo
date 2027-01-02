@@ -1,0 +1,81 @@
+opis = "Kontrola zakończona wynikiem z nieprawidłowościami 1 grudnia 2026, postępowanie przekształcono 20 stycznia 2027: korekta tego dnia jest już w postępowaniu podatkowym, nie w kontroli."
+na_dzien = 2027-01-20
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dzien = 2027-01-20
+
+[dane.kontrola]
+id = "1"
+podatek = "VAT"
+doreczono_upowaznienie = 2026-11-02
+zakonczono = 2026-12-01
+koniec = "WYNIK"
+nieprawidlowosci = true
+przeksztalcono = 2027-01-20
+
+[dane.kontrola.okres]
+od = 2026-09-01
+do = 2026-09-30
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 83 ust. 1a"
+cytat = "Do postępowania podatkowego, o którym mowa w ust. 1, przepisy art. 81b § 1 pkt 1 oraz pkt 2 lit. b Ordynacji podatkowej stosuje się odpowiednio."
+
+[[rachunek]]
+krok = "przed_zakonczeniem"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.dzien", "dane.kontrola.zakonczono"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "przeksztalcona"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["dane.dzien", "dane.kontrola.przeksztalcono"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "wolno"
+dzialanie = "ustal"
+z = ["krok.przeksztalcona"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "przyczyna"
+dzialanie = "ustal"
+z = ["krok.wolno"]
+wynik = "PRZEKSZTALCONA"
+podstawy = [1]
+
+[[rachunek]]
+krok = "nie_cofa_ustalen"
+dzialanie = "ustal"
+z = ["krok.wolno"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "zgodna_z_wynikiem"
+dzialanie = "ustal"
+z = ["krok.wolno"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+wolno = true
+przyczyna = "PRZEKSZTALCONA"
+nie_cofa_ustalen = false
+zgodna_z_wynikiem = false
+
+[autor]
+sesja = "556-G2-OrdB"
+dzien = 2027-01-02

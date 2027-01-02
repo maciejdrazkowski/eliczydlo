@@ -48,3 +48,14 @@ zasada_kursu = "NBP"
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B96"
+dzien = 2027-01-02
+skrot = "0f7f50c900b14ddefd21974cb338dd677e37f8e9a273cb2c3b310de9064085e6"
+podstawy = ["DU/2004/535 art. 31a ust. 2d", "DU/2004/535 art. 31a ust. 1"]
+rachunek = "Transakcja poza przeliczeniem wg PDOF (transakcja_w_dochodowym = false): ust. 2d wymaga zasad z ust. 1 lub 2; brak faktury i wyboru EBC, więc NBP z ostatniego dnia roboczego przed 2027-03-20, czyli 2027-03-19."
+
+[sprawdzenie.ustalenia]
+"dzien_odniesienia" = 2027-03-20
+"zasada_kursu" = "NBP"

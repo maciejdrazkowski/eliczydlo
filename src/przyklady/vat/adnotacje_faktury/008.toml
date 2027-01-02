@@ -27,3 +27,22 @@ kod = "vat.brak_numeru_ex"
 pole = "numer_ex"
 z = ["dane.numer_ex"]
 podstawy = []
+
+[autor]
+sesja = "170-E2-PrzykladyVatB"
+dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B93"
+dzien = 2027-01-02
+skrot = "2df1497ca7cee9595e98ff33b424055089ef809c790b50f19c34c70c8f7f154c"
+podstawy = ["DU/2004/535 art. 106e ust. 1 pkt 16, 19 i 27 (tekst DU/2026/1263)"]
+rachunek = "Nabywca z numerem EX, numer nie podany: art. 106e ust. 1 pkt 27; odmowa."
+
+[sprawdzenie.odmowa]
+kod = "vat.brak_numeru_ex"
+pole = "numer_ex"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2004/535 art. 106e ust. 1 pkt 16, 19 i 27 (tekst DU/2026/1263)."

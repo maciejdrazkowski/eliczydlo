@@ -43,3 +43,14 @@ cytat = "niepóźniej niż w terminie 7 dni od dnia, w którym nastąpiła zmian
 [autor]
 sesja = "308-E28-RdzenB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B88"
+dzien = 2027-01-02
+skrot = "21f0d71b7460fe7f47de7c7fa4ad489d7a18fc9e30fbe4e96d471dd86dfa3c50"
+podstawy = ["DU/1995/702 art. 9 ust. 1"]
+rachunek = "Zmiana idzie do urzędu skarbowego (NIP-8); 7 dni od 2026-03-10 → 2026-03-17."
+
+[sprawdzenie.ustalenia]
+"gdzie" = "urząd skarbowy, NIP-8"
+"rdzen.termin_aktualizacji_nip" = 2026-03-17

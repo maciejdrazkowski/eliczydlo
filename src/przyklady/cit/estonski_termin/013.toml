@@ -1,4 +1,4 @@
-opis = "Rozdysponowanie z 31.12.2027 i zdarzenie przyspieszające 31.03.2028, czyli w ostatnim dniu terminu: zdarzenie nie jest po terminie, więc termin upływa dzień wcześniej, 30.03.2028 (odczyt ostrożniejszy, patrz wątpliwość w opis.toml)."
+opis = "Rozdysponowanie z 31.12.2027 i zdarzenie przyspieszające 31.03.2028, czyli w dniu terminu 31.03.2028: zdarzenie nie jest przed terminem, więc termin zostaje 31.03.2028 (odczyt zgodny z brzmieniem, patrz wątpliwość w opis.toml)."
 na_dzien = 2027-12-31
 
 [cechy]
@@ -22,13 +22,13 @@ tekst = "DU-1992-86.tj-2026-554.txt:3932"
 eli = "DU/1997/926"
 jednostka = "art. 12 § 5"
 cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
-tekst = "DU-1997-926.tj-2026-622.txt:154"
+tekst = "DU-1997-926.tj-2026-622.txt:150"
 
 [[podstawa]]
 eli = "DU/1992/86"
 jednostka = "art. 28t ust. 3"
-cytat = "termin zapłaty tego ryczałtu upływa z dniem poprzedzającym dzień zaistnienia jednego z tych zdarzeń"
-tekst = "DU-1992-86.tj-2026-554.txt:3937"
+cytat = "Jeżeli przed terminem zapłaty ryczałtu, o którym mowa w ust. 1 pkt 2"
+tekst = "DU-1992-86.tj-2026-554.txt:3933"
 
 [[fakt]]
 id = "miesiecy"
@@ -43,13 +43,6 @@ klucz = "cit.estonski_termin_rozdysponowania"
 czesc = "dzien"
 wartosc = "31"
 podstawy = [1]
-
-[[fakt]]
-id = "przyspieszony"
-klucz = "cit.estonski_termin_przyspieszony"
-czesc = "liczba"
-wartosc = "1"
-podstawy = [3]
 
 [[rachunek]]
 krok = "rodzaj"
@@ -74,42 +67,21 @@ podstawy = [2]
 
 [[rachunek]]
 krok = "przed_terminem"
-dzialanie = "porownaj_dni:NIE_WIEKSZE"
-z = ["dane.zdarzenie_przyspieszajace", "krok.termin_ustawowy"]
-wynik = true
-podstawy = [3]
-
-[[rachunek]]
-krok = "zero"
-dzialanie = "zero"
-z = ["dane.zdarzenie_przyspieszajace"]
-wynik = "0"
-podstawy = [3]
-
-[[rachunek]]
-krok = "roznica"
-dzialanie = "roznica"
-z = ["krok.zero", "fakt.przyspieszony"]
-wynik = "-1"
-podstawy = [3]
-
-[[rachunek]]
-krok = "termin_przyspieszony"
-dzialanie = "przesun:DNI"
-z = ["dane.zdarzenie_przyspieszajace", "krok.roznica"]
-wynik = 2028-03-30
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.zdarzenie_przyspieszajace", "krok.termin_nastepny"]
+wynik = false
 podstawy = [3]
 
 [[rachunek]]
 krok = "termin"
 dzialanie = "ustal"
-z = ["krok.przed_terminem", "krok.termin_przyspieszony", "krok.termin_nastepny"]
-wynik = 2028-03-30
-podstawy = [3]
+z = ["krok.przed_terminem", "krok.termin_nastepny"]
+wynik = 2028-03-31
+podstawy = [1, 2]
 
 [ustalenia]
-termin = 2028-03-30
+termin = 2028-03-31
 
 [autor]
-sesja = "300-E20-CitEst1"
+sesja = "560-R1-Cit"
 dzien = 2027-01-02

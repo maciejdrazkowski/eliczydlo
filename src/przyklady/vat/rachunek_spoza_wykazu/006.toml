@@ -87,3 +87,18 @@ termin = 2027-05-10
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B98"
+dzien = 2027-01-02
+skrot = "c4862d37a2ffbdcb02dc064907d5dc736a5fb34b873c063acebde6b232a6047f"
+podstawy = ["DU/1997/926 art. 117ba § 1", "DU/2018/646 art. 19", "DU/1997/926 art. 117ba § 3 pkt 2", "DU/1997/926 art. 12 § 5"]
+rachunek = "Wartość 20000.00 > 15 000 zł, przedsiębiorca, wykaz NIE_MA, bez MPP/rozliczenia przez nabywcę/bankowej informacji -> ryzyko; zawiadomienie brak. Termin: 2027-05-01 + 7 = 2027-05-08 (sobota) -> przesunięcie na 2027-05-10 (poniedziałek)."
+
+[sprawdzenie.ustalenia]
+"ryzyko" = true
+"termin" = 2027-05-10
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 117ba § 3 pkt 1; DU/2018/646 art. 19 pkt 2. Tylko drugi rachunek podaje: DU/1997/926 art. 117ba § 1; DU/2018/646 art. 19."

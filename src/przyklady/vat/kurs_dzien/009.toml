@@ -45,3 +45,14 @@ zasada_kursu = "NBP"
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B96"
+dzien = 2027-01-02
+skrot = "f0b1a0b9259031c936b3e41f7f6cf101158edaa21429b2089bb60f40c7d63da8"
+podstawy = ["DU/2004/535 art. 31b ust. 1"]
+rachunek = "Opust bez wyboru kursu (kurs_z_korekty = false, brak kurs_opustu): ust. 3 nie wchodzi, przelicza się kursem pierwotnego wpisu z 2027-01-10, NBP (art. 31b ust. 1)."
+
+[sprawdzenie.ustalenia]
+"dzien_odniesienia" = 2027-01-10
+"zasada_kursu" = "NBP"

@@ -1,0 +1,68 @@
+opis = "Spółka cywilna z opodatkowaniem u wspólników: prawo do ryczałtu ocenia się u wspólnika, więc program odmawia przy spółce."
+na_dzien = 2026-01-01
+brak = ["pierwszy_przychod"]
+
+[[pominiete]]
+pole = "poczatek_roku"
+powod = "Odmowa przychodzi przed liczeniem limitu, więc dzień początku roku nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "rozpoczyna"
+powod = "Odmowa przychodzi przed liczeniem limitu, więc ten wybór nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "karta_teraz"
+powod = "Odmowa przychodzi przed liczeniem limitu, więc ten wybór nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "karta_rok_wczesniej"
+powod = "Odmowa przychodzi przed liczeniem limitu, więc ten wybór nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "przychod_samodzielny"
+powod = "Odmowa przychodzi przed liczeniem limitu, więc ta kwota nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "przychod_spolki"
+powod = "Odmowa przychodzi przed liczeniem limitu, więc ta kwota nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "kurs"
+powod = "Odmowa przychodzi przed liczeniem limitu, więc kurs nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "dzien_kursu"
+powod = "Odmowa przychodzi przed liczeniem limitu, więc dzień kursu nie wchodzi do rachunku."
+podstawy = []
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "ZWOLNIONY"
+
+[dane]
+poczatek_roku = 2026-01-01
+rozpoczyna = false
+karta_teraz = false
+karta_rok_wczesniej = false
+przychod_samodzielny = "0.00"
+przychod_spolki = "120000.00"
+kurs = "4.30"
+dzien_kursu = 2025-10-01
+
+[odmowa]
+kod = "ryczalt.u_wspolnika"
+z = []
+podstawy = []
+
+[autor]
+sesja = "574-G7-RyczPlace"
+dzien = 2027-01-02

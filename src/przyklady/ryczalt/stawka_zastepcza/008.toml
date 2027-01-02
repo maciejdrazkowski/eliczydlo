@@ -43,3 +43,18 @@ bez_ewidencji = false
 [autor]
 sesja = "306-E26-RyczaltC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B90"
+dzien = 2027-01-02
+skrot = "fb98affb7ce503cf341d1731cd4b7238d468ec71385b9df4a1ad645a89c17af2"
+podstawy = ["DU/1998/930 art. 12 ust. 3 zd. 1", "DU/1998/930 art. 12 ust. 1 pkt 1 lit. b", "DU/1998/930 art. 12 ust. 1 pkt 5", "DU/2026/1585 art. 3 pkt 3 lit. a; art. 4 ust. 1"]
+rachunek = "ewidencja pozwala ustalić przychody każdego rodzaju (P1B 17 % (najem z podmiotem powiązanym, od 2027), P5 8,5 %): każdy rodzaj ma własną stawkę z art. 12 ust. 1; kwota stawki nie powstaje; kilka_stawek = true."
+
+[sprawdzenie.ustalenia]
+"kilka_stawek" = true
+"bez_ewidencji" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 12 ust. 3. Tylko drugi rachunek podaje: DU/1998/930 art. 12 ust. 1 pkt 1 lit. b; DU/1998/930 art. 12 ust. 1 pkt 5; DU/1998/930 art. 12 ust. 3 zd. 1; DU/2026/1585 art. 3 pkt 3 lit. a; art. 4 ust. 1."

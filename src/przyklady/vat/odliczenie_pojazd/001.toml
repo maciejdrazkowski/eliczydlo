@@ -36,3 +36,13 @@ udzial = "0.50"
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B96"
+dzien = 2027-01-02
+skrot = "6e75182071cec55a8123a664fbf49bb41319a08ca9470c3942490462b5aedbec"
+podstawy = ["DU/2004/535 art. 86a ust. 1"]
+rachunek = "Brak podstawy ewidencji: art. 86a ust. 1 daje 50 % kwoty VAT z wydatku na pojazd, udział 0,50."
+
+[sprawdzenie.wynik]
+"udzial" = "0.50"

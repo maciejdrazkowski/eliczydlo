@@ -1,6 +1,5 @@
-opis = "Spółka z o.o. płaci CIT, a nie PIT, więc metoda kasowa w PIT jej nie dotyczy."
-na_dzien = 2026-01-01
-brak = ["data_rezygnacji", "rozpoczecie"]
+opis = "Spółka z o.o. płaci CIT, a nie PIT, więc dochód dziecka nie dolicza się do dochodu tej spółki."
+na_dzien = 2026-12-31
 
 [cechy]
 forma = "SPOLKA_ZOO"
@@ -9,22 +8,28 @@ opodatkowanie = "CIT"
 vat = "CZYNNY"
 
 [dane]
-wybor_z_lat = false
-przychod_poprzedni = "100000"
-data_oswiadczenia = 2026-02-20
+dochod_dzieci = "10000.00"
+prawo_pobierania_pozytkow = true
+rozliczenie_wspolne = false
+separacja = false
 
 [[pominiete]]
-pole = "wybor_z_lat"
+pole = "dochod_dzieci"
 powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
 podstawy = []
 
 [[pominiete]]
-pole = "przychod_poprzedni"
+pole = "prawo_pobierania_pozytkow"
 powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
 podstawy = []
 
 [[pominiete]]
-pole = "data_oswiadczenia"
+pole = "rozliczenie_wspolne"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "separacja"
 powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
 podstawy = []
 

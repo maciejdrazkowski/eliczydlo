@@ -87,3 +87,18 @@ termin = 2027-03-08
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B98"
+dzien = 2027-01-02
+skrot = "6fb210ad8b49c12c3d0e57a58ab8441af1215f3e92f5039c5de961a8654e1a7c"
+podstawy = ["DU/1997/926 art. 117ba § 1", "DU/2018/646 art. 19", "DU/1997/926 art. 117ba § 3 pkt 2"]
+rachunek = "Wartość 15000.01 > 15 000 zł, przedsiębiorca -> art. 19 spełniony; rachunek spoza wykazu na zlecenie 2027-03-01; brak zawiadomienia -> § 3 pkt 2 nie działa, odpowiedzialność (ryzyko). Termin: 2027-03-01 + 7 dni = 2027-03-08 (poniedziałek)."
+
+[sprawdzenie.ustalenia]
+"ryzyko" = true
+"termin" = 2027-03-08
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 117ba § 3 pkt 1; DU/2018/646 art. 19 pkt 2. Tylko drugi rachunek podaje: DU/2018/646 art. 19."

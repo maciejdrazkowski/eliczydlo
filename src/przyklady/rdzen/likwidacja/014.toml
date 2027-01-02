@@ -49,3 +49,18 @@ podstawy = [1, 2]
 [autor]
 sesja = "67-K1-N10-4-2"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B85"
+dzien = 2027-01-02
+skrot = "3c14627d1e53a947ff66f18e55b84dadae713d7415051fb7606eb734bf3a552e"
+podstawy = ["DU/2000/1037 art. 270 pkt 2", "DU/2000/1037 art. 270 pkt 2¹"]
+rachunek = "Umowa nie z wzorca: uchwała elektroniczna (art. 270 pkt 2¹) niedopuszczalna, potrzebny protokół notarialny (art. 270 pkt 2)."
+
+[sprawdzenie.odmowa]
+kod = "rdzen.likwidacja_forma_uchwaly"
+pole = "przyczyna"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/1037 art. 270 pkt 2(1). Tylko drugi rachunek podaje: DU/2000/1037 art. 270 pkt 2¹."

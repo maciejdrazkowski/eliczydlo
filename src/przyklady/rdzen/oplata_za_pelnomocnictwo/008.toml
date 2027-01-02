@@ -55,3 +55,18 @@ podstawy = [1]
 [autor]
 sesja = "348-E48-PlaceB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B87"
+dzien = 2027-01-02
+skrot = "f54623dbbd145860dd6f492727eab4c545f6fd7475d0755251cf71b46b12d9da"
+podstawy = ["DU/2006/1635 art. 1 ust. 1 pkt 2"]
+rachunek = "0 stosunkow pelnomocnictwa: brak czego oplacac, odmowa programu"
+
+[sprawdzenie.odmowa]
+kod = "rdzen.brak_pelnomocnika"
+pole = "stosunki"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2006/1635 zał. 1 cz. IV. Tylko drugi rachunek podaje: DU/2006/1635 art. 1 ust. 1 pkt 2."

@@ -87,3 +87,18 @@ termin = 2026-09-02
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B98"
+dzien = 2027-01-02
+skrot = "c127d095dc95ed73f85402c866fdadc100374f1871f30feaf56f6d2953651959"
+podstawy = ["DU/1997/926 art. 117ba § 1", "DU/2018/646 art. 19", "DU/1997/926 art. 117ba § 3 pkt 2"]
+rachunek = "Wartość 15000.01 > 15 000 zł, przedsiębiorca, wykaz NIE_MA na 2026-08-26, brak zawiadomienia -> ryzyko. Termin: 2026-08-26 + 7 = 2026-09-02 (środa)."
+
+[sprawdzenie.ustalenia]
+"ryzyko" = true
+"termin" = 2026-09-02
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 117ba § 3 pkt 1; DU/2018/646 art. 19 pkt 2. Tylko drugi rachunek podaje: DU/2018/646 art. 19."

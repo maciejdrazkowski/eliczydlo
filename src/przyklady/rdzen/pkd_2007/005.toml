@@ -37,3 +37,17 @@ wolno = true
 [autor]
 sesja = "348-E48-PlaceB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B87"
+dzien = 2027-01-02
+skrot = "f0b8f584f91ee0ae56ca4f167b567a9d10acbf5f201ef461dcb5108c803c9ccf"
+podstawy = ["DU/2024/1936 § 2 ust. 1"]
+rachunek = "2025-01-01 <= 2026-12-31 (PKD 2007 do 31.12.2026 wlacznie, bez zmiany wpisu) -> true"
+
+[sprawdzenie.ustalenia]
+"wolno" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2024/1936 § 6."

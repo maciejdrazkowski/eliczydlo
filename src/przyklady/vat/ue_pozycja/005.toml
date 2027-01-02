@@ -55,3 +55,17 @@ wykazac = false
 [autor]
 sesja = "352-E51-VatUe"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B98"
+dzien = 2027-01-02
+skrot = "a2e7549838aa3a8d4e4e71c2c041ad7cfef8623207d98457d44c6ce99701756a"
+podstawy = ["DU/2004/535 art. 100 ust. 1 pkt 4 i ust. 8 pkt 4; art. 28b"]
+rachunek = "Usługa zwolniona/0 % u nabywcy (zwolniona_lub_zero = true): poza art. 100 ust. 1 pkt 4 -> nie wykazuje się; wartość w VAT-UE 0."
+
+[sprawdzenie.ustalenia]
+"wykazac" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 100 ust. 1 pkt 4; DU/2004/535 art. 100 ust. 10. Tylko drugi rachunek podaje: DU/2004/535 art. 100 ust. 1 pkt 4 i ust. 8 pkt 4; art. 28b."

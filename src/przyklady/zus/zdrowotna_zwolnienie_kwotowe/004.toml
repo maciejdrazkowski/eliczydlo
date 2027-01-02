@@ -63,3 +63,14 @@ zwolnienie_przepis = "nie dotyczy"
 [autor]
 sesja = "349-E49-Wplaty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B99"
+dzien = 2027-01-02
+skrot = "dc6ea32d3da9496ad655b041867745570509dc438ed15c5c87997752f3b2e191"
+podstawy = ["DU/2004/2135 art. 82 ust. 9a"]
+rachunek = "Brak zasiłku macierzyńskiego (pole nieobecne): zwolnienie z tego tytulu nie dotyczy."
+
+[sprawdzenie.ustalenia]
+"zwolnienie" = false
+"zwolnienie_przepis" = "nie dotyczy"

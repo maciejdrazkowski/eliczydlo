@@ -80,3 +80,21 @@ trojstronna = "1"
 [autor]
 sesja = "352-E51-VatUe"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B98"
+dzien = 2027-01-02
+skrot = "a0b416484c48fe377a467afe198903c0a8d1a1f7639ceb527ebeb3bb29270e70"
+podstawy = ["DU/2004/535 art. 100 ust. 1 pkt 2 i ust. 8 pkt 3 i 4"]
+rachunek = "WNT: 700.00 -> 700; wykazuje się w VAT-UE."
+
+[sprawdzenie.wynik]
+"wartosc" = "700"
+
+[sprawdzenie.ustalenia]
+"wykazac" = true
+"trojstronna" = "1"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 100 ust. 1 pkt 2; DU/2004/535 art. 100 ust. 9. Tylko drugi rachunek podaje: DU/2004/535 art. 100 ust. 1 pkt 2 i ust. 8 pkt 3 i 4."

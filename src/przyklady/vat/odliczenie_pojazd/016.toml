@@ -36,3 +36,13 @@ udzial = "0.50"
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B96"
+dzien = 2027-01-02
+skrot = "b42d4b27d1f68d503e9225f33c12f35f4c1062d05456f5738cbd70e02a45e9fd"
+podstawy = ["DU/2004/535 art. 86a ust. 1"]
+rachunek = "Brak podstawy ewidencji: art. 86a ust. 1, udział 0,50 z dnia wydatku 2026-08-26."
+
+[sprawdzenie.wynik]
+"udzial" = "0.50"

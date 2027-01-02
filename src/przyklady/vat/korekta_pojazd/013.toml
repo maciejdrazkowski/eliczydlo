@@ -75,3 +75,17 @@ podstawy = [1]
 [autor]
 sesja = "320-E31-VatC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B93"
+dzien = 2027-01-02
+skrot = "573231c4a1f3e63ce435b433bed3382fec782c00d0db0b694884b043942c98a4"
+podstawy = ["DU/2004/535 art. 90b ust. 1"]
+rachunek = "Firma zwolniona z VAT: nie ma pojazdu z odliczeniem do korygowania; odmowa."
+
+[sprawdzenie.odmowa]
+kod = "vat.tylko_czynny"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 113 ust. 1; DU/2004/535 art. 88 ust. 4. Tylko drugi rachunek podaje: DU/2004/535 art. 90b ust. 1."

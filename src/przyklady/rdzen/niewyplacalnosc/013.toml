@@ -1,0 +1,38 @@
+opis = "Spółka z o.o., utrata zdolności dzień po badaniu: dłużnik nie był niewypłacalny w dniu badania, więc wniosku nie ma."
+na_dzien = 2027-03-01
+brak = ["najstarszy_termin", "dlugi", "majatek", "przewaga_od"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+utrata_zdolnosci = 2027-03-02
+
+[[podstawa]]
+eli = "DU/2003/535"
+jednostka = "art. 11 ust. 1"
+cytat = "Dłużnik jest niewypłacalny, jeżeli utracił zdolność do wykonywania swoich wymagalnych zobowiązań pieniężnych."
+
+[[rachunek]]
+krok = "utrata_przed_badaniem"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.utrata_zdolnosci", "na_dzien"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "niewyplacalny"
+dzialanie = "ustal"
+z = ["krok.utrata_przed_badaniem"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+niewyplacalny = false
+
+[autor]
+sesja = "575-G8-Firma"
+dzien = 2027-01-02

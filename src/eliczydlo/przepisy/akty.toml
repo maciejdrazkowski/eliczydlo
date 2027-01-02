@@ -298,6 +298,13 @@ stan_prawny = 2025-01-17
 plik = "akty/DU-1992-86/DU-2025-278-U/tekst.txt"
 uwzglednione = []
 
+[[akt.tekst]]
+eli_tekstu = "DU/2023/2805"
+rodzaj = "T"
+stan_prawny = 2023-12-29
+plik = "akty/DU-1992-86/DU-2023-2805-T/tekst.txt"
+uwzglednione = []
+
 [[akt]]
 eli = "DU/1994/163"
 skrot = "ustawa o ZFŚS"
@@ -2377,6 +2384,18 @@ stan_prawny = 2026-10-21
 plik = "akty/DU-2016-1947/DU-2026-1492-U/tekst.txt"
 uwzglednione = ["DU/2026/1509"]
 
+[[akt.tekst]]
+eli_tekstu = "DU/2023/615"
+rodzaj = "T"
+stan_prawny = 2023-03-31
+plik = "akty/DU-2016-1947/DU-2023-615-T/tekst.txt"
+uwzglednione = []
+
+# Art. 35e ust. 4a i inne zmiany z art. 7 DU/2023/1598 wchodzą 1.07.2024.
+[[akt.zmiana]]
+eli = "DU/2023/1598"
+od = 2024-07-01
+
 [[akt]]
 eli = "DU/2003/535"
 tytul = "Ustawa z dnia 28 lutego 2003 r. Prawo upadłościowe."
@@ -2592,3 +2611,16 @@ rodzaj = "U"
 stan_prawny = 2026-03-25
 plik = "akty/DU-1964-296/DU-2026-468-U/tekst.txt"
 uwzglednione = ["DU/2026/473", "DU/2026/830", "DU/2026/1003", "DU/2026/1046", "DU/2026/1296", "DU/2026/1608"]
+
+# Składka zdrowotna (art. 83 ust. 2b DU/2004/2135) liczy zaliczkę według ustawy o PIT w brzmieniu z 31.12.2021.
+[[akt]]
+eli = "DU/2021/1128"
+tytul = "Ustawa z dnia 26 lipca 1991 r. o podatku dochodowym od osób fizycznych, tekst jednolity z 2021 r."
+skrot = "ustawa o PIT z 2021 r."
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2021/1128"
+rodzaj = "T"
+stan_prawny = 2021-06-24
+plik = "akty/DU-2021-1128/DU-2021-1128-T/tekst.txt"
+uwzglednione = []

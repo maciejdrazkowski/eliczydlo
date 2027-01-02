@@ -82,3 +82,18 @@ termin = 2027-03-08
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B98"
+dzien = 2027-01-02
+skrot = "a5e07a84f58ae2e37d4520826442d9f4058080c57ddc0cecf3024e7e92143f2f"
+podstawy = ["DU/1997/926 art. 117ba § 1", "DU/2018/646 art. 19", "DU/1997/926 art. 117ba § 3 pkt 2"]
+rachunek = "Pierwsza zapłata 2027-03-01 objęta zawiadomieniem złożonym 2027-03-08, w terminie 7 dni od zlecenia pierwszej zapłaty -> § 3 pkt 2 wyłącza odpowiedzialność także dla płatności z 2027-04-05 (wykaz NIE_MA)."
+
+[sprawdzenie.ustalenia]
+"ryzyko" = false
+"termin" = 2027-03-08
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 117ba § 3 pkt 1; DU/2018/646 art. 19 pkt 2. Tylko drugi rachunek podaje: DU/1997/926 art. 117ba § 1; DU/2018/646 art. 19."

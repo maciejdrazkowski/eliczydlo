@@ -189,3 +189,20 @@ pierwszy_dzien_ujecia = 2028-01-01
 [autor]
 sesja = "207-V3-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B95"
+dzien = 2027-01-02
+skrot = "c5054831d78dd5d8804e03d0f5f2e8b3e16f5827d447129dc74ab0ab47dce9cd"
+podstawy = ["DU/2004/535 art. 91 ust. 2", "DU/2004/535 art. 91 ust. 7a", "DU/2004/535 art. 91 ust. 3"]
+rachunek = "Podatek 1234.58 / 5 = 246.92 rocznie; zmiana od 1 stycznia 2027 (pełny rok); lata 4: 246.92 × 4 = 987.68."
+
+[sprawdzenie.wynik]
+"kwota_razem" = "987.68"
+"kwota_roczna" = "246.92"
+"lata_pozostale" = "4"
+
+[sprawdzenie.ustalenia]
+"korekta" = true
+"kierunek" = "zwieksza"
+"pierwszy_dzien_ujecia" = 2028-01-01

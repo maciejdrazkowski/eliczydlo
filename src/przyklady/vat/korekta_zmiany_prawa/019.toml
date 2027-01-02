@@ -98,3 +98,22 @@ dzien = 2027-01-02
 pole = "rok_pierwszej_korekty"
 powod = "rok zmiany to rok dnia zdarzenia, ta gałąź reguły go nie czyta, więc nie wchodzi do rachunku"
 podstawy = []
+
+[sprawdzenie]
+sesja = "B95"
+dzien = 2027-01-02
+skrot = "c9a74ce4c1f641ac4b61c57fcd9c1a21469a5d405eb366c83e9256ea7d83a4dc"
+podstawy = ["DU/2004/535 art. 91 ust. 7b", "DU/2004/535 art. 91 ust. 7c"]
+rachunek = "Od końca okresu oddania 2027-03-31 nie upłynęło 12 miesięcy do 2027-06-14 (ust. 7c); cały podatek 230.00; kwota_razem 230.00."
+
+[sprawdzenie.wynik]
+"kwota_razem" = "230.00"
+
+[sprawdzenie.ustalenia]
+"korekta" = true
+"kierunek" = "zwieksza"
+"pierwszy_dzien_ujecia" = 2027-06-14
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2004/535 art. 91 ust. 7b."

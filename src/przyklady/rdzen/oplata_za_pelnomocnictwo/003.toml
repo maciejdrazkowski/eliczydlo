@@ -54,3 +54,20 @@ platna = false
 [autor]
 sesja = "348-E48-PlaceB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B87"
+dzien = 2027-01-02
+skrot = "e0b8ffcd199d73c0c2699faafeeeadf2830e95f4f581db833cfd0349afe91ac5"
+podstawy = ["DU/2006/1635 art. 1 ust. 1 pkt 2", "DU/2006/1635 zal. IV, zwolnienie pkt 6)"]
+rachunek = "pelnomocnictwo ogolne w rozumieniu Ordynacji podatkowej: zwolnienie; stawka 17 zl x 1 = 0.00 (zwolnienie)"
+
+[sprawdzenie.wynik]
+"oplata" = "0.00"
+
+[sprawdzenie.ustalenia]
+"platna" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2006/1635 zał. 1 cz. IV pkt 6. Tylko drugi rachunek podaje: DU/2006/1635 zal. IV, zwolnienie pkt 6)."

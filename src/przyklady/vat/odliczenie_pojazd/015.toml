@@ -25,3 +25,17 @@ podstawy = [1]
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B96"
+dzien = 2027-01-02
+skrot = "4daf26e3ac4584d3008e40503a8833c4eb92751063924d18b3a57ec1ecf499a2"
+podstawy = ["DU/2004/535 art. 86 ust. 1"]
+rachunek = "Podatnik zwolniony: prawo do obniżenia kwoty podatku należnego (art. 86 ust. 1) nie przysługuje, więc VAT od pojazdu nie jest odliczany."
+
+[sprawdzenie.odmowa]
+kod = "vat.tylko_czynny"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 88 ust. 4. Tylko drugi rachunek podaje: DU/2004/535 art. 86 ust. 1."

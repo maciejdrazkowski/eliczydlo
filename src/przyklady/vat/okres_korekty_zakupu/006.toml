@@ -54,3 +54,13 @@ korekta = false
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B97"
+dzien = 2027-01-02
+skrot = "8a2d59614bf79905ca148d0de9447050c68e00e57e8bea3ef3b417c4bfcd5a7a"
+podstawy = ["DU/2004/535 art. 86 ust. 19a"]
+rachunek = "prawo_do_odliczenia = false: zakup nie dawal prawa do odliczenia, wiec korekta nie wchodzi do rozliczenia (0 zl zmiany)."
+
+[sprawdzenie.ustalenia]
+"korekta" = false

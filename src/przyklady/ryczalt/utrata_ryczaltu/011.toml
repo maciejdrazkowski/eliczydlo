@@ -47,3 +47,14 @@ eli = "DU/1998/930"
 jednostka = "art. 8 ust. 1 pkt 1"
 cytat = "opłacających podatek w formie karty podatkowej na zasadach określonych w rozdziale 3;"
 
+[sprawdzenie]
+sesja = "B90"
+dzien = 2027-01-02
+skrot = "d7b06a8985768dc51c4ac17cca1b4238d275f09bfbaf3bde4c5ae846ed998d84"
+podstawy = ["DU/1998/930 art. 8 ust. 1 pkt 1"]
+rachunek = "KARTA; opłacanie karty podatkowej: wyłączenie od 1 stycznia; przysługuje = false."
+
+[sprawdzenie.ustalenia]
+"przysluguje" = false
+"ogolne_od" = 2027-01-01
+"ogolne_do" = 2027-12-31

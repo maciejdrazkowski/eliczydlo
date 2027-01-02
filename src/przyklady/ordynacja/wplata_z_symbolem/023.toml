@@ -1,0 +1,59 @@
+opis = "Zaliczka PIT-4R zapłacona 31.12.2026: odmowa, bo mikrorachunku podatkowego w przepisach jeszcze nie ma."
+na_dzien = 2026-12-31
+brak = ["pesel", "nip"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+symbol = "PIT-4R"
+zaplata = 2026-12-31
+osoba_fizyczna = true
+podatnik_vat = true
+nierejestrowana_z_kasa = false
+
+[dane.okres]
+od = 2026-12-01
+do = 2026-12-31
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["na_dzien"]
+podstawy = []
+
+[[pominiete]]
+pole = "symbol"
+powod = "odmowa zapada przed czytaniem danych wpłaty, więc symbol nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "zaplata"
+powod = "dzień zapłaty jest dniem przykładu, a odmowa zapada przed liczeniem wersji przepisu"
+podstawy = []
+
+[[pominiete]]
+pole = "okres"
+powod = "odmowa zapada przed sprawdzeniem okresu"
+podstawy = []
+
+[[pominiete]]
+pole = "osoba_fizyczna"
+powod = "odmowa zapada przed trasą identyfikatora"
+podstawy = []
+
+[[pominiete]]
+pole = "podatnik_vat"
+powod = "odmowa zapada przed trasą identyfikatora"
+podstawy = []
+
+[[pominiete]]
+pole = "nierejestrowana_z_kasa"
+powod = "odmowa zapada przed trasą identyfikatora"
+podstawy = []
+
+[autor]
+sesja = "556-G2-OrdB"
+dzien = 2027-01-02

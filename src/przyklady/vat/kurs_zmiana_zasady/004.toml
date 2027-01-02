@@ -72,3 +72,18 @@ podstawy = [2, 3]
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B96"
+dzien = 2027-01-02
+skrot = "271da228f435206684e4758298fd16b0fefc235313e056a2e8cebd1e028a1376"
+podstawy = ["DU/2004/535 art. 31a ust. 2c"]
+rachunek = "NBP od 2028-02-01 po rezygnacji: ust. 2c wiąże 12 kolejnych miesięcy od marca 2028 do lutego 2029; wniosek z 2029-01-31 wypada w tym okresie."
+
+[sprawdzenie.odmowa]
+kod = "vat.kurs_zasada_wiaze"
+pole = "wniosek"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 31a ust. 2a; DU/2004/535 art. 31a ust. 2b."

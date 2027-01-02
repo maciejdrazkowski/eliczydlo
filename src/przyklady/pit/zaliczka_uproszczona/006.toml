@@ -175,3 +175,18 @@ zaliczka = "1900"
 [autor]
 sesja = "334-E43-PitZaliczki"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B80"
+dzien = 2027-01-02
+skrot = "0d6e0fcef7ecc4c25221cac07354abeb326db8c9d5216f8e4f22536d39e8a1b3"
+podstawy = ["DU/1991/350 art. 44 ust. 6b (ust. 6b pkt 2), ust. 6h, ust. 6j; art. 30c ust. 2 pkt 2, ust. 2b", "MP/2025/1274 obwieszczenie: 14100 zl na 2026"]
+rachunek = "dochod 120000.00 (zeznanie za 2023); 19 % x 120000.00 / 12 = 1900.00; skladka w miesiacu 0.00, uzyta wczesniej 0.00, uwzgledniona 0.00 (limit 14100); obnizka 19 % x 0.00 = 0.00; zaliczka = 1900.00 - 0.00 = 1900.00"
+
+[sprawdzenie.wynik]
+"podstawa" = "120000"
+"zaliczka" = "1900"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 27 ust. 1; DU/1991/350 art. 44 ust. 6b; DU/1991/350 art. 44 ust. 6e; DU/1991/350 art. 44 ust. 6h; DU/1991/350 art. 44 ust. 6j; DU/1997/926 art. 63 § 1; MP/2025/1274 obwieszczenie na 2026 r.. Tylko drugi rachunek podaje: DU/1991/350 art. 44 ust. 6b (ust. 6b pkt 2), ust. 6h, ust. 6j; art. 30c ust. 2 pkt 2, ust. 2b; MP/2025/1274 obwieszczenie: 14100 zl na 2026."

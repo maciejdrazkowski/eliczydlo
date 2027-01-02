@@ -99,3 +99,13 @@ kwota_zl = "425.00"
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B98"
+dzien = 2027-01-02
+skrot = "e3b433f29177a157708604508c02a1ee6793981cf0a4162623d3e7ad2b338bcb"
+podstawy = ["DU/2004/535 art. 31a ust. 1"]
+rachunek = "100.00 EUR * 4.2500 (NBP, 2026-11-10) = 425.00"
+
+[sprawdzenie.wynik]
+"kwota_zl" = "425.00"

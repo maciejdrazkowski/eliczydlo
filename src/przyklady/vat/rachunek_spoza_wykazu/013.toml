@@ -42,3 +42,13 @@ ryzyko = false
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B98"
+dzien = 2027-01-02
+skrot = "b52a4ba09380523ba15ec3fe4f4b4fda7dfd9bddacb84bc2d37468ef92847121"
+podstawy = ["DU/1997/926 art. 117ba § 1"]
+rachunek = "Dostawca nie jest podatnikiem VAT czynnym -> przesłanka art. 117ba § 1 niespełniona; brak odpowiedzialności, termin nie istnieje."
+
+[sprawdzenie.ustalenia]
+"ryzyko" = false

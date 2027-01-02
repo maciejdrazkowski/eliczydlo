@@ -70,3 +70,18 @@ najwczesniejsza_zmiana = 2029-03-01
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B96"
+dzien = 2027-01-02
+skrot = "dd49bb319fd49721ca592b09990f7b860e9700b6f5af51cdd837992501155954"
+podstawy = ["DU/2004/535 art. 31a ust. 2c", "DU/2004/535 art. 31a ust. 2a"]
+rachunek = "Ponowny wybór PDOF po upływie 12 miesięcy z ust. 2c (marzec 2028 – luty 2029); 2029-03-01 to pierwszy dzień dopuszczalnej zmiany."
+
+[sprawdzenie.ustalenia]
+"obowiazuje_od" = 2029-03-01
+"najwczesniejsza_zmiana" = 2029-03-01
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 31a ust. 2b."

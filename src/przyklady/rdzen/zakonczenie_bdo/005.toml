@@ -29,3 +29,17 @@ podstawy = []
 [autor]
 sesja = "307-E27-RdzenA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B88"
+dzien = 2027-01-02
+skrot = "11ec3858a91d0bd18f2182f147dbef283320929f2f3a21b1570af5fe658496d5"
+podstawy = ["DU/2013/21 art. 60 ust. 1", "DU/2013/21 art. 76 ust. 3"]
+rachunek = "Dzień 2023-07-06 jest przed 2023-07-07, od którego wydruk podaje regułę: odmowa przepisy.brak_reguly (granica zakresu programu, nie twierdzenie o ustawie)."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2013/21 art. 60 ust. 1; DU/2013/21 art. 76 ust. 3."

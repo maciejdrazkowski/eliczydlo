@@ -55,3 +55,13 @@ ryzyko = false
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B98"
+dzien = 2027-01-02
+skrot = "1248888aec65810408ef64e8f3a4bee59c89bc6455d60bde827d9c7b94e6b418"
+podstawy = ["DU/1997/926 art. 117ba § 3 pkt 1", "DU/2018/646 art. 19 pkt 2"]
+rachunek = "Kontrahent przedsiębiorca, wartość 15000.00 nie przekracza 15 000 zł (równo) -> brak transakcji z art. 19 -> § 3 pkt 1; brak odpowiedzialności, brak terminu."
+
+[sprawdzenie.ustalenia]
+"ryzyko" = false

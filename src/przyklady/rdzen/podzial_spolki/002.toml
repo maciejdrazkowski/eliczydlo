@@ -1,0 +1,108 @@
+opis = "Plan podziału przez wydzielenie ujawniony dzień po terminie sześciu tygodni przed uchwałą, spółka dzielona zostaje."
+na_dzien = 2027-06-10
+brak = ["pierwsze", "drugie"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "WYDZIELENIE"
+uchwala = 2027-06-10
+plan_na_stronie = false
+plan_jawny_od = 2027-04-30
+
+[[pominiete]]
+pole = "pierwsze"
+powod = "zawiadomienia nie wysłano, a bez nich nie wchodzą do rachunku"
+podstawy = []
+
+[[fakt]]
+id = "tygodnie"
+klucz = "rdzen.podzial_szesc_tygodni"
+czesc = "liczba"
+wartosc = "6"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 535 § 3"
+cytat = "Plan podziału należy ogłosić nie później niż na sześć tygodni przed dniem powzięcia pierwszej uchwały w sprawie podziału, o której mowa w art. 541."
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 529 § 1"
+cytat = "Podział może być dokonany:"
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 530"
+cytat = "Przepis § 1 nie dotyczy podziału przez wydzielenie oraz podziału przez wyodrębnienie."
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.uchwala"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "tygodnie_przed"
+dzialanie = "przyjmij"
+z = ["fakt.tygodnie"]
+wynik = "6"
+podstawy = [1]
+
+[[rachunek]]
+krok = "minus_tygodnie"
+dzialanie = "roznica"
+z = ["krok.zero", "krok.tygodnie_przed"]
+wynik = "-6"
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin_planu"
+dzialanie = "przesun:TYGODNIE"
+z = ["dane.uchwala", "krok.minus_tygodnie"]
+wynik = 2027-04-29
+podstawy = [1]
+
+[[rachunek]]
+krok = "plan_wymagany"
+dzialanie = "ustal"
+z = ["dane.rodzaj"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "spolka_znika"
+dzialanie = "ustal"
+z = ["dane.rodzaj"]
+wynik = false
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "plan_w_terminie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.plan_jawny_od", "krok.termin_planu"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "sposob_jawnosci"
+dzialanie = "ustal"
+z = ["dane.plan_na_stronie"]
+wynik = "ogłoszenie"
+podstawy = [1]
+
+[ustalenia]
+plan_wymagany = true
+spolka_znika = false
+plan_w_terminie = false
+sposob_jawnosci = "ogłoszenie"
+
+[autor]
+sesja = "575-G8-Firma"
+dzien = 2027-01-02

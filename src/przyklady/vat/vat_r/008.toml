@@ -24,3 +24,17 @@ podstawy = [1]
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B99"
+dzien = 2027-01-02
+skrot = "cd145cb1eee26677a3232022df354a3a48ce0888b36275f266dc182931f5f399"
+podstawy = ["DU/2004/535 art. 96 ust. 5"]
+rachunek = "Podatnik jest czynny (vat=CZYNNY), więc zwolnienia i zgłoszenia VAT-R z tego powodu nie ma."
+
+[sprawdzenie.odmowa]
+kod = "vat.juz_czynny"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 96 ust. 3. Tylko drugi rachunek podaje: DU/2004/535 art. 96 ust. 5."

@@ -99,3 +99,18 @@ podstawy = [4]
 [autor]
 sesja = "206-V2-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B97"
+dzien = 2027-01-02
+skrot = "78f8623bb0ac2a7a2b957f5f999989e106c90ff2c2287677719f76c2837dbb07"
+podstawy = ["DU/2004/535 art. 90 ust. 3-4", "DU/2004/535 art. 90 ust. 10 pkt 1"]
+rachunek = "Uproszczenie wymaga kwoty niepodlegajacej odliczeniu w skali roku: brak danej."
+
+[sprawdzenie.odmowa]
+kod = "vat.nieodliczony_nieznany"
+pole = "nieodliczony_rok"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 90 ust. 4; DU/2004/535 art. 90 ust. 8; DU/2004/535 art. 90 ust. 9. Tylko drugi rachunek podaje: DU/2004/535 art. 90 ust. 3-4."

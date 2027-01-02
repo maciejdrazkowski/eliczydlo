@@ -44,3 +44,18 @@ zasada_kursu = "NBP"
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B96"
+dzien = 2027-01-02
+skrot = "c7a7371aa70eafaccdcbeb933c1147443894eb3dc7c79e5e1952a6ad7624273f"
+podstawy = ["DU/2004/535 art. 31b ust. 3 pkt 1"]
+rachunek = "Opust z wyborem kursu z dnia faktury (kurs_z_korekty = true, kurs_opustu = NBP): kurs NBP z ostatniego dnia roboczego przed fakturą 2027-04-05, czyli 2027-04-02 (art. 31b ust. 3 pkt 1)."
+
+[sprawdzenie.ustalenia]
+"dzien_odniesienia" = 2027-04-05
+"zasada_kursu" = "NBP"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 31b ust. 2. Tylko drugi rachunek podaje: DU/2004/535 art. 31b ust. 3 pkt 1."

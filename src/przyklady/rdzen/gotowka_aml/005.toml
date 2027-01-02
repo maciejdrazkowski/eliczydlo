@@ -84,3 +84,13 @@ instytucja_obowiazana = true
 [autor]
 sesja = "348-E48-PlaceB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B84"
+dzien = 2027-01-02
+skrot = "9e203f4ab14c9e332c2ce8f6c5da23b7fba719914cabf2515547aab678365e61"
+podstawy = ["DU/2018/723 art. 2 ust. 1 pkt 23", "DU/2018/723 art. 5"]
+rachunek = "50000.00 zł / 4.25 = 11764.7059 EUR; próg 10000 EUR (art. 2 ust. 1 pkt 23, przeliczenie art. 5): spełniony"
+
+[sprawdzenie.ustalenia]
+"instytucja_obowiazana" = true

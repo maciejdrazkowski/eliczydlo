@@ -1,0 +1,94 @@
+opis = "Zwrot składek opłaconych 4.10.2021, bez zawiadomienia, wniosek 15.09.2026: 4.10.2026 to ostatni dzień prawa do zwrotu, więc nie jest jeszcze przedawnione."
+na_dzien = 2026-10-04
+brak = ["zawiadomiono", "zwrocono"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zawieszenia = []
+na_dzien = 2026-10-04
+oplacono = 2021-10-04
+wniosek = 2026-09-15
+
+[[pominiete]]
+pole = "zawieszenia"
+powod = "Bez okresów zawieszenia lista jest pusta, więc bieg nie ma dni do odjęcia."
+podstawy = []
+
+[[rachunek]]
+krok = "koniec_po_latach"
+dzialanie = "przesun:LATA"
+z = ["dane.oplacono", "fakt.piec"]
+wynik = 2026-10-04
+podstawy = [1]
+
+[[rachunek]]
+krok = "koniec"
+dzialanie = "przyjmij"
+z = ["krok.koniec_po_latach"]
+wynik = 2026-10-04
+podstawy = [1]
+
+[[rachunek]]
+krok = "przedawnione"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["dane.na_dzien", "krok.koniec"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "zus.termin_zwrotu_skladek"
+dzialanie = "przesun:DNI"
+z = ["dane.wniosek", "fakt.trzydziesci"]
+wynik = 2026-10-15
+podstawy = [2]
+
+[[rachunek]]
+krok = "kolejnosc_zaliczenia"
+dzialanie = "ustal"
+z = ["dane.na_dzien"]
+wynik = "zalegle_biezace, przyszle"
+podstawy = [3]
+
+[[fakt]]
+id = "piec"
+klucz = "zus.zwrot_przedawnienie_lata"
+wartosc = "5"
+dzien = 2021-10-04
+podstawy = [1]
+
+[[fakt]]
+id = "trzydziesci"
+klucz = "zus.termin_zwrotu_skladek"
+wartosc = "30"
+czesc = "liczba"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 24 ust. 6g"
+cytat = "Nienależnie opłacone składki ulegają przedawnieniu po upływie 5 lat"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 24 ust. 6d"
+cytat = "Nienależnie opłacone składki podlegają zwrotowi w terminie 30 dni od dnia wpływu wniosku"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 24 ust. 6a"
+cytat = "Nienależnie opłacone składki podlegają zaliczeniu przez Zakład z urzędu na poczet zaległych lub bieżących składek, a w razie ich braku – na poczet przyszłych składek"
+
+[ustalenia]
+koniec = 2026-10-04
+przedawnione = false
+kolejnosc_zaliczenia = "zalegle_biezace, przyszle"
+"zus.termin_zwrotu_skladek" = 2026-10-15
+
+[autor]
+sesja = "573-G6-Zus"
+dzien = 2027-01-02

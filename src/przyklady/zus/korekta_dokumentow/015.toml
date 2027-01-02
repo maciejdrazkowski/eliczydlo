@@ -1,0 +1,50 @@
+opis = "Własna korekta z 3.03.2027 z obniżeniem podstawy zadeklarowanej za ten sam miesiąc: zadeklarowanej podstawy nie obniża się korektą, więc program odmawia."
+na_dzien = 2027-03-03
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+przyczyna = "WLASNA"
+dzien = 2027-03-03
+roznica_podstawy = "100.00"
+podstawa_deklarowana = true
+obnizenie_deklarowanej = true
+tylko_deklaracja = false
+
+[[pominiete]]
+pole = "przyczyna"
+powod = "Odmowa zapada przed wyborem terminu, więc przyczyna nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "roznica_podstawy"
+powod = "Odmowa zapada przed progiem, więc różnica nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "tylko_deklaracja"
+powod = "Odmowa zapada przed oceną raportu korygującego."
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 18 ust. 8"
+cytat = "Podstawę wymiaru składek na ubezpieczenia emerytalne i rentowe ubezpieczonych, o których mowa w art. 6 ust. 1 pkt 5 i 5a, stanowi zadeklarowana kwota"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 18 ust. 8a"
+cytat = "nie podlega korekcie przez ubezpieczonego za miesiąc, w którym zadeklarował wyższą kwotę podstawy wymiaru składek"
+
+[odmowa]
+kod = "zus.deklarowana_bez_korekty"
+z = ["dane.obnizenie_deklarowanej"]
+podstawy = [2]
+
+[autor]
+sesja = "573-G6-Zus"
+dzien = 2027-01-02

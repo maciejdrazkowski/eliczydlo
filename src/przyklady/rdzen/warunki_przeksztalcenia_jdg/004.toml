@@ -47,3 +47,17 @@ podstawy = []
 [autor]
 sesja = "133-P5-PrzykladyRdzen"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B88"
+dzien = 2027-01-02
+skrot = "19e65e8b58d64bc43d740296a87a8e1293c48b5bd8f163ee96fd8114d0fb8672"
+podstawy = ["DU/2000/1037 art. 551 § 5", "DU/2000/1037 art. 584 5"]
+rachunek = "Wydruk: warunki dotyczą tylko jednoosobowej działalności (JDG); dla spółki z o.o. program odmawia."
+
+[sprawdzenie.odmowa]
+kod = "rdzen.warunki_tylko_jdg"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2000/1037 art. 551 § 5; DU/2000/1037 art. 584 5."

@@ -110,3 +110,20 @@ stawka_zachowana = false
 [autor]
 sesja = "348-E48-PlaceB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B84"
+dzien = 2027-01-02
+skrot = "e13d452f14d8e45b3b8e630cc67e03c2364168befa1f1e20e04483d3978ddf5e"
+podstawy = ["DU/2026/1213 § 2", "DU/2002/1679 art. 8a ust. 1–2"]
+rachunek = "10 h × 32.30 zł = 323.00 zł; wynagrodzenie 314.00 zł; brakuje 9.00 zł"
+
+[sprawdzenie.wynik]
+"brakuje" = "9.00"
+
+[sprawdzenie.ustalenia]
+"stawka_zachowana" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2002/1679 art. 8a ust. 1; DU/2002/1679 art. 8a ust. 2; DU/2002/1679 art. 8d ust. 1. Tylko drugi rachunek podaje: DU/2002/1679 art. 8a ust. 1–2."

@@ -43,3 +43,14 @@ zasada_kursu = "PODATEK_DOCHODOWY"
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B96"
+dzien = 2027-01-02
+skrot = "abcb1bd75c3fc7d5bfec8c0a754fc68c97ccb15b8866022d60d2e68e3cf6a562"
+podstawy = ["DU/2004/535 art. 31a ust. 2a"]
+rachunek = "Transakcja przeliczana według przepisów o PDOF (transakcja_w_dochodowym = true): dzień odniesienia to dzień przychodu 2027-03-18 (art. 31a ust. 2a)."
+
+[sprawdzenie.ustalenia]
+"dzien_odniesienia" = 2027-03-18
+"zasada_kursu" = "PODATEK_DOCHODOWY"

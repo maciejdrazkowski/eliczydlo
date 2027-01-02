@@ -47,3 +47,18 @@ wniosek_sklada = "nikt"
 [autor]
 sesja = "67-K1-N10-4-2"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B88"
+dzien = 2027-01-02
+skrot = "4c4848fb8f1a98edb940c5737d5be30f7b0419ee3059f72a796550079f41cf7e"
+podstawy = ["DU/2000/1037 art. 270 pkt 3", "DU/2000/1037 art. 289 § 1–2"]
+rachunek = "Postępowanie zakończone zaspokojeniem wszystkich wierzycieli, układem albo uchyleniem lub umorzeniem: spółka nie ulega rozwiązaniu (art. 289 § 2), więc nikt nie składa wniosku o wykreślenie."
+
+[sprawdzenie.ustalenia]
+"rozwiazanie" = false
+"wniosek_sklada" = "nikt"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/1037 art. 289 § 1; DU/2000/1037 art. 289 § 2. Tylko drugi rachunek podaje: DU/2000/1037 art. 270 pkt 3; DU/2000/1037 art. 289 § 1–2."

@@ -1,0 +1,96 @@
+opis = "Zlecenie 26.08.2026 na 15 000,01 zł na rachunek spoza wykazu, zawiadomienie 1.09.2026 dzień przed terminem 2.09.2026: brak ryzyka."
+na_dzien = 2026-08-26
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dostawca_czynny = true
+kontrahent_przedsiebiorca = true
+wartosc_transakcji = "15000.01"
+wykaz = "NIE_MA"
+mpp = false
+rozlicza_nabywca = false
+rachunek_banku_z_informacja = false
+zlecenie = 2026-08-26
+pierwsza_zaplata = 2026-08-26
+zawiadomienie = 2026-09-01
+
+[[fakt]]
+id = "termin"
+klucz = "rdzen.termin_zawiadomienia_o_rachunku"
+wartosc = "7"
+czesc = "liczba"
+podstawy = [2]
+
+[[fakt]]
+id = "prog"
+klucz = "pit.platnosc_prog_rachunku"
+wartosc = "15000"
+podstawy = [4]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 117ba § 1"
+cytat = "na rachunek inny niż zawarty na dzień zlecenia przelewu w wykazie podmiotów"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 117ba § 3 pkt 2"
+cytat = "w terminie 7 dni od dnia zlecenia przelewu"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 117ba § 3 pkt 1"
+cytat = "wynika z transakcji innej niż określona w art. 19 ustawy z dnia 6 marca 2018 r."
+
+[[podstawa]]
+eli = "DU/2018/646"
+jednostka = "art. 19 pkt 2"
+cytat = "jednorazowa wartość transakcji, bez względu na liczbę wynikających z niej płatności, przekracza 15 000 zł lub równowartość tej kwoty"
+
+[[rachunek]]
+krok = "do_progu"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.wartosc_transakcji", "fakt.prog"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "termin_ustawowy"
+dzialanie = "przesun:DNI"
+z = ["dane.pierwsza_zaplata", "fakt.termin"]
+wynik = 2026-09-02
+podstawy = [2]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_ustawowy"]
+wynik = 2026-09-02
+podstawy = [2]
+
+[[rachunek]]
+krok = "zawiadomienie_w_terminie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.zawiadomienie", "krok.termin"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "ryzyko"
+dzialanie = "ustal"
+z = ["dane.dostawca_czynny", "dane.kontrahent_przedsiebiorca", "dane.wartosc_transakcji", "dane.wykaz", "dane.mpp", "dane.rozlicza_nabywca", "dane.rachunek_banku_z_informacja", "dane.zlecenie", "dane.pierwsza_zaplata", "krok.zawiadomienie_w_terminie"]
+wynik = false
+podstawy = [1, 2]
+
+[ustalenia]
+ryzyko = false
+termin = 2026-09-02
+
+[autor]
+sesja = "559-G5-Vat"
+dzien = 2027-01-02

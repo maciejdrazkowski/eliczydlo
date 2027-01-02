@@ -34,6 +34,8 @@ def _termin(dane: DaneTerminu, cechy: Cechy = SPOLKA_ESTONSKA) -> date:
 
 
 # Identyfikator to numer przykładu, a oczekiwany dzień jest wpisany na stałe, żeby test nie liczył sam siebie.
+# Granica art. 28t ust. 3 dla rozdysponowania z 31.12.2027 (termin 31.03.2028): 012 dzień przed terminem skraca termin,
+# 013 w dniu terminu go nie skraca, 014 dzień po terminie też nie.
 @pytest.mark.parametrize(
     ("dane", "oczekiwany"),
     [
@@ -55,7 +57,7 @@ def _termin(dane: DaneTerminu, cechy: Cechy = SPOLKA_ESTONSKA) -> date:
         ),
         pytest.param(
             DaneTerminu(RodzajTerminu.ROZDYSPONOWANIE, date(2027, 12, 31), date(2028, 3, 31)),
-            date(2028, 3, 30),
+            date(2028, 3, 31),
             id="013",
         ),
         pytest.param(

@@ -162,3 +162,24 @@ mozna_nie_wplacac = false
 [autor]
 sesja = "334-E43-PitZaliczki"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B80"
+dzien = 2027-01-02
+skrot = "eec38c0a76f796a80dd43dd532e4d2bac29826ea46373c62112d4bbce1941ac0"
+podstawy = ["DU/1991/350 art. 44 ust. 3 pkt 3, ust. 6, ust. 15"]
+rachunek = "P - R = 2001.00 - 1000.00 = 1001.00 > 1000: wymagane = P = 2001.00; nalezna = P - W = 1001.00; zalegla = max(0, W - D) = max(0, 1000.00 - 1000.00) = 0.00; do_zaplaty = max(0, wymagane - R) = 1001.00; dobrowolna = max(0, P - max(wymagane, R)) = 0.00"
+
+[sprawdzenie.wynik]
+"wymagane" = "2001"
+"nalezna_za_okres" = "1001"
+"zalegla_wczesniejsza" = "0"
+"do_zaplaty" = "1001"
+"dobrowolna" = "0"
+
+[sprawdzenie.ustalenia]
+"mozna_nie_wplacac" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 44 ust. 15; DU/1991/350 art. 44 ust. 6. Tylko drugi rachunek podaje: DU/1991/350 art. 44 ust. 3 pkt 3, ust. 6, ust. 15."

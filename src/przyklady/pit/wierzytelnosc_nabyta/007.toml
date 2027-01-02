@@ -1,0 +1,146 @@
+opis = "Pakiet 100 wierzytelności za 10 000 zł, wcześniej potrącone 9 999 zł, przychód 4 000 zł: koszt 1 zł, dochód 3 999 zł."
+na_dzien = 2025-01-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+nabycie = "PAKIET"
+liczba = "100"
+cena = "10000.00"
+przychod_okresu = "4000.00"
+oplaty_i_odsetki = "0.00"
+potracone_wczesniej = "9999.00"
+
+[[fakt]]
+id = "prog"
+klucz = "pit.pakiet_wierzytelnosci_minimum"
+wartosc = "100"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24e ust. 1"
+cytat = "W przypadku nabycia w ramach jednej transakcji co najmniej 100 wierzytelności bez wyodrębniania ceny nabycia poszczególnych wierzytelności (pakiet wierzytelności) dochód z pakietu wierzytelności stanowi nadwyżka przychodów uzyskanych z wierzytelności wchodzących w skład pakietu wierzytelności nad kosztem nabycia pakietu wierzytelności."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24e ust. 4"
+cytat = "Koszty nabycia pakietu wierzytelności potrąca się w okresie rozliczeniowym, w którym osiągnięty został przychód z wierzytelności wchodzących w skład pakietu wierzytelności, do wysokości odpowiadającej temu przychodowi."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 24e ust. 2"
+cytat = "Przez przychody uzyskane z wierzytelności wchodzących w skład pakietu wierzytelności rozumie się środki lub wartości otrzymane w wyniku uregulowania tych wierzytelności lub środki lub wartości ze zbycia całości albo części wierzytelności wchodzących w skład danego pakietu wierzytelności, z wyjątkiem opłat, odsetek, odsetek za opóźnienie w zapłacie zobowiązań i kar, naliczonych po dniu nabycia pakietu wierzytelności."
+
+[[pominiete]]
+pole = "nabycie"
+powod = "Dana nie wchodzi do rachunku w tym stanie faktycznym."
+podstawy = []
+
+[[rachunek]]
+krok = "pakiet"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["dane.liczba", "fakt.prog"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "nabycie"
+dzialanie = "ustal"
+z = ["krok.pakiet"]
+wynik = "pakiet"
+podstawy = [1]
+
+[[rachunek]]
+krok = "cena"
+dzialanie = "przyjmij"
+z = ["dane.cena"]
+wynik = "10000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "potracone_wczesniej"
+dzialanie = "przyjmij"
+z = ["dane.potracone_wczesniej"]
+wynik = "9999.00"
+podstawy = []
+
+[[rachunek]]
+krok = "potracono_za_duzo"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.potracone_wczesniej", "krok.cena"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "liczba"
+dzialanie = "przyjmij"
+z = ["dane.liczba"]
+wynik = "100"
+podstawy = []
+
+[[rachunek]]
+krok = "przychod"
+dzialanie = "przyjmij"
+z = ["dane.przychod_okresu"]
+wynik = "4000.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "oplaty_i_odsetki"
+dzialanie = "przyjmij"
+z = ["dane.oplaty_i_odsetki"]
+wynik = "0.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "cena_pozostala"
+dzialanie = "roznica"
+z = ["krok.cena", "krok.potracone_wczesniej"]
+wynik = "1.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "koszt"
+dzialanie = "mniejsza"
+z = ["krok.przychod", "krok.cena_pozostala"]
+wynik = "1.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "dochod"
+dzialanie = "roznica"
+z = ["krok.przychod", "krok.koszt"]
+wynik = "3999.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "poza_rozliczeniem"
+dzialanie = "suma"
+z = ["krok.oplaty_i_odsetki"]
+wynik = "0.00"
+podstawy = [3]
+
+[wynik]
+cena = "10000.00"
+potracone_wczesniej = "9999.00"
+przychod = "4000.00"
+oplaty_i_odsetki = "0.00"
+cena_pozostala = "1.00"
+koszt = "1.00"
+dochod = "3999.00"
+poza_rozliczeniem = "0.00"
+liczba = "100"
+
+[ustalenia]
+nabycie = "pakiet"
+potracono_za_duzo = false
+pakiet = true
+
+[autor]
+sesja = "558-G4-PitC"
+dzien = 2027-01-02

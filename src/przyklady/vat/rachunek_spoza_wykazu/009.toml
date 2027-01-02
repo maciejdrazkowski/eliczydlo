@@ -56,3 +56,18 @@ podstawy = [1]
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B98"
+dzien = 2027-01-02
+skrot = "540c7c3a33f16cab3819304cd370470c895d3821ac5c2d626e0419b6649f207c"
+podstawy = ["DU/1997/926 art. 117ba § 1"]
+rachunek = "Wynik sprawdzenia wykazu NIE_SPRAWDZONO -> nie wiadomo, czy rachunek jest w wykazie; brak wyniku."
+
+[sprawdzenie.odmowa]
+kod = "vat.wykaz_nieznany"
+pole = "wykaz"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 117ba § 3 pkt 1; DU/2018/646 art. 19 pkt 2."

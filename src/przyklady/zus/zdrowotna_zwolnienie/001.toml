@@ -117,3 +117,18 @@ zwolnienie_przepis = "art. 82 ust. 8 pkt 1"
 [autor]
 sesja = "336-E45-Zus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B99"
+dzien = 2027-01-02
+skrot = "3e5bd1ebea22cdac2ddf3e7f0dfcf6f08036216f5b87d6aa248b477a1b198d57"
+podstawy = ["DU/2004/2135 art. 82 ust. 8 pkt 1", "DU/2004/2135 art. 66 ust. 1 pkt 1 lit. c", "DU/2024/1362 par. 1", "MP/2024/133 pkt 1 lit. a"]
+rachunek = "Świadczenie 2500,00 <= min. wynagrodzenie 4666,00; przychód 890,48 <= 50% x 1780,96 = 890.48; zwolnienie z ust. 8 pkt 1."
+
+[sprawdzenie.ustalenia]
+"zwolnienie" = true
+"zwolnienie_przepis" = "art. 82 ust. 8 pkt 1"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/2135 art. 82 ust. 8; DU/2024/1362 § 1. Tylko drugi rachunek podaje: DU/2004/2135 art. 66 ust. 1 pkt 1 lit. c; DU/2024/1362 par. 1."

@@ -51,3 +51,18 @@ zasada_kursu = "NBP"
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B96"
+dzien = 2027-01-02
+skrot = "49b3d2f7ca3a2157a61cf5d07f0a568fa2be8890a3c72b1010e833d83fb180cd"
+podstawy = ["DU/2004/535 art. 31a ust. 2d", "DU/2004/535 art. 31b ust. 1"]
+rachunek = "Transakcja poza przeliczeniem wg PDOF (transakcja_w_dochodowym = false): ust. 2d wymaga zasad z ust. 1–2; zmiana bez korekty (kurs_z_korekty = false): ust. 31b ust. 1, kurs pierwotnego wpisu z 2027-03-19, NBP."
+
+[sprawdzenie.ustalenia]
+"dzien_odniesienia" = 2027-03-19
+"zasada_kursu" = "NBP"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 31b ust. 4. Tylko drugi rachunek podaje: DU/2004/535 art. 31a ust. 2d."

@@ -95,3 +95,18 @@ podstawy = [3]
 [autor]
 sesja = "307-E27-RdzenA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B86"
+dzien = 2027-01-02
+skrot = "6137cc9ce0611a1de753eaa50d8a8830986e6594f93953d05620d888d0b6bc6f"
+podstawy = ["DU/2001/627 art. 289 ust. 2"]
+rachunek = "uchwała 1200.01 zł > 1200 zł (50 % ponad 800 zł)"
+
+[sprawdzenie.odmowa]
+kod = "rdzen.prog_srodowiska_za_wysoki"
+pole = "prog_uchwaly"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2001/627 art. 285 ust. 2; DU/2001/627 art. 289 ust. 1; DU/2001/627 art. 289 ust. 1 zdanie drugie."

@@ -78,3 +78,13 @@ kwota_zl = "425.00"
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B98"
+dzien = 2027-01-02
+skrot = "546669eda5d9524f657ba50200f220abdd5e305dd1eec051e10c1c7e73071449"
+podstawy = ["DU/2004/535 art. 31a ust. 1"]
+rachunek = "100.00 EUR * 4.2500 (EBC, 2026-09-11 = ostatni kurs EBC przed 2026-09-14; 2026-09-13 to niedziela) = 425.00"
+
+[sprawdzenie.wynik]
+"kwota_zl" = "425.00"

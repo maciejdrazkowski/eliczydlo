@@ -94,3 +94,14 @@ podstawy = [1]
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B98"
+dzien = 2027-01-02
+skrot = "a102f2bd632f70e14ec73dd558a58da5998aaa12d0ad270eb3dbb5158ac45e44"
+podstawy = ["DU/2004/535 art. 31a ust. 1"]
+rachunek = "Kurs NBP 4.2586 z dnia 2026-09-10; ostatni dzień roboczy przed 2026-09-14 to 2026-09-11 -> kurs z niewłaściwego dnia, brak wyniku."
+
+[sprawdzenie.odmowa]
+kod = "vat.kurs_zly_dzien"
+pole = "dzien_kursu"

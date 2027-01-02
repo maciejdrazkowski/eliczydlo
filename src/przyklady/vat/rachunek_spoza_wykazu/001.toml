@@ -55,3 +55,13 @@ ryzyko = false
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B98"
+dzien = 2027-01-02
+skrot = "f9a55f90aba3946af5641d1463d59eb67872f53e7394c4119cc3e517b32c992a"
+podstawy = ["DU/1997/926 art. 117ba § 3 pkt 1", "DU/2018/646 art. 19 pkt 2"]
+rachunek = "Kontrahent przedsiębiorca, ale wartość 14999.99 nie przekracza 15 000 zł, więc transakcja nie jest z art. 19 Prawa przedsiębiorców -> § 3 pkt 1 wyłącza odpowiedzialność; termin nie istnieje."
+
+[sprawdzenie.ustalenia]
+"ryzyko" = false

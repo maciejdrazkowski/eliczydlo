@@ -192,3 +192,20 @@ ostateczne = 2027-03-30
 [autor]
 sesja = "266-E14-Ord-Ulgi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B65"
+dzien = 2027-01-02
+skrot = "c2fc0cd66deaeff8486e7066dfca8526c4cd88621ec2f7b91181115a3bd631ff"
+podstawy = ["DU/1997/926 art. 67a § 3", "DU/1997/926 art. 67a § 4", "DU/1997/926 art. 67a § 5", "DU/1997/926 art. 67a § 6", "DU/1997/926 art. 67a § 7", "DU/1997/926 art. 67a § 13", "DU/1997/926 art. 12 § 1", "DU/1997/926 art. 12 § 5", "DU/2026/875 art. 20 ust. 1"]
+rachunek = "Termin 60 dni od 2027-01-04: 2027-01-04 + 60 = 2027-03-05 (art. 12 § 1), zawieszenie 10 dni (§ 6) -> 2027-03-15, ostatni dzien 2027-03-15. Zalatwiono 2027-03-16 (§ 7), ostatecznie 2027-03-30 (koniec + 14 dni, § 13)."
+
+[sprawdzenie.ustalenia]
+"milczaco" = true
+"koniec" = 2027-03-15
+"zalatwiono" = 2027-03-16
+"ostateczne" = 2027-03-30
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2026/1213 § 1. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 1; DU/1997/926 art. 67a § 5."

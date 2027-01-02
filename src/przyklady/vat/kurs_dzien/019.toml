@@ -42,3 +42,14 @@ zasada_kursu = "NBP"
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B96"
+dzien = 2027-01-02
+skrot = "39cde7cf26b02212dcf837dabbe7e53aea2777b12c0e4953bc07087fa204c827"
+podstawy = ["DU/2004/535 art. 31a ust. 1"]
+rachunek = "Zwykła transakcja bez faktury i bez PDOF: ust. 1, NBP z ostatniego dnia roboczego przed 2027-03-20, czyli 2027-03-19."
+
+[sprawdzenie.ustalenia]
+"dzien_odniesienia" = 2027-03-20
+"zasada_kursu" = "NBP"

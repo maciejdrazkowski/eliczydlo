@@ -1,0 +1,106 @@
+opis = "Kontrola zakończona wynikiem z nieprawidłowościami 1 grudnia 2026: korekta 2 grudnia, dzień po doręczeniu wyniku, jest w 14-dniowym terminie, wolno ją złożyć i nie cofa ustaleń."
+na_dzien = 2026-12-02
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dzien = 2026-12-02
+
+[dane.kontrola]
+id = "1"
+podatek = "VAT"
+doreczono_upowaznienie = 2026-11-02
+zakonczono = 2026-12-01
+koniec = "WYNIK"
+nieprawidlowosci = true
+
+[dane.kontrola.okres]
+od = 2026-09-01
+do = 2026-09-30
+
+[[fakt]]
+id = "termin"
+klucz = "ordynacja.korekta_wynik_kas"
+wartosc = "14"
+czesc = "liczba"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 82 ust. 3"
+cytat = "W terminie 14 dni od dnia doręczenia wyniku kontroli kontrolowany może skorygować w zakresie objętym kontrolą celno-skarbową uprzednio złożoną deklarację podatkową."
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 83 ust. 1c"
+cytat = "Ponowne skorygowanie deklaracji po zakończeniu kontroli celno-skarbowej nie wywołuje skutków prawnych w zakresie, w jakim dokonana korekta przewiduje cofnięcie ustaleń kontroli celno-skarbowej."
+
+[[rachunek]]
+krok = "przed_zakonczeniem"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.dzien", "dane.kontrola.zakonczono"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin_dni"
+dzialanie = "przesun:DNI"
+z = ["dane.kontrola.zakonczono", "fakt.termin"]
+wynik = 2026-12-15
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_dni"]
+wynik = 2026-12-15
+podstawy = [1]
+
+[[rachunek]]
+krok = "po_terminie"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["dane.dzien", "krok.termin"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "wolno"
+dzialanie = "ustal"
+z = ["krok.po_terminie"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "przyczyna"
+dzialanie = "ustal"
+z = ["krok.wolno"]
+wynik = "BRAK"
+podstawy = [1]
+
+[[rachunek]]
+krok = "nie_cofa_ustalen"
+dzialanie = "ustal"
+z = ["krok.wolno"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "zgodna_z_wynikiem"
+dzialanie = "ustal"
+z = ["krok.wolno"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+wolno = true
+przyczyna = "BRAK"
+nie_cofa_ustalen = true
+zgodna_z_wynikiem = true
+
+[autor]
+sesja = "556-G2-OrdB"
+dzien = 2027-01-02

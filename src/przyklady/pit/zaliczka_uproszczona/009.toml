@@ -54,3 +54,14 @@ podstawy = [1]
 [autor]
 sesja = "334-E43-PitZaliczki"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B80"
+dzien = 2027-01-02
+skrot = "b18d928d776f36c6f5883f2e054e0f069c8f93bd57ec2cdf70372cf52ca81a18"
+podstawy = ["DU/1991/350 art. 44 ust. 6e"]
+rachunek = "Odmowa: dzialalnosc rozpoczeta w 2025 lub 2026 roku, art. 44 ust. 6e wylacza ust. 6b-6d i 6h."
+
+[sprawdzenie.odmowa]
+kod = "pit.uproszczone_za_wczesnie"
+pole = "pierwszy_rok_dzialalnosci"

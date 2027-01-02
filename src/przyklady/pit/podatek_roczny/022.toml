@@ -1,0 +1,37 @@
+opis = "Spółka cywilna: dochód liczy się u wspólników, program nie liczy podatku w spółce."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+dochod = "100000.00"
+inne_dochody = "0.00"
+odliczenia = "0.00"
+
+[[pominiete]]
+pole = "dochod"
+powod = "odmowa następuje przed liczeniem, więc pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "inne_dochody"
+powod = "odmowa następuje przed liczeniem, więc pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "odliczenia"
+powod = "odmowa następuje przed liczeniem, więc pole nie wchodzi do rachunku"
+podstawy = []
+
+[odmowa]
+kod = "pit.licz_dla_wspolnika"
+z = []
+podstawy = []
+
+[autor]
+sesja = "558-G4-PitC"
+dzien = 2027-01-02

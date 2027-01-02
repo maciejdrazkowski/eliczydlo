@@ -44,3 +44,18 @@ zasada_kursu = "EBC"
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B96"
+dzien = 2027-01-02
+skrot = "01590aacb82f648ad89225ab85038b5dc18972f3ec3fdd7485fb5215ad547147"
+podstawy = ["DU/2004/535 art. 31b ust. 3 pkt 2"]
+rachunek = "Opust z wyborem kursu z faktury (kurs_z_korekty = true, kurs_opustu = EBC): ostatni kurs EBC na ostatni dzień poprzedzający fakturę 2027-04-05, czyli 2027-04-04 (art. 31b ust. 3 pkt 2)."
+
+[sprawdzenie.ustalenia]
+"dzien_odniesienia" = 2027-04-05
+"zasada_kursu" = "EBC"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 31b ust. 3. Tylko drugi rachunek podaje: DU/2004/535 art. 31b ust. 3 pkt 2."

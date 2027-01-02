@@ -246,3 +246,21 @@ nierozliczone = "0"
 [autor]
 sesja = "329-E38-Zatory"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B92"
+dzien = 2027-01-02
+skrot = "a2ec9f11ffac34887aaab904413d975ff3749abb6ab2b8ba4e1a7e4059d33d7a"
+podstawy = ["DU/1998/930 art. 11 ust. 5", "DU/1998/930 art. 11 ust. 8", "DU/1998/930 art. 11 ust. 4 pkt 1"]
+rachunek = "Reszta 1000 z 2026 nie przechodzi dalej: wierzytelność zapłacona 2027-08-01, przed złożeniem zeznania za 2027, więc ust. 5 (warunek nieuregulowania) nie działa, a ust. 8 daje 0, bo odliczone było 0. D_170 = 5000."
+
+[sprawdzenie.wynik]
+"po_zatorach.D_170" = "5000"
+"zwiekszenia" = "0"
+"zmniejszenia_uzyte" = "0"
+"reszty_uzyte" = "0"
+"nierozliczone" = "0"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 11 ust. 10; DU/1998/930 art. 11 ust. 11; DU/1998/930 art. 11 ust. 4. Tylko drugi rachunek podaje: DU/1998/930 art. 11 ust. 4 pkt 1."

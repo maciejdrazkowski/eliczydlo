@@ -1,0 +1,101 @@
+opis = "Korekta 30 listopada 2026, po 14 dniach od doręczenia upoważnienia 2 listopada i przed zakończeniem kontroli 1 grudnia: nie wywołuje skutków prawnych."
+na_dzien = 2026-11-30
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dzien = 2026-11-30
+
+[dane.kontrola]
+id = "1"
+podatek = "VAT"
+doreczono_upowaznienie = 2026-11-02
+zakonczono = 2026-12-01
+koniec = "WYNIK"
+nieprawidlowosci = true
+
+[dane.kontrola.okres]
+od = 2026-09-01
+do = 2026-09-30
+
+[[fakt]]
+id = "termin"
+klucz = "ordynacja.korekta_kontrola_kas"
+wartosc = "14"
+czesc = "liczba"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 62 ust. 4"
+cytat = "Korekta deklaracji złożona po upływie tego terminu, a przed zakończeniem kontroli celno-skarbowej nie wywołuje skutków prawnych."
+
+[[rachunek]]
+krok = "przed_zakonczeniem"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.dzien", "dane.kontrola.zakonczono"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin_dni"
+dzialanie = "przesun:DNI"
+z = ["dane.kontrola.doreczono_upowaznienie", "fakt.termin"]
+wynik = 2026-11-16
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_dni"]
+wynik = 2026-11-16
+podstawy = [1]
+
+[[rachunek]]
+krok = "po_terminie"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["dane.dzien", "krok.termin"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "wolno"
+dzialanie = "ustal"
+z = ["krok.po_terminie"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "przyczyna"
+dzialanie = "ustal"
+z = ["krok.wolno"]
+wynik = "PO_TERMINIE_KAS"
+podstawy = [1]
+
+[[rachunek]]
+krok = "nie_cofa_ustalen"
+dzialanie = "ustal"
+z = ["krok.wolno"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "zgodna_z_wynikiem"
+dzialanie = "ustal"
+z = ["krok.wolno"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+wolno = false
+przyczyna = "PO_TERMINIE_KAS"
+nie_cofa_ustalen = false
+zgodna_z_wynikiem = false
+
+[autor]
+sesja = "556-G2-OrdB"
+dzien = 2027-01-02

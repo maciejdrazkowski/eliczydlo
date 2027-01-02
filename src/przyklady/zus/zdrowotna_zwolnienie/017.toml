@@ -71,3 +71,14 @@ zwolnienie_przepis = "art. 82 ust. 9a"
 [autor]
 sesja = "336-E45-Zus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B99"
+dzien = 2027-01-02
+skrot = "9ccd5f9f17cd157112985655fac7ec673096c73ce4f245f48d9df2039efb56c5"
+podstawy = ["DU/2004/2135 art. 82 ust. 9a", "DU/2003/2255 art. 17c ust. 5"]
+rachunek = "Zasiłek 999,99 <= świadczenie rodzicielskie 1000,00 zł: zwolnienie z ust. 9a."
+
+[sprawdzenie.ustalenia]
+"zwolnienie" = true
+"zwolnienie_przepis" = "art. 82 ust. 9a"

@@ -69,3 +69,17 @@ podstawy = [2]
 [autor]
 sesja = "336-E45-Zus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B99"
+dzien = 2027-01-02
+skrot = "b58dca0237224aa031c7b80cba1bc33d65cad5302f8ead4b2e48161901e7852e"
+podstawy = ["DU/2004/2135 art. 82 ust. 8 pkt 1", "DU/2026/1213 par. 1"]
+rachunek = "Brak najniższej emerytury na 2027-03-31: do ustalenia 50% kwoty dodatkowych przychodow (ust. 8 pkt 1) potrzebna jest wartosc, ktorej zasób nie zawiera."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_wartosci"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/2135 art. 82 ust. 8; DU/2026/1213 art. 1; MP/2026/220 pkt 1 lit. a. Tylko drugi rachunek podaje: DU/2004/2135 art. 82 ust. 8 pkt 1; DU/2026/1213 par. 1."

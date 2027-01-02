@@ -42,3 +42,18 @@ zasada_kursu = "EBC"
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B96"
+dzien = 2027-01-02
+skrot = "3590999193d0373ff143a23fb5a0ed6cf535abe201f1d52cf43f37c1c3c60d6d"
+podstawy = ["DU/2004/535 art. 31a ust. 1 zd. 2"]
+rachunek = "Wybrany kurs EBC: ostatni kurs wymiany na ostatni dzień poprzedzający 2027-03-20, czyli 2027-03-19; waluty inne niż euro przelicza się względem euro."
+
+[sprawdzenie.ustalenia]
+"dzien_odniesienia" = 2027-03-20
+"zasada_kursu" = "EBC"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 31a ust. 1. Tylko drugi rachunek podaje: DU/2004/535 art. 31a ust. 1 zd. 2."

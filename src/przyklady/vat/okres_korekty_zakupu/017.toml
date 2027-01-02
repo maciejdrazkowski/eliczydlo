@@ -53,3 +53,13 @@ podstawy = [1]
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B97"
+dzien = 2027-01-02
+skrot = "732efce40eacc3b2184ea0226e1a89158f16c6963bbe3d1fb12426622c889d4a"
+podstawy = ["DU/2004/535 art. 86 ust. 19a"]
+rachunek = "Firma zwolniona z VAT: korekta zakupu nie wystepuje, brak wyniku."
+
+[sprawdzenie.odmowa]
+kod = "vat.tylko_czynny"

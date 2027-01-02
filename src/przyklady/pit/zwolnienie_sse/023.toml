@@ -131,3 +131,18 @@ podstawy = []
 [autor]
 sesja = "332-E41-PitZwolnienia"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B82"
+dzien = 2027-01-02
+skrot = "acc1241b2c6399ccfad5e7cb42e5108716b8ec064e48c41f7f515bb3bdbeaa9f"
+podstawy = ["DU/1991/350 art. 21 ust. 1 pkt 63a"]
+rachunek = "brak pomocy pozostalej na 1 stycznia; kwoty nie liczone."
+
+[sprawdzenie.odmowa]
+kod = "pit.zwolnienie_brak_pomocy"
+pole = "pomoc_na_poczatek_roku"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 21 ust. 5a."

@@ -26,15 +26,13 @@ from eliczydlo.moduly.pit.podstawy import (
     PIT_23_1_31,
     PIT_23_10,
 )
-from eliczydlo.moduly.pit.reguly_wspolne import brak_nie_osoba, brak_spolka, f_osoba
-from eliczydlo.silnik.firma import Opodatkowanie
+from eliczydlo.moduly.pit.reguly_wspolne import f_osoba
 from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie
 from eliczydlo.silnik.odmowa import Odmowa
-from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.podstawa import Podstawa
 from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Kwota, Obliczenie
-from eliczydlo.silnik.wybor import Brak, Gdy, Podmiot, Stan, Wiersz, Wybor
+from eliczydlo.silnik.wybor import Podmiot, Wybor
 
 # Zwolnienie z pkt 152 do 154 działa od 9 stycznia 2025 r. (DU/2025/163), koszty przy zwolnieniu od 1 kwietnia 2026 r.
 OD = date(2025, 1, 9)
@@ -276,18 +274,6 @@ def koszty_przy_zwolnieniu(r: Rachunek, d: DaneKosztowPracowniczych) -> Obliczen
     return r.wynik(opodatkowane, koszty_uznane)
 
 
-def _koszty_tylko_skala(od: date, opodatkowanie: Opodatkowanie) -> Brak:
-    # Koszty z pracy i zlecenia rozlicza się tylko na skali, więc przy liniowym i ryczałcie program ich nie liczy.
-    return Brak(
-        gdy=Gdy(opodatkowanie=(opodatkowanie,)),
-        stan=Stan.NIE_DOTYCZY,
-        kod="pit.koszty_pracownicze_tylko_skala",
-        komunikat="Koszty z pracy i zlecenia rozlicza się na skali.",
-        co_dalej="Nic nie trzeba robić.",
-        okno=Okno(od, None),
-    )
-
-
 ZWOLNIENIE_PRZYCHODOW = Wybor[DaneZwolnienia](
     klucz="pit.zwolnienie_przychodow",
     od=OD,
@@ -298,13 +284,7 @@ ZWOLNIENIE_PRZYCHODOW = Wybor[DaneZwolnienia](
 KOSZTY_PRZY_ZWOLNIENIU = Wybor[DaneKosztowPracowniczych](
     klucz="pit.koszty_przy_zwolnieniu",
     od=OD_KOSZTY,
-    wiersze=(
-        Wiersz(Gdy(opodatkowanie=(Opodatkowanie.SKALA,)), koszty_przy_zwolnieniu, Okno(OD_KOSZTY, None)),
-        _koszty_tylko_skala(OD_KOSZTY, Opodatkowanie.LINIOWY),
-        _koszty_tylko_skala(OD_KOSZTY, Opodatkowanie.RYCZALT),
-        brak_spolka(OD_KOSZTY),
-        brak_nie_osoba(OD_KOSZTY),
-    ),
+    wiersze=f_osoba(OD_KOSZTY, koszty_przy_zwolnieniu, koszty_przy_zwolnieniu, koszty_przy_zwolnieniu),
     dotyczy=(Podmiot.FIRMA, Podmiot.WSPOLNIK),
 )
 

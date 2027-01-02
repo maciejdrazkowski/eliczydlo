@@ -52,3 +52,18 @@ wniosek_sklada = "syndyk"
 [autor]
 sesja = "67-K1-N10-4-2"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B88"
+dzien = 2027-01-02
+skrot = "f859ad8f6dd2ee4f28a2db410123c986d232b7a7d1aa42006eccde7dff4b632b"
+podstawy = ["DU/2000/1037 art. 270 pkt 3", "DU/2000/1037 art. 289 § 1–2"]
+rachunek = "Ogłoszenie upadłości jest przyczyną rozwiązania (art. 270 pkt 3); rozwiązanie następuje po zakończeniu postępowania z chwilą wykreślenia, a wniosek składa syndyk (art. 289 § 1). Wyjątek z art. 289 § 2 nie zachodzi."
+
+[sprawdzenie.ustalenia]
+"rozwiazanie" = true
+"wniosek_sklada" = "syndyk"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/1037 art. 289 § 1; DU/2000/1037 art. 289 § 2. Tylko drugi rachunek podaje: DU/2000/1037 art. 289 § 1–2."

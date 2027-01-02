@@ -1,0 +1,79 @@
+opis = "Spółka z o.o., utrata zdolności dzień przed badaniem: podstawa 28.02.2027, wniosek do 30.03.2027, każdy członek zarządu."
+na_dzien = 2027-03-01
+brak = ["najstarszy_termin", "dlugi", "majatek", "przewaga_od"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+utrata_zdolnosci = 2027-02-28
+
+[[fakt]]
+id = "termin"
+klucz = "rdzen.termin_wniosku_o_upadlosc"
+wartosc = "30"
+czesc = "liczba"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/2003/535"
+jednostka = "art. 11 ust. 1"
+cytat = "Dłużnik jest niewypłacalny, jeżeli utracił zdolność do wykonywania swoich wymagalnych zobowiązań pieniężnych."
+
+[[podstawa]]
+eli = "DU/2003/535"
+jednostka = "art. 21 ust. 1"
+cytat = "Dłużnik jest obowiązany, niepóźniej niż w terminie trzydziestu dni od dnia, w którym wystąpiła podstawa do ogłoszenia upadłości, zgłosić w sądzie wniosek o ogłoszenie upadłości."
+
+[[podstawa]]
+eli = "DU/2003/535"
+jednostka = "art. 21 ust. 2"
+cytat = "obowiązek, o którym mowa w ust. 1, spoczywa na każdym, kto na podstawie ustawy, umowy spółki lub statutu ma prawo do prowadzenia spraw dłużnika i do jego reprezentowania, samodzielnie lub łącznie z innymi osobami."
+
+[[rachunek]]
+krok = "utrata_przed_badaniem"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.utrata_zdolnosci", "na_dzien"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa_od"
+dzialanie = "przyjmij"
+z = ["dane.utrata_zdolnosci"]
+wynik = 2027-02-28
+podstawy = [2]
+
+[[rachunek]]
+krok = "rdzen.termin_wniosku_o_upadlosc"
+dzialanie = "przesun:DNI"
+z = ["krok.podstawa_od", "fakt.termin"]
+wynik = 2027-03-30
+podstawy = [2]
+
+[[rachunek]]
+krok = "niewyplacalny"
+dzialanie = "ustal"
+z = ["krok.utrata_przed_badaniem"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "obowiazani_czlonkowie_zarzadu"
+dzialanie = "ustal"
+z = ["krok.niewyplacalny"]
+wynik = "każdy członek zarządu, samodzielnie lub łącznie"
+podstawy = [3]
+
+[ustalenia]
+niewyplacalny = true
+podstawa_od = 2027-02-28
+"rdzen.termin_wniosku_o_upadlosc" = 2027-03-30
+obowiazani_czlonkowie_zarzadu = "każdy członek zarządu, samodzielnie lub łącznie"
+
+[autor]
+sesja = "575-G8-Firma"
+dzien = 2027-01-02

@@ -29,3 +29,17 @@ podstawy = []
 [autor]
 sesja = "67-K1-N10-4-2"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B88"
+dzien = 2027-01-02
+skrot = "bb86acb06b542700c19b2f47067f0dfcc30771698d793a3fc86fc35b40f1bc46"
+podstawy = ["DU/2000/1037 art. 270 pkt 3", "DU/2000/1037 art. 289 § 1–2"]
+rachunek = "Wydruk: upadłość dotyczy tylko spółki z o.o.; przy spółce cywilnej program odmawia, bez wyniku."
+
+[sprawdzenie.odmowa]
+kod = "rdzen.upadlosc_tylko_spolka"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2000/1037 art. 270 pkt 3; DU/2000/1037 art. 289 § 1–2."

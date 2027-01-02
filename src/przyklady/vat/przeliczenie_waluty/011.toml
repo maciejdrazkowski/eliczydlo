@@ -58,3 +58,14 @@ podstawy = [1]
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B98"
+dzien = 2027-01-02
+skrot = "1c3fac219e4d1ab78468db550743ed387a514c2e6801a0fcf6260949a0cc08d4"
+podstawy = ["DU/2004/535 art. 31a ust. 1"]
+rachunek = "Zasada EBC (wybrana przez podatnika): brak kursu EBC i jego dnia na wydruku (kurs, dzien_kursu brak); ostatni_dzien_ebc 2026-09-11 nie zastępuje kursu -> brak wyniku."
+
+[sprawdzenie.odmowa]
+kod = "vat.brak_kursu_ebc_przeliczenia"
+pole = "kurs"

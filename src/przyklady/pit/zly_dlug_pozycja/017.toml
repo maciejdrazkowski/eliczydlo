@@ -153,3 +153,17 @@ cytat = "Jeżeli uprawnienie albo obowiązek odpowiednio zwiększenia lub zmniej
 [autor]
 sesja = "263-E11-Pit-ZleDlugi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B81"
+dzien = 2027-01-02
+skrot = "6e337b3f132a7d41cd8b5d1cb2ac7cd2e5867c0413f96aacf764489b08d798e5"
+podstawy = ["DU/1991/350 art. 26i ust. 9", "DU/1991/350 art. 26i ust. 10 pkt 1", "DU/1991/350 art. 26i ust. 10 pkt 3", "DU/1991/350 art. 26i ust. 13", "DU/1991/350 art. 26i ust. 18", "DU/1991/350 art. 14c ust. 2 pkt 1", "DU/1991/350 art. 26i ust. 20 pkt 1", "DU/1991/350 art. 26i ust. 21", "DU/1991/350 art. 26i ust. 1 pkt 1", "DU/1991/350 art. 26i ust. 5"]
+rachunek = "przychód kasowy 2026-05-10 = 2 lata od faktury 2024-05-10 (art. 14c ust. 2 pkt 1) → zeznanie za 2026 (ust. 21); 10000.00 × 12300.00/12300.00 × 1/1 = 10000.00."
+
+[sprawdzenie.wynik]
+"kwota_ulgi" = "10000.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 26i ust. 1; DU/1991/350 art. 26i ust. 14; DU/1991/350 art. 26i ust. 17. Tylko drugi rachunek podaje: DU/1991/350 art. 14c ust. 2 pkt 1; DU/1991/350 art. 26i ust. 1 pkt 1; DU/1991/350 art. 26i ust. 10 pkt 1; DU/1991/350 art. 26i ust. 10 pkt 3; DU/1991/350 art. 26i ust. 13; DU/1991/350 art. 26i ust. 18; DU/1991/350 art. 26i ust. 20 pkt 1; DU/1991/350 art. 26i ust. 5; DU/1991/350 art. 26i ust. 9."

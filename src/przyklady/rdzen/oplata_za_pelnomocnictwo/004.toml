@@ -54,3 +54,20 @@ platna = false
 [autor]
 sesja = "348-E48-PlaceB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B87"
+dzien = 2027-01-02
+skrot = "5e066b206c916901bed38528b4f763b7a610bed7699e7dd265860f5baaee296d"
+podstawy = ["DU/2006/1635 art. 1 ust. 1 pkt 2", "DU/2006/1635 zal. IV, zwolnienie pkt 3)"]
+rachunek = "pelnomocnictwo udzielone malzonkowi/wstepnemu/zstepnemu/rodzenstwu: zwolnienie -> 0.00"
+
+[sprawdzenie.wynik]
+"oplata" = "0.00"
+
+[sprawdzenie.ustalenia]
+"platna" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2006/1635 zał. 1 cz. IV pkt 3. Tylko drugi rachunek podaje: DU/2006/1635 zal. IV, zwolnienie pkt 3)."

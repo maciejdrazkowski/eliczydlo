@@ -163,3 +163,19 @@ dochod_zwolniony = "0.00"
 [autor]
 sesja = "332-E41-PitZwolnienia"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B82"
+dzien = 2027-01-02
+skrot = "a82035f513d43faab3c83ebbfaf46cf8cfcaaa577c2ae27546bf84e421d92da2"
+podstawy = ["DU/1991/350 art. 21 ust. 1 pkt 63a", "DU/1991/350 art. 21 ust. 5a", "DU/1991/350 art. 21 ust. 5b-5c"]
+rachunek = "przychod 0.00 - koszty 0.00 = dochod 0.00; dochod zwolniony 0.00 (max 0); podatek zwolniony z wydruku 0.00 <= pomoc 50000.00; miesiecy w okresie: 0"
+
+[sprawdzenie.wynik]
+"przychod" = "0.00"
+"koszty" = "0.00"
+"dochod_zwolniony" = "0.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 21 ust. 5b-5c."

@@ -79,3 +79,14 @@ przedawnione = false
 [autor]
 sesja = "336-E45-Zus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B99"
+dzien = 2027-01-02
+skrot = "bf1a9844b99faad390ae593cf2a4b94d47557956f14ab26100a11aa607a9cd91"
+podstawy = ["DU/1998/887 art. 24 ust. 5d"]
+rachunek = "Decyzja osoby trzeciej z 2021-05-10: 5 lat od końca roku 2021 -> koniec 2026-12-31; odczyt 2026-12-31 jest ostatnim dniem, więc nie przedawniona."
+
+[sprawdzenie.ustalenia]
+"koniec" = 2026-12-31
+"przedawnione" = false

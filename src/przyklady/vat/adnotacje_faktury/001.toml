@@ -59,3 +59,18 @@ podstawa_zwolnienia = "art. 113 ust. 1 i 9 ustawy o VAT"
 [autor]
 sesja = "170-E2-PrzykladyVatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B93"
+dzien = 2027-01-02
+skrot = "bf2e06dc2440712966920cd7e032d7cf1986e98faaed6a9f462ecc5bd6cb3d61"
+podstawy = ["DU/2004/535 art. 106e ust. 1 pkt 16, 19 i 27 (tekst DU/2026/1263)"]
+rachunek = "Faktura zwolniona z art. 113 ust. 1 i 9: wymagana adnotacja o podstawie zwolnienia; brak metody kasowej i brak numeru EX nabywcy."
+
+[sprawdzenie.ustalenia]
+"sa_adnotacje" = true
+"podstawa_zwolnienia" = "art. 113 ust. 1 i 9 ustawy o VAT"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 106e ust. 1 pkt 16; DU/2004/535 art. 106e ust. 1 pkt 19 lit. a; DU/2004/535 art. 106e ust. 1 pkt 27; DU/2004/535 art. 113 ust. 1; DU/2004/535 art. 113 ust. 9. Tylko drugi rachunek podaje: DU/2004/535 art. 106e ust. 1 pkt 16, 19 i 27 (tekst DU/2026/1263)."

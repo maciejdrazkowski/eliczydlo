@@ -43,3 +43,14 @@ cytat = "niepóźniej niż w terminie 7 dni od dnia, w którym nastąpiła zmian
 [autor]
 sesja = "308-E28-RdzenB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B88"
+dzien = 2027-01-02
+skrot = "929d8eb90601fe35aa2c59c3b1f6d7cdf311a5222e2587e01d766acca077c73a"
+podstawy = ["DU/1995/702 art. 9 ust. 1"]
+rachunek = "Dana idzie do urzędu skarbowego; zgłoszenie aktualizacyjne w 7 dni od 2026-03-10 → 2026-03-17."
+
+[sprawdzenie.ustalenia]
+"gdzie" = "CEIDG, część dla urzędu skarbowego"
+"rdzen.termin_aktualizacji_nip" = 2026-03-17

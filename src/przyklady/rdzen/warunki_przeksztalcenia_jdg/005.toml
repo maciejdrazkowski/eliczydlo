@@ -41,3 +41,18 @@ komplet = true
 [autor]
 sesja = "133-P5-PrzykladyRdzen"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B88"
+dzien = 2027-01-02
+skrot = "94e971a046b70edb67457ae5d2d083b94210322fa8605ad5db8d61156e8d44cf"
+podstawy = ["DU/2000/1037 art. 551 § 5", "DU/2000/1037 art. 584 5 pkt 1–5", "DU/2000/1037 art. 584 8; art. 584 9"]
+rachunek = "Przekształcenie JDG w spółkę kapitałową wymaga warunków z art. 584 5 pkt 1–5 (art. 551 § 5). plan przekształcenia: jest (art. 584 5 pkt 1; art. 584 7); opinia biegłego: jest (art. 584 5 pkt 1; art. 584 8); oświadczenie o przekształceniu: jest (art. 584 5 pkt 2; art. 584 9); powołanie organów: jest (art. 584 5 pkt 3); akt założycielski: jest (art. 584 5 pkt 4). Komplet = true."
+
+[sprawdzenie.ustalenia]
+"brakuje" = "nic"
+"komplet" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/1037 art. 584(5). Tylko drugi rachunek podaje: DU/2000/1037 art. 551 § 5; DU/2000/1037 art. 584 5 pkt 1–5; DU/2000/1037 art. 584 8; art. 584 9."

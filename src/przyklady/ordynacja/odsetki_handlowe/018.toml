@@ -53,3 +53,17 @@ podstawy = []
 [autor]
 sesja = "324-E35-OrdC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B65"
+dzien = 2027-01-02
+skrot = "eadc4df9e9ff709ab8ab339254aa89c63f8a5cf671ef33fd629dc4c04c3b4dd8"
+podstawy = ["DU/2013/403 art. 4 pkt 3", "MP/2023/1465 pkt 1-2"]
+rachunek = "Odmowa: odcinek przed 2024-01-01; pierwsze obwieszczenie stawek (MP/2023/1465) obowiazuje od 2024-01-01."
+
+[sprawdzenie.odmowa]
+kod = "przepisy.brak_reguly"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2013/403 art. 4 pkt 3; MP/2023/1465 pkt 1-2."

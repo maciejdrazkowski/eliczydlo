@@ -164,3 +164,21 @@ nierozliczone = "0"
 [autor]
 sesja = "329-E38-Zatory"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B93"
+dzien = 2027-01-02
+skrot = "b1c504db4cbf5d19ac8e177a2a5fb12ba293e0567c011e939a5c1121f95d895f"
+podstawy = ["DU/1998/930 art. 11 ust. 4 pkt 1–2, ust. 5, 6, 8, 10, 11, 16 (tekst DU/2025/843)"]
+rachunek = "Podatnik nie korzysta z ust. 4 pkt 1 (korzysta = nie): brak zmniejszenia i zwiekszenia. Po zatorach 5000."
+
+[sprawdzenie.wynik]
+"po_zatorach.D_170" = "5000"
+"zwiekszenia" = "0"
+"zmniejszenia_uzyte" = "0"
+"reszty_uzyte" = "0"
+"nierozliczone" = "0"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 11 ust. 10 pkt 2; DU/1998/930 art. 11 ust. 11; DU/1998/930 art. 11 ust. 4; DU/1998/930 art. 11 ust. 5. Tylko drugi rachunek podaje: DU/1998/930 art. 11 ust. 4 pkt 1–2, ust. 5, 6, 8, 10, 11, 16 (tekst DU/2025/843)."

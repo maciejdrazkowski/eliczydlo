@@ -166,3 +166,22 @@ cytat = "Jeżeli podatnik poniósł stratę ze źródła, z którym związana je
 [autor]
 sesja = "263-E11-Pit-ZleDlugi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B80"
+dzien = 2027-01-02
+skrot = "006dc7d959ccdcbf75ff454eea67f4b2b2781439a2795488eb34026d9c57dc52"
+podstawy = ["DU/1991/350 art. 26i ust. 1 pkt 1-2, ust. 3, ust. 7-8"]
+rachunek = "prawo roku = W 0.00 + ZU 0.00 = 0.00; zmniejszenie = min(0.00, 50000.00) = 0.00; reszty z lat: 0.00; zwiekszenie = Z 0.00 + WU 0.00 = 0.00"
+
+[sprawdzenie.wynik]
+"zmniejszenie_roku" = "0"
+"zmniejszenie_z_lat" = "0"
+"zmniejszenie" = "0"
+"zwiekszenie" = "0"
+"strata_po" = "0"
+"reszta_razem" = "0"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 26i ust. 1; DU/1991/350 art. 26i ust. 2; DU/1991/350 art. 26i ust. 3; DU/1991/350 art. 26i ust. 4; DU/1991/350 art. 26i ust. 8. Tylko drugi rachunek podaje: DU/1991/350 art. 26i ust. 1 pkt 1-2, ust. 3, ust. 7-8."

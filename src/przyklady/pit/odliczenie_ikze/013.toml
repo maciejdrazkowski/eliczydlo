@@ -1,0 +1,31 @@
+opis = "Spółka z o.o. płaci CIT, a nie PIT, więc wpłat na IKZE nie odlicza się od dochodu tej spółki."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+wplaty = "5000.00"
+prowadzi_dzialalnosc = true
+
+[[pominiete]]
+pole = "wplaty"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "prowadzi_dzialalnosc"
+powod = "odmowa na wejściu, pole nie wchodzi do rachunku"
+podstawy = []
+
+[odmowa]
+kod = "pit.podatnik_nie_osoba"
+z = []
+podstawy = []
+
+[autor]
+sesja = "557-G3-PitB"
+dzien = 2027-01-02

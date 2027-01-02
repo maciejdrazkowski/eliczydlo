@@ -56,3 +56,14 @@ cytat = "Bieg terminu przedawnienia zostaje zawieszony od pierwszego dnia miesi�
 [autor]
 sesja = "336-E45-Zus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B99"
+dzien = 2027-01-02
+skrot = "a336729a893aab23331366a72f70fef2c72e93de3e6ecb8aede6fb243b266170"
+podstawy = ["DU/1998/887 art. 24 ust. 5b"]
+rachunek = "Dwa okresy zawieszenia 2024-03-01..2024-03-10 i 2024-03-05..2024-03-15 nakładają się na siebie."
+
+[sprawdzenie.odmowa]
+kod = "zus.zawieszenia_nakladaja_sie"
+pole = "zawieszenia"

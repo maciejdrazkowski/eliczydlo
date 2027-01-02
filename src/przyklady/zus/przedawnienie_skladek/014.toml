@@ -1,0 +1,81 @@
+opis = "Składki za styczeń 2021 r., termin 20.01.2021; na 4.10.2026 należność jest już przedawniona, koniec przypadł 21.01.2026."
+na_dzien = 2026-10-04
+brak = ["bieg_na_nowo"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zawieszenia = []
+na_dzien = 2026-10-04
+rodzaj = "SKLADKI"
+dzien_odniesienia = 2021-01-20
+zabezpieczona = false
+
+[[pominiete]]
+pole = "zabezpieczona"
+powod = "Bez hipoteki i zastawu należność przedawnia się zwykłym biegiem; ustalenie o braku przedawnienia się nie pojawia."
+podstawy = []
+
+[[pominiete]]
+pole = "zawieszenia"
+powod = "Bez okresów zawieszenia lista jest pusta, więc bieg nie ma dni do odjęcia."
+podstawy = []
+
+[[rachunek]]
+krok = "skladki"
+dzialanie = "ustal"
+z = ["dane.rodzaj"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "poczatek"
+dzialanie = "ustal"
+z = ["dane.dzien_odniesienia"]
+wynik = 2021-01-21
+podstawy = [1]
+
+[[rachunek]]
+krok = "koniec_po_latach"
+dzialanie = "przesun:LATA"
+z = ["krok.poczatek", "fakt.piec"]
+wynik = 2026-01-21
+podstawy = [1]
+
+[[rachunek]]
+krok = "koniec"
+dzialanie = "przyjmij"
+z = ["krok.koniec_po_latach"]
+wynik = 2026-01-21
+podstawy = [1]
+
+[[rachunek]]
+krok = "przedawnione"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["dane.na_dzien", "krok.koniec"]
+wynik = true
+podstawy = [1]
+
+[[fakt]]
+id = "piec"
+klucz = "zus.przedawnienie_lata"
+wartosc = "5"
+dzien = 2021-01-20
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 24 ust. 4"
+cytat = "Należności z tytułu składek ulegają przedawnieniu po upływie 5 lat"
+
+[ustalenia]
+koniec = 2026-01-21
+przedawnione = true
+
+[autor]
+sesja = "573-G6-Zus"
+dzien = 2027-01-02

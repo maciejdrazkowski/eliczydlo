@@ -1,0 +1,37 @@
+opis = "Świadczenie 10 000 zł wymagalne 31.12.2023: przed 1.01.2024 przepisu o rekompensacie nie ma, więc odmowa brak reguły."
+na_dzien = 2023-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+swiadczenie = "10000"
+wymagalne_od = 2023-12-31
+kurs_euro = "4.25"
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["na_dzien"]
+podstawy = []
+
+[[pominiete]]
+pole = "swiadczenie"
+powod = "odmowa zapada przed czytaniem tabeli, więc wartość świadczenia nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "wymagalne_od"
+powod = "odmowa zapada przed liczeniem dnia kursu, więc wymagalność nie jest czytana"
+podstawy = []
+
+[[pominiete]]
+pole = "kurs_euro"
+powod = "odmowa zapada przed przeliczeniem na złote, więc kurs nie jest czytany"
+podstawy = []
+
+[autor]
+sesja = "556-G2-OrdB"
+dzien = 2027-01-02

@@ -1,0 +1,71 @@
+opis = "Zaliczka PIT-4R za okres od 15 do 31 stycznia 2027 r.: odmowa, bo taka wpłata nie dotyczy okresu miesięcznego, kwartalnego ani rocznego."
+na_dzien = 2027-02-20
+brak = ["pesel"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+symbol = "PIT-4R"
+zaplata = 2027-02-20
+osoba_fizyczna = true
+podatnik_vat = true
+nierejestrowana_z_kasa = false
+nip = "2134567890"
+
+[dane.okres]
+od = 2027-01-15
+do = 2027-01-31
+
+[[podstawa]]
+eli = "DU/2026/1510"
+jednostka = "załącznik"
+cytat = "wynikający z obowiązku zapłaty zaliczek na podatek dochodowy dokonywanej"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 61b § 2"
+cytat = "Struktura mikrorachunku podatkowego jest zgodna z formatem Numeru Rachunku Bankowego i zawiera:"
+
+[odmowa]
+kod = "ordynacja.zly_okres_wplaty"
+pole = "okres"
+z = ["dane.okres.od", "dane.okres.do"]
+podstawy = [1, 2]
+
+[[pominiete]]
+pole = "symbol"
+powod = "odmowa zapada przed złożeniem numeru, więc symbol formularza nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "zaplata"
+powod = "dzień zapłaty jest dniem przykładu, a odmowa nie liczy terminu ani wersji przepisu"
+podstawy = []
+
+[[pominiete]]
+pole = "osoba_fizyczna"
+powod = "okres odrzuca wpłatę przed trasą identyfikatora, więc ten warunek nie wchodzi do śladu"
+podstawy = []
+
+[[pominiete]]
+pole = "podatnik_vat"
+powod = "okres odrzuca wpłatę przed trasą identyfikatora, więc ten warunek nie wchodzi do śladu"
+podstawy = []
+
+[[pominiete]]
+pole = "nierejestrowana_z_kasa"
+powod = "okres odrzuca wpłatę przed trasą identyfikatora, więc ten warunek nie wchodzi do śladu"
+podstawy = []
+
+[[pominiete]]
+pole = "nip"
+powod = "okres odrzuca wpłatę przed trasą identyfikatora, więc numer nie wchodzi do śladu"
+podstawy = []
+
+[autor]
+sesja = "556-G2-OrdB"
+dzien = 2027-01-02

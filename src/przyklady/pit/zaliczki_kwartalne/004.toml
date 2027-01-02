@@ -82,3 +82,18 @@ wykazac_w_zeznaniu = true
 [autor]
 sesja = "334-E43-PitZaliczki"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B80"
+dzien = 2027-01-02
+skrot = "8286904c0c9fe422a9fb0dfb0d720a9f889a80a7a93f06d9b9aa9ec9a6833598"
+podstawy = ["DU/1991/350 art. 44 ust. 3g, ust. 3h, ust. 3i; art. 4 pkt 20"]
+rachunek = "limit = 2 000 000 EUR x 4.2588 = 8517600.00, zaokr. do 1000 zl = 8518000.00; sprzedaz 8518000.00 <= limit: maly podatnik, kwartalne dozwolone."
+
+[sprawdzenie.ustalenia]
+"kwartalne_dozwolone" = true
+"wykazac_w_zeznaniu" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 44 ust. 3g; DU/1991/350 art. 44 ust. 3i; DU/1991/350 art. 5a pkt 20. Tylko drugi rachunek podaje: DU/1991/350 art. 44 ust. 3g, ust. 3h, ust. 3i; art. 4 pkt 20."

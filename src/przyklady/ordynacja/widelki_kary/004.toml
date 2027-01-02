@@ -1,0 +1,149 @@
+opis = "8-18: dzień czynu 31.12.2025, płaca 4666 zł, przed zmianą płacy."
+na_dzien = 2025-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dzien_czynu = 2025-12-31
+
+[[fakt]]
+id = "placa"
+klucz = "rdzen.minimalne_wynagrodzenie"
+wartosc = "4666"
+podstawy = [1]
+
+[[fakt]]
+id = "dzielnik_grzywny"
+klucz = "ordynacja.kks_dzielnik_grzywny"
+wartosc = "10"
+podstawy = [2]
+
+[[fakt]]
+id = "krotnosc_mandatu"
+klucz = "ordynacja.kks_krotnosc_mandatu"
+wartosc = "5"
+podstawy = [3]
+
+[[fakt]]
+id = "krotnosc_progu"
+klucz = "ordynacja.kks_krotnosc_progu"
+wartosc = "5"
+podstawy = [4]
+
+[[fakt]]
+id = "dzielnik_wykroczenia"
+klucz = "ordynacja.kks_dzielnik_wykroczenia"
+wartosc = "10"
+podstawy = [5]
+
+[[fakt]]
+id = "dzielnik_przestepstwa"
+klucz = "ordynacja.kks_dzielnik_przestepstwa"
+wartosc = "3"
+podstawy = [6]
+
+[[podstawa]]
+eli = "DU/2024/1362"
+jednostka = "§ 1"
+cytat = "ustala się minimalne wynagrodzenie za pracę w wysokości 4666 zł"
+
+[[podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 48 § 1"
+cytat = "Kara grzywny może być wymierzona w granicach od jednej dziesiątej do dwudziestokrotnej wysokości minimalnego wynagrodzenia"
+
+[[podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 48 § 2"
+cytat = "Mandatem karnym można nałożyć karę grzywny w granicach nieprzekraczających pięciokrotnej wysokości minimalnego wynagrodzenia"
+
+[[podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 53 § 3"
+cytat = "nie przekracza pięciokrotnej wysokości minimalnego wynagrodzenia w czasie jego popełnienia"
+
+[[podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 143 § 1 pkt 2"
+cytat = "za wykroczenie skarbowe – kwotę odpowiadającą co najmniej jednej dziesiątej tego wynagrodzenia"
+
+[[podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 143 § 1 pkt 2"
+cytat = "tytułem kary grzywny kwotę odpowiadającą co najmniej jednej trzeciej minimalnego wynagrodzenia"
+
+[[rachunek]]
+krok = "grzywna_surowa"
+dzialanie = "iloraz"
+z = ["fakt.placa", "fakt.dzielnik_grzywny"]
+wynik = "466.6"
+podstawy = [2]
+
+[[rachunek]]
+krok = "grzywna_od"
+dzialanie = "zaokraglij:GROSZ_W_GORE"
+z = ["krok.grzywna_surowa"]
+wynik = "466.60"
+podstawy = [2]
+
+[[rachunek]]
+krok = "mandat_do"
+dzialanie = "iloczyn"
+z = ["fakt.placa", "fakt.krotnosc_mandatu"]
+wynik = "23330"
+podstawy = [3]
+
+[[rachunek]]
+krok = "prog"
+dzialanie = "iloczyn"
+z = ["fakt.placa", "fakt.krotnosc_progu"]
+wynik = "23330"
+podstawy = [4]
+
+[[rachunek]]
+krok = "wykroczenie_surowa"
+dzialanie = "iloraz"
+z = ["fakt.placa", "fakt.dzielnik_wykroczenia"]
+wynik = "466.6"
+podstawy = [5]
+
+[[rachunek]]
+krok = "wykroczenie_od"
+dzialanie = "zaokraglij:GROSZ_W_GORE"
+z = ["krok.wykroczenie_surowa"]
+wynik = "466.60"
+podstawy = [5]
+
+[[rachunek]]
+krok = "przestepstwo_surowa"
+dzialanie = "iloraz"
+z = ["fakt.placa", "fakt.dzielnik_przestepstwa"]
+wynik = "1555.333333333333333333333333"
+podstawy = [6]
+
+[[rachunek]]
+krok = "przestepstwo_od"
+dzialanie = "zaokraglij:GROSZ_W_GORE"
+z = ["krok.przestepstwo_surowa"]
+wynik = "1555.34"
+podstawy = [6]
+
+[[pominiete]]
+pole = "dzien_czynu"
+powod = "dzień czynu wybiera płacę minimalną; do rachunku nie wchodzi jako kwota"
+podstawy = []
+
+[wynik]
+grzywna_od = "466.60"
+mandat_do = "23330.00"
+prog = "23330.00"
+wykroczenie_od = "466.60"
+przestepstwo_od = "1555.34"
+
+[autor]
+sesja = "556-G2-OrdB"
+dzien = 2027-01-02

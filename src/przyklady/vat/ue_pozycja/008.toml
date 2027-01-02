@@ -75,3 +75,21 @@ trojstronna = "2"
 [autor]
 sesja = "352-E51-VatUe"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B98"
+dzien = 2027-01-02
+skrot = "54d36285c3d2badf421189c109d7439930c133740a35af79b34bc8d04760517f"
+podstawy = ["DU/2004/535 art. 100 ust. 1 pkt 1 i ust. 8 pkt 2 i 4; art. 42 ust. 1"]
+rachunek = "WDT trójstronna: 900.00 -> 900; wykazuje się, znacznik trójstronnej = 2."
+
+[sprawdzenie.wynik]
+"wartosc" = "900"
+
+[sprawdzenie.ustalenia]
+"wykazac" = true
+"trojstronna" = "2"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 100 ust. 1 pkt 1; DU/2004/535 art. 100 ust. 9. Tylko drugi rachunek podaje: DU/2004/535 art. 100 ust. 1 pkt 1 i ust. 8 pkt 2 i 4; art. 42 ust. 1."

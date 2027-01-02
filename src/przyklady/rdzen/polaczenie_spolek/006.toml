@@ -43,3 +43,13 @@ ogloszenie_wymagane = false
 [autor]
 sesja = "133-P5-PrzykladyRdzen"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B87"
+dzien = 2027-01-02
+skrot = "0884554b04fdbbce07473f857830d283aa2385a8f1027e723c286af9c7784f31"
+podstawy = ["DU/2000/1037 art. 516 § 7"]
+rachunek = "art. 516 § 7: bez sprzeciwu nie stosuje sie art. 500 § 2 i art. 502–504 -> brak terminu ogloszenia i zawiadomien; warunki czasowe spelnione z urzedu"
+
+[sprawdzenie.ustalenia]
+"ogloszenie_wymagane" = false

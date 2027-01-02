@@ -166,3 +166,22 @@ cytat = "Jeżeli wartość zobowiązania, o którym mowa w ust. 2 pkt 2, jest wy
 [autor]
 sesja = "263-E11-Pit-ZleDlugi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B80"
+dzien = 2027-01-02
+skrot = "11c0699fcf3d95b6094ff62ec5cba4e581cb47d165f3bc02af28119527691baf"
+podstawy = ["DU/1991/350 art. 26i ust. 2 pkt 1-2, ust. 4, ust. 7-8", "DU/1991/350 art. 26i ust. 3"]
+rachunek = "strata 20000.00 + W 5000.00 = 25000.00; Z 30000.00 zmniejsza strate o 25000.00, nadwyzka 5000.00 zwieksza podstawe; strata po = 0.00; reszty z podstawy 60000.00: uzyte 0.00"
+
+[sprawdzenie.wynik]
+"zmniejszenie_roku" = "0"
+"zmniejszenie_z_lat" = "0"
+"zmniejszenie" = "0"
+"zwiekszenie" = "5000"
+"strata_po" = "0"
+"reszta_razem" = "0"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 26i ust. 1; DU/1991/350 art. 26i ust. 2; DU/1991/350 art. 26i ust. 4; DU/1991/350 art. 26i ust. 7; DU/1991/350 art. 26i ust. 8. Tylko drugi rachunek podaje: DU/1991/350 art. 26i ust. 2 pkt 1-2, ust. 4, ust. 7-8."

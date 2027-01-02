@@ -230,3 +230,21 @@ nierozliczone = "0"
 [autor]
 sesja = "329-E38-Zatory"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B93"
+dzien = 2027-01-02
+skrot = "ddae4bf963c865e43eb8ff831a6c552cd9970e493c52dc0086bc81faa5bc0b7f"
+podstawy = ["DU/1998/930 art. 11 ust. 4 pkt 1–2, ust. 5, 6, 8, 10, 11, 16 (tekst DU/2025/843)"]
+rachunek = "Zmniejszenie 1000 w 2026 (nieuregulowane do 2027-04-30). W 2029 zaplata 400 (2029-09-01): zwiekszenie (ust. 8, ust. 16) 1000 × 400/1000 = 400. Po zatorach 5000 + 400 = 5400."
+
+[sprawdzenie.wynik]
+"po_zatorach.D_170" = "5400"
+"zwiekszenia" = "400"
+"zmniejszenia_uzyte" = "0"
+"reszty_uzyte" = "0"
+"nierozliczone" = "0"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 11 ust. 10 pkt 2; DU/1998/930 art. 11 ust. 11; DU/1998/930 art. 11 ust. 16; DU/1998/930 art. 11 ust. 4; DU/1998/930 art. 11 ust. 5; DU/1998/930 art. 11 ust. 8. Tylko drugi rachunek podaje: DU/1998/930 art. 11 ust. 4 pkt 1–2, ust. 5, 6, 8, 10, 11, 16 (tekst DU/2025/843)."

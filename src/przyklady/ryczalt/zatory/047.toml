@@ -48,3 +48,17 @@ podstawy = []
 [autor]
 sesja = "329-E38-Zatory"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B93"
+dzien = 2027-01-02
+skrot = "367cb9e8b9322e3146b1ca91c3d4129151d6df9939eca14cd53fa23117a69303"
+podstawy = ["DU/1998/930 art. 11 ust. 4 pkt 2, ust. 7, ust. 13a (tekst DU/2025/843)"]
+rachunek = "Zobowiazanie 10000 nieuregulowane do zlozenia zeznania 2027-04-30 podlega zwiekszeniu w 2026, ale w 2026 nie ma przychodu, wiec nie ma stawki do objecia zwiekszenia: odmowa."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.zator_brak_stawki"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 11 ust. 4 pkt 2, ust. 7, ust. 13a (tekst DU/2025/843)."

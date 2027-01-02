@@ -44,3 +44,13 @@ obowiazuje_od = 2027-02-10
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B96"
+dzien = 2027-01-02
+skrot = "62bd58f5f90b18ac1de36ebf26e69fb024ec22cbe6faaddc67e29e095d0a245a"
+podstawy = ["DU/2004/535 art. 31a ust. 2a", "DU/2004/535 art. 31a ust. 2b"]
+rachunek = "Wybór zasad PDOF z NBP: brak wcześniejszego wyboru i blokady, NBP był zasadą domyślną; zasada obowiązuje od dnia wniosku i przez 12 kolejnych miesięcy od lutego 2027 (ust. 2b)."
+
+[sprawdzenie.ustalenia]
+"obowiazuje_od" = 2027-02-10

@@ -50,3 +50,14 @@ zasada_kursu = "NBP"
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B96"
+dzien = 2027-01-02
+skrot = "18655bdbd6817e0156c51daed212c58c5b7c5f73b753bc1207772076905b6eb2"
+podstawy = ["DU/2004/535 art. 31a ust. 2"]
+rachunek = "Faktura 2027-03-19 jest przed powstaniem obowiązku 2027-03-20, więc kurs NBP z ostatniego dnia roboczego przed fakturą, czyli 2027-03-18 (art. 31a ust. 2)."
+
+[sprawdzenie.ustalenia]
+"dzien_odniesienia" = 2027-03-19
+"zasada_kursu" = "NBP"

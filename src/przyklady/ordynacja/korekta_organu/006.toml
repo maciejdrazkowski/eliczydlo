@@ -1,0 +1,95 @@
+opis = "Własna korekta złożona dzień po doręczeniu korekty organu nie wyłącza terminu sprzeciwu: brak odsetek trwa do końca sprzeciwu."
+na_dzien = 2027-04-30
+
+[cechy]
+forma = "JDG"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+termin_platnosci = 2027-04-30
+doreczono_korekte = 2027-05-10
+wlasna_korekta = 2027-05-11
+
+[[fakt]]
+id = "sprzeciw"
+klucz = "ordynacja.sprzeciw_od_korekty"
+wartosc = "14"
+czesc = "liczba"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 1"
+cytat = "Jeżeli początkiem terminu określonego w dniach jest pewne zdarzenie, przy obliczaniu tego terminu nie uwzględnia się dnia, w którym zdarzenie nastąpiło."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 274 § 3"
+cytat = "Na korektę deklaracji, o której mowa w § 1 pkt 1, podatnik może wnieść sprzeciw do organu, który dokonuje korekty, w terminie 14 dni od dnia doręczenia informacji, o której mowa w § 2."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy, chyba że ustawy podatkowe stanowią inaczej."
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 35cb ust. 2"
+cytat = "Od zaległości związanych z korektą pisma, o której mowa w ust. 1, nie nalicza się odsetek za zwłokę za okres od dnia następującego po dniu upływu terminu płatności podatku do dnia upływu terminu wniesienia sprzeciwu, o którym mowa w art. 274 § 3 Ordynacji podatkowej."
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 35cb ust. 3"
+cytat = "W przypadku gdy przed dokonaniem korekty pisma przez organ podatkowy podatnik skoryguje zeznanie w zakresie, o którym mowa w ust. 1, od zaległości związanych z korektą pisma nie nalicza się odsetek za zwłokę za okres od dnia następującego po dniu upływu terminu płatności podatku do dnia złożenia korekty."
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "bez_odsetek_od"
+dzialanie = "przesun:DNI"
+z = ["dane.termin_platnosci", "krok.jeden"]
+wynik = 2027-05-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "sprzeciw_bazowy"
+dzialanie = "przesun:DNI"
+z = ["dane.doreczono_korekte", "fakt.sprzeciw"]
+wynik = 2027-05-24
+podstawy = [2]
+
+[[rachunek]]
+krok = "sprzeciw_do"
+dzialanie = "nastepny_roboczy"
+z = ["krok.sprzeciw_bazowy"]
+wynik = 2027-05-24
+podstawy = [3]
+
+[[rachunek]]
+krok = "przed_doreczeniem"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.wlasna_korekta", "dane.doreczono_korekte"]
+wynik = false
+podstawy = [5]
+
+[[rachunek]]
+krok = "bez_odsetek_do"
+dzialanie = "przyjmij"
+z = ["krok.sprzeciw_do"]
+wynik = 2027-05-24
+podstawy = [2, 3, 4]
+
+[ustalenia]
+bez_odsetek_od = 2027-05-01
+bez_odsetek_do = 2027-05-24
+
+[autor]
+sesja = "556-G2-OrdB"
+dzien = 2027-01-02

@@ -1,0 +1,63 @@
+opis = "8-09: 24 000 zł w dniu 1.01.2026, płaca 4806 zł, próg 24 030 zł, poniżej progu."
+na_dzien = 2026-01-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+kwota = "24000"
+dzien_czynu = 2026-01-01
+
+[[fakt]]
+id = "krotnosc"
+klucz = "ordynacja.kks_krotnosc_progu"
+wartosc = "5"
+podstawy = [1]
+
+[[fakt]]
+id = "placa"
+klucz = "rdzen.minimalne_wynagrodzenie"
+wartosc = "4806"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 53 § 3"
+cytat = "nie przekracza pięciokrotnej wysokości minimalnego wynagrodzenia w czasie jego popełnienia"
+
+[[podstawa]]
+eli = "DU/2025/1242"
+jednostka = "§ 1"
+cytat = "ustala się minimalne wynagrodzenie za pracę w wysokości 4806 zł"
+
+[[rachunek]]
+krok = "prog"
+dzialanie = "iloczyn"
+z = ["fakt.placa", "fakt.krotnosc"]
+wynik = "24030"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wykroczenie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.kwota", "krok.prog"]
+wynik = true
+podstawy = [1]
+
+[[pominiete]]
+pole = "dzien_czynu"
+powod = "dzień czynu wybiera płacę minimalną; do progu nie wchodzi jako kwota"
+podstawy = []
+
+[wynik]
+prog = "24030.00"
+
+[ustalenia]
+wykroczenie = true
+
+[autor]
+sesja = "556-G2-OrdB"
+dzien = 2027-01-02

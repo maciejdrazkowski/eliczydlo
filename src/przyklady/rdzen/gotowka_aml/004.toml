@@ -55,3 +55,17 @@ instytucja_obowiazana = false
 [autor]
 sesja = "348-E48-PlaceB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B84"
+dzien = 2027-01-02
+skrot = "b7580a763777117594956efc980a50622bd1bb3a986d90c15bbd3f0dec13d1ff"
+podstawy = ["DU/2018/723 art. 2 ust. 1 pkt 23", "DU/2018/723 art. 5"]
+rachunek = "100000.00 zł / 4.25 = 23529.4118 EUR; płatność za usługę – art. 2 ust. 1 pkt 23 nie obejmuje usług → false"
+
+[sprawdzenie.ustalenia]
+"instytucja_obowiazana" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2018/723 art. 5."

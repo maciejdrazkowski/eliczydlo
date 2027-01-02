@@ -80,3 +80,21 @@ termin_zaplaty = 2027-01-15
 [autor]
 sesja = "348-E48-PlaceB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B87"
+dzien = 2027-01-02
+skrot = "6e047126b930276877713c6656ddde105e63bf303d88c72a5e77d4b7c44d14a9"
+podstawy = ["DU/2006/1635 art. 1 ust. 1 pkt 2", "DU/2006/1635 art. 6 ust. 1 pkt 4", "DU/2006/1635 zal. IV, stawka 17 zl od stosunku"]
+rachunek = "2 stosunek(ow) x 17 zl = 34.00"
+
+[sprawdzenie.wynik]
+"oplata" = "34.00"
+
+[sprawdzenie.ustalenia]
+"platna" = true
+"termin_zaplaty" = 2027-01-15
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2006/1635 zał. 1 cz. IV. Tylko drugi rachunek podaje: DU/2006/1635 zal. IV, stawka 17 zl od stosunku."

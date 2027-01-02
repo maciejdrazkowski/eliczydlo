@@ -99,3 +99,21 @@ pelne_od = 2026-10-01
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B96"
+dzien = 2027-01-02
+skrot = "652e74e8d7f811a26e477f41e1d5afd42d3385ce0bc414f256aee02058dab8d7"
+podstawy = ["DU/2004/535 art. 86a ust. 13", "DU/1997/926 art. 12 § 5"]
+rachunek = "VAT-26 z 2026-10-27 jest po terminie 2026-10-26: w dniu wydatku 2026-09-10 udział 0,50, pełny od 2026-10-01 (ust. 13)."
+
+[sprawdzenie.wynik]
+"udzial" = "0.50"
+
+[sprawdzenie.ustalenia]
+"termin_vat26" = 2026-10-26
+"pelne_od" = 2026-10-01
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 86a ust. 1; DU/2004/535 art. 86a ust. 12."

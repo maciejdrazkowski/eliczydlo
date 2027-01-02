@@ -48,3 +48,14 @@ podstawy = [1]
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B97"
+dzien = 2027-01-02
+skrot = "d8f913024b1bf3b4d795bf9e52305b5df9f471acc1d989889255e509f622f3e8"
+podstawy = ["DU/2004/535 art. 29a ust. 17"]
+rachunek = "Zwiekszenie bez dnia przyczyny: okresu nie da sie ustalic."
+
+[sprawdzenie.odmowa]
+kod = "vat.brak_przyczyny_zwiekszenia"
+pole = "dzien_przyczyny"

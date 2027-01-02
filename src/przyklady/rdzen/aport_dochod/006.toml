@@ -108,3 +108,21 @@ zeznanie = "PIT-38"
 [autor]
 sesja = "270-E18-Rdzen"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B84"
+dzien = 2027-01-02
+skrot = "157676814ffa72061e2466a6105798fe2a1fb381df61c77b412f34b169e848eb"
+podstawy = ["DU/1991/350 art. 17 ust. 1 pkt 9", "DU/1991/350 art. 22 ust. 1e pkt 6", "DU/1991/350 art. 21 ust. 1 pkt 109", "DU/1991/350 art. 24 ust. 19–20", "DU/1991/350 art. 24 ust. 23", "DU/1991/350 art. 30b ust. 1 pkt 4 i ust. 2 pkt 5"]
+rachunek = "przychód 300000.00 (max(umowa 300000.00; rynkowa 300000.00)) − koszt 200000.00 (min(wartość z ksiąg 200000.00; przychód 300000.00), art. 22 ust. 1e pkt 6) = 100000.00"
+
+[sprawdzenie.wynik]
+"dochod" = "100000.00"
+
+[sprawdzenie.ustalenia]
+"zwolnienie" = false
+"zeznanie" = "PIT-38"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 22 ust. 1e pkt 1; DU/1991/350 art. 24 ust. 19; DU/1991/350 art. 24 ust. 20; DU/1991/350 art. 30b ust. 2 pkt 5. Tylko drugi rachunek podaje: DU/1991/350 art. 24 ust. 19–20; DU/1991/350 art. 30b ust. 1 pkt 4 i ust. 2 pkt 5."

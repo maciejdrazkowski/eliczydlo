@@ -61,3 +61,18 @@ podstawy = [1]
 [autor]
 sesja = "352-E51-VatUe"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B98"
+dzien = 2027-01-02
+skrot = "3d8d8e26df7df4a478d9f8730fde90d0562accea6e9f29dc230a6d33c40366ef"
+podstawy = ["DU/2004/535 art. 100 ust. 8 pkt 2 (właściwy i ważny numer nabywcy)"]
+rachunek = "Numer VAT UE kontrahenta nieważny (numer_wazny = false) -> brak pozycji w VAT-UE."
+
+[sprawdzenie.odmowa]
+kod = "vat.ue_zly_numer"
+pole = "numer_wazny"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 100 ust. 8 pkt 2. Tylko drugi rachunek podaje: DU/2004/535 art. 100 ust. 8 pkt 2 (właściwy i ważny numer nabywcy)."

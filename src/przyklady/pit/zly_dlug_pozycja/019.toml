@@ -56,3 +56,17 @@ cytat = "może być zmniejszona o zaliczaną do przychodów należnych wartość
 [autor]
 sesja = "263-E11-Pit-ZleDlugi"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B81"
+dzien = 2027-01-02
+skrot = "efcf2fea9e4650c5c0af7188f4633e2549d956350b688cce16a8b0f2ea5fdcaa"
+podstawy = ["DU/1991/350 art. 26i ust. 16"]
+rachunek = "Odmowa: spółka cywilna z opodatkowaniem u wspólników bez wskazanego wspólnika; brak wyniku."
+
+[sprawdzenie.odmowa]
+kod = "pit.licz_dla_wspolnika"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 26i ust. 1. Tylko drugi rachunek podaje: DU/1991/350 art. 26i ust. 16."

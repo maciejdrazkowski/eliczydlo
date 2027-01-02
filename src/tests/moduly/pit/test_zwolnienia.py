@@ -286,13 +286,14 @@ def test_koszty_zwolnione_wieksze_od_przychodu_odmowa(przepisy: Przepisy) -> Non
     assert blad.value.pole == "zwolnione"
 
 
-# Koszty z pracy rozlicza się tylko na skali, więc przy liniowym i ryczałcie reguła nie liczy.
+# Przychód z pracy i zlecenia jest na skali niezależnie od formy firmy, więc przy liniowym i ryczałcie koszty liczą się tak samo.
+# Art. 22 ust. 3b ogranicza koszty do części opodatkowanej: 88 528 - 85 528 = 3000.
 @pytest.mark.parametrize("cechy", [JDG_LINIOWY, JDG_RYCZALT])
-def test_koszty_przy_zwolnieniu_tylko_skala(przepisy: Przepisy, cechy: Cechy) -> None:
-    dane = DaneKosztowPracowniczych(przychod=Decimal("1000"), zwolnione=Decimal("0"), koszty=Decimal("200"))
-    with pytest.raises(Odmowa) as blad:
-        policz(KOSZTY_PRZY_ZWOLNIENIU, dane, cechy=cechy, na_dzien=date(2026, 12, 31), przepisy=przepisy)
-    assert blad.value.kod == "pit.koszty_pracownicze_tylko_skala"
+def test_koszty_przy_zwolnieniu_liniowy_i_ryczalt(przepisy: Przepisy, cechy: Cechy) -> None:
+    dane = DaneKosztowPracowniczych(przychod=Decimal("88528"), zwolnione=Decimal("85528"), koszty=Decimal("3000"))
+    wynik = policz(KOSZTY_PRZY_ZWOLNIENIU, dane, cechy=cechy, na_dzien=date(2026, 12, 31), przepisy=przepisy)
+    assert _kwota(wynik, "opodatkowane") == Decimal("3000.00")
+    assert _kwota(wynik, "koszty_uznane") == Decimal("3000.00")
 
 
 # Senior dostaje tylko to, co zostaje po rodzinie, a suma tytułów nie przekracza ani przychodu, ani limitu.

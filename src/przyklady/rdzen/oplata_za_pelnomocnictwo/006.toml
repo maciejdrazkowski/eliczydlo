@@ -49,3 +49,20 @@ platna = false
 [autor]
 sesja = "348-E48-PlaceB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B87"
+dzien = 2027-01-02
+skrot = "e3b1db4ad312957b08b2d88ca418a6e391bbef3d85d17db83e266e86db3fabd6"
+podstawy = ["DU/2006/1635 art. 1 ust. 1 pkt 2", "DU/2006/1635 art. 1 ust. 2"]
+rachunek = "adresat KSeF/kontrahent: poza art. 1 ust. 1 pkt 2 (urzad/sad) i poza art. 1 ust. 2 (podmiot zadan administracji) -> 0.00"
+
+[sprawdzenie.wynik]
+"oplata" = "0.00"
+
+[sprawdzenie.ustalenia]
+"platna" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2006/1635 art. 1 ust. 2."

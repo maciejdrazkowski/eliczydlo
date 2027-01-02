@@ -68,3 +68,20 @@ szacunek = false
 [autor]
 sesja = "206-V2-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B97"
+dzien = 2027-01-02
+skrot = "809f922d473c4052b947300bec2114c426d40285ad66d4480a19554cf286c47a"
+podstawy = ["DU/2004/535 art. 86 ust. 2a, 2d, 2g"]
+rachunek = "1501.00/2000.00 = 75.050% -> w gore 76% = 0.76"
+
+[sprawdzenie.wynik]
+"proporcja" = "0.76"
+
+[sprawdzenie.ustalenia]
+"szacunek" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 86 ust. 2e; DU/2004/535 art. 86 ust. 2g. Tylko drugi rachunek podaje: DU/2004/535 art. 86 ust. 2a, 2d, 2g."

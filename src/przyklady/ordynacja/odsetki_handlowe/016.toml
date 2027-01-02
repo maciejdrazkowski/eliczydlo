@@ -54,3 +54,14 @@ podstawy = [1]
 [autor]
 sesja = "324-E35-OrdC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B65"
+dzien = 2027-01-02
+skrot = "13b55cb5b465609ac14b15fb2c6fedb88a4a36b66e1469fecf792cf90f741ec5"
+podstawy = ["DU/2013/403 art. 7 ust. 1"]
+rachunek = "Odmowa: strony uzgodnily wyzsze odsetki, a dluznik nie jest podmiotem publicznym (art. 7 ust. 1)."
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.odsetki_umowne"
+pole = "wyzsza_stopa_umowna"

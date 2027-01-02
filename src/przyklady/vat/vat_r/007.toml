@@ -29,3 +29,13 @@ obowiazek = false
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B99"
+dzien = 2027-01-02
+skrot = "4d7d3bc477f28d28d117bf3d5616d22f180d01b9c220cc16e919dc0471f852ef"
+podstawy = ["DU/2004/535 art. 96 ust. 3c"]
+rachunek = "Zamiar skorzystania z art. 113b przy zarejestrowanym zwolnionym: art. 96 ust. 3c wymaga rejestracji tylko niezarejestrowanych, więc brak obowiazku."
+
+[sprawdzenie.ustalenia]
+"obowiazek" = false

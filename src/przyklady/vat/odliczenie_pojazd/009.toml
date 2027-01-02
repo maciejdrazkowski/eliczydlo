@@ -81,3 +81,16 @@ termin_vat26 = 2026-10-20
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B96"
+dzien = 2027-01-02
+skrot = "c5ddc20842bb29514397417e365dd95a7dcf9ea680b1d7636976e3c65a270a4d"
+podstawy = ["DU/2004/535 art. 86a ust. 12", "DU/1997/926 art. 12 § 5"]
+rachunek = "Termin: 25.10.2026 przesunięty na 26.10.2026, ale nie później niż przesłanie JPK 2026-10-20 (ust. 12), więc 2026-10-20; VAT-26 z 2026-10-20 w terminie, udział 1."
+
+[sprawdzenie.wynik]
+"udzial" = "1"
+
+[sprawdzenie.ustalenia]
+"termin_vat26" = 2026-10-20

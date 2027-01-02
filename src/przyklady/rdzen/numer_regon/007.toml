@@ -67,3 +67,14 @@ podstawy = [1]
 [autor]
 sesja = "270-E18-Rdzen"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B86"
+dzien = 2027-01-02
+skrot = "e409c292b6d4f24245f8ea72490838c797fb2dbb8d07f752616844cac4bd6b62"
+podstawy = ["DU/2015/2009 § 12 ust. 8"]
+rachunek = "15 znaków, wymagane 14 (JEDNOSTKA_LOKALNA, § 12 ust. 8); odmowa z długości"
+
+[sprawdzenie.odmowa]
+kod = "rdzen.regon_dlugosc"
+pole = "numer"

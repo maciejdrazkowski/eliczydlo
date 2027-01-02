@@ -51,3 +51,17 @@ podstawy = []
 [autor]
 sesja = "332-E41-PitZwolnienia"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B82"
+dzien = 2027-01-02
+skrot = "fec60bcdf87272cf3238647eba30d0da9b353ea44c4023be1ea82eec394abf79"
+podstawy = ["DU/1991/350 art. 21 ust. 1 pkt 63a"]
+rachunek = "ksiega EWIDENCJA_RYCZALTU, opodatkowanie RYCZALT: pkt 63a dotyczy dochodu, na ryczalcie dochodu nie ma; kwoty nie liczone."
+
+[sprawdzenie.odmowa]
+kod = "pit.zwolnienie_nie_na_ryczalcie"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 21 ust. 5a."

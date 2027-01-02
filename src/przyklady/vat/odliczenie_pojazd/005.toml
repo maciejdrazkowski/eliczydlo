@@ -80,3 +80,20 @@ termin_vat26 = 2026-10-26
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B96"
+dzien = 2027-01-02
+skrot = "f6734c4eee3427b58ff3570f7c75e53bc4b04ba5335fbfd8fb87e274241e1ea3"
+podstawy = ["DU/2004/535 art. 86a ust. 12", "DU/2004/535 art. 86a ust. 13", "DU/1997/926 art. 12 § 5"]
+rachunek = "Termin: 25.10.2026 przypada w niedzielę, więc 26.10.2026 (Ordynacja art. 12 § 5); VAT-26 z 2026-10-23 jest w terminie, udział 1 od dnia wydatku."
+
+[sprawdzenie.wynik]
+"udzial" = "1"
+
+[sprawdzenie.ustalenia]
+"termin_vat26" = 2026-10-26
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 86a ust. 4 pkt 1. Tylko drugi rachunek podaje: DU/2004/535 art. 86a ust. 13."

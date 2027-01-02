@@ -75,3 +75,21 @@ trojstronna = "1"
 [autor]
 sesja = "352-E51-VatUe"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B98"
+dzien = 2027-01-02
+skrot = "009397936e59d3cde9c771c6d5d91301ab22eaf2daab77de0ddfa451279867bf"
+podstawy = ["DU/2004/535 art. 100 ust. 1 pkt 1 i ust. 8 pkt 2 i 4; art. 42 ust. 1"]
+rachunek = "WDT korygująca ze znakiem: -200.00 -> -200; wykazuje się."
+
+[sprawdzenie.wynik]
+"wartosc" = "-200"
+
+[sprawdzenie.ustalenia]
+"wykazac" = true
+"trojstronna" = "1"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 100 ust. 1 pkt 1; DU/2004/535 art. 100 ust. 9. Tylko drugi rachunek podaje: DU/2004/535 art. 100 ust. 1 pkt 1 i ust. 8 pkt 2 i 4; art. 42 ust. 1."

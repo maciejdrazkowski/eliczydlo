@@ -74,3 +74,14 @@ podstawy = [1]
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B98"
+dzien = 2027-01-02
+skrot = "ae2c5a9d28adb93fa8c927d844c4b83d410dfa7641c8c791b0a794d6fc202bf1"
+podstawy = ["DU/2004/535 art. 31a ust. 1"]
+rachunek = "Kurs EBC z dnia 2026-09-14 = dzień odniesienia; przepis wymaga ostatniego kursu przed tym dniem (2026-09-11) -> brak wyniku."
+
+[sprawdzenie.odmowa]
+kod = "vat.kurs_zly_dzien"
+pole = "dzien_kursu"

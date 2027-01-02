@@ -1,0 +1,46 @@
+opis = "Przychód minus 0,50 zł z punktu 6: kwota ujemna jest poniżej zera, więc program odmawia przed wyborem stawki."
+na_dzien = 2026-06-15
+brak = ["wczesniej_punkt4"]
+
+[[pominiete]]
+pole = "punkt"
+powod = "Ujemna kwota odmawia przed wyborem stawki, więc punkt nie wchodzi do wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "zrodlo"
+powod = "Ujemna kwota odmawia przed wyborem stawki, więc źródło nie wchodzi do wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "powiazany"
+powod = "Ujemna kwota odmawia przed wyborem stawki, więc to pole nie wchodzi do wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "limit_malzonkow"
+powod = "Ujemna kwota odmawia przed wyborem stawki, więc to pole nie wchodzi do wyniku."
+podstawy = []
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+punkt = "P6"
+zrodlo = "DZIALALNOSC"
+przychod = "-0.50"
+powiazany = false
+limit_malzonkow = false
+
+[odmowa]
+kod = "ryczalt.kwota_niedodatnia"
+pole = "przychod"
+z = ["dane.przychod"]
+podstawy = []
+
+[autor]
+sesja = "574-G7-RyczPlace"
+dzien = 2027-01-02

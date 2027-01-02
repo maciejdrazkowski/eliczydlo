@@ -68,3 +68,18 @@ podstawy = [1]
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B96"
+dzien = 2027-01-02
+skrot = "43769fadbe033617a24cc9577c9902335a6e124a128f839ad67b9e25657d754f"
+podstawy = ["DU/2004/535 art. 31a ust. 4"]
+rachunek = "Wstęp na imprezę masową z wyborem przepisów celnych (kurs_celny_wybrany = true): art. 31a ust. 4 kieruje do przepisów celnych, więc ta reguła nie podaje kursu."
+
+[sprawdzenie.odmowa]
+kod = "vat.kurs_celny"
+pole = "kurs_celny_wybrany"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 31a ust. 1; DU/2004/535 art. 31a ust. 2a."

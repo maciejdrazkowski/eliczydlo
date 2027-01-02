@@ -99,3 +99,17 @@ brakuje = "72.00"
 [autor]
 sesja = "348-E48-PlaceB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B84"
+dzien = 2027-01-02
+skrot = "ae0915517ea0663b31de4dabf6fb01be590fcb0f98039fd9f5c48a119b54a74a"
+podstawy = ["DU/2026/1213 § 1", "DU/2002/1679 art. 6 ust. 1", "DU/2002/1679 art. 8 ust. 1"]
+rachunek = "4950.00 zł × 1/2 = 2475.00 zł; wynagrodzenie 2403.00 zł; brakuje 72.00 zł"
+
+[sprawdzenie.wynik]
+"brakuje" = "72.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2002/1679 art. 6 ust. 1."

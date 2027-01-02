@@ -103,3 +103,17 @@ kwota_zl = "42.50"
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B98"
+dzien = 2027-01-02
+skrot = "d389575f3cfbab7842557ae250fd217d4502b7b28d99782c3de68c72c97251de"
+podstawy = ["DU/2004/535 art. 106e ust. 11; art. 31a ust. 1"]
+rachunek = "10.00 EUR * 4.2504 (NBP, 2026-09-11) = 42.504 -> 42.50"
+
+[sprawdzenie.wynik]
+"kwota_zl" = "42.50"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 106e ust. 11; DU/2004/535 art. 31a ust. 1. Tylko drugi rachunek podaje: DU/2004/535 art. 106e ust. 11; art. 31a ust. 1."

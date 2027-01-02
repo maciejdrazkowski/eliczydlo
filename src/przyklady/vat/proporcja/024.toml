@@ -1,0 +1,56 @@
+opis = "Firma zwolniona z VAT nie liczy proporcji: dotyczy ona tylko czynnego podatnika, a dane sprzedaży nie wchodzą do rachunku."
+na_dzien = 2026-12-31
+brak = ["szacunkowa", "nieodliczony_rok", "pierwsze_zastosowanie", "przeslanie_jpk"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "SPRZEDAZ"
+cel = "WSTEPNA"
+licznik = "9000.00"
+mianownik = "10000.00"
+niereprezentatywna = false
+uproszczenie = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Firma zwolniona nie liczy proporcji, więc rodzaj nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "cel"
+powod = "Firma zwolniona nie liczy proporcji, więc cel nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "licznik"
+powod = "Firma zwolniona nie liczy proporcji, więc licznik nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "mianownik"
+powod = "Firma zwolniona nie liczy proporcji, więc mianownik nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "niereprezentatywna"
+powod = "Firma zwolniona nie liczy proporcji, więc ta informacja nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "uproszczenie"
+powod = "Firma zwolniona nie liczy proporcji, więc uproszczenie nie wchodzi do rachunku."
+podstawy = []
+
+[odmowa]
+kod = "vat.tylko_czynny"
+z = []
+podstawy = []
+
+[autor]
+sesja = "559-G5-Vat"
+dzien = 2027-01-02

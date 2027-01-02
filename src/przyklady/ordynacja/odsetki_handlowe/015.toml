@@ -54,3 +54,14 @@ podstawy = [1]
 [autor]
 sesja = "324-E35-OrdC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B65"
+dzien = 2027-01-02
+skrot = "f01dff78487cdc29f7c5888fd7c8f06848738a54d8151bebf90f062f2c5b5d1f"
+podstawy = ["DU/2013/403 art. 3 pkt 1"]
+rachunek = "Odmowa: dlug objety upadloscia albo restrukturyzacja; ustawy sie nie stosuje (art. 3 pkt 1)."
+
+[sprawdzenie.odmowa]
+kod = "ordynacja.dlug_w_upadlosci"
+pole = "upadlosc_lub_restrukturyzacja"

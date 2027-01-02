@@ -45,3 +45,14 @@ zasada_kursu = "NBP"
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B96"
+dzien = 2027-01-02
+skrot = "57b91a900e02e292a533c332320f36f90b09599a6e0e7be34765c7393e1627b3"
+podstawy = ["DU/2004/535 art. 31b ust. 1"]
+rachunek = "Zmiana kwot (ZMIANA) bez wyboru kursu z korekty (kurs_z_korekty = false): przelicza się kursem przyjętym dla pierwotnego wpisu, dzień 2027-01-10, zasada NBP (art. 31b ust. 1)."
+
+[sprawdzenie.ustalenia]
+"dzien_odniesienia" = 2027-01-10
+"zasada_kursu" = "NBP"
