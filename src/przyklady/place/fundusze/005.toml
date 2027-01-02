@@ -1,0 +1,385 @@
+opis = "Tytuł trwał 15 z 30 dni, podstawa 2403 zł: przeliczona do miesiąca wynosi 4806 zł, próg osiągnięty równo."
+na_dzien = 2026-04-30
+brak = ["podstawa_inni_platnicy", "zwolnienie", "zwolnienie_data"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "2403.00"
+obowiazkowe_er = true
+zatrudnia_pracownika = true
+stawka_miesieczna = true
+dni_miesiaca = "30"
+podstawa_wczesniej = "0.00"
+do_progu_wczesniej = "0.00"
+data_urodzenia = 1990-01-01
+plec = "KOBIETA"
+fp_fs_wczesniej = "0.00"
+fgsp_wczesniej = "0.00"
+dni_tytulu = "15"
+
+
+[[podstawa]]
+eli = "DU/2025/620"
+jednostka = "art. 261"
+cytat = "Obowiązkowe składki na Fundusz Pracy opłaca się za osoby wymienione w art. 259 ust. 1, które nie osiągnęły wieku wynoszącego co najmniej 55 lat w przypadku kobiet i co najmniej 60 lat w przypadku mężczyzn."
+
+[[podstawa]]
+eli = "DU/2006/1121"
+jednostka = "art. 9b ust. 2"
+cytat = "nie opłaca składek na Fundusz za pracowników, którzy osiągnęli wiek wynoszący co najmniej 55 lat dla kobiet i co najmniej 60 lat dla mężczyzn."
+
+[[podstawa]]
+eli = "DU/2025/1242"
+jednostka = "§ 1"
+cytat = "Od dnia 1 stycznia 2026 r. ustala się minimalne wynagrodzenie za pracę w wysokości 4806 zł."
+
+[[podstawa]]
+eli = "DU/2026/62"
+jednostka = "art. 25"
+cytat = "ustala się wysokość obowiązkowej składki na Fundusz Pracy, która wynosi 1,0 % podstawy wymiaru składek na ubezpieczenia emerytalne i rentowe"
+
+[[podstawa]]
+eli = "DU/2026/62"
+jednostka = "art. 26"
+cytat = "ustala się wysokość obowiązkowej składki na Fundusz Solidarnościowy, która wynosi 1,45 % podstawy wymiaru składek na ubezpieczenia emerytalne i rentowe"
+
+[[podstawa]]
+eli = "DU/2026/62"
+jednostka = "art. 27"
+cytat = "ustala się wysokość obowiązkowej składki na Fundusz Gwarantowanych Świadczeń Pracowniczych, która wynosi 0,10 % podstawy wymiaru składek na ubezpieczenia emerytalne i rentowe"
+
+[[podstawa]]
+eli = "DU/2025/620"
+jednostka = "art. 2 pkt 28"
+cytat = "pracodawcy – oznacza to jednostkę organizacyjną, chociażby nie posiadała osobowości prawnej, a także osobę fizyczną, jeżeli zatrudniają one co najmniej jednego pracownika"
+
+[[podstawa]]
+eli = "DU/2025/620"
+jednostka = "art. 259 ust. 2"
+cytat = "W przypadku gdy kwoty, o których mowa w ust. 1, pochodzą z różnych źródeł, obowiązek opłacania składek na Fundusz Pracy powstaje wtedy, gdy łączna kwota stanowiąca podstawę wymiaru składek, ustalona zgodnie z ust. 1, wynosi co najmniej minimalne wynagrodzenie za pracę"
+
+[[podstawa]]
+eli = "DU/2018/2192"
+jednostka = "art. 5 ust. 2"
+cytat = "Składki na Fundusz płatnik składek oblicza łącznie ze składkami na Fundusz Pracy w wysokości sumy stóp procentowych tych składek"
+
+[[podstawa]]
+eli = "DU/2025/620"
+jednostka = "art. 265 ust. 1"
+cytat = "Obowiązkowe składki na Fundusz Pracy opłaca się za okres trwania obowiązkowych ubezpieczeń emerytalnego i rentowych w trybie i na zasadach przewidzianych dla składek na ubezpieczenia społeczne."
+
+[[podstawa]]
+eli = "DU/2006/1121"
+jednostka = "art. 9"
+cytat = "jest obowiązany opłacać składki za pracowników na Fundusz Gwarantowanych Świadczeń Pracowniczych"
+
+[[podstawa]]
+eli = "DU/2006/1121"
+jednostka = "art. 10"
+cytat = "Pracownikiem, o którym mowa w art. 9, jest osoba fizyczna, która zgodnie z przepisami polskiego prawa pozostaje z pracodawcą w stosunku pracy"
+
+[[fakt]]
+id = "wiek"
+klucz = "rdzen.fp_wiek_kobiety"
+wartosc = "55"
+podstawy = [1, 2]
+
+[[fakt]]
+id = "minimalne"
+klucz = "rdzen.minimalne_wynagrodzenie"
+wartosc = "4806"
+podstawy = [3]
+
+[[fakt]]
+id = "fp"
+klucz = "rdzen.fp_stawka"
+wartosc = "0.010"
+podstawy = [4]
+
+[[fakt]]
+id = "fs"
+klucz = "rdzen.fs_stawka"
+wartosc = "0.0145"
+podstawy = [5]
+
+[[fakt]]
+id = "fgsp"
+klucz = "rdzen.fgsp_stawka"
+wartosc = "0.001"
+podstawy = [6]
+
+[[rachunek]]
+krok = "zatrudnia_pracownika"
+dzialanie = "ustal"
+z = ["dane.zatrudnia_pracownika"]
+wynik = true
+podstawy = [7]
+
+[[rachunek]]
+krok = "obowiazkowe_er"
+dzialanie = "przyjmij"
+z = ["dane.obowiazkowe_er"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "plec"
+dzialanie = "przyjmij"
+z = ["dane.plec"]
+wynik = "KOBIETA"
+podstawy = []
+
+[[rachunek]]
+krok = "wiek"
+dzialanie = "przyjmij"
+z = ["fakt.wiek"]
+wynik = "55"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "dzien_osiagniecia_wieku"
+dzialanie = "przesun:LATA"
+z = ["dane.data_urodzenia", "krok.wiek"]
+wynik = 2045-01-01
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "zero_miesiecy"
+dzialanie = "zero"
+z = ["na_dzien"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "pierwszy_dzien_miesiaca"
+dzialanie = "dzien_miesiaca"
+z = ["na_dzien", "krok.zero_miesiecy", "krok.jeden"]
+wynik = 2026-04-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "zwolniony_wiekiem"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["krok.dzien_osiagniecia_wieku", "krok.pierwszy_dzien_miesiaca"]
+wynik = false
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "przyjmij"
+z = ["dane.podstawa"]
+wynik = "2403"
+podstawy = []
+
+[[rachunek]]
+krok = "stawka_miesieczna"
+dzialanie = "przyjmij"
+z = ["dane.stawka_miesieczna"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "dni_miesiaca"
+dzialanie = "przyjmij"
+z = ["dane.dni_miesiaca"]
+wynik = "30"
+podstawy = []
+
+[[rachunek]]
+krok = "dni_tytulu"
+dzialanie = "przyjmij"
+z = ["dane.dni_tytulu"]
+wynik = "15"
+podstawy = []
+
+[[rachunek]]
+krok = "podstawa_do_progu_iloczyn"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "krok.dni_miesiaca"]
+wynik = "72090"
+podstawy = [8]
+
+[[rachunek]]
+krok = "podstawa_do_progu_surowa"
+dzialanie = "iloraz"
+z = ["krok.podstawa_do_progu_iloczyn", "krok.dni_tytulu"]
+wynik = "4806"
+podstawy = [8]
+
+[[rachunek]]
+krok = "podstawa_do_progu"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.podstawa_do_progu_surowa"]
+wynik = "4806"
+podstawy = [8]
+
+[[rachunek]]
+krok = "podstawa_wczesniej"
+dzialanie = "przyjmij"
+z = ["dane.podstawa_wczesniej"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "fp_fs_wczesniej"
+dzialanie = "przyjmij"
+z = ["dane.fp_fs_wczesniej"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "fgsp_wczesniej"
+dzialanie = "przyjmij"
+z = ["dane.fgsp_wczesniej"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "minimalne"
+dzialanie = "przyjmij"
+z = ["fakt.minimalne"]
+wynik = "4806"
+podstawy = [3]
+
+[[rachunek]]
+krok = "do_progu_wczesniej"
+dzialanie = "przyjmij"
+z = ["dane.do_progu_wczesniej"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["krok.do_progu_wczesniej"]
+wynik = "0"
+podstawy = [8]
+
+[[rachunek]]
+krok = "brakuje_do_progu_surowy"
+dzialanie = "roznica"
+z = ["krok.minimalne", "krok.do_progu_wczesniej"]
+wynik = "4806"
+podstawy = [8]
+
+[[rachunek]]
+krok = "brakuje_do_progu"
+dzialanie = "wieksza"
+z = ["krok.brakuje_do_progu_surowy", "krok.zero"]
+wynik = "4806"
+podstawy = [8]
+
+[[rachunek]]
+krok = "prog_fp_iloczyn"
+dzialanie = "iloczyn"
+z = ["krok.brakuje_do_progu", "krok.dni_tytulu"]
+wynik = "72090"
+podstawy = [8]
+
+[[rachunek]]
+krok = "prog_fp_surowy"
+dzialanie = "iloraz"
+z = ["krok.prog_fp_iloczyn", "krok.dni_miesiaca"]
+wynik = "2403"
+podstawy = [8]
+
+[[rachunek]]
+krok = "prog_fp"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.prog_fp_surowy"]
+wynik = "2403"
+podstawy = [8]
+
+[[rachunek]]
+krok = "podstawa_osiaga_prog"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["krok.podstawa", "krok.prog_fp"]
+wynik = true
+podstawy = [8]
+
+[[rachunek]]
+krok = "stawki_fp_fs"
+dzialanie = "suma"
+z = ["fakt.fp", "fakt.fs"]
+wynik = "0.0245"
+podstawy = [9]
+
+[[rachunek]]
+krok = "podstawa_fp_fs"
+dzialanie = "suma"
+z = ["krok.podstawa", "krok.podstawa_wczesniej"]
+wynik = "2403"
+podstawy = [10]
+
+[[rachunek]]
+krok = "fp_fs_surowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa_fp_fs", "krok.stawki_fp_fs"]
+wynik = "58.8735"
+podstawy = [10, 9]
+
+[[rachunek]]
+krok = "fp_fs_miesiac"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.fp_fs_surowy"]
+wynik = "58.87"
+podstawy = [10, 9]
+
+[[rachunek]]
+krok = "fp_fs"
+dzialanie = "roznica"
+z = ["krok.fp_fs_miesiac", "krok.fp_fs_wczesniej"]
+wynik = "58.87"
+podstawy = [10, 9]
+
+[[rachunek]]
+krok = "podstawa_fgsp"
+dzialanie = "suma"
+z = ["krok.podstawa", "krok.podstawa_wczesniej"]
+wynik = "2403"
+podstawy = [11]
+
+[[rachunek]]
+krok = "fgsp_surowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa_fgsp", "fakt.fgsp"]
+wynik = "2.403"
+podstawy = [11, 12]
+
+[[rachunek]]
+krok = "fgsp_miesiac"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.fgsp_surowy"]
+wynik = "2.4"
+podstawy = [11, 12]
+
+[[rachunek]]
+krok = "fgsp"
+dzialanie = "roznica"
+z = ["krok.fgsp_miesiac", "krok.fgsp_wczesniej"]
+wynik = "2.4"
+podstawy = [11, 12]
+
+[wynik]
+fp_fs = "58.87"
+fgsp = "2.40"
+podstawa_do_progu = "4806.00"
+
+[ustalenia]
+zatrudnia_pracownika = true
+
+[autor]
+sesja = "619-619-G12-PlacePrzyklady"
+dzien = 2027-01-02

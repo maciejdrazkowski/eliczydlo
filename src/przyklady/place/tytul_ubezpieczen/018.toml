@@ -1,0 +1,174 @@
+opis = "Działalność pełna, zlecenie 5653 zł powyżej progu 5652 zł, zlecenie powstało wcześniej: obowiązkowe."
+na_dzien = 2026-03-31
+brak = ["podstawa_innego_tytulu"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "UMOWA_ZLECENIA"
+wynagradzany = false
+podstawa = "5653.00"
+wlasny_pracodawca = false
+uczen_lub_student = false
+umowa_uaktywniajaca = false
+data_urodzenia = 1990-06-15
+prawo_do_emerytury = false
+tytul_obcy = "DZIALALNOSC"
+dzialalnosc_ulgowa = false
+dobrowolne_er = false
+dobrowolne_chorobowe = false
+dzialalnosc_wczesniejsza = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Pole rodzaj nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "wynagradzany"
+powod = "Pole wynagradzany nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "wlasny_pracodawca"
+powod = "Pole wlasny_pracodawca nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "uczen_lub_student"
+powod = "Pole uczen_lub_student nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "umowa_uaktywniajaca"
+powod = "Pole umowa_uaktywniajaca nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "data_urodzenia"
+powod = "Pole data_urodzenia nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "prawo_do_emerytury"
+powod = "Pole prawo_do_emerytury nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "tytul_obcy"
+powod = "Pole tytul_obcy nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "dzialalnosc_ulgowa"
+powod = "Pole dzialalnosc_ulgowa nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+
+[[podstawa]]
+eli = "MP/2025/1206"
+jednostka = "poz. 1206"
+cytat = "przyjęta do jej ustalenia kwota prognozowanego przeciętnego wynagrodzenia wynosi 9420 zł"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 18 ust. 8"
+cytat = "60 % prognozowanego przeciętnego wynagrodzenia miesięcznego przyjętego do ustalenia kwoty ograniczenia rocznej podstawy wymiaru składek"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 9 ust. 2a"
+cytat = "prowadząca jednocześnie pozarolniczą działalność, podlega obowiązkowo ubezpieczeniom emerytalnemu i rentowym z tytułu tej działalności"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 9 ust. 2"
+cytat = "jest objęta obowiązkowo ubezpieczeniami z tego tytułu, który powstał najwcześniej"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 12 ust. 1"
+cytat = "Obowiązkowo ubezpieczeniu wypadkowemu podlegają osoby podlegające ubezpieczeniom emerytalnemu i rentowym."
+
+[[fakt]]
+id = "prognoza"
+klucz = "rdzen.prognozowane_wynagrodzenie"
+wartosc = "9420"
+podstawy = [1]
+
+[[fakt]]
+id = "udzial"
+klucz = "zus.pelna_podstawa_udzial"
+wartosc = "0.60"
+podstawy = [2]
+
+[[rachunek]]
+krok = "zlecenie"
+dzialanie = "przyjmij"
+z = ["dane.podstawa"]
+wynik = "5653"
+podstawy = []
+
+[[rachunek]]
+krok = "prog_dzialalnosci"
+dzialanie = "iloczyn"
+z = ["fakt.prognoza", "fakt.udzial"]
+wynik = "5652"
+podstawy = [2]
+
+[[rachunek]]
+krok = "zlecenie_ponizej_progu"
+dzialanie = "porownaj:MNIEJSZE"
+z = ["krok.zlecenie", "krok.prog_dzialalnosci"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "emerytalne_rentowe"
+dzialanie = "ustal"
+z = ["krok.zlecenie_ponizej_progu", "dane.dzialalnosc_wczesniejsza", "dane.dobrowolne_er", "dane.dobrowolne_chorobowe"]
+wynik = "OBOWIAZKOWE"
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "chorobowe"
+dzialanie = "ustal"
+z = ["krok.zlecenie_ponizej_progu", "dane.dzialalnosc_wczesniejsza", "dane.dobrowolne_er", "dane.dobrowolne_chorobowe"]
+wynik = "BRAK"
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "wypadkowe"
+dzialanie = "ustal"
+z = ["krok.zlecenie_ponizej_progu", "dane.dzialalnosc_wczesniejsza", "dane.dobrowolne_er", "dane.dobrowolne_chorobowe"]
+wynik = true
+podstawy = [3, 4, 5]
+
+[[rachunek]]
+krok = "zdrowotne"
+dzialanie = "ustal"
+z = ["krok.zlecenie_ponizej_progu", "dane.dzialalnosc_wczesniejsza", "dane.dobrowolne_er", "dane.dobrowolne_chorobowe"]
+wynik = true
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "jak_pracownik"
+dzialanie = "ustal"
+z = ["krok.zlecenie_ponizej_progu", "dane.dzialalnosc_wczesniejsza", "dane.dobrowolne_er", "dane.dobrowolne_chorobowe"]
+wynik = false
+podstawy = [3, 4]
+
+[ustalenia]
+emerytalne_rentowe = "OBOWIAZKOWE"
+chorobowe = "BRAK"
+wypadkowe = true
+zdrowotne = true
+jak_pracownik = false
+
+[autor]
+sesja = "619-619-G12-PlacePrzyklady"
+dzien = 2027-01-02

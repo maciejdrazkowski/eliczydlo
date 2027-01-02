@@ -1,0 +1,232 @@
+opis = "Jednoosobowa firma bez pracowników: zlecenie 5000 zł nie rodzi FP i FS, tylko FGŚP."
+na_dzien = 2026-04-30
+brak = ["dni_tytulu", "podstawa_inni_platnicy", "zwolnienie", "zwolnienie_data"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "5000.00"
+obowiazkowe_er = true
+zatrudnia_pracownika = false
+stawka_miesieczna = true
+dni_miesiaca = "30"
+podstawa_wczesniej = "0.00"
+do_progu_wczesniej = "0.00"
+data_urodzenia = 1990-01-01
+plec = "KOBIETA"
+fp_fs_wczesniej = "0.00"
+fgsp_wczesniej = "0.00"
+
+[[pominiete]]
+pole = "dni_miesiaca"
+powod = "Pole dni_miesiaca nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "do_progu_wczesniej"
+powod = "Pole do_progu_wczesniej nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+
+[[podstawa]]
+eli = "DU/2025/620"
+jednostka = "art. 261"
+cytat = "Obowiązkowe składki na Fundusz Pracy opłaca się za osoby wymienione w art. 259 ust. 1, które nie osiągnęły wieku wynoszącego co najmniej 55 lat w przypadku kobiet i co najmniej 60 lat w przypadku mężczyzn."
+
+[[podstawa]]
+eli = "DU/2006/1121"
+jednostka = "art. 9b ust. 2"
+cytat = "nie opłaca składek na Fundusz za pracowników, którzy osiągnęli wiek wynoszący co najmniej 55 lat dla kobiet i co najmniej 60 lat dla mężczyzn."
+
+[[podstawa]]
+eli = "DU/2026/62"
+jednostka = "art. 27"
+cytat = "ustala się wysokość obowiązkowej składki na Fundusz Gwarantowanych Świadczeń Pracowniczych, która wynosi 0,10 % podstawy wymiaru składek na ubezpieczenia emerytalne i rentowe"
+
+[[podstawa]]
+eli = "DU/2025/620"
+jednostka = "art. 2 pkt 28"
+cytat = "pracodawcy – oznacza to jednostkę organizacyjną, chociażby nie posiadała osobowości prawnej, a także osobę fizyczną, jeżeli zatrudniają one co najmniej jednego pracownika"
+
+[[podstawa]]
+eli = "DU/2025/620"
+jednostka = "art. 259 ust. 1 pkt 1"
+cytat = "Obowiązkowe składki na Fundusz Pracy, ustalone od kwot stanowiących podstawę wymiaru składek na ubezpieczenia emerytalne i rentowe bez stosowania ograniczenia"
+
+[[podstawa]]
+eli = "DU/2006/1121"
+jednostka = "art. 9"
+cytat = "jest obowiązany opłacać składki za pracowników na Fundusz Gwarantowanych Świadczeń Pracowniczych"
+
+[[podstawa]]
+eli = "DU/2006/1121"
+jednostka = "art. 10"
+cytat = "Pracownikiem, o którym mowa w art. 9, jest osoba fizyczna, która zgodnie z przepisami polskiego prawa pozostaje z pracodawcą w stosunku pracy"
+
+[[fakt]]
+id = "wiek"
+klucz = "rdzen.fp_wiek_kobiety"
+wartosc = "55"
+podstawy = [1, 2]
+
+[[fakt]]
+id = "fgsp"
+klucz = "rdzen.fgsp_stawka"
+wartosc = "0.001"
+podstawy = [3]
+
+[[rachunek]]
+krok = "zatrudnia_pracownika"
+dzialanie = "ustal"
+z = ["dane.zatrudnia_pracownika"]
+wynik = false
+podstawy = [4]
+
+[[rachunek]]
+krok = "obowiazkowe_er"
+dzialanie = "przyjmij"
+z = ["dane.obowiazkowe_er"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "plec"
+dzialanie = "przyjmij"
+z = ["dane.plec"]
+wynik = "KOBIETA"
+podstawy = []
+
+[[rachunek]]
+krok = "wiek"
+dzialanie = "przyjmij"
+z = ["fakt.wiek"]
+wynik = "55"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "dzien_osiagniecia_wieku"
+dzialanie = "przesun:LATA"
+z = ["dane.data_urodzenia", "krok.wiek"]
+wynik = 2045-01-01
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "zero_miesiecy"
+dzialanie = "zero"
+z = ["na_dzien"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "pierwszy_dzien_miesiaca"
+dzialanie = "dzien_miesiaca"
+z = ["na_dzien", "krok.zero_miesiecy", "krok.jeden"]
+wynik = 2026-04-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "zwolniony_wiekiem"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["krok.dzien_osiagniecia_wieku", "krok.pierwszy_dzien_miesiaca"]
+wynik = false
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "przyjmij"
+z = ["dane.podstawa"]
+wynik = "5000"
+podstawy = []
+
+[[rachunek]]
+krok = "stawka_miesieczna"
+dzialanie = "przyjmij"
+z = ["dane.stawka_miesieczna"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "podstawa_do_progu"
+dzialanie = "suma"
+z = ["krok.podstawa"]
+wynik = "5000"
+podstawy = []
+
+[[rachunek]]
+krok = "podstawa_wczesniej"
+dzialanie = "przyjmij"
+z = ["dane.podstawa_wczesniej"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "fp_fs_wczesniej"
+dzialanie = "przyjmij"
+z = ["dane.fp_fs_wczesniej"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "fgsp_wczesniej"
+dzialanie = "przyjmij"
+z = ["dane.fgsp_wczesniej"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "fp_fs"
+dzialanie = "zero"
+z = ["krok.zatrudnia_pracownika"]
+wynik = "0"
+podstawy = [4, 5]
+
+[[rachunek]]
+krok = "podstawa_fgsp"
+dzialanie = "suma"
+z = ["krok.podstawa", "krok.podstawa_wczesniej"]
+wynik = "5000"
+podstawy = [6]
+
+[[rachunek]]
+krok = "fgsp_surowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa_fgsp", "fakt.fgsp"]
+wynik = "5"
+podstawy = [6, 7]
+
+[[rachunek]]
+krok = "fgsp_miesiac"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.fgsp_surowy"]
+wynik = "5"
+podstawy = [6, 7]
+
+[[rachunek]]
+krok = "fgsp"
+dzialanie = "roznica"
+z = ["krok.fgsp_miesiac", "krok.fgsp_wczesniej"]
+wynik = "5"
+podstawy = [6, 7]
+
+[wynik]
+fp_fs = "0.00"
+fgsp = "5.00"
+podstawa_do_progu = "5000.00"
+
+[ustalenia]
+zatrudnia_pracownika = false
+
+[autor]
+sesja = "619-619-G12-PlacePrzyklady"
+dzien = 2027-01-02

@@ -1,0 +1,173 @@
+opis = "Etat u innego płatnika, podstawa z drugiego tytułu 4807 zł, o 1 zł powyżej minimalnego wynagrodzenia: wniosek o dobrowolne emerytalne i rentowe."
+na_dzien = 2026-03-31
+brak = ["dzialalnosc_wczesniejsza"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "UMOWA_ZLECENIA"
+wynagradzany = false
+podstawa = "0.00"
+wlasny_pracodawca = false
+uczen_lub_student = false
+umowa_uaktywniajaca = false
+data_urodzenia = 1990-06-15
+prawo_do_emerytury = false
+tytul_obcy = "ETAT"
+dzialalnosc_ulgowa = false
+dobrowolne_er = true
+dobrowolne_chorobowe = true
+podstawa_innego_tytulu = "4807.00"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Pole rodzaj nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "wynagradzany"
+powod = "Pole wynagradzany nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "podstawa"
+powod = "Pole podstawa nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "wlasny_pracodawca"
+powod = "Pole wlasny_pracodawca nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "uczen_lub_student"
+powod = "Pole uczen_lub_student nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "umowa_uaktywniajaca"
+powod = "Pole umowa_uaktywniajaca nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "data_urodzenia"
+powod = "Pole data_urodzenia nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "prawo_do_emerytury"
+powod = "Pole prawo_do_emerytury nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "tytul_obcy"
+powod = "Pole tytul_obcy nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "dzialalnosc_ulgowa"
+powod = "Pole dzialalnosc_ulgowa nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "dobrowolne_chorobowe"
+powod = "Pole dobrowolne_chorobowe nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+
+[[podstawa]]
+eli = "DU/2025/1242"
+jednostka = "§ 1"
+cytat = "Od dnia 1 stycznia 2026 r. ustala się minimalne wynagrodzenie za pracę w wysokości 4806 zł."
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 9 ust. 1"
+cytat = "są obejmowane ubezpieczeniami tylko z tytułu stosunku pracy, umowy agencyjnej, umowy zlecenia"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 9 ust. 1a"
+cytat = "podlegają również obowiązkowo ubezpieczeniom emerytalnemu i rentowym z innych tytułów"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 12 ust. 1"
+cytat = "Obowiązkowo ubezpieczeniu wypadkowemu podlegają osoby podlegające ubezpieczeniom emerytalnemu i rentowym."
+
+[[fakt]]
+id = "minimalne"
+klucz = "rdzen.minimalne_wynagrodzenie"
+wartosc = "4806"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa_innego_tytulu"
+dzialanie = "przyjmij"
+z = ["dane.podstawa_innego_tytulu"]
+wynik = "4807"
+podstawy = []
+
+[[rachunek]]
+krok = "minimalne"
+dzialanie = "przyjmij"
+z = ["fakt.minimalne"]
+wynik = "4806"
+podstawy = [1]
+
+[[rachunek]]
+krok = "inny_tytul_wystarcza"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["krok.podstawa_innego_tytulu", "krok.minimalne"]
+wynik = true
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "emerytalne_rentowe"
+dzialanie = "ustal"
+z = ["krok.inny_tytul_wystarcza", "dane.dobrowolne_er"]
+wynik = "DOBROWOLNE"
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "chorobowe"
+dzialanie = "ustal"
+z = ["krok.inny_tytul_wystarcza", "dane.dobrowolne_er"]
+wynik = "BRAK"
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "wypadkowe"
+dzialanie = "ustal"
+z = ["krok.inny_tytul_wystarcza", "dane.dobrowolne_er"]
+wynik = true
+podstawy = [2, 3, 4]
+
+[[rachunek]]
+krok = "zdrowotne"
+dzialanie = "ustal"
+z = ["krok.inny_tytul_wystarcza", "dane.dobrowolne_er"]
+wynik = true
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "jak_pracownik"
+dzialanie = "ustal"
+z = ["krok.inny_tytul_wystarcza", "dane.dobrowolne_er"]
+wynik = false
+podstawy = [2, 3]
+
+[ustalenia]
+emerytalne_rentowe = "DOBROWOLNE"
+chorobowe = "BRAK"
+wypadkowe = true
+zdrowotne = true
+jak_pracownik = false
+
+[autor]
+sesja = "619-619-G12-PlacePrzyklady"
+dzien = 2027-01-02

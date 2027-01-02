@@ -1,0 +1,165 @@
+opis = "Zwolnienie podane bez daty zdarzenia: odmowa, bo nie wiadomo, od kiedy liczyć zwolnienie."
+na_dzien = 2026-04-30
+brak = ["dni_tytulu", "podstawa_inni_platnicy", "zwolnienie_data"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "5000.00"
+obowiazkowe_er = true
+zatrudnia_pracownika = true
+stawka_miesieczna = true
+dni_miesiaca = "30"
+podstawa_wczesniej = "0.00"
+do_progu_wczesniej = "0.00"
+data_urodzenia = 1990-01-01
+plec = "KOBIETA"
+fp_fs_wczesniej = "0.00"
+fgsp_wczesniej = "0.00"
+zwolnienie = "BEZROBOTNY_DO_30"
+
+[[pominiete]]
+pole = "podstawa"
+powod = "Pole podstawa nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "stawka_miesieczna"
+powod = "Pole stawka_miesieczna nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "dni_miesiaca"
+powod = "Pole dni_miesiaca nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "podstawa_wczesniej"
+powod = "Pole podstawa_wczesniej nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "do_progu_wczesniej"
+powod = "Pole do_progu_wczesniej nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "fp_fs_wczesniej"
+powod = "Pole fp_fs_wczesniej nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "fgsp_wczesniej"
+powod = "Pole fgsp_wczesniej nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+
+[[podstawa]]
+eli = "DU/2025/620"
+jednostka = "art. 261"
+cytat = "Obowiązkowe składki na Fundusz Pracy opłaca się za osoby wymienione w art. 259 ust. 1, które nie osiągnęły wieku wynoszącego co najmniej 55 lat w przypadku kobiet i co najmniej 60 lat w przypadku mężczyzn."
+
+[[podstawa]]
+eli = "DU/2006/1121"
+jednostka = "art. 9b ust. 2"
+cytat = "nie opłaca składek na Fundusz za pracowników, którzy osiągnęli wiek wynoszący co najmniej 55 lat dla kobiet i co najmniej 60 lat dla mężczyzn."
+
+[[podstawa]]
+eli = "DU/2025/620"
+jednostka = "art. 2 pkt 28"
+cytat = "pracodawcy – oznacza to jednostkę organizacyjną, chociażby nie posiadała osobowości prawnej, a także osobę fizyczną, jeżeli zatrudniają one co najmniej jednego pracownika"
+
+[[podstawa]]
+eli = "DU/2025/620"
+jednostka = "art. 262 ust. 2"
+cytat = "za skierowanych przez PUP zatrudnionych bezrobotnych, którzy nie ukończyli 30. roku życia"
+
+[[fakt]]
+id = "wiek"
+klucz = "rdzen.fp_wiek_kobiety"
+wartosc = "55"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "zatrudnia_pracownika"
+dzialanie = "ustal"
+z = ["dane.zatrudnia_pracownika"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "obowiazkowe_er"
+dzialanie = "przyjmij"
+z = ["dane.obowiazkowe_er"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "plec"
+dzialanie = "przyjmij"
+z = ["dane.plec"]
+wynik = "KOBIETA"
+podstawy = []
+
+[[rachunek]]
+krok = "wiek"
+dzialanie = "przyjmij"
+z = ["fakt.wiek"]
+wynik = "55"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "dzien_osiagniecia_wieku"
+dzialanie = "przesun:LATA"
+z = ["dane.data_urodzenia", "krok.wiek"]
+wynik = 2045-01-01
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "zero_miesiecy"
+dzialanie = "zero"
+z = ["na_dzien"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "pierwszy_dzien_miesiaca"
+dzialanie = "dzien_miesiaca"
+z = ["na_dzien", "krok.zero_miesiecy", "krok.jeden"]
+wynik = 2026-04-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "zwolniony_wiekiem"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["krok.dzien_osiagniecia_wieku", "krok.pierwszy_dzien_miesiaca"]
+wynik = false
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "zwolnienie"
+dzialanie = "przyjmij"
+z = ["dane.zwolnienie"]
+wynik = "BEZROBOTNY_DO_30"
+podstawy = []
+
+[odmowa]
+kod = "place.zwolnienie_fp_bez_daty"
+pole = "zwolnienie_data"
+z = ["dane.zwolnienie"]
+podstawy = [4]
+
+[autor]
+sesja = "619-619-G12-PlacePrzyklady"
+dzien = 2027-01-02

@@ -1,0 +1,31 @@
+pytanie = "Z jakiego tytułu i w jakim zakresie (emerytalne i rentowe, chorobowe, wypadkowe, zdrowotne) osoba z umowy podlega ubezpieczeniom społecznym?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "rodzaj umowy według nazwy członka"
+wynagradzany = "czy powołanie jest wynagradzane: prawda albo fałsz"
+podstawa = "podstawa składek z tej umowy w miesiącu wypłaty, w złotych"
+wlasny_pracodawca = "czy zleceniodawca albo dzieło jest u pracodawcy, u którego osoba ma etat: prawda albo fałsz"
+uczen_lub_student = "czy osoba jest uczniem albo studentem: prawda albo fałsz"
+umowa_uaktywniajaca = "czy umowa jest uaktywniająca: prawda albo fałsz"
+data_urodzenia = "data urodzenia osoby"
+prawo_do_emerytury = "czy osoba ma ustalone prawo do emerytury albo renty: prawda albo fałsz"
+tytul_obcy = "tytuł obcy według nazwy członka: BRAK, ETAT, WCZESNIEJSZE_ZLECENIE, DZIALALNOSC albo ZASILEK_MACIERZYNSKI"
+podstawa_innego_tytulu = "podstawa z drugiego tytułu w przeliczeniu na miesiąc, w złotych; brak, gdy nikt jej nie podał"
+dzialalnosc_ulgowa = "czy działalność jest ulgowa: prawda albo fałsz"
+dzialalnosc_wczesniejsza = "czy działalność powstała przed zleceniem; brak, gdy nie wiadomo"
+dobrowolne_er = "czy osoba złożyła wniosek o dobrowolne emerytalne i rentowe: prawda albo fałsz"
+dobrowolne_chorobowe = "czy osoba złożyła wniosek o dobrowolne chorobowe: prawda albo fałsz"
+
+[kwoty]
+
+[ustalenia]
+emerytalne_rentowe = "tytuł emerytalnego i rentowego: OBOWIAZKOWE, DOBROWOLNE albo BRAK"
+chorobowe = "tytuł chorobowego: OBOWIAZKOWE, DOBROWOLNE albo BRAK"
+wypadkowe = "czy podlega wypadkowemu: prawda albo fałsz"
+zdrowotne = "czy podlega zdrowotnemu z tej umowy: prawda albo fałsz"
+jak_pracownik = "czy ubezpieczenia są jak pracownika: prawda albo fałsz"
+
+[odmowy]
+"place.brak_podstawy_innego_tytulu" = "w tytule zależnym od drugiego tytułu nie podano podstawy z drugiego tytułu"
+"place.brak_kolejnosci_tytulow" = "działalność i zlecenie nie mają ustalonej kolejności powstania, a wynik od niej zależy"

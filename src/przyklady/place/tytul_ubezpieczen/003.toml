@@ -1,0 +1,125 @@
+opis = "Umowa o dzieło dla własnego pracodawcy: ubezpieczenia jak pracownika."
+na_dzien = 2026-03-31
+brak = ["podstawa_innego_tytulu", "dzialalnosc_wczesniejsza"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "UMOWA_O_DZIELO"
+wynagradzany = false
+podstawa = "3000.00"
+wlasny_pracodawca = true
+uczen_lub_student = false
+umowa_uaktywniajaca = false
+data_urodzenia = 1990-06-15
+prawo_do_emerytury = false
+tytul_obcy = "BRAK"
+dzialalnosc_ulgowa = false
+dobrowolne_er = false
+dobrowolne_chorobowe = false
+
+[[pominiete]]
+pole = "wynagradzany"
+powod = "Pole wynagradzany nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "podstawa"
+powod = "Pole podstawa nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "uczen_lub_student"
+powod = "Pole uczen_lub_student nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "umowa_uaktywniajaca"
+powod = "Pole umowa_uaktywniajaca nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "data_urodzenia"
+powod = "Pole data_urodzenia nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "tytul_obcy"
+powod = "Pole tytul_obcy nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "dzialalnosc_ulgowa"
+powod = "Pole dzialalnosc_ulgowa nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "dobrowolne_er"
+powod = "Pole dobrowolne_er nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "dobrowolne_chorobowe"
+powod = "Pole dobrowolne_chorobowe nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 8 ust. 2a"
+cytat = "Za pracownika, w rozumieniu ustawy, uważa się także osobę wykonującą pracę na podstawie umowy agencyjnej, umowy zlecenia lub innej umowy o świadczenie usług"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 12 ust. 1"
+cytat = "Obowiązkowo ubezpieczeniu wypadkowemu podlegają osoby podlegające ubezpieczeniom emerytalnemu i rentowym."
+
+[[rachunek]]
+krok = "emerytalne_rentowe"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.wlasny_pracodawca", "dane.prawo_do_emerytury"]
+wynik = "OBOWIAZKOWE"
+podstawy = [1]
+
+[[rachunek]]
+krok = "chorobowe"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.wlasny_pracodawca", "dane.prawo_do_emerytury"]
+wynik = "OBOWIAZKOWE"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wypadkowe"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.wlasny_pracodawca", "dane.prawo_do_emerytury"]
+wynik = true
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "zdrowotne"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.wlasny_pracodawca", "dane.prawo_do_emerytury"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "jak_pracownik"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.wlasny_pracodawca", "dane.prawo_do_emerytury"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+emerytalne_rentowe = "OBOWIAZKOWE"
+chorobowe = "OBOWIAZKOWE"
+wypadkowe = true
+zdrowotne = true
+jak_pracownik = true
+
+[autor]
+sesja = "619-619-G12-PlacePrzyklady"
+dzien = 2027-01-02

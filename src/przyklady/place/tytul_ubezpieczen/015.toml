@@ -1,0 +1,130 @@
+opis = "Zasiłek macierzyński z innego tytułu: emerytalne i rentowe z zlecenia tylko na wniosek, zdrowotne."
+na_dzien = 2026-03-31
+brak = ["podstawa_innego_tytulu", "dzialalnosc_wczesniejsza"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "UMOWA_ZLECENIA"
+wynagradzany = false
+podstawa = "0.00"
+wlasny_pracodawca = false
+uczen_lub_student = false
+umowa_uaktywniajaca = false
+data_urodzenia = 1990-06-15
+prawo_do_emerytury = false
+tytul_obcy = "ZASILEK_MACIERZYNSKI"
+dzialalnosc_ulgowa = false
+dobrowolne_er = false
+dobrowolne_chorobowe = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Pole rodzaj nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "wynagradzany"
+powod = "Pole wynagradzany nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "podstawa"
+powod = "Pole podstawa nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "wlasny_pracodawca"
+powod = "Pole wlasny_pracodawca nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "uczen_lub_student"
+powod = "Pole uczen_lub_student nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "umowa_uaktywniajaca"
+powod = "Pole umowa_uaktywniajaca nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "data_urodzenia"
+powod = "Pole data_urodzenia nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "prawo_do_emerytury"
+powod = "Pole prawo_do_emerytury nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "dzialalnosc_ulgowa"
+powod = "Pole dzialalnosc_ulgowa nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "dobrowolne_chorobowe"
+powod = "Pole dobrowolne_chorobowe nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 9 ust. 1c"
+cytat = "Mogą one jednak dobrowolnie, na swój wniosek, być objęte ubezpieczeniami emerytalnym i rentowymi także z pozostałych, wszystkich lub wybranych, tytułów."
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 12 ust. 1"
+cytat = "Obowiązkowo ubezpieczeniu wypadkowemu podlegają osoby podlegające ubezpieczeniom emerytalnemu i rentowym."
+
+[[rachunek]]
+krok = "emerytalne_rentowe"
+dzialanie = "ustal"
+z = ["dane.tytul_obcy", "dane.dobrowolne_er"]
+wynik = "BRAK"
+podstawy = [1]
+
+[[rachunek]]
+krok = "chorobowe"
+dzialanie = "ustal"
+z = ["dane.tytul_obcy", "dane.dobrowolne_er"]
+wynik = "BRAK"
+podstawy = [1]
+
+[[rachunek]]
+krok = "wypadkowe"
+dzialanie = "ustal"
+z = ["dane.tytul_obcy", "dane.dobrowolne_er"]
+wynik = false
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "zdrowotne"
+dzialanie = "ustal"
+z = ["dane.tytul_obcy", "dane.dobrowolne_er"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "jak_pracownik"
+dzialanie = "ustal"
+z = ["dane.tytul_obcy", "dane.dobrowolne_er"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+emerytalne_rentowe = "BRAK"
+chorobowe = "BRAK"
+wypadkowe = false
+zdrowotne = true
+jak_pracownik = false
+
+[autor]
+sesja = "619-619-G12-PlacePrzyklady"
+dzien = 2027-01-02

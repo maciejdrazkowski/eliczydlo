@@ -1,0 +1,234 @@
+opis = "Ta sama osoba w maju 2026 r.: pierwszy miesiąc zwolnienia, więc składki nie należą się."
+na_dzien = 2026-05-31
+brak = ["dni_tytulu", "podstawa_inni_platnicy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "5000.00"
+obowiazkowe_er = true
+zatrudnia_pracownika = true
+stawka_miesieczna = true
+dni_miesiaca = "31"
+podstawa_wczesniej = "0.00"
+do_progu_wczesniej = "0.00"
+data_urodzenia = 1998-01-01
+plec = "KOBIETA"
+fp_fs_wczesniej = "0.00"
+fgsp_wczesniej = "0.00"
+zwolnienie = "BEZROBOTNY_DO_30"
+zwolnienie_data = 2026-04-10
+
+[[pominiete]]
+pole = "dni_miesiaca"
+powod = "Pole dni_miesiaca nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "podstawa_wczesniej"
+powod = "Pole podstawa_wczesniej nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "do_progu_wczesniej"
+powod = "Pole do_progu_wczesniej nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "fp_fs_wczesniej"
+powod = "Pole fp_fs_wczesniej nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "fgsp_wczesniej"
+powod = "Pole fgsp_wczesniej nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+
+[[podstawa]]
+eli = "DU/2025/620"
+jednostka = "art. 261"
+cytat = "Obowiązkowe składki na Fundusz Pracy opłaca się za osoby wymienione w art. 259 ust. 1, które nie osiągnęły wieku wynoszącego co najmniej 55 lat w przypadku kobiet i co najmniej 60 lat w przypadku mężczyzn."
+
+[[podstawa]]
+eli = "DU/2006/1121"
+jednostka = "art. 9b ust. 2"
+cytat = "nie opłaca składek na Fundusz za pracowników, którzy osiągnęli wiek wynoszący co najmniej 55 lat dla kobiet i co najmniej 60 lat dla mężczyzn."
+
+[[podstawa]]
+eli = "DU/2025/620"
+jednostka = "art. 262 ust. 2"
+cytat = "za skierowanych przez PUP zatrudnionych bezrobotnych, którzy nie ukończyli 30. roku życia"
+
+[[podstawa]]
+eli = "DU/2025/620"
+jednostka = "art. 2 pkt 28"
+cytat = "pracodawcy – oznacza to jednostkę organizacyjną, chociażby nie posiadała osobowości prawnej, a także osobę fizyczną, jeżeli zatrudniają one co najmniej jednego pracownika"
+
+[[fakt]]
+id = "wiek"
+klucz = "rdzen.fp_wiek_kobiety"
+wartosc = "55"
+podstawy = [1, 2]
+
+[[fakt]]
+id = "zwolnienie_miesiace"
+klucz = "place.zwolnienie_fp_okres/bezrobotny_do_30/miesiace"
+wartosc = "12"
+podstawy = [3]
+
+[[rachunek]]
+krok = "zatrudnia_pracownika"
+dzialanie = "ustal"
+z = ["dane.zatrudnia_pracownika"]
+wynik = true
+podstawy = [4]
+
+[[rachunek]]
+krok = "obowiazkowe_er"
+dzialanie = "przyjmij"
+z = ["dane.obowiazkowe_er"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "plec"
+dzialanie = "przyjmij"
+z = ["dane.plec"]
+wynik = "KOBIETA"
+podstawy = []
+
+[[rachunek]]
+krok = "wiek"
+dzialanie = "przyjmij"
+z = ["fakt.wiek"]
+wynik = "55"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "dzien_osiagniecia_wieku"
+dzialanie = "przesun:LATA"
+z = ["dane.data_urodzenia", "krok.wiek"]
+wynik = 2053-01-01
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "zero_miesiecy"
+dzialanie = "zero"
+z = ["na_dzien"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "pierwszy_dzien_miesiaca"
+dzialanie = "dzien_miesiaca"
+z = ["na_dzien", "krok.zero_miesiecy", "krok.jeden"]
+wynik = 2026-05-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "zwolniony_wiekiem"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["krok.dzien_osiagniecia_wieku", "krok.pierwszy_dzien_miesiaca"]
+wynik = false
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "zwolnienie"
+dzialanie = "przyjmij"
+z = ["dane.zwolnienie"]
+wynik = "BEZROBOTNY_DO_30"
+podstawy = []
+
+[[rachunek]]
+krok = "zwolnienie_poczatek"
+dzialanie = "poczatek_nastepnego_miesiaca"
+z = ["dane.zwolnienie_data"]
+wynik = 2026-05-01
+podstawy = [3]
+
+[[rachunek]]
+krok = "zwolnienie_miesiace"
+dzialanie = "przyjmij"
+z = ["fakt.zwolnienie_miesiace"]
+wynik = "12"
+podstawy = [3]
+
+[[rachunek]]
+krok = "zwolnienie_koniec"
+dzialanie = "przesun:MIESIACE"
+z = ["krok.zwolnienie_poczatek", "krok.zwolnienie_miesiace"]
+wynik = 2027-05-01
+podstawy = [3]
+
+[[rachunek]]
+krok = "zwolnienie_trwa_od"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["krok.zwolnienie_poczatek", "krok.pierwszy_dzien_miesiaca"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "zwolnienie_przed_koncem"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["krok.pierwszy_dzien_miesiaca", "krok.zwolnienie_koniec"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "przyjmij"
+z = ["dane.podstawa"]
+wynik = "5000"
+podstawy = []
+
+[[rachunek]]
+krok = "stawka_miesieczna"
+dzialanie = "przyjmij"
+z = ["dane.stawka_miesieczna"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "podstawa_do_progu"
+dzialanie = "suma"
+z = ["krok.podstawa"]
+wynik = "5000"
+podstawy = []
+
+[[rachunek]]
+krok = "fp_fs"
+dzialanie = "zero"
+z = ["krok.zwolnienie_trwa_od", "krok.zwolnienie_przed_koncem"]
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "fgsp"
+dzialanie = "zero"
+z = ["krok.zwolnienie_trwa_od", "krok.zwolnienie_przed_koncem"]
+wynik = "0"
+podstawy = [3]
+
+[wynik]
+fp_fs = "0.00"
+fgsp = "0.00"
+podstawa_do_progu = "5000.00"
+
+[ustalenia]
+zatrudnia_pracownika = true
+
+[autor]
+sesja = "619-619-G12-PlacePrzyklady"
+dzien = 2027-01-02

@@ -1,0 +1,104 @@
+opis = "Etat u innego płatnika bez podanej podstawy z drugiego tytułu: odmowa, bo nie wiadomo, czy próg jest osiągnięty."
+na_dzien = 2026-03-31
+brak = ["podstawa_innego_tytulu", "dzialalnosc_wczesniejsza"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "UMOWA_ZLECENIA"
+wynagradzany = false
+podstawa = "0.00"
+wlasny_pracodawca = false
+uczen_lub_student = false
+umowa_uaktywniajaca = false
+data_urodzenia = 1990-06-15
+prawo_do_emerytury = false
+tytul_obcy = "ETAT"
+dzialalnosc_ulgowa = false
+dobrowolne_er = false
+dobrowolne_chorobowe = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Pole rodzaj nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "wynagradzany"
+powod = "Pole wynagradzany nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "podstawa"
+powod = "Pole podstawa nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "wlasny_pracodawca"
+powod = "Pole wlasny_pracodawca nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "uczen_lub_student"
+powod = "Pole uczen_lub_student nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "umowa_uaktywniajaca"
+powod = "Pole umowa_uaktywniajaca nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "data_urodzenia"
+powod = "Pole data_urodzenia nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "prawo_do_emerytury"
+powod = "Pole prawo_do_emerytury nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "tytul_obcy"
+powod = "Pole tytul_obcy nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "dzialalnosc_ulgowa"
+powod = "Pole dzialalnosc_ulgowa nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "dobrowolne_er"
+powod = "Pole dobrowolne_er nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "dobrowolne_chorobowe"
+powod = "Pole dobrowolne_chorobowe nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 9 ust. 1"
+cytat = "są obejmowane ubezpieczeniami tylko z tytułu stosunku pracy, umowy agencyjnej, umowy zlecenia"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 9 ust. 2"
+cytat = "jest objęta obowiązkowo ubezpieczeniami z tego tytułu, który powstał najwcześniej"
+
+[odmowa]
+kod = "place.brak_podstawy_innego_tytulu"
+pole = "podstawa_innego_tytulu"
+z = ["dane.podstawa_innego_tytulu"]
+podstawy = [1, 2]
+
+[autor]
+sesja = "619-619-G12-PlacePrzyklady"
+dzien = 2027-01-02

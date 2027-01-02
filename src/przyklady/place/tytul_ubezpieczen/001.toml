@@ -1,0 +1,135 @@
+opis = "Umowa o pracę z prawem do emerytury: obowiązkowe emerytalne, rentowe i chorobowe, wypadkowe i zdrowotne."
+na_dzien = 2026-03-31
+brak = ["podstawa_innego_tytulu", "dzialalnosc_wczesniejsza"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "UMOWA_O_PRACE"
+wynagradzany = false
+podstawa = "5000.00"
+wlasny_pracodawca = false
+uczen_lub_student = false
+umowa_uaktywniajaca = false
+data_urodzenia = 1990-06-15
+prawo_do_emerytury = true
+tytul_obcy = "BRAK"
+dzialalnosc_ulgowa = false
+dobrowolne_er = false
+dobrowolne_chorobowe = false
+
+[[pominiete]]
+pole = "wynagradzany"
+powod = "Pole wynagradzany nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "podstawa"
+powod = "Pole podstawa nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "wlasny_pracodawca"
+powod = "Pole wlasny_pracodawca nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "uczen_lub_student"
+powod = "Pole uczen_lub_student nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "umowa_uaktywniajaca"
+powod = "Pole umowa_uaktywniajaca nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "data_urodzenia"
+powod = "Pole data_urodzenia nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "tytul_obcy"
+powod = "Pole tytul_obcy nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "dzialalnosc_ulgowa"
+powod = "Pole dzialalnosc_ulgowa nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "dobrowolne_er"
+powod = "Pole dobrowolne_er nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "dobrowolne_chorobowe"
+powod = "Pole dobrowolne_chorobowe nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 6 ust. 1 pkt 1"
+cytat = "pracownikami, z wyłączeniem prokuratorów"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 9 ust. 4"
+cytat = "Osoby, o których mowa w art. 6 ust. 1 pkt 1, 3 i 22, mające ustalone prawo do emerytury lub renty podlegają obowiązkowo ubezpieczeniom emerytalnemu i rentowym"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 12 ust. 1"
+cytat = "Obowiązkowo ubezpieczeniu wypadkowemu podlegają osoby podlegające ubezpieczeniom emerytalnemu i rentowym."
+
+[[rachunek]]
+krok = "emerytalne_rentowe"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.prawo_do_emerytury"]
+wynik = "OBOWIAZKOWE"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "chorobowe"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.prawo_do_emerytury"]
+wynik = "OBOWIAZKOWE"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "wypadkowe"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.prawo_do_emerytury"]
+wynik = true
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "zdrowotne"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.prawo_do_emerytury"]
+wynik = true
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "jak_pracownik"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.prawo_do_emerytury"]
+wynik = true
+podstawy = [1, 2]
+
+[ustalenia]
+emerytalne_rentowe = "OBOWIAZKOWE"
+chorobowe = "OBOWIAZKOWE"
+wypadkowe = true
+zdrowotne = true
+jak_pracownik = true
+
+[autor]
+sesja = "619-619-G12-PlacePrzyklady"
+dzien = 2027-01-02

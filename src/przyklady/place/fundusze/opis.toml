@@ -1,0 +1,52 @@
+pytanie = "Ile wynoszą Fundusz Pracy, Fundusz Solidarnościowy i FGŚP od jednej wypłaty, gdy dotyczy próg minimalnego wynagrodzenia, zwolnienie z wieku i zwolnienie czasowe?"
+dzien = "dzien_zdarzenia"
+
+# Obie strony tych porównań to pierwsze dni miesiąca, więc różnica jest co najmniej miesiącem i nie da się jej zejść do jednego dnia.
+[[nieosiagalne]]
+klucz = "zwolnienie_trwa_od"
+strona = "ponizej"
+powod = "Początek zwolnienia i pierwszy dzień miesiąca wypłaty są oba pierwszymi dniami miesiąca, więc różnica jest co najmniej miesiącem."
+
+[[nieosiagalne]]
+klucz = "zwolnienie_trwa_od"
+strona = "powyzej"
+powod = "Początek zwolnienia i pierwszy dzień miesiąca wypłaty są oba pierwszymi dniami miesiąca, więc różnica jest co najmniej miesiącem."
+
+[[nieosiagalne]]
+klucz = "zwolnienie_przed_koncem"
+strona = "ponizej"
+powod = "Pierwszy dzień miesiąca wypłaty i koniec zwolnienia są oba pierwszymi dniami miesiąca, więc różnica jest co najmniej miesiącem."
+
+[[nieosiagalne]]
+klucz = "zwolnienie_przed_koncem"
+strona = "powyzej"
+powod = "Pierwszy dzień miesiąca wypłaty i koniec zwolnienia są oba pierwszymi dniami miesiąca, więc różnica jest co najmniej miesiącem."
+
+[pola]
+podstawa = "podstawa emerytalna i rentowa tej wypłaty bez limitu, w złotych"
+obowiazkowe_er = "czy płatnik ma obowiązkowe emerytalne i rentowe z tej umowy: prawda albo fałsz"
+zatrudnia_pracownika = "czy osoba fizyczna zatrudnia co najmniej jednego pracownika w miesiącu wypłaty; pole dotyczy tylko jednoosobowej firmy"
+stawka_miesieczna = "czy umowa ma stawkę miesięczną, którą przelicza się na dni tytułu: prawda albo fałsz"
+dni_tytulu = "liczba dni tytułu w miesiącu, gdy tytuł trwał część miesiąca; brak przy pełnym miesiącu"
+dni_miesiaca = "liczba dni kalendarzowych miesiąca wypłaty"
+podstawa_wczesniej = "podstawa z innych wypłat tego samego miesiąca, kwota rzeczywista, w złotych"
+do_progu_wczesniej = "wypłaty tego miesiąca już w przeliczeniu na miesiąc, w złotych, które wchodzą do progu"
+podstawa_inni_platnicy = "podstawa u innych płatników w miesiącu; brak, gdy osoba nie złożyła oświadczenia"
+data_urodzenia = "data urodzenia osoby"
+plec = "płeć osoby według nazwy członka: KOBIETA albo MEZCZYZNA"
+zwolnienie = "powód zwolnienia z FP według nazwy członka; brak, gdy zwolnienia nie ma"
+zwolnienie_data = "dzień zdarzenia, od którego liczy się zwolnienie; brak, gdy zwolnienia nie ma"
+fp_fs_wczesniej = "Fundusz Pracy i FS z innych wypłat tego miesiąca, w złotych"
+fgsp_wczesniej = "FGŚP z innych wypłat tego miesiąca, w złotych"
+
+[kwoty]
+fp_fs = "Fundusz Pracy i FS w tej wypłacie, w złotych"
+fgsp = "FGŚP w tej wypłacie, w złotych"
+podstawa_do_progu = "podstawa do progu miesięcznego po przeliczeniu na dni miesiąca, w złotych"
+
+[ustalenia]
+zatrudnia_pracownika = "osoba fizyczna jest pracodawcą, bo zatrudnia pracownika: prawda albo fałsz"
+
+[odmowy]
+"place.zwolnienie_fp_bez_daty" = "zwolnienie z FP podane bez daty zdarzenia, więc nie wiadomo, od kiedy je liczyć"
+"przepisy.brak_wartosci" = "stawki FP albo FGŚP na dany rok nie ma w przepisach, więc składki nie da się policzyć"

@@ -1,0 +1,145 @@
+opis = "Ten sam student w dniu 26. urodzin: ubezpieczenia z zlecenia są obowiązkowe."
+na_dzien = 2026-05-20
+brak = ["podstawa_innego_tytulu", "dzialalnosc_wczesniejsza"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "UMOWA_ZLECENIA"
+wynagradzany = false
+podstawa = "5000.00"
+wlasny_pracodawca = false
+uczen_lub_student = true
+umowa_uaktywniajaca = false
+data_urodzenia = 2000-05-20
+prawo_do_emerytury = false
+tytul_obcy = "BRAK"
+dzialalnosc_ulgowa = false
+dobrowolne_er = false
+dobrowolne_chorobowe = false
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Pole rodzaj nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "wynagradzany"
+powod = "Pole wynagradzany nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "podstawa"
+powod = "Pole podstawa nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "wlasny_pracodawca"
+powod = "Pole wlasny_pracodawca nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "uczen_lub_student"
+powod = "Pole uczen_lub_student nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "umowa_uaktywniajaca"
+powod = "Pole umowa_uaktywniajaca nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "dzialalnosc_ulgowa"
+powod = "Pole dzialalnosc_ulgowa nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "dobrowolne_er"
+powod = "Pole dobrowolne_er nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 6 ust. 4"
+cytat = "Osoby określone w ust. 1 pkt 4 nie podlegają obowiązkowo ubezpieczeniom emerytalnemu i rentowym, jeżeli są uczniami szkół ponadpodstawowych lub studentami, do ukończenia 26 lat."
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 6 ust. 1 pkt 4"
+cytat = "osobami wykonującymi pracę na podstawie umowy agencyjnej lub umowy zlecenia albo innej umowy o świadczenie usług"
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 12 ust. 1"
+cytat = "Obowiązkowo ubezpieczeniu wypadkowemu podlegają osoby podlegające ubezpieczeniom emerytalnemu i rentowym."
+
+[[fakt]]
+id = "wiek"
+klucz = "place.wiek_ucznia_zlecenie"
+wartosc = "26"
+podstawy = [1]
+
+[[rachunek]]
+krok = "urodziny_26"
+dzialanie = "przesun:LATA"
+z = ["dane.data_urodzenia", "fakt.wiek"]
+wynik = 2026-05-20
+podstawy = [1]
+
+[[rachunek]]
+krok = "przed_26"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["na_dzien", "krok.urodziny_26"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "emerytalne_rentowe"
+dzialanie = "ustal"
+z = ["dane.tytul_obcy", "dane.prawo_do_emerytury", "dane.dobrowolne_chorobowe", "krok.przed_26"]
+wynik = "OBOWIAZKOWE"
+podstawy = [2]
+
+[[rachunek]]
+krok = "chorobowe"
+dzialanie = "ustal"
+z = ["dane.tytul_obcy", "dane.prawo_do_emerytury", "dane.dobrowolne_chorobowe", "krok.przed_26"]
+wynik = "BRAK"
+podstawy = [2]
+
+[[rachunek]]
+krok = "wypadkowe"
+dzialanie = "ustal"
+z = ["dane.tytul_obcy", "dane.prawo_do_emerytury", "dane.dobrowolne_chorobowe", "krok.przed_26"]
+wynik = true
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "zdrowotne"
+dzialanie = "ustal"
+z = ["dane.tytul_obcy", "dane.prawo_do_emerytury", "dane.dobrowolne_chorobowe", "krok.przed_26"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "jak_pracownik"
+dzialanie = "ustal"
+z = ["dane.tytul_obcy", "dane.prawo_do_emerytury", "dane.dobrowolne_chorobowe", "krok.przed_26"]
+wynik = false
+podstawy = [2]
+
+[ustalenia]
+emerytalne_rentowe = "OBOWIAZKOWE"
+chorobowe = "BRAK"
+wypadkowe = true
+zdrowotne = true
+jak_pracownik = false
+
+[autor]
+sesja = "619-619-G12-PlacePrzyklady"
+dzien = 2027-01-02

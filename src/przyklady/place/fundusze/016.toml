@@ -1,0 +1,130 @@
+opis = "Umowa bez obowiązkowych emerytalnego i rentowego: brak FP, FS i FGŚP."
+na_dzien = 2026-12-31
+brak = ["dni_tytulu", "podstawa_inni_platnicy", "zwolnienie", "zwolnienie_data"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "5000.00"
+obowiazkowe_er = false
+zatrudnia_pracownika = true
+stawka_miesieczna = true
+dni_miesiaca = "30"
+podstawa_wczesniej = "0.00"
+do_progu_wczesniej = "0.00"
+data_urodzenia = 1990-01-01
+plec = "KOBIETA"
+fp_fs_wczesniej = "0.00"
+fgsp_wczesniej = "0.00"
+
+[[pominiete]]
+pole = "podstawa"
+powod = "Pole podstawa nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "stawka_miesieczna"
+powod = "Pole stawka_miesieczna nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "dni_miesiaca"
+powod = "Pole dni_miesiaca nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "podstawa_wczesniej"
+powod = "Pole podstawa_wczesniej nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "do_progu_wczesniej"
+powod = "Pole do_progu_wczesniej nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "data_urodzenia"
+powod = "Pole data_urodzenia nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "plec"
+powod = "Pole plec nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "fp_fs_wczesniej"
+powod = "Pole fp_fs_wczesniej nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+[[pominiete]]
+pole = "fgsp_wczesniej"
+powod = "Pole fgsp_wczesniej nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+
+[[podstawa]]
+eli = "DU/2025/620"
+jednostka = "art. 2 pkt 28"
+cytat = "pracodawcy – oznacza to jednostkę organizacyjną, chociażby nie posiadała osobowości prawnej, a także osobę fizyczną, jeżeli zatrudniają one co najmniej jednego pracownika"
+
+[[podstawa]]
+eli = "DU/2025/620"
+jednostka = "art. 265 ust. 1"
+cytat = "Obowiązkowe składki na Fundusz Pracy opłaca się za okres trwania obowiązkowych ubezpieczeń emerytalnego i rentowych w trybie i na zasadach przewidzianych dla składek na ubezpieczenia społeczne."
+
+[[podstawa]]
+eli = "DU/2006/1121"
+jednostka = "art. 10"
+cytat = "Pracownikiem, o którym mowa w art. 9, jest osoba fizyczna, która zgodnie z przepisami polskiego prawa pozostaje z pracodawcą w stosunku pracy"
+
+[[rachunek]]
+krok = "zatrudnia_pracownika"
+dzialanie = "ustal"
+z = ["dane.zatrudnia_pracownika"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "obowiazkowe_er"
+dzialanie = "przyjmij"
+z = ["dane.obowiazkowe_er"]
+wynik = false
+podstawy = []
+
+[[rachunek]]
+krok = "fp_fs"
+dzialanie = "zero"
+z = ["krok.obowiazkowe_er"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "fgsp"
+dzialanie = "zero"
+z = ["krok.obowiazkowe_er"]
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "podstawa_do_progu"
+dzialanie = "zero"
+z = ["krok.obowiazkowe_er"]
+wynik = "0"
+podstawy = [2]
+
+[wynik]
+fp_fs = "0.00"
+fgsp = "0.00"
+podstawa_do_progu = "0.00"
+
+[ustalenia]
+zatrudnia_pracownika = true
+
+[autor]
+sesja = "619-619-G12-PlacePrzyklady"
+dzien = 2027-01-02

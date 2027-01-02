@@ -1,0 +1,228 @@
+opis = "Ta sama wypłata co w grudniu 2026 r., z 1 stycznia 2027 r.: próg rośnie do 4950 zł, a FGŚP na 2027 r. nie ma stawki w przepisach: odmowa."
+na_dzien = 2027-01-01
+brak = ["dni_tytulu", "podstawa_inni_platnicy", "zwolnienie", "zwolnienie_data"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "4900.00"
+obowiazkowe_er = true
+zatrudnia_pracownika = true
+stawka_miesieczna = true
+dni_miesiaca = "31"
+podstawa_wczesniej = "0.00"
+do_progu_wczesniej = "0.00"
+data_urodzenia = 1990-01-01
+plec = "KOBIETA"
+fp_fs_wczesniej = "0.00"
+fgsp_wczesniej = "0.00"
+
+[[pominiete]]
+pole = "dni_miesiaca"
+powod = "Pole dni_miesiaca nie wchodzi do tej ścieżki reguły, więc nie zmienia wyniku."
+podstawy = []
+
+
+[[podstawa]]
+eli = "DU/2025/620"
+jednostka = "art. 261"
+cytat = "Obowiązkowe składki na Fundusz Pracy opłaca się za osoby wymienione w art. 259 ust. 1, które nie osiągnęły wieku wynoszącego co najmniej 55 lat w przypadku kobiet i co najmniej 60 lat w przypadku mężczyzn."
+
+[[podstawa]]
+eli = "DU/2006/1121"
+jednostka = "art. 9b ust. 2"
+cytat = "nie opłaca składek na Fundusz za pracowników, którzy osiągnęli wiek wynoszący co najmniej 55 lat dla kobiet i co najmniej 60 lat dla mężczyzn."
+
+[[podstawa]]
+eli = "DU/2026/1213"
+jednostka = "§ 1"
+cytat = "Od dnia 1 stycznia 2027 r. ustala się minimalne wynagrodzenie za pracę w wysokości 4950 zł."
+
+[[podstawa]]
+eli = "DU/2025/620"
+jednostka = "art. 2 pkt 28"
+cytat = "pracodawcy – oznacza to jednostkę organizacyjną, chociażby nie posiadała osobowości prawnej, a także osobę fizyczną, jeżeli zatrudniają one co najmniej jednego pracownika"
+
+[[podstawa]]
+eli = "DU/2025/620"
+jednostka = "art. 259 ust. 2"
+cytat = "W przypadku gdy kwoty, o których mowa w ust. 1, pochodzą z różnych źródeł, obowiązek opłacania składek na Fundusz Pracy powstaje wtedy, gdy łączna kwota stanowiąca podstawę wymiaru składek, ustalona zgodnie z ust. 1, wynosi co najmniej minimalne wynagrodzenie za pracę"
+
+[[fakt]]
+id = "wiek"
+klucz = "rdzen.fp_wiek_kobiety"
+wartosc = "55"
+podstawy = [1, 2]
+
+[[fakt]]
+id = "minimalne"
+klucz = "rdzen.minimalne_wynagrodzenie"
+wartosc = "4950"
+podstawy = [3]
+
+[[rachunek]]
+krok = "zatrudnia_pracownika"
+dzialanie = "ustal"
+z = ["dane.zatrudnia_pracownika"]
+wynik = true
+podstawy = [4]
+
+[[rachunek]]
+krok = "obowiazkowe_er"
+dzialanie = "przyjmij"
+z = ["dane.obowiazkowe_er"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "plec"
+dzialanie = "przyjmij"
+z = ["dane.plec"]
+wynik = "KOBIETA"
+podstawy = []
+
+[[rachunek]]
+krok = "wiek"
+dzialanie = "przyjmij"
+z = ["fakt.wiek"]
+wynik = "55"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "dzien_osiagniecia_wieku"
+dzialanie = "przesun:LATA"
+z = ["dane.data_urodzenia", "krok.wiek"]
+wynik = 2045-01-01
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "zero_miesiecy"
+dzialanie = "zero"
+z = ["na_dzien"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "pierwszy_dzien_miesiaca"
+dzialanie = "dzien_miesiaca"
+z = ["na_dzien", "krok.zero_miesiecy", "krok.jeden"]
+wynik = 2027-01-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "zwolniony_wiekiem"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["krok.dzien_osiagniecia_wieku", "krok.pierwszy_dzien_miesiaca"]
+wynik = false
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "przyjmij"
+z = ["dane.podstawa"]
+wynik = "4900"
+podstawy = []
+
+[[rachunek]]
+krok = "stawka_miesieczna"
+dzialanie = "przyjmij"
+z = ["dane.stawka_miesieczna"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "podstawa_do_progu"
+dzialanie = "suma"
+z = ["krok.podstawa"]
+wynik = "4900"
+podstawy = []
+
+[[rachunek]]
+krok = "podstawa_wczesniej"
+dzialanie = "przyjmij"
+z = ["dane.podstawa_wczesniej"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "fp_fs_wczesniej"
+dzialanie = "przyjmij"
+z = ["dane.fp_fs_wczesniej"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "fgsp_wczesniej"
+dzialanie = "przyjmij"
+z = ["dane.fgsp_wczesniej"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "minimalne"
+dzialanie = "przyjmij"
+z = ["fakt.minimalne"]
+wynik = "4950"
+podstawy = [3]
+
+[[rachunek]]
+krok = "do_progu_wczesniej"
+dzialanie = "przyjmij"
+z = ["dane.do_progu_wczesniej"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["krok.do_progu_wczesniej"]
+wynik = "0"
+podstawy = [5]
+
+[[rachunek]]
+krok = "brakuje_do_progu_surowy"
+dzialanie = "roznica"
+z = ["krok.minimalne", "krok.do_progu_wczesniej"]
+wynik = "4950"
+podstawy = [5]
+
+[[rachunek]]
+krok = "brakuje_do_progu"
+dzialanie = "wieksza"
+z = ["krok.brakuje_do_progu_surowy", "krok.zero"]
+wynik = "4950"
+podstawy = [5]
+
+[[rachunek]]
+krok = "podstawa_osiaga_prog"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["krok.podstawa", "krok.brakuje_do_progu"]
+wynik = false
+podstawy = [5]
+
+[[rachunek]]
+krok = "fp_fs"
+dzialanie = "zero"
+z = ["krok.podstawa_osiaga_prog"]
+wynik = "0"
+podstawy = [5]
+
+[odmowa]
+kod = "przepisy.brak_wartosci"
+z = ["krok.fp_fs"]
+podstawy = []
+
+[autor]
+sesja = "619-619-G12-PlacePrzyklady"
+dzien = 2027-01-02

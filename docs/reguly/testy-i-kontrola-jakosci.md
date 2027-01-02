@@ -1,7 +1,7 @@
 # Testy i kontrola jakości
 
 - Jak uruchomić program i testy, opisuje `CONTRIBUTING.md`.
-- Testów ani `mypy` nie uruchamiasz na współdzielonym serwerze. Zmianę sprawdza GitHub Actions: `gh workflow run tests.yml --ref <gałąź>`.
+- Testów ani `mypy` nie uruchamiasz na współdzielonym serwerze. Paczkę zmian sprawdza w GitHub Actions bieg celowany: `gh workflow run wybrane.yml --ref <gałąź> -f grupa=true`. Pełny `tests.yml` idzie jeden raz, na końcu całej pracy, przed scaleniem do `main`. Powód: porcje 1 do 6 nowego silnika miały 16 pełnych biegów, razem ok. 13 godzin, a większość z nich powtarzała testy starego programu.
 - Stan biegu czytasz wyłącznie przez `gh run view <id> --json status,conclusion` co 3 minuty.
 - Mutację sprawdza osobna gałąź `mut-*` z jedną zmianą przez `mutacje.yml` (`docs/MUTACJE.md`). Mutację wycinasz tylko z gałęzi, która zawiera `.github/workflows/mutacje.yml` (po rebase na `main` ze scaloną tą zmianą). Pełny zestaw biegnie też przy pushu na `main`.
 - Pełny bieg jest jednowątkowy. Padnięty test okna powtórz szeregowo, zanim uznasz go za regres.
