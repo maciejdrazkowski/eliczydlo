@@ -433,6 +433,27 @@ CIT_26_1M = Podstawa("DU/1992/86", "art. 26 ust. 1m")
 CIT_26_2E = Podstawa("DU/1992/86", "art. 26 ust. 2e")
 CIT_26_2G = Podstawa("DU/1992/86", "art. 26 ust. 2g")
 CIT_26_2I = Podstawa("DU/1992/86", "art. 26 ust. 2i")
+# Wydatek poza celem i dywidenda przeznaczona na cele statutowe, art. 26 ust. 1a i 5.
+CIT_26_1A = Podstawa("DU/1992/86", "art. 26 ust. 1a")
+CIT_26_5 = Podstawa("DU/1992/86", "art. 26 ust. 5")
+
+# Przerzucone dochody, art. 24aa ust. 1 do 4, 10 i 15: stawka, udział przychodów, przekazanie, koszty i raj podatkowy.
+CIT_24AA_1 = Podstawa("DU/1992/86", "art. 24aa ust. 1")
+CIT_24AA_2_1 = Podstawa("DU/1992/86", "art. 24aa ust. 2 pkt 1")
+CIT_24AA_2_2 = Podstawa("DU/1992/86", "art. 24aa ust. 2 pkt 2")
+CIT_24AA_2_3 = Podstawa("DU/1992/86", "art. 24aa ust. 2 pkt 3")
+CIT_24AA_2_4 = Podstawa("DU/1992/86", "art. 24aa ust. 2 pkt 4")
+CIT_24AA_10 = Podstawa("DU/1992/86", "art. 24aa ust. 10")
+CIT_24AA_15 = Podstawa("DU/1992/86", "art. 24aa ust. 15")
+# Zmiana od roku podatkowego po 31.12.2026: uchylenie pkt 2, art. 2 pkt 10 lit. b DU/2026/1585.
+CIT_24AA_2_UCHYLONY = Podstawa("DU/2026/1585", "art. 2 pkt 10 lit. b")
+
+# Zaliczka spółki nieruchomościowej od zbycia udziałów, art. 26aa ust. 1 do 3 i art. 27 ust. 1e.
+CIT_26AA_1 = Podstawa("DU/1992/86", "art. 26aa ust. 1")
+CIT_26AA_1_2 = Podstawa("DU/1992/86", "art. 26aa ust. 1 pkt 2")
+CIT_26AA_2 = Podstawa("DU/1992/86", "art. 26aa ust. 2")
+CIT_26AA_3 = Podstawa("DU/1992/86", "art. 26aa ust. 3")
+CIT_27_1E = Podstawa("DU/1992/86", "art. 27 ust. 1e")
 ORD_63_1 = Podstawa("DU/1997/926", "art. 63 § 1")
 
 # Obowiązki przy podatku u źródła: oświadczenie, zawiadomienie, IFT-2R i CIT-10Z, art. 26 ust. 3a, 3b, 3f, 7a do 7c, 7g.

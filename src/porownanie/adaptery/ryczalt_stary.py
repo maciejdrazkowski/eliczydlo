@@ -2,12 +2,13 @@
 stawkę czyta `eliczydlo.podatki.ryczalt.stawka_wpisu`, a sumę ewidencji bierze z `EwidencjaRyczaltu.suma`.
 
 Funkcje tego pliku nie znają nowego silnika. Importy pakietów starego programu są w funkcjach, bo strona nowa
-nie może ich ładować. Zdarzenie to jedna pozycja dowodu, tak jak wpis w starym programie. Odmowa starego
-programu nic nie zapisuje i nie przerywa przebiegu, a różnicę pokazują suma ewidencji i stawka.
+nie może ich ładować. Zdarzenie to jedna pozycja dowodu, tak jak wpis w starym programie. Odmowa zapisu nic nie
+zapisuje i nie przerywa przebiegu; różnicę widać w sumie ewidencji, bo stary program nie ma pytania o pojedynczy wpis.
 """
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import TYPE_CHECKING
@@ -22,7 +23,7 @@ OPERACJA_DODAJ = "ryczalt.przychod_dodaj"
 OPERACJA_ZMNIEJSZ = "ryczalt.przychod_zmniejsz"
 PYTANIE_STAWKI = "ryczalt.stawka_przychodu"
 PYTANIE_EWIDENCJI = "ryczalt.ewidencja"
-# Pola stawki, które zna nowy silnik. Stary program oddaje tylko `stawka`, a pozostałe są BRAK_POLA.
+# Pola stawki, które zna nowy silnik. Stary program oddaje tylko `stawka`, a pozostałe są `BRAK_POLA`.
 POLA_STAWKI = frozenset({"stawka", "stawka_nadwyzki", "przychod_podstawowy", "przychod_nadwyzka"})
 _GROSZE = Decimal("0.01")
 
@@ -33,7 +34,7 @@ def wykonaj(s: Srodowisko, z: Zdarzenie) -> None:
     elif z.operacja == OPERACJA_ZMNIEJSZ:
         _zmniejsz(s, z)
     else:
-        # Zapis spoza tabeli porównania nie ma odpowiedzi, więc to błąd danych, a nie cicha pominięta operacja.
+        # Zapis spoza tabeli porównania nie ma odpowiedzi, więc to błąd danych, a nie cicho pominięta operacja.
         raise ValueError(f"ryczalt: stary program nie zna operacji {z.operacja}")
 
 
@@ -70,11 +71,11 @@ def _dodaj(s: Srodowisko, z: Zdarzenie) -> None:
             data_wpisu=z.dzien,
             dzisiaj=z.dzien,
             podmiot_powiazany=_bool(d.get("podmiot_powiazany", "false")),
-            # Zdarzenia porównania to działalność, a najem prywatny w nich nie występuje.
+            # Zdarzenia porównania to działalność; stary program wymaga tej cechy dla punktu 4.
             najem_prywatny=False,
         )
     except (NieprawidloweDaneError, PodatkiError):
-        # Odmowa nic nie zapisuje. Stary program nie ma tu wpisu, a różnicę widać w sumie ewidencji.
+        # Odmowa nic nie zapisuje. Różnicę pokazuje suma ewidencji, bo stary program nie ma pytania o pojedynczy wpis.
         return
     finally:
         conn.close()
@@ -114,13 +115,13 @@ def _zmniejsz(s: Srodowisko, z: Zdarzenie) -> None:
         conn.close()
 
 
-def _id_wpisu(conn: object, d: dict[str, str]) -> int:
-    """Numer wpisu pierwotnego, który koryguje zdarzenie. Stary program nie zna numeru zdarzenia, więc szuka po dowodzie,
-    dacie uzyskania i punkcie. Brak albo więcej niż jeden wpis to błąd danych."""
+def _id_wpisu(conn: sqlite3.Connection, d: dict[str, str]) -> int:
+    """Numer wpisu pierwotnego, który koryguje zdarzenie. Stary program nie zna numeru zdarzenia, więc szuka po dacie
+    uzyskania, dowodzie i punkcie. Brak albo więcej niż jeden wpis to błąd danych, nie zgadywanie."""
     from eliczydlo.uslugi import ryczalt as uslugi
 
     wpis_od = date.fromisoformat(d["wpis_data_uzyskania"])
-    wiersze = uslugi.ewidencja(conn, wpis_od.year).wiersze  # type: ignore[arg-type]
+    wiersze = uslugi.ewidencja(conn, wpis_od.year).wiersze
     pasujace = [
         w
         for w in wiersze
@@ -130,7 +131,9 @@ def _id_wpisu(conn: object, d: dict[str, str]) -> int:
         and w.punkt == d["wpis_punkt"]
     ]
     if len(pasujace) != 1:
-        raise ValueError(f"ryczalt: stary program ma {len(pasujace)} wpisów dowodu {d['wpis_numer_dowodu']}, oczekiwano jednego")
+        raise ValueError(
+            f"ryczalt: stary program ma {len(pasujace)} wpisów dowodu {d['wpis_numer_dowodu']}, oczekiwano jednego"
+        )
     return pasujace[0].id
 
 
@@ -143,8 +146,13 @@ def _stawka(q: Pytanie) -> tuple[Obserwacja, ...]:
     d = _slownik(
         q.dane,
         wymagane=frozenset({"punkt", "kwota", "podmiot_powiazany"}),
-        opcjonalne=frozenset({"przychod_pkt_4_przed"}),
+        opcjonalne=frozenset({"przychod_pkt_4_przed", "zrodlo", "limit_malzonkow"}),
     )
+    # Stary program liczy stawkę wpisu działalności bez limitu małżonków, więc inne przypadki to błąd danych.
+    if d.get("zrodlo", "dzialalnosc") != "dzialalnosc":
+        raise ValueError("ryczalt: stary program w porównaniu liczy stawkę tylko dla działalności")
+    if _bool(d.get("limit_malzonkow", "false")):
+        raise ValueError("ryczalt: stary program w porównaniu nie zna limitu małżonków")
     try:
         stawka = podatki.stawka_wpisu(
             d["punkt"],
@@ -160,6 +168,7 @@ def _stawka(q: Pytanie) -> tuple[Obserwacja, ...]:
 
 
 def _obserwacja_stawki(pole: str, stawka: Decimal) -> Obserwacja:
+    # Stary program oddaje samą stawkę, a podział przychodu na części ma tylko nowy silnik.
     if pole == "stawka":
         return Obserwacja(pole, Rodzaj.LICZBA, str(stawka))
     return Obserwacja(pole, Rodzaj.BRAK_POLA, "")
@@ -169,7 +178,7 @@ def _ewidencja(s: Srodowisko, q: Pytanie) -> tuple[Obserwacja, ...]:
     from eliczydlo.core.db import polacz
     from eliczydlo.uslugi import ryczalt as uslugi
 
-    if set(q.pola) != {"suma"}:
+    if q.pola != ("suma",):
         raise ValueError(f"ryczalt: {PYTANIE_EWIDENCJI} ma pole suma, podano {q.pola}")
     d = _slownik(q.dane, wymagane=frozenset({"rok"}), opcjonalne=frozenset())
     conn = polacz(s.baza)
@@ -180,15 +189,15 @@ def _ewidencja(s: Srodowisko, q: Pytanie) -> tuple[Obserwacja, ...]:
     return (Obserwacja("suma", Rodzaj.KWOTA, str(suma.quantize(_GROSZE, rounding=ROUND_HALF_UP))),)
 
 
-def _kontekst(conn: object, powod: str) -> Kontekst:
-    """Koperta starego programu z właścicielem bazy, a nie z dowolnym identyfikatorem (jak w `pcc_stary`)."""
+def _kontekst(conn: sqlite3.Connection, powod: str) -> Kontekst:
+    """Koperta starego programu z właścicielem bazy, tak jak w `pcc_stary`: kontekst nosi identyfikator z bazy."""
     from eliczydlo.core import podmiot
-    from eliczydlo.core.kontekst import Kontekst
+    from eliczydlo.core.kontekst import Kontekst as KontekstStarego
 
-    wlasciciel = podmiot.wczytaj(conn)  # type: ignore[arg-type]
+    wlasciciel = podmiot.wczytaj(conn)
     if wlasciciel is None:
         raise ValueError("ryczalt: stara baza nie ma podmiotu")
-    return Kontekst.nowy(entity_id=wlasciciel.entity_id, source="test", reason=powod)
+    return KontekstStarego.nowy(entity_id=wlasciciel.entity_id, source="test", reason=powod)
 
 
 def _slownik(

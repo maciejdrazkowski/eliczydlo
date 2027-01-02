@@ -55,7 +55,7 @@ _COFNIECIE_ZGLOSZENIA = "Zgłoszenie cofniesz i wpiszesz od nowa."
 _COFNIECIE_WPISU = "Wpisz zgłoszenie jeszcze raz."
 _NAZWY_WCZESNIEJSZE = (
     (WczesniejszeUlgi.NIE_BYLO, "Nie było"),
-    (WczesniejszeUlgi.WPISANE, "Były wpisane"),
+    (WczesniejszeUlgi.WPISANE, "Była i jest już wpisana"),
 )
 _NAZWY_RODZAJU_ZABYTKU = (
     (RodzajZabytku.FUNDUSZ_REMONTOWY, "Fundusz remontowy wspólnoty albo spółdzielni"),
@@ -173,28 +173,29 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
         polecenie=ZgloszeniePrototyp,
         wykonaj=usluga_ulgi_firmy.zglos_ulge,
         pola=(
-            PoleWejscia(nazwa="rok", etykieta="Rok", podpowiedz="Program nie wybiera roku sam, wpisz go."),
+            PoleWejscia(nazwa="rok", etykieta="Rok podatkowy", podpowiedz="Rok, za który składasz zeznanie, na przykład 2026."),
             PoleWejscia(
                 nazwa="wspolnik_id",
                 etykieta="Wspólnik",
-                podpowiedz="Puste w jednoosobowej działalności. W spółce cywilnej wybierz wspólnika.",
+                podpowiedz="Wybierz tylko w spółce cywilnej.",
                 nieobowiazkowe=True,
                 wybory=_wybory_wspolnikow,
             ),
-            PoleWejscia(nazwa="koszty_produkcji", etykieta="Koszty produkcji próbnej, w złotych z groszami"),
-            PoleWejscia(nazwa="koszty_wprowadzenia", etykieta="Koszty wprowadzenia na rynek, w złotych z groszami"),
-            PoleWejscia(nazwa="zwrocone_lub_odliczone", etykieta="Koszty zwrócone albo odliczone od podstawy"),
-            PoleWejscia(nazwa="w_dochodzie_zwolnionym", etykieta="Koszty ujęte w dochodzie zwolnionym SSE albo PSI"),
+            PoleWejscia(nazwa="koszty_produkcji", etykieta="Koszty produkcji próbnej", podpowiedz="Nowe środki trwałe z grup 3–6 i 8, ich ulepszenie i materiały, bez odliczonego VAT."),
+            PoleWejscia(nazwa="koszty_wprowadzenia", etykieta="Koszty wprowadzenia na rynek", podpowiedz="Badania, certyfikaty, zezwolenia, bez odliczonego VAT."),
+            PoleWejscia(nazwa="zwrocone_lub_odliczone", etykieta="Zwrócone albo już odliczone", podpowiedz="Ta część nie wchodzi do ulgi."),
+            PoleWejscia(nazwa="w_dochodzie_zwolnionym", etykieta="Ujęte w dochodzie zwolnionym", podpowiedz="Koszty działalności w strefie albo z decyzją o wsparciu."),
             PoleWejscia(nazwa="produkt_z_prac_br", etykieta="Produkt powstał z prac badawczo-rozwojowych"),
             PoleWejscia(
                 nazwa="udzial_licznik",
-                etykieta="Licznik udziału w spółce",
-                podpowiedz="Puste, gdy liczysz udział ze spółki.",
+                etykieta="Udział: licznik",
+                podpowiedz="Wypełnij, gdy udział zmienił się w roku. Swój udział kosztów zapisz jako 1 i 1.",
                 nieobowiazkowe=True,
             ),
             PoleWejscia(
                 nazwa="udzial_mianownik",
-                etykieta="Mianownik udziału w spółce",
+                etykieta="Udział: mianownik",
+                podpowiedz="Wypełnij, gdy udział zmienił się w roku. Swój udział kosztów zapisz jako 1 i 1.",
                 nieobowiazkowe=True,
             ),
         ),
@@ -213,25 +214,25 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
         polecenie=ZgloszenieTermo,
         wykonaj=usluga_ulgi_firmy.zglos_ulge,
         pola=(
-            PoleWejscia(nazwa="rok", etykieta="Rok", podpowiedz="Program nie wybiera roku sam, wpisz go."),
+            PoleWejscia(nazwa="rok", etykieta="Rok podatkowy", podpowiedz="Rok, za który składasz zeznanie, na przykład 2026."),
             PoleWejscia(
                 nazwa="wspolnik_id",
                 etykieta="Wspólnik",
-                podpowiedz="Puste w jednoosobowej działalności. W spółce cywilnej wybierz wspólnika.",
+                podpowiedz="Wybierz tylko w spółce cywilnej.",
                 nieobowiazkowe=True,
                 wybory=_wybory_wspolnikow,
             ),
             PoleWejscia(
                 nazwa="wczesniejsze",
-                etykieta="Ulgi z wcześniejszych lat",
+                etykieta="Ulga odliczana przed używaniem programu",
                 nazwy=_NAZWY_WCZESNIEJSZE,
             ),
             PoleWejscia(
                 nazwa="pozycje",
                 etykieta="Przedsięwzięcia",
                 pozycje=(
-                    PoleWejscia(nazwa="koniec_roku_pierwszego_wydatku", etykieta="31 grudnia roku pierwszego wydatku"),
-                    PoleWejscia(nazwa="wydatki", etykieta="Wydatki z faktur, w złotych z groszami"),
+                    PoleWejscia(nazwa="koniec_roku_pierwszego_wydatku", etykieta="Rok pierwszego wydatku", podpowiedz="Podaj 31 grudnia tego roku, na przykład 31.12.2025."),
+                    PoleWejscia(nazwa="wydatki", etykieta="Wydatki z VAT"),
                     PoleWejscia(nazwa="vat_odliczony", etykieta="VAT odliczony"),
                     PoleWejscia(nazwa="dofinansowanie_i_zwroty", etykieta="Dofinansowanie i zwroty"),
                     PoleWejscia(nazwa="ujete_gdzie_indziej", etykieta="Ujête gdzie indziej"),
@@ -253,24 +254,24 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
         polecenie=ZgloszenieDoliczeniaTermo,
         wykonaj=usluga_ulgi_firmy.zglos_ulge,
         pola=(
-            PoleWejscia(nazwa="rok", etykieta="Rok", podpowiedz="Program nie wybiera roku sam, wpisz go."),
+            PoleWejscia(nazwa="rok", etykieta="Rok podatkowy", podpowiedz="Rok, za który składasz zeznanie, na przykład 2026."),
             PoleWejscia(
                 nazwa="wspolnik_id",
                 etykieta="Wspólnik",
-                podpowiedz="Puste w jednoosobowej działalności. W spółce cywilnej wybierz wspólnika.",
+                podpowiedz="Wybierz tylko w spółce cywilnej.",
                 nieobowiazkowe=True,
                 wybory=_wybory_wspolnikow,
             ),
             PoleWejscia(
                 nazwa="wczesniejsze",
-                etykieta="Ulgi z wcześniejszych lat",
+                etykieta="Ulga odliczana przed używaniem programu",
                 nazwy=_NAZWY_WCZESNIEJSZE,
             ),
             PoleWejscia(
                 nazwa="pozycje",
                 etykieta="Przedsięwzięcia",
                 pozycje=(
-                    PoleWejscia(nazwa="koniec_roku_pierwszego_wydatku", etykieta="31 grudnia roku pierwszego wydatku"),
+                    PoleWejscia(nazwa="koniec_roku_pierwszego_wydatku", etykieta="Rok pierwszego wydatku", podpowiedz="Podaj 31 grudnia tego roku, na przykład 31.12.2025."),
                     PoleWejscia(nazwa="zwrot_w_roku", etykieta="Zwrot wydatków w tym roku, w złotych z groszami"),
                     PoleWejscia(nazwa="prace_trwaja", etykieta="Prace jeszcze trwają"),
                     PoleWejscia(
@@ -300,11 +301,11 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
         polecenie=ZgloszenieZabytki,
         wykonaj=usluga_ulgi_firmy.zglos_ulge,
         pola=(
-            PoleWejscia(nazwa="rok", etykieta="Rok", podpowiedz="Program nie wybiera roku sam, wpisz go."),
+            PoleWejscia(nazwa="rok", etykieta="Rok podatkowy", podpowiedz="Rok, za który składasz zeznanie, na przykład 2026."),
             PoleWejscia(
                 nazwa="wspolnik_id",
                 etykieta="Wspólnik",
-                podpowiedz="Puste w jednoosobowej działalności. W spółce cywilnej wybierz wspólnika.",
+                podpowiedz="Wybierz tylko w spółce cywilnej.",
                 nieobowiazkowe=True,
                 wybory=_wybory_wspolnikow,
             ),
@@ -317,7 +318,7 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
                 etykieta="Wydatki na zabytek",
                 pozycje=(
                     PoleWejscia(nazwa="rodzaj", etykieta="Rodzaj wydatku", nazwy=_NAZWY_RODZAJU_ZABYTKU),
-                    PoleWejscia(nazwa="wydatki", etykieta="Wydatki z faktur, w złotych z groszami"),
+                    PoleWejscia(nazwa="wydatki", etykieta="Wydatki z VAT"),
                     PoleWejscia(nazwa="vat_odliczony", etykieta="VAT odliczony"),
                     PoleWejscia(nazwa="wylaczone", etykieta="Wydatki wyłączone z ulgi"),
                     PoleWejscia(
@@ -352,15 +353,15 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
         polecenie=ZgloszenieDoliczeniaZabytki,
         wykonaj=usluga_ulgi_firmy.zglos_ulge,
         pola=(
-            PoleWejscia(nazwa="rok", etykieta="Rok", podpowiedz="Program nie wybiera roku sam, wpisz go."),
+            PoleWejscia(nazwa="rok", etykieta="Rok podatkowy", podpowiedz="Rok, za który składasz zeznanie, na przykład 2026."),
             PoleWejscia(
                 nazwa="wspolnik_id",
                 etykieta="Wspólnik",
-                podpowiedz="Puste w jednoosobowej działalności. W spółce cywilnej wybierz wspólnika.",
+                podpowiedz="Wybierz tylko w spółce cywilnej.",
                 nieobowiazkowe=True,
                 wybory=_wybory_wspolnikow,
             ),
-            PoleWejscia(nazwa="wczesniejsze", etykieta="Ulgi z wcześniejszych lat", nazwy=_NAZWY_WCZESNIEJSZE),
+            PoleWejscia(nazwa="wczesniejsze", etykieta="Ulga odliczana przed używaniem programu", nazwy=_NAZWY_WCZESNIEJSZE),
             PoleWejscia(
                 nazwa="pozycje",
                 etykieta="Zwroty wydatków na zabytki",
@@ -389,11 +390,11 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
         polecenie=ZgloszenieAsi,
         wykonaj=usluga_ulgi_firmy.zglos_ulge,
         pola=(
-            PoleWejscia(nazwa="rok", etykieta="Rok", podpowiedz="Program nie wybiera roku sam, wpisz go."),
+            PoleWejscia(nazwa="rok", etykieta="Rok podatkowy", podpowiedz="Rok, za który składasz zeznanie, na przykład 2026."),
             PoleWejscia(
                 nazwa="wspolnik_id",
                 etykieta="Wspólnik",
-                podpowiedz="Puste w jednoosobowej działalności. W spółce cywilnej wybierz wspólnika.",
+                podpowiedz="Wybierz tylko w spółce cywilnej.",
                 nieobowiazkowe=True,
                 wybory=_wybory_wspolnikow,
             ),
@@ -403,7 +404,7 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
                 pozycje=(
                     PoleWejscia(nazwa="cel", etykieta="Czyje udziały", nazwy=_NAZWY_CELU_ASI),
                     PoleWejscia(nazwa="dzien_nabycia", etykieta="Dzień zakupu"),
-                    PoleWejscia(nazwa="wydatki", etykieta="Zapłacono za udziały, w złotych z groszami"),
+                    PoleWejscia(nazwa="wydatki", etykieta="Zapłacono za udziały", podpowiedz="Nie wpisuj udziałów sprzedanych przed końcem roku."),
                     PoleWejscia(
                         nazwa="udzial_asi",
                         etykieta="Udział ASI w tej spółce",
@@ -441,17 +442,17 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
         polecenie=ZgloszenieZbyciaAsi,
         wykonaj=usluga_ulgi_firmy.zglos_ulge,
         pola=(
-            PoleWejscia(nazwa="rok", etykieta="Rok", podpowiedz="Program nie wybiera roku sam, wpisz go."),
+            PoleWejscia(nazwa="rok", etykieta="Rok podatkowy", podpowiedz="Rok, za który składasz zeznanie, na przykład 2026."),
             PoleWejscia(
                 nazwa="wspolnik_id",
                 etykieta="Wspólnik",
-                podpowiedz="Puste w jednoosobowej działalności. W spółce cywilnej wybierz wspólnika.",
+                podpowiedz="Wybierz tylko w spółce cywilnej.",
                 nieobowiazkowe=True,
                 wybory=_wybory_wspolnikow,
             ),
             PoleWejscia(
                 nazwa="wczesniejsze",
-                etykieta="Ulgi z wcześniejszych lat",
+                etykieta="Ulga odliczana przed używaniem programu",
                 nazwy=_NAZWY_WCZESNIEJSZE,
             ),
             PoleWejscia(
@@ -482,16 +483,16 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
         polecenie=ZgloszenieTerminal,
         wykonaj=usluga_ulgi_firmy.zglos_ulge,
         pola=(
-            PoleWejscia(nazwa="rok", etykieta="Rok", podpowiedz="Program nie wybiera roku sam, wpisz go."),
+            PoleWejscia(nazwa="rok", etykieta="Rok podatkowy", podpowiedz="Rok, za który składasz zeznanie, na przykład 2026."),
             PoleWejscia(
                 nazwa="wspolnik_id",
                 etykieta="Wspólnik",
-                podpowiedz="Puste w jednoosobowej działalności. W spółce cywilnej wybierz wspólnika.",
+                podpowiedz="Wybierz tylko w spółce cywilnej.",
                 nieobowiazkowe=True,
                 wybory=_wybory_wspolnikow,
             ),
-            PoleWejscia(nazwa="tytul", etykieta="Powód ulgi", nazwy=_NAZWY_TYTULU_TERMINALA),
-            PoleWejscia(nazwa="wydatki", etykieta="Wydatki na terminal, z VAT nieodliczonym, w złotych z groszami"),
+            PoleWejscia(nazwa="tytul", etykieta="Podstawa ulgi", podpowiedz="Start płatności, koniec programu dopłat albo szybszy zwrot VAT.", nazwy=_NAZWY_TYTULU_TERMINALA),
+            PoleWejscia(nazwa="wydatki", etykieta="Wydatki na terminal", podpowiedz="Z VAT, którego nie odliczasz, po odjęciu zwrotów."),
             PoleWejscia(
                 nazwa="dzien_poczatku",
                 etykieta="Dzień rozpoczęcia albo zakończenia programu",
@@ -521,13 +522,14 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
             ),
             PoleWejscia(
                 nazwa="udzial_licznik",
-                etykieta="Licznik udziału w spółce",
-                podpowiedz="Puste, gdy liczysz udział ze spółki.",
+                etykieta="Udział: licznik",
+                podpowiedz="Wypełnij, gdy udział zmienił się w roku. Swój udział kosztów zapisz jako 1 i 1.",
                 nieobowiazkowe=True,
             ),
             PoleWejscia(
                 nazwa="udzial_mianownik",
-                etykieta="Mianownik udziału w spółce",
+                etykieta="Udział: mianownik",
+                podpowiedz="Wypełnij, gdy udział zmienił się w roku. Swój udział kosztów zapisz jako 1 i 1.",
                 nieobowiazkowe=True,
             ),
         ),
@@ -546,11 +548,11 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
         polecenie=ZgloszenieWot,
         wykonaj=usluga_ulgi_firmy.zglos_ulge,
         pola=(
-            PoleWejscia(nazwa="rok", etykieta="Rok", podpowiedz="Program nie wybiera roku sam, wpisz go."),
+            PoleWejscia(nazwa="rok", etykieta="Rok podatkowy", podpowiedz="Rok, za który składasz zeznanie, na przykład 2026."),
             PoleWejscia(
                 nazwa="wspolnik_id",
                 etykieta="Wspólnik",
-                podpowiedz="Puste w jednoosobowej działalności. W spółce cywilnej wybierz wspólnika.",
+                podpowiedz="Wybierz tylko w spółce cywilnej.",
                 nieobowiazkowe=True,
                 wybory=_wybory_wspolnikow,
             ),
@@ -580,13 +582,14 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
             ),
             PoleWejscia(
                 nazwa="udzial_licznik",
-                etykieta="Licznik udziału w spółce",
-                podpowiedz="Puste, gdy liczysz udział ze spółki.",
+                etykieta="Udział: licznik",
+                podpowiedz="Wypełnij, gdy udział zmienił się w roku. Swój udział kosztów zapisz jako 1 i 1.",
                 nieobowiazkowe=True,
             ),
             PoleWejscia(
                 nazwa="udzial_mianownik",
-                etykieta="Mianownik udziału w spółce",
+                etykieta="Udział: mianownik",
+                podpowiedz="Wypełnij, gdy udział zmienił się w roku. Swój udział kosztów zapisz jako 1 i 1.",
                 nieobowiazkowe=True,
             ),
         ),
@@ -605,11 +608,11 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
         polecenie=ZgloszenieRobotyzacja,
         wykonaj=usluga_ulgi_firmy.zglos_ulge,
         pola=(
-            PoleWejscia(nazwa="rok", etykieta="Rok", podpowiedz="Program nie wybiera roku sam, wpisz go."),
+            PoleWejscia(nazwa="rok", etykieta="Rok podatkowy", podpowiedz="Rok, za który składasz zeznanie, na przykład 2026."),
             PoleWejscia(
                 nazwa="wspolnik_id",
                 etykieta="Wspólnik",
-                podpowiedz="Puste w jednoosobowej działalności. W spółce cywilnej wybierz wspólnika.",
+                podpowiedz="Wybierz tylko w spółce cywilnej.",
                 nieobowiazkowe=True,
                 wybory=_wybory_wspolnikow,
             ),
@@ -625,7 +628,7 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
             ),
             PoleWejscia(
                 nazwa="zwrocone_lub_odliczone",
-                etykieta="Koszty zwrócone albo odliczone od podstawy",
+                etykieta="Zwrócone albo już odliczone", podpowiedz="Ta część nie wchodzi do ulgi.",
             ),
             PoleWejscia(
                 nazwa="w_dochodzie_zwolnionym",
@@ -633,13 +636,14 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
             ),
             PoleWejscia(
                 nazwa="udzial_licznik",
-                etykieta="Licznik udziału w spółce",
-                podpowiedz="Puste, gdy liczysz udział ze spółki.",
+                etykieta="Udział: licznik",
+                podpowiedz="Wypełnij, gdy udział zmienił się w roku. Swój udział kosztów zapisz jako 1 i 1.",
                 nieobowiazkowe=True,
             ),
             PoleWejscia(
                 nazwa="udzial_mianownik",
-                etykieta="Mianownik udziału w spółce",
+                etykieta="Udział: mianownik",
+                podpowiedz="Wypełnij, gdy udział zmienił się w roku. Swój udział kosztów zapisz jako 1 i 1.",
                 nieobowiazkowe=True,
             ),
         ),
@@ -658,11 +662,11 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
         polecenie=ZgloszenieZbyciaRobota,
         wykonaj=usluga_ulgi_firmy.zglos_ulge,
         pola=(
-            PoleWejscia(nazwa="rok", etykieta="Rok", podpowiedz="Program nie wybiera roku sam, wpisz go."),
+            PoleWejscia(nazwa="rok", etykieta="Rok podatkowy", podpowiedz="Rok, za który składasz zeznanie, na przykład 2026."),
             PoleWejscia(
                 nazwa="wspolnik_id",
                 etykieta="Wspólnik",
-                podpowiedz="Puste w jednoosobowej działalności. W spółce cywilnej wybierz wspólnika.",
+                podpowiedz="Wybierz tylko w spółce cywilnej.",
                 nieobowiazkowe=True,
                 wybory=_wybory_wspolnikow,
             ),
@@ -702,26 +706,27 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
         polecenie=ZgloszenieEkspansja,
         wykonaj=usluga_ulgi_firmy.zglos_ulge,
         pola=(
-            PoleWejscia(nazwa="rok", etykieta="Rok", podpowiedz="Program nie wybiera roku sam, wpisz go."),
+            PoleWejscia(nazwa="rok", etykieta="Rok podatkowy", podpowiedz="Rok, za który składasz zeznanie, na przykład 2026."),
             PoleWejscia(
                 nazwa="wspolnik_id",
                 etykieta="Wspólnik",
-                podpowiedz="Puste w jednoosobowej działalności. W spółce cywilnej wybierz wspólnika.",
+                podpowiedz="Wybierz tylko w spółce cywilnej.",
                 nieobowiazkowe=True,
                 wybory=_wybory_wspolnikow,
             ),
             PoleWejscia(nazwa="koszty", etykieta="Koszty zwiększenia przychodów, w złotych z groszami"),
-            PoleWejscia(nazwa="zwrocone_lub_odliczone", etykieta="Koszty zwrócone albo odliczone od podstawy"),
-            PoleWejscia(nazwa="w_dochodzie_zwolnionym", etykieta="Koszty ujęte w dochodzie zwolnionym SSE albo PSI"),
+            PoleWejscia(nazwa="zwrocone_lub_odliczone", etykieta="Zwrócone albo już odliczone", podpowiedz="Ta część nie wchodzi do ulgi."),
+            PoleWejscia(nazwa="w_dochodzie_zwolnionym", etykieta="Ujęte w dochodzie zwolnionym", podpowiedz="Koszty działalności w strefie albo z decyzją o wsparciu."),
             PoleWejscia(
                 nazwa="udzial_licznik",
-                etykieta="Licznik udziału w spółce",
-                podpowiedz="Puste, gdy liczysz udział ze spółki.",
+                etykieta="Udział: licznik",
+                podpowiedz="Wypełnij, gdy udział zmienił się w roku. Swój udział kosztów zapisz jako 1 i 1.",
                 nieobowiazkowe=True,
             ),
             PoleWejscia(
                 nazwa="udzial_mianownik",
-                etykieta="Mianownik udziału w spółce",
+                etykieta="Udział: mianownik",
+                podpowiedz="Wypełnij, gdy udział zmienił się w roku. Swój udział kosztów zapisz jako 1 i 1.",
                 nieobowiazkowe=True,
             ),
         ),
@@ -748,11 +753,11 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
             PoleWejscia(
                 nazwa="wspolnik_id",
                 etykieta="Wspólnik",
-                podpowiedz="Puste w jednoosobowej działalności. W spółce cywilnej wybierz wspólnika.",
+                podpowiedz="Wybierz tylko w spółce cywilnej.",
                 nieobowiazkowe=True,
                 wybory=_wybory_wspolnikow,
             ),
-            PoleWejscia(nazwa="wczesniejsze", etykieta="Ulgi z wcześniejszych lat", nazwy=_NAZWY_WCZESNIEJSZE),
+            PoleWejscia(nazwa="wczesniejsze", etykieta="Ulga odliczana przed używaniem programu", nazwy=_NAZWY_WCZESNIEJSZE),
             PoleWejscia(
                 nazwa="przychody_bazowe",
                 etykieta="Przychody ze sprzedaży produktów na koniec roku przed kosztami, w złotych z groszami",
@@ -789,11 +794,11 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
         polecenie=ZgloszenieSponsoring,
         wykonaj=usluga_ulgi_firmy.zglos_ulge,
         pola=(
-            PoleWejscia(nazwa="rok", etykieta="Rok", podpowiedz="Program nie wybiera roku sam, wpisz go."),
+            PoleWejscia(nazwa="rok", etykieta="Rok podatkowy", podpowiedz="Rok, za który składasz zeznanie, na przykład 2026."),
             PoleWejscia(
                 nazwa="wspolnik_id",
                 etykieta="Wspólnik",
-                podpowiedz="Puste w jednoosobowej działalności. W spółce cywilnej wybierz wspólnika.",
+                podpowiedz="Wybierz tylko w spółce cywilnej.",
                 nieobowiazkowe=True,
                 wybory=_wybory_wspolnikow,
             ),
@@ -817,13 +822,14 @@ OPERACJE_ZGLOSZEN_ULG: tuple[OperacjaZgloszenia, ...] = (
             ),
             PoleWejscia(
                 nazwa="udzial_licznik",
-                etykieta="Licznik udziału w spółce",
-                podpowiedz="Puste, gdy liczysz udział ze spółki.",
+                etykieta="Udział: licznik",
+                podpowiedz="Wypełnij, gdy udział zmienił się w roku. Swój udział kosztów zapisz jako 1 i 1.",
                 nieobowiazkowe=True,
             ),
             PoleWejscia(
                 nazwa="udzial_mianownik",
-                etykieta="Mianownik udziału w spółce",
+                etykieta="Udział: mianownik",
+                podpowiedz="Wypełnij, gdy udział zmienił się w roku. Swój udział kosztów zapisz jako 1 i 1.",
                 nieobowiazkowe=True,
             ),
         ),
@@ -894,7 +900,7 @@ OPERACJE_HISTORII_ULG: tuple[OperacjaHistorii, ...] = (
             PoleWejscia(
                 nazwa="wspolnik_id",
                 etykieta="Wspólnik",
-                podpowiedz="Puste w jednoosobowej działalności. W spółce cywilnej wybierz wspólnika.",
+                podpowiedz="Wybierz tylko w spółce cywilnej.",
                 nieobowiazkowe=True,
                 wybory=_wybory_wspolnikow,
             ),

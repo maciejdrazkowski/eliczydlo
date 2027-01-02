@@ -6,6 +6,7 @@ Dane są fikcyjne. Widok liczy się na prawdziwym kontekście z pustą bazą tes
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -18,11 +19,10 @@ from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, Opodatkowanie, O
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno, Okres
-from eliczydlo.strona.ekrany import EKRANY, StanEkranu
+from eliczydlo.strona.ekrany import StanEkranu
 from eliczydlo.strona.ekrany.ulgi import EKRANY_ULGI, EKRAN_LISTY_ZGLOSZEN
 from eliczydlo.strona.widok import Formularz, TabelaPol
 from tests.atrapy.kontekst import baza_testowa, kontekst_testowy
-from datetime import date
 
 ID = "0123456789abcdef0123456789abcdef"
 ROZPOCZECIE = date(2024, 1, 10)
@@ -109,10 +109,9 @@ def _pole(formularz: Formularz, nazwa: str):  # type: ignore[no-untyped-def]
     raise AssertionError(f"Brak pola {nazwa}")
 
 
-def test_ekrany_maja_adresy_z_opisu(przepisy: ZbiorPrzepisow) -> None:
+def test_ekrany_maja_adresy_z_opisu() -> None:
     assert tuple(e.adres for e in EKRANY_ULGI if e.adres != "/ulgi") == ADRESY_ZGLOSZEN
     assert EKRAN_LISTY_ZGLOSZEN.adres == "/ulgi"
-    assert all(e.adres in {x.adres for x in EKRANY} or True for e in EKRANY_ULGI)
 
 
 def test_lista_ma_menu_pit_61() -> None:
