@@ -1,4 +1,4 @@
-opis = "Pojazd z ewidencją, pierwszy wydatek 10.09.2026, JPK przesłany 20.10.2026, VAT-26 nie złożono: termin minął 20.10.2026, odlicza się połowę VAT."
+opis = "Pojazd z ewidencją, pierwszy wydatek 10.09.2026, JPK przesłany 20.10.2026, VAT-26 nie złożono: bez złożenia odlicza się połowę VAT, a termin nie zmienia wyniku."
 na_dzien = 2026-09-10
 brak = ["ewidencja_od", "ewidencja_do", "zlozenie_vat26"]
 
@@ -18,75 +18,34 @@ przeslanie_jpk = 2026-10-20
 id = "udzial"
 klucz = "vat.pojazd_odliczenie_udzial"
 wartosc = "0.50"
-podstawy = [3]
-
-[[fakt]]
-id = "miesiecy"
-klucz = "vat.pojazd_vat26"
-wartosc = "1"
-czesc = "miesiecy_po"
-podstawy = [2]
-
-[[fakt]]
-id = "dzien"
-klucz = "vat.pojazd_vat26"
-wartosc = "25"
-czesc = "dzien"
-podstawy = [2]
-
-[[podstawa]]
-eli = "DU/2004/535"
-jednostka = "art. 86a ust. 12"
-cytat = "w terminie do 25. dnia miesiąca następującego po miesiącu, w którym poniosą pierwszy wydatek związany z tymi pojazdami"
-
-[[podstawa]]
-eli = "DU/1997/926"
-jednostka = "art. 12 § 5"
-cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy, chyba że ustawy podatkowe stanowią inaczej."
+podstawy = [1]
 
 [[podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 86a ust. 1"
 cytat = "W przypadku wydatków związanych z pojazdami samochodowymi kwotę podatku naliczonego, o której mowa w art. 86 ust. 2, stanowi 50 % kwoty podatku:"
 
-[[podstawa]]
-eli = "DU/2004/535"
-jednostka = "art. 86a ust. 12"
-cytat = "niepóźniej jednak niż w dniu przesłania ewidencji, o której mowa w art. 109 ust. 3."
-
-[[rachunek]]
-krok = "vat.pojazd_vat26.ustawowy"
-dzialanie = "dzien_miesiaca"
-z = ["dane.pierwszy_wydatek", "fakt.miesiecy", "fakt.dzien"]
-wynik = 2026-10-25
+[[pominiete]]
+pole = "pierwszy_wydatek"
+powod = "Bez złożenia VAT-26 termin nie zmienia wyniku, więc dzień pierwszego wydatku nie wchodzi do rachunku."
 podstawy = [1]
 
-[[rachunek]]
-krok = "vat.pojazd_vat26"
-dzialanie = "nastepny_roboczy"
-z = ["krok.vat.pojazd_vat26.ustawowy"]
-wynik = 2026-10-26
-podstawy = [2]
-
-[[rachunek]]
-krok = "termin_vat26"
-dzialanie = "ustal"
-z = ["krok.vat.pojazd_vat26", "dane.przeslanie_jpk"]
-wynik = 2026-10-20
-podstawy = [4]
+[[pominiete]]
+pole = "przeslanie_jpk"
+powod = "Bez złożenia VAT-26 przesłanie JPK nie zmienia wyniku, bo termin się nie liczy."
+podstawy = [1]
 
 [[rachunek]]
 krok = "udzial"
 dzialanie = "ustal"
-z = ["dane.podstawa", "dane.dzien", "krok.termin_vat26", "fakt.udzial"]
+z = ["dane.podstawa", "dane.dzien", "fakt.udzial"]
 wynik = "0.50"
-podstawy = [3]
+podstawy = [1]
 
 [wynik]
 udzial = "0.50"
 
 [ustalenia]
-termin_vat26 = 2026-10-20
 
 [autor]
 sesja = "636-636-R11-VatPrzyklady"

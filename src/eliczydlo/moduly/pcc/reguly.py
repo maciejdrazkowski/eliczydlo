@@ -185,7 +185,7 @@ def _podatek_od_kwoty(
     *,
     podstawa_przepisy: tuple[Podstawa, ...] = (),
 ) -> Kwota:
-    # Podatek liczy się od podstawy zaokrąglonej do pełnych złotych, zgodnie z art. 63 § 1 OP. Przepis czynności wskazuje, czym jest podstawa.
+    # Podatek liczy się od podstawy zaokrąglonej do pełnych złotych, zgodnie z Ordynacją podatkową. Przepis czynności wskazuje, czym jest podstawa.
     podstawa = r.zaokraglij(
         "podstawa", "Podstawa opodatkowania", wartosc, Zaokraglenie.ZLOTY_OD_50_GR, (OP_63_1, *podstawa_przepisy)
     )
@@ -854,7 +854,7 @@ def zmiana_umowy_spolki_zoo(r: Rachunek, d: DanePcc) -> Obliczenie:
     r.ustal("zmiana_umowy", "Zmiana umowy spółki kapitałowej", True, "Za zmianę umowy spółki kapitałowej uważa się podwyższenie kapitału zakładowego i dopłaty.", (PCC_1_3_2,))
     forma = _forma(d)
     if forma is FormaUmowy.PISEMNA and rodzaj is RodzajZmiany.PODWYZSZENIE_KAPITALU:
-        # Pisemna forma podwyższenia liczy się jak S24 tylko wtedy, gdy dotychczasowa umowa przewiduje podwyższenie (art. 257 § 3 KSH).
+        # Pisemna forma podwyższenia liczy się jak S24 tylko wtedy, gdy dotychczasowa umowa przewiduje podwyższenie (art. 257 KSH).
         if d.przewidziane_w_umowie is None:
             raise Odmowa(
                 "pcc.brak_przewidzenia_w_umowie",

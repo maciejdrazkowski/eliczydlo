@@ -30,6 +30,7 @@ from eliczydlo.moduly.zus.dane_kartoteka import (
     WybierzTytul,
 )
 from eliczydlo.moduly.zus.dane_terminy import DaneChorobowego
+from eliczydlo.moduly.zus.podstawy import SUS_18AA_2
 from eliczydlo.moduly.zus.reguly_terminy import WYBOR_CHOROBOWEGO
 from eliczydlo.moduly.zus.usluga_terminy import poczatek_chorobowego
 from eliczydlo.moduly.zus.usluga_zaplata import SkutekZmiany, skutek_zmiany
@@ -411,6 +412,7 @@ def _sprawdz_rezygnacje(od: date, zgloszono: date | None) -> None:
             "Przy rezygnacji z ulgi na start ubezpieczenia nie mogą zacząć się przed zgłoszeniem.",
             "Podaj dzień zgłoszenia albo późniejszy.",
             pole="od",
+            przepisy=(SUS_18AA_2,),
         )
 
 

@@ -137,3 +137,18 @@ skladka_zdrowotna = "314.96"
 [autor]
 sesja = "621-G13-Zus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B133"
+dzien = 2027-01-02
+skrot = "841e215b5f1e78a188d50b643e73edf40234b0d324b82e5ed57ed304554b71f8"
+podstawy = ["DU/2004/2135 art. 79 ust. 1", "DU/2004/2135 art. 81 ust. 2c pkt 1–4", "DU/2004/2135 art. 81 ust. 2d", "DU/2024/1362 § 1", "DU/2017/1831 § 5 ust. 2", "DU/2024/1915 art. 4 pkt 2 lit. a", "DU/2024/1915 art. 2", "DU/2004/2135 art. 81 ust. 2zd"]
+rachunek = "Dochody od stycznia: brak wierszy, dochód 0; dochód 2025-12 = 0.00; podstawa = max(0.00; 3499.50) = 3499.50; składka = 9% × 3499.50 = 314.955, zaokrąglona do grosza: 314.96."
+
+[sprawdzenie.wynik]
+"podstawa_zdrowotna" = "3499.50"
+"skladka_zdrowotna" = "314.96"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/2135 art. 81 ust. 2zd pkt 3; DU/2024/1915 art. 4 pkt 1 lit. a. Tylko drugi rachunek podaje: DU/2004/2135 art. 81 ust. 2c pkt 1–4; DU/2004/2135 art. 81 ust. 2zd; DU/2024/1915 art. 2; DU/2024/1915 art. 4 pkt 2 lit. a."

@@ -83,3 +83,18 @@ podstawy = [1]
 [autor]
 sesja = "557-G3-PitB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B144"
+dzien = 2027-01-02
+skrot = "3b976e377010b36258fed0e0c7458a7a2a31cbfa89a76cf0b07c6383118d80e5"
+podstawy = ["DU/1991/350 art. 44 ust. 6b"]
+rachunek = "zeznanie za 2024 = 30000 <= 30000 i zeznanie za 2023 = 29999 <= 30000: oba nieprzekraczające progu; brak wyniku"
+
+[sprawdzenie.odmowa]
+kod = "pit.uproszczone_brak_dochodu"
+pole = "zlozone_rok_wczesniej"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 27 ust. 1."

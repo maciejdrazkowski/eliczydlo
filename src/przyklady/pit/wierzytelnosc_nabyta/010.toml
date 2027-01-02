@@ -53,3 +53,17 @@ podstawy = []
 [autor]
 sesja = "616-616-G10-PitZaliczki"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B144"
+dzien = 2027-01-02
+skrot = "666d1644700ff57225419eb15f7312d91aeb6577978db863412bb2a10a4ca670"
+podstawy = ["DU/1991/350 art. 24e ust. 1"]
+rachunek = "ewidencja ryczałtu: program nie ustala dochodu ani kosztów podatkowych z wierzytelności; brak wyniku"
+
+[sprawdzenie.odmowa]
+kod = "pit.ryczalt_bez_kosztow"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 24e ust. 1."

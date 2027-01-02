@@ -44,3 +44,17 @@ podstawy = [1]
 [autor]
 sesja = "615-615-G9-PitInwestycje"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B138"
+dzien = 2027-01-02
+skrot = "327f5aa10bd1e0f3045e6b9997294680f2c45e8964c9901880625128cff80288"
+podstawy = ["DU/1991/350 art. 26e ust. 1", "DU/1998/930 art. 11 ust. 1"]
+rachunek = "Ryczałt: ulga B+R nie działa przy ryczałcie; koszt PRACA 10000.00 nie wchodzi do odliczenia."
+
+[sprawdzenie.odmowa]
+kod = "pit.br_koszty_ryczalt"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 11 ust. 1."

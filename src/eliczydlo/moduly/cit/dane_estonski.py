@@ -194,8 +194,8 @@ class Swiadczenie(Enum):
 class DaneSwiadczenia:
     """Świadczenie na rzecz wspólnika albo podmiotu powiązanego, art. 28m ust. 1 pkt 2 i ust. 3.
 
-    `wartosc_rynkowa` jest potrzebna tylko przy NADWYZKA_CENY (art. 11c), a `kwota_wniesiona` tylko przy ZWROT_DOPLATY,
-    w złotych po kursie NBP z dnia wniesienia.
+    `wartosc_rynkowa` jest potrzebna tylko przy NADWYZKA_CENY (wartość rynkowa z cen transferowych),
+    a `kwota_wniesiona` tylko przy ZWROT_DOPLATY, w złotych po kursie NBP z dnia wniesienia.
     """
 
     rok_od: date

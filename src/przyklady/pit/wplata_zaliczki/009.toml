@@ -111,3 +111,21 @@ dobrowolna = "0"
 [autor]
 sesja = "334-E43-PitZaliczki"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B144"
+dzien = 2027-01-02
+skrot = "675d527e984bf2e0c46d0e978b775f03eb43bac5ef8762ff79affc3a010607b2"
+podstawy = ["DU/1991/350 art. 44 ust. 10", "DU/1991/350 art. 44 ust. 15"]
+rachunek = "okres zawieszony: zaliczka za okres 0 (ust. 10); zaległość = max(0; 1615 - 1615) = 0; do zapłaty 0; dobrowolnie 0 (zawieszenie)"
+
+[sprawdzenie.wynik]
+"wymagane" = "1615"
+"nalezna_za_okres" = "0"
+"zalegla_wczesniejsza" = "0"
+"do_zaplaty" = "0"
+"dobrowolna" = "0"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 44 ust. 6. Tylko drugi rachunek podaje: DU/1991/350 art. 44 ust. 15."

@@ -160,3 +160,20 @@ dobrowolna = "0"
 sesja = "558-G4-PitC"
 dzien = 2027-01-02
 
+[sprawdzenie]
+sesja = "B144"
+dzien = 2027-01-02
+skrot = "0aaec0ab8f477eef208aef1a151056d2e289ca056ec721cabd90d22b6e163fa1"
+podstawy = ["DU/1991/350 art. 44 ust. 3f", "DU/1991/350 art. 44 ust. 15"]
+rachunek = "wymagane = max(podatek 1900; 0) = 1900; należna za okres = 1900 - 0 = 1900; zaległość = 0; podatek - wpłaty do terminu = 1900 - 0 = 1900 > 1000, więc wpłacie podlega 1900"
+
+[sprawdzenie.wynik]
+"wymagane" = "1900"
+"nalezna_za_okres" = "1900"
+"zalegla_wczesniejsza" = "0"
+"do_zaplaty" = "1900"
+"dobrowolna" = "0"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 44 ust. 6. Tylko drugi rachunek podaje: DU/1991/350 art. 44 ust. 3f."

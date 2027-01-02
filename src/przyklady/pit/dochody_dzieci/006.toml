@@ -53,3 +53,17 @@ podstawy = []
 [autor]
 sesja = "557-G3-PitB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B138"
+dzien = 2027-01-02
+skrot = "229e38af406e0897dedad454b6bbdd72a3dce2d69a1e887b7e77a2170d70fb2c"
+podstawy = ["DU/1991/350 art. 7 ust. 1-3"]
+rachunek = "JDG na ryczałcie: PIT skalą się tu nie liczy."
+
+[sprawdzenie.odmowa]
+kod = "pit.przy_ryczalcie"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 7 ust. 1-3."

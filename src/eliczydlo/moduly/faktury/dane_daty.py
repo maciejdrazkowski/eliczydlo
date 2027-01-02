@@ -17,7 +17,7 @@ class DaneDatFaktury:
     numer_nadano: date | None
     # Dzień faktycznego otrzymania poza KSeF; None gdy nie dotyczy albo nie wiadomo.
     otrzymano_poza_ksef: date | None
-    # Nabywca z art. 106gb ust. 4, z którym uzgodniono inny sposób udostępnienia faktury.
+    # Nabywca, z którym uzgodniono inny sposób udostępnienia faktury.
     nabywca_ust4: bool
     # Komunikat o awarii zamieszczono po wystawieniu faktury offline24, w terminie jej dosłania.
     awaria_po_wystawieniu: bool

@@ -77,3 +77,17 @@ doliczenie = "5000.00"
 [autor]
 sesja = "557-G3-PitB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B138"
+dzien = 2027-01-02
+skrot = "e92eee4e8d6bef44a077ee3510a9086a5cd91f0fd5b92657ae42d2584da5e5e3"
+podstawy = ["DU/1991/350 art. 7 ust. 1-3"]
+rachunek = "odrębne rozliczenie małżonków: 10000.00 / 2 = 5000.00 (art. 7 ust. 2)"
+
+[sprawdzenie.wynik]
+"doliczenie" = "5000.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 7 ust. 1; DU/1991/350 art. 7 ust. 2. Tylko drugi rachunek podaje: DU/1991/350 art. 7 ust. 1-3."

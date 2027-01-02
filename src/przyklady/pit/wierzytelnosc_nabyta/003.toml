@@ -67,3 +67,14 @@ podstawy = [1]
 [autor]
 sesja = "331-E40-PitWaluty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B144"
+dzien = 2027-01-02
+skrot = "d4b1552b5e3522e937209a8003c24c5f86d1f59e9d11562b2666e73100297a59"
+podstawy = ["DU/1991/350 art. 24e ust. 1"]
+rachunek = "nabycie PAKIET, liczba 99 < 100: transakcja nie jest pakietem wierzytelności; brak wyniku"
+
+[sprawdzenie.odmowa]
+kod = "pit.pakiet_za_maly"
+pole = "liczba"

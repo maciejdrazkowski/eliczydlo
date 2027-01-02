@@ -18,7 +18,7 @@ class RodzajStawki(Enum):
 
 
 class PowodBezOdsetek(Enum):
-    # Każdy powód odpowiada jednemu punktowi art. 54 § 1 albo przepisowi wykonawczemu, który wyłącza odsetki.
+    # Każdy powód odpowiada jednemu punktowi art. 54 albo przepisowi wykonawczemu, który wyłącza odsetki.
     ZABEZPIECZENIE = auto()
     ODWOLANIE = auto()
     DECYZJA_ODWOLAWCZA = auto()

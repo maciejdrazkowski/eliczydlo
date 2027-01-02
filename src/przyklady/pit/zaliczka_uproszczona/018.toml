@@ -62,3 +62,17 @@ podstawy = []
 [autor]
 sesja = "616-616-G10-PitZaliczki"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B144"
+dzien = 2027-01-02
+skrot = "5a0cb92dff648fd49dec6a64b834d55f1f83e3e09ce2bf309bca687683734a18"
+podstawy = ["DU/1991/350 art. 44 ust. 6b"]
+rachunek = "JDG na ryczałcie: nie ma podatku od dochodu, więc zaliczka uproszczona z art. 44 nie dotyczy; brak wyniku"
+
+[sprawdzenie.odmowa]
+kod = "pit.przy_ryczalcie"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 44 ust. 6b."

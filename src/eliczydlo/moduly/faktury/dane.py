@@ -34,7 +34,7 @@ class Wylaczenie(Enum):
     PROCEDURA_SZCZEGOLNA = auto()
     # Art. 106ga ust. 2 pkt 4: nabywca to osoba fizyczna nieprowadząca działalności.
     NABYWCA_OSOBA_PRYWATNA = auto()
-    # Art. 106ga ust. 2 pkt 6: zwolnienie z art. 113a ust. 1.
+    # Art. 106ga ust. 2 pkt 6: zwolnienie z VAT, które wyłącza fakturę ustrukturyzowaną.
     ZWOLNIENIE_113A = auto()
     AUTOSTRADA = auto()
     BILET = auto()

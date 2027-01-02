@@ -523,6 +523,52 @@ def test_zmiana_bez_zakupu_odmawia_i_nic_nie_zapisuje(k: Kontekst) -> None:
     assert _liczby_zmiany(k.conn) == przed
 
 
+def test_zmiana_przed_nabyciem_odmawia_a_po_nabyciu_liczy_korekte(k: Kontekst) -> None:
+    # Przykład z recenzji: zakup 05.2027. Zmiana z 30.09.2026 to odmowa z polem daty; 30.09.2027 daje 10 733,33 zł.
+    pojazd = _pojazd(k, podstawa=PodstawaPelnego.BRAK)
+    _zakup(k, pojazd, Okres.miesiac(2027, 5), Decimal("23000"))
+    with pytest.raises(Odmowa) as blad:
+        usluga.zmien_przeznaczenie(
+            k,
+            ZmienPrzeznaczenie(pojazd_id=pojazd, zmiana=Zmiana.NA_FIRMOWE, dzien=date(2026, 9, 30), wartosc_poczatkowa=Decimal("80000")),
+        )
+    assert blad.value.kod == "vat.zmiana_przed_nabyciem"
+    assert blad.value.pole == "dzien"
+    assert _k44(k.conn) == []
+    usluga.zmien_przeznaczenie(
+        k,
+        ZmienPrzeznaczenie(pojazd_id=pojazd, zmiana=Zmiana.NA_FIRMOWE, dzien=date(2027, 9, 30), wartosc_poczatkowa=Decimal("80000")),
+    )
+    assert _k44(k.conn) == [1073333]
+
+
+def test_zmiana_firmowe_potem_sprzedaz_liczy_udzial_po_pierwszej_zmianie(k: Kontekst) -> None:
+    # Przykład z recenzji (r098 W3): zakup 01.2027 za 27 600 zł, NA_FIRMOWE 10.07.2027 daje 12 420 zł,
+    # a sprzedaż 05.09.2027 ma dopisać 0, bo udział już wynosi 1.
+    pojazd = _pojazd(k, podstawa=PodstawaPelnego.BRAK)
+    _zakup(k, pojazd, Okres.miesiac(2027, 1), Decimal("27600"))
+    usluga.zmien_przeznaczenie(
+        k,
+        ZmienPrzeznaczenie(pojazd_id=pojazd, zmiana=Zmiana.NA_FIRMOWE, dzien=date(2027, 7, 10), wartosc_poczatkowa=Decimal("80000")),
+    )
+    usluga.zmien_przeznaczenie(
+        k,
+        ZmienPrzeznaczenie(pojazd_id=pojazd, zmiana=Zmiana.SPRZEDAZ, dzien=date(2027, 9, 5), wartosc_poczatkowa=Decimal("80000")),
+    )
+    assert _k44(k.conn) == [1242000]
+
+
+def test_starszy_samochod_bez_wersji_terminu_nie_blokuje_listy_ani_zapisu(k: Kontekst) -> None:
+    # Wydatek z 10.05.2023 jest sprzed wersji terminu VAT-26 (od 26.08.2026). Bez złożenia termin nie jest potrzebny.
+    stary = _pojazd(k, podstawa=PodstawaPelnego.EWIDENCJA, pierwszy=date(2023, 5, 10), nr="WA00001")
+    nowy = _pojazd(k, podstawa=PodstawaPelnego.BRAK, nr="WA00002")
+    udzialy = {pozycja.id: pozycja.udzial for pozycja in usluga.pojazdy(k, date(2027, 1, 2))}
+    assert udzialy == {stary: Decimal("0.5"), nowy: Decimal("0.5")}
+    # Zapis VAT-26 nie odmawia: termin dla tego wydatku nieznany, więc nie ma oceny spóźnienia.
+    assert usluga.zapisz_vat26(k, ZapiszVat26(pojazd_id=stary, dzien=date(2027, 1, 20))) is None
+    assert k.conn.execute("SELECT data_vat26 FROM vat_pojazd WHERE id = ?", (stary,)).fetchone()[0] == "2027-01-20"
+
+
 def _k44(conn: Connection) -> list[int]:
     # Kwoty K_44 w groszach, w kolejności wpisów, tak jak je zapisała korekta i jej storno.
     return [wiersz[0] for wiersz in conn.execute("SELECT kwota_gr FROM vat_wpis_kwota WHERE pole = 'K_44' ORDER BY wpis_id")]

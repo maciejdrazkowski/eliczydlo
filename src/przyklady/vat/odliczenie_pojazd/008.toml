@@ -14,20 +14,6 @@ dzien = 2026-10-01
 pierwszy_wydatek = 2026-09-10
 zlozenie_vat26 = 2026-10-27
 
-[[fakt]]
-id = "miesiecy"
-klucz = "vat.pojazd_vat26"
-wartosc = "1"
-czesc = "miesiecy_po"
-podstawy = [2]
-
-[[fakt]]
-id = "dzien"
-klucz = "vat.pojazd_vat26"
-wartosc = "25"
-czesc = "dzien"
-podstawy = [2]
-
 [[podstawa]]
 eli = "DU/2004/535"
 jednostka = "art. 86a ust. 4 pkt 1"
@@ -35,79 +21,31 @@ cytat = "sposób wykorzystywania tych pojazdów przez podatnika, zwłaszcza okre
 
 [[podstawa]]
 eli = "DU/2004/535"
-jednostka = "art. 86a ust. 12"
-cytat = "w terminie do 25. dnia miesiąca następującego po miesiącu, w którym poniosą pierwszy wydatek związany z tymi pojazdami"
-
-[[podstawa]]
-eli = "DU/2004/535"
 jednostka = "art. 86a ust. 13"
 cytat = "W przypadku niezłożenia w terminie informacji, o której mowa w ust. 12, uznaje się, że pojazd samochodowy jest wykorzystywany wyłącznie do działalności gospodarczej podatnika dopiero od pierwszego dnia miesiąca, w którym podatnik złoży tę informację."
 
-[[podstawa]]
-eli = "DU/1997/926"
-jednostka = "art. 12 § 5"
-cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy, chyba że ustawy podatkowe stanowią inaczej."
-
-[[rachunek]]
-krok = "vat.pojazd_vat26.ustawowy"
-dzialanie = "dzien_miesiaca"
-z = ["dane.pierwszy_wydatek", "fakt.miesiecy", "fakt.dzien"]
-wynik = 2026-10-25
+[[pominiete]]
+pole = "pierwszy_wydatek"
+powod = "Od pierwszego dnia miesiąca złożenia wynik jest pełny niezależnie od terminu, więc dzień wydatku nie wchodzi do rachunku."
 podstawy = [2]
 
-[[rachunek]]
-krok = "vat.pojazd_vat26"
-dzialanie = "nastepny_roboczy"
-z = ["krok.vat.pojazd_vat26.ustawowy"]
-wynik = 2026-10-26
-podstawy = [4]
-
-[[rachunek]]
-krok = "termin_vat26"
-dzialanie = "ustal"
-z = ["krok.vat.pojazd_vat26"]
-wynik = 2026-10-26
+[[pominiete]]
+pole = "przeslanie_jpk"
+powod = "Przesłanie JPK nie wchodzi do rachunku, bo od pierwszego dnia miesiąca złożenia termin nie ma znaczenia."
 podstawy = [2]
-
-[[rachunek]]
-krok = "pelne_od"
-dzialanie = "ustal"
-z = ["dane.zlozenie_vat26"]
-wynik = 2026-10-01
-podstawy = [3]
 
 [[rachunek]]
 krok = "udzial"
 dzialanie = "ustal"
-z = ["dane.podstawa", "dane.dzien", "krok.pelne_od"]
+z = ["dane.podstawa", "dane.dzien", "dane.zlozenie_vat26"]
 wynik = "1"
-podstawy = [1]
+podstawy = [1, 2]
 
 [wynik]
 udzial = "1"
 
 [ustalenia]
-termin_vat26 = 2026-10-26
-pelne_od = 2026-10-01
 
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B96"
-dzien = 2027-01-02
-skrot = "17e29f3543f0ad80328e5db0a0750248e0c74ed0e1488d346696992980f8d93c"
-podstawy = ["DU/2004/535 art. 86a ust. 13", "DU/1997/926 art. 12 § 5"]
-rachunek = "VAT-26 z 2026-10-27 jest po terminie: pełny udział od 2026-10-01 (ust. 13); dzień wydatku 2026-10-01 to pelne_od, więc udział 1."
-
-[sprawdzenie.wynik]
-"udzial" = "1"
-
-[sprawdzenie.ustalenia]
-"termin_vat26" = 2026-10-26
-"pelne_od" = 2026-10-01
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 86a ust. 12; DU/2004/535 art. 86a ust. 4 pkt 1."

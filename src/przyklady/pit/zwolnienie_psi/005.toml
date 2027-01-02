@@ -139,3 +139,18 @@ podstawy = [4]
 [autor]
 sesja = "332-E41-PitZwolnienia"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B149"
+dzien = 2027-01-02
+skrot = "10d3bd09443bae6574ef0797a980ff09b96114da5c26711cfac87f76ebb3f21f"
+podstawy = ["DU/1991/350 art. 21 ust. 1 pkt 63b", "DU/2018/1162 art. 13 ust. 3 (tekst DU/2025/469)", "DU/2026/1542 art. 1 pkt 5 lit. b", "DU/1991/350 art. 21 ust. 5aa", "DU/2026/1542 art. 26 ust. 1"]
+rachunek = "odmowa pit.psi_zly_czas: kwoty nie liczone"
+
+[sprawdzenie.odmowa]
+kod = "pit.psi_zly_czas"
+pole = "dzien_konca"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2025/469 art. 19. Tylko drugi rachunek podaje: DU/2018/1162 art. 13 ust. 3 (tekst DU/2025/469)."

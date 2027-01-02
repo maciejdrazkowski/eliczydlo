@@ -29,7 +29,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "faktury.nie_osoba_fizyczna",
 )
 
-# Gdy() bez warunku: obowiązek dotyczy każdej formy i księgi. Zwolnienie z art. 113a jest wyłączeniem, a nie wejściem.
+# Gdy() bez warunku: obowiązek dotyczy każdej formy i księgi. Zwolnienie z VAT jest wyłączeniem, a nie wejściem.
 SPOSOB = Wybor(
     klucz="faktury.sposob_wystawienia",
     od=OD,

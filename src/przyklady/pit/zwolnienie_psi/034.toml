@@ -272,3 +272,19 @@ dochod_zwolniony = "100000.00"
 [autor]
 sesja = "615-615-G9-PitInwestycje"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B149"
+dzien = 2027-01-02
+skrot = "fd95394324efa1afeed5b9338dbfadcc1f306f94976e0e54b028363dd15bdc84"
+podstawy = ["DU/1991/350 art. 21 ust. 1 pkt 63b", "DU/2018/1162 art. 13 ust. 3 (tekst DU/2025/469)", "DU/2026/1542 art. 24 ust. 1", "DU/2026/1542 art. 26 ust. 3"]
+rachunek = "300000.00 - 200000.00 = 100000.00"
+
+[sprawdzenie.wynik]
+"przychod" = "300000.00"
+"koszty" = "200000.00"
+"dochod_zwolniony" = "100000.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2018/1162 art. 13 ust. 3; DU/2025/469 art. 19; DU/2026/1542 art. 26 ust. 1. Tylko drugi rachunek podaje: DU/2018/1162 art. 13 ust. 3 (tekst DU/2025/469); DU/2026/1542 art. 24 ust. 1; DU/2026/1542 art. 26 ust. 3."

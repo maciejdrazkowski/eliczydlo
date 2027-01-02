@@ -54,3 +54,17 @@ podstawy = []
 [autor]
 sesja = "616-616-G10-PitZaliczki"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B144"
+dzien = 2027-01-02
+skrot = "86e1def414df3de554a372631eeedbbbb7b235197f98cc8d21677f45e6660122"
+podstawy = ["DU/1991/350 art. 44 ust. 1"]
+rachunek = "spółka z o.o. opodatkowana CIT, nie PIT: zaliczek PIT za okres się tu nie liczy; brak wyniku"
+
+[sprawdzenie.odmowa]
+kod = "pit.podatnik_nie_osoba"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 44 ust. 1."

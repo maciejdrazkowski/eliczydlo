@@ -8,6 +8,8 @@ SUS_18_8 = Podstawa("DU/1998/887", "art. 18 ust. 8")
 SUS_18_8A = Podstawa("DU/1998/887", "art. 18 ust. 8a")
 SUS_18A_1 = Podstawa("DU/1998/887", "art. 18a ust. 1")
 SUS_18A_2_PKT1 = Podstawa("DU/1998/887", "art. 18a ust. 2 pkt 1")
+# Rezygnacja z ulgi na start: objęcie ubezpieczeniami następuje od dnia wskazanego we wniosku, nie wcześniej niż dnia zgłoszenia.
+SUS_18AA_2 = Podstawa("DU/1998/887", "art. 18aa ust. 2")
 SUS_18C_1 = Podstawa("DU/1998/887", "art. 18c ust. 1")
 SUS_18C_2 = Podstawa("DU/1998/887", "art. 18c ust. 2")
 SUS_18C_3 = Podstawa("DU/1998/887", "art. 18c ust. 3")

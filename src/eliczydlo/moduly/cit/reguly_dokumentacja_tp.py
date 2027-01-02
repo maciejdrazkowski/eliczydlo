@@ -125,7 +125,7 @@ def _klucz(t: TransakcjaTp) -> _Klucz:
 
 def _sumy(transakcje: tuple[TransakcjaTp, ...]) -> dict[_Klucz, Decimal]:
     # Wartość jednorodnej transakcji to suma wszystkich dokumentów, bez względu na ich liczbę (art. 11k ust. 4).
-    # Transakcja zwolniona z art. 11n nie wchodzi do sumy (art. 11l ust. 3). Niepowiązana spoza raju nie jest kontrolowana.
+    # Transakcja powiązana i zwolniona z dokumentacji nie wchodzi do sumy. Niepowiązana spoza raju nie jest kontrolowana.
     sumy: dict[_Klucz, Decimal] = {}
     for t in transakcje:
         if (t.powiazany or t.raj is True) and not (t.powiazany and t.zwolnienie):

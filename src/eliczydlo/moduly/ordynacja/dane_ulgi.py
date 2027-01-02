@@ -42,7 +42,7 @@ class DaneRodzajuStawki:
     nalezna: Decimal | None
     # Dzień po terminie płatności; na ten dzień czyta się płacę minimalną.
     dzien_po_terminie: date
-    # Dodatkowe zobowiązanie z art. 112b albo 112c ustawy o VAT wyłącza art. 56b w VAT (art. 56ba).
+    # Dodatkowe zobowiązanie z ustawy o VAT wyłącza art. 56b w VAT (art. 56ba).
     sankcja_vat: bool
     # True dla zaległości w podatku akcyzowym, która wchodzi w art. 56b; art. 56ba jej nie wyłącza.
     podatek_akcyzowy: bool = False

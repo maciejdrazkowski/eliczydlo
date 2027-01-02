@@ -268,6 +268,72 @@ def test_status_czynny_kwartalnie_po_rejestracji_odmawia(kontekst: Kontekst) -> 
     assert blad.value.pole == "czestotliwosc"
 
 
+def _czynna_od(kontekst: Kontekst, rejestracja: date, koniec_zwolnienia: date | None) -> Kontekst:
+    # Status VAT zapisuje się przez `zmien_status_vat`, bo to z profilu VAT czyta `_metoda_kasowa`.
+    # Gdy `koniec_zwolnienia` to None, firma nie ma historii przed rejestracją (czynna od sprzed programu).
+    if koniec_zwolnienia is not None:
+        zmien_status_vat(
+            kontekst,
+            ZmianaStatusu(status=StatusRejestracji.ZWOLNIONY, od=date(2025, 1, 1), czestotliwosc=None, podstawa="Zgłoszenie"),
+        )
+    zmien_status_vat(
+        kontekst,
+        ZmianaStatusu(
+            status=StatusRejestracji.CZYNNY,
+            od=rejestracja,
+            czestotliwosc=Czestotliwosc.MIESIECZNA,
+            podstawa="Zgłoszenie",
+        ),
+    )
+    return kontekst
+
+
+def test_kwartal_przed_uplywem_12_miesiecy_od_rejestracji_odmawia(kontekst: Kontekst) -> None:
+    # Rejestracja 14.06.2027 r.: kwartał od 1.07.2027 r. wypada przed 1.06.2028 r., czyli przed upływem 12 miesięcy (art. 99 ust. 3a pkt 1).
+    k = _czynna_od(kontekst, date(2027, 6, 14), date(2027, 6, 13))
+    with pytest.raises(Odmowa) as blad:
+        zmien_status_vat(
+            k,
+            ZmianaStatusu(
+                status=StatusRejestracji.CZYNNY,
+                od=date(2027, 7, 1),
+                czestotliwosc=Czestotliwosc.KWARTALNA,
+                podstawa="Zgłoszenie",
+            ),
+        )
+    assert blad.value.kod == "vat.kwartal_po_rejestracji"
+
+
+def test_kwartal_po_uplywie_12_miesiecy_od_rejestracji_przechodzi(kontekst: Kontekst) -> None:
+    # Rejestracja 14.06.2026 r.: od 1.06.2027 r. przepisy o kwartałach już nie obowiązują, więc zmiana od 1.07.2027 r. przechodzi.
+    k = _czynna_od(kontekst, date(2026, 6, 14), date(2026, 6, 13))
+    wynik = zmien_status_vat(
+        k,
+        ZmianaStatusu(
+            status=StatusRejestracji.CZYNNY,
+            od=date(2027, 7, 1),
+            czestotliwosc=Czestotliwosc.KWARTALNA,
+            podstawa="Zgłoszenie",
+        ),
+    )
+    assert wynik.od == date(2027, 7, 1)
+
+
+def test_kwartal_bez_znanego_dnia_rejestracji_nie_blokuje(kontekst: Kontekst) -> None:
+    # Historia zaczyna się od okna czynnego, więc dnia rejestracji nie znamy i program nie odmawia.
+    k = _czynna_od(kontekst, date(2027, 6, 14), None)
+    wynik = zmien_status_vat(
+        k,
+        ZmianaStatusu(
+            status=StatusRejestracji.CZYNNY,
+            od=date(2027, 7, 1),
+            czestotliwosc=Czestotliwosc.KWARTALNA,
+            podstawa="Zgłoszenie",
+        ),
+    )
+    assert wynik.od == date(2027, 7, 1)
+
+
 def test_status_czynny_bez_czestotliwosci_odmawia(kontekst: Kontekst) -> None:
     with pytest.raises(Odmowa) as blad:
         zmien_status_vat(

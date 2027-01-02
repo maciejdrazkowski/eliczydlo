@@ -29,7 +29,7 @@ from eliczydlo.moduly.vat.dane_pojazd import (
 )
 from eliczydlo.moduly.vat.dane_wpis import KwotaPola, NowyWpis, PrawoOdliczenia, RodzajWpisu
 from eliczydlo.moduly.vat.podstawy import VAT_86A_5_1, VAT_86A_5_2A, VAT_86A_5_2B
-from eliczydlo.moduly.vat.reguly_pojazd import WYBOR_KOREKTA, WYBOR_ODLICZENIE, termin_vat26
+from eliczydlo.moduly.vat.reguly_pojazd import WYBOR_KOREKTA, WYBOR_ODLICZENIE, termin_vat26, zmiana_przed_nabyciem
 from eliczydlo.silnik import dziennik
 from eliczydlo.silnik.firma import StatusVat
 from eliczydlo.silnik.kontekst import Kontekst
@@ -215,15 +215,19 @@ def zapisz_pojazd(k: Kontekst, z: ZapiszPojazd) -> int:
     return numer
 
 
-def zapisz_vat26(k: Kontekst, z: ZapiszVat26) -> bool:
-    # Zwraca, czy złożenie jest po terminie. Wtedy zdanie dla użytkownika proponuje zmianę od miesiąca złożenia.
+def zapisz_vat26(k: Kontekst, z: ZapiszVat26) -> bool | None:
+    # Zwraca, czy złożenie jest po terminie, a None, gdy dla dnia wydatku nie ma wersji terminu. Zapis przechodzi w obu przypadkach.
     wiersz = _wiersz(k, z.pojazd_id)
-    spozniony = False
+    spozniony: bool | None = False
     if wiersz.pierwszy_wydatek is not None:
         przeslanie = baza.przeslanie_jpk(
             k.conn, Okres.miesiac(wiersz.pierwszy_wydatek.year, wiersz.pierwszy_wydatek.month)
         )
-        spozniony = z.dzien > termin_vat26(k.przepisy, wiersz.pierwszy_wydatek, przeslanie)
+        try:
+            spozniony = z.dzien > termin_vat26(k.przepisy, wiersz.pierwszy_wydatek, przeslanie)
+        except Odmowa:
+            # Starszy samochód bez wersji terminu: program nie zgaduje terminu, więc zapisuje złożenie bez oceny.
+            spozniony = None
     with transakcja(k.conn):
         baza.ustaw_vat26(k.conn, z.pojazd_id, z.dzien)
         po = baza.wiersz(k.conn, z.pojazd_id)
@@ -241,12 +245,16 @@ def zmien_przeznaczenie(k: Kontekst, z: ZmienPrzeznaczenie) -> int:
             "Najpierw zapisz zakup pojazdu.",
             pole="pojazd_id",
         )
+    miesiac_zmiany = Okres.miesiac(z.dzien.year, z.dzien.month)
+    if miesiac_zmiany.od < zakup.okres.od:
+        # Pole `dzien` to pole formularza zmiany; reguła korekty podaje pole `miesiac_zmiany` dla swojego formularza.
+        raise zmiana_przed_nabyciem("dzien")
     dane = DaneKorektyPojazdu(
         zmiana=z.zmiana,
         podatek=zakup.podatek,
         wartosc_poczatkowa=z.wartosc_poczatkowa,
         miesiac_nabycia=zakup.okres,
-        miesiac_zmiany=Okres.miesiac(z.dzien.year, z.dzien.month),
+        miesiac_zmiany=miesiac_zmiany,
         udzial_przed=_udzial_przed(k, z.pojazd_id, zakup.udzial),
         proporcja=Decimal(1) if zakup.proporcja is None else zakup.proporcja,
     )

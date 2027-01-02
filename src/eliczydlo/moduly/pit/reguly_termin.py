@@ -111,7 +111,7 @@ def _termin_korekty_opp(r: Rachunek, ostatni: date, dzien_terminu: date) -> None
 
 
 def przesun_roboczy(dzien: date) -> date:
-    # Art. 12 § 5 Ordynacji: termin przypadający na sobotę albo dzień wolny kończy się następnego dnia roboczego.
+    # Termin przypadający na sobotę albo dzień wolny kończy się następnego dnia roboczego, jak w Ordynacji podatkowej.
     return przesun(dzien, Przesuniecie.NASTEPNY_ROBOCZY)
 
 

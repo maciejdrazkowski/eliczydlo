@@ -82,3 +82,18 @@ wykazac_w_zeznaniu = true
 [autor]
 sesja = "558-G4-PitC"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B144"
+dzien = 2027-01-02
+skrot = "c0354413f7f02aeefcf2b88bca8a6b2b4207e4cb6868ffda56ee42533e5ac0d1"
+podstawy = ["DU/1991/350 art. 44 ust. 3h", "DU/1991/350 art. 5a pkt 20", "DU/1991/350 art. 44 ust. 3i"]
+rachunek = "limit = 2 000 000 EUR x 4,2585 = 8 517 000 zł; sprzedaż 1 000 000 zł <= limit, więc mały podatnik"
+
+[sprawdzenie.ustalenia]
+"kwartalne_dozwolone" = true
+"wykazac_w_zeznaniu" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 44 ust. 3g. Tylko drugi rachunek podaje: DU/1991/350 art. 44 ust. 3h."

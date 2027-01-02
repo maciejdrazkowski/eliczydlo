@@ -17,7 +17,7 @@ class ZrodloInformacji(Enum):
     STOSUNEK_PRACY = "stosunek_pracy"
     DZIALALNOSC_OSOBISTA = "dzialalnosc_osobista"
     EMERYTURA_RENTA = "emerytura_renta"
-    # Zasiłki z ubezpieczenia społecznego są wprost w art. 20 ust. 1, więc nie mają osobnego źródła.
+    # Zasiłki z ubezpieczenia społecznego są wprost wymienione w ustawie, więc nie mają osobnego źródła.
     INNE_ZRODLA = "inne_zrodla"
 
 

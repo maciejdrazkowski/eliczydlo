@@ -49,3 +49,18 @@ podstawy = []
 [autor]
 sesja = "331-E40-PitWaluty"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B144"
+dzien = 2027-01-02
+skrot = "242fed860c810393af3e1453346e0e91be1c1ead68803d8cdfc2f96c092008d5"
+podstawy = ["DU/1991/350 art. 24e ust. 2"]
+rachunek = "przychód z wierzytelności -1.00 jest ujemny; brak wyniku"
+
+[sprawdzenie.odmowa]
+kod = "pit.kwota_ujemna"
+pole = "przychod_okresu"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 24e ust. 2."

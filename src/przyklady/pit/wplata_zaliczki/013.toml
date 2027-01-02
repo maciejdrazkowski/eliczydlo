@@ -54,3 +54,17 @@ podstawy = []
 [autor]
 sesja = "616-616-G10-PitZaliczki"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B144"
+dzien = 2027-01-02
+skrot = "2879304278a036da95c1d77e5c1be2ca8a4f639cd859ecae7ee554344b5640f0"
+podstawy = ["DU/1991/350 art. 44 ust. 1 pkt 1"]
+rachunek = "JDG na ryczałcie ewidencjonowanym: art. 44 ust. 1 pkt 1 dotyczy działalności z art. 14, nie ma podatku od dochodu do zaliczkowania; brak wyniku"
+
+[sprawdzenie.odmowa]
+kod = "pit.przy_ryczalcie"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 44 ust. 1 pkt 1."

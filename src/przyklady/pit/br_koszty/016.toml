@@ -39,3 +39,17 @@ podstawy = []
 [autor]
 sesja = "615-615-G9-PitInwestycje"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B138"
+dzien = 2027-01-02
+skrot = "1b8320d24b65adf740ac3e750edbbc46ae55e46edde6f0ad274a22e417d68934"
+podstawy = ["DU/1991/350 art. 26e ust. 1"]
+rachunek = "Spółka z o.o. (CIT): ulga B+R z art. 26e jest dla osób fizycznych (koszt PRACA 10000.00)."
+
+[sprawdzenie.odmowa]
+kod = "pit.br_koszty_spolka"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 26e ust. 1."

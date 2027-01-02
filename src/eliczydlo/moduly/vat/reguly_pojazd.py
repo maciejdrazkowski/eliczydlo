@@ -45,6 +45,17 @@ KODY_ODMOW: tuple[str, ...] = (
 )
 
 
+def zmiana_przed_nabyciem(pole: str) -> Odmowa:
+    # Zmiana przed miesiącem nabycia nie ma czego korygować. Pole to dzień w formularzu, który podaje datę.
+    return Odmowa(
+        kod="vat.zmiana_przed_nabyciem",
+        komunikat="Zmiana przeznaczenia jest przed miesiącem nabycia pojazdu.",
+        co_dalej="Podaj dzień zmiany w miesiącu nabycia albo później.",
+        pole=pole,
+        przepisy=(VAT_90B_1,),
+    )
+
+
 def termin_vat26_z_jpk(termin: date, przeslanie_jpk: date | None) -> date:
     # Termin VAT-26 nie może być późniejszy niż dzień przesłania ewidencji, więc wygrywa wcześniejsza data.
     if przeslanie_jpk is not None and przeslanie_jpk < termin:
@@ -141,13 +152,7 @@ def korekta_pojazd(r: Rachunek, d: DaneKorektyPojazdu) -> Obliczenie:
     ) + 1
     if numer_int < 1:
         # Zmiana przed miesiącem nabycia nie ma czego korygujć, a numer miesiąca byłby ujemny i zawyżyłby korektę.
-        raise Odmowa(
-            kod="vat.zmiana_przed_nabyciem",
-            komunikat="Zmiana przeznaczenia jest przed miesiącem nabycia pojazdu.",
-            co_dalej="Podaj dzień zmiany w miesiącu nabycia albo później.",
-            pole="miesiac_zmiany",
-            przepisy=(VAT_90B_1,),
-        )
+        raise zmiana_przed_nabyciem("miesiac_zmiany")
     numer = r.dana("numer_miesiaca", "Numer miesiąca zmiany", Decimal(numer_int), Jednostka.MIESIACE)
     wartosc = r.dana("wartosc_poczatkowa", "Wartość początkowa pojazdu", d.wartosc_poczatkowa, Jednostka.ZL)
     prog = r.przepis(KLUCZ_PROG_SRODKA)
