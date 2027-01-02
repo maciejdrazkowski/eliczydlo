@@ -1,0 +1,63 @@
+opis = "Rok po zmianie od 1 stycznia 2026 do 31 stycznia 2027, trzynaście miesięcy: poprawny."
+na_dzien = 2027-01-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "PO_ZMIANIE"
+
+[dane.okres]
+od = 2026-01-01
+do = 2027-01-31
+
+[[fakt]]
+id = "rok_miesiace"
+klucz = "cit.rok_podatkowy_miesiace"
+wartosc = "12"
+podstawy = [1, 2]
+
+[[fakt]]
+id = "rok_max"
+klucz = "cit.rok_po_zmianie_max_miesiecy"
+wartosc = "23"
+podstawy = [3]
+
+[[rachunek]]
+krok = "dlugosc_roku"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.okres.od", "dane.okres.do", "fakt.rok_miesiace", "fakt.rok_max"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "rok_poprawny"
+dzialanie = "ustal"
+z = ["krok.dlugosc_roku"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+rok_poprawny = true
+
+[autor]
+sesja = "303-E23-CitEst4"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 8 ust. 1"
+cytat = "wówczas rokiem podatkowym jest okres kolejnych dwunastu miesięcy kalendarzowych"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 8 ust. 2"
+cytat = "niedłużej jednak niż dwanaście kolejnych miesięcy kalendarzowych"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 8 ust. 3"
+cytat = "Okres ten nie może być krótszy niż dwanaście i dłuższy niż dwadzieścia trzy kolejne miesiące kalendarzowe."

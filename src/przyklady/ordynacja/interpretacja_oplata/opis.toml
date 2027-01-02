@@ -1,0 +1,16 @@
+pytanie = "Ile wynosi opłata za wniosek o interpretację indywidualną i do kiedy ją wpłacić? Stan liczy się na dzień złożenia wniosku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+zlozono = "dzień złożenia wniosku"
+stany_faktyczne = "liczba odrębnych stanów faktycznych albo zdarzeń przyszłych we wniosku"
+
+[kwoty]
+oplata_razem = "opłata za wniosek: 40 zł za każdy odrębny stan faktyczny"
+
+[ustalenia]
+"ordynacja.interpretacja_oplata_termin" = "ostatni dzień wpłaty opłaty, po przesunięciu z dnia wolnego"
+
+[odmowy]
+"ordynacja.brak_stanow" = "wniosek nie ma żadnego stanu faktycznego"
+"przepisy.brak_reguly" = "wniosek złożono przed 21.04.2026, więc opłata z tej nowelizacji na ten dzień nie obowiązuje"

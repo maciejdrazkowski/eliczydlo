@@ -1,0 +1,37 @@
+opis = "Pismo wręczone do rąk 14.12.2026 uznaje się za doręczone tego samego dnia."
+na_dzien = 2026-12-14
+brak = ["odebrano"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+sposob = "DO_RAK"
+zdarzenie = 2026-12-14
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 148 § 1"
+cytat = "pisma doręcza się pod adresem miejsca ich zamieszkania albo pod adresem do doręczeń w kraju"
+
+[[rachunek]]
+krok = "doreczono"
+dzialanie = "przyjmij"
+z = ["dane.zdarzenie"]
+wynik = 2026-12-14
+podstawy = [1]
+
+[[pominiete]]
+pole = "sposob"
+powod = "w tym przykładzie DO_RAK: doręczenie z dnia wręczenia, bez awiza"
+podstawy = []
+
+[ustalenia]
+doreczono = 2026-12-14
+
+[autor]
+sesja = "321-E32-OrdA"
+dzien = 2027-01-02

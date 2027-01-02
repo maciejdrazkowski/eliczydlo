@@ -1,0 +1,88 @@
+opis = "Zasada dochodowa, ale transakcja nieprzeliczana w podatku dochodowym; wraca kurs NBP z dnia obowiązku."
+na_dzien = 2027-03-20
+brak = ["faktura", "kurs_opustu", "pierwotny_dzien", "pierwotna_zasada"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zasada = "PODATEK_DOCHODOWY"
+obowiazek = 2027-03-20
+przychod = 2027-03-18
+transakcja_w_dochodowym = false
+zmiana = "BRAK"
+kurs_z_korekty = false
+kurs_celny_wybrany = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31a ust. 2a"
+cytat = "Kwoty stosowane do określenia podstawy opodatkowania określone w walucie obcej mogą być przeliczane przez podatnika na złote zgodnie z zasadami przeliczania przychodu określonego w walucie obcej wynikającymi z przepisów o podatku dochodowym, obowiązującymi tego podatnika na potrzeby rozliczania danej transakcji."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31a ust. 2d"
+cytat = "W przypadku gdy w okresie stosowania zasad przeliczania, o których mowa w ust. 2a, podatnik dokona transakcji niepodlegającej przeliczeniu zgodnie z tymi zasadami, jest on obowiązany do zastosowania dla tej transakcji zasad przeliczania, o których mowa w ust. 1 lub 2."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31a ust. 1"
+cytat = "kursu średniego danej waluty obcej ogłoszonego przez Narodowy Bank Polski na ostatni dzień roboczy poprzedzający dzień powstania obowiązku podatkowego"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31a ust. 4"
+cytat = "kwoty stosowane do określenia podstawy opodatkowania wyrażone w walucie obcej mogą być przeliczane na złote zgodnie z przepisami celnymi stosowanymi na potrzeby obliczania wartości celnej importowanych towarów."
+
+[[rachunek]]
+krok = "dochodowa"
+dzialanie = "ustal"
+z = ["dane.zasada", "dane.transakcja_w_dochodowym", "dane.przychod"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "celny"
+dzialanie = "ustal"
+z = ["dane.kurs_celny_wybrany"]
+wynik = false
+podstawy = [4]
+
+[[rachunek]]
+krok = "zmiana"
+dzialanie = "ustal"
+z = ["dane.zmiana", "dane.kurs_z_korekty"]
+wynik = "BRAK"
+podstawy = [3]
+
+[[rachunek]]
+krok = "przychod_przed_obowiazkiem"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.przychod", "dane.obowiazek"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "dzien_odniesienia"
+dzialanie = "przyjmij"
+z = ["dane.obowiazek"]
+wynik = 2027-03-20
+podstawy = [3]
+
+[[rachunek]]
+krok = "zasada_kursu"
+dzialanie = "ustal"
+z = ["dane.zasada", "dane.transakcja_w_dochodowym"]
+wynik = "NBP"
+podstawy = [2]
+
+[ustalenia]
+dzien_odniesienia = 2027-03-20
+zasada_kursu = "NBP"
+
+[autor]
+sesja = "317-E29-VatA"
+dzien = 2027-01-02

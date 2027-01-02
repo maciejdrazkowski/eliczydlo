@@ -1,0 +1,49 @@
+opis = "Firma zwolniona z VAT nie rozlicza importu w deklaracji; art. 33a ust. 1 dotyczy podatnika VAT czynnego."
+na_dzien = 2027-07-15
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+[dane]
+dlug_celny = 2027-07-15
+zaswiadczenia = 2027-01-15
+oswiadczenie = true
+dokumenty_u_naczelnika = false
+przedstawiciel = true
+aeo_lub_uproszczenie = false
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 33a ust. 1"
+cytat = "Podatnik zarejestrowany jako podatnik VAT czynny może rozliczyć kwotę podatku należnego z tytułu importu towarów w deklaracji podatkowej składanej za okres, w którym powstał obowiązek podatkowy z tytułu importu tych towarów."
+[[pominiete]]
+pole = "dlug_celny"
+powod = "Przy zwolnieniu data długu nie wpływa na wynik; odmowa zapada przed warunkami."
+podstawy = [1]
+[[pominiete]]
+pole = "zaswiadczenia"
+powod = "Przy zwolnieniu zaświadczenie nie ma znaczenia."
+podstawy = [1]
+[[pominiete]]
+pole = "oswiadczenie"
+powod = "Przy zwolnieniu oświadczenie nie ma znaczenia."
+podstawy = [1]
+[[pominiete]]
+pole = "dokumenty_u_naczelnika"
+powod = "Przy zwolnieniu dokumenty u naczelnika nie mają znaczenia."
+podstawy = [1]
+[[pominiete]]
+pole = "przedstawiciel"
+powod = "Przy zwolnieniu przedstawiciel nie ma znaczenia."
+podstawy = [1]
+[[pominiete]]
+pole = "aeo_lub_uproszczenie"
+powod = "Przy zwolnieniu status AEO nie ma znaczenia."
+podstawy = [1]
+[odmowa]
+kod = "vat.import_zwolniony"
+z = []
+podstawy = [1]
+[autor]
+sesja = "320-E31-VatC"
+dzien = 2027-01-02

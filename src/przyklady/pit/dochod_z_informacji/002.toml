@@ -42,7 +42,7 @@ podstawy = [1]
 [[rachunek]]
 krok = "zero_wyniku"
 dzialanie = "zero"
-z = []
+z = ["krok.przychod_zrodla", "krok.koszty_zrodla"]
 wynik = "0"
 podstawy = [1]
 
@@ -80,6 +80,11 @@ strata = "1.00"
 
 [ustalenia]
 jest_dochod = false
+
+[[pominiete]]
+pole = "zrodlo"
+powod = "rodzaj źródła nie wchodzi do nadwyżki ani straty tego źródła"
+podstawy = []
 
 [autor]
 sesja = "172-E4-PrzykladyPitB"

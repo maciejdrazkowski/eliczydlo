@@ -1,0 +1,83 @@
+opis = "Firma na skali, pierwszy przychód 1.12.2027, oświadczenie o ryczałcie 31.12.2027: przyjęte."
+na_dzien = 2027-12-01
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "RYCZALT"
+pierwszy_przychod = 2027-12-01
+rozpoczyna = false
+zlozono = 2027-12-31
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 9 ust. 1"
+cytat = "do 20. dnia miesiąca następującego po miesiącu, w którym osiągnął pierwszy przychód z tego tytułu w roku podatkowym, albo do końca roku podatkowego, jeżeli pierwszy taki przychód osiągnął w grudniu roku podatkowego"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[fakt]]
+id = "lat_po"
+klucz = "ryczalt.oswiadczenie_grudzien"
+wartosc = "0"
+czesc = "lat_po"
+podstawy = [1, 2]
+
+[[fakt]]
+id = "miesiac"
+klucz = "ryczalt.oswiadczenie_grudzien"
+wartosc = "12"
+czesc = "miesiac"
+podstawy = [1, 2]
+
+[[fakt]]
+id = "dzien"
+klucz = "ryczalt.oswiadczenie_grudzien"
+wartosc = "31"
+czesc = "dzien"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "termin_dzien"
+dzialanie = "data_roku"
+z = ["dane.pierwszy_przychod", "fakt.lat_po", "fakt.miesiac", "fakt.dzien"]
+wynik = 2027-12-31
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_dzien"]
+wynik = 2027-12-31
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "w_terminie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.zlozono", "krok.termin"]
+wynik = true
+podstawy = [1, 2]
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "rozpoczyna"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[ustalenia]
+skutek = "przyjete"
+
+[autor]
+sesja = "304-E24-RyczaltA"
+dzien = 2027-01-02

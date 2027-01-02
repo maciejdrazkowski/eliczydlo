@@ -1,0 +1,32 @@
+opis = "Podatnik zwolniony z VAT w sierpniu 2026 pyta o odliczenie z pojazdu: odmowa, bo zwolniony nie obniża podatku należnego."
+na_dzien = 2026-08-10
+brak = ["ewidencja_od", "ewidencja_do", "pierwszy_wydatek", "przeslanie_jpk", "zlozenie_vat26"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+podstawa = "BRAK"
+dzien = 2026-08-10
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86 ust. 1"
+cytat = "W zakresie, w jakim towary i usługi są wykorzystywane do wykonywania czynności opodatkowanych, podatnikowi, o którym mowa w art. 15, przysługuje prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 113 ust. 1"
+cytat = "Zwalnia się od podatku sprzedaż dokonywaną przez podatnika posiadającego siedzibę działalności gospodarczej na terytorium kraju, u którego wartość sprzedaży, z wyłączeniem podatku, nie przekroczyła w poprzednim ani bieżącym roku podatkowym kwoty 240 000 zł."
+
+[odmowa]
+kod = "vat.tylko_czynny"
+z = ["dane.dzien"]
+podstawy = [1, 2]
+
+[autor]
+sesja = "318-E30-VatB"
+dzien = 2027-01-02

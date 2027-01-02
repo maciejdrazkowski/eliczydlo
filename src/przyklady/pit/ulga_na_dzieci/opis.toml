@@ -1,0 +1,24 @@
+pytanie = "Ile wynosi ulga na dzieci odliczana od podatku według skali, z progiem dochodu dla jednego dziecka, przy podziale miesięcy i dni między rodziców oraz przy samotności, i kiedy program odmawia? Stan liczy się na na_dzien z wydruku, czyli 31 grudnia roku podatkowego."
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+dzieci = "dzieci z datą urodzenia, miesiącami prawa, dniami pieczy w miesiącach dzielonych, udziałem podatnika i orzeczeniem"
+stan = "stan cywilny i samotność wychowania, od których zależą progi dochodu"
+dochod = "dochód podatnika po składkach, przy małżeństwie bez dochodu małżonka"
+dochod_malzonka = "dochód małżonka po składkach, przy małżeństwie przez cały rok"
+podatek = "podatek po wcześniejszych odliczeniach, z którego odlicza się ulgę"
+skladki = "składki, których nadwyżka ulgi ponad podatek wraca jako zwrot"
+
+[kwoty]
+przysluguje = "Ulga na dzieci przysługująca"
+odliczenie = "Odliczenie od podatku"
+zwrot = "Zwrot ulgi ze składek"
+
+[ustalenia]
+
+[odmowy]
+"pit.dzieci_brak_dochodu_malzonka" = "małżeństwo przez cały rok, a brak dochodu małżonka przy progu dochodu"
+"pit.dzieci_brak_orzeczenia" = "jedno dziecko, dochód przekracza próg, a nie wiadomo, czy dziecko ma orzeczenie"
+"pit.dzieci_brak_samotnosci" = "stan nie wiadomo, czy samotnie wychowujesz dziecko, a granice progu się różnią"
+"pit.dzieci_brak_stanu" = "brak stanu cywilnego przy progu dochodu dla jednego dziecka"
+"pit.dzieci_zly_okres" = "miesiąc poza 1 do 12, miesiąc podany dwa razy albo dni poza 1 do 30"

@@ -17,7 +17,7 @@ inne_oplaty = false
 najwyzszy_poziom_w_roku = "20000000"
 pozyczkodawca_z_raju = false
 
-[[fakt]]
+[[okres]]
 id = "stopa_od_2027"
 klucz = "cit.tp_pozyczka_stopa_zmienna"
 wartosc = true

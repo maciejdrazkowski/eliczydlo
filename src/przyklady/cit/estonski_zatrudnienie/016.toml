@@ -1,0 +1,217 @@
+opis = "Mały podatnik w pierwszym roku, 300 dni na jeden etat: spełnia."
+na_dzien = 2027-12-31
+brak = ["rok_od_rozpoczecia"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+rok_od = 2027-01-01
+rok_do = 2027-12-31
+pierwszy_rok_ryczaltu = true
+maly = true
+dni_z_3_etatami = "0"
+dni_z_1_etatem = "300"
+etaty_na_koniec = "0"
+etaty_na_koniec_poprzedniego = "0"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-01-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "0"
+osoby_praca = "0"
+osoby_inne = "0"
+osoby_razem = "0"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-02-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "0"
+osoby_praca = "0"
+osoby_inne = "0"
+osoby_razem = "0"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-03-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "0"
+osoby_praca = "0"
+osoby_inne = "0"
+osoby_razem = "0"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-04-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "0"
+osoby_praca = "0"
+osoby_inne = "0"
+osoby_razem = "0"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-05-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "0"
+osoby_praca = "0"
+osoby_inne = "0"
+osoby_razem = "0"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-06-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "0"
+osoby_praca = "0"
+osoby_inne = "0"
+osoby_razem = "0"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-07-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "0"
+osoby_praca = "0"
+osoby_inne = "0"
+osoby_razem = "0"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-08-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "0"
+osoby_praca = "0"
+osoby_inne = "0"
+osoby_razem = "0"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-09-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "0"
+osoby_praca = "0"
+osoby_inne = "0"
+osoby_razem = "0"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-10-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "0"
+osoby_praca = "0"
+osoby_inne = "0"
+osoby_razem = "0"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-11-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "0"
+osoby_praca = "0"
+osoby_inne = "0"
+osoby_razem = "0"
+
+[[dane.miesiace]]
+pierwszy_dzien = 2027-12-01
+wynagrodzenia_praca = "0"
+wynagrodzenia_inne = "0"
+osoby_praca = "0"
+osoby_inne = "0"
+osoby_razem = "0"
+
+[[pominiete]]
+pole = "pierwszy_rok_ryczaltu"
+powod = "wybiera próg małego podatnika, sam nie daje wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "maly"
+powod = "wybiera próg małego podatnika, sam nie daje wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "dni_z_3_etatami"
+powod = "czyta się tylko poza pierwszym roku małego podatnika ryczałtu"
+podstawy = []
+
+[[pominiete]]
+pole = "etaty_na_koniec"
+powod = "czyta się tylko przy starcie działalności w drugim albo trzecim roku"
+podstawy = []
+
+[[pominiete]]
+pole = "etaty_na_koniec_poprzedniego"
+powod = "czyta się tylko przy starcie działalności w drugim albo trzecim roku"
+podstawy = []
+
+[[pominiete]]
+pole = "miesiace"
+powod = "wynagrodzenia za miesiące czyta się tylko przy progu wydatków na wynagrodzenia"
+podstawy = []
+
+[[fakt]]
+id = "etaty_dni"
+klucz = "cit.estonski_etaty_dni"
+wartosc = "300"
+podstawy = [1]
+
+[[rachunek]]
+krok = "start_dzialalnosci"
+dzialanie = "ustal"
+z = ["dane.rok_od"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "dwanascie_miesiecy"
+dzialanie = "ustal"
+z = ["dane.rok_od", "dane.rok_do"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
+krok = "dni_etatow"
+dzialanie = "porownaj:NIE_MNIEJSZE"
+z = ["dane.dni_z_1_etatem", "fakt.etaty_dni"]
+wynik = true
+podstawy = [1, 4]
+
+[[rachunek]]
+krok = "spelniony"
+dzialanie = "ustal"
+z = ["krok.dni_etatow"]
+wynik = true
+podstawy = [1, 4]
+
+[[rachunek]]
+krok = "sposob"
+dzialanie = "ustal"
+z = ["krok.dni_etatow"]
+wynik = "etaty"
+podstawy = [1, 4]
+
+[ustalenia]
+start_dzialalnosci = false
+dwanascie_miesiecy = true
+dni_etatow = true
+spelniony = true
+sposob = "etaty"
+
+[autor]
+sesja = "303-E23-CitEst4"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28j ust. 1 pkt 3 lit. a"
+cytat = "zatrudnia na podstawie umowy o pracę co najmniej 3 osoby w przeliczeniu na pełne etaty, niebędące udziałowcami, akcjonariuszami ani wspólnikami tego podatnika, przez okres co najmniej 300 dni w roku podatkowym"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28j ust. 2 pkt 2"
+cytat = "warunek, o którym mowa w ust. 1 pkt 3, nie dotyczy roku rozpoczęcia tej działalności i 2 lat podatkowych bezpośrednio po nim następujących"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28j ust. 1 pkt 3 lit. a"
+cytat = "a w przypadku gdy rokiem podatkowym nie jest okres kolejnych dwunastu miesięcy kalendarzowych – przez co najmniej 82 % dni przypadających w roku podatkowym"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28j ust. 3 pkt 1"
+cytat = "uznaje się za spełniony, jeżeli mały podatnik zatrudnia na podstawie umowy o pracę co najmniej 1 osobę w przeliczeniu na pełne etaty"

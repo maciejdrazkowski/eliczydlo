@@ -22,10 +22,13 @@ from eliczydlo.moduly.vat.podstawy import (
     ART_106E_1_27,
     OD,
     OD_T,
+    VAT_113_1,
+    VAT_113_9,
 )
 from eliczydlo.silnik.kwoty import Jednostka
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno
+from eliczydlo.silnik.podstawa import Podstawa
 from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.wybor import Gdy, Wiersz, Wybor
@@ -60,6 +63,13 @@ def zaliczka_przed_wykonaniem(d: DaneMomentu) -> tuple[Decimal, date] | None:
     if d.wykonanie is None or d.dzien_zaliczki < d.wykonanie:
         return d.zaliczka, d.dzien_zaliczki
     return None
+
+
+def _przepisy_zwolnienia(zwolnienie: PodstawaZwolnienia) -> tuple[Podstawa, ...]:
+    # Zwolnienie z art. 113 ma stały napis, więc jego ustępy 1 i 9 są w śladzie. Przy art. 43 i rozporządzeniu przepis podaje użytkownik.
+    if zwolnienie is PodstawaZwolnienia.ART_113:
+        return (ART_106E_1_19A, VAT_113_1, VAT_113_9)
+    return (ART_106E_1_19A,)
 
 
 def _nieobslugiwany() -> Odmowa:
@@ -184,7 +194,7 @@ def adnotacje_faktury(r: Rachunek, d: DaneAdnotacji) -> Obliczenie:
     if d.zwolnienie is not None:
         r.ustal(
             "podstawa_zwolnienia", "Podstawa zwolnienia", _podstawa_zwolnienia(d.zwolnienie, d.przepis),
-            "Faktura zwolniona z VAT podaje podstawę zwolnienia.", (ART_106E_1_19A,),
+            "Faktura zwolniona z VAT podaje podstawę zwolnienia.", _przepisy_zwolnienia(d.zwolnienie),
         )
     if d.nabywca_z_numerem_ex:
         r.ustal(

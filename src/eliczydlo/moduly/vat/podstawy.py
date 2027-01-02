@@ -85,6 +85,11 @@ ART_106E_1_27 = Podstawa("DU/2004/535", "art. 106e ust. 1 pkt 27")
 # Przeliczenie kwot z walut i moment WDT: reguła liczy się od 2025 r., a dane terminów mają początek 1.02.2026.
 # Dzień przed 1.02.2026 zgłasza więc brak wartości, a nie zgaduje terminu.
 OD_PRZELICZEN = date(2025, 1, 1)
+VAT_2_22 = Podstawa(
+    "DU/2004/535",
+    "art. 2 pkt 22",
+    "sprzedaży – rozumie się przez to odpłatną dostawę towarów i odpłatne świadczenie usług na terytorium kraju, eksport towarów oraz wewnątrzwspólnotową dostawę towarów;",
+)
 VAT_20_1 = Podstawa("DU/2004/535", "art. 20 ust. 1")
 VAT_31A_1 = Podstawa("DU/2004/535", "art. 31a ust. 1")
 VAT_31A_2 = Podstawa("DU/2004/535", "art. 31a ust. 2")

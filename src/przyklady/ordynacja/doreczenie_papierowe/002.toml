@@ -1,0 +1,37 @@
+opis = "Odmowa przyjęcia pisma 14.12.2026 daje doręczenie tego dnia."
+na_dzien = 2026-12-14
+brak = ["odebrano"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+sposob = "ODMOWA_PRZYJECIA"
+zdarzenie = 2026-12-14
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 153 § 2"
+cytat = "uznaje się, że pismo doręczone zostało w dniu odmowy jego przyjęcia przez adresata"
+
+[[rachunek]]
+krok = "doreczono"
+dzialanie = "przyjmij"
+z = ["dane.zdarzenie"]
+wynik = 2026-12-14
+podstawy = [1]
+
+[[pominiete]]
+pole = "sposob"
+powod = "w tym przykładzie odmowa przyjęcia, bez awiza"
+podstawy = []
+
+[ustalenia]
+doreczono = 2026-12-14
+
+[autor]
+sesja = "321-E32-OrdA"
+dzien = 2027-01-02

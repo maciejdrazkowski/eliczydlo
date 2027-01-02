@@ -1,0 +1,20 @@
+pytanie = "Czy spółka spełnia cztery warunki formalne z art. 28j ust. 1 pkt 4 do 6: wspólnicy, fundacje i trusty, udziały w innych podmiotach oraz sprawozdania MSR? Stan liczy się na koniec roku podatkowego z wydruku."
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+wspolnicy_tylko_osoby_fizyczne = "czy wspólnikami są wyłącznie osoby fizyczne"
+wspolnicy_bez_praw_z_fundacji_i_trustow = "czy wspólnicy nie mają praw z fundacji albo trustu; fundatorzy i beneficjenci fundacji rodzinnej tego nie naruszają"
+brak_udzialow_i_praw_w_innych_podmiotach = "czy spółka nie ma udziałów ani praw w innych podmiotach"
+brak_sprawozdan_msr = "czy spółka nie sporządza za rok ryczałtu sprawozdania finansowego według MSR"
+
+[kwoty]
+
+[ustalenia]
+wspolnicy_tylko_osoby_fizyczne = "czy wspólnicy są wyłącznie osobami fizycznymi"
+wspolnicy_bez_praw_z_fundacji_i_trustow = "czy wspólnicy nie mają praw z fundacji albo trustu"
+brak_udzialow_i_praw_w_innych_podmiotach = "czy spółka nie ma udziałów ani praw w innych podmiotach"
+brak_sprawozdan_msr = "czy spółka nie sporządza sprawozdań według MSR"
+spelniony = "czy wszystkie cztery warunki są spełnione"
+
+[odmowy]
+"cit.nie_podatnik" = "JDG albo spółka cywilna: CIT się nie płaci, nie ma pól"

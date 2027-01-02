@@ -1,0 +1,86 @@
+opis = "Wniosek 10.09.2026 z jednym stanem faktycznym: 40 zł, termin 17.09.2026."
+na_dzien = 2026-09-10
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+zlozono = 2026-09-10
+stany_faktyczne = "1"
+
+[[fakt]]
+id = "stawka"
+klucz = "ordynacja.interpretacja_oplata"
+wartosc = "40"
+podstawy = [1]
+
+[[fakt]]
+id = "termin"
+klucz = "ordynacja.interpretacja_oplata_termin"
+czesc = "liczba"
+wartosc = "7"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 14f § 1"
+cytat = "Wniosek o wydanie interpretacji indywidualnej podlega opłacie w wysokości 40 zł, którą należy wpłacić w terminie 7 dni od dnia złożenia wniosku."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 14f § 2"
+cytat = "pobiera się opłatę od każdego przedstawionego we wniosku odrębnego stanu faktycznego lub zdarzenia przyszłego"
+
+[[rachunek]]
+krok = "ordynacja.interpretacja_oplata"
+dzialanie = "przyjmij"
+z = ["fakt.stawka"]
+wynik = "40"
+podstawy = []
+
+[[rachunek]]
+krok = "stany_faktyczne"
+dzialanie = "przyjmij"
+z = ["dane.stany_faktyczne"]
+wynik = "1"
+podstawy = []
+
+[[rachunek]]
+krok = "oplata_razem"
+dzialanie = "iloczyn"
+z = ["krok.ordynacja.interpretacja_oplata", "krok.stany_faktyczne"]
+wynik = "40"
+podstawy = [3]
+
+[[rachunek]]
+krok = "po_dniach"
+dzialanie = "przesun:DNI"
+z = ["dane.zlozono", "fakt.termin"]
+wynik = 2026-09-17
+podstawy = [1]
+
+[[rachunek]]
+krok = "ordynacja.interpretacja_oplata_termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.po_dniach"]
+wynik = 2026-09-17
+podstawy = [2]
+
+[ustalenia]
+"ordynacja.interpretacja_oplata_termin" = 2026-09-17
+
+[wynik]
+oplata_razem = "40"
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02

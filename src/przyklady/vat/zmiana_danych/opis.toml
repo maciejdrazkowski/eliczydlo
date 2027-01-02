@@ -1,0 +1,19 @@
+pytanie = "Czy po zmianie danych w zgłoszeniu rejestracyjnym trzeba zgłosić zmianę VAT-R w ciągu 7 dni, także gdy zmienia się urząd skarbowy?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+zarejestrowany = "czy podatnik ma zgłoszenie rejestracyjne; niezarejestrowany nie ma danych z tego zgłoszenia"
+tylko_dane_z_nip = "czy zmieniły się wyłącznie dane objęte aktualizacją z ustawy o zasadach ewidencji i identyfikacji podatników; brak bez odpowiedzi"
+zmiana_urzedu = "czy zmiana powoduje zmianę urzędu skarbowego; używa tylko zmiana_danych_2026 (do 31.12.2026); w 2027 r. brak"
+
+[kwoty]
+
+[ustalenia]
+obowiazek = "czy trzeba zgłosić zmianę VAT-R"
+rodzaj_zgloszenia = "aktualizacja VAT-R, gdy trzeba zgłosić zmianę"
+"vat.vat_r_zmiana_danych" = "termin 7 dni od dnia zmiany, po przesunięciu na dzień roboczy"
+"vat.vat_r_zmiana_danych.ustawowy" = "termin 7 dni od dnia zmiany, przed przesunięciem"
+
+[odmowy]
+"vat.brak_odpowiedzi_o_urzedzie" = "zarejestrowany, zmiana tylko danych z NIP w 2026 r., nie podano, czy zmienia się urząd"
+"vat.brak_odpowiedzi_o_zmianie" = "zarejestrowany, nie podano, czy zmienione dane są tylko z NIP"

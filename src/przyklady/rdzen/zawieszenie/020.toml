@@ -1,0 +1,30 @@
+opis = "JDG: wznowienie w dniu zawieszenia, odmowa."
+na_dzien = 2026-03-10
+brak = ["dzien_wniosku", "wszyscy_wspolnicy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zatrudnienie = "BRAK"
+dzien_wznowienia = 2026-03-10
+
+[[rachunek]]
+krok = "zatrudnienie"
+dzialanie = "przyjmij"
+z = ["dane.zatrudnienie"]
+wynik = "BRAK"
+podstawy = []
+
+[odmowa]
+kod = "rdzen.wznowienie_przed_zawieszeniem"
+pole = "dzien_wznowienia"
+z = ["dane.dzien_wznowienia", "na_dzien"]
+podstawy = []
+
+[autor]
+sesja = "308-E28-RdzenB"
+dzien = 2027-01-02

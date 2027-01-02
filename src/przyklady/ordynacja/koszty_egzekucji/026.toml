@@ -25,6 +25,21 @@ sesja = "94-W5-PrzykladyA"
 dzien = 2027-01-02
 
 [[pominiete]]
+pole = "naleznosc"
+powod = "odmowa przed odczytem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "odsetki"
+powod = "odmowa przed odczytem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "upomnienie"
+powod = "odmowa przed odczytem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
 pole = "dobrowolnie"
 powod = "wybiera stawkę egzekucyjną, do rachunku nie wchodzi jako kwota"
 podstawy = []

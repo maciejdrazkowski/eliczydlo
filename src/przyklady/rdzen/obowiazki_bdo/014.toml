@@ -1,4 +1,4 @@
-opis = "JDG, 1000 kg odpadów komunalnych 20 03 01: bez ewidencji i bez wpisu."
+opis = "JDG wozi cudze odpady, bez własnych mas: wpis za transport, ewidencja transportu uproszczona, bez sprawozdania wytwórcy."
 na_dzien = 2026-12-31
 
 [cechy]
@@ -8,14 +8,9 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
-transport_cudzych = false
+transport_cudzych = true
 pozwolenie = false
-
-[[dane.odpady]]
-kod = "20 03 01"
-niebezpieczny = false
-komunalny = true
-masa_kg = "1000"
+odpady = []
 
 [[podstawa]]
 eli = "DU/2013/21"
@@ -35,7 +30,7 @@ cytat = "Odpady betonu oraz gruz betonowy z rozbiórek i remontów 17 01 01 do 1
 [[podstawa]]
 eli = "DU/2024/1644"
 jednostka = "załącznik, kod 02 01 03"
-cytat = "Odpadowa masa roślinna 02 01 03"
+cytat = "Odpadowa masa roślinna 02 01 03 bez"
 
 [[podstawa]]
 eli = "DU/2013/21"
@@ -75,7 +70,7 @@ cytat = "Marszałek województwa dokonuje wpisu do rejestru z urzędu: 1) posiad
 [[podstawa]]
 eli = "DU/2013/21"
 jednostka = "art. 51 ust. 2 pkt 4"
-cytat = "Nie podlegają wpisowi do rejestru: 4) transportujący wytworzone przez siebie odpady;"
+cytat = "4) transportujący wytworzone przez siebie odpady;"
 
 [[podstawa]]
 eli = "DU/2013/21"
@@ -93,46 +88,48 @@ jednostka = "art. 76 ust. 5"
 cytat = "Do terminu złożenia sprawozdań, o którym mowa w art. 76 ust. 1, stosuje się art. 57 § 4 i 5 ustawy z dnia 14 czerwca 1960 r. – Kodeks postępowania administracyjnego."
 
 [[rachunek]]
-krok = "ewidencja_wytworcy"
-dzialanie = "ustal"
-z = ["dane.odpady.0.komunalny"]
-wynik = false
-podstawy = [5]
-
-[[rachunek]]
 krok = "ewidencja_transportu"
 dzialanie = "ustal"
 z = ["dane.transport_cudzych"]
-wynik = false
+wynik = true
 podstawy = [9]
+
+[[rachunek]]
+krok = "uproszczona"
+dzialanie = "ustal"
+z = ["krok.ewidencja_transportu"]
+wynik = true
+podstawy = [8]
 
 [[rachunek]]
 krok = "wpis_transport"
 dzialanie = "ustal"
 z = ["dane.transport_cudzych"]
-wynik = false
+wynik = true
 podstawy = [9]
-
-[[rachunek]]
-krok = "wpis_ewidencja"
-dzialanie = "ustal"
-z = ["krok.ewidencja_wytworcy", "dane.pozwolenie"]
-wynik = false
-podstawy = [10]
 
 [[rachunek]]
 krok = "wpis_na_wniosek"
 dzialanie = "ustal"
-z = ["krok.wpis_transport", "krok.wpis_ewidencja"]
-wynik = false
+z = ["krok.wpis_transport"]
+wynik = true
 podstawy = [9, 10]
 
+[[pominiete]]
+pole = "pozwolenie"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "odpady"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
 [ustalenia]
-ewidencja_wytworcy = false
-ewidencja_transportu = false
-wpis_transport = false
-wpis_ewidencja = false
-wpis_na_wniosek = false
+ewidencja_transportu = true
+uproszczona = true
+wpis_transport = true
+wpis_na_wniosek = true
 
 [autor]
 sesja = "307-E27-RdzenA"

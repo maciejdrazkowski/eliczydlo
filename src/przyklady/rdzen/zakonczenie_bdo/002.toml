@@ -25,19 +25,19 @@ cytat = "W przypadku trwałego zaprzestania wykonywania działalności przedsię
 krok = "wykreslic"
 dzialanie = "ustal"
 z = ["dane.ma_wpis"]
-wynik = false
+wynik = "brak wpisu"
 podstawy = [1]
 
 [[rachunek]]
 krok = "zlozyc_sprawozdanie"
 dzialanie = "ustal"
 z = ["dane.sklada_sprawozdanie"]
-wynik = false
+wynik = "nie składa"
 podstawy = [2]
 
 [ustalenia]
-wykreslic = false
-zlozyc_sprawozdanie = false
+wykreslic = "brak wpisu"
+zlozyc_sprawozdanie = "nie składa"
 
 [autor]
 sesja = "307-E27-RdzenA"

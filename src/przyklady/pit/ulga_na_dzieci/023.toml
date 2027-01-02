@@ -1,0 +1,293 @@
+opis = "Wiersz D23 planu: troje dzieci, najstarsze ma prawo w miesiącach 1 do 3."
+na_dzien = 2026-12-31
+brak = ["dochod_malzonka"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dzieci = [{ data_urodzenia = 2010-01-01, miesiace = ["1", "2", "3"], dni = [], udzial = "1", orzeczenie = false }, { data_urodzenia = 2012-01-01, miesiace = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"], dni = [], udzial = "1", orzeczenie = false }, { data_urodzenia = 2015-01-01, miesiace = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"], dni = [], udzial = "1", orzeczenie = false }]
+dochod = "300000.00"
+stan = "MALZENSTWO_CALY_ROK"
+podatek = "10000.00"
+skladki = "5000.00"
+
+[[pominiete]]
+pole = "dochod"
+powod = "Pole nie wchodzi do rachunku przy tym stanie danych."
+podstawy = []
+
+[[pominiete]]
+pole = "stan"
+powod = "Pole nie wchodzi do rachunku przy tym stanie danych."
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 3"
+cytat = "w kwocie stanowiącej 1/30 kwoty obliczonej zgodnie z ust. 2 za każdy dzień sprawowania pieczy nad dzieckiem"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 2"
+cytat = "Odliczeniu podlega za każdy miesiąc kalendarzowy roku podatkowego"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 2 pkt 3 lit. b"
+cytat = "166,67 zł na trzecie dziecko"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 4"
+cytat = "Odliczenie dotyczy łącznie obojga rodziców"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 8"
+cytat = "podatnikowi przysługuje kwota stanowiąca różnicę"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 9"
+cytat = "Kwota stanowiąca różnicę, o której mowa w ust. 8, nie może przekroczyć sumy"
+
+
+[[fakt]]
+id = "dni_miesiaca"
+klucz = "pit.ulga_dziecko_dni_miesiaca"
+wartosc = "30"
+podstawy = [1]
+
+[[fakt]]
+id = "stawka1"
+klucz = "pit.ulga_dziecko/1/miesiecznie"
+wartosc = "92.67"
+podstawy = [2]
+
+[[fakt]]
+id = "stawka2"
+klucz = "pit.ulga_dziecko/2/miesiecznie"
+wartosc = "92.67"
+podstawy = [2]
+
+[[fakt]]
+id = "stawka3"
+klucz = "pit.ulga_dziecko/3/miesiecznie"
+wartosc = "166.67"
+podstawy = [3]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [2]
+
+[[rachunek]]
+krok = "n1"
+dzialanie = "przyjmij"
+z = ["krok.jeden"]
+wynik = "1"
+podstawy = [2]
+
+[[rachunek]]
+krok = "n2"
+dzialanie = "suma"
+z = ["krok.n1", "krok.jeden"]
+wynik = "2"
+podstawy = [2]
+
+[[rachunek]]
+krok = "n3"
+dzialanie = "suma"
+z = ["krok.n2", "krok.jeden"]
+wynik = "3"
+podstawy = [2]
+
+[[rachunek]]
+krok = "n4"
+dzialanie = "suma"
+z = ["krok.n3", "krok.jeden"]
+wynik = "4"
+podstawy = [2]
+
+[[rachunek]]
+krok = "n5"
+dzialanie = "suma"
+z = ["krok.n4", "krok.jeden"]
+wynik = "5"
+podstawy = [2]
+
+[[rachunek]]
+krok = "n6"
+dzialanie = "suma"
+z = ["krok.n5", "krok.jeden"]
+wynik = "6"
+podstawy = [2]
+
+[[rachunek]]
+krok = "n7"
+dzialanie = "suma"
+z = ["krok.n6", "krok.jeden"]
+wynik = "7"
+podstawy = [2]
+
+[[rachunek]]
+krok = "n8"
+dzialanie = "suma"
+z = ["krok.n7", "krok.jeden"]
+wynik = "8"
+podstawy = [2]
+
+[[rachunek]]
+krok = "n9"
+dzialanie = "suma"
+z = ["krok.n8", "krok.jeden"]
+wynik = "9"
+podstawy = [2]
+
+[[rachunek]]
+krok = "stawka.1"
+dzialanie = "przyjmij"
+z = ["fakt.stawka1"]
+wynik = "92.67"
+podstawy = [2]
+
+[[rachunek]]
+krok = "stawka.2"
+dzialanie = "przyjmij"
+z = ["fakt.stawka2"]
+wynik = "92.67"
+podstawy = [2]
+
+[[rachunek]]
+krok = "stawka.3"
+dzialanie = "przyjmij"
+z = ["fakt.stawka3"]
+wynik = "166.67"
+podstawy = [3]
+
+[[rachunek]]
+krok = "dni_miesiaca_krok"
+dzialanie = "przyjmij"
+z = ["fakt.dni_miesiaca"]
+wynik = "30"
+podstawy = [1]
+
+[[rachunek]]
+krok = "za_miesiace.0.1"
+dzialanie = "iloczyn"
+z = ["krok.stawka.1", "krok.n3", "dane.dzieci.0.udzial"]
+wynik = "278.01"
+podstawy = [2, 4]
+
+[[rachunek]]
+krok = "suma_dziecka.0"
+dzialanie = "suma"
+z = ["krok.za_miesiace.0.1"]
+wynik = "278.01"
+podstawy = [2]
+
+[[rachunek]]
+krok = "dziecko.0"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.suma_dziecka.0"]
+wynik = "278.01"
+podstawy = []
+
+[[rachunek]]
+krok = "za_miesiace.1.1"
+dzialanie = "iloczyn"
+z = ["krok.stawka.1", "krok.n9", "dane.dzieci.1.udzial"]
+wynik = "834.03"
+podstawy = [2, 4]
+
+[[rachunek]]
+krok = "za_miesiace.1.2"
+dzialanie = "iloczyn"
+z = ["krok.stawka.2", "krok.n3", "dane.dzieci.1.udzial"]
+wynik = "278.01"
+podstawy = [2, 4]
+
+[[rachunek]]
+krok = "suma_dziecka.1"
+dzialanie = "suma"
+z = ["krok.za_miesiace.1.1", "krok.za_miesiace.1.2"]
+wynik = "1112.04"
+podstawy = [2]
+
+[[rachunek]]
+krok = "dziecko.1"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.suma_dziecka.1"]
+wynik = "1112.04"
+podstawy = []
+
+[[rachunek]]
+krok = "za_miesiace.2.2"
+dzialanie = "iloczyn"
+z = ["krok.stawka.2", "krok.n9", "dane.dzieci.2.udzial"]
+wynik = "834.03"
+podstawy = [2, 4]
+
+[[rachunek]]
+krok = "za_miesiace.2.3"
+dzialanie = "iloczyn"
+z = ["krok.stawka.3", "krok.n3", "dane.dzieci.2.udzial"]
+wynik = "500.01"
+podstawy = [2, 4]
+
+[[rachunek]]
+krok = "suma_dziecka.2"
+dzialanie = "suma"
+z = ["krok.za_miesiace.2.2", "krok.za_miesiace.2.3"]
+wynik = "1334.04"
+podstawy = [2]
+
+[[rachunek]]
+krok = "dziecko.2"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.suma_dziecka.2"]
+wynik = "1334.04"
+podstawy = []
+
+[[rachunek]]
+krok = "przysluguje"
+dzialanie = "suma"
+z = ["krok.dziecko.0", "krok.dziecko.1", "krok.dziecko.2"]
+wynik = "2724.09"
+podstawy = [2]
+
+[[rachunek]]
+krok = "odliczenie"
+dzialanie = "mniejsza"
+z = ["krok.przysluguje", "dane.podatek"]
+wynik = "2724.09"
+podstawy = [5]
+
+[[rachunek]]
+krok = "nieodliczone"
+dzialanie = "roznica"
+z = ["krok.przysluguje", "krok.odliczenie"]
+wynik = "0.00"
+podstawy = [5]
+
+[[rachunek]]
+krok = "zwrot"
+dzialanie = "mniejsza"
+z = ["krok.nieodliczone", "dane.skladki"]
+wynik = "0.00"
+podstawy = [6]
+
+[wynik]
+przysluguje = "2724.09"
+odliczenie = "2724.09"
+zwrot = "0.00"
+
+[autor]
+sesja = "326-E37-PitUlgi"
+dzien = 2027-01-02

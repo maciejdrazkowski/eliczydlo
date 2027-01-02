@@ -1,0 +1,29 @@
+opis = "Korekta 20 października 2026, dzień przed datą, od której przepis o korekcie przy kontroli celno-skarbowej obowiązuje: nie ma tekstu na ten dzień."
+na_dzien = 2026-10-20
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dzien = 2026-10-20
+
+[dane.kontrola]
+id = "1"
+podatek = "VAT"
+doreczono_upowaznienie = 2026-10-20
+
+[dane.kontrola.okres]
+od = 2026-09-01
+do = 2026-09-30
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["na_dzien"]
+podstawy = []
+
+[autor]
+sesja = "322-E33-OrdB"
+dzien = 2027-01-02

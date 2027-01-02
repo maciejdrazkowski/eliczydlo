@@ -1,0 +1,98 @@
+opis = "Wniosek 2.10.2026, nie wydano, termin 3 miesiące to 2.01.2027 (sobota), organ ma dzień roboczy: 4.01.2027, milcząca od 5.01.2027."
+na_dzien = 2026-10-02
+dni_wolne = [2027-01-01]
+brak = ["wydano"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+otrzymano = 2026-10-02
+dni_wylaczone = "0"
+
+[[fakt]]
+id = "miesiace"
+klucz = "ordynacja.interpretacja_miesiace"
+wartosc = "3"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 14d § 1"
+cytat = "niepóźniej niż w terminie 3 miesięcy od dnia otrzymania wniosku"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 139 § 4"
+cytat = "Do terminów określonych w § 1–3 nie wlicza się terminów przewidzianych w przepisach prawa podatkowego dla dokonania określonych czynności"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 14o § 1"
+cytat = "uznaje się, że w dniu następującym po dniu, w którym upłynął termin wydania interpretacji, została wydana interpretacja stwierdzająca prawidłowość stanowiska wnioskodawcy w pełnym zakresie"
+
+[[rachunek]]
+krok = "ordynacja.interpretacja_miesiace"
+dzialanie = "przyjmij"
+z = ["fakt.miesiace"]
+wynik = "3"
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin_miesiace"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.otrzymano", "krok.ordynacja.interpretacja_miesiace"]
+wynik = 2027-01-02
+podstawy = [1]
+
+[[rachunek]]
+krok = "dni_wylaczone"
+dzialanie = "przyjmij"
+z = ["dane.dni_wylaczone"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "termin_dni"
+dzialanie = "przesun:DNI"
+z = ["krok.termin_miesiace", "krok.dni_wylaczone"]
+wynik = 2027-01-02
+podstawy = [2]
+
+[[rachunek]]
+krok = "wydac_do"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_dni"]
+wynik = 2027-01-04
+podstawy = [3]
+
+[[rachunek]]
+krok = "milczaca"
+dzialanie = "ustal"
+z = ["krok.wydac_do"]
+wynik = true
+podstawy = [4]
+
+[[rachunek]]
+krok = "milczaca_od"
+dzialanie = "ustal"
+z = ["krok.wydac_do"]
+wynik = 2027-01-05
+podstawy = [4]
+
+[ustalenia]
+milczaca = true
+wydac_do = 2027-01-04
+milczaca_od = 2027-01-05
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02

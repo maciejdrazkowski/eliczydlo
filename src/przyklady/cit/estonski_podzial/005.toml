@@ -15,15 +15,27 @@ do_wyplaty = "40000.00"
 na_straty_sprzed_ryczaltu = "0.00"
 zaliczka = true
 
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28m ust. 2"
+cytat = "Przepis ust. 1 pkt 1 stosuje się odpowiednio do wypłaty zaliczki na poczet przewidywanej dywidendy"
+tekst = "DU-1992-86.tj-2026-554.txt:3847"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28m ust. 1 pkt 1 lit. a"
+cytat = "do wypłaty udziałowcom, akcjonariuszom albo wspólnikom (dochód z tytułu podzielonego zysku)"
+tekst = "DU-1992-86.tj-2026-554.txt:3840"
+
 [[pominiete]]
 pole = "zysk_netto"
 powod = "przy zaliczce zysk nie jest jeszcze znany, więc limitu się nie sprawdza"
-podstawy = []
+podstawy = [1]
 
 [[pominiete]]
 pole = "juz_podzielone"
 powod = "przy zaliczce limitu nie sprawdza się, więc wcześniejsze podziały nie wchodzą do rachunku"
-podstawy = []
+podstawy = [1]
 
 [[pominiete]]
 pole = "w_tym_z_rolnictwa_i_lasow"
@@ -35,7 +47,7 @@ krok = "dochod_podzielony"
 dzialanie = "przyjmij"
 z = ["dane.do_wyplaty"]
 wynik = "40000.00"
-podstawy = []
+podstawy = [2]
 
 [[rachunek]]
 krok = "dochod_na_straty"
@@ -49,14 +61,14 @@ krok = "dochod"
 dzialanie = "suma"
 z = ["krok.dochod_podzielony", "krok.dochod_na_straty"]
 wynik = "40000.00"
-podstawy = []
+podstawy = [2]
 
 [[rachunek]]
 krok = "zaliczka"
 dzialanie = "przyjmij"
 z = ["dane.zaliczka"]
 wynik = true
-podstawy = []
+podstawy = [1]
 
 [wynik]
 dochod_podzielony = "40000.00"

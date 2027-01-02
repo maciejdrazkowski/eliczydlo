@@ -1,10 +1,10 @@
-opis = "Spółka z o.o., 100 kg odpadów 17 03 02 za 2025 r.: sprawozdanie do 15.03.2026, w niedzielę, więc 16.03.2026."
-na_dzien = 2025-12-31
+opis = "JDG, 8000 kg własnych odpadów 17 01 01, wozi tylko własne: bez wpisu za transport (art. 51 ust. 2 pkt 4)."
+na_dzien = 2026-12-31
 
 [cechy]
-forma = "SPOLKA_ZOO"
-ksiega = "KSIEGI_RACHUNKOWE"
-opodatkowanie = "CIT"
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
@@ -12,43 +12,16 @@ transport_cudzych = false
 pozwolenie = false
 
 [[dane.odpady]]
-kod = "17 03 02"
+kod = "17 01 01"
 niebezpieczny = false
 komunalny = false
-masa_kg = "100"
+masa_kg = "8000"
 
 [[fakt]]
-id = "niebezp"
-klucz = "rdzen.odpady_uproszczona_niebezpieczne"
-wartosc = "100"
-podstawy = [6]
-
-[[fakt]]
-id = "inne"
-klucz = "rdzen.odpady_uproszczona_inne"
-wartosc = "5000"
-podstawy = [7]
-
-[[fakt]]
-id = "lat"
-klucz = "rdzen.termin_sprawozdania_bdo"
-wartosc = "1"
-czesc = "lat_po"
-podstawy = [13]
-
-[[fakt]]
-id = "miesiac"
-klucz = "rdzen.termin_sprawozdania_bdo"
-wartosc = "3"
-czesc = "miesiac"
-podstawy = [13]
-
-[[fakt]]
-id = "dzien"
-klucz = "rdzen.termin_sprawozdania_bdo"
-wartosc = "15"
-czesc = "dzien"
-podstawy = [13]
+id = "limit"
+klucz = "rdzen.odpady_bez_ewidencji/170101/limit"
+wartosc = "10000"
+podstawy = [3]
 
 [[podstawa]]
 eli = "DU/2013/21"
@@ -68,7 +41,7 @@ cytat = "Odpady betonu oraz gruz betonowy z rozbiórek i remontów 17 01 01 do 1
 [[podstawa]]
 eli = "DU/2024/1644"
 jednostka = "załącznik, kod 02 01 03"
-cytat = "Odpadowa masa roślinna 02 01 03"
+cytat = "Odpadowa masa roślinna 02 01 03 bez"
 
 [[podstawa]]
 eli = "DU/2013/21"
@@ -108,7 +81,7 @@ cytat = "Marszałek województwa dokonuje wpisu do rejestru z urzędu: 1) posiad
 [[podstawa]]
 eli = "DU/2013/21"
 jednostka = "art. 51 ust. 2 pkt 4"
-cytat = "Nie podlegają wpisowi do rejestru: 4) transportujący wytworzone przez siebie odpady;"
+cytat = "4) transportujący wytworzone przez siebie odpady;"
 
 [[podstawa]]
 eli = "DU/2013/21"
@@ -126,46 +99,18 @@ jednostka = "art. 76 ust. 5"
 cytat = "Do terminu złożenia sprawozdań, o którym mowa w art. 76 ust. 1, stosuje się art. 57 § 4 i 5 ustawy z dnia 14 czerwca 1960 r. – Kodeks postępowania administracyjnego."
 
 [[rachunek]]
+krok = "zwolniony"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.odpady.0.masa_kg", "fakt.limit"]
+wynik = true
+podstawy = [3]
+
+[[rachunek]]
 krok = "ewidencja_wytworcy"
 dzialanie = "ustal"
-z = ["dane.odpady.0.masa_kg"]
-wynik = true
-podstawy = [1, 2]
-
-[[rachunek]]
-krok = "niebezp_suma"
-dzialanie = "zero"
-z = ["dane.odpady.0.masa_kg"]
-wynik = "0"
-podstawy = [6]
-
-[[rachunek]]
-krok = "niebezp_ok"
-dzialanie = "porownaj:NIE_WIEKSZE"
-z = ["krok.niebezp_suma", "fakt.niebezp"]
-wynik = true
-podstawy = [6]
-
-[[rachunek]]
-krok = "inne_suma"
-dzialanie = "przyjmij"
-z = ["dane.odpady.0.masa_kg"]
-wynik = "100"
-podstawy = [7]
-
-[[rachunek]]
-krok = "inne_ok"
-dzialanie = "porownaj:NIE_WIEKSZE"
-z = ["krok.inne_suma", "fakt.inne"]
-wynik = true
-podstawy = [7]
-
-[[rachunek]]
-krok = "uproszczona"
-dzialanie = "ustal"
-z = ["krok.niebezp_ok", "krok.inne_ok"]
-wynik = true
-podstawy = [6, 7]
+z = ["krok.zwolniony"]
+wynik = false
+podstawy = [1, 3]
 
 [[rachunek]]
 krok = "ewidencja_transportu"
@@ -185,38 +130,22 @@ podstawy = [9]
 krok = "wpis_ewidencja"
 dzialanie = "ustal"
 z = ["krok.ewidencja_wytworcy", "dane.pozwolenie"]
-wynik = true
+wynik = false
 podstawy = [10]
 
 [[rachunek]]
 krok = "wpis_na_wniosek"
 dzialanie = "ustal"
 z = ["krok.wpis_transport", "krok.wpis_ewidencja"]
-wynik = true
+wynik = false
 podstawy = [9, 10]
 
-[[rachunek]]
-krok = "rdzen.termin_sprawozdania_bdo.ustawowy"
-dzialanie = "data_roku"
-z = ["na_dzien", "fakt.lat", "fakt.miesiac", "fakt.dzien"]
-wynik = 2026-03-15
-podstawy = [13]
-
-[[rachunek]]
-krok = "rdzen.termin_sprawozdania_bdo"
-dzialanie = "nastepny_roboczy"
-z = ["krok.rdzen.termin_sprawozdania_bdo.ustawowy"]
-wynik = 2026-03-16
-podstawy = [14, 15]
-
 [ustalenia]
-ewidencja_wytworcy = true
-uproszczona = true
+ewidencja_wytworcy = false
 ewidencja_transportu = false
-"rdzen.termin_sprawozdania_bdo" = 2026-03-16
 wpis_transport = false
-wpis_ewidencja = true
-wpis_na_wniosek = true
+wpis_ewidencja = false
+wpis_na_wniosek = false
 
 [autor]
 sesja = "307-E27-RdzenA"

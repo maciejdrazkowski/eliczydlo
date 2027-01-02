@@ -21,6 +21,8 @@ NAZWA_CONFIGU = "config.toml"
 ZMIENNA_SRODOWISKOWA_CONFIG = "ELICZYDLO_CONFIG"
 KOD_ZAGUBIONA = "przeniesienie.zagubiona"
 KOD_ODMOWA = 1
+# Sprawdzenie pliku kopii nie otwiera bazy firmy, więc działa także przy firmie zagubionej.
+_CO_DALEJ_SPRAWDZ_KOPIE = "Sprawdź plik kopii poleceniem: eliczydlo rdzen kopia-sprawdz-plik --sciezka PLIK."
 # Moduły, których stary program nie zna. Przy firmie STARA dają wskazówkę zamiast pomocy argparse starego programu,
 # a przy BRAK idą do nowego programu, który sam odpowiada.
 _NOWE_TYLKO_MODUL = frozenset({"pcc", "rdzen"})
@@ -285,12 +287,14 @@ def _odmow_zagubiona(config: Path) -> int:
         # Bez katalogu kopii nie wskażemy pliku, ale odmowa o katalogu idzie razem z resztą komunikatu.
         print(_OPIS_ZAGUBIONEJ)
         print(blad.komunikat)
-        print(f"{blad.co_dalej} Kopię nowych ksiąg odtworzysz albo zwrócisz plik na miejsce, gdy katalog będzie wskazany.")
+        print(f"{blad.co_dalej} {_CO_DALEJ_SPRAWDZ_KOPIE} Kopię nowych ksiąg odtworzysz albo zwrócisz plik na miejsce, gdy katalog będzie wskazany.")
         return KOD_ODMOWA
     odmowa = Odmowa(
         kod=KOD_ZAGUBIONA,
         komunikat=_OPIS_ZAGUBIONEJ,
-        co_dalej=f"Odtwórz kopię nowych ksiąg z katalogu {katalog} albo zwróć plik na miejsce.",
+        co_dalej=(
+            f"{_CO_DALEJ_SPRAWDZ_KOPIE} Potem odtwórz kopię nowych ksiąg z katalogu {katalog} albo zwróć plik na miejsce."
+        ),
     )
     print(odmowa.komunikat)
     print(odmowa.co_dalej)

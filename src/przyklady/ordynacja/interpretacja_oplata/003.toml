@@ -1,0 +1,33 @@
+opis = "Wniosek 10.09.2026 bez stanu faktycznego: odmowa brak stanów, opłaty nie ma czego liczyć."
+na_dzien = 2026-09-10
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+zlozono = 2026-09-10
+stany_faktyczne = "0"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 14f § 2"
+cytat = "pobiera się opłatę od każdego przedstawionego we wniosku odrębnego stanu faktycznego lub zdarzenia przyszłego"
+
+[[pominiete]]
+pole = "zlozono"
+powod = "odmowa przychodzi przed liczeniem opłaty, więc data złożenia nie jest czytana"
+podstawy = []
+
+[odmowa]
+kod = "ordynacja.brak_stanow"
+pole = "stany_faktyczne"
+z = ["dane.stany_faktyczne"]
+podstawy = [1]
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02

@@ -1,0 +1,111 @@
+opis = "Przychód 10 000 zł określony przez organ, stawka 8,5 %: ryczałt 4 250 zł."
+na_dzien = 2026-03-10
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+przychod = "10000"
+stawka = "0.085"
+sprzedaz_rolna = false
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 17 ust. 2"
+cytat = "Ryczałt, o którym mowa w ust. 1, stanowi pięciokrotność stawek, o których mowa w art. 12, które byłyby zastosowane do przychodu w przypadku jego ewidencjonowania; ryczałt ten nie może być wyższy niż 75 % przychodu, o którym mowa w ust. 1"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące mniej niż 50 groszy pomija się, a końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+
+[[fakt]]
+id = "krotnosc"
+klucz = "ryczalt.sankcja_krotnosc"
+wartosc = "5"
+podstawy = [1]
+
+[[fakt]]
+id = "granica"
+klucz = "ryczalt.sankcja_granica"
+wartosc = "0.75"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podstawa"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["dane.przychod"]
+wynik = "10000"
+podstawy = [2]
+
+[[rachunek]]
+krok = "stawka"
+dzialanie = "przyjmij"
+z = ["dane.stawka"]
+wynik = "0.085"
+podstawy = []
+
+[[rachunek]]
+krok = "krotnosc"
+dzialanie = "przyjmij"
+z = ["fakt.krotnosc"]
+wynik = "5"
+podstawy = [1]
+
+[[rachunek]]
+krok = "stawka_sankcyjna"
+dzialanie = "iloczyn"
+z = ["krok.stawka", "krok.krotnosc"]
+wynik = "0.425"
+podstawy = []
+
+[[rachunek]]
+krok = "ryczalt_surowy"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "krok.stawka_sankcyjna"]
+wynik = "4250.000"
+podstawy = []
+
+[[rachunek]]
+krok = "granica"
+dzialanie = "przyjmij"
+z = ["fakt.granica"]
+wynik = "0.75"
+podstawy = [1]
+
+[[rachunek]]
+krok = "limit"
+dzialanie = "iloczyn"
+z = ["krok.podstawa", "krok.granica"]
+wynik = "7500.00"
+podstawy = []
+
+[[rachunek]]
+krok = "ryczalt_przed_zaokragleniem"
+dzialanie = "mniejsza"
+z = ["krok.ryczalt_surowy", "krok.limit"]
+wynik = "4250.000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "ryczalt"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.ryczalt_przed_zaokragleniem"]
+wynik = "4250"
+podstawy = [2]
+
+[[pominiete]]
+pole = "sprzedaz_rolna"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[wynik]
+podstawa = "10000"
+ryczalt = "4250"
+
+[autor]
+sesja = "304-E24-RyczaltA"
+dzien = 2027-01-02

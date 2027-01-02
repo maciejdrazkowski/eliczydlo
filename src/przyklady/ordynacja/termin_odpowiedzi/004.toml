@@ -1,0 +1,52 @@
+opis = "Granica dolna: termin 1 dzień od doręczenia 28.12.2026 kończy się 29.12.2026."
+na_dzien = 2026-12-28
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+doreczono = 2026-12-28
+jednostka = "DNI"
+liczba = "1"
+
+[[fakt]]
+id = "dzien_nastepny"
+klucz = "ordynacja.dzien_nastepny_roboczy"
+czesc = "liczba"
+wartosc = "1"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[rachunek]]
+krok = "koniec"
+dzialanie = "przesun:DNI"
+z = ["dane.doreczono", "dane.liczba"]
+wynik = 2026-12-29
+podstawy = [1]
+
+[[rachunek]]
+krok = "odpowiedz_do"
+dzialanie = "nastepny_roboczy"
+z = ["krok.koniec"]
+wynik = 2026-12-29
+podstawy = [1]
+
+[[pominiete]]
+pole = "jednostka"
+powod = "w tym przykładzie jednostka DNI, wybiera przesun:DNI"
+podstawy = []
+
+[ustalenia]
+odpowiedz_do = 2026-12-29
+
+[autor]
+sesja = "321-E32-OrdA"
+dzien = 2027-01-02

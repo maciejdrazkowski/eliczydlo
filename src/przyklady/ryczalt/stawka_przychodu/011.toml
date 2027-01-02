@@ -29,7 +29,7 @@ vat = "ZWOLNIONY"
 
 [dane]
 punkt = "P4"
-zrodlo = "najem_prywatny"
+zrodlo = "NAJEM_PRYWATNY"
 przychod = "10000.00"
 wczesniej_punkt4 = "195000.00"
 powiazany = false
@@ -39,6 +39,11 @@ limit_malzonkow = true
 eli = "DU/1998/930"
 jednostka = "art. 12 ust. 13"
 cytat = "W przypadku małżonków, którzy złożyli oświadczenie określone w ust. 6, kwota przychodów, o której mowa w ust. 1 pkt 4, wynosi 200 000 zł."
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 4 ust. 1"
+cytat = "stosuje się do dochodów (przychodów) uzyskanych od dnia 1 stycznia 2027 r."
 
 [[fakt]]
 id = "limit"
@@ -57,6 +62,12 @@ id = "stawka_nadwyzki"
 klucz = "ryczalt.punkt4_stawka_nadwyzki"
 wartosc = "0.125"
 podstawy = [1]
+
+[[okres]]
+id = "powiazany"
+klucz = "ryczalt.punkt4_powiazany"
+wartosc = false
+podstawy = [2]
 
 [[rachunek]]
 krok = "narastajaco"

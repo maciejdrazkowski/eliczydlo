@@ -1,0 +1,38 @@
+opis = "Doręczenie 20.04.2026, dzień przed pierwszą wersją przepisu terminu odpowiedzi: odmowa przepisy.brak_reguly."
+na_dzien = 2026-04-20
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+doreczono = 2026-04-20
+jednostka = "DNI"
+liczba = "7"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[pominiete]]
+pole = "jednostka"
+powod = "odmowa zapada przed wyborem działania"
+podstawy = []
+
+[[pominiete]]
+pole = "liczba"
+powod = "przed datą doręczenia liczba terminu nie jest czytana"
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["dane.doreczono"]
+podstawy = []
+
+[autor]
+sesja = "321-E32-OrdA"
+dzien = 2027-01-02

@@ -1,0 +1,35 @@
+opis = "Zwykły rok od 1 lutego do 31 grudnia 2026 ma jedenaście miesięcy: odmowa."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZWYKLY"
+
+[dane.okres]
+od = 2026-02-01
+do = 2026-12-31
+
+[odmowa]
+kod = "cit.rok_podatkowy_niedozwolony"
+pole = "okres"
+z = ["dane.rodzaj", "dane.okres.od", "dane.okres.do"]
+podstawy = [1, 2]
+
+[autor]
+sesja = "303-E23-CitEst4"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 8 ust. 1"
+cytat = "wówczas rokiem podatkowym jest okres kolejnych dwunastu miesięcy kalendarzowych"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 8 ust. 2"
+cytat = "niedłużej jednak niż dwanaście kolejnych miesięcy kalendarzowych"

@@ -1,0 +1,29 @@
+pytanie = "Ile z przychodu z nabytej wierzytelności jest kosztem, ile dochodem, a ile opłatami i odsetkami poza rozliczeniem, i kiedy program odmawia?"
+dzien = "koniec_okresu"
+
+[pola]
+nabycie = "PAKIET albo POJEDYNCZA: sposób nabycia wierzytelności w jednej transakcji"
+liczba = "liczba wierzytelności w jednej transakcji"
+cena = "cena pakietu albo jednej wierzytelności"
+przychod_okresu = "spłaty i zbycie w okresie bez opłat, odsetek i kar"
+oplaty_i_odsetki = "opłaty i odsetki naliczone po dniu nabycia"
+potracone_wczesniej = "koszt potrącony w poprzednich okresach"
+
+[kwoty]
+liczba = "Liczba wierzytelności w pakiecie"
+cena = "Cena nabycia"
+potracone_wczesniej = "Koszt potrącony wcześniej"
+cena_pozostala = "Cena pomniejszona o potrącony koszt"
+przychod = "Przychód z wierzytelności w okresie"
+oplaty_i_odsetki = "Opłaty i odsetki po nabyciu"
+koszt = "Koszt uzyskania przychodów"
+dochod = "Dochód z wierzytelności"
+poza_rozliczeniem = "Opłaty i odsetki poza rozliczeniem"
+
+[ustalenia]
+nabycie = "Sposób nabycia"
+
+[odmowy]
+"pit.kwota_ujemna" = "cena, przychód, opłaty albo potrącony koszt są ujemne"
+"pit.pakiet_za_maly" = "nabycie pakietu z mniej niż 100 wierzytelnościami"
+"pit.potracono_za_duzo" = "potrącony koszt większy niż cena"

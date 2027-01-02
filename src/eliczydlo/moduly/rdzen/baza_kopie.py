@@ -47,6 +47,20 @@ def zamiary_bez_wyniku(conn: sqlite3.Connection) -> frozenset[int]:
     return frozenset(wiersz[0] for wiersz in wiersze)
 
 
+def ostatnie_pliki_przerwane(conn: sqlite3.Connection, zamiar: str, wynik: str) -> bool:
+    """Czy ostatni zamiar wysyłki plików nie ma wyniku. Wtedy nie wiadomo, które katalogi doszyły do celów.
+
+    Nazwy zapisów podaje wołający, bo one leżą w usłudze plików, a ta czyta dziennik kopii.
+    """
+    wiersz = conn.execute(
+        "SELECT 1 FROM dziennik_zdarzen AS z WHERE z.operacja = ? AND z.id = "
+        "(SELECT MAX(id) FROM dziennik_zdarzen WHERE operacja = ?) AND NOT EXISTS ("
+        "SELECT 1 FROM dziennik_zdarzen AS w WHERE w.id_polecenia = z.id_polecenia AND w.operacja = ?)",
+        (zamiar, zamiar, wynik),
+    ).fetchone()
+    return wiersz is not None
+
+
 def wysylki_celow(conn: sqlite3.Connection) -> tuple[tuple[str | None, str | None], ...]:
     """Pary (nazwa pliku, zapis wyniku) dla każdej próby wysyłki, od najstarszej."""
     wiersze: list[tuple[str | None, str | None]] = conn.execute(

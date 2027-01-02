@@ -1,0 +1,30 @@
+opis = "Spółka na ryczałcie od dochodów spółek: zeznania tą drogą nie ma."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+koniec_roku = 2026-12-31
+
+[[pominiete]]
+pole = "koniec_roku"
+powod = "przy tej formie albo odmowie termin nie wchodzi do wyniku"
+podstawy = []
+
+[odmowa]
+kod = "cit.podatnik_na_ryczalcie"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "303-E23-CitEst4"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28h ust. 1"
+cytat = "Podatnik opodatkowany ryczałtem nie podlega opodatkowaniu na zasadach określonych w art. 19, art. 24b, art. 24ca i art. 24d."

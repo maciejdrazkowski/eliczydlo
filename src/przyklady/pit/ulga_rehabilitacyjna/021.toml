@@ -1,0 +1,21 @@
+opis = "Leki bez miesiąca poniesienia wydatku: odmowa."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+wydatki = [{ rodzaj = "LEKI", kwota = "100.00", dofinansowanie = "0.00", orzeczenie = true, dochod_osoby_w_limicie = true }]
+
+[odmowa]
+kod = "pit.leki_brak_miesiaca"
+pole = "wydatki.0.miesiac"
+z = ["dane.wydatki.0.kwota"]
+podstawy = []
+
+[autor]
+sesja = "326-E37-PitUlgi"
+dzien = 2027-01-02

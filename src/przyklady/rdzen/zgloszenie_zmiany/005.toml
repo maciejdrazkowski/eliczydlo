@@ -1,0 +1,45 @@
+opis = "Spółka cywilna, zmiana nazwiska wspólnika: CEIDG wspólnika do 17.03.2026."
+na_dzien = 2026-03-10
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "CZYNNY"
+
+[dane]
+zmiana = "NAZWISKO"
+
+[[fakt]]
+id = "liczba"
+klucz = "rdzen.termin_zmiany_ceidg"
+czesc = "liczba"
+wartosc = "7"
+podstawy = [1]
+
+[[rachunek]]
+krok = "gdzie"
+dzialanie = "ustal"
+z = ["dane.zmiana"]
+wynik = "CEIDG wspólnika"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rdzen.termin_zmiany_ceidg"
+dzialanie = "przesun:DNI"
+z = ["na_dzien", "fakt.liczba"]
+wynik = 2026-03-17
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2018/647"
+jednostka = "art. 15 ust. 1 pkt 1 lit. a"
+cytat = "w terminie 7 dni od dnia zmiany danych, o których mowa w art. 5 ust. 1 pkt 1, z wyjątkiem danych w zakresie numeru PESEL, pkt 2, 5–8"
+
+[ustalenia]
+"gdzie" = "CEIDG wspólnika"
+"rdzen.termin_zmiany_ceidg" = 2026-03-17
+
+[autor]
+sesja = "308-E28-RdzenB"
+dzien = 2027-01-02

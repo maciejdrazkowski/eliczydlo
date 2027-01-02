@@ -37,6 +37,13 @@ jednostka = "art. 115"
 cytat = "Jeżeli koniec terminu do wykonania czynności przypada na dzień uznany ustawowo za wolny od pracy lub na sobotę, termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą"
 
 [[fakt]]
+id = "dzien_cywilny"
+klucz = "ordynacja.dzien_cywilny"
+wartosc = "1"
+czesc = "liczba"
+podstawy = [4]
+
+[[fakt]]
 id = "limit"
 klucz = "ordynacja.zaplata_leczniczy"
 wartosc = "60"
@@ -105,6 +112,11 @@ poczatek = 2027-03-11
 przekracza_limit = false
 termin_ustawowy = false
 mozna_odstapic = false
+
+[[pominiete]]
+pole = "duzy_wobec_mniejszego"
+powod = "dłużnik publiczny: ocena dużego przedsiębiorcy nie jest czytana w rachunku, sprawdza ją tylko warunek odmowy"
+podstawy = []
 
 [[pominiete]]
 pole = "dluzszy_uzgodniony"

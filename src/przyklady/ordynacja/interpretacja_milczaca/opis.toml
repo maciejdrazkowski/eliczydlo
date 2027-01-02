@@ -1,0 +1,16 @@
+pytanie = "Czy organ wydał interpretację w terminie, czy termin minął bez wydania i od kiedy interpretacja milcząca obowiązuje? Stan liczy się na dzień otrzymania wniosku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+otrzymano = "dzień otrzymania wniosku przez organ"
+dni_wylaczone = "dni wyłączone z terminu wydania interpretacji"
+wydano = "dzień wydania interpretacji, gdy ją wydano; brak, gdy nie wydano albo nie znamy dnia"
+
+[kwoty]
+
+[ustalenia]
+wydac_do = "ostatni dzień wydania interpretacji w terminie"
+milczaca = "czy interpretacja jest milcząca"
+milczaca_od = "pierwszy dzień interpretacji milczącej, gdy milczenie zachodzi"
+
+[odmowy]

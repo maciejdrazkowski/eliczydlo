@@ -22,6 +22,21 @@ pole = "duzy_wobec_mniejszego"
 z = ["dane.duzy_wobec_mniejszego", "dane.dluznik"]
 podstawy = []
 
+[[pominiete]]
+pole = "termin_umowny"
+powod = "odmowa przed odczytem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "doreczenie"
+powod = "odmowa przed odczytem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "otrzymanie"
+powod = "odmowa przed odczytem, pole nie jest czytane"
+podstawy = []
+
 [autor]
 sesja = "94-W5-PrzykladyA"
 dzien = 2027-01-02

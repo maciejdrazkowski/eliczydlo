@@ -76,8 +76,8 @@ def koszty_egzekucji_regula(r: Rachunek, d: DaneEgzekucji) -> Obliczenie:
     )
     oplata_manipulacyjna = r.przepis("ordynacja.egzekucja_manipulacyjna", jako="oplata_manipulacyjna")
     razem = r.suma("razem", "Razem z opłatą manipulacyjną", oplata_manipulacyjna, oplata_egzekucyjna)
-    r.ustal("uwaga.wydatki", "Wydatki egzekucyjne", _UWAGA_WYDATKI, _UWAGA_WYDATKI, (EGZ_64B_1, EGZ_64_10))
-    r.ustal("uwaga.czesciowa", "Egzekucja częściowa", _UWAGA_CZESCIOWA, _UWAGA_CZESCIOWA, (EGZ_64_5A,))
+    r.ustal("uwaga.wydatki", "Wydatki egzekucyjne", _UWAGA_WYDATKI, _UWAGA_WYDATKI, (EGZ_64B_1, EGZ_64_10), (razem,))
+    r.ustal("uwaga.czesciowa", "Egzekucja częściowa", _UWAGA_CZESCIOWA, _UWAGA_CZESCIOWA, (EGZ_64_5A,), (przed_limitem,))
     return r.wynik(oplata_manipulacyjna, oplata_egzekucyjna, razem)
 
 

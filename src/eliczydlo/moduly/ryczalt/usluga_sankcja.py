@@ -28,6 +28,7 @@ from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okres
 from eliczydlo.silnik.transakcja import transakcja
+from eliczydlo.silnik.wybor import Stan
 
 KODY_ODMOW: tuple[str, ...] = ("ryczalt.sankcja_kwota",)
 
@@ -75,6 +76,7 @@ def pokaz_sankcje(k: Kontekst, p: PokazSankcje) -> WynikSankcji:
 def zapisz_decyzje(k: Kontekst, p: ZapiszDecyzje) -> WynikDecyzji:
     _sprawdz_przychod(p.przychod)
     _sprawdz_ryczalt(p.ryczalt)
+    _sprawdz_forme_roku(k, p)
     osoba_id = rdzen_osoby.osoba_wspolnika(k, p.wspolnik_id)
     okres = Okres.rok(p.rok)
     # Oba wpisy idą w jednej transakcji, żeby decyzja nigdy nie zostawiła samego przychodu albo samego ryczałtu.
@@ -93,6 +95,56 @@ def _sprawdz_forme(cechy: Cechy, dzien: date) -> None:
     odmowa = SANKCJA.dostepnosc(cechy, dzien).odmowa
     if odmowa is not None:
         raise Odmowa(odmowa.kod, odmowa.komunikat, odmowa.co_dalej, pole=odmowa.pole, przepisy=odmowa.przepisy)
+
+
+def _sprawdz_forme_roku(k: Kontekst, p: ZapiszDecyzje) -> None:
+    """Decyzja za rok wymaga ryczałtu w którymkolwiek dniu tego roku, nie tylko na jego koniec.
+
+    Firma, która była na ryczałcie i od kolejnego roku jest na skali, nadal zapisuje decyzję za rok ryczałtu.
+    Cechy zmieniają się tylko w początkach okresów, więc sprawdza się dzień roku i każdy taki początek.
+    """
+    okres = Okres.rok(p.rok)
+    ostatnie: tuple[Cechy, date] | None = None
+    for dzien in _dni_zmian(k, p.wspolnik_id, okres):
+        cechy = _cechy_na_dzien(k, p.wspolnik_id, dzien)
+        if cechy is None:
+            continue
+        if SANKCJA.dostepnosc(cechy, dzien).stan is Stan.LICZY:
+            return
+        ostatnie = (cechy, dzien)
+    if ostatnie is None:
+        if p.wspolnik_id is not None:
+            raise Odmowa(
+                "firma.brak_wspolnika",
+                f"Wspólnik {p.wspolnik_id} nie ma okresu w roku {p.rok}.",
+                "Dopisz wspólnika, którego okres obejmuje ten rok.",
+            )
+        raise Odmowa(
+            "firma.brak_cech",
+            f"Firma nie ma cech w roku {p.rok}.",
+            "Uzupełnij okresy działalności firmy o ten rok.",
+        )
+    # Żaden dzień roku nie ma ryczałtu, więc odmowa idzie z formy, którą firma miała ostatnio w tym roku.
+    _sprawdz_forme(*ostatnie)
+
+
+def _dni_zmian(k: Kontekst, wspolnik_id: str | None, okres: Okres) -> tuple[date, ...]:
+    poczatki = {okres.od}
+    poczatki.update(okres_cech.okno.od for okres_cech in k.firma.okresy)
+    if wspolnik_id is not None:
+        poczatki.update(w.okno.od for w in k.firma.wspolnicy if w.id == wspolnik_id)
+    return tuple(sorted(dzien for dzien in poczatki if okres.od <= dzien <= okres.do))
+
+
+def _cechy_na_dzien(k: Kontekst, wspolnik_id: str | None, dzien: date) -> Cechy | None:
+    """Cechy firmy albo wspólnika na dzień, a None, gdy dla tego dnia nie ma okresu."""
+    if not any(okres_cech.okno.zawiera(dzien) for okres_cech in k.firma.okresy):
+        return None
+    if wspolnik_id is None:
+        return k.firma.na_dzien(dzien)
+    if not any(w.id == wspolnik_id and w.okno.zawiera(dzien) for w in k.firma.wspolnicy):
+        return None
+    return k.firma.cechy_wspolnika(wspolnik_id, dzien)
 
 
 def _sprawdz_przychod(przychod: Decimal) -> None:

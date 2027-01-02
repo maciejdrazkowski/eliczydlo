@@ -1,0 +1,70 @@
+opis = "Nabycie w walucie obcej po zasadzie EBC bez faktury; kurs EBC z dnia obowiązku."
+na_dzien = 2027-03-20
+brak = ["faktura", "przychod", "kurs_opustu", "pierwotny_dzien", "pierwotna_zasada"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zasada = "EBC"
+obowiazek = 2027-03-20
+transakcja_w_dochodowym = false
+zmiana = "BRAK"
+kurs_z_korekty = false
+kurs_celny_wybrany = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31a ust. 1"
+cytat = "Podatnik może wybrać sposób przeliczania tych kwot na złote według ostatniego kursu wymiany opublikowanego przez Europejski Bank Centralny na ostatni dzień poprzedzający dzień powstania obowiązku podatkowego"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31a ust. 4"
+cytat = "kwoty stosowane do określenia podstawy opodatkowania wyrażone w walucie obcej mogą być przeliczane na złote zgodnie z przepisami celnymi stosowanymi na potrzeby obliczania wartości celnej importowanych towarów."
+
+[[rachunek]]
+krok = "dochodowa"
+dzialanie = "ustal"
+z = ["dane.zasada", "dane.transakcja_w_dochodowym"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "celny"
+dzialanie = "ustal"
+z = ["dane.kurs_celny_wybrany"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "zmiana"
+dzialanie = "ustal"
+z = ["dane.zmiana", "dane.kurs_z_korekty"]
+wynik = "BRAK"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dzien_odniesienia"
+dzialanie = "przyjmij"
+z = ["dane.obowiazek"]
+wynik = 2027-03-20
+podstawy = [1]
+
+[[rachunek]]
+krok = "zasada_kursu"
+dzialanie = "przyjmij"
+z = ["dane.zasada"]
+wynik = "EBC"
+podstawy = [1]
+
+[ustalenia]
+dzien_odniesienia = 2027-03-20
+zasada_kursu = "EBC"
+
+[autor]
+sesja = "317-E29-VatA"
+dzien = 2027-01-02

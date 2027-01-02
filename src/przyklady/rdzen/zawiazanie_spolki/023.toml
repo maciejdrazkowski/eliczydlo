@@ -1,0 +1,63 @@
+opis = "Umowa 4.12.2023 jest przed przepisem, odmowa."
+na_dzien = 2023-12-04
+brak = ["czas_trwania", "zgloszono", "podpisali_wszyscy", "odmowa_prawomocna", "wpis", "wklady_wniesione", "oswiadczenie"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+firma = "Alfa Sp. z o.o."
+siedziba = "Miastowo"
+przedmiot = "Produkcja testowych elementów"
+czas_oznaczony = false
+kapital = "5000.00"
+udzial = "50.00"
+forma = "NOTARIALNA"
+umowa = 2023-12-04
+
+[[pominiete]]
+pole = "firma"
+powod = "reguła nie czyta tego pola przy tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "siedziba"
+powod = "reguła nie czyta tego pola przy tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "przedmiot"
+powod = "reguła nie czyta tego pola przy tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "czas_oznaczony"
+powod = "reguła nie czyta tego pola przy tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "kapital"
+powod = "reguła nie czyta tego pola przy tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "udzial"
+powod = "reguła nie czyta tego pola przy tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "forma"
+powod = "reguła nie czyta tego pola przy tym stanie faktycznym"
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["dane.umowa"]
+podstawy = []
+
+[autor]
+sesja = "308-E28-RdzenB"
+dzien = 2027-01-02

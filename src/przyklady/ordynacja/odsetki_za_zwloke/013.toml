@@ -30,14 +30,14 @@ podstawy = [1]
 [[rachunek]]
 krok = "odsetki_naliczone"
 dzialanie = "zero"
-z = []
+z = ["krok.odsetki_surowe"]
 wynik = "0"
 podstawy = [1]
 
 [[rachunek]]
 krok = "odsetki"
 dzialanie = "zero"
-z = []
+z = ["krok.odsetki_naliczone"]
 wynik = "0"
 podstawy = [1]
 
@@ -45,6 +45,21 @@ podstawy = [1]
 odsetki_surowe = "0"
 odsetki_naliczone = "0"
 odsetki = "0"
+
+[[pominiete]]
+pole = "okresy"
+powod = "brak okresów, gałąź bez dni nie czyta odcinków"
+podstawy = []
+
+[[pominiete]]
+pole = "surowe_wczesniej"
+powod = "gałąź bez dni nie czyta tego pola do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "odsetki_wczesniej"
+powod = "gałąź bez dni nie czyta tego pola do rachunku"
+podstawy = []
 
 [[pominiete]]
 pole = "zaplata"

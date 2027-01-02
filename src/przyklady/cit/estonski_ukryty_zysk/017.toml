@@ -23,12 +23,6 @@ cytat = "jeżeli ich beneficjentem, bezpośrednio lub pośrednio, jest udziałow
 tekst = "DU-2026-1585.tj-2026-1585.txt:178"
 
 [[podstawa]]
-eli = "DU/1992/86"
-jednostka = "art. 28m ust. 3 pkt 7"
-cytat = "darowizny, w tym prezenty i ofiary wszelkiego rodzaju"
-tekst = "DU-1992-86.tj-2026-554.txt:3857"
-
-[[podstawa]]
 eli = "DU/2026/1585"
 jednostka = "art. 4 ust. 2"
 cytat = "stosuje się do dochodów (przychodów) uzyskanych w roku podatkowym rozpoczynającym się po dniu 31 grudnia 2026 r."
@@ -45,35 +39,35 @@ id = "nowe_brzmienie"
 klucz = "cit.estonski_nowe_brzmienie"
 wartosc = true
 dzien = 2027-01-01
-podstawy = [3, 4]
+podstawy = [2, 3]
 
 [[rachunek]]
 krok = "rodzaj"
 dzialanie = "przyjmij"
 z = ["dane.rodzaj"]
 wynik = "DAROWIZNA"
-podstawy = [2]
+podstawy = []
 
 [[rachunek]]
 krok = "rok"
 dzialanie = "przyjmij"
 z = ["dane.rok_od"]
 wynik = 2027-01-01
-podstawy = [3]
+podstawy = [2]
 
 [[rachunek]]
 krok = "nowe_brzmienie"
 dzialanie = "przyjmij"
 z = ["okres.nowe_brzmienie"]
 wynik = true
-podstawy = [3, 4]
+podstawy = [2, 3]
 
 [[rachunek]]
 krok = "wylaczenie"
 dzialanie = "ustal"
 z = ["dane.beneficjent_wspolnik_lub_powiazany", "dane.zwiazane_z_prawem_do_zysku", "dane.wyplata_z_podzialu_zysku", "krok.rodzaj", "krok.rok", "krok.nowe_brzmienie"]
 wynik = true
-podstawy = [1, 2]
+podstawy = [1]
 
 [[rachunek]]
 krok = "dochod"

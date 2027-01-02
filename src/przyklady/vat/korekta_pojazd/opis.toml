@@ -1,0 +1,19 @@
+pytanie = "Ile wynosi korekta podatku naliczonego od pojazdu po zmianie jego wykorzystywania w okresie 60 miesięcy od miesiąca nabycia, z progiem 15 000 zł i 12-miesięcznym oknem dla tańszych pojazdów? Stan liczy się na ostatni dzień miesiąca zmiany."
+dzien = "dzien_zdarzenia"
+
+[pola]
+zmiana = "rodzaj zmiany: NA_MIESZANE, NA_FIRMOWE albo SPRZEDAZ (sprzedaż działa jak zmiana na firmowe)"
+podatek = "podatek z faktury zakupu pojazdu"
+wartosc_poczatkowa = "wartość początkowa pojazdu; decyduje o progu 15 000 zł"
+miesiac_nabycia = "pierwszy dzień miesiąca nabycia, importu albo oddania do używania"
+miesiac_zmiany = "pierwszy dzień miesiąca zmiany; przykład liczy się na jej koniec"
+udzial_przed = "część podatku odliczona przed zmianą, 0,50 albo 1"
+proporcja = "proporcja z art. 90 zastosowana przy odliczeniu, 1 gdy pełna"
+
+[kwoty]
+korekta = "Korekta podatku naliczonego; minus zmniejsza odliczenie, plus je zwiększa"
+
+[ustalenia]
+
+[odmowy]
+"vat.tylko_czynny" = "firma zwolniona z VAT nie ma pojazdu z odliczeniem do korygowania"

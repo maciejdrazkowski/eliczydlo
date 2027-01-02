@@ -1,0 +1,26 @@
+opis = "Umowa 4.12.2023 jest przed przepisem, więc program nie zna terminu."
+na_dzien = 2023-12-04
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+forma = "NOTARIALNA"
+umowa = 2023-12-04
+
+[[pominiete]]
+pole = "forma"
+powod = "forma wybiera przepis terminu, sama nie wchodzi do rachunku"
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["dane.umowa"]
+podstawy = []
+
+[autor]
+sesja = "308-E28-RdzenB"
+dzien = 2027-01-02

@@ -1,0 +1,69 @@
+opis = "Niezarejestrowany zwolniony rezygnuje ze zwolnienia 17.06.2027: zgłoszenie VAT-R do ostatniego dnia poprzedniego miesiąca."
+na_dzien = 2027-06-17
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+zdarzenie = "REZYGNACJA"
+zarejestrowany = false
+
+[[fakt]]
+id = "miesiac"
+klucz = "vat.rezygnacja_ze_zwolnienia"
+wartosc = "-1"
+czesc = "miesiecy_po"
+podstawy = [1]
+
+[[fakt]]
+id = "dzien"
+klucz = "vat.rezygnacja_ze_zwolnienia"
+wartosc = "ostatni"
+czesc = "dzien"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 96 ust. 5 pkt 3"
+cytat = "przed początkiem miesiąca, w którym podatnik rezygnuje ze zwolnienia, o którym mowa w art. 43 ust. 1 pkt 3 oraz art. 113 ust. 1 i 9, w przypadku rezygnacji z tego zwolnienia, z zastrzeżeniem pkt 4"
+
+[[rachunek]]
+krok = "vat.rezygnacja_ze_zwolnienia"
+dzialanie = "przesun:DNI"
+z = ["na_dzien", "fakt.miesiac"]
+wynik = 2027-05-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "vat.rezygnacja_ze_zwolnienia.ustawowy"
+dzialanie = "przyjmij"
+z = ["krok.vat.rezygnacja_ze_zwolnienia"]
+wynik = 2027-05-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "rodzaj_zgloszenia"
+dzialanie = "ustal"
+z = ["dane.zarejestrowany"]
+wynik = "zgłoszenie VAT-R"
+podstawy = [1]
+
+[[rachunek]]
+krok = "obowiazek"
+dzialanie = "ustal"
+z = ["dane.zdarzenie"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+obowiazek = true
+rodzaj_zgloszenia = "zgłoszenie VAT-R"
+"vat.rezygnacja_ze_zwolnienia" = 2027-05-31
+"vat.rezygnacja_ze_zwolnienia.ustawowy" = 2027-05-31
+
+[autor]
+sesja = "318-E30-VatB"
+dzien = 2027-01-02

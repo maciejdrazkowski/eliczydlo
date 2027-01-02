@@ -1,0 +1,59 @@
+opis = "Zapytanie w styczniu 2027 o stan wykazu na 1.01.2022: najwcześniejszy dzień wykazu, dozwolony."
+na_dzien = 2027-01-02
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dzien = 2022-01-01
+zapytanie = 2027-01-02
+
+[[fakt]]
+id = "rok"
+klucz = "vat.wykaz_najwczesniej"
+wartosc = "-5"
+czesc = "lat_po"
+podstawy = [1]
+
+[[fakt]]
+id = "miesiac"
+klucz = "vat.wykaz_najwczesniej"
+wartosc = "1"
+czesc = "miesiac"
+podstawy = [1]
+
+[[fakt]]
+id = "dzien"
+klucz = "vat.wykaz_najwczesniej"
+wartosc = "1"
+czesc = "dzien"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 96b ust. 2"
+cytat = "przypadający niewcześniej niż w okresie 5 lat poprzedzających rok, w którym podmiot jest sprawdzany"
+
+[[rachunek]]
+krok = "vat.wykaz_najwczesniej"
+dzialanie = "data_roku"
+z = ["dane.zapytanie", "fakt.rok", "fakt.miesiac", "fakt.dzien"]
+wynik = 2022-01-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "dozwolony"
+dzialanie = "ustal"
+z = ["dane.dzien", "krok.vat.wykaz_najwczesniej"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+dozwolony = true
+
+[autor]
+sesja = "318-E30-VatB"
+dzien = 2027-01-02

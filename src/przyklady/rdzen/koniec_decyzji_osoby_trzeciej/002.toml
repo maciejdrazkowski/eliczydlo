@@ -1,0 +1,61 @@
+opis = "Termin płatności 31.12.2026: zaległość powstaje 1.01.2027, decyzja najpóźniej 31.12.2032."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+
+[[fakt]]
+id = "lata"
+klucz = "rdzen.decyzja_osoby_trzeciej_lata"
+wartosc = "5"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zaleglosc"
+dzialanie = "ustal"
+z = ["na_dzien"]
+wynik = 2027-01-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "koniec_roku_zaleglosci"
+dzialanie = "koniec_roku"
+z = ["krok.zaleglosc"]
+wynik = 2027-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "rdzen.decyzja_osoby_trzeciej_lata"
+dzialanie = "przyjmij"
+z = ["fakt.lata"]
+wynik = "5"
+podstawy = []
+
+[[rachunek]]
+krok = "decyzja_najpozniej"
+dzialanie = "przesun:LATA"
+z = ["krok.koniec_roku_zaleglosci", "krok.rdzen.decyzja_osoby_trzeciej_lata"]
+wynik = 2032-12-31
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 118 § 1"
+cytat = "Nie można wydać decyzji o odpowiedzialności podatkowej osoby trzeciej, jeżeli od końca roku kalendarzowego, w którym powstała zaległość podatkowa, upłynęło 5 lat"
+
+[wynik]
+"rdzen.decyzja_osoby_trzeciej_lata" = "5"
+
+[ustalenia]
+"zaleglosc" = 2027-01-01
+"koniec_roku_zaleglosci" = 2027-12-31
+"decyzja_najpozniej" = 2032-12-31
+
+[autor]
+sesja = "308-E28-RdzenB"
+dzien = 2027-01-02

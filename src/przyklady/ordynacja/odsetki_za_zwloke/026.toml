@@ -45,6 +45,11 @@ eli = "DU/1997/926"
 jednostka = "art. 63 § 1"
 cytat = "końcówki kwot wynoszące mniej niż 50 groszy pomija się, a końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
 
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 55 § 2"
+cytat = "wpłatę tę zalicza się proporcjonalnie na poczet kwoty zaległości podatkowej oraz kwoty odsetek za zwłokę"
+
 [[fakt]]
 id = "w2025_09"
 klucz = "rdzen.stawka_odsetek_zwloki"
@@ -136,9 +141,9 @@ podstawy = []
 [[rachunek]]
 krok = "zero"
 dzialanie = "zero"
-z = []
+z = ["krok.odsetki_po_wplatach"]
 wynik = "0"
-podstawy = []
+podstawy = [7]
 
 [[rachunek]]
 krok = "odsetki"

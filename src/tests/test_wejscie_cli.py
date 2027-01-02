@@ -255,6 +255,8 @@ def test_zagubiona_odmawia_bez_otwierania_zadnego_programu(
     assert stara.read_bytes() == b"stary plik"
     wyjscie = capsys.readouterr().out
     assert "Odtwórz kopię nowych ksiąg" in wyjscie
+    # Sprawdzenie pliku kopii podaje się w tym samym komunikacie, bo nie wymaga otwierania firmy.
+    assert "eliczydlo rdzen kopia-sprawdz-plik --sciezka PLIK" in wyjscie
     assert "ksiegi-kopia-2026-12-30T10-00-00-000000Z.sqlite" in wyjscie
     assert "eliczydlo-1122004005" not in wyjscie
 

@@ -19,7 +19,7 @@ dlugi = [
 
 [odmowa]
 kod = "ordynacja.dlug_powtorzony"
-pole = "dlugi"
+pole = "dlugi.1.id"
 z = ["dane.dlugi.1.id"]
 podstawy = []
 

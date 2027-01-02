@@ -1,0 +1,52 @@
+opis = "Doręczenie 31.01.2027, termin 1 miesiąc: 28.02.2027 to niedziela, więc termin mija 1.03.2027."
+na_dzien = 2027-01-31
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+doreczono = 2027-01-31
+jednostka = "MIESIACE"
+liczba = "1"
+
+[[fakt]]
+id = "dzien_nastepny"
+klucz = "ordynacja.dzien_nastepny_roboczy"
+czesc = "liczba"
+wartosc = "1"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[rachunek]]
+krok = "koniec"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.doreczono", "dane.liczba"]
+wynik = 2027-02-28
+podstawy = [1]
+
+[[rachunek]]
+krok = "odpowiedz_do"
+dzialanie = "nastepny_roboczy"
+z = ["krok.koniec"]
+wynik = 2027-03-01
+podstawy = [1]
+
+[[pominiete]]
+pole = "jednostka"
+powod = "w tym przykładzie jednostka MIESIACE, wybiera przesun:MIESIACE"
+podstawy = []
+
+[ustalenia]
+odpowiedz_do = 2027-03-01
+
+[autor]
+sesja = "321-E32-OrdA"
+dzien = 2027-01-02

@@ -29,7 +29,7 @@ vat = "ZWOLNIONY"
 
 [dane]
 punkt = "P4"
-zrodlo = "dzialalnosc"
+zrodlo = "DZIALALNOSC"
 przychod = "10001.00"
 wczesniej_punkt4 = "90000.00"
 powiazany = false
@@ -39,6 +39,16 @@ limit_malzonkow = false
 eli = "DU/1998/930"
 jednostka = "art. 12 ust. 1 pkt 4"
 cytat = "8,5 % przychodów do kwoty 100 000 zł oraz 12,5 % przychodów od nadwyżki ponad kwotę 100 000 zł z tytułu:"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 4 ust. 1 pkt 1"
+cytat = "działalność usługowa – pozarolniczą działalność gospodarczą, której przedmiotem są czynności zaliczone do usług zgodnie z Polską Klasyfikacją Wyrobów i Usług (PKWiU) wprowadzoną rozporządzeniem Rady Ministrów z dnia 4 września 2015 r. w sprawie Polskiej Klasyfikacji Wyrobów i Usług (PKWiU) (Dz. U. poz. 1676, z 2017 r. poz. 2453, z 2018 r. poz. 2440, z 2019 r. poz. 2554 oraz z 2020 r. poz. 556), z zastrzeżeniem pkt 2 i 3;"
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 4 ust. 1"
+cytat = "stosuje się do dochodów (przychodów) uzyskanych od dnia 1 stycznia 2027 r."
 
 [[fakt]]
 id = "limit"
@@ -57,6 +67,18 @@ id = "stawka_nadwyzki"
 klucz = "ryczalt.punkt4_stawka_nadwyzki"
 wartosc = "0.125"
 podstawy = [1]
+
+[[okres]]
+id = "pkwiu"
+klucz = "ryczalt.pkwiu_2015"
+wartosc = true
+podstawy = [2]
+
+[[okres]]
+id = "powiazany"
+klucz = "ryczalt.punkt4_powiazany"
+wartosc = false
+podstawy = [3]
 
 [[rachunek]]
 krok = "narastajaco"

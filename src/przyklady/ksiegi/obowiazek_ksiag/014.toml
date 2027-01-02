@@ -1,0 +1,55 @@
+opis = "Jednoosobowa działalność prowadząca KPiR nie ma obowiązku ksiąg rachunkowych, więc odmowa: prowadzi ją inną ewidencją."
+na_dzien = 2027-01-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rok_od = 2027-01-01
+przychody_ze_sprzedazy = "10499999.00"
+przychody_podatkowe = "10499999.00"
+kurs_euro = "4.2000"
+kurs_dzien = 2026-10-01
+chce_dobrowolnie = false
+
+[[pominiete]]
+pole = "rok_od"
+powod = "dzień rachunku to na_dzien, pole służy tylko do jego ustalenia"
+podstawy = []
+
+[[pominiete]]
+pole = "przychody_ze_sprzedazy"
+powod = "firma prowadzi KPiR, więc przychody nie wchodzą do progu ksiąg"
+podstawy = []
+
+[[pominiete]]
+pole = "przychody_podatkowe"
+powod = "firma prowadzi KPiR, więc przychody nie wchodzą do progu ksiąg"
+podstawy = []
+
+[[pominiete]]
+pole = "kurs_euro"
+powod = "firma prowadzi KPiR, więc kurs nie wchodzi do progu ksiąg"
+podstawy = []
+
+[[pominiete]]
+pole = "kurs_dzien"
+powod = "firma prowadzi KPiR, więc dzień kursu nie wchodzi do progu ksiąg"
+podstawy = []
+
+[[pominiete]]
+pole = "chce_dobrowolnie"
+powod = "firma prowadzi KPiR, więc dobrowolność ksiąg nie dotyczy jej"
+podstawy = []
+
+[odmowa]
+kod = "ksiegi.nie_prowadzi_ksiag"
+z = []
+podstawy = []
+
+[autor]
+sesja = "337-E46-KsiegiB"
+dzien = 2027-01-02

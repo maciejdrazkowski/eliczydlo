@@ -1,0 +1,114 @@
+opis = "Kontrola zakończona wynikiem z nieprawidłowościami, urząd uwzględnił korektę 18 grudnia 2026; korekta 17 grudnia przed uwzględnieniem jest po terminie 15 grudnia, więc nie wywołuje skutków."
+na_dzien = 2026-12-17
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dzien = 2026-12-17
+
+[dane.kontrola]
+id = "1"
+podatek = "VAT"
+doreczono_upowaznienie = 2026-11-02
+zakonczono = 2026-12-01
+koniec = "WYNIK"
+nieprawidlowosci = true
+uwzgledniono = 2026-12-18
+
+[dane.kontrola.okres]
+od = 2026-09-01
+do = 2026-09-30
+
+[[fakt]]
+id = "termin"
+klucz = "ordynacja.korekta_wynik_kas"
+wartosc = "14"
+czesc = "liczba"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 82 ust. 3"
+cytat = "W terminie 14 dni od dnia doręczenia wyniku kontroli kontrolowany może złożyć deklarację lub korektę deklaracji"
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 82 ust. 3"
+cytat = "Deklaracja i korekta deklaracji złożone po upływie tego terminu, a przed doręczeniem postanowienia, o którym mowa w art. 83 ust. 3, nie wywołują skutków prawnych."
+
+[[rachunek]]
+krok = "trwa"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.dzien", "dane.kontrola.zakonczono"]
+wynik = false
+podstawy = []
+
+[[rachunek]]
+krok = "po_uwzglednieniu"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.kontrola.uwzgledniono", "dane.dzien"]
+wynik = false
+podstawy = []
+
+[[rachunek]]
+krok = "termin_dni"
+dzialanie = "przesun:DNI"
+z = ["dane.kontrola.zakonczono", "fakt.termin"]
+wynik = 2026-12-15
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_dni"]
+wynik = 2026-12-15
+podstawy = [1]
+
+[[rachunek]]
+krok = "po_terminie"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["dane.dzien", "krok.termin"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "wolno"
+dzialanie = "ustal"
+z = ["krok.po_terminie"]
+wynik = false
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "przyczyna"
+dzialanie = "ustal"
+z = ["krok.wolno"]
+wynik = "PO_TERMINIE_KAS"
+podstawy = [2]
+
+[[rachunek]]
+krok = "nie_cofa_ustalen"
+dzialanie = "ustal"
+z = ["krok.wolno"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "zgodna_z_wynikiem"
+dzialanie = "ustal"
+z = ["krok.wolno"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+wolno = false
+przyczyna = "PO_TERMINIE_KAS"
+nie_cofa_ustalen = false
+zgodna_z_wynikiem = false
+
+[autor]
+sesja = "322-E33-OrdB"
+dzien = 2027-01-02

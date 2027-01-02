@@ -1,4 +1,4 @@
-opis = "JDG, 10 000 kg 17 01 01 (zwolnione) i 100 kg 17 03 02: suma inne ponad 5 ton, ewidencja pełna."
+opis = "JDG, 100 kg odpadu niebezpiecznego 13 02 05*: równo z granicą, ewidencja uproszczona."
 na_dzien = 2026-12-31
 
 [cechy]
@@ -12,22 +12,10 @@ transport_cudzych = false
 pozwolenie = false
 
 [[dane.odpady]]
-kod = "17 01 01"
-niebezpieczny = false
-komunalny = false
-masa_kg = "10000"
-
-[[dane.odpady]]
-kod = "17 03 02"
-niebezpieczny = false
+kod = "13 02 05*"
+niebezpieczny = true
 komunalny = false
 masa_kg = "100"
-
-[[fakt]]
-id = "limit"
-klucz = "rdzen.odpady_bez_ewidencji/170101/limit"
-wartosc = "10000"
-podstawy = [3]
 
 [[fakt]]
 id = "niebezp"
@@ -80,7 +68,7 @@ cytat = "Odpady betonu oraz gruz betonowy z rozbiórek i remontów 17 01 01 do 1
 [[podstawa]]
 eli = "DU/2024/1644"
 jednostka = "załącznik, kod 02 01 03"
-cytat = "Odpadowa masa roślinna 02 01 03"
+cytat = "Odpadowa masa roślinna 02 01 03 bez"
 
 [[podstawa]]
 eli = "DU/2013/21"
@@ -120,7 +108,7 @@ cytat = "Marszałek województwa dokonuje wpisu do rejestru z urzędu: 1) posiad
 [[podstawa]]
 eli = "DU/2013/21"
 jednostka = "art. 51 ust. 2 pkt 4"
-cytat = "Nie podlegają wpisowi do rejestru: 4) transportujący wytworzone przez siebie odpady;"
+cytat = "4) transportujący wytworzone przez siebie odpady;"
 
 [[podstawa]]
 eli = "DU/2013/21"
@@ -138,24 +126,17 @@ jednostka = "art. 76 ust. 5"
 cytat = "Do terminu złożenia sprawozdań, o którym mowa w art. 76 ust. 1, stosuje się art. 57 § 4 i 5 ustawy z dnia 14 czerwca 1960 r. – Kodeks postępowania administracyjnego."
 
 [[rachunek]]
-krok = "zwolniony"
-dzialanie = "porownaj:NIE_WIEKSZE"
-z = ["dane.odpady.0.masa_kg", "fakt.limit"]
-wynik = true
-podstawy = [3]
-
-[[rachunek]]
 krok = "ewidencja_wytworcy"
 dzialanie = "ustal"
-z = ["dane.odpady.1.masa_kg"]
+z = ["dane.odpady.0.masa_kg"]
 wynik = true
 podstawy = [1, 2]
 
 [[rachunek]]
 krok = "niebezp_suma"
-dzialanie = "zero"
+dzialanie = "przyjmij"
 z = ["dane.odpady.0.masa_kg"]
-wynik = "0"
+wynik = "100"
 podstawy = [6]
 
 [[rachunek]]
@@ -167,23 +148,23 @@ podstawy = [6]
 
 [[rachunek]]
 krok = "inne_suma"
-dzialanie = "suma"
-z = ["dane.odpady.0.masa_kg", "dane.odpady.1.masa_kg"]
-wynik = "10100"
+dzialanie = "zero"
+z = ["dane.odpady.0.masa_kg"]
+wynik = "0"
 podstawy = [7]
 
 [[rachunek]]
 krok = "inne_ok"
 dzialanie = "porownaj:NIE_WIEKSZE"
 z = ["krok.inne_suma", "fakt.inne"]
-wynik = false
+wynik = true
 podstawy = [7]
 
 [[rachunek]]
 krok = "uproszczona"
 dzialanie = "ustal"
 z = ["krok.niebezp_ok", "krok.inne_ok"]
-wynik = false
+wynik = true
 podstawy = [6, 7]
 
 [[rachunek]]
@@ -230,7 +211,7 @@ podstawy = [14, 15]
 
 [ustalenia]
 ewidencja_wytworcy = true
-uproszczona = false
+uproszczona = true
 ewidencja_transportu = false
 "rdzen.termin_sprawozdania_bdo" = 2027-03-15
 wpis_transport = false

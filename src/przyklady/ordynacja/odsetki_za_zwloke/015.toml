@@ -22,6 +22,21 @@ z = ["dane.kwota"]
 podstawy = []
 
 [[pominiete]]
+pole = "okresy"
+powod = "odmowa przed odczytem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "surowe_wczesniej"
+powod = "odmowa przed odczytem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "odsetki_wczesniej"
+powod = "odmowa przed odczytem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
 pole = "zaplata"
 powod = "termin zapłaty i zdarzenia z usługi; reguła czyta tylko odcinki okresów"
 podstawy = []

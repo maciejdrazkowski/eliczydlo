@@ -1,0 +1,76 @@
+opis = "Przelew 15 000,01 zł na rachunek spoza wykazu, bez zawiadomienia: ryzyko, termin zawiadomienia 8.03.2027."
+na_dzien = 2027-03-01
+brak = ["zawiadomienie"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dostawca_czynny = true
+kontrahent_przedsiebiorca = true
+wartosc_transakcji = "15000.01"
+wykaz = "NIE_MA"
+mpp = false
+rozlicza_nabywca = false
+rachunek_banku_z_informacja = false
+zlecenie = 2027-03-01
+pierwsza_zaplata = 2027-03-01
+
+[[pominiete]]
+pole = "wartosc_transakcji"
+powod = "Art. 117ba § 1 Ordynacji nie ma progu kwotowego; kwota nie zmienia skutku."
+podstawy = [1]
+
+[[fakt]]
+id = "termin"
+klucz = "rdzen.termin_zawiadomienia_o_rachunku"
+wartosc = "7"
+czesc = "liczba"
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 117ba § 1"
+cytat = "jeżeli zapłata należności za dostawę towarów lub świadczenie usług, potwierdzone fakturą, została dokonana przelewem na rachunek inny niż zawarty na dzień zlecenia przelewu w wykazie podmiotów"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 117ba § 3 pkt 2"
+cytat = "a podatnik złożył przy pierwszej zapłacie należności przelewem na ten rachunek zawiadomienie o zapłacie należności na ten rachunek do naczelnika urzędu skarbowego właściwego dla podatnika, który dokonał zapłaty należności, w terminie 7 dni od dnia zlecenia przelewu"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy, chyba że ustawy podatkowe stanowią inaczej."
+
+[[rachunek]]
+krok = "termin_ustawowy"
+dzialanie = "przesun:DNI"
+z = ["dane.pierwsza_zaplata", "fakt.termin"]
+wynik = 2027-03-08
+podstawy = [3]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_ustawowy"]
+wynik = 2027-03-08
+podstawy = [3]
+
+[[rachunek]]
+krok = "ryzyko"
+dzialanie = "ustal"
+z = ["dane.dostawca_czynny", "dane.kontrahent_przedsiebiorca", "dane.wykaz", "dane.mpp", "dane.rozlicza_nabywca", "dane.rachunek_banku_z_informacja"]
+wynik = true
+podstawy = [1, 2]
+
+[ustalenia]
+ryzyko = true
+termin = 2027-03-08
+
+[autor]
+sesja = "318-E30-VatB"
+dzien = 2027-01-02

@@ -201,7 +201,7 @@ def _wstaw(
             int(p.powiazany),
             None if p.raj is None else int(p.raj),
             int(p.zwolnienie),
-            p.podstawa_zwolnienia.strip() or None,
+            (p.podstawa_zwolnienia or "").strip() or None,
             chwila_utc(teraz),
         ),
     )

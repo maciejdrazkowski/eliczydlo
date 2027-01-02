@@ -1,0 +1,83 @@
+opis = "E-US automatyczne bez zgody i bez obowiązku konta: odmowa e_us_brak_zgody."
+na_dzien = 2026-12-14
+brak = ["odebrano"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+
+[dane]
+sposob = "E_US"
+nadawca = "KAS"
+wplynelo = 2026-12-14
+zgoda = "BRAK"
+obowiazek_konta = false
+automatyczne = true
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 35e ust. 10 pkt 1"
+cytat = "licząc od dnia następującego po umieszczeniu tego pisma na koncie w e-Urzędzie Skarbowym"
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 35e ust. 10 pkt 2"
+cytat = "z upływem ostatniego dnia okresu, o którym mowa w pkt 1"
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 35e ust. 4 pkt 2"
+cytat = "od dnia następującego po dniu, w którym użytkownik wyraził zgodę"
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 35e ust. 4 pkt 1"
+cytat = "niezwłocznie po wyrażeniu zgody"
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 35d ust. 1"
+cytat = "obowiązek doręczania pism na to konto wynika z odrębnych przepisów"
+
+[[podstawa]]
+eli = "DU/2020/2320"
+jednostka = "art. 41 ust. 1 pkt 3"
+cytat = "upływie 14 dni od dnia wpłynięcia korespondencji przesłanej przez podmiot publiczny na adres do doręczeń elektronicznych podmiotu niepublicznego"
+
+[[podstawa]]
+eli = "DU/2020/2320"
+jednostka = "art. 42 ust. 2"
+cytat = "korespondencję uznaje się za doręczoną w dniu następującym po upływie 14 dni od wskazanego w dowodzie otrzymania dnia wpłynięcia korespondencji na adres do doręczeń elektronicznych podmiotu niepublicznego"
+
+[[pominiete]]
+pole = "nadawca"
+powod = "w tym przykładzie pole nie zmienia wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "wplynelo"
+powod = "w tym przykładzie pole nie zmienia wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "obowiazek_konta"
+powod = "w tym przykładzie pole nie zmienia wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "automatyczne"
+powod = "w tym przykładzie pole nie zmienia wyniku"
+podstawy = []
+
+[odmowa]
+kod = "ordynacja.e_us_brak_zgody"
+pole = "sposob"
+z = ["dane.sposob", "dane.zgoda"]
+podstawy = [5]
+
+[autor]
+sesja = "321-E32-OrdA"
+dzien = 2027-01-02

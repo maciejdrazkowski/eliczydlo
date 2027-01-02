@@ -1,0 +1,26 @@
+opis = "Podatnik jest już czynny 14.06.2027: VAT-R z tytułu zwolnienia się nie składa, bo zwolnienia nie ma."
+na_dzien = 2027-06-14
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zdarzenie = "UTRATA_ZWOLNIENIA"
+zarejestrowany = true
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 96 ust. 3"
+cytat = "u których sprzedaż jest zwolniona od podatku na podstawie art. 113 ust. 1 i 9"
+
+[odmowa]
+kod = "vat.juz_czynny"
+z = ["dane.zdarzenie"]
+podstawy = [1]
+
+[autor]
+sesja = "318-E30-VatB"
+dzien = 2027-01-02

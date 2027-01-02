@@ -1,0 +1,39 @@
+opis = "Niezarejestrowany zamierza korzystać ze zwolnienia SME 1.03.2027: zgłoszenie VAT-R bez terminu, przed powiadomieniem."
+na_dzien = 2027-03-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+zdarzenie = "ZAMIAR_SME"
+zarejestrowany = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 96 ust. 3c"
+cytat = "są obowiązane złożyć zgłoszenie rejestracyjne przed złożeniem powiadomienia, o którym mowa w art. 113b ust. 2"
+
+[[rachunek]]
+krok = "rodzaj_zgloszenia"
+dzialanie = "ustal"
+z = ["dane.zarejestrowany"]
+wynik = "zgłoszenie VAT-R przed powiadomieniem SME"
+podstawy = [1]
+
+[[rachunek]]
+krok = "obowiazek"
+dzialanie = "ustal"
+z = ["dane.zdarzenie"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+obowiazek = true
+rodzaj_zgloszenia = "zgłoszenie VAT-R przed powiadomieniem SME"
+
+[autor]
+sesja = "318-E30-VatB"
+dzien = 2027-01-02

@@ -255,6 +255,34 @@ def test_zla_data_miesiaca_to_odmowa_z_polem_okres() -> None:
     assert [(odmowa.kod, odmowa.pole) for odmowa in wynik] == [("operacje.zla_wartosc", "okres")]
 
 
+@pytest.mark.parametrize(
+    ("tekst", "oczekiwany"),
+    [
+        ("2026-11", Okres(date(2026, 11, 1), date(2026, 11, 30))),
+        ("2026", Okres(date(2026, 1, 1), date(2026, 12, 31))),
+        ("2026-03-01..2026-03-31", Okres(date(2026, 3, 1), date(2026, 3, 31))),
+        ("2026-03-15..2026-03-15", Okres(date(2026, 3, 15), date(2026, 3, 15))),
+    ],
+)
+def test_okres_przyjmuje_miesiac_rok_i_zakres(tekst: str, oczekiwany: Okres) -> None:
+    wynik = z_tekstow(PRZELEW, {**PRZELEW_TEKSTY, "okres": tekst}, {})
+
+    assert isinstance(wynik, Przelew)
+    assert wynik.okres == oczekiwany
+
+
+@pytest.mark.parametrize(
+    "tekst",
+    ["2026-13", "2026-00", "0000", "0000-01", "26", "2026-03-01..", "2026-03-31..2026-03-01", "2026-02-30..2026-03-05"],
+)
+def test_zly_okres_to_odmowa_z_polskim_komunikatem(tekst: str) -> None:
+    wynik = z_tekstow(PRZELEW, {**PRZELEW_TEKSTY, "okres": tekst}, {})
+
+    assert isinstance(wynik, tuple)
+    assert [(odmowa.kod, odmowa.pole) for odmowa in wynik] == [("operacje.zla_wartosc", "okres")]
+    assert wynik[0].komunikat == f"„{tekst}” nie jest miesiącem, rokiem ani zakresem dat."
+
+
 @dataclass(frozen=True, slots=True)
 class Dzien:
     dzien: date

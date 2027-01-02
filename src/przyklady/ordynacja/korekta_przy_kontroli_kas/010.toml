@@ -1,0 +1,73 @@
+opis = "Kontrola zakończona wynikiem bez nieprawidłowości 1 grudnia 2026: korekta 16 grudnia jest dozwolona, bo nie ma czego korygować po wyniku."
+na_dzien = 2026-12-16
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dzien = 2026-12-16
+
+[dane.kontrola]
+id = "1"
+podatek = "VAT"
+doreczono_upowaznienie = 2026-11-02
+zakonczono = 2026-12-01
+koniec = "WYNIK"
+nieprawidlowosci = false
+
+[dane.kontrola.okres]
+od = 2026-09-01
+do = 2026-09-30
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 82 ust. 4"
+cytat = "Uprawnienie do korekty deklaracji przysługuje nadal po zakończeniu kontroli celno-skarbowej, jeżeli w wyniku tej kontroli nie stwierdzono nieprawidłowości"
+
+[[rachunek]]
+krok = "trwa"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.dzien", "dane.kontrola.zakonczono"]
+wynik = false
+podstawy = []
+
+[[rachunek]]
+krok = "wolno"
+dzialanie = "ustal"
+z = ["dane.kontrola.nieprawidlowosci"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "przyczyna"
+dzialanie = "ustal"
+z = ["krok.wolno"]
+wynik = "BRAK"
+podstawy = [1]
+
+[[rachunek]]
+krok = "nie_cofa_ustalen"
+dzialanie = "ustal"
+z = ["krok.wolno"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "zgodna_z_wynikiem"
+dzialanie = "ustal"
+z = ["krok.wolno"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+wolno = true
+przyczyna = "BRAK"
+nie_cofa_ustalen = false
+zgodna_z_wynikiem = false
+
+[autor]
+sesja = "322-E33-OrdB"
+dzien = 2027-01-02

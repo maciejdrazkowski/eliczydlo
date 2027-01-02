@@ -15,3 +15,4 @@ zgodna_z_wynikiem = "czy korekta musi zgadzać się z wynikiem kontroli"
 
 [odmowy]
 "ordynacja.brak_wyniku_kas" = "kontrola zakończona wynikiem, a nie wiadomo, czy wykazano nieprawidłowości"
+"przepisy.brak_reguly" = "dzień przed najstarszym przepisem reguły, stanu prawnego nie ma"

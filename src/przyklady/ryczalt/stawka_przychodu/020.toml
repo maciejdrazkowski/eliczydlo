@@ -30,7 +30,7 @@ vat = "ZWOLNIONY"
 
 [dane]
 punkt = "P5"
-zrodlo = "dzialalnosc"
+zrodlo = "DZIALALNOSC"
 przychod = "100.00"
 powiazany = false
 limit_malzonkow = false
@@ -45,11 +45,22 @@ eli = "DU/2025/1829"
 jednostka = "§ 2 pkt 2"
 cytat = "do dnia 31 grudnia 2028 r."
 
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 4 ust. 1 pkt 1"
+cytat = "działalność usługowa – pozarolniczą działalność gospodarczą, której przedmiotem są czynności zaliczone do usług zgodnie z Polską Klasyfikacją Wyrobów i Usług (PKWiU) wprowadzoną rozporządzeniem Rady Ministrów z dnia 4 września 2015 r. w sprawie Polskiej Klasyfikacji Wyrobów i Usług (PKWiU) (Dz. U. poz. 1676, z 2017 r. poz. 2453, z 2018 r. poz. 2440, z 2019 r. poz. 2554 oraz z 2020 r. poz. 556), z zastrzeżeniem pkt 2 i 3;"
+
 [[fakt]]
 id = "stawka"
 klucz = "ryczalt.stawka_5"
 wartosc = "0.085"
 podstawy = [1]
+
+[[okres]]
+id = "pkwiu"
+klucz = "ryczalt.pkwiu_2015"
+wartosc = true
+podstawy = [3]
 
 [[rachunek]]
 krok = "przychod_podstawowy"

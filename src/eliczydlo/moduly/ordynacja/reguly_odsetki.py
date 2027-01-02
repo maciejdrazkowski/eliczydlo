@@ -14,6 +14,7 @@ from eliczydlo.moduly.ordynacja.podstawy import (
     OP_53_2,
     OP_53_4,
     OP_54_1_5,
+    OP_55_2,
     OP_56A_1,
     OP_56B,
     OP_63_1,
@@ -115,11 +116,12 @@ def odsetki_za_zwloke(r: Rachunek, d: DaneOdsetek) -> Obliczenie:
     if not d.okresy and d.surowe_wczesniej == 0:
         powod = "nie ma dni, za które nalicza się odsetki"
         surowe = r.zero("odsetki_surowe", "Odsetki przed zaokrągleniem", powod, (OP_53_4,), (kwota,))
-        naliczone = r.zero("odsetki_naliczone", "Odsetki naliczone", powod, (OP_53_4,))
-        odsetki = r.zero("odsetki", "Odsetki do zapłaty", powod, (OP_53_4,))
+        naliczone = r.zero("odsetki_naliczone", "Odsetki naliczone", powod, (OP_53_4,), (surowe,))
+        odsetki = r.zero("odsetki", "Odsetki do zapłaty", powod, (OP_53_4,), (naliczone,))
         return r.wynik(surowe, naliczone, odsetki)
 
     odsetki_okresu = kwota_za_dni(r, kwota, d.okresy, d.rodzaj)
+    # Okresy zaczynają się dniem po terminie, a ten dzień wyznacza art. 53 § 4, więc suma odsetek go cytuje.
     surowe = r.suma(
         "odsetki_surowe", "Odsetki przed zaokrągleniem", odsetki_okresu, surowe_wczesniej,
         przepisy=(OP_53_1, OP_53_2, OP_53_4),
@@ -141,7 +143,7 @@ def odsetki_za_zwloke(r: Rachunek, d: DaneOdsetek) -> Obliczenie:
     po_wplatach = r.roznica(
         "odsetki_po_wplatach", "Odsetki naliczone minus pokryte wcześniej", naliczone, odsetki_wczesniej,
     )
-    zero = r.zero("zero", "Zero", "brak nadwyżki ponad wcześniejsze wpłaty", ())
+    zero = r.zero("zero", "Zero", "brak nadwyżki ponad wcześniejsze wpłaty", (OP_55_2,), (po_wplatach,))
     odsetki = r.wieksza("odsetki", "Odsetki do zapłaty, nie mniej niż zero", po_wplatach, zero)
     return r.wynik(surowe, naliczone, odsetki)
 

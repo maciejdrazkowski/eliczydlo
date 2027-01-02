@@ -1,0 +1,29 @@
+opis = "Pojazd z ewidencją, ale bez dnia pierwszego wydatku: odmowa, bo termin VAT-26 nie da się ustalić."
+na_dzien = 2026-08-10
+brak = ["ewidencja_do", "pierwszy_wydatek", "przeslanie_jpk", "zlozenie_vat26"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "EWIDENCJA"
+dzien = 2026-08-10
+ewidencja_od = 2026-01-01
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86a ust. 12"
+cytat = "w terminie do 25. dnia miesiąca następującego po miesiącu, w którym poniosą pierwszy wydatek związany z tymi pojazdami"
+
+[odmowa]
+kod = "vat.pierwszy_wydatek_nieznany"
+pole = "pierwszy_wydatek"
+z = ["dane.ewidencja_od"]
+podstawy = [1]
+
+[autor]
+sesja = "318-E30-VatB"
+dzien = 2027-01-02

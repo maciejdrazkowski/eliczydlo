@@ -1,0 +1,71 @@
+opis = "Wiersz D18 planu: brak dzieci, ulgi nie ma."
+na_dzien = 2026-12-31
+brak = ["stan", "dochod_malzonka"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dzieci = []
+dochod = "100000.00"
+podatek = "10000.00"
+skladki = "5000.00"
+
+[[pominiete]]
+pole = "dzieci"
+powod = "Pole nie wchodzi do rachunku przy tym stanie danych."
+podstawy = []
+
+[[pominiete]]
+pole = "dochod"
+powod = "Pole nie wchodzi do rachunku przy tym stanie danych."
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 2"
+cytat = "Odliczeniu podlega za każdy miesiąc kalendarzowy roku podatkowego"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 8"
+cytat = "podatnikowi przysługuje kwota stanowiąca różnicę"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 9"
+cytat = "Kwota stanowiąca różnicę, o której mowa w ust. 8, nie może przekroczyć sumy"
+
+
+[[rachunek]]
+krok = "przysluguje"
+dzialanie = "zero"
+z = ["dane.podatek"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "odliczenie"
+dzialanie = "zero"
+z = ["dane.podatek"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "zwrot"
+dzialanie = "zero"
+z = ["dane.skladki"]
+wynik = "0"
+podstawy = [3]
+
+[wynik]
+przysluguje = "0.00"
+odliczenie = "0.00"
+zwrot = "0.00"
+
+[autor]
+sesja = "326-E37-PitUlgi"
+dzien = 2027-01-02

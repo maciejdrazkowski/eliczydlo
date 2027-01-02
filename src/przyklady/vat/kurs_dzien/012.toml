@@ -1,0 +1,64 @@
+opis = "Impreza masowa z wyborem przepisów celnych: kurs wynika z przepisów celnych, a nie z tej reguły."
+na_dzien = 2027-03-20
+brak = ["faktura", "przychod", "kurs_opustu", "pierwotny_dzien", "pierwotna_zasada"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zasada = "NBP"
+obowiazek = 2027-03-20
+transakcja_w_dochodowym = true
+zmiana = "BRAK"
+kurs_z_korekty = false
+kurs_celny_wybrany = true
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31a ust. 4"
+cytat = "kwoty stosowane do określenia podstawy opodatkowania wyrażone w walucie obcej mogą być przeliczane na złote zgodnie z przepisami celnymi stosowanymi na potrzeby obliczania wartości celnej importowanych towarów."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31a ust. 2a"
+cytat = "Kwoty stosowane do określenia podstawy opodatkowania określone w walucie obcej mogą być przeliczane przez podatnika na złote zgodnie z zasadami przeliczania przychodu określonego w walucie obcej wynikającymi z przepisów o podatku dochodowym, obowiązującymi tego podatnika na potrzeby rozliczania danej transakcji."
+
+[[rachunek]]
+krok = "celny"
+dzialanie = "ustal"
+z = ["dane.kurs_celny_wybrany"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "dochodowa"
+dzialanie = "ustal"
+z = ["dane.zasada", "dane.transakcja_w_dochodowym"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "zmiana"
+dzialanie = "ustal"
+z = ["dane.zmiana", "dane.kurs_z_korekty"]
+wynik = "BRAK"
+podstawy = [2]
+
+[[rachunek]]
+krok = "dzien_obowiazku"
+dzialanie = "przyjmij"
+z = ["dane.obowiazek"]
+wynik = 2027-03-20
+
+[odmowa]
+kod = "vat.kurs_celny"
+pole = "kurs_celny_wybrany"
+z = ["dane.kurs_celny_wybrany"]
+podstawy = [1]
+
+[autor]
+sesja = "317-E29-VatA"
+dzien = 2027-01-02

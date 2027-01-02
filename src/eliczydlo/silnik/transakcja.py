@@ -55,6 +55,8 @@ class _Poziom:
     przed: list[Callable[[], None]]
     # Akcje po zatwierdzeniu idą dopiero po udanym commicie, więc ich błąd nie cofa zapisów.
     po: list[Callable[[], None]]
+    # Najwyższy numer wpisu dziennika w chwili startu bloku zewnętrznego. Zagnieżdżony blok ma tę samą wartość.
+    granica: int
 
 
 # Każde połączenie ma stos poziomów. Wpis znika razem z blokiem zewnętrznym, więc słownik nie rośnie.
@@ -65,6 +67,12 @@ def wymagaj_aktywnej(conn: sqlite3.Connection, operacja: str) -> None:
     """Straż dla operacji, które wolno wykonać tylko wewnątrz `transakcja(conn)`."""
     if conn not in _STOS:
         raise BladTransakcji(f"{operacja} wymaga bloku `transakcja(conn)`, bez niego zapis nie jest atomowy")
+
+
+def granica_wpisow(conn: sqlite3.Connection) -> int:
+    """Najwyższy numer wpisu dziennika sprzed bloku. Wpis o większym numerze powstał w tym bloku."""
+    wymagaj_aktywnej(conn, "granica_wpisow")
+    return _STOS[conn][0].granica
 
 
 def po_zatwierdzeniu(conn: sqlite3.Connection, akcja: Callable[[], None]) -> None:
@@ -91,11 +99,15 @@ def transakcja(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
     nazwa = f"silnik_sp_{len(stos)}"
     try:
         conn.execute("BEGIN IMMEDIATE" if zewnetrzny else f"SAVEPOINT {nazwa}")
+        # Granicę czyta się po BEGIN, żeby leżała w tej samej blokadzie pisarza co reszta bloku.
+        granica = _granica_dziennika(conn) if zewnetrzny else stos[0].granica
     except BaseException:
         if zewnetrzny:
+            if conn.in_transaction:
+                conn.rollback()
             del _STOS[conn]
         raise
-    stos.append(_Poziom([], []))
+    stos.append(_Poziom([], [], granica))
     try:
         yield conn
     except BaseException as wyjatek:
@@ -131,6 +143,17 @@ def _wycofaj(
         ) from blad
     finally:
         _zdejmij(conn, stos, zewnetrzny)
+
+
+def _granica_dziennika(conn: sqlite3.Connection) -> int:
+    # Baza bez tabeli dziennika (świeże połączenie przed migracjami) nie ma wpisów, więc granica to zero.
+    tabela: tuple[int] | None = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'dziennik_zdarzen'"
+    ).fetchone()
+    if tabela is None:
+        return 0
+    wiersz: tuple[int] = conn.execute("SELECT COALESCE(MAX(id), 0) FROM dziennik_zdarzen").fetchone()
+    return wiersz[0]
 
 
 def _kod(blad: sqlite3.Error) -> int:

@@ -89,6 +89,12 @@ class PojazdNaDzien:
 
 
 @dataclass(frozen=True, slots=True)
+class ListaPojazdow:
+    # Wynik listy operacji: strona czyta pole `wiersze`, a kolumny nazywają pola wiersza.
+    wiersze: tuple[PojazdNaDzien, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class ZapiszPojazd:
     nr_rejestracyjny: str
     nazwa: str

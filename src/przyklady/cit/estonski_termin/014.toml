@@ -19,30 +19,30 @@ cytat = "do końca trzeciego miesiąca roku podatkowego następującego po roku,
 tekst = "DU-1992-86.tj-2026-554.txt:3932"
 
 [[podstawa]]
-eli = "DU/1992/86"
-jednostka = "art. 28r ust. 3"
-cytat = "do końca trzeciego miesiąca roku podatkowego następującego po roku, w którym ta dyspozycja została dokonana"
-tekst = "DU-1992-86.tj-2026-554.txt:3919"
-
-[[podstawa]]
 eli = "DU/1997/926"
 jednostka = "art. 12 § 5"
 cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
 tekst = "DU-1997-926.tj-2026-622.txt:154"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28t ust. 3"
+cytat = "termin zapłaty tego ryczałtu upływa z dniem poprzedzającym dzień zaistnienia jednego z tych zdarzeń"
+tekst = "DU-1992-86.tj-2026-554.txt:3937"
 
 [[fakt]]
 id = "miesiecy"
 klucz = "cit.estonski_termin_rozdysponowania"
 czesc = "miesiecy_po"
 wartosc = "3"
-podstawy = [1, 2]
+podstawy = [1]
 
 [[fakt]]
 id = "dzien"
 klucz = "cit.estonski_termin_rozdysponowania"
 czesc = "dzien"
 wartosc = "31"
-podstawy = [1, 2]
+podstawy = [1]
 
 [[rachunek]]
 krok = "rodzaj"
@@ -56,28 +56,28 @@ krok = "termin_ustawowy"
 dzialanie = "dzien_miesiaca"
 z = ["dane.zdarzenie", "fakt.miesiecy", "fakt.dzien"]
 wynik = 2028-03-31
-podstawy = [1, 2]
+podstawy = [1]
 
 [[rachunek]]
 krok = "termin_nastepny"
 dzialanie = "nastepny_roboczy"
 z = ["krok.termin_ustawowy"]
 wynik = 2028-03-31
-podstawy = [3]
+podstawy = [2]
 
 [[rachunek]]
 krok = "przed_terminem"
 dzialanie = "porownaj_dni:MNIEJSZE"
 z = ["dane.zdarzenie_przyspieszajace", "krok.termin_ustawowy"]
 wynik = false
-podstawy = []
+podstawy = [3]
 
 [[rachunek]]
 krok = "termin"
 dzialanie = "ustal"
 z = ["krok.przed_terminem", "krok.termin_nastepny"]
 wynik = 2028-03-31
-podstawy = [1]
+podstawy = [1, 2]
 
 [ustalenia]
 termin = 2028-03-31

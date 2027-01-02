@@ -1,0 +1,130 @@
+opis = "INNY_ORGAN, e-doręczenie 14.12.2026 bez odbioru: doręczenie 29.12.2026."
+na_dzien = 2026-12-14
+brak = ["odebrano"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+
+[dane]
+sposob = "E_DORECZENIE"
+nadawca = "INNY_ORGAN"
+wplynelo = 2026-12-14
+zgoda = "WCZESNIEJ"
+obowiazek_konta = false
+automatyczne = false
+
+[[fakt]]
+id = "e_dor"
+klucz = "ordynacja.e_doreczenie_dni"
+czesc = "liczba"
+wartosc = "14"
+podstawy = [6]
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 35e ust. 10 pkt 1"
+cytat = "licząc od dnia następującego po umieszczeniu tego pisma na koncie w e-Urzędzie Skarbowym"
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 35e ust. 10 pkt 2"
+cytat = "z upływem ostatniego dnia okresu, o którym mowa w pkt 1"
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 35e ust. 4 pkt 2"
+cytat = "od dnia następującego po dniu, w którym użytkownik wyraził zgodę"
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 35e ust. 4 pkt 1"
+cytat = "niezwłocznie po wyrażeniu zgody"
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 35d ust. 1"
+cytat = "obowiązek doręczania pism na to konto wynika z odrębnych przepisów"
+
+[[podstawa]]
+eli = "DU/2020/2320"
+jednostka = "art. 41 ust. 1 pkt 3"
+cytat = "upływie 14 dni od dnia wpłynięcia korespondencji przesłanej przez podmiot publiczny na adres do doręczeń elektronicznych podmiotu niepublicznego"
+
+[[podstawa]]
+eli = "DU/2020/2320"
+jednostka = "art. 42 ust. 2"
+cytat = "korespondencję uznaje się za doręczoną w dniu następującym po upływie 14 dni od wskazanego w dowodzie otrzymania dnia wpłynięcia korespondencji na adres do doręczeń elektronicznych podmiotu niepublicznego"
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "przesun:DNI"
+z = ["dane.wplynelo", "fakt.e_dor"]
+wynik = 2026-12-28
+podstawy = [6]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [7]
+
+[[rachunek]]
+krok = "fikcja"
+dzialanie = "przesun:DNI"
+z = ["krok.termin", "krok.jeden"]
+wynik = 2026-12-29
+podstawy = [7]
+
+[[rachunek]]
+krok = "doreczono"
+dzialanie = "przyjmij"
+z = ["krok.fikcja"]
+wynik = 2026-12-29
+podstawy = [6]
+
+[[rachunek]]
+krok = "zalozone"
+dzialanie = "ustal"
+z = ["krok.fikcja"]
+wynik = true
+podstawy = [6]
+
+
+[[pominiete]]
+pole = "sposob"
+powod = "w tym przykładzie E_DORECZENIE: 14 dni od wpłynięcia, potem dzień następny"
+podstawy = []
+
+[[pominiete]]
+pole = "nadawca"
+powod = "INNY_ORGAN nie ma okresu obowiązku e-doręczeń, nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "zgoda"
+powod = "zgoda dotyczy tylko konta w e-Urzędzie Skarbowym"
+podstawy = []
+
+[[pominiete]]
+pole = "obowiazek_konta"
+powod = "w tym przykładzie obowiązek konta nie zmienia daty"
+podstawy = []
+
+[[pominiete]]
+pole = "automatyczne"
+powod = "w tym przykładzie nie ma tu znaczenia dla daty"
+podstawy = []
+
+[ustalenia]
+doreczono = 2026-12-29
+zalozone = true
+fikcja = 2026-12-29
+
+[autor]
+sesja = "321-E32-OrdA"
+dzien = 2027-01-02

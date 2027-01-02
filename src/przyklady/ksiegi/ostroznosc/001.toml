@@ -1,0 +1,27 @@
+opis = "Spółka z o.o. chce zrezygnować z zasady ostrożności, więc odmowa: spółka kapitałowa tego nie może."
+na_dzien = 2027-01-01
+brak = ["kategoria"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rezygnuje = true
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 7 ust. 2c pkt 2"
+cytat = "spółek kapitałowych"
+
+[odmowa]
+kod = "ksiegi.ostroznosc_wymagana"
+pole = "rezygnuje"
+z = ["dane.rezygnuje"]
+podstawy = [1]
+
+[autor]
+sesja = "337-E46-KsiegiB"
+dzien = 2027-01-02

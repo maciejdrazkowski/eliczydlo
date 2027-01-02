@@ -11,6 +11,11 @@ vat = "ZWOLNIONY"
 kod = "154"
 przychod = "1000.00"
 
+[[pominiete]]
+pole = "przychod"
+powod = "Odmowa przychodzi przed liczeniem kwoty, więc przychód nie wchodzi do rachunku."
+podstawy = []
+
 [odmowa]
 kod = "ryczalt.zwolnienie_do_limitu"
 pole = "kod"

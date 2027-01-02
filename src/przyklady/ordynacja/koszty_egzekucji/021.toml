@@ -29,6 +29,21 @@ eli = "DU/1966/151"
 jednostka = "art. 64 § 1"
 cytat = "Opłata manipulacyjna wynosi 40 zł, a w przypadku wszczęcia egzekucji administracyjnej opłata ulega podwyższeniu i wynosi 100 zł"
 
+[[podstawa]]
+eli = "DU/1966/151"
+jednostka = "art. 64b § 1"
+cytat = "Wydatkami egzekucyjnymi są koszty faktycznie poniesione przez organ egzekucyjny w związku z prowadzeniem postępowania egzekucyjnego"
+
+[[podstawa]]
+eli = "DU/1966/151"
+jednostka = "art. 64 § 10"
+cytat = "Organ egzekucyjny w egzekucji należności pieniężnych pobiera opłatę w wysokości 20 zł za każdą dokonaną czynność egzekucyjną"
+
+[[podstawa]]
+eli = "DU/1966/151"
+jednostka = "art. 64 § 5a"
+cytat = "Jeżeli w egzekucji należności pieniężnej wyegzekwowano i uzyskano w wyniku zapłaty środki pieniężne, maksymalna wysokość opłaty egzekucyjnej wynosi 40 000 zł odrębnie dla każdego tytułu wykonawczego"
+
 [[fakt]]
 id = "stawka"
 klucz = "ordynacja.egzekucja_stawka_dobrowolna"
@@ -88,6 +103,20 @@ dzialanie = "suma"
 z = ["krok.oplata_manipulacyjna", "krok.oplata_egzekucyjna"]
 wynik = "20099.95"
 podstawy = []
+
+[[rachunek]]
+krok = "uwaga.wydatki"
+dzialanie = "ustal"
+z = ["krok.razem"]
+wynik = "Nie doliczono wydatków egzekucyjnych ani opłat za protokoły."
+podstawy = [4, 5]
+
+[[rachunek]]
+krok = "uwaga.czesciowa"
+dzialanie = "ustal"
+z = ["krok.oplata_przed_limitem"]
+wynik = "Gdy część wyegzekwowano, a część zapłacono, limit liczy się według art. 64 § 5a, czego tu nie policzono."
+podstawy = [6]
 
 [wynik]
 oplata_manipulacyjna = "100"

@@ -1,0 +1,20 @@
+opis = "Koniec roku 17 marca 2026 jest przed najstarszym przeczytanym tekstem aktu: brak reguły."
+na_dzien = 2026-03-17
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+koniec_roku = 2026-03-17
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["dane.koniec_roku"]
+podstawy = []
+
+[autor]
+sesja = "303-E23-CitEst4"
+dzien = 2027-01-02

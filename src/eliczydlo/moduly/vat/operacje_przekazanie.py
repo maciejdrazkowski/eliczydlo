@@ -5,6 +5,7 @@ from __future__ import annotations
 from eliczydlo.moduly.vat import usluga_przekazanie as usluga
 from eliczydlo.moduly.vat.dane_przekazanie import (
     CofnijPrzekazanie,
+    ListaSumOsob,
     PolecenieRoku,
     RodzajPrzekazania,
     WyborStawki,
@@ -13,6 +14,7 @@ from eliczydlo.moduly.vat.dane_przekazanie import (
     ZapiszPrzekazanie,
 )
 from eliczydlo.operacje.deklaracja import KolumnaWyniku, KrokPotwierdzenia, Operacja, PoleWejscia, Skutek, WynikKarta, WynikLista
+from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.kwoty import Jednostka, wartosc_tekst
 
 _NAZWY_RODZAJU = (
@@ -70,6 +72,10 @@ def _zdanie_zapisu(w: WynikPrzekazania) -> str:
     if w.do_poprawy:
         zdanie += f" Wcześniejsze prezenty tej osoby dostały wpis VAT: {', '.join(str(n) for n in w.do_poprawy)}."
     return zdanie
+
+
+def _prezenty(k: Kontekst, p: PolecenieRoku) -> ListaSumOsob:
+    return ListaSumOsob(wiersze=usluga.prezenty(k, p))
 
 
 def _zdanie_cofniecia(w: WynikCofniecia) -> str:
@@ -130,7 +136,7 @@ OPERACJE = (
         opis="Suma prezentów każdej osoby w roku z ewidencji VAT, z liczbą prezentów.",
         skutek=Skutek.ODCZYT,
         polecenie=PolecenieRoku,
-        wykonaj=usluga.prezenty,
+        wykonaj=_prezenty,
         pola=_POLA_ROKU,
         wynik=WynikLista(
             kolumny=(

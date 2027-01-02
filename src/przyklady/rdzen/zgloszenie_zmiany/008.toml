@@ -1,0 +1,21 @@
+opis = "Spółka z o.o., zmiana obywatelstwa: dotyczy osoby, program odmawia."
+na_dzien = 2026-03-10
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+zmiana = "OBYWATELSTWO"
+
+[odmowa]
+kod = "rdzen.zmiana_nie_dotyczy_spolki"
+pole = "zmiana"
+z = ["dane.zmiana"]
+podstawy = []
+
+[autor]
+sesja = "308-E28-RdzenB"
+dzien = 2027-01-02

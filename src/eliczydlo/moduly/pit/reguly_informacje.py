@@ -46,7 +46,10 @@ def dochod_z_informacji(r: Rachunek, d: DaneDochoduZInformacji) -> Obliczenie:
         koszty_zrodla,
         przepisy=(PIT_9_2,),
     )
-    zero = r.zero("zero_wyniku", "Zero", "nadwyżki albo straty nie ma", (PIT_9_2,))
+    # Zero to granica, od której liczy się nadwyżka i strata z tej samej pary sum (art. 9 ust. 2), więc ma te źródła.
+    zero = r.zero(
+        "zero_wyniku", "Zero", "nadwyżki albo straty nie ma", (PIT_9_2,), skladniki=(przychod, koszty_zrodla)
+    )
     roznica_dochodu = r.roznica("roznica_dochodu", "Przychód minus koszty", przychod, koszty_zrodla, przepisy=(PIT_9_2,))
     roznica_straty = r.roznica("roznica_straty", "Koszty minus przychód", koszty_zrodla, przychod, przepisy=(PIT_9_2,))
     # Straty jednego źródła nie zmniejszają dochodu innego, więc każde źródło liczy się osobno.

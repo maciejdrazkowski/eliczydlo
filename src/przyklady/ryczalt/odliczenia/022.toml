@@ -1,0 +1,118 @@
+opis = "Spółka z o.o. na CIT: ryczałt tej formy nie dotyczy, więc odliczeń nie liczy się."
+na_dzien = 2026-12-31
+[[pominiete]]
+pole = "okres"
+powod = "Okres wyznacza na_dzien, a nie wchodzi do kwoty."
+podstawy = [1]
+
+[[pominiete]]
+pole = "roczne"
+powod = "Zeznanie albo wpłata zmienia tylko odmowę, a w tym przykładzie żadne pole zeznaniowe nie jest wpisane."
+podstawy = [2]
+
+[[pominiete]]
+pole = "czesci"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [3]
+
+[[pominiete]]
+pole = "strata_dzialalnosci"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [3]
+
+[[pominiete]]
+pole = "strata_najmu"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [3]
+
+[[pominiete]]
+pole = "spoleczne"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [3]
+
+[[pominiete]]
+pole = "skladki_zagraniczne"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [3]
+
+[[pominiete]]
+pole = "zwrot_swiadczen"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [3]
+
+[[pominiete]]
+pole = "osobiste_pit"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [3]
+
+[[pominiete]]
+pole = "zdrowotna_zaplacona"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [3]
+
+[[pominiete]]
+pole = "zdrowotna_odliczona"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [3]
+
+[[pominiete]]
+pole = "terminal"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [3]
+
+[[pominiete]]
+pole = "zabytki"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [3]
+
+[[pominiete]]
+pole = "termomodernizacja"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [3]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "ZWOLNIONY"
+
+[dane]
+okres = { od = 2026-01-01, do = 2026-12-31 }
+roczne = true
+czesci = [{ kod = "D_170", zrodlo = "DZIALALNOSC", stawka = "0.17", przychod = "1000" }]
+strata_dzialalnosci = "0"
+strata_najmu = "0"
+spoleczne = "200"
+skladki_zagraniczne = "0"
+zwrot_swiadczen = "0"
+osobiste_pit = "0"
+zdrowotna_zaplacona = "0"
+zdrowotna_odliczona = "0"
+terminal = "0"
+zabytki = "0"
+termomodernizacja = "0"
+
+[odmowa]
+kod = "ryczalt.spolka_zoo"
+z = []
+podstawy = [3]
+
+[autor]
+sesja = "305-E25-RyczaltB"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 11 ust. 3"
+cytat = "odliczeń tych dokonuje w takim stosunku, w jakim w roku podatkowym pozostają poszczególne przychody wymienione w art. 6 ust. 1, 1a lub 1d"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 21 ust. 3"
+cytat = "mogą uwzględniać odliczenia i obniżki, o których mowa w art. 11, z zastrzeżeniem art. 26 ust. 6g, art. 26h ust. 6, art. 26hb ust. 7 i art. 26hd ust. 12"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 6 ust. 1"
+cytat = "Opodatkowaniu ryczałtem od przychodów ewidencjonowanych podlegają przychody osób fizycznych lub przedsiębiorstw w spadku z pozarolniczej działalności gospodarczej"
+

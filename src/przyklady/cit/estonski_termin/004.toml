@@ -35,7 +35,7 @@ podstawy = [1]
 id = "dzien"
 klucz = "cit.estonski_termin_cit8e"
 czesc = "dzien"
-wartosc = "31"
+wartosc = "30"
 podstawy = [1]
 
 [[rachunek]]

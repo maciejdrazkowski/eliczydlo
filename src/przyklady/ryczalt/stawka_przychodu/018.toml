@@ -30,7 +30,7 @@ vat = "CZYNNY"
 
 [dane]
 punkt = "P4"
-zrodlo = "dzialalnosc"
+zrodlo = "DZIALALNOSC"
 przychod = "2000.00"
 powiazany = false
 limit_malzonkow = false

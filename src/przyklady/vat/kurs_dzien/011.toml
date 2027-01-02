@@ -1,0 +1,76 @@
+opis = "Zmiana podstawy opodatkowania bez dnia pierwotnego wpisu: nie ma kursu, do którego można wrócić."
+na_dzien = 2027-01-10
+brak = ["przychod", "kurs_opustu", "pierwotny_dzien", "pierwotna_zasada"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zasada = "NBP"
+obowiazek = 2027-01-10
+faktura = 2027-04-05
+transakcja_w_dochodowym = false
+zmiana = "ZMIANA"
+kurs_z_korekty = false
+kurs_celny_wybrany = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31a ust. 2a"
+cytat = "Kwoty stosowane do określenia podstawy opodatkowania określone w walucie obcej mogą być przeliczane przez podatnika na złote zgodnie z zasadami przeliczania przychodu określonego w walucie obcej wynikającymi z przepisów o podatku dochodowym, obowiązującymi tego podatnika na potrzeby rozliczania danej transakcji."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31a ust. 4"
+cytat = "kwoty stosowane do określenia podstawy opodatkowania wyrażone w walucie obcej mogą być przeliczane na złote zgodnie z przepisami celnymi stosowanymi na potrzeby obliczania wartości celnej importowanych towarów."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31a ust. 2"
+cytat = "W przypadku gdy podatnik wystawia fakturę przed powstaniem obowiązku podatkowego, a kwoty stosowane do określenia podstawy opodatkowania są określone na tej fakturze w walucie obcej, przeliczenia na złote dokonuje się według kursu średniego danej waluty obcej ogłoszonego przez Narodowy Bank Polski na ostatni dzień roboczy poprzedzający dzień wystawienia faktury."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 31b ust. 1"
+cytat = "przeliczenia na złote dokonuje się według kursu danej waluty obcej przyjętego do przeliczenia kwot stosowanych do określenia podstawy opodatkowania przed jej zmianą."
+
+[[rachunek]]
+krok = "dochodowa"
+dzialanie = "ustal"
+z = ["dane.zasada", "dane.transakcja_w_dochodowym"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "celny"
+dzialanie = "ustal"
+z = ["dane.kurs_celny_wybrany"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "zmiana"
+dzialanie = "ustal"
+z = ["dane.zmiana", "dane.kurs_z_korekty"]
+wynik = "ZMIANA"
+podstawy = [4]
+
+[[rachunek]]
+krok = "przed_obowiazkiem"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.faktura", "dane.obowiazek"]
+wynik = false
+podstawy = [3]
+
+[odmowa]
+kod = "vat.kurs_brak_pierwotnego"
+pole = "pierwotny_dzien"
+z = ["dane.pierwotny_dzien"]
+podstawy = [4]
+
+[autor]
+sesja = "317-E29-VatA"
+dzien = 2027-01-02

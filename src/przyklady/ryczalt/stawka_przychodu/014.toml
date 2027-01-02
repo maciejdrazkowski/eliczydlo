@@ -25,7 +25,7 @@ vat = "ZWOLNIONY"
 
 [dane]
 punkt = "P5"
-zrodlo = "najem_prywatny"
+zrodlo = "NAJEM_PRYWATNY"
 przychod = "1000.00"
 powiazany = false
 limit_malzonkow = false

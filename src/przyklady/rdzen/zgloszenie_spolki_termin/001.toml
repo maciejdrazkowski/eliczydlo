@@ -1,0 +1,43 @@
+opis = "Umowa przy wzorcu 2.03.2026: zgłoszenie do 9.03.2026, czyli 7 dni."
+na_dzien = 2026-03-02
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+forma = "S24"
+umowa = 2026-03-02
+
+[[pominiete]]
+pole = "forma"
+powod = "forma wybiera przepis terminu, sama nie wchodzi do rachunku"
+podstawy = []
+
+[[fakt]]
+id = "liczba"
+klucz = "rdzen.termin_zgloszenia_spolki_s24"
+czesc = "liczba"
+wartosc = "7"
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin_zgloszenia"
+dzialanie = "przesun:DNI"
+z = ["dane.umowa", "fakt.liczba"]
+wynik = 2026-03-09
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 169 § 2"
+cytat = "W przypadku spółki, której umowa została zawarta przy wykorzystaniu wzorca umowy, termin, o którym mowa w § 1, wynosi 7 dni."
+
+[ustalenia]
+"termin_zgloszenia" = 2026-03-09
+
+[autor]
+sesja = "308-E28-RdzenB"
+dzien = 2027-01-02

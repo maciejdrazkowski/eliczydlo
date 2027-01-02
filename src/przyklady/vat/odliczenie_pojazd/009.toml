@@ -1,0 +1,67 @@
+opis = "Wydatek 1.10.2026 przy VAT-26 złożonym 27.10.2026, po terminie: od pierwszego dnia miesiąca złożenia pojazd liczy się jako firmowy."
+na_dzien = 2026-10-01
+brak = ["ewidencja_do", "przeslanie_jpk"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+podstawa = "EWIDENCJA"
+dzien = 2026-10-01
+ewidencja_od = 2026-01-01
+pierwszy_wydatek = 2026-09-10
+zlozenie_vat26 = 2026-10-27
+
+[[fakt]]
+id = "miesiecy"
+klucz = "vat.pojazd_vat26"
+wartosc = "1"
+czesc = "miesiecy_po"
+podstawy = [1]
+
+[[fakt]]
+id = "dzien"
+klucz = "vat.pojazd_vat26"
+wartosc = "25"
+czesc = "dzien"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 86a ust. 13"
+cytat = "W przypadku niezłożenia w terminie informacji, o której mowa w ust. 12, uznaje się, że pojazd samochodowy jest wykorzystywany wyłącznie do działalności gospodarczej podatnika dopiero od pierwszego dnia miesiąca, w którym podatnik złoży tę informację."
+
+[[rachunek]]
+krok = "vat.pojazd_vat26.ustawowy"
+dzialanie = "dzien_miesiaca"
+z = ["dane.pierwszy_wydatek", "fakt.miesiecy", "fakt.dzien"]
+wynik = 2026-10-25
+podstawy = [1]
+
+[[rachunek]]
+krok = "vat.pojazd_vat26"
+dzialanie = "nastepny_roboczy"
+z = ["krok.vat.pojazd_vat26.ustawowy"]
+wynik = 2026-10-26
+podstawy = [1]
+
+[[rachunek]]
+krok = "udzial"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[wynik]
+udzial = "1"
+
+[ustalenia]
+"vat.pojazd_vat26" = 2026-10-26
+"vat.pojazd_vat26.ustawowy" = 2026-10-25
+
+[autor]
+sesja = "318-E30-VatB"
+dzien = 2027-01-02

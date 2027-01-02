@@ -1,0 +1,90 @@
+opis = "Wniosek 10.09.2026, wydano 10.12.2026, ostatni dzień terminu: w terminie, więc nie milcząca."
+na_dzien = 2026-09-10
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+otrzymano = 2026-09-10
+dni_wylaczone = "0"
+wydano = 2026-12-10
+
+[[fakt]]
+id = "miesiace"
+klucz = "ordynacja.interpretacja_miesiace"
+wartosc = "3"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 14d § 1"
+cytat = "niepóźniej niż w terminie 3 miesięcy od dnia otrzymania wniosku"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 139 § 4"
+cytat = "Do terminów określonych w § 1–3 nie wlicza się terminów przewidzianych w przepisach prawa podatkowego dla dokonania określonych czynności"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 14o § 1"
+cytat = "uznaje się, że w dniu następującym po dniu, w którym upłynął termin wydania interpretacji, została wydana interpretacja stwierdzająca prawidłowość stanowiska wnioskodawcy w pełnym zakresie"
+
+[[rachunek]]
+krok = "ordynacja.interpretacja_miesiace"
+dzialanie = "przyjmij"
+z = ["fakt.miesiace"]
+wynik = "3"
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin_miesiace"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.otrzymano", "krok.ordynacja.interpretacja_miesiace"]
+wynik = 2026-12-10
+podstawy = [1]
+
+[[rachunek]]
+krok = "dni_wylaczone"
+dzialanie = "przyjmij"
+z = ["dane.dni_wylaczone"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "termin_dni"
+dzialanie = "przesun:DNI"
+z = ["krok.termin_miesiace", "krok.dni_wylaczone"]
+wynik = 2026-12-10
+podstawy = [2]
+
+[[rachunek]]
+krok = "wydac_do"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_dni"]
+wynik = 2026-12-10
+podstawy = [3]
+
+[[rachunek]]
+krok = "milczaca"
+dzialanie = "ustal"
+z = ["dane.wydano", "krok.wydac_do"]
+wynik = false
+podstawy = [4]
+
+[ustalenia]
+milczaca = false
+wydac_do = 2026-12-10
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02

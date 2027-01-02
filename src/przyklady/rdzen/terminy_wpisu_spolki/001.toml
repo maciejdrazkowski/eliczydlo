@@ -1,0 +1,63 @@
+opis = "Umowa przy wzorcu, wpis 12.03.2026: wkłady i oświadczenie do 19.03.2026."
+na_dzien = 2026-03-12
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+forma = "S24"
+wpis = 2026-03-12
+
+[[pominiete]]
+pole = "forma"
+powod = "reguła nie czyta tego pola przy tym stanie faktycznym"
+podstawy = []
+
+[[fakt]]
+id = "liczba_wkladow"
+klucz = "rdzen.termin_wkladow_s24"
+czesc = "liczba"
+wartosc = "7"
+podstawy = [1]
+
+[[fakt]]
+id = "liczba_osw"
+klucz = "rdzen.termin_oswiadczenia_wkladow"
+czesc = "liczba"
+wartosc = "7"
+podstawy = [2]
+
+[[rachunek]]
+krok = "termin_wkladow"
+dzialanie = "przesun:DNI"
+z = ["dane.wpis", "fakt.liczba_wkladow"]
+wynik = 2026-03-19
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin_oswiadczenia"
+dzialanie = "przesun:DNI"
+z = ["dane.wpis", "fakt.liczba_osw"]
+wynik = 2026-03-19
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 158 § 1(1)"
+cytat = "Pokrycie kapitału zakładowego powinno nastąpić nie później niż w terminie siedmiu dni od dnia jej wpisu do rejestru."
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 167 § 5 pkt 1"
+cytat = "Zarząd spółki, o której mowa w § 4, w terminie siedmiu dni od dnia jej wpisu do rejestru, składa do sądu rejestrowego:"
+
+[ustalenia]
+"termin_wkladow" = 2026-03-19
+"termin_oswiadczenia" = 2026-03-19
+
+[autor]
+sesja = "308-E28-RdzenB"
+dzien = 2027-01-02

@@ -172,3 +172,63 @@ def test_nieudana_zamiana_pliku_nie_zostawia_roboczego(tmp_path: Path) -> None:
     with pytest.raises(OSError):
         _zapisz(PLIK.tresc, sciezka)
     assert not (tmp_path / "klucz.tmp").exists()
+
+
+def test_wpis_przed_zapisz_plik_w_tym_samym_bloku_przechodzi(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    katalog = tmp_path / "pliki"
+    # Zwykły plik pod nazwą katalogu sprawia, że zapis na dysk padnie, więc wiersz czeka i wiąże się z wpisem.
+    katalog.write_text("to nie katalog", encoding="utf-8")
+
+    with transakcja(conn):
+        _wpis_dziennika(conn, POLECENIE)
+        zapisany = zapisz_plik(conn, PLIK, katalog, id_polecenia=POLECENIE, teraz=TERAZ)
+
+    wpis_id = conn.execute("SELECT id FROM dziennik_zdarzen WHERE id_polecenia = ?", (POLECENIE,)).fetchone()[0]
+    assert conn.execute("SELECT dziennik_id FROM plik_oczekujacy").fetchall() == [(wpis_id,)]
+    assert pliki_oczekujace(conn, POLECENIE) == (str(katalog / zapisany.klucz),)
+
+
+def test_wpis_z_poprzedniego_bloku_nie_liczy_sie_gdy_plik_jest_na_dysku(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    katalog = tmp_path / "pliki"
+    with transakcja(conn):
+        zapisz_plik(conn, PLIK, katalog, id_polecenia=POLECENIE, teraz=TERAZ)
+        _wpis_dziennika(conn, POLECENIE)
+    assert (katalog / conn.execute("SELECT klucz FROM plik").fetchone()[0]).read_bytes() == PLIK.tresc
+
+    # Plik jest na dysku, a wpis tego polecenia jest z poprzedniego, zatwierdzonego bloku: ten blok ma się wycofać.
+    with pytest.raises(ValueError, match="Brak wpisu dziennika"):
+        with transakcja(conn):
+            conn.execute(
+                "INSERT INTO ustawienie (klucz, wartosc, od, utworzono) VALUES ('firma.nazwa', ?, ?, ?)",
+                ("Firma testowa", "2027-01-01", "2027-01-02T10:00:00.000Z"),
+            )
+            zapisz_plik(conn, PLIK, katalog, id_polecenia=POLECENIE, teraz=TERAZ)
+
+    assert conn.execute("SELECT COUNT(*) FROM plik").fetchone() == (1,)
+    assert conn.execute("SELECT COUNT(*) FROM plik_oczekujacy").fetchone() == (0,)
+    assert conn.execute("SELECT COUNT(*) FROM ustawienie WHERE klucz = 'firma.nazwa'").fetchone() == (0,)
+
+
+def test_wpis_w_bloku_zewnetrznym_liczy_sie_dla_zapisu_w_zagniezdzonym(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    katalog = tmp_path / "pliki"
+    with transakcja(conn):
+        _wpis_dziennika(conn, POLECENIE)
+        with transakcja(conn):
+            zapisany = zapisz_plik(conn, PLIK, katalog, id_polecenia=POLECENIE, teraz=TERAZ)
+
+    assert (katalog / zapisany.klucz).read_bytes() == PLIK.tresc
+    assert pliki_oczekujace(conn, POLECENIE) == ()
+
+
+def test_wycofany_blok_z_wpisem_przed_zapisem_nie_zostawia_nic(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    katalog = tmp_path / "pliki"
+    with pytest.raises(RuntimeError):
+        with transakcja(conn):
+            _wpis_dziennika(conn, POLECENIE)
+            zapisz_plik(conn, PLIK, katalog, id_polecenia=POLECENIE, teraz=TERAZ)
+            raise RuntimeError("błąd po zapisie")
+
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone() == (0,)
+    assert conn.execute("SELECT COUNT(*) FROM plik").fetchone() == (0,)
+    assert conn.execute("SELECT COUNT(*) FROM plik_oczekujacy").fetchone() == (0,)
+    assert not katalog.exists()

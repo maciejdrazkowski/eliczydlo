@@ -1,0 +1,67 @@
+opis = "Wiersz D22 planu: miesiąc 13 w wierszu dziecka, odmowa."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dzieci = [{ data_urodzenia = 2015-05-01, miesiace = ["13"], dni = [], udzial = "1", orzeczenie = false }]
+dochod = "100000.00"
+stan = "MALZENSTWO_CALY_ROK"
+dochod_malzonka = "11999.00"
+podatek = "10000.00"
+skladki = "5000.00"
+
+[[pominiete]]
+pole = "dochod"
+powod = "Pole nie wchodzi do rachunku przy tym stanie danych."
+podstawy = []
+
+[[pominiete]]
+pole = "stan"
+powod = "Pole nie wchodzi do rachunku przy tym stanie danych."
+podstawy = []
+
+[[pominiete]]
+pole = "dochod_malzonka"
+powod = "Pole nie wchodzi do rachunku przy tym stanie danych."
+podstawy = []
+
+[[pominiete]]
+pole = "podatek"
+powod = "Pole nie wchodzi do rachunku przy tym stanie danych."
+podstawy = []
+
+[[pominiete]]
+pole = "skladki"
+powod = "Pole nie wchodzi do rachunku przy tym stanie danych."
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 2"
+cytat = "Odliczeniu podlega za każdy miesiąc kalendarzowy roku podatkowego"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 3"
+cytat = "w kwocie stanowiącej 1/30 kwoty obliczonej zgodnie z ust. 2 za każdy dzień sprawowania pieczy nad dzieckiem"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 4"
+cytat = "Odliczenie dotyczy łącznie obojga rodziców"
+
+
+[odmowa]
+kod = "pit.dzieci_zly_okres"
+pole = "dzieci.0.miesiace"
+z = []
+podstawy = [1, 2, 3]
+
+[autor]
+sesja = "326-E37-PitUlgi"
+dzien = 2027-01-02

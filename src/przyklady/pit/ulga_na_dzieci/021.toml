@@ -1,0 +1,67 @@
+opis = "Wiersz D21 planu: jedno dziecko, razem 112 001 zł, brak odpowiedzi o orzeczenie, odmowa."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dzieci = [{ data_urodzenia = 2015-05-01, miesiace = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"], dni = [], udzial = "1" }]
+dochod = "100000.00"
+stan = "MALZENSTWO_CALY_ROK"
+dochod_malzonka = "12001.00"
+podatek = "10000.00"
+skladki = "5000.00"
+
+[[pominiete]]
+pole = "podatek"
+powod = "Pole nie wchodzi do rachunku przy tym stanie danych."
+podstawy = []
+
+[[pominiete]]
+pole = "skladki"
+powod = "Pole nie wchodzi do rachunku przy tym stanie danych."
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 2 pkt 1 lit. a"
+cytat = "pozostającego przez cały rok podatkowy w związku małżeńskim i jego małżonka, nie przekroczyły w roku podatkowym kwoty 112 000 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 2e"
+cytat = "Limity dochodów określone w ust. 2 pkt 1 nie dotyczą podatnika i jego małżonka"
+
+
+[[fakt]]
+id = "prog_malz"
+klucz = "pit.ulga_dziecko_prog_malzenstwo"
+wartosc = "112000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dochod_razem"
+dzialanie = "suma"
+z = ["dane.dochod", "dane.dochod_malzonka"]
+wynik = "112001.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dochod_w_limicie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.dochod_razem", "fakt.prog_malz"]
+wynik = false
+podstawy = [1]
+
+[odmowa]
+kod = "pit.dzieci_brak_orzeczenia"
+pole = "dzieci.0.orzeczenie"
+z = ["dane.dochod", "dane.stan"]
+podstawy = [2]
+
+[autor]
+sesja = "326-E37-PitUlgi"
+dzien = 2027-01-02

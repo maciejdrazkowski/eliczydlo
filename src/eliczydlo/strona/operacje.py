@@ -110,6 +110,8 @@ _ADRES_PLIKU = re.compile(r"/pliki/([^/?#]+)")
 _PODPOWIEDZ = "podpowiedz."
 # Szablon rysuje pole miesiąca jako wybór `<pole>.miesiac` i wpis roku `<pole>.rok`
 _KONCOWKA_MIESIAC = ".miesiac"
+# Wartość wyboru miesiąca, która znaczy cały rok. Bez niej pusty miesiąc nie może być rokiem.
+_CALY_ROK = "rok"
 _KONCOWKA_ROK = ".rok"
 
 
@@ -342,7 +344,8 @@ def _pole_formularza(
         )
     wybory = _wybory(pole, base, k, dzien)
     rodzaj = pole.rodzaj if pole.rodzaj is not None else _rodzaj_pola(base)
-    if wybory and rodzaj is RodzajPola.TEKST:
+    # Liczbowe pole z wyborem (np. numer osoby) pokazuje listę, a zapisuje wybrany napis, który `_zamien` zamienia na liczbę.
+    if wybory and rodzaj in (RodzajPola.TEKST, RodzajPola.LICZBA):
         rodzaj = RodzajPola.WYBOR
     czesci_miesiaca = (klucz + _KONCOWKA_ROK, klucz + _KONCOWKA_MIESIAC)
     if rodzaj is RodzajPola.MIESIAC and any(czesc in wartosci for czesc in czesci_miesiaca):
@@ -465,7 +468,11 @@ def _zloz_miesiace(teksty: Mapping[str, str], sciezki: frozenset[str]) -> dict[s
             continue
         rok = wynik.pop(nazwa + _KONCOWKA_ROK, "").strip()
         miesiac = wynik.pop(nazwa + _KONCOWKA_MIESIAC, "")
-        wynik[nazwa] = f"{rok}-{miesiac}" if rok and miesiac else ""
+        # Wybór całego roku daje sam rok, bez miesiąca, więc brak miesiąca nigdy nie staje się rokiem.
+        if miesiac == _CALY_ROK:
+            wynik[nazwa] = rok
+        else:
+            wynik[nazwa] = f"{rok}-{miesiac}" if rok and miesiac else ""
     return wynik
 
 

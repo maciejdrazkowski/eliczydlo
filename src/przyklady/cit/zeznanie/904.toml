@@ -1,0 +1,56 @@
+opis = "Spółka z CIT ze zwolnionym VAT: termin jak w 001."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "ZWOLNIONY"
+
+[dane]
+koniec_roku = 2026-12-31
+
+[[fakt]]
+id = "zeznanie_miesiecy"
+klucz = "cit.zeznanie_termin"
+wartosc = "3"
+czesc = "miesiecy_po"
+podstawy = [1]
+
+[[fakt]]
+id = "zeznanie_dzien"
+klucz = "cit.zeznanie_termin"
+wartosc = "31"
+czesc = "dzien"
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin_zeznania.ustawowy"
+dzialanie = "dzien_miesiaca"
+z = ["dane.koniec_roku", "fakt.zeznanie_miesiecy", "fakt.zeznanie_dzien"]
+wynik = 2027-03-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin_zeznania"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_zeznania.ustawowy"]
+wynik = 2027-03-31
+podstawy = [2]
+
+[ustalenia]
+termin_zeznania = 2027-03-31
+
+[autor]
+sesja = "303-E23-CitEst4"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 27 ust. 1"
+cytat = "do końca trzeciego miesiąca roku następnego"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"

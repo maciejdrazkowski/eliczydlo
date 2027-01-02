@@ -1,0 +1,19 @@
+pytanie = "Od którego dnia obowiązuje zmiana zasady przeliczania kwot w walucie obcej: wybór albo rezygnacja z zasad dochodowych, i czy nie wiąże jeszcze 12-miesięczny okres?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+obecna = "zasada obowiązująca przed wnioskiem: NBP, EBC albo PODATEK_DOCHODOWY"
+nowa = "zasada, na którą podatnik zmienia albo z której rezygnuje"
+obecna_od = "pierwszy dzień obecnej zasady z ustawienia"
+byla_dochodowa = "czy przed obecną zasadą obowiązywała zasada dochodowa"
+wniosek = "dzień wyboru albo rezygnacji"
+
+[kwoty]
+
+[ustalenia]
+obowiazuje_od = "pierwszy dzień, od którego obowiązuje nowa zasada"
+najwczesniejsza_zmiana = "najwcześniejszy dzień zmiany po 12 miesiącach od obecnej zasady; podany, gdy zmiana dotyczy rezygnacji albo ponownego wyboru"
+
+[odmowy]
+"przepisy.brak_reguly" = "zdarzenie przed 1.02.2026, gdy zasady kursu jeszcze nie obowiązują"
+"vat.kurs_zasada_wiaze" = "zmiana wypada przed upływem 12 miesięcy od początku obecnej zasady dochodowej albo od ponownego wyboru"

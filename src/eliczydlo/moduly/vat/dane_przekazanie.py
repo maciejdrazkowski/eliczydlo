@@ -121,3 +121,9 @@ class SumaOsoby:
     osoba: str
     suma_roku: Decimal
     liczba: int
+
+
+@dataclass(frozen=True, slots=True)
+class ListaSumOsob:
+    # Wynik listy operacji: strona czyta pole `wiersze`, a kolumny nazywają pola wiersza.
+    wiersze: tuple[SumaOsoby, ...]

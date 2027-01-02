@@ -1,0 +1,48 @@
+opis = "Spółka z o.o.: zawieszenie 1.02.2026 przed wnioskiem z 2.02.2026, odmowa."
+na_dzien = 2026-02-01
+brak = ["wszyscy_wspolnicy"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+zatrudnienie = "BRAK"
+dzien_wznowienia = 2026-06-01
+dzien_wniosku = 2026-02-02
+
+[[pominiete]]
+pole = "dzien_wznowienia"
+powod = "reguła nie czyta tego pola przy tym stanie faktycznym"
+podstawy = []
+
+[[rachunek]]
+krok = "zatrudnienie"
+dzialanie = "przyjmij"
+z = ["dane.zatrudnienie"]
+wynik = "BRAK"
+podstawy = []
+
+[[rachunek]]
+krok = "po_wniosku"
+dzialanie = "porownaj_dni:NIE_MNIEJSZE"
+z = ["na_dzien", "dane.dzien_wniosku"]
+wynik = false
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2018/646"
+jednostka = "art. 24 ust. 3"
+cytat = "niewcześniej niż w dniu złożenia wniosku"
+
+[odmowa]
+kod = "rdzen.zawieszenie_przed_wnioskiem"
+pole = "od"
+z = ["na_dzien", "dane.dzien_wniosku"]
+podstawy = [1]
+
+[autor]
+sesja = "308-E28-RdzenB"
+dzien = 2027-01-02

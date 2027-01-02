@@ -1,0 +1,45 @@
+opis = "Spółka z o.o., zmiana adresu: KRS do 17.03.2026."
+na_dzien = 2026-03-10
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+zmiana = "ADRES"
+
+[[fakt]]
+id = "liczba"
+klucz = "ksiegi.termin_wniosku_krs"
+czesc = "liczba"
+wartosc = "7"
+podstawy = [1]
+
+[[rachunek]]
+krok = "gdzie"
+dzialanie = "ustal"
+z = ["dane.zmiana"]
+wynik = "KRS"
+podstawy = [1]
+
+[[rachunek]]
+krok = "ksiegi.termin_wniosku_krs"
+dzialanie = "przesun:DNI"
+z = ["na_dzien", "fakt.liczba"]
+wynik = 2026-03-17
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1997/769"
+jednostka = "art. 22"
+cytat = "Wniosek o wpis do Rejestru powinien być złożony niepóźniej niż w terminie 7 dni od dnia zdarzenia uzasadniającego dokonanie wpisu"
+
+[ustalenia]
+"gdzie" = "KRS"
+"ksiegi.termin_wniosku_krs" = 2026-03-17
+
+[autor]
+sesja = "308-E28-RdzenB"
+dzien = 2027-01-02

@@ -1,0 +1,32 @@
+pytanie = "Czy zawieszenie działalności jest dopuszczalne i jak długo trwa: co najmniej 30 dni, w spółce z o.o. najwyżej 24 miesiące? Stan liczy się na na_dzien z wydruku, czyli pierwszy dzień zawieszenia."
+dzien = "dzien_zdarzenia"
+
+[pola]
+zatrudnienie = "czy firma ma pracowników: BRAK, TYLKO_NA_URLOPACH albo PRACUJACY"
+dzien_wznowienia = "pierwszy dzień działania po przerwie; brak oznacza zawieszenie bez terminu"
+dzien_wniosku = "dzień wniosku o wpis zawieszenia do KRS, tylko spółka z o.o."
+wszyscy_wspolnicy = "czy zawieszają wszyscy wspólnicy, tylko spółka cywilna"
+
+[kwoty]
+dlugosc = "długość zawieszenia w dniach"
+"rdzen.zawieszenie_minimum_dni" = "najkrótszy okres zawieszenia z przepisu w dniach"
+"rdzen.zawieszenie_krs_miesiace" = "najdłuższy okres zawieszenia w KRS w miesiącach"
+
+[ustalenia]
+bezterminowo = "zawieszenie trwa bez terminu"
+ostatni_dzien = "ostatni dzień zawieszenia"
+najpozniejszy_dzien = "najpóźniejszy dzień zawieszenia w KRS"
+caly_luty = "okres obejmuje wyłącznie pełny luty"
+dosc_dlugie = "zawieszenie trwa co najmniej najkrótszy okres"
+po_wniosku = "zawieszenie nie zaczyna się przed wnioskiem do KRS"
+w_granicy = "koniec zawieszenia nie jest później niż najpóźniejszy dzień"
+
+[odmowy]
+"rdzen.wznowienie_przed_zawieszeniem" = "wznowienie nie jest po dniu zawieszenia"
+"rdzen.zawieszenie_brak_odpowiedzi" = "spółka cywilna bez odpowiedzi, czy zawieszają wszyscy wspólnicy"
+"rdzen.zawieszenie_brak_wniosku" = "spółka z o.o. bez dnia wniosku do KRS"
+"rdzen.zawieszenie_pracownicy" = "firma z pracującymi pracownikami nie może zawiesić działalności"
+"rdzen.zawieszenie_przed_wnioskiem" = "spółka z o.o. zaczyna zawieszenie przed dniem wniosku"
+"rdzen.zawieszenie_za_dlugie" = "spółka z o.o. zawiesza dłużej niż 24 miesiące"
+"rdzen.zawieszenie_za_krotkie" = "zawieszenie trwa krócej niż najkrótszy okres, poza całym lutym"
+"rdzen.zawieszenie_wspolnicy" = "spółka cywilna, a nie zawieszają wszyscy wspólnicy"

@@ -1,0 +1,19 @@
+opis = "Jednoosobowa działalność: przepis o spółce z o.o. tu nie wchodzi."
+na_dzien = 2026-12-30
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+
+[odmowa]
+kod = "rdzen.tylko_spolka_zoo"
+z = []
+podstawy = []
+
+[autor]
+sesja = "308-E28-RdzenB"
+dzien = 2027-01-02

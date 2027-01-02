@@ -33,7 +33,9 @@ from eliczydlo.moduly.vat.podstawy import (
     VAT_113_11,
     VAT_113_11A,
     VAT_113_12,
+    VAT_113_5,
     VAT_113_13,
+    VAT_2_22,
     Z_5,
 )
 from eliczydlo.silnik.firma import Forma, StatusVat
@@ -96,6 +98,7 @@ def _poza_latami(indeks: int) -> Odmowa:
         komunikat="Sprzedaż ma datę spoza sprawdzanych lat.",
         co_dalej="Popraw datę sprzedaży albo wybierz inny rok.",
         pole=f"czynnosci.{indeks}.dzien",
+        przepisy=(VAT_113_1,),
     )
 
 
@@ -190,9 +193,11 @@ def _zwolnienie_limit(r: Rachunek, d: DaneLimitu, podstawy: tuple[Podstawa, ...]
     _sprawdz_lata(r, d.czynnosci, (rok - 1, rok))
     limit = _limit(r)
     kwoty = _kwoty(r, d.czynnosci)
+    # Sprzedaż to pojęcie z art. 2 pkt 22, więc sumy sprzedaży cytują ten przepis obok limitu z art. 113.
+    podstawy_sprzedazy = (*podstawy, VAT_2_22)
     wartosc_poprzedniego = r.suma(
         "wartosc_poprzedniego_roku", "Sprzedaż w poprzednim roku",
-        *_wliczone_roku(d.czynnosci, kwoty, rok - 1), przepisy=podstawy,
+        *_wliczone_roku(d.czynnosci, kwoty, rok - 1), przepisy=podstawy_sprzedazy,
     )
     ponad = r.porownaj(
         "poprzedni_rok_ponad_limit", "Poprzedni rok przekroczył limit", wartosc_poprzedniego, Relacja.WIEKSZE, limit,
@@ -202,15 +207,20 @@ def _zwolnienie_limit(r: Rachunek, d: DaneLimitu, podstawy: tuple[Podstawa, ...]
         r.ustal("zwolnienie", "Zwolnienie z VAT przysługuje", False,
                 "Poprzedni rok przekroczył limit, więc zwolnienia nie ma.", podstawy)
         return r.wynik(wartosc_poprzedniego)
-    sprzedaz, przekraczajaca = _sprzedaz_roku(r, _biezace_roku(d.czynnosci, kwoty, rok), limit, podstawy)
+    sprzedaz, przekraczajaca = _sprzedaz_roku(
+        r, _biezace_roku(d.czynnosci, kwoty, rok), limit, podstawy_sprzedazy
+    )
     if przekraczajaca is None:
         r.ustal("zwolnienie", "Zwolnienie z VAT przysługuje", True, "Sprzedaż nie przekroczyła limitu.", podstawy)
         return r.wynik(wartosc_poprzedniego, sprzedaz)
-    nadwyzka = r.roznica("nadwyzka", "Kwota ponad limit", sprzedaz, limit, przepisy=podstawy)
-    r.ustal("zwolnienie", "Zwolnienie z VAT przysługuje", False, "Sprzedaż przekroczyła limit.", podstawy)
+    # Zwolnienie traci moc od czynności, która przekroczyła kwotę, więc nadwyżka i ustalenie cytują art. 113 ust. 5.
+    nadwyzka = r.roznica("nadwyzka", "Kwota ponad limit", sprzedaz, limit, przepisy=(VAT_113_5,))
+    r.ustal(
+        "zwolnienie", "Zwolnienie z VAT przysługuje", False, "Sprzedaż przekroczyła limit.", (*podstawy, VAT_113_5),
+    )
     r.ustal(
         "czynnosc_przekraczajaca", "Sprzedaż, która przekroczyła limit", przekraczajaca.id,
-        "Czynność, po której suma przekracza limit.", podstawy,
+        "Czynność, po której suma przekracza limit.", (VAT_113_5,),
     )
     return r.wynik(wartosc_poprzedniego, sprzedaz, nadwyzka)
 

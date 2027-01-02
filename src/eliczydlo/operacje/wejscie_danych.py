@@ -45,6 +45,13 @@ _DATA = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 # Kalendarz na stronie wpisuje dzień bez zer z przodu i z zerem, stąd jedna lub dwie cyfry.
 _DATA_KALENDARZ = re.compile(r"([0-9]{1,2})\.([0-9]{1,2})\.([0-9]{4})")
 _MIESIAC = re.compile(r"([0-9]{4})-([0-9]{2})")
+_ROK = re.compile(r"[0-9]{4}")
+# Zakres to dwie daty ISO z dwiema kropkami między nimi, bo pojedynczy myślnik dzieli datę.
+_ZAKRES = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})\.\.([0-9]{4}-[0-9]{2}-[0-9]{2})")
+_CO_DALEJ_OKRESU = (
+    "Wpisz miesiąc w formie RRRR-MM, np. 2026-11, rok w formie RRRR, np. 2026, "
+    "albo zakres RRRR-MM-DD..RRRR-MM-DD od wcześniejszego dnia do późniejszego, np. 2026-03-01..2026-03-31."
+)
 # Numer pozycji zapisuje się bez zer z przodu, inaczej „01” i „1” byłyby dwiema pozycjami.
 _INDEKS = re.compile(r"0|[1-9][0-9]*")
 
@@ -354,7 +361,7 @@ def _zamien(typ: object, tekst: str, formy: FormyDaty) -> object:
     if typ is Okres:
         okres = _okres(tekst)
         if okres is None:
-            raise _zla(f"„{tekst}” nie jest miesiącem.", "Wpisz miesiąc w formie RRRR-MM, np. 2026-11.")
+            raise _zla(f"„{tekst}” nie jest miesiącem, rokiem ani zakresem dat.", _CO_DALEJ_OKRESU)
         return okres
     if typ is bool:
         # Dwa słowa zamiast wartości logicznej, bo tak wpisuje się wybór w CLI i w formularzu.
@@ -399,13 +406,23 @@ def data_z_tekstu(tekst: str, formy: FormyDaty) -> date | None:
 
 
 def _okres(tekst: str) -> Okres | None:
-    dopasowanie = _MIESIAC.fullmatch(tekst)
-    if dopasowanie is None:
-        return None
-    rok, miesiac = int(dopasowanie.group(1)), int(dopasowanie.group(2))
-    if rok < 1 or not 1 <= miesiac <= 12:
-        return None
-    return Okres.miesiac(rok, miesiac)
+    """Okres z napisu: miesiąc RRRR-MM, cały rok RRRR albo zakres RRRR-MM-DD..RRRR-MM-DD. Zły napis to `None`."""
+    if (dopasowanie := _MIESIAC.fullmatch(tekst)) is not None:
+        rok, miesiac = int(dopasowanie.group(1)), int(dopasowanie.group(2))
+        if rok < 1 or not 1 <= miesiac <= 12:
+            return None
+        return Okres.miesiac(rok, miesiac)
+    if _ROK.fullmatch(tekst) is not None:
+        rok = int(tekst)
+        return None if rok < 1 else Okres.rok(rok)
+    if (zakres := _ZAKRES.fullmatch(tekst)) is not None:
+        od = data_z_tekstu(zakres.group(1), FormyDaty.ISO)
+        do = data_z_tekstu(zakres.group(2), FormyDaty.ISO)
+        # Data spoza kalendarza albo koniec przed początkiem to zły zapis, bo okres nie może mieć ujemnej długości.
+        if od is None or do is None or do < od:
+            return None
+        return Okres(od, do)
+    return None
 
 
 def _rozpakuj(hint: object) -> tuple[bool, object]:

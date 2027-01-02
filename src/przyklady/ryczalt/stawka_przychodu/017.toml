@@ -29,7 +29,7 @@ vat = "CZYNNY"
 
 [dane]
 punkt = "P4"
-zrodlo = "najem_prywatny"
+zrodlo = "NAJEM_PRYWATNY"
 przychod = "2000.00"
 wczesniej_punkt4 = "0.00"
 powiazany = false

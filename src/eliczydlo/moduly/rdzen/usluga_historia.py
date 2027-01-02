@@ -21,12 +21,11 @@ from eliczydlo.moduly.rdzen.nazwy_historii import nazwa_encji, nazwa_wejscia, op
 from eliczydlo.moduly.rdzen.opis_wpisu import opis_zmian, zdanie_wpisu, zmiany_pol
 from eliczydlo.silnik.baza.chwila import chwila_utc
 from eliczydlo.silnik.kodek import z_json
+from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 
 if TYPE_CHECKING:
     import sqlite3
-
-    from eliczydlo.silnik.kontekst import Kontekst
 
 ROZMIAR_STRONY = 50
 # Czas polski decyduje, do którego miesiąca należy wpis. Dziennik zapisuje UTC, więc granice idą na UTC.

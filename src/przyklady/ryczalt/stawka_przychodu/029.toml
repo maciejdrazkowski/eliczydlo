@@ -30,7 +30,7 @@ vat = "ZWOLNIONY"
 
 [dane]
 punkt = "P6"
-zrodlo = "dzialalnosc"
+zrodlo = "DZIALALNOSC"
 przychod = "100.00"
 powiazany = false
 limit_malzonkow = false

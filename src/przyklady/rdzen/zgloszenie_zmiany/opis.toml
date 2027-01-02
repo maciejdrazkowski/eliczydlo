@@ -1,0 +1,17 @@
+pytanie = "Gdzie i w jakim terminie zgłosić zmianę danych firmy? Stan liczy się na na_dzien z wydruku, czyli dzień zmiany danych."
+dzien = "dzien_zdarzenia"
+
+[pola]
+zmiana = "rodzaj zmienionej danej firmy"
+
+[kwoty]
+
+[ustalenia]
+gdzie = "miejsce zgłoszenia zmiany"
+bez_terminu = "przepis nie podaje terminu zgłoszenia"
+"rdzen.termin_zmiany_ceidg" = "dzień, do którego zgłasza się zmianę w CEIDG"
+"rdzen.termin_aktualizacji_nip" = "dzień, do którego zgłasza się zmianę urzędowi skarbowemu"
+"ksiegi.termin_wniosku_krs" = "dzień, do którego składa się wniosek do KRS"
+
+[odmowy]
+"rdzen.zmiana_nie_dotyczy_spolki" = "zmiana dotyczy osoby, a nie spółki z o.o., więc program odmawia"

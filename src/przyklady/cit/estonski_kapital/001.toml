@@ -367,9 +367,16 @@ wynik = "0"
 podstawy = [1, 2, 3]
 
 [[rachunek]]
+krok = "lata.2.przeznaczone_z_zysku"
+dzialanie = "suma"
+z = ["krok.lata.2.wyplacono_wspolnikom", "krok.lata.2.pokrycie_strat_sprzed", "krok.lata.2.pokrycie_innych_strat"]
+wynik = "35000"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
 krok = "lata.2.dochod_z_zysku"
 dzialanie = "roznica"
-z = ["krok.lata.2.zysk", "krok.lata.2.wyplacono_wspolnikom", "krok.lata.2.pokrycie_strat_sprzed", "krok.lata.2.pokrycie_innych_strat"]
+z = ["krok.lata.2.zysk", "krok.lata.2.przeznaczone_z_zysku"]
 wynik = "45000"
 podstawy = [1, 2, 3]
 
@@ -472,9 +479,16 @@ wynik = "12000"
 podstawy = [1, 2, 3]
 
 [[rachunek]]
+krok = "lata.3.przeznaczone_z_zysku"
+dzialanie = "suma"
+z = ["krok.lata.3.wyplacono_wspolnikom", "krok.lata.3.pokrycie_strat_sprzed", "krok.lata.3.pokrycie_innych_strat"]
+wynik = "0"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
 krok = "lata.3.dochod_z_zysku"
 dzialanie = "roznica"
-z = ["krok.lata.3.zysk", "krok.lata.3.wyplacono_wspolnikom", "krok.lata.3.pokrycie_strat_sprzed", "krok.lata.3.pokrycie_innych_strat"]
+z = ["krok.lata.3.zysk", "krok.lata.3.przeznaczone_z_zysku"]
 wynik = "0"
 podstawy = [1, 2, 3]
 

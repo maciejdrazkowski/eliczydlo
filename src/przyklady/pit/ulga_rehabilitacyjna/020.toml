@@ -1,0 +1,21 @@
+opis = "Wydatek bez odpowiedzi o dochodzie osoby w limicie, orzeczenie odpowiedziane: odmowa."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+wydatki = [{ rodzaj = "BEZ_LIMITU", kwota = "1000.00", dofinansowanie = "0.00", orzeczenie = true }]
+
+[odmowa]
+kod = "pit.rehabilitacja_brak_odpowiedzi"
+pole = "wydatki.0.dochod_osoby_w_limicie"
+z = ["dane.wydatki.0.kwota"]
+podstawy = []
+
+[autor]
+sesja = "326-E37-PitUlgi"
+dzien = 2027-01-02

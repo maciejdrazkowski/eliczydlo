@@ -1,0 +1,30 @@
+opis = "Jednoosobowa działalność nie płaci CIT: odmowa braku formy."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+koniec_roku = 2026-12-31
+
+[[pominiete]]
+pole = "koniec_roku"
+powod = "przy tej formie albo odmowie termin nie wchodzi do wyniku"
+podstawy = []
+
+[odmowa]
+kod = "cit.nie_podatnik"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "303-E23-CitEst4"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 1 ust. 1"
+cytat = "Ustawa reguluje opodatkowanie podatkiem dochodowym dochodów osób prawnych i spółek kapitałowych w organizacji."

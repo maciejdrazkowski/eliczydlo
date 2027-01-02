@@ -1,0 +1,15 @@
+pytanie = "Do kiedy składa się zeznanie CIT za rok podatkowy i który to dzień, gdy ostatni dzień terminu wypada w sobotę lub dzień wolny? Stan liczy się na koniec roku podatkowego z wydruku."
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+koniec_roku = "ostatni dzień roku podatkowego, od którego liczy się termin zeznania"
+
+[kwoty]
+
+[ustalenia]
+termin_zeznania = "dzień złożenia zeznania po przesunięciu na dzień roboczy"
+
+[odmowy]
+"cit.nie_podatnik" = "JDG albo spółka cywilna: CIT się nie płaci, nie ma pola"
+"cit.podatnik_na_ryczalcie" = "spółka na ryczałcie od dochodów spółek: ten podatek się nie liczy, nie ma pola"
+"przepisy.brak_reguly" = "dzień przed najstarszym przeczytanym tekstem aktu, więc stanu prawnego nie ma"

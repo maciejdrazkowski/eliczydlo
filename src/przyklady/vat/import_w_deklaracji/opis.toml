@@ -12,9 +12,9 @@ aeo_lub_uproszczenie = "podatnik ma status AEO albo pozwolenie na uproszczenie, 
 [kwoty]
 
 [ustalenia]
-w_deklaracji = "import można wykazać w deklaracji za okres powstania długu celnego"
+w_deklaracja = "import można wykazać w deklaracji za okres powstania długu celnego"
 termin_korekty = "ostatni dzień czwartego miesiąca od miesiąca następującego po powstaniu długu celnego"
 
 [odmowy]
-"vat.import_bez_warunkow" = "import zapisywany z danymi warunków, a warunki art. 33a ust. 2 i 3 nie są spełnione; pole import_33a"
+"vat.import_bez_warunkow" = "import zapisywany z danymi warunków, a warunki art. 33a ust. 2 i 3 nie są spełnione; pole zaswiadczenia"
 "vat.import_zwolniony" = "firma zwolniona z VAT; art. 33a ust. 1 dotyczy podatnika VAT czynnego"

@@ -137,6 +137,11 @@ odsetki = "0"
 w_progu = true
 
 [[pominiete]]
+pole = "odsetki_wczesniej"
+powod = "odsetki w progu nie są naliczane, więc wcześniejsze wpłaty odsetek nie wchodzą do rachunku"
+podstawy = []
+
+[[pominiete]]
 pole = "zaplata"
 powod = "termin zapłaty i zdarzenia z usługi; reguła czyta tylko odcinki okresów"
 podstawy = []

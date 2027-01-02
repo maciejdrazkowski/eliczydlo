@@ -1,0 +1,43 @@
+opis = "Zmiana doręczona 15.03.2027, rozliczenie roczne, rok podatkowy do 30.06.2027: ochrona do 30.06.2027."
+na_dzien = 2027-03-15
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+doreczono_zmiane = 2027-03-15
+rozliczenie = "ROCZNE"
+koniec_roku_podatkowego = 2027-06-30
+
+[[pominiete]]
+pole = "rozliczenie"
+powod = "wybiera gałąź okresu ochrony, sam nie wchodzi do liczby"
+podstawy = []
+
+[[pominiete]]
+pole = "doreczono_zmiane"
+powod = "przy rozliczeniu rocznym ochrona liczy się do końca roku podatkowego, nie od dnia doręczenia"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 14m § 2"
+cytat = "okres do końca roku podatkowego, w którym opublikowano zmienioną interpretację ogólną, doręczono zmienioną interpretację indywidualną"
+
+[[rachunek]]
+krok = "chroni_do"
+dzialanie = "ustal"
+z = ["dane.koniec_roku_podatkowego"]
+wynik = 2027-06-30
+podstawy = [1]
+
+[ustalenia]
+chroni_do = 2027-06-30
+
+[autor]
+sesja = "266-E14-Ord-Ulgi"
+dzien = 2027-01-02

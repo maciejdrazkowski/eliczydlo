@@ -11,13 +11,12 @@ vat = "CZYNNY"
 rodzaj = "CYWILNY"
 kwota = "50000.00"
 egzekucja_bezskuteczna = true
-w_kadencji = true
+byly_czlonek = false
 wniosek_albo_restrukturyzacja_w_czasie = false
 bez_winy = false
 bez_szkody = false
 wskazano_mienie = false
 egzekucja_przez_zarzad = false
-byly_czlonek = false
 postepowanie_po_odejsciu = false
 dlug_nie_istnieje = false
 
@@ -37,7 +36,7 @@ powod = "wybór dotyczy tylko spółki z o.o.; odmowa przed odczytem danych"
 podstawy = []
 
 [[pominiete]]
-pole = "w_kadencji"
+pole = "byly_czlonek"
 powod = "wybór dotyczy tylko spółki z o.o.; odmowa przed odczytem danych"
 podstawy = []
 
@@ -63,11 +62,6 @@ podstawy = []
 
 [[pominiete]]
 pole = "egzekucja_przez_zarzad"
-powod = "wybór dotyczy tylko spółki z o.o.; odmowa przed odczytem danych"
-podstawy = []
-
-[[pominiete]]
-pole = "byly_czlonek"
 powod = "wybór dotyczy tylko spółki z o.o.; odmowa przed odczytem danych"
 podstawy = []
 

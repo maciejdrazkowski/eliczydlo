@@ -13,4 +13,3 @@ odsetki = "odsetki stałe do zapłaty, zaokrąglone do grosza od połowy"
 "uwaga.stopa" = "uwaga o tym, czy stopa mieści się w odsetkach maksymalnych"
 
 [odmowy]
-"ordynacja.stopa_ujemna" = "stopa odsetek jest ujemna"

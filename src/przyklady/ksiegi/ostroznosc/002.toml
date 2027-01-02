@@ -1,0 +1,31 @@
+opis = "Jednostka osobowa bez ustalonej kategorii chce zrezygnować z zasady ostrożności, więc rezygnacja jest warunkowa."
+na_dzien = 2027-01-01
+brak = ["kategoria"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+rezygnuje = true
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 7 ust. 2b"
+cytat = "Jednostka mikro i jednostka mała mogą zrezygnować z zachowania zasady ostrożności"
+
+[[rachunek]]
+krok = "warunkowo"
+dzialanie = "ustal"
+z = ["dane.rezygnuje"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+warunkowo = true
+
+[autor]
+sesja = "337-E46-KsiegiB"
+dzien = 2027-01-02

@@ -8,12 +8,19 @@ from datetime import datetime
 from pathlib import Path
 
 from eliczydlo.moduly.rdzen.baza import ostatnia_kopia, wpis_kopii
-from eliczydlo.moduly.rdzen.baza_kopie import wysylki_celow, zamiary_bez_wyniku, zrzuty_udane
+from eliczydlo.moduly.rdzen.baza_kopie import (
+    ostatnie_pliki_przerwane,
+    wysylki_celow,
+    zamiary_bez_wyniku,
+    zrzuty_udane,
+)
 from eliczydlo.moduly.rdzen.dane import RodzajKopii, WpisKopii, WynikWysylkiKopii, WyslijKopie
 from eliczydlo.moduly.rdzen.dane_kopie import PokazKopie, StanKopii, WierszKopii
 from eliczydlo.moduly.rdzen.dane_wysylka_plikow import PodgladWysylki, WynikWysylkiPlikow, WyslijKopiePotwierdzona
 from eliczydlo.moduly.rdzen.usluga import _sprawdz_cele, _wybierz_kopie, cele_kopii, nazwa_pliku_kopii
 from eliczydlo.moduly.rdzen.usluga_wysylka_plikow import (
+    OPERACJA_WYNIKU_PLIKOW,
+    OPERACJA_ZAMIARU_PLIKOW,
     katalogi_do_wyslania,
     nazwy_celow,
     odczytaj_wynik_plikow,
@@ -33,6 +40,10 @@ _PRZERWANA = "Poprzednia wysyłka tej kopii została przerwana, więc nie wiadom
 # Nazwy zapisów usługi wysyłki w dzienniku. Odczyt wyniku po numerze polecenia czyta je właśnie stąd.
 _OPERACJA_WYNIKU_BAZY = "rdzen.kopia_wyslij_wynik"
 _OPERACJA_SKASOWANIA = "rdzen.kopia_skasuj_wynik"
+# Wysyłka plików nie ma wiersza kopii, więc jej przerwanie idzie uwagą listy, a nie powodem wiersza.
+_PLIKI_PRZERWANE = (
+    "Ostatnia wysyłka plików została przerwana, więc nie wiadomo, które katalogi doszły do celów. Wyślij pliki ponownie."
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +72,8 @@ def kopie(k: Kontekst, p: PokazKopie) -> StanKopii:
     uwagi: list[str] = []
     if cele:
         uwagi.append(_zdanie_obejmuje(k.config, cele))
+    if ostatnie_pliki_przerwane(k.conn, OPERACJA_ZAMIARU_PLIKOW, OPERACJA_WYNIKU_PLIKOW):
+        uwagi.append(_PLIKI_PRZERWANE)
     bez_wpisu = 0
     for plik in pliki_kopii.kopie(pliki_kopii.katalog_kopii_firmy(k.config)):
         wpis = wpisy.pop(plik.nazwa, None)

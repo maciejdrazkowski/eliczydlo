@@ -354,6 +354,14 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
     ),
     PrzykladOperacji(
         klucz="ryczalt.decyzja_organu_zapisz",
+        opis="Firma na skali przez cały 2026 r.: decyzja o ryczałcie za ten rok odmawia, bo nie była na ryczałcie.",
+        przygotuj=_bez_stanu,
+        teksty=(("rok", "2026"), ("przychod", "900"), ("ryczalt", "383")),
+        wynik=None,
+        kod_odmowy="ryczalt.inna_forma",
+    ),
+    PrzykladOperacji(
+        klucz="ryczalt.decyzja_organu_zapisz",
         opis="Decyzja z przychodem równym zero: odmowa, kwota musi być większa od zera.",
         przygotuj=_ryczalt,
         teksty=(("rok", "2026"), ("przychod", "0"), ("ryczalt", "0")),

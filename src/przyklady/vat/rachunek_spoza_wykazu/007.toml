@@ -1,0 +1,71 @@
+opis = "Drugi przelew 5.04.2027 na rachunek, na który pierwszy przelew 1.03.2027 miał zawiadomienie złożone 8.03.2027: brak ryzyka."
+na_dzien = 2027-04-05
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dostawca_czynny = true
+kontrahent_przedsiebiorca = true
+wartosc_transakcji = "20000.00"
+wykaz = "NIE_MA"
+mpp = false
+rozlicza_nabywca = false
+rachunek_banku_z_informacja = false
+zlecenie = 2027-04-05
+pierwsza_zaplata = 2027-03-01
+zawiadomienie = 2027-03-08
+
+[[pominiete]]
+pole = "wartosc_transakcji"
+powod = "Art. 117ba § 1 Ordynacji nie ma progu kwotowego; kwota nie zmienia skutku."
+podstawy = [1]
+
+[[fakt]]
+id = "termin"
+klucz = "rdzen.termin_zawiadomienia_o_rachunku"
+wartosc = "7"
+czesc = "liczba"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 117ba § 3 pkt 2"
+cytat = "a podatnik złożył przy pierwszej zapłacie należności przelewem na ten rachunek zawiadomienie o zapłacie należności na ten rachunek do naczelnika urzędu skarbowego właściwego dla podatnika, który dokonał zapłaty należności, w terminie 7 dni od dnia zlecenia przelewu"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy, chyba że ustawy podatkowe stanowią inaczej."
+
+[[rachunek]]
+krok = "termin_ustawowy"
+dzialanie = "przesun:DNI"
+z = ["dane.pierwsza_zaplata", "fakt.termin"]
+wynik = 2027-03-08
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_ustawowy"]
+wynik = 2027-03-08
+podstawy = [2]
+
+[[rachunek]]
+krok = "ryzyko"
+dzialanie = "ustal"
+z = ["dane.zawiadomienie", "krok.termin"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+ryzyko = false
+termin = 2027-03-08
+
+[autor]
+sesja = "318-E30-VatB"
+dzien = 2027-01-02

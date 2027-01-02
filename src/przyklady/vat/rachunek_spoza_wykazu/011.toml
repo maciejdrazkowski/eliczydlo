@@ -1,0 +1,44 @@
+opis = "Faktura dokumentuje WNT rozliczaną przez nabywcę, zapłata 20 000,00 zł na rachunek spoza wykazu: brak ryzyka."
+na_dzien = 2027-03-01
+brak = ["zawiadomienie"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dostawca_czynny = true
+kontrahent_przedsiebiorca = true
+wartosc_transakcji = "20000.00"
+wykaz = "NIE_MA"
+mpp = false
+rozlicza_nabywca = true
+rachunek_banku_z_informacja = false
+zlecenie = 2027-03-01
+pierwsza_zaplata = 2027-03-01
+
+[[pominiete]]
+pole = "wartosc_transakcji"
+powod = "Art. 117ba § 1 Ordynacji nie ma progu kwotowego; kwota nie zmienia skutku."
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 117ba § 3 pkt 5"
+cytat = "wynika z faktury dokumentującej czynności z tytułu wewnątrzwspólnotowego nabycia towarów, importu towarów, importu usług lub dostawy towarów rozliczanej przez nabywcę"
+
+[[rachunek]]
+krok = "ryzyko"
+dzialanie = "ustal"
+z = ["dane.rozlicza_nabywca"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+ryzyko = false
+
+[autor]
+sesja = "318-E30-VatB"
+dzien = 2027-01-02

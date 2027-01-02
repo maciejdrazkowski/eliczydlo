@@ -1,0 +1,29 @@
+pytanie = "Czy spółka spełnia warunek zatrudnienia albo wydatków na wynagrodzenia z art. 28j ust. 1 pkt 3, także przez start działalności albo jako mały podatnik w pierwszym roku ryczałtu? Stan liczy się na koniec roku podatkowego z wydruku."
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+rok_od = "pierwszy dzień roku podatkowego, od którego zależą progi i brzmienie przepisu"
+rok_do = "ostatni dzień roku podatkowego; na ten dzień liczy się stan"
+pierwszy_rok_ryczaltu = "czy to pierwszy rok opodatkowania ryczałtem; przy małym podatniku zmienia próg, sam nie daje wyniku"
+maly = "czy spółka jest małym podatnikiem; przy pierwszym roku zmienia próg, sam nie daje wyniku"
+rok_od_rozpoczecia = "który to rok działalności, 1 to rok rozpoczęcia; brak, gdy działalność trwa dłużej niż trzy lata"
+dni_z_3_etatami = "dni roku z zatrudnieniem co najmniej trzech osób na pełne etaty na umowę o pracę"
+dni_z_1_etatem = "dni roku z zatrudnieniem co najmniej jednej osoby na pełny etat w pierwszym roku małego podatnika"
+etaty_na_koniec = "liczba etatów na koniec roku, w przeliczeniu na pełne etaty"
+etaty_na_koniec_poprzedniego = "liczba etatów na koniec poprzedniego roku"
+miesiace = "wynagrodzenia i liczba osób za każdy miesiąc roku: umowa o pracę, inne umowy, osoby razem"
+
+[kwoty]
+
+[ustalenia]
+start_dzialalnosci = "czy rok startu działalności spełnia warunek; przy działalności dłuższej niż trzy lata fałsz"
+dwanascie_miesiecy = "czy rok obejmuje dwanaście kolejnych miesięcy kalendarzowych"
+dni_etatow = "czy dni zatrudnienia są co najmniej wymagane"
+wydatki_wystarczaja = "czy wydatki na wynagrodzenia w każdym miesiącu są co najmniej progiem"
+osoby_wystarczaja = "czy liczba osób w każdym miesiącu jest co najmniej wymaganą"
+spelniony = "czy warunek zatrudnienia albo wydatków na wynagrodzenia jest spełniony"
+sposob = "którą drogą warunek jest spełniony: start, etaty, wynagrodzenia albo brak"
+
+[odmowy]
+"cit.estonski_brak_miesiecy" = "przy liczeniu wydatków brakuje wynagrodzenia za któryś miesiąc roku; pole miesiace"
+"cit.nie_podatnik" = "JDG albo spółka cywilna: CIT się nie płaci, nie ma pól"

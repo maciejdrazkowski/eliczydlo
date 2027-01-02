@@ -1,21 +1,21 @@
-opis = "Spółka cywilna, 1 kg odpadów 17 03 02: jak JDG w 004, ewidencja uproszczona i wpis."
+opis = "JDG z pozwoleniem na wytwarzanie odpadów, 6000 kg 17 03 02: ewidencja pełna, wpis z urzędu, nie na wniosek."
 na_dzien = 2026-12-31
 
 [cechy]
-forma = "SPOLKA_CYWILNA"
+forma = "JDG"
 ksiega = "KPIR"
 opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
 transport_cudzych = false
-pozwolenie = false
+pozwolenie = true
 
 [[dane.odpady]]
 kod = "17 03 02"
 niebezpieczny = false
 komunalny = false
-masa_kg = "1"
+masa_kg = "6000"
 
 [[fakt]]
 id = "niebezp"
@@ -68,7 +68,7 @@ cytat = "Odpady betonu oraz gruz betonowy z rozbiórek i remontów 17 01 01 do 1
 [[podstawa]]
 eli = "DU/2024/1644"
 jednostka = "załącznik, kod 02 01 03"
-cytat = "Odpadowa masa roślinna 02 01 03"
+cytat = "Odpadowa masa roślinna 02 01 03 bez"
 
 [[podstawa]]
 eli = "DU/2013/21"
@@ -108,7 +108,7 @@ cytat = "Marszałek województwa dokonuje wpisu do rejestru z urzędu: 1) posiad
 [[podstawa]]
 eli = "DU/2013/21"
 jednostka = "art. 51 ust. 2 pkt 4"
-cytat = "Nie podlegają wpisowi do rejestru: 4) transportujący wytworzone przez siebie odpady;"
+cytat = "4) transportujący wytworzone przez siebie odpady;"
 
 [[podstawa]]
 eli = "DU/2013/21"
@@ -150,14 +150,14 @@ podstawy = [6]
 krok = "inne_ok"
 dzialanie = "porownaj:NIE_WIEKSZE"
 z = ["dane.odpady.0.masa_kg", "fakt.inne"]
-wynik = true
+wynik = false
 podstawy = [7]
 
 [[rachunek]]
 krok = "uproszczona"
 dzialanie = "ustal"
 z = ["krok.niebezp_ok", "krok.inne_ok"]
-wynik = true
+wynik = false
 podstawy = [6, 7]
 
 [[rachunek]]
@@ -178,15 +178,22 @@ podstawy = [9]
 krok = "wpis_ewidencja"
 dzialanie = "ustal"
 z = ["krok.ewidencja_wytworcy", "dane.pozwolenie"]
-wynik = true
+wynik = false
 podstawy = [10]
 
 [[rachunek]]
 krok = "wpis_na_wniosek"
 dzialanie = "ustal"
 z = ["krok.wpis_transport", "krok.wpis_ewidencja"]
-wynik = true
+wynik = false
 podstawy = [9, 10]
+
+[[rachunek]]
+krok = "wpis_z_urzedu"
+dzialanie = "ustal"
+z = ["dane.pozwolenie"]
+wynik = true
+podstawy = [11]
 
 [[rachunek]]
 krok = "rdzen.termin_sprawozdania_bdo.ustawowy"
@@ -204,12 +211,13 @@ podstawy = [14, 15]
 
 [ustalenia]
 ewidencja_wytworcy = true
-uproszczona = true
+uproszczona = false
+ewidencja_transportu = false
 "rdzen.termin_sprawozdania_bdo" = 2027-03-15
 wpis_transport = false
-wpis_ewidencja = true
-wpis_na_wniosek = true
-ewidencja_transportu = false
+wpis_ewidencja = false
+wpis_na_wniosek = false
+wpis_z_urzedu = true
 
 [autor]
 sesja = "307-E27-RdzenA"

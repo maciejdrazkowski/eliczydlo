@@ -1,0 +1,76 @@
+opis = "Działalność rozpoczęta 15.01.2027 z oświadczeniem 23.02.2027, po terminie: zasady ogólne."
+na_dzien = 2027-01-15
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "RYCZALT"
+pierwszy_przychod = 2027-01-15
+rozpoczyna = true
+zlozono = 2027-02-23
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 9 ust. 1"
+cytat = "do 20. dnia miesiąca następującego po miesiącu, w którym osiągnął pierwszy przychód z tego tytułu w roku podatkowym, albo do końca roku podatkowego, jeżeli pierwszy taki przychód osiągnął w grudniu roku podatkowego"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[fakt]]
+id = "miesiecy_po"
+klucz = "ryczalt.oswiadczenie"
+wartosc = "1"
+czesc = "miesiecy_po"
+podstawy = [1, 2]
+
+[[fakt]]
+id = "dzien"
+klucz = "ryczalt.oswiadczenie"
+wartosc = "20"
+czesc = "dzien"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "termin_dzien"
+dzialanie = "dzien_miesiaca"
+z = ["dane.pierwszy_przychod", "fakt.miesiecy_po", "fakt.dzien"]
+wynik = 2027-02-22
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_dzien"]
+wynik = 2027-02-22
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "w_terminie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.zlozono", "krok.termin"]
+wynik = false
+podstawy = [1, 2]
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "rozpoczyna"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[ustalenia]
+skutek = "zasady_ogolne"
+
+[autor]
+sesja = "304-E24-RyczaltA"
+dzien = 2027-01-02

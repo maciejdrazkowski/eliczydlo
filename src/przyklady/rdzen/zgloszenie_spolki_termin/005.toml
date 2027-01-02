@@ -1,0 +1,31 @@
+opis = "Jednoosobowa działalność: termin zgłoszenia spółki z o.o. tu nie dotyczy."
+na_dzien = 2026-03-02
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+forma = "S24"
+umowa = 2026-03-02
+
+[[pominiete]]
+pole = "forma"
+powod = "forma wybiera przepis terminu, sama nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "umowa"
+powod = "forma wybiera przepis terminu, sama nie wchodzi do rachunku"
+podstawy = []
+
+[odmowa]
+kod = "rdzen.tylko_spolka_zoo"
+z = []
+podstawy = []
+
+[autor]
+sesja = "308-E28-RdzenB"
+dzien = 2027-01-02

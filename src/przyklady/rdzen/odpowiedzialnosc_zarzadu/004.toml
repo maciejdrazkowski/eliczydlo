@@ -11,13 +11,12 @@ vat = "CZYNNY"
 rodzaj = "CYWILNY"
 kwota = "50000.00"
 egzekucja_bezskuteczna = true
-w_kadencji = true
+byly_czlonek = false
 wniosek_albo_restrukturyzacja_w_czasie = false
 bez_winy = false
 bez_szkody = false
 wskazano_mienie = true
 egzekucja_przez_zarzad = false
-byly_czlonek = false
 postepowanie_po_odejsciu = false
 dlug_nie_istnieje = false
 
@@ -72,9 +71,9 @@ jednostka = "art. 116 § 4"
 cytat = "Przepisy § 1–3 stosuje się również do byłego członka zarządu oraz byłego pełnomocnika lub wspólnika spółki w organizacji."
 
 [[rachunek]]
-krok = "kadencja"
+krok = "bezskutecznosc"
 dzialanie = "ustal"
-z = ["dane.egzekucja_bezskuteczna", "dane.w_kadencji"]
+z = ["dane.egzekucja_bezskuteczna"]
 wynik = true
 podstawy = [1, 5]
 
@@ -95,7 +94,7 @@ podstawy = [5]
 [[rachunek]]
 krok = "solidarnie"
 dzialanie = "ustal"
-z = ["krok.kadencja", "krok.zwolnienie"]
+z = ["krok.bezskutecznosc", "krok.zwolnienie"]
 wynik = true
 podstawy = [1]
 

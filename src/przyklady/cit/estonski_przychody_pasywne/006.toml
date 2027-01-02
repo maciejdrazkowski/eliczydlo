@@ -1,0 +1,143 @@
+opis = "Spółka nie rozpoczyna działalności, przychodów i przychodów pasywnych 0 zł: 0 nie jest mniejsze od 0, warunek nie jest spełniony (odczyt ostrożny, jak w planie N09-4-2)."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+rozpoczynajacy_w_pierwszym_roku = false
+ogolem_z_vat = "0"
+wierzytelnosci = "0"
+odsetki_i_pozyczki = "0"
+czesc_odsetkowa_leasingu = "0"
+poreczenia_i_gwarancje = "0"
+prawa_autorskie_i_wlasnosc = "0"
+instrumenty_finansowe = "0"
+powiazani_bez_wartosci_dodanej = "0"
+
+[[pominiete]]
+pole = "rozpoczynajacy_w_pierwszym_roku"
+powod = "podatnik nie rozpoczyna działalności w tym roku, więc warunek pierwszego roku nie dotyczy"
+podstawy = [2]
+
+[[fakt]]
+id = "prog"
+klucz = "cit.estonski_prog_pasywnych"
+wartosc = "0.50"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28j ust. 1 pkt 2"
+cytat = "przychodów z działalności osiągniętych w poprzednim roku podatkowym"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28j ust. 1 pkt 2 lit. g"
+cytat = "z transakcji z podmiotami powiązanymi w rozumieniu art. 11a ust. 1 pkt 4"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28j ust. 2 pkt 1"
+cytat = "warunek, o którym mowa w ust. 1 pkt 2, uznaje się za spełniony w pierwszym roku podatkowym opodatkowania ryczałtem"
+
+[[rachunek]]
+krok = "ogolem_z_vat"
+dzialanie = "przyjmij"
+z = ["dane.ogolem_z_vat"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "wierzytelnosci"
+dzialanie = "przyjmij"
+z = ["dane.wierzytelnosci"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "odsetki_i_pozyczki"
+dzialanie = "przyjmij"
+z = ["dane.odsetki_i_pozyczki"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "czesc_odsetkowa_leasingu"
+dzialanie = "przyjmij"
+z = ["dane.czesc_odsetkowa_leasingu"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "poreczenia_i_gwarancje"
+dzialanie = "przyjmij"
+z = ["dane.poreczenia_i_gwarancje"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "prawa_autorskie_i_wlasnosc"
+dzialanie = "przyjmij"
+z = ["dane.prawa_autorskie_i_wlasnosc"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "instrumenty_finansowe"
+dzialanie = "przyjmij"
+z = ["dane.instrumenty_finansowe"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "powiazani_bez_wartosci_dodanej"
+dzialanie = "przyjmij"
+z = ["dane.powiazani_bez_wartosci_dodanej"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "pasywne"
+dzialanie = "suma"
+z = ["krok.wierzytelnosci", "krok.odsetki_i_pozyczki", "krok.czesc_odsetkowa_leasingu", "krok.poreczenia_i_gwarancje", "krok.prawa_autorskie_i_wlasnosc", "krok.instrumenty_finansowe", "krok.powiazani_bez_wartosci_dodanej"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "cit.estonski_prog_pasywnych"
+dzialanie = "przyjmij"
+z = ["fakt.prog"]
+wynik = "0.50"
+podstawy = [1]
+
+[[rachunek]]
+krok = "limit_pasywnych"
+dzialanie = "iloczyn"
+z = ["krok.ogolem_z_vat", "krok.cit.estonski_prog_pasywnych"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "ponizej_polowy"
+dzialanie = "porownaj:MNIEJSZE"
+z = ["krok.pasywne", "krok.limit_pasywnych"]
+wynik = false
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "spelniony"
+dzialanie = "ustal"
+z = ["krok.ponizej_polowy"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+spelniony = false
+
+[autor]
+sesja = "302-E22-CitEst3"
+dzien = 2027-01-02

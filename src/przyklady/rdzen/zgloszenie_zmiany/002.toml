@@ -1,0 +1,38 @@
+opis = "JDG, zmiana daty rozpoczęcia działalności: przepis nie podaje terminu."
+na_dzien = 2026-03-10
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zmiana = "DATA_DZIALALNOSCI"
+
+[[rachunek]]
+krok = "gdzie"
+dzialanie = "ustal"
+z = ["dane.zmiana"]
+wynik = "CEIDG"
+podstawy = [1]
+
+[[rachunek]]
+krok = "bez_terminu"
+dzialanie = "ustal"
+z = ["dane.zmiana"]
+wynik = true
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2018/647"
+jednostka = "art. 15 ust. 1 pkt 1 lit. b"
+cytat = "w przypadku zmiany danych, o których mowa w art. 5 ust. 2 pkt 1 i 3–5 – powstałą po dniu jego dokonania"
+
+[ustalenia]
+"gdzie" = "CEIDG"
+"bez_terminu" = true
+
+[autor]
+sesja = "308-E28-RdzenB"
+dzien = 2027-01-02

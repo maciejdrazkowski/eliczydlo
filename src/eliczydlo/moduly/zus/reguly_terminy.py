@@ -15,6 +15,7 @@ from eliczydlo.moduly.zus.dane_terminy import (
     Zdarzenie,
 )
 from eliczydlo.moduly.zus.podstawy import (
+    SUS_14_1,
     SUS_14_1A,
     SUS_18C_1,
     SUS_36_4,
@@ -24,7 +25,7 @@ from eliczydlo.moduly.zus.podstawy import (
     SUS_36_14,
     SUS_36_14A_PKT1,
     SUS_36_14A_PKT2,
-    SUS_36B,
+    SUS_36B_1,
     SUS_43_1,
     SUS_44_1,
     SUS_123,
@@ -50,7 +51,7 @@ _DOKUMENT: dict[Zdarzenie, str] = {
 
 _PODSTAWY_ZGLOSZENIA: tuple[Podstawa, ...] = (SUS_36_4, SUS_36_11, SUS_36_13, SUS_43_1, SUS_44_1, SUS_123)
 _PODSTAWY_MZP: tuple[Podstawa, ...] = (SUS_36_14A_PKT1, SUS_36_14A_PKT2, SUS_36_4B, SUS_123)
-_PODSTAWY_DROGI: tuple[Podstawa, ...] = (SUS_36B, SUS_36_14)
+_PODSTAWY_DROGI: tuple[Podstawa, ...] = (SUS_36B_1, SUS_36_14)
 
 
 def _skladki_zoo(r: Rachunek, d: DaneTerminu) -> Obliczenie:
@@ -139,8 +140,8 @@ def _chorobowe(r: Rachunek, d: DaneChorobowego) -> Obliczenie:
         chorobowe_od = max(d.wskazany_dzien, d.powstanie)
     else:
         chorobowe_od = max(d.wskazany_dzien, d.zlozono)
-    r.ustal("w_terminie", "Złożono w terminie", w_terminie, "Złożenie nie później niż dnia terminu.", (SUS_14_1A,))
-    r.ustal("chorobowe_od", "Początek chorobowego", chorobowe_od, "Ustalony dzień objęcia chorobowym.", (SUS_14_1A,))
+    r.ustal("w_terminie", "Złożono w terminie", w_terminie, "Złożenie nie później niż dnia terminu.", (SUS_14_1, SUS_14_1A))
+    r.ustal("chorobowe_od", "Początek chorobowego", chorobowe_od, "Ustalony dzień objęcia chorobowym.", (SUS_14_1, SUS_14_1A))
     return r.wynik()
 
 

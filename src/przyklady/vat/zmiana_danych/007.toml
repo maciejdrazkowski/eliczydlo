@@ -1,0 +1,28 @@
+opis = "Zarejestrowany zwolniony 1.03.2027 nie podał, czy zmienione dane są tylko z NIP: bez tej odpowiedzi program nie rozstrzyga obowiązku."
+na_dzien = 2027-03-01
+brak = ["tylko_dane_z_nip"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+zarejestrowany = true
+zmiana_urzedu = false
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 96 ust. 12"
+cytat = "Jeżeli dane zawarte w zgłoszeniu rejestracyjnym ulegną zmianie, podatnik jest obowiązany zgłosić zmianę do naczelnika urzędu skarbowego w terminie 7 dni, licząc od dnia, w którym nastąpiła zmiana."
+
+[odmowa]
+kod = "vat.brak_odpowiedzi_o_zmianie"
+pole = "tylko_dane_z_nip"
+z = ["dane.zarejestrowany"]
+podstawy = [1]
+
+[autor]
+sesja = "318-E30-VatB"
+dzien = 2027-01-02

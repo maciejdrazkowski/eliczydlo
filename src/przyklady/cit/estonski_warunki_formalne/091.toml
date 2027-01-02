@@ -1,0 +1,48 @@
+opis = "Forma SPOLKA_CYWILNA: odmowa braku formy, warunki spełnione jak w 001."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "ZWOLNIONY"
+
+[dane]
+wspolnicy_tylko_osoby_fizyczne = true
+wspolnicy_bez_praw_z_fundacji_i_trustow = true
+brak_udzialow_i_praw_w_innych_podmiotach = true
+brak_sprawozdan_msr = true
+
+[[pominiete]]
+pole = "wspolnicy_tylko_osoby_fizyczne"
+powod = "przy tej formie albo w tym wyniku nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "wspolnicy_bez_praw_z_fundacji_i_trustow"
+powod = "przy tej formie albo w tym wyniku nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "brak_udzialow_i_praw_w_innych_podmiotach"
+powod = "przy tej formie albo w tym wyniku nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "brak_sprawozdan_msr"
+powod = "przy tej formie albo w tym wyniku nie wchodzi do rachunku"
+podstawy = []
+
+[odmowa]
+kod = "cit.nie_podatnik"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "303-E23-CitEst4"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 1 ust. 1"
+cytat = "Ustawa reguluje opodatkowanie podatkiem dochodowym dochodów osób prawnych i spółek kapitałowych w organizacji."

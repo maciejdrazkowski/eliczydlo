@@ -1,0 +1,23 @@
+pytanie = "Czy zapłata przelewem na rachunek spoza wykazu podatników VAT rodzi odpowiedzialność nabywcy za VAT dostawcy i do kiedy trzeba złożyć zawiadomienie?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+dostawca_czynny = "czy dostawca jest zarejestrowany jako podatnik VAT czynny"
+kontrahent_przedsiebiorca = "czy transakcja jest z przedsiębiorcą (art. 19 Prawa przedsiębiorców)"
+wartosc_transakcji = "wartość transakcji w złotych; ustawa nie wiąże z nią skutku, zob. pominiete"
+wykaz = "JEST, NIE_MA albo NIE_SPRAWDZONO: wynik sprawdzenia rachunku na dzień zlecenia"
+mpp = "czy zapłata jest w mechanizmie podzielonej płatności"
+rozlicza_nabywca = "czy faktura dokumentuje WNT, import albo dostawę rozliczaną przez nabywcę"
+rachunek_banku_z_informacja = "czy bank albo wystawca przekazał informację, że rachunek jest rachunkiem z art. 117ba § 3 pkt 3"
+zlecenie = "dzień zlecenia przelewu"
+pierwsza_zaplata = "dzień pierwszego przelewu na ten rachunek"
+zawiadomienie = "dzień złożenia zawiadomienia; brak, gdy nie złożono"
+
+[kwoty]
+
+[ustalenia]
+ryzyko = "czy odpowiada się za VAT dostawcy"
+termin = "termin zawiadomienia 7 dni od pierwszej zapłaty, po przesunięciu na dzień roboczy"
+
+[odmowy]
+"vat.wykaz_nieznany" = "nie udało się sprawdzić rachunku w wykazie (NIE_SPRAWDZONO)"

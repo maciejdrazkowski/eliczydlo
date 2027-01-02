@@ -253,6 +253,23 @@ def test_ukryty_zysk_dochod(dane: DaneSwiadczenia, na_dzien: date, oczekiwany: D
     assert _dochod(WYBOR_UKRYTE_ZYSKI, dane, na_dzien) == oczekiwany
 
 
+def test_podzial_slad_cytuje_litery_art_28m_ust_1_pkt_1() -> None:
+    # Dochód z podziału to suma dwóch części, więc ślad ma ogólny punkt i obie litery.
+    obliczenie = policz(
+        WYBOR_PODZIAL, _podzial("60000", "39999", zysk="100000"),
+        cechy=SPOLKA_ESTONSKA, na_dzien=NA_31_12_2027, przepisy=wczytaj_przepisy(),
+    )
+    (klucz,) = obliczenie.wyniki
+    jednostki = {p.jednostka for p in obliczenie.kwota(klucz).przepisy}
+    assert {"art. 28m ust. 1 pkt 1", "art. 28m ust. 1 pkt 1 lit. a", "art. 28m ust. 1 pkt 1 lit. b"} <= jednostki
+
+
+def test_wylaczony_ukryty_zysk_ma_dochod_zero() -> None:
+    # Wyłączenie zwraca kwotę `dochod` równą zero, a nie zero bez nazwy.
+    dane = _swiadczenie(Swiadczenie.ZWROT_KAPITALU_POZYCZKI, "50000")
+    assert _dochod(WYBOR_UKRYTE_ZYSKI, dane, NA_31_12_2027) == Decimal("0")
+
+
 def test_nadwyzka_ceny_bez_wartosci_rynkowej_to_blad_programu() -> None:
     with pytest.raises(ValueError):
         _dochod(WYBOR_UKRYTE_ZYSKI, _swiadczenie(Swiadczenie.NADWYZKA_CENY, "10000"), NA_31_12_2027)

@@ -1,0 +1,165 @@
+opis = "Wiersz D13 planu: jedno dziecko, bez pełnych miesięcy, 6 dni maja w podziale pieczy."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dzieci = [{ data_urodzenia = 2015-05-01, miesiace = [], dni = [{ miesiac = "5", dni = "6" }], udzial = "1", orzeczenie = false }]
+dochod = "100000.00"
+stan = "MALZENSTWO_CALY_ROK"
+dochod_malzonka = "11999.00"
+podatek = "10000.00"
+skladki = "5000.00"
+
+[[pominiete]]
+pole = "stan"
+powod = "Pole nie wchodzi do rachunku przy tym stanie danych."
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 2 pkt 1 lit. a"
+cytat = "pozostającego przez cały rok podatkowy w związku małżeńskim i jego małżonka, nie przekroczyły w roku podatkowym kwoty 112 000 zł"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 3"
+cytat = "w kwocie stanowiącej 1/30 kwoty obliczonej zgodnie z ust. 2 za każdy dzień sprawowania pieczy nad dzieckiem"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 2"
+cytat = "Odliczeniu podlega za każdy miesiąc kalendarzowy roku podatkowego"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 8"
+cytat = "podatnikowi przysługuje kwota stanowiąca różnicę"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 27f ust. 9"
+cytat = "Kwota stanowiąca różnicę, o której mowa w ust. 8, nie może przekroczyć sumy"
+
+
+[[fakt]]
+id = "prog_malz"
+klucz = "pit.ulga_dziecko_prog_malzenstwo"
+wartosc = "112000"
+podstawy = [1]
+
+[[fakt]]
+id = "dni_miesiaca"
+klucz = "pit.ulga_dziecko_dni_miesiaca"
+wartosc = "30"
+podstawy = [2]
+
+[[fakt]]
+id = "stawka1"
+klucz = "pit.ulga_dziecko/1/miesiecznie"
+wartosc = "92.67"
+podstawy = [3]
+
+[[rachunek]]
+krok = "dochod_razem"
+dzialanie = "suma"
+z = ["dane.dochod", "dane.dochod_malzonka"]
+wynik = "111999.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dochod_w_limicie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.dochod_razem", "fakt.prog_malz"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [3]
+
+[[rachunek]]
+krok = "stawka.1"
+dzialanie = "przyjmij"
+z = ["fakt.stawka1"]
+wynik = "92.67"
+podstawy = [3]
+
+[[rachunek]]
+krok = "dni_miesiaca_krok"
+dzialanie = "przyjmij"
+z = ["fakt.dni_miesiaca"]
+wynik = "30"
+podstawy = [2]
+
+[[rachunek]]
+krok = "stawka_za_dni.0.1"
+dzialanie = "iloczyn"
+z = ["krok.stawka.1", "dane.dzieci.0.dni.0.dni"]
+wynik = "556.02"
+podstawy = [2]
+
+[[rachunek]]
+krok = "za_dni.0.1"
+dzialanie = "iloraz"
+z = ["krok.stawka_za_dni.0.1", "krok.dni_miesiaca_krok"]
+wynik = "18.534"
+podstawy = [2]
+
+[[rachunek]]
+krok = "suma_dziecka.0"
+dzialanie = "suma"
+z = ["krok.za_dni.0.1"]
+wynik = "18.534"
+podstawy = [3]
+
+[[rachunek]]
+krok = "dziecko.0"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.suma_dziecka.0"]
+wynik = "18.53"
+podstawy = []
+
+[[rachunek]]
+krok = "przysluguje"
+dzialanie = "suma"
+z = ["krok.dziecko.0"]
+wynik = "18.53"
+podstawy = [3]
+
+[[rachunek]]
+krok = "odliczenie"
+dzialanie = "mniejsza"
+z = ["krok.przysluguje", "dane.podatek"]
+wynik = "18.53"
+podstawy = [4]
+
+[[rachunek]]
+krok = "nieodliczone"
+dzialanie = "roznica"
+z = ["krok.przysluguje", "krok.odliczenie"]
+wynik = "0.00"
+podstawy = [4]
+
+[[rachunek]]
+krok = "zwrot"
+dzialanie = "mniejsza"
+z = ["krok.nieodliczone", "dane.skladki"]
+wynik = "0.00"
+podstawy = [5]
+
+[wynik]
+przysluguje = "18.53"
+odliczenie = "18.53"
+zwrot = "0.00"
+
+[autor]
+sesja = "326-E37-PitUlgi"
+dzien = 2027-01-02

@@ -1,0 +1,18 @@
+opis = "Pracownik na formie liniowej ma 88 528 zł przychodu z PIT-11, z czego 85 528 zł zwolnione; koszty z pracy nie są rozliczane na liniowym."
+na_dzien = 2026-12-31
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+[dane]
+przychod = "88528.00"
+zwolnione = "85528.00"
+koszty = "3000.00"
+[odmowa]
+kod = "pit.koszty_pracownicze_tylko_skala"
+z = ["dane.przychod", "dane.zwolnione", "dane.koszty"]
+podstawy = []
+[autor]
+sesja = "332-E41-PitZwolnienia"
+dzien = 2027-01-02

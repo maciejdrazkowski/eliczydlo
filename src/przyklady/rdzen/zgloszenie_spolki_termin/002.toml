@@ -1,0 +1,43 @@
+opis = "Umowa notarialna 2.03.2026: zgłoszenie do 2.09.2026, czyli 6 miesięcy."
+na_dzien = 2026-03-02
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+forma = "NOTARIALNA"
+umowa = 2026-03-02
+
+[[pominiete]]
+pole = "forma"
+powod = "forma wybiera przepis terminu, sama nie wchodzi do rachunku"
+podstawy = []
+
+[[fakt]]
+id = "miesiace"
+klucz = "rdzen.termin_zgloszenia_spolki"
+czesc = "liczba"
+wartosc = "6"
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin_zgloszenia"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.umowa", "fakt.miesiace"]
+wynik = 2026-09-02
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 169 § 1"
+cytat = "Jeżeli zawiązanie spółki nie zostało zgłoszone do sądu rejestrowego w terminie sześciu miesięcy od dnia zawarcia umowy spółki albo jeżeli postanowienie sądu odmawiające zarejestrowania stało się prawomocne, umowa spółki ulega rozwiązaniu."
+
+[ustalenia]
+"termin_zgloszenia" = 2026-09-02
+
+[autor]
+sesja = "308-E28-RdzenB"
+dzien = 2027-01-02

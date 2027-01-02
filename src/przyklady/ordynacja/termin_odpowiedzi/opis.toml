@@ -12,5 +12,4 @@ liczba = "liczba dni albo miesięcy terminu podana w piśmie"
 odpowiedz_do = "ostatni dzień terminu odpowiedzi"
 
 [odmowy]
-"ordynacja.termin_poza_zakresem" = "liczba poza zakresem: od 1 do 366 dni albo od 1 do 24 miesięcy"
 "przepisy.brak_reguly" = "dzień przed najstarszym przepisem reguły, stanu prawnego nie ma"

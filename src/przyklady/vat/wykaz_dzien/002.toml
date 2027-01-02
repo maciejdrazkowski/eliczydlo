@@ -1,0 +1,27 @@
+opis = "Zapytanie w styczniu 2027 o stan wykazu na 31.12.2021: dzień wcześniejszy o jeden dzień od najwcześniejszego, odmowa."
+na_dzien = 2027-01-02
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+dzien = 2021-12-31
+zapytanie = 2027-01-02
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 96b ust. 2"
+cytat = "przypadający niewcześniej niż w okresie 5 lat poprzedzających rok, w którym podmiot jest sprawdzany"
+
+[odmowa]
+kod = "vat.wykaz_za_dawno"
+pole = "dzien"
+z = ["dane.zapytanie"]
+podstawy = [1]
+
+[autor]
+sesja = "318-E30-VatB"
+dzien = 2027-01-02

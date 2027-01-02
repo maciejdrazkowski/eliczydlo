@@ -115,12 +115,14 @@ def podatek_wspolny_skala(r: Rachunek, d: DaneWspolne) -> Obliczenie:
 
 
 def dochody_dzieci(r: Rachunek, d: DaneDzieci) -> Obliczenie:
+    dochod = r.dana("dochod_dziecka", "Dochód dziecka", d.dochod_dzieci, Jednostka.ZL)
     if not d.prawo_pobierania_pozytkow:
-            doliczenie = r.zero(
-            "doliczenie", "Dochód dziecka do doliczenia", "bez prawa pobierania pożytków", (PIT_7_1,)
+        # Bez prawa pożytków nic się nie dolicza, a zero wiąże się z dochodem dziecka, który zostaje przy dziecku.
+        doliczenie = r.zero(
+            "doliczenie", "Dochód dziecka do doliczenia", "bez prawa pobierania pożytków", (PIT_7_1,),
+            skladniki=(dochod,),
         )
     else:
-        dochod = r.dana("dochod_dziecka", "Dochód dziecka", d.dochod_dzieci, Jednostka.ZL)
         if d.rozliczenie_wspolne:
             doliczenie = r.suma("doliczenie", "Dochód dziecka do doliczenia", dochod, przepisy=(PIT_7_1,))
         else:

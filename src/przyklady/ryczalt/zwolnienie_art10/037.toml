@@ -11,10 +11,15 @@ vat = "ZWOLNIONY"
 kod = "129"
 przychod = "1.00"
 
+[[pominiete]]
+pole = "kod"
+powod = "Kod wybiera wiersz tabeli zwolnień, a w rachunku liczy się tylko przychód."
+podstawy = [1]
+
 [[fakt]]
 id = "kod"
-klucz = "ryczalt.zwolnienia_art10/129"
-wartosc = true
+klucz = "ryczalt.zwolnienia_art10"
+wartosc = "129"
 podstawy = [1]
 
 [[podstawa]]

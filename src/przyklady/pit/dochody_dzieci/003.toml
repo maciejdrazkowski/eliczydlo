@@ -19,11 +19,6 @@ powod = "to jest przyczyna zera, sama wartość nie wchodzi do rachunku"
 podstawy = [1]
 
 [[pominiete]]
-pole = "dochod_dzieci"
-powod = "bez prawa pobierania pożytków dochód dziecka nie wchodzi do rachunku"
-podstawy = [1]
-
-[[pominiete]]
 pole = "rozliczenie_wspolne"
 powod = "bez prawa pobierania pożytków nie ma znaczenia, jak małżonkowie się rozliczają"
 podstawy = [1]
@@ -41,7 +36,7 @@ cytat = "chyba że rodzicom nie przysługuje prawo pobierania pożytków ze źr�
 [[rachunek]]
 krok = "doliczenie"
 dzialanie = "zero"
-z = []
+z = ["dane.dochod_dzieci"]
 wynik = "0"
 podstawy = [1]
 
