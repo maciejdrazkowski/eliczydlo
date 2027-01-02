@@ -1,4 +1,4 @@
-"""Przykłady operacji „Sprawdź pomysł” dla wspólnego testu wejść.
+"""Przykłady operacji „Sprawdź pomysł” i „Zmiany w prawie” dla wspólnego testu wejść.
 
 Dzień jest podany wprost: 1990 r. jest przed cechami firmy, więc lista idzie ścieżką „forma nieznana”
 i nie zależy od zegara. Zastrzeżenie bierze stan prawny z `przepisy/akty.toml`, czyli zbioru, który czyta program.
@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import date
 
 from eliczydlo.moduly.doradca.dane_pomysly import WynikPomyslow
+from eliczydlo.moduly.doradca.operacje_zmiany import WynikZmianOperacji
 from eliczydlo.moduly.doradca.usluga_pomysly import ZDANIE_PUSTO
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.zastrzezenie import tekst_zastrzezenia
@@ -37,6 +38,19 @@ def _pusta_lista() -> WynikPomyslow:
 
 
 PRZYKLADY: tuple[PrzykladOperacji, ...] = (
+    PrzykladOperacji(
+        klucz="doradca.zmiany_prawa",
+        opis="Dzień 1.01.2040: żadna zmiana z listy nie jest już widoczna, a CLI kończy się datą sprawdzenia i zastrzeżeniem.",
+        przygotuj=_bez_stanu,
+        teksty=(("dzien", "2040-01-01"),),
+        wynik=WynikZmianOperacji(
+            wiersze=(),
+            uwagi=(
+                "Nie mamy zapisanych zmian dla Twojej firmy. Zmiany w prawie sprawdzono do 27.12.2026. Późniejszych program nie zna.",
+                tekst_zastrzezenia(STAN_PRAWNY),
+            ),
+        ),
+    ),
     PrzykladOperacji(
         klucz="doradca.pomysly",
         opis="Fraza bez trafienia przed cechami firmy: lista jest pusta, a zdanie mówi, że brak wpisu nie znaczy zakazu.",

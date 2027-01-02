@@ -122,3 +122,12 @@ def test_brak_srodowiska_okna_nie_zglasza_niezgodnosci(okno: Path, monkeypatch: 
     wybor._uruchom_ramke(WyborProgramu(Program.NOWY, None, nowe_ksiegi=False), (), kopia=False)
 
     assert zgloszone == []
+
+
+def test_polecenie_instalacji_wskazuje_skrypt_w_drzewie() -> None:
+    # Komunikat podaje polecenie do wpisania w katalogu paczki albo checkoutu. Po przejściu na katalogi wydań
+    # `instaluj.sh` zostaje w tym miejscu, więc stała musi wskazywać istniejący plik, a nie tylko pasować tekstem.
+    repo = Path(__file__).resolve().parents[3]
+    polecenie = wybor.POLECENIE_INSTALACJI.split()
+    assert polecenie[:2] == ["bash", "src/packaging/linux/instaluj.sh"]
+    assert (repo / polecenie[1]).is_file()

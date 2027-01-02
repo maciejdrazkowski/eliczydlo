@@ -19,6 +19,7 @@ from eliczydlo.moduly.pit.usluga_zeznanie_termin import termin_platnosci_zeznani
 from eliczydlo.moduly.pit.usluga_ulgi_historia import zobowiazania_ulg
 from eliczydlo.moduly.pit.usluga_ulgi_rozliczenie import (
     cofnij_rozliczenie_ulg,
+    czesci_doliczen,
     policz_doliczenia,
     policz_ulge,
     zapisz_rozliczenie_ulg,
@@ -57,6 +58,7 @@ __all__ = [
     "zapisz_wplate_utraty",
     "zobowiazania_inwestycji",
     "cofnij_rozliczenie_ulg",
+    "czesci_doliczen",
     "policz_doliczenia",
     "policz_ulge",
     "zapisz_rozliczenie_ulg",

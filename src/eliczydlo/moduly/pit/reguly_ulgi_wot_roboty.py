@@ -27,7 +27,7 @@ from eliczydlo.moduly.pit.podstawy import (
     PIT_52JB_6,
     PIT_52JB_8,
 )
-from eliczydlo.moduly.pit.reguly_ulgi_wspolne import rozlicz, zestaw_a, zestaw_b
+from eliczydlo.moduly.pit.reguly_ulgi_wspolne import doliczenia_roku, rozlicz, zestaw_a, zestaw_b
 from eliczydlo.silnik.firma import Opodatkowanie
 from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie
 from eliczydlo.silnik.okres import Okno
@@ -250,7 +250,11 @@ def doliczenie_robotyzacja(r: Rachunek, d: DaneZbyciaRobota) -> Obliczenie:
     doliczenie = r.suma("doliczenie", "Ulga doliczona do podstawy obliczenia", *wklady, przepisy=(PIT_52JB_6,))
     if r.cechy.opodatkowanie is Opodatkowanie.RYCZALT:
         r.ustal("uwaga_ryczalt", "Zeznanie ryczałtowca", True, _UWAGA_RYCZALT, (PIT_52JB_6,))
-    return r.wynik(doliczenie)
+    # Wkład wraca w roku odliczenia z pozycji zbycia, więc wkłady grupuje się po tym roku.
+    roku: dict[int, list[Kwota]] = {}
+    for pozycja, wklad in zip(d.pozycje, wklady, strict=True):
+        roku.setdefault(pozycja.rok_odliczenia, []).append(wklad)
+    return r.wynik(doliczenie, *doliczenia_roku(r, roku, "zwrot", (PIT_52JB_6,)))
 
 
 ULGA_WOT = Wybor[DaneWot](

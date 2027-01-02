@@ -155,6 +155,67 @@ def zakupy(k: Kontekst, okres: Okres) -> tuple[Zakup, ...]:
     return tuple(_zakup(*wiersz) for wiersz in wiersze)
 
 
+# Faktura zakupu do płatności: tryb wystawienia z metadanych, numer KSeF i sprzedawca z kraju i identyfikatora.
+_DO_ZAPLATY_SQL = """
+SELECT z.id, z.tryb_wystawienia, z.nr_ksef, z.sprzedawca_kraj, z.sprzedawca_identyfikator
+FROM faktura_zakupu AS z
+WHERE z.id = ?
+"""
+
+
+@dataclass(frozen=True, slots=True)
+class FakturaDoZaplaty:
+    id: int
+    # Z metadanych: Online to KSEF, Offline to OFFLINE24, None to tryb nieznany.
+    dokument: SposobWystawienia | None
+    nr_ksef: str | None
+    # Tylko polski sprzedawca ma NIP, a zagraniczny None.
+    sprzedawca_nip: str | None
+
+
+def do_oznaczenia(k: Kontekst, ids: tuple[int, ...]) -> tuple[FakturaDoZaplaty, ...]:
+    """Faktury zakupu do płatności w kolejności `ids`. Brak faktury i powtórzone id to błąd programu."""
+    if len(set(ids)) != len(ids):
+        raise ValueError("Ta sama faktura zakupu jest na liście płatności dwa razy: błąd programu.")
+    wynik: list[FakturaDoZaplaty] = []
+    for faktura_id in ids:
+        wiersz = k.conn.execute(_DO_ZAPLATY_SQL, (faktura_id,)).fetchone()
+        if wiersz is None:
+            raise ValueError(f"Nie ma faktury zakupu {faktura_id}: błąd programu.")
+        wynik.append(_do_zaplaty(*wiersz))
+    return tuple(wynik)
+
+
+def _do_zaplaty(
+    faktura_id: int, tryb: str | None, nr_ksef: str | None, kraj: str, identyfikator: str | None
+) -> FakturaDoZaplaty:
+    return FakturaDoZaplaty(
+        id=faktura_id,
+        dokument=_sposob_zakupu(tryb),
+        nr_ksef=nr_ksef,
+        sprzedawca_nip=_nip_polski(kraj, identyfikator),
+    )
+
+
+def _sposob_zakupu(tryb: str | None) -> SposobWystawienia | None:
+    match tryb:
+        case None:
+            return None
+        case "Online":
+            return SposobWystawienia.KSEF
+        case "Offline":
+            return SposobWystawienia.OFFLINE24
+        case _:
+            raise ValueError(f"Nieznany tryb wystawienia faktury zakupu: {tryb}: błąd danych.")
+
+
+def _nip_polski(kraj: str, identyfikator: str | None) -> str | None:
+    # Identyfikator zapisany z prefiksem kraju (PL1234563218) albo bez niego. NIP to sama cyfra bez PL.
+    if identyfikator is None or kraj.upper() != "PL":
+        return None
+    return identyfikator.replace(" ", "").upper().removeprefix("PL")
+
+
 def jest_wystawiona(k: Kontekst, faktura_id: int) -> bool:
     """Prawda tylko dla faktury sprzedaży, która istnieje, nie jest szkicem i nie ma odrzuconej ostatniej próby."""
     return baza_odczyt.wystawiona(k.conn, faktura_id)

@@ -2,8 +2,8 @@
 
 Podział, cofnięcie, brak podziału, część płatnika, przeniesiona składka ręczna i rata składki jedynego wspólnika.
 
-Zegar stoi na 2.01.2027. Dane są fikcyjne. Oczekiwane wartości są z opisu kroku N07-3-1a, a podział wpłaty raty
-z przykładu N11-1-10a: rata 1 050 zł z 50 zł odsetek, wpłata 30.04.2026.
+Zegar stoi na 2.01.2027. Dane są fikcyjne. Rata ma 1 050 zł, w tym 50 zł odsetek, a wpłata 30.04.2026 ma podział
+na składki.
 """
 
 from __future__ import annotations

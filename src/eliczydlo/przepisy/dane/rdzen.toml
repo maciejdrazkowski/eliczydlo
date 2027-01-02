@@ -1529,3 +1529,352 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2024/18"
 wartosc = "12"
 podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 202 § 1" }]
+
+# Udział w spółce kapitałowej, od którego członek zarządu nie może działać konkurencyjnie bez zgody: jedna dziesiąta (art. 211 § 1 KSH).
+[[fakt]]
+klucz = "rdzen.konkurencja_udzial"
+nazwa = "Udział w spółce kapitałowej, od którego członek zarządu ma zakaz konkurencji"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 211 § 1 ustawy Kodeks spółek handlowych (DU/2000/1037, t.j. DU/2024/18)"
+
+[[fakt.wersja]]
+od = 2023-12-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/18"
+wartosc = "0.1"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 211 § 1" }]
+
+# Zwołanie zgromadzenia wspólników: zawiadomienia co najmniej dwa tygodnie przed zgromadzeniem (art. 238 § 1 KSH). Zmiana DU/2026/1440 nie zmienia tego terminu.
+[[termin]]
+klucz = "rdzen.termin_zwolania"
+nazwa = "Ostatni dzień wysłania zawiadomień o zgromadzeniu wspólników"
+
+[[termin.wersja]]
+od = 2023-12-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/18"
+wzor = { typ = "przed_tygodniach", liczba = 2 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 238 § 1" }]
+
+# Wydanie wspólnikowi dokumentów na żądanie: dwa dni powszednie od żądania, art. 231 § 4(1) KSH. Dni powszednie to dni od poniedziałku do soboty, które nie są świętami.
+[[termin]]
+klucz = "rdzen.termin_wydania_dokumentow"
+nazwa = "Ostatni dzień wydania wspólnikowi dokumentów na żądanie"
+
+[[termin.wersja]]
+od = 2023-12-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/18"
+wzor = { typ = "po_dniach_powszednich", liczba = 2 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 231 § 4(1)" }]
+
+# Pozew o uchylenie uchwały wspólników: miesiąc od wiadomości o uchwale, art. 251 KSH. Reguła bierze wcześniejszy z dwóch terminów.
+[[termin]]
+klucz = "rdzen.termin_zaskarzenia_od_wiadomosci"
+nazwa = "Ostatni dzień na pozew od wiadomości o uchwale"
+
+[[termin.wersja]]
+od = 2023-12-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/18"
+wzor = { typ = "po_miesiacach", liczba = 1 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 251" }]
+
+# Pozew o uchylenie uchwały wspólników: najpóźniej sześć miesięcy od powzięcia uchwały, art. 251 KSH.
+[[termin]]
+klucz = "rdzen.termin_zaskarzenia_od_uchwaly"
+nazwa = "Ostatni dzień na pozew najpóźniej sześć miesięcy od uchwały"
+
+[[termin.wersja]]
+od = 2023-12-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/18"
+wzor = { typ = "po_miesiacach", liczba = 6 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 251" }]
+
+# Część kapitału zakładowego, którą strata przewyższa z kapitałami zapasowym i rezerwowymi, żeby zarząd zwołał zgromadzenie (art. 233 § 1 KSH).
+[[fakt]]
+klucz = "rdzen.strata_czesc_kapitalu"
+nazwa = "Część kapitału zakładowego w progu straty obowiązującym zarząd do zwołania zgromadzenia"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2023-12-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/18"
+wartosc = "0.5"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 233 § 1" }]
+
+# Podatki lokalne: granice stawek i terminy z ustawy DU/1991/31 i obwieszczeń MF (art. 20 ust. 2). Budowle: art. 5 ust. 1 pkt 3.
+[[fakt]]
+klucz = "rdzen.budowle_stawka_granica"
+nazwa = "Górna granica stawki podatku od budowli"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2022-11-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/70"
+wartosc = "0.02"
+podstawy = [{ eli = "DU/1991/31", jednostka = "art. 5 ust. 1 pkt 3" }]
+
+# Kategorie samochodów ciężarowych według dopuszczalnej masy całkowitej. Próg `do_wlacznie = false` to 12 ton wyłączone.
+[[tabela]]
+klucz = "rdzen.ciezarowe_masa"
+nazwa = "Kategoria samochodu ciężarowego według dopuszczalnej masy całkowitej w tonach"
+jednostka_progu = "SZTUKI"
+kolumny = {}
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+
+[[tabela.wersja]]
+od = 2022-11-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/70"
+podstawy = [{ eli = "DU/1991/31", jednostka = "art. 8 pkt 1" }, { eli = "DU/1991/31", jednostka = "art. 8 pkt 2" }, { eli = "DU/1991/31", jednostka = "art. 10 ust. 1 pkt 1" }]
+wiersze = [
+  { kod = "bez_podatku", nazwa = "do 3,5 tony włącznie", do = "3.5" },
+  { kod = "ciezarowy_do_5_5", nazwa = "powyżej 3,5 tony do 5,5 tony włącznie", do = "5.5" },
+  { kod = "ciezarowy_do_9", nazwa = "powyżej 5,5 tony do 9 ton włącznie", do = "9" },
+  { kod = "ciezarowy_ponizej_12", nazwa = "powyżej 9 ton poniżej 12 ton", do = "12", do_wlacznie = false },
+  { kod = "ciezarowy_od_12", nazwa = "12 ton i więcej" },
+]
+
+# Górne granice stawek podatku od nieruchomości w zł za jednostkę (art. 5 ust. 1 pkt 1 i 2), obwieszczenia na 2025, 2026 i 2027 rok.
+[[tabela]]
+klucz = "rdzen.nieruchomosci_granice"
+nazwa = "Górne granice stawek podatku od nieruchomości w złotych za jednostkę"
+kolumny = { granica = "ZL" }
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "rok_kalendarzowy"
+gdzie_szukac = "obwieszczenie Ministra Finansów w sprawie górnych granic stawek kwotowych na dany rok (art. 20 ust. 2 ustawy o podatkach i opłatach lokalnych)"
+
+[[tabela.wersja]]
+od = 2025-01-01
+do = 2025-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2024/716", jednostka = "pkt 1" }
+podstawy = [{ eli = "DU/1991/31", jednostka = "art. 5 ust. 1 pkt 1" }, { eli = "DU/1991/31", jednostka = "art. 5 ust. 1 pkt 2" }, { eli = "MP/2024/716", jednostka = "pkt 1" }]
+wiersze = [
+  { kod = "grunty_dzialalnosc", nazwa = "Grunty związane z działalnością gospodarczą", granica = "1.38" },
+  { kod = "grunty_pod_wodami", nazwa = "Grunty pod wodami powierzchniowymi stojącymi i płynącymi", granica = "6.84" },
+  { kod = "grunty_pozostale", nazwa = "Pozostałe grunty", granica = "0.73" },
+  { kod = "grunty_rewitalizacja", nazwa = "Grunty niezabudowane w obszarze rewitalizacji", granica = "4.51" },
+  { kod = "budynki_mieszkalne", nazwa = "Budynki mieszkalne", granica = "1.19" },
+  { kod = "budynki_dzialalnosc", nazwa = "Budynki związane z działalnością gospodarczą", granica = "34.00" },
+  { kod = "budynki_material_siewny", nazwa = "Budynki do obrotu kwalifikowanym materiałem siewnym", granica = "15.92" },
+  { kod = "budynki_zdrowie", nazwa = "Budynki zajęte na świadczenia zdrowotne", granica = "6.95" },
+  { kod = "budynki_pozostale", nazwa = "Pozostałe budynki", granica = "11.48" },
+]
+
+[[tabela.wersja]]
+od = 2026-01-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/726", jednostka = "pkt 1" }
+podstawy = [{ eli = "DU/1991/31", jednostka = "art. 5 ust. 1 pkt 1" }, { eli = "DU/1991/31", jednostka = "art. 5 ust. 1 pkt 2" }, { eli = "MP/2025/726", jednostka = "pkt 1" }]
+wiersze = [
+  { kod = "grunty_dzialalnosc", nazwa = "Grunty związane z działalnością gospodarczą", granica = "1.45" },
+  { kod = "grunty_pod_wodami", nazwa = "Grunty pod wodami powierzchniowymi stojącymi i płynącymi", granica = "7.15" },
+  { kod = "grunty_pozostale", nazwa = "Pozostałe grunty", granica = "0.77" },
+  { kod = "grunty_rewitalizacja", nazwa = "Grunty niezabudowane w obszarze rewitalizacji", granica = "4.72" },
+  { kod = "budynki_mieszkalne", nazwa = "Budynki mieszkalne", granica = "1.25" },
+  { kod = "budynki_dzialalnosc", nazwa = "Budynki związane z działalnością gospodarczą", granica = "35.53" },
+  { kod = "budynki_material_siewny", nazwa = "Budynki do obrotu kwalifikowanym materiałem siewnym", granica = "16.64" },
+  { kod = "budynki_zdrowie", nazwa = "Budynki zajęte na świadczenia zdrowotne", granica = "7.27" },
+  { kod = "budynki_pozostale", nazwa = "Pozostałe budynki", granica = "12.00" },
+]
+
+[[tabela.wersja]]
+od = 2027-01-01
+do = 2027-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2026/741", jednostka = "pkt 1" }
+podstawy = [{ eli = "DU/1991/31", jednostka = "art. 5 ust. 1 pkt 1" }, { eli = "DU/1991/31", jednostka = "art. 5 ust. 1 pkt 2" }, { eli = "MP/2026/741", jednostka = "pkt 1" }]
+wiersze = [
+  { kod = "grunty_dzialalnosc", nazwa = "Grunty związane z działalnością gospodarczą", granica = "1.49" },
+  { kod = "grunty_pod_wodami", nazwa = "Grunty pod wodami powierzchniowymi stojącymi i płynącymi", granica = "7.35" },
+  { kod = "grunty_pozostale", nazwa = "Pozostałe grunty", granica = "0.80" },
+  { kod = "grunty_rewitalizacja", nazwa = "Grunty niezabudowane w obszarze rewitalizacji", granica = "4.85" },
+  { kod = "budynki_mieszkalne", nazwa = "Budynki mieszkalne", granica = "1.29" },
+  { kod = "budynki_dzialalnosc", nazwa = "Budynki związane z działalnością gospodarczą", granica = "36.49" },
+  { kod = "budynki_material_siewny", nazwa = "Budynki do obrotu kwalifikowanym materiałem siewnym", granica = "17.09" },
+  { kod = "budynki_zdrowie", nazwa = "Budynki zajęte na świadczenia zdrowotne", granica = "7.47" },
+  { kod = "budynki_pozostale", nazwa = "Pozostałe budynki", granica = "12.33" },
+]
+
+# Górne granice stawek podatku od środków transportowych w zł za pojazd (art. 10 ust. 1), obwieszczenia na 2025, 2026 i 2027 rok.
+[[tabela]]
+klucz = "rdzen.transport_granice"
+nazwa = "Górne granice stawek podatku od środków transportowych w złotych za pojazd"
+kolumny = { granica = "ZL" }
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "rok_kalendarzowy"
+gdzie_szukac = "obwieszczenie Ministra Finansów w sprawie górnych granic stawek kwotowych na dany rok (art. 20 ust. 2 ustawy o podatkach i opłatach lokalnych)"
+
+[[tabela.wersja]]
+od = 2025-01-01
+do = 2025-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2024/716", jednostka = "pkt 2" }
+podstawy = [{ eli = "DU/1991/31", jednostka = "art. 10 ust. 1" }, { eli = "MP/2024/716", jednostka = "pkt 2" }]
+wiersze = [
+  { kod = "ciezarowy_do_5_5", nazwa = "Samochód ciężarowy powyżej 3,5 t do 5,5 t", granica = "1204.87" },
+  { kod = "ciezarowy_do_9", nazwa = "Samochód ciężarowy powyżej 5,5 t do 9 t", granica = "2009.97" },
+  { kod = "ciezarowy_ponizej_12", nazwa = "Samochód ciężarowy powyżej 9 t do 12 t", granica = "2411.94" },
+  { kod = "ciezarowy_od_12", nazwa = "Samochód ciężarowy 12 t i więcej", granica = "4602.58" },
+  { kod = "ciagnik_ponizej_12", nazwa = "Ciągnik poniżej 12 t", granica = "2813.88" },
+  { kod = "ciagnik_do_36", nazwa = "Ciągnik do 36 t włącznie", granica = "3557.48" },
+  { kod = "ciagnik_ponad_36", nazwa = "Ciągnik powyżej 36 t", granica = "4602.58" },
+  { kod = "przyczepa_ponizej_12", nazwa = "Przyczepa lub naczepa poniżej 12 t", granica = "2411.94" },
+  { kod = "przyczepa_do_36", nazwa = "Przyczepa lub naczepa do 36 t włącznie", granica = "2813.88" },
+  { kod = "przyczepa_ponad_36", nazwa = "Przyczepa lub naczepa powyżej 36 t", granica = "3557.48" },
+  { kod = "autobus_ponizej_22", nazwa = "Autobus poniżej 22 miejsc", granica = "2848.04" },
+  { kod = "autobus_od_22", nazwa = "Autobus 22 miejsca i więcej", granica = "3600.69" },
+]
+
+[[tabela.wersja]]
+od = 2026-01-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/726", jednostka = "pkt 2" }
+podstawy = [{ eli = "DU/1991/31", jednostka = "art. 10 ust. 1" }, { eli = "MP/2025/726", jednostka = "pkt 2" }]
+wiersze = [
+  { kod = "ciezarowy_do_5_5", nazwa = "Samochód ciężarowy powyżej 3,5 t do 5,5 t", granica = "1259.09" },
+  { kod = "ciezarowy_do_9", nazwa = "Samochód ciężarowy powyżej 5,5 t do 9 t", granica = "2100.42" },
+  { kod = "ciezarowy_ponizej_12", nazwa = "Samochód ciężarowy powyżej 9 t do 12 t", granica = "2520.48" },
+  { kod = "ciezarowy_od_12", nazwa = "Samochód ciężarowy 12 t i więcej", granica = "4809.70" },
+  { kod = "ciagnik_ponizej_12", nazwa = "Ciągnik poniżej 12 t", granica = "2940.51" },
+  { kod = "ciagnik_do_36", nazwa = "Ciągnik do 36 t włącznie", granica = "3717.57" },
+  { kod = "ciagnik_ponad_36", nazwa = "Ciągnik powyżej 36 t", granica = "4809.70" },
+  { kod = "przyczepa_ponizej_12", nazwa = "Przyczepa lub naczepa poniżej 12 t", granica = "2520.48" },
+  { kod = "przyczepa_do_36", nazwa = "Przyczepa lub naczepa do 36 t włącznie", granica = "2940.51" },
+  { kod = "przyczepa_ponad_36", nazwa = "Przyczepa lub naczepa powyżej 36 t", granica = "3717.57" },
+  { kod = "autobus_ponizej_22", nazwa = "Autobus poniżej 22 miejsc", granica = "2976.21" },
+  { kod = "autobus_od_22", nazwa = "Autobus 22 miejsca i więcej", granica = "3762.73" },
+]
+
+[[tabela.wersja]]
+od = 2027-01-01
+do = 2027-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2026/741", jednostka = "pkt 2" }
+podstawy = [{ eli = "DU/1991/31", jednostka = "art. 10 ust. 1" }, { eli = "MP/2026/741", jednostka = "pkt 2" }]
+wiersze = [
+  { kod = "ciezarowy_do_5_5", nazwa = "Samochód ciężarowy powyżej 3,5 t do 5,5 t", granica = "1293.09" },
+  { kod = "ciezarowy_do_9", nazwa = "Samochód ciężarowy powyżej 5,5 t do 9 t", granica = "2157.14" },
+  { kod = "ciezarowy_ponizej_12", nazwa = "Samochód ciężarowy powyżej 9 t do 12 t", granica = "2588.54" },
+  { kod = "ciezarowy_od_12", nazwa = "Samochód ciężarowy 12 t i więcej", granica = "4939.57" },
+  { kod = "ciagnik_ponizej_12", nazwa = "Ciągnik poniżej 12 t", granica = "3019.91" },
+  { kod = "ciagnik_do_36", nazwa = "Ciągnik do 36 t włącznie", granica = "3817.95" },
+  { kod = "ciagnik_ponad_36", nazwa = "Ciągnik powyżej 36 t", granica = "4939.57" },
+  { kod = "przyczepa_ponizej_12", nazwa = "Przyczepa lub naczepa poniżej 12 t", granica = "2588.54" },
+  { kod = "przyczepa_do_36", nazwa = "Przyczepa lub naczepa do 36 t włącznie", granica = "3019.91" },
+  { kod = "przyczepa_ponad_36", nazwa = "Przyczepa lub naczepa powyżej 36 t", granica = "3817.95" },
+  { kod = "autobus_ponizej_22", nazwa = "Autobus poniżej 22 miejsc", granica = "3056.57" },
+  { kod = "autobus_od_22", nazwa = "Autobus 22 miejsca i więcej", granica = "3864.33" },
+]
+
+# Górna granica stawki dziennej opłaty targowej (art. 19 pkt 1 lit. a): obwieszczenie pkt 3 lit. a.
+[[fakt]]
+klucz = "rdzen.oplata_targowa_granica"
+nazwa = "Górna granica stawki dziennej opłaty targowej"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "rok_kalendarzowy"
+gdzie_szukac = "obwieszczenie Ministra Finansów w sprawie górnych granic stawek kwotowych na dany rok (art. 20 ust. 2 ustawy o podatkach i opłatach lokalnych, art. 19 pkt 1 lit. a)"
+
+[[fakt.wersja]]
+od = 2025-01-01
+do = 2025-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2024/716", jednostka = "pkt 3" }
+wartosc = "1126.00"
+podstawy = [{ eli = "DU/1991/31", jednostka = "art. 19 pkt 1 lit. a" }, { eli = "MP/2024/716", jednostka = "pkt 3" }]
+
+[[fakt.wersja]]
+od = 2026-01-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2025/726", jednostka = "pkt 3 lit. a" }
+wartosc = "1176.67"
+podstawy = [{ eli = "DU/1991/31", jednostka = "art. 19 pkt 1 lit. a" }, { eli = "MP/2025/726", jednostka = "pkt 3 lit. a" }]
+
+[[fakt.wersja]]
+od = 2027-01-01
+do = 2027-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "MP/2026/741", jednostka = "pkt 3 lit. a" }
+wartosc = "1208.45"
+podstawy = [{ eli = "DU/1991/31", jednostka = "art. 19 pkt 1 lit. a" }, { eli = "MP/2026/741", jednostka = "pkt 3 lit. a" }]
+
+# Obowiązek i informacja: 14 dni od zdarzenia, art. 6 ust. 6. Dzień przypadający w sobotę albo dzień wolny przechodzi na następny dzień roboczy (art. 12 § 5 Ordynacji).
+[[termin]]
+klucz = "rdzen.termin_in1"
+nazwa = "Informacja o nieruchomościach i obiektach budowlanych"
+
+[[termin.wersja]]
+od = 2022-11-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/70"
+wzor = { typ = "po_dniach", liczba = 14 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/31", jednostka = "art. 6 ust. 6" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Deklaracja na podatek od nieruchomości za rok: do 31 stycznia (art. 6 ust. 9 pkt 1).
+[[termin]]
+klucz = "rdzen.termin_dn1"
+nazwa = "Deklaracja DN-1 na podatek od nieruchomości za rok podatkowy"
+
+[[termin.wersja]]
+od = 2022-11-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/70"
+wzor = { typ = "data_roku", lat_po = 0, miesiac = 1, dzien = 31 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/31", jednostka = "art. 6 ust. 9 pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Deklaracja DT-1 na podatek od środków transportowych za rok: do 15 lutego (art. 9 ust. 6 pkt 1).
+[[termin]]
+klucz = "rdzen.termin_dt1"
+nazwa = "Deklaracja DT-1 na podatek od środków transportowych za rok podatkowy"
+
+[[termin.wersja]]
+od = 2022-11-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/70"
+wzor = { typ = "data_roku", lat_po = 0, miesiac = 2, dzien = 15 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/31", jednostka = "art. 9 ust. 6 pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Korekta deklaracji albo deklaracja po terminie rocznym: 14 dni od zdarzenia (art. 6 ust. 9 pkt 1 i 2, art. 9 ust. 6 pkt 1 i 2).
+[[termin]]
+klucz = "rdzen.termin_korekty_lokalnej"
+nazwa = "Korekta deklaracji na podatek lokalny albo deklaracja po terminie rocznym"
+
+[[termin.wersja]]
+od = 2022-11-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/70"
+wzor = { typ = "po_dniach", liczba = 14 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/31", jednostka = "art. 6 ust. 9 pkt 1" }, { eli = "DU/1991/31", jednostka = "art. 6 ust. 9 pkt 2" }, { eli = "DU/1991/31", jednostka = "art. 9 ust. 6 pkt 1" }, { eli = "DU/1991/31", jednostka = "art. 9 ust. 6 pkt 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]

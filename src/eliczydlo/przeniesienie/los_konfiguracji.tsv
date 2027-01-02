@@ -75,6 +75,9 @@ zdalny.katalog_kopii	komputer
 web.baza_kont	komputer			
 web.rp_id	komputer			
 web.origin	komputer			
+strona.baza_kont	komputer			
+strona.rp_id	komputer			
+strona.origin	komputer			
 kolejka.limit_porzucenia_s	komputer			
 kolejka.odstep_s	komputer			
 bank_csv.kolumna_data_waluty	komputer			

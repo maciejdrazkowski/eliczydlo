@@ -252,6 +252,10 @@ TABELE: dict[str, OpisTabeli] = {
         klucze=(Klucz(("to_spolka",), gdy=(("to_spolka", "= 1"), ("wycofano", "IS NULL"))),),
     ),
     "udzial_ruch": OpisTabeli(Klasa.DECYZJA, "rdzen", klucze=(Klucz(("cofa_id",)),)),
+    # Zastaw albo użytkowanie części udziałów na rzecz jednej osoby. Okno kończy się wpisem `do`.
+    "udzial_obciazenie": OpisTabeli(
+        Klasa.OKNO, "rdzen", klucz_okna=("udzialowiec_id", "rodzaj", "na_rzecz")
+    ),
     "dokument": OpisTabeli(Klasa.KARTOTEKA, "rdzen", klucze=(Klucz(("plik_id",)),)),
     "rozstrzygniecie_duplikatu": OpisTabeli(
         Klasa.DECYZJA,
@@ -306,6 +310,12 @@ TABELE: dict[str, OpisTabeli] = {
     "kontrola_celno_skarbowa": OpisTabeli(Klasa.KARTOTEKA, "ordynacja"),
     "interpretacja_indywidualna": OpisTabeli(Klasa.KARTOTEKA, "ordynacja"),
     "pelnomocnictwo": OpisTabeli(Klasa.KARTOTEKA, "ordynacja"),
+    "mdr_informacja": OpisTabeli(
+        Klasa.DOKUMENT,
+        "ordynacja",
+        korekta="calosc",
+        dopinane=("przekazano", "potwierdzono", "nsp", "wycofano", "powod_wycofania"),
+    ),
     "inwestycja_zwolniona": OpisTabeli(Klasa.KARTOTEKA, "pit"),
     "inwestycja_kwota": OpisTabeli(
         Klasa.DECYZJA, "pit", klucz_czynny=("inwestycja_id", "miesiac"), klucze=(Klucz(("cofa_id",)),)
@@ -556,6 +566,13 @@ TABELE: dict[str, OpisTabeli] = {
         klucz_czynny=("rodzaj", "zamieszczono"),
         klucze=(Klucz(("cofa_id",)),),
         dopinane=("zakonczono",),
+    ),
+    # Oznaczenie OSS albo IOSS na pozycji. Poprawka cofa czynne oznaczenie i wpisuje nowe, bo pozycja sprzedaży się nie zmienia.
+    "faktura_oss_oznaczenie": OpisTabeli(
+        Klasa.DECYZJA,
+        "faktury",
+        klucz_czynny=("pozycja_id",),
+        klucze=(Klucz(("cofa_id",)),),
     ),
     "faktura_sprzedazy": OpisTabeli(
         Klasa.DOKUMENT,

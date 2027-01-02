@@ -14,7 +14,7 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.moduly.rdzen import baza_ksiega_udzialow as baza
-from eliczydlo.moduly.rdzen import usluga_firma, usluga_kapital, usluga_osoby, usluga_zlozenia
+from eliczydlo.moduly.rdzen import usluga_firma, usluga_kapital, usluga_obciazenia, usluga_osoby, usluga_zlozenia
 from eliczydlo.moduly.rdzen.dane_kapital import DaneKapitalu, PakietUdzialow
 from eliczydlo.moduly.rdzen.dane_ksiega_udzialow import (
     CofnijRuch,
@@ -365,7 +365,13 @@ def lista_wspolnikow(k: Kontekst, p: PokazWspolnikow) -> ListaWspolnikow:
             uwagi.append(
                 f"Udziały razem mają {kwota_tekst(suma)} zł, a kapitał {kwota_tekst(kapital)} zł."
             )
-    return ListaWspolnikow(wiersze=tuple(wiersze), uwagi=tuple(uwagi), kapital=kapital)
+    obciazenia = tuple(
+        usluga_obciazenia.zdanie_obciazenia(stan)
+        for stan in usluga_obciazenia.obciazenia_na_dzien(k, p.dzien)
+    )
+    return ListaWspolnikow(
+        wiersze=tuple(wiersze), uwagi=tuple(uwagi), kapital=kapital, obciazenia=obciazenia
+    )
 
 
 def _struktura_kapitalu(k: Kontekst, p: ObejmijUdzialy) -> Obliczenie:

@@ -110,3 +110,28 @@ eliczydlo.kowalski.example {
 		}
 	}
 }
+
+# Nowa strona (wydanie przejściowe) pod `nowe.<domena>`, obok starej pod główną domeną. Gniazdo strona.sock czyta
+# ta sama grupa eliczydlo-sock co gniazdo web. Bloku bez `handle` celowo: przy wgrywaniu plików limit treści
+# zakłada to site, a aplikacja i tak odrzuca większy plik (`plik_za_duzy`, 413).
+nowe.eliczydlo.kowalski.example {
+	encode gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Frame-Options "DENY"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "same-origin"
+		# Jak wyżej: `?` zostawia CSP strony, która wysyła własną (frame-ancestors, base-uri, form-action).
+		?Content-Security-Policy "default-src 'self'"
+		-Server
+	}
+
+	# Największy limit wgrywania dotychczasowej strony (12 MiB). Aplikacja pilnuje własnych limitów na trasach.
+	request_body {
+		max_size 12MiB
+	}
+	reverse_proxy unix//run/eliczydlo-sock/strona.sock {
+		header_up X-Real-IP {remote_host}
+	}
+}

@@ -51,7 +51,7 @@ _WZOR_MIESIECZNEGO = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
 
 
 def okres_z_tekstu(zobowiazanie: Zobowiazanie67a, tekst: str) -> Okres:
-    # Rozliczenie roczne ma okres RRRR, a reszta RRRR-MM, bo od tego zależy klucz kartoteki.
+    # Rozliczenie roczne ma jeden okres w roku, więc zapis i odczyt wymagają RRRR, a reszta RRRR-MM.
     if zobowiazanie in _ROCZNE:
         if _WZOR_ROCZNEGO.fullmatch(tekst) is None:
             raise _zly_okres()

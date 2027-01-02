@@ -24,26 +24,35 @@ from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 
 CZYNNOSC_WYKONAJ = "wykonaj"
 CZYNNOSC_COFNIJ = "cofnij"
+CZYNNOSC_ODTWORZ_KOPIE = "odtworz_kopie"
 KOD_ZLE_ZLECENIE = "przeniesienie.zlecenie_zle"
+# Pola każdej czynności. Pole kopii ma tylko odtworzenie; przy przełączeniu i cofnięciu jest obce.
+_POLA_WSPOLNE = ("czynnosc", "config", "skrot_raportu", "potwierdzam", "id_polecenia")
+POLE_KOPII = "kopia"
 # Id polecenia to 32 znaki szesnastkowe, tak jak w wierszu poleceń operacji
 _WZOR_ID = re.compile(r"[0-9a-f]{32}")
 
 
 @dataclass(frozen=True, slots=True)
 class ZlecenieKsiag:
-    """Zawartość `zlecenie-ksiag.json`. Pola są takie same jak w kontrakcie FG, sekcja 9."""
+    """Zawartość `zlecenie-ksiag.json`. Pola są takie same jak w kontrakcie FG, sekcja 9.
+
+    `kopia` to nazwa kopii z listy kopii; niesie ją tylko czynność `odtworz_kopie`, a `None` nie trafia do pliku.
+    """
 
     czynnosc: str
     config: str
     skrot_raportu: str
     potwierdzam: str
     id_polecenia: str
+    kopia: str | None = None
 
     def zapisz(self, stan: Path) -> None:
         # Zapis przez plik tymczasowy, żeby przerwanie nie zostawiło ucinanego zlecenia. Prawa 0600, bo plik niesie
         # wskazanie firmy, a ramka czyta go z tego samego konta.
         tymczasowy = stan / (NAZWA_ZLECENIA_KSIEG + ".tmp")
-        tekst = json.dumps(asdict(self), ensure_ascii=False, indent=2)
+        dane = {klucz: wartosc for klucz, wartosc in asdict(self).items() if wartosc is not None}
+        tekst = json.dumps(dane, ensure_ascii=False, indent=2)
         fd = os.open(tymczasowy, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as plik:
             plik.write(tekst)
@@ -87,7 +96,7 @@ def wczytaj(plik: Path) -> ZlecenieKsiag:
         raise _popsute("Nie da się odczytać zlecenia ksiąg.") from None
     if not isinstance(dane, dict):
         raise _popsute("Zlecenie ksiąg nie jest obiektem JSON.")
-    pola = ("czynnosc", "config", "skrot_raportu", "potwierdzam", "id_polecenia")
+    pola = _POLA_WSPOLNE + ((POLE_KOPII,) if dane.get("czynnosc") == CZYNNOSC_ODTWORZ_KOPIE else ())
     brakujace = [pole for pole in pola if pole not in dane]
     if brakujace:
         raise _popsute("Zlecenie ksiąg nie ma pola: " + ", ".join(brakujace) + ".")
@@ -102,6 +111,8 @@ def wczytaj(plik: Path) -> ZlecenieKsiag:
         wartosci[pole] = wartosc
     if wartosci["czynnosc"] not in _ARGUMENTY:
         raise _popsute(f"Nieznana czynność zlecenia ksiąg: „{wartosci['czynnosc']}”.")
+    if wartosci.get(POLE_KOPII) == "":
+        raise _popsute("Odtworzenie nie ma nazwy kopii z listy kopii.")
     if not _WZOR_ID.fullmatch(wartosci["id_polecenia"]):
         raise _popsute("Id polecenia w zleceniu ksiąg nie ma 32 znaków szesnastkowych.")
     if wartosci["potwierdzam"] == "":
@@ -149,10 +160,29 @@ def _argumenty_cofnij(z: ZlecenieKsiag) -> tuple[str, ...]:
     )
 
 
+def _argumenty_odtworz(z: ZlecenieKsiag) -> tuple[str, ...]:
+    if z.kopia is None:
+        raise ValueError("Odtworzenie bez nazwy kopii to błąd programu.")
+    return (
+        "przeniesienie",
+        "odtworz-kopie",
+        "--config",
+        z.config,
+        "--kopia",
+        z.kopia,
+        "--id-polecenia",
+        z.id_polecenia,
+        "--potwierdzam",
+        z.potwierdzam,
+        "--json",
+    )
+
+
 # Każda czynność zlecenia to jedna operacja programu. Nowa czynność dopisuje się tu, a nie w `main`.
 _ARGUMENTY: dict[str, Callable[[ZlecenieKsiag], tuple[str, ...]]] = {
     CZYNNOSC_WYKONAJ: _argumenty_wykonaj,
     CZYNNOSC_COFNIJ: _argumenty_cofnij,
+    CZYNNOSC_ODTWORZ_KOPIE: _argumenty_odtworz,
 }
 
 

@@ -1,7 +1,7 @@
-"""Szukanie wpisu, do kt\u00f3rego przypina si\u0119 dokument. Ka\u017cdy cel czyta sw\u00f3j modu\u0142, a rdzen sam czyta wp\u0142aty i umowy.
+"""Szukanie wpisu, do którego przypina się dokument. Każdy cel czyta swój moduł, a rdzen sam czyta wpłaty i umowy.
 
-Faktury i wyci\u0105g oddaj\u0105 w\u0142asne wyniki z tym samym kszta\u0142tem `TrafienieWpisu`, wi\u0119c kolejno\u015b\u0107 i obcinanie do
-`limit` robi modu\u0142 w\u0142a\u015bciciela. Dla wp\u0142at i um\u00f3w kolejno\u015b\u0107 liczy si\u0119 tu, wed\u0142ug tych samych kryteri\u00f3w.
+Faktury i wyciąg oddają własne wyniki z tym samym kształtem `TrafienieWpisu`, więc kolejność i obcinanie do
+`limit` robi moduł właściciela. Dla wpłat i umów kolejność liczy się tutaj, według tych samych kryteriów.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ def wpis_szukaj(k: Kontekst, p: SzukajWpisu) -> ListaTrafien:
     wiersze = tuple(WierszTrafienia(id=t.wiersz_id, trafienie=t) for t in trafienia)
     # Pełna lista mogła być dłuższa, więc przy pełnym limicie mówimy, jak ją zawęzić.
     uwagi = (
-        (f"Pokazuj\u0119 pierwsze {p.limit}. Doprecyzuj numer, kwot\u0119 albo dat\u0119.",)
+        (f"Pokazuję pierwsze {p.limit}. Doprecyzuj numer, kwotę albo datę.",)
         if len(wiersze) >= p.limit
         else ()
     )
@@ -58,7 +58,7 @@ def szukaj_wpisu(k: Kontekst, p: SzukajWpisu) -> tuple[TrafienieWpisu, ...]:
         case CelDokumentu.WYCIAG:
             return bank_odczyt.wpisy_do_dokumentu(k, q)
         case CelDokumentu.SRODEK_TRWALY:
-            raise _cel_niedostepny(q.cel)
+            raise _cel_niedostepny()
         case CelDokumentu.WPLATA | CelDokumentu.UMOWA:
             wszystkie = _wiersze_rdzenia(k, q.cel)
             return tuple(sorted(wszystkie, key=lambda t: _klucz(q, t))[: q.limit])
@@ -74,7 +74,7 @@ def wpis_dokumentu(k: Kontekst, cel: CelDokumentu, wiersz_id: int) -> TrafienieW
         case CelDokumentu.WYCIAG:
             return bank_odczyt.wpis_dokumentu(k, cel, wiersz_id)
         case CelDokumentu.SRODEK_TRWALY:
-            raise _cel_niedostepny(cel)
+            raise _cel_niedostepny()
         case CelDokumentu.WPLATA | CelDokumentu.UMOWA:
             return next((t for t in _wiersze_rdzenia(k, cel) if t.wiersz_id == wiersz_id), None)
         case _ as nieznany:
@@ -134,7 +134,7 @@ def _tekst(tekst: str | None) -> str | None:
     return tekst.strip()
 
 
-def _cel_niedostepny(cel: CelDokumentu) -> Odmowa:
+def _cel_niedostepny() -> Odmowa:
     return Odmowa(
         kod="rdzen.cel_niedostepny",
         komunikat="Do tego rodzaju wpisu nie da się jeszcze przypiąć skanu.",

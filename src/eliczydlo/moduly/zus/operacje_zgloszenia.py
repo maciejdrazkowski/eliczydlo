@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import date
-from enum import Enum
 from typing import Never
 
 from eliczydlo.moduly.place.dane_kedu_zgloszenia import PrzyczynaWyrejestrowania
@@ -11,7 +10,7 @@ from eliczydlo.moduly.rdzen import usluga_osoby
 from eliczydlo.moduly.rdzen.dane_osoby import Rola
 from eliczydlo.moduly.rdzen.dane_zlozenia import KanalZlozenia
 from eliczydlo.moduly.zus import usluga_zgloszenia, usluga_zgloszenia_plik
-from eliczydlo.moduly.zus.dane_terminy import DrogaZgloszenia, Platnik, Zdarzenie, DaneZgloszenia
+from eliczydlo.moduly.zus.dane_terminy import DaneZgloszenia, DrogaZgloszenia, Platnik, Zdarzenie
 from eliczydlo.moduly.zus.dane_zgloszenia import (
     DaneZgloszeniaPlatnika,
     OdnotujZgloszenie,
@@ -29,10 +28,17 @@ _ROLE_ZGLOSZEN = (Rola.WLASCICIEL, Rola.WSPOLNIK, Rola.OSOBA_WSPOLPRACUJACA)
 
 _RODZAJE = {
     RodzajDokumentu.ZUA: "ZUA, zgłoszenie do ubezpieczeń",
-    RodzajDokumentu.ZZA: "ZZA, zgłoszenie zmiany danych",
+    RodzajDokumentu.ZZA: "ZZA, zgłoszenie do ubezpieczenia zdrowotnego",
     RodzajDokumentu.ZWUA: "ZWUA, zgłoszenie wyrejestrowania",
 }
-_KANALY = {KanalZlozenia.CEIDG: "CEIDG", KanalZlozenia.ZUS: "ZUS"}
+_KANALY = {
+    KanalZlozenia.URZAD: "Urząd",
+    KanalZlozenia.ZUS: "ZUS",
+    KanalZlozenia.CEIDG: "CEIDG",
+    KanalZlozenia.KRS: "KRS",
+    KanalZlozenia.CRBR: "CRBR",
+    KanalZlozenia.GUS: "GUS",
+}
 _ZDARZENIA = {
     Zdarzenie.POWSTANIE_OBOWIAZKU: "Powstanie obowiązku",
     Zdarzenie.WYGASNIECIE_TYTULU: "Wygaśnięcie tytułu",
@@ -42,6 +48,14 @@ _ZDARZENIA = {
 _ZDARZENIA_PLATNIKA = {
     ZdarzeniePlatnika.NOWY_PLATNIK: "Nowy płatnik",
     ZdarzeniePlatnika.ZMIANA_DANYCH_PLATNIKA: "Zmiana danych płatnika",
+}
+_PRZYCZYNY = {
+    PrzyczynaWyrejestrowania.USTANIE_TYTULU: "Ustanie tytułu do ubezpieczeń",
+    PrzyczynaWyrejestrowania.ZGON: "Zgon osoby ubezpieczonej",
+    PrzyczynaWyrejestrowania.INNA: "Inna przyczyna",
+    PrzyczynaWyrejestrowania.ZAWIESZENIE_DZIALALNOSCI: "Zawieszenie działalności",
+    PrzyczynaWyrejestrowania.ZAWIESZENIE_MARYNARZA: "Zawieszenie umowy marynarza",
+    PrzyczynaWyrejestrowania.PRZEJSCIE_ZAKLADU: "Przejście zakładu pracy",
 }
 _PLATNICY = {Platnik.FIRMA: "Firma", Platnik.WLASCICIEL: "Właściciel"}
 _DROGI = {
@@ -57,12 +71,9 @@ def _wybory_osob(k: Kontekst, dzien: date) -> tuple[tuple[str, str], ...]:
     )
 
 
-def _wybory[E: Enum](slownik: dict[E, str]) -> tuple[tuple[str, str], ...]:
-    return tuple((wartosc.name, nazwa) for wartosc, nazwa in slownik.items())
-
-
-def _wybory_przyczyn(k: Kontekst, dzien: date) -> tuple[tuple[str, str], ...]:
-    return tuple((przyczyna.value, przyczyna.name.replace("_", " ").lower()) for przyczyna in PrzyczynaWyrejestrowania)
+def _wybory_kanalow(k: Kontekst, dzien: date) -> tuple[tuple[str, str], ...]:
+    # Zgłoszenie do ZUS idzie tylko tymi dwiema drogami.
+    return tuple((kanal.name, _KANALY[kanal]) for kanal in (KanalZlozenia.CEIDG, KanalZlozenia.ZUS))
 
 
 def _zdanie_terminu(termin: date) -> str:
@@ -70,7 +81,7 @@ def _zdanie_terminu(termin: date) -> str:
 
 
 def _zdanie_zgloszenia(w: WynikZgloszeniaPlatnika) -> str:
-    return f"Zgłoszenie płatnika: {w.dokument}, droga {_DROGI[DrogaZgloszenia[w.droga]]}, do {w.termin:%d.%m.%Y}."
+    return f"Zgłoszenie płatnika: {w.dokument}, droga {_DROGI[w.droga]}, do {w.termin:%d.%m.%Y}."
 
 
 def _zdanie_odnotowania(zlozenie_id: int) -> str:
@@ -93,7 +104,7 @@ OPERACJE: tuple[OperacjaZgloszen, ...] = (
         polecenie=DaneZgloszenia,
         wykonaj=usluga_zgloszenia.termin_zgloszenia_pokaz,
         pola=(
-            PoleWejscia(nazwa="zdarzenie", etykieta="Zdarzenie", wybory=lambda k, dzien: _wybory(_ZDARZENIA)),
+            PoleWejscia(nazwa="zdarzenie", etykieta="Zdarzenie", nazwy=tuple(_ZDARZENIA.items())),
             PoleWejscia(nazwa="dzien", etykieta="Dzień zdarzenia", podpowiedz="Dzień, w którym zdarzenie się stało."),
             PoleWejscia(nazwa="mzp", etykieta="Mały ZUS Plus"),
         ),
@@ -109,10 +120,10 @@ OPERACJE: tuple[OperacjaZgloszen, ...] = (
         wykonaj=usluga_zgloszenia.podglad_zgloszenia_platnika,
         pola=(
             PoleWejscia(
-                nazwa="zdarzenie", etykieta="Zdarzenie", wybory=lambda k, dzien: _wybory(_ZDARZENIA_PLATNIKA)
+                nazwa="zdarzenie", etykieta="Zdarzenie", nazwy=tuple(_ZDARZENIA_PLATNIKA.items())
             ),
             PoleWejscia(nazwa="dzien", etykieta="Dzień zdarzenia", podpowiedz="Dzień zatrudnienia albo zmiany."),
-            PoleWejscia(nazwa="platnik", etykieta="Płatnik", wybory=lambda k, dzien: _wybory(_PLATNICY)),
+            PoleWejscia(nazwa="platnik", etykieta="Płatnik", nazwy=tuple(_PLATNICY.items())),
         ),
         wynik=WynikKarta(zdanie=_zdanie_zgloszenia),
         dzien=lambda p: p.dzien,
@@ -126,10 +137,10 @@ OPERACJE: tuple[OperacjaZgloszen, ...] = (
         wykonaj=usluga_zgloszenia.odnotuj_zgloszenie,
         pola=(
             PoleWejscia(nazwa="osoba_id", etykieta="Osoba", wybory=_wybory_osob),
-            PoleWejscia(nazwa="rodzaj", etykieta="Rodzaj", wybory=lambda k, dzien: _wybory(_RODZAJE)),
+            PoleWejscia(nazwa="rodzaj", etykieta="Rodzaj", nazwy=tuple(_RODZAJE.items())),
             PoleWejscia(nazwa="zdarzenie", etykieta="Dzień zdarzenia", podpowiedz="Pierwszy dzień tytułu albo ostatni."),
             PoleWejscia(nazwa="zlozono", etykieta="Dzień złożenia", podpowiedz="Nie może być późniejszy niż dzisiaj."),
-            PoleWejscia(nazwa="kanal", etykieta="Kanał", wybory=lambda k, dzien: _wybory(_KANALY)),
+            PoleWejscia(nazwa="kanal", etykieta="Kanał", nazwy=tuple(_KANALY.items()), wybory=_wybory_kanalow),
             PoleWejscia(
                 nazwa="okres_wspolnika_id",
                 etykieta="Okres wspólnika",
@@ -150,12 +161,12 @@ OPERACJE: tuple[OperacjaZgloszen, ...] = (
         wykonaj=usluga_zgloszenia_plik.plik_zgloszenia,
         pola=(
             PoleWejscia(nazwa="osoba_id", etykieta="Osoba", wybory=_wybory_osob),
-            PoleWejscia(nazwa="rodzaj", etykieta="Rodzaj", wybory=lambda k, dzien: _wybory(_RODZAJE)),
+            PoleWejscia(nazwa="rodzaj", etykieta="Rodzaj", nazwy=tuple(_RODZAJE.items())),
             PoleWejscia(nazwa="zdarzenie", etykieta="Dzień zdarzenia", podpowiedz="Pierwszy dzień tytułu albo ostatni."),
             PoleWejscia(
                 nazwa="przyczyna",
                 etykieta="Przyczyna wyrejestrowania",
-                wybory=_wybory_przyczyn,
+                nazwy=tuple(_PRZYCZYNY.items()),
                 nieobowiazkowe=True,
             ),
         ),

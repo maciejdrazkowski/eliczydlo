@@ -18,7 +18,7 @@ from eliczydlo.moduly.vat.dane_import import DaneImportu33a
 from eliczydlo.moduly.vat.operacje import OPERACJE
 from eliczydlo.moduly.vat.reguly_import import WYBOR_IMPORT_W_DEKLARACJI
 from eliczydlo.moduly.vat.usluga_import import czy_w_deklaracji
-from eliczydlo.operacje.deklaracja import Skutek
+from eliczydlo.operacje.deklaracja import Skutek, WynikKarta
 from eliczydlo.przepisy.zbior import wczytaj
 from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, OkresCech, Opodatkowanie, StatusVat
 from eliczydlo.silnik.kontekst import Kontekst
@@ -81,6 +81,20 @@ def test_zaswiadczenie_rowno_6_miesiecy_przed_importem_wystarcza() -> None:
 def test_zaswiadczenie_o_dzien_za_stare_nie_wystarcza() -> None:
     d = _dane(date(2027, 7, 15), date(2027, 1, 14), przedstawiciel=True)
     assert czy_w_deklaracji(_licz(d)) is False
+
+
+# Ten sam import nie wchodzi do deklaracji, więc korekty z ust. 6a nie ma i operacja mówi o urzędzie celnym.
+def test_import_poza_deklaracja_nie_ma_terminu_i_zdanie_mowi_o_urzedzie() -> None:
+    d = _dane(date(2027, 7, 15), date(2027, 1, 14), przedstawiciel=True)
+    o = _licz(d)
+    assert czy_w_deklaracji(o) is False
+    assert o.termin("vat.import_korekta") is None
+    operacja = next(x for x in OPERACJE if x.klucz == "vat.import_sprawdz")
+    karta = operacja.wynik
+    assert isinstance(karta, WynikKarta)
+    assert karta.zdanie(o) == (
+        "Import nie zostanie rozliczony w deklaracji. Zapłać VAT w urzędzie celnym albo uzupełnij dokumenty."
+    )
 
 
 def test_zapis_bez_warunkow_odmawia_na_polu_import_33a(tmp_path: Path) -> None:

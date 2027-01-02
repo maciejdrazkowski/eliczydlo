@@ -69,14 +69,17 @@ def _import_w_deklaracji(
         "Zgłoszenie robi przedstawiciel, a bez niego wystarcza status AEO albo pozwolenie na uproszczenie.",
         (*podstawy_przedstawiciela, ART_33A_2D),
     )
+    w_deklaracji = dokumenty and zgloszenie
     r.ustal(
         "w_deklaracji",
         "Import rozliczany w deklaracji",
-        dokumenty and zgloszenie,
+        w_deklaracji,
         "Import rozlicza się w deklaracji, gdy spełnione są oba warunki: dokumenty i zgłoszenie.",
         (ART_33A_1,),
     )
-    r.termin("vat.import_korekta", d.dlug_celny)
+    # Korekta z ust. 6a dotyczy tylko importu, który można rozliczyć według ust. 1.
+    if w_deklaracji:
+        r.termin("vat.import_korekta", d.dlug_celny)
     return r.wynik()
 
 

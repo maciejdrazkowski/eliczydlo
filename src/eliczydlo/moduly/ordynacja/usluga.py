@@ -14,6 +14,7 @@ from eliczydlo.moduly.ordynacja.usluga_decyzja import raty as raty
 from eliczydlo.moduly.ordynacja.usluga_decyzja import zapisz_decyzje as zapisz_decyzje
 from eliczydlo.moduly.ordynacja.usluga_decyzja import zaplacono_ratami as zaplacono_ratami
 from eliczydlo.moduly.ordynacja.usluga_decyzja import zobowiazania_rat as zobowiazania_rat
+from eliczydlo.moduly.ordynacja.usluga_mdr import KODY_ODMOW as KODY_ODMOW_MDR
 from eliczydlo.moduly.ordynacja.usluga_pelnomocnictwo import KODY_ODMOW as KODY_ODMOW_PELNOMOCNICTWA
 from eliczydlo.moduly.ordynacja.usluga_umorzenie import KODY_ODMOW as KODY_ODMOW_UMORZENIA
 from eliczydlo.moduly.ordynacja.usluga_pelnomocnictwo import dodaj_pelnomocnictwo as dodaj_pelnomocnictwo
@@ -83,6 +84,7 @@ KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_WPLATA,
     *KODY_ODMOW_DECYZJA,
     *KODY_ODMOW_PELNOMOCNICTWA,
+    *KODY_ODMOW_MDR,
     *KODY_ODMOW_UMORZENIA,
     *KODY_ODMOW_KOSZT_RAT,
 )

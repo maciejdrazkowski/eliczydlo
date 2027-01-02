@@ -8,6 +8,7 @@ from decimal import ROUND_DOWN, Decimal
 from eliczydlo.moduly.pit import baza, usluga_ulgi, usluga_ulgi_firmy
 from eliczydlo.moduly.pit.dane_rozliczenie_ulg import (
     CofnijRozliczenieUlg,
+    CzescDoliczenia,
     KwotaUlgi,
     LiczenieUlgi,
     PytanieDoliczen,
@@ -607,6 +608,48 @@ def policz_doliczenia(k: Kontekst, p: PytanieDoliczen) -> tuple[Obliczenie, ...]
     ):
         if ob is not None:
             wynik.append(ob)
+    return tuple(wynik)
+
+
+_PREFIKS_DOLICZENIA_ROKU = "doliczenie_rok."
+
+
+def _rodzaj_doliczenia(regula: str) -> RodzajUlgi:
+    # Nazwa reguły to `klucz:funkcja`, a klucz wybiera rodzaj ulgi. Reguła spoza tej listy to błąd programu.
+    match regula.partition(":")[0]:
+        case "pit.doliczenie_termomodernizacja":
+            return RodzajUlgi.TERMOMODERNIZACJA
+        case "pit.doliczenie_zabytki":
+            return RodzajUlgi.ZABYTKI
+        case "pit.doliczenie_zwiekszenie_przychodow":
+            return RodzajUlgi.ZWIEKSZENIE_PRZYCHODOW
+        case "pit.doliczenie_asi":
+            return RodzajUlgi.ASI
+        case "pit.doliczenie_robotyzacja":
+            return RodzajUlgi.ROBOTYZACJA
+        case _:
+            raise ValueError(f"Reguła {regula} nie jest doliczeniem ulgi.")
+
+
+def czesci_doliczen(obliczenia: tuple[Obliczenie, ...]) -> tuple[CzescDoliczenia, ...]:
+    """Kwoty `doliczenie_rok.{rok}.{powod}` z wyników reguł, w kolejności wyników. `powod` to `termin` albo `zwrot`."""
+    wynik: list[CzescDoliczenia] = []
+    for ob in obliczenia:
+        rodzaj = _rodzaj_doliczenia(ob.regula)
+        for klucz in ob.wyniki:
+            if not klucz.startswith(_PREFIKS_DOLICZENIA_ROKU):
+                continue
+            rok, _, powod = klucz.removeprefix(_PREFIKS_DOLICZENIA_ROKU).partition(".")
+            if powod not in ("termin", "zwrot"):
+                raise ValueError(f"Klucz {klucz} nie ma powodu termin ani zwrot.")
+            wynik.append(
+                CzescDoliczenia(
+                    rodzaj=rodzaj,
+                    rok_odliczenia=int(rok),
+                    kwota=ob.kwota(klucz).wartosc,
+                    po_terminie=powod == "termin",
+                )
+            )
     return tuple(wynik)
 
 

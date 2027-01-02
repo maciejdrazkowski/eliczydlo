@@ -115,6 +115,7 @@ KSH_246_2 = Podstawa("DU/2000/1037", "art. 246 § 2")
 KSH_246_3 = Podstawa("DU/2000/1037", "art. 246 § 3")
 KSH_248_1 = Podstawa("DU/2000/1037", "art. 248 § 1")
 KSH_248_3 = Podstawa("DU/2000/1037", "art. 248 § 3")
+KSH_251 = Podstawa("DU/2000/1037", "art. 251")
 KSH_255_1 = Podstawa("DU/2000/1037", "art. 255 § 1")
 KSH_255_4 = Podstawa("DU/2000/1037", "art. 255 § 4")
 KSH_257_1 = Podstawa("DU/2000/1037", "art. 257 § 1")
@@ -146,6 +147,15 @@ KSH_202_3 = Podstawa("DU/2000/1037", "art. 202 § 3")
 KSH_202_4 = Podstawa("DU/2000/1037", "art. 202 § 4")
 KSH_206_1 = Podstawa("DU/2000/1037", "art. 206 § 1")
 KSH_223 = Podstawa("DU/2000/1037", "art. 223")
+
+# Umowy z członkiem zarządu, oświadczenia wspólnika i zakaz konkurencji: KSH DU/2000/1037 (t.j. 2024 poz. 18), art. 156, 173 § 1, 203(1), 210 i 211 § 1.
+KSH_156 = Podstawa("DU/2000/1037", "art. 156")
+KSH_173_1 = Podstawa("DU/2000/1037", "art. 173 § 1")
+KSH_203_1 = Podstawa("DU/2000/1037", "art. 203(1)")
+KSH_210_1 = Podstawa("DU/2000/1037", "art. 210 § 1")
+KSH_210_2 = Podstawa("DU/2000/1037", "art. 210 § 2")
+KSH_210_3 = Podstawa("DU/2000/1037", "art. 210 § 3")
+KSH_211_1 = Podstawa("DU/2000/1037", "art. 211 § 1")
 
 # Zgromadzenie wspólników: KSH DU/2000/1037 (t.j. 2024 poz. 18) i ustawa DU/2026/1440, która zmienia art. 238 § 1 i art. 243 § 2.
 KSH_191_2 = Podstawa("DU/2000/1037", "art. 191 § 2")

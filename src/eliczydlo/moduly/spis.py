@@ -10,6 +10,7 @@ from eliczydlo.moduly.ordynacja import operacje as ordynacja_operacje
 from eliczydlo.moduly.ordynacja import reguly as ordynacja_reguly
 from eliczydlo.moduly.ordynacja import usluga as ordynacja_usluga
 from eliczydlo.moduly.ordynacja import usluga_decyzja as ordynacja_decyzja
+from eliczydlo.moduly.ordynacja import usluga_mdr as ordynacja_usluga_mdr
 from eliczydlo.moduly.ordynacja import usluga_e_us as ordynacja_usluga_e_us
 from eliczydlo.moduly.ordynacja import usluga_kontrola_kas as ordynacja_usluga_kontrola_kas
 from eliczydlo.moduly.bank import operacje as bank_operacje
@@ -63,6 +64,8 @@ from eliczydlo.moduly.rdzen import usluga_deklaracje_odczyt as rdzen_usluga_dekl
 from eliczydlo.moduly.rdzen import usluga_wysylki as rdzen_usluga_wysylki
 from eliczydlo.moduly.rdzen import reguly as rdzen_reguly
 from eliczydlo.moduly.rdzen import usluga as rdzen_usluga
+from eliczydlo.moduly.rdzen import usluga_dokument_szukaj as rdzen_usluga_dokument_szukaj
+from eliczydlo.moduly.rdzen import usluga_dokumenty as rdzen_usluga_dokumenty
 from eliczydlo.moduly.rdzen import usluga_uchwaly as rdzen_usluga_uchwaly
 from eliczydlo.moduly.vat import operacje as vat_operacje
 from eliczydlo.moduly.vat import reguly as vat_reguly
@@ -135,6 +138,8 @@ KODY_MODULOW: tuple[tuple[str, ...], ...] = (
     pcc_usluga.KODY_ODMOW,
     pcc_usluga_zaplata.KODY_ODMOW,
     rdzen_usluga.KODY_ODMOW,
+    rdzen_usluga_dokumenty.KODY_ODMOW,
+    rdzen_usluga_dokument_szukaj.KODY_ODMOW,
     rdzen_usluga_uchwaly.KODY_ODMOW,
     rdzen_operacje_zlozenia.KODY_ODMOW,
     rdzen_usluga_wysylki.KODY_ODMOW,
@@ -142,6 +147,7 @@ KODY_MODULOW: tuple[tuple[str, ...], ...] = (
     rdzen_reguly.KODY_ODMOW,
     cit_reguly.KODY_ODMOW,
     cit_usluga.KODY_ODMOW,
+    bank_reguly.KODY_ODMOW,
     bank_usluga.KODY_ODMOW,
     doradca_usluga.KODY_ODMOW,
     ryczalt_usluga.KODY_ODMOW,
@@ -152,6 +158,7 @@ ZRODLA_ZOBOWIAZAN_MODULOW: tuple[tuple[ZrodloZobowiazan, ...], ...] = (
     (ZrodloZobowiazan("ordynacja", ordynacja_usluga.zobowiazania),),
     (ZrodloZobowiazan("ordynacja", ordynacja_decyzja.zobowiazania_rat),),
     (ZrodloZobowiazan("ordynacja", ordynacja_usluga.zobowiazania_pism),),
+    (ZrodloZobowiazan("ordynacja", ordynacja_usluga_mdr.zobowiazania_mdr),),
     (ZrodloZobowiazan("rdzen", rdzen_usluga.zobowiazania),),
     (ZrodloZobowiazan("vat", vat_usluga_rejestracja.zobowiazania_vat_r),),
     (ZrodloZobowiazan("vat", vat_usluga_sme.zobowiazania_sme),),

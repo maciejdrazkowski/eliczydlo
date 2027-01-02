@@ -27,7 +27,7 @@ from eliczydlo.moduly.pit.podstawy import (
     PIT_26HB_9,
     PIT_26HB_10,
 )
-from eliczydlo.moduly.pit.reguly_ulgi_wspolne import rozlicz, zestaw_b
+from eliczydlo.moduly.pit.reguly_ulgi_wspolne import doliczenia_roku, rozlicz, zestaw_b
 from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie
 from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Kwota, Obliczenie
@@ -138,15 +138,8 @@ def doliczenie_termomodernizacja(r: Rachunek, d: DaneDoliczeniaTermo) -> Oblicze
     suma_zwrotu = r.suma("doliczenie_zwrot", "Doliczenie z powodu zwrotu wydatków", *zwrot_pozycje,
                          przepisy=(PIT_26H_8,))
     razem = r.suma("doliczenie", "Doliczenie razem", suma_terminu, suma_zwrotu, przepisy=(PIT_26H_8,))
-    roczne: list[Kwota] = [
-        r.suma(f"doliczenie_rok.{rok}.termin", "Doliczenie po terminie z roku odliczenia", *kwoty,
-               przepisy=(PIT_26H_9,))
-        for rok, kwoty in sorted(termin_roku.items())
-    ]
-    roczne.extend(
-        r.suma(f"doliczenie_rok.{rok}.zwrot", "Zwrot z roku odliczenia", *kwoty, przepisy=(PIT_26H_8,))
-        for rok, kwoty in sorted(zwrot_roku.items())
-    )
+    roczne: list[Kwota] = doliczenia_roku(r, termin_roku, "termin", (PIT_26H_9,))
+    roczne.extend(doliczenia_roku(r, zwrot_roku, "zwrot", (PIT_26H_8,)))
     return r.wynik(razem, suma_terminu, suma_zwrotu, *roczne)
 
 
@@ -216,10 +209,7 @@ def doliczenie_zabytki(r: Rachunek, d: DaneDoliczeniaZabytki) -> Obliczenie:
         doliczenia.append(doliczenie)
         roku.setdefault(pozycja.rok_odliczenia, []).append(doliczenie)
     razem = r.suma("doliczenie", "Doliczenie razem", *doliczenia, przepisy=(PIT_26HB_10,))
-    roczne = [
-        r.suma(f"doliczenie_rok.{rok}.zwrot", "Doliczenie z roku odliczenia", *kwoty, przepisy=(PIT_26HB_10,))
-        for rok, kwoty in sorted(roku.items())
-    ]
+    roczne = doliczenia_roku(r, roku, "zwrot", (PIT_26HB_10,))
     return r.wynik(razem, *roczne)
 
 

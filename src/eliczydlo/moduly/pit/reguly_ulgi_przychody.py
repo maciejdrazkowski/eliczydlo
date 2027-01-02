@@ -34,7 +34,7 @@ from eliczydlo.moduly.pit.podstawy import (
     PIT_26HA_7,
 )
 from eliczydlo.moduly.pit.reguly_termin import KLUCZ_LINIOWY, KLUCZ_SKALA
-from eliczydlo.moduly.pit.reguly_ulgi_wspolne import kwota_reszty_roku, rozlicz, zestaw_a, zestaw_b
+from eliczydlo.moduly.pit.reguly_ulgi_wspolne import doliczenia_roku, kwota_reszty_roku, rozlicz, zestaw_a, zestaw_b
 from eliczydlo.silnik.firma import Opodatkowanie
 from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie
 from eliczydlo.silnik.okres import Okno
@@ -179,7 +179,9 @@ def doliczenie_wzrostu(r: Rachunek, d: DaneWzrostu) -> Obliczenie:
         "rok_odliczenia.0", "Rok poniesienia kosztów", str(r.dzien.year - 1),
         "Ulga odliczona w roku poniesienia kosztów, czyli w roku przed drugim rokiem okresu.", (PIT_26GB_4,),
     )
-    return r.wynik(doliczenie)
+    # Doliczenie wraca w roku poniesienia kosztów, czyli w roku przed drugim rokiem okresu warunku.
+    roczne = doliczenia_roku(r, {r.dzien.year - 1: [doliczenie]}, "zwrot", (PIT_26GB_6,))
+    return r.wynik(doliczenie, *roczne)
 
 
 def ulga_sponsoring(r: Rachunek, d: DaneSponsoring) -> Obliczenie:

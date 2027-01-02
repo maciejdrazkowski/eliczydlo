@@ -9,6 +9,8 @@ from eliczydlo.moduly.rdzen import reguly_dzialalnosc, reguly_firma, reguly_odpa
 from eliczydlo.moduly.rdzen import reguly_czynnosc
 from eliczydlo.moduly.rdzen import reguly_koniec, reguly_niewyplacalnosc, reguly_obowiazki, reguly_uchwaly
 from eliczydlo.moduly.rdzen import reguly_kapital, reguly_ksiega_udzialow, reguly_zarzad, reguly_zawiazanie
+from eliczydlo.moduly.rdzen import reguly_umowy_zarzadu, reguly_zaskarzenie, reguly_zgromadzenie
+from eliczydlo.moduly.rdzen import reguly_stawki_lokalne
 from eliczydlo.silnik.wybor import Wybor
 
 WYBORY: tuple[Wybor[Never], ...] = (
@@ -27,16 +29,27 @@ WYBORY: tuple[Wybor[Never], ...] = (
     *reguly_dzialalnosc.WYBORY,
     *reguly_czynnosc.WYBORY,
     *reguly_koniec.WYBORY,
+    *reguly_stawki_lokalne.WYBORY,
     reguly_zawiazanie.W_ZOO,
     reguly_zawiazanie.TERMIN_ZGLOSZENIA,
     reguly_zawiazanie.TERMINY_WPISU,
     reguly_uchwaly.W_UCHWALA,
+    reguly_zaskarzenie.W_ZASKARZENIE,
     reguly_kapital.W_STRUKTURA_KAPITALU,
     reguly_kapital.W_WYPLATA_WSPOLNIKOWI,
     reguly_ksiega_udzialow.W_ZBYCIE,
     reguly_zarzad.W_MANDAT,
     reguly_zarzad.W_DANE_NA_PISMACH,
     reguly_zarzad.W_BADANIE,
+    reguly_umowy_zarzadu.W_UMOWA_ZARZADU,
+    reguly_umowy_zarzadu.W_OSWIADCZENIE,
+    reguly_umowy_zarzadu.W_KONKURENCJA,
+    reguly_zgromadzenie.W_ZGODA,
+    reguly_zgromadzenie.W_ZWOLANIE,
+    reguly_zgromadzenie.W_PELNOMOCNIK,
+    reguly_zgromadzenie.W_WYDANIE,
+    reguly_zgromadzenie.W_PORZADEK,
+    reguly_zgromadzenie.W_STRATA,
 )
 
 KODY_ODMOW: tuple[str, ...] = (
@@ -51,10 +64,14 @@ KODY_ODMOW: tuple[str, ...] = (
     *reguly_dzialalnosc.KODY_ODMOW,
     *reguly_czynnosc.KODY_ODMOW,
     *reguly_koniec.KODY_ODMOW,
+    *reguly_stawki_lokalne.KODY_ODMOW,
     *reguly_wycena.KODY_ODMOW,
     *reguly_zawiazanie.KODY_ODMOW,
     *reguly_uchwaly.KODY_ODMOW,
+    *reguly_zaskarzenie.KODY_ODMOW,
     *reguly_kapital.KODY_ODMOW,
     *reguly_ksiega_udzialow.KODY_ODMOW,
     *reguly_zarzad.KODY_ODMOW,
+    *reguly_umowy_zarzadu.KODY_ODMOW,
+    *reguly_zgromadzenie.KODY_ODMOW,
 )

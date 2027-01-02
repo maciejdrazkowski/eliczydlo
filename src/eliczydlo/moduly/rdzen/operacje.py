@@ -27,6 +27,7 @@ from eliczydlo.moduly.rdzen.dane import (
 from eliczydlo.moduly.rdzen.operacje_firma import OPERACJE_FIRMY
 from eliczydlo.moduly.rdzen.operacje_gus import OPERACJE_GUS
 from eliczydlo.moduly.rdzen.operacje_haslo import OPERACJE_HASLO
+from eliczydlo.moduly.rdzen.operacje_dokumenty import OPERACJE_DOKUMENTOW
 from eliczydlo.moduly.rdzen.operacje_kontrahent import OPERACJE_KONTRAHENTOW
 from eliczydlo.moduly.rdzen.operacje_kopie import OPERACJE_KOPII, OPERACJE_WYSYLKI_KOPII
 from eliczydlo.moduly.rdzen.operacje_kurs import OPERACJE_KURS
@@ -41,9 +42,13 @@ from eliczydlo.moduly.rdzen.operacje_reorganizacja import OPERACJE_REORGANIZACJI
 from eliczydlo.moduly.rdzen.operacje_udzialy_podatek import OPERACJE_UDZIALOW
 from eliczydlo.moduly.rdzen.operacje_kapital import OPERACJE_KAPITALU
 from eliczydlo.moduly.rdzen.operacje_ksiega_udzialow import OPERACJE_KSIEGI_UDZIALOW
+from eliczydlo.moduly.rdzen.operacje_obciazenia import OPERACJE_OBCIAZEN
 from eliczydlo.moduly.rdzen.operacje_uchwaly import OPERACJE_UCHWAL
+from eliczydlo.moduly.rdzen.operacje_zaskarzenie import OPERACJE_ZASKARZENIA
 from eliczydlo.moduly.rdzen.operacje_zawiazanie import OPERACJE_ZAWIAZANIA
 from eliczydlo.moduly.rdzen.operacje_zarzad import OPERACJE_ZARZADU
+from eliczydlo.moduly.rdzen.operacje_umowy_zarzadu import OPERACJE_UMOWY_ZARZADU
+from eliczydlo.moduly.rdzen.operacje_zgromadzenie import OPERACJE_ZGROMADZENIA
 from eliczydlo.moduly.rdzen.operacje_o_programie import OPERACJE_O_PROGRAMIE
 from eliczydlo.moduly.rdzen.operacje_wersja import OPERACJE_WERSJI
 from eliczydlo.moduly.rdzen.operacje_wplata_podatku import OPERACJE_WPLATA_PODATKU
@@ -63,6 +68,7 @@ from eliczydlo.moduly.rdzen.operacje_eksport_historii import OPERACJE_EKSPORTU_H
 from eliczydlo.moduly.rdzen.operacje_historia import OPERACJE_HISTORII
 from eliczydlo.moduly.rdzen.operacje_zapisy import OPERACJE_ZAPISY
 from eliczydlo.moduly.rdzen.operacje_podatek_lokalny import OPERACJE_PODATKOW_LOKALNYCH
+from eliczydlo.moduly.rdzen.operacje_stawki_lokalne import OPERACJE_STAWEK_LOKALNYCH
 from eliczydlo.moduly.rdzen.operacje_wysylki import OPERACJE_WYSYLKI
 from eliczydlo.moduly.rdzen.operacje_zlozenia import OPERACJE_ZLOZENIA
 from eliczydlo.moduly.rdzen.przepisy import (
@@ -369,6 +375,7 @@ OPERACJE = (
     *OPERACJE_ZMIANY_FIRMY,
     *OPERACJE_ZAPISY,
     *OPERACJE_PODATKOW_LOKALNYCH,
+    *OPERACJE_STAWEK_LOKALNYCH,
     *OPERACJE_WPLATA_PODATKU,
     *OPERACJE_ZLOZENIA,
     *OPERACJE_WYSYLKI,
@@ -378,6 +385,7 @@ OPERACJE = (
     *OPERACJE_NIEWYPLACALNOSCI,
     *OPERACJE_HASLO,
     *OPERACJE_KONTRAHENTOW,
+    *OPERACJE_DOKUMENTOW,
     *OPERACJE_GUS,
     *OPERACJE_KOPII,
     *OPERACJE_WYSYLKI_KOPII,
@@ -388,10 +396,14 @@ OPERACJE = (
     *OPERACJE_REORGANIZACJI,
     *OPERACJE_UDZIALOW,
     *OPERACJE_UCHWAL,
+    *OPERACJE_ZASKARZENIA,
     *OPERACJE_KAPITALU,
     *OPERACJE_KSIEGI_UDZIALOW,
+    *OPERACJE_OBCIAZEN,
     *OPERACJE_ZAWIAZANIA,
     *OPERACJE_ZARZADU,
+    *OPERACJE_UMOWY_ZARZADU,
+    *OPERACJE_ZGROMADZENIA,
     *OPERACJE_WYCENA,
     *OPERACJE_WERSJI,
     *OPERACJE_O_PROGRAMIE,

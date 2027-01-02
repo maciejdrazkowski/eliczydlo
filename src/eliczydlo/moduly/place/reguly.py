@@ -90,6 +90,18 @@ KODY_ODMOW: tuple[str, ...] = (
     "place.kwota_zdrowotnej_ujemna",
     "place.powolanie_ze_skladkami",
     "place.skladki_wieksze_od_przychodu",
+    "place.zgloszenie_brak_danych",
+    "place.zgloszenie_pesel",
+    "place.zgloszenie_zua_bez_spolecznych",
+    "place.zgloszenie_zza_ze_spolecznymi",
+    "place.zgloszenie_bez_tytulu",
+    "place.zgloszenie_brak_przyczyny",
+    "place.zgloszenie_brak_ustania",
+    "place.zgloszenie_brak_opisu_podstawy",
+    "place.zgloszenie_kod_nieznany",
+    "place.zwua_wygasniecie_nieobslugiwane",
+    "place.zgloszenie_niezgodne",
+    "place.zgloszenie_bez_konca_umowy",
 )
 
 WYBORY: tuple[Wybor[Never], ...] = (

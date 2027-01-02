@@ -64,3 +64,16 @@ odczytano_z = "DU/2026/1801"
 wzor = { typ = "po_dniach_roboczych", liczba = 14 }
 przesuniecie = "BRAK"
 podstawy = [{ eli = "DU/2018/723", jednostka = "art. 60 ust. 1 pkt 1" }, { eli = "DU/2022/2185", jednostka = "art. 40" }, { eli = "DU/2026/1801", jednostka = "art. 70k ust. 2" }]
+
+# Numer KSeF w tytule przelewu za faktury ustrukturyzowane (art. 108g ust. 1). Datę 1.01.2027 dla płatności daje
+# DU/2025/1203 art. 2 pkt 3, które zmienia art. 17 pkt 2 DU/2023/1598. W pierwotnym tekście DU/2023/1598 ta data to 1.01.2025.
+[[okres]]
+klucz = "bank.numer_ksef_w_platnosci"
+nazwa = "Numer KSeF w tytule płatności za faktury"
+gdzie_szukac = "art. 108g ust. 1 ustawy o VAT (DU/2004/535); od płatności od 1.01.2027 r. wg DU/2025/1203 art. 2 pkt 3"
+
+[[okres.wersja]]
+od = 2027-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2025/1203", jednostka = "art. 2 pkt 3" }
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 108g ust. 1" }]

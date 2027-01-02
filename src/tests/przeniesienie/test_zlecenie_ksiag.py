@@ -22,6 +22,7 @@ from eliczydlo.przeniesienie import zlecenie
 from eliczydlo.przeniesienie.operacje import WYKONAJ
 from eliczydlo.przeniesienie.przelaczenie import PolecenieWykonaj
 from eliczydlo.silnik.kontekst import Wejscie, Wykonawca
+from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.stan_firmy import StanFirmy, sciezka_starej, stan_firmy
 from tests.przeniesienie.test_przelaczenie import (
     _argv_cofnij,
@@ -113,7 +114,7 @@ def test_nieznana_czynnosc_odmawia_bez_zapisu(swiat: Path, capsys: pytest.Captur
     kod, wynik = _uruchom(
         swiat,
         zlecenie.ZlecenieKsiag(
-            czynnosc="odtworz_kopie",
+            czynnosc="przelacz_inaczej",
             config=str(_config(swiat)),
             skrot_raportu="",
             potwierdzam="x" * 16,
@@ -125,6 +126,119 @@ def test_nieznana_czynnosc_odmawia_bez_zapisu(swiat: Path, capsys: pytest.Captur
     assert kod == cli.KOD_ODMOWA
     assert wynik["stan"] == "odmowa"
     assert "Nieznana czynność" in str(cast("list[dict[str, str]]", wynik["odmowa"])[0]["komunikat"])
+    assert stan_firmy(_stara(swiat)) is StanFirmy.STARA
+
+
+def _zlecenie_z_pliku(plik: Path) -> zlecenie.ZlecenieKsiag:
+    # Zlecenie czyta się tak jak ramka: z pliku w katalogu stanu, bez wołania operacji
+    return zlecenie.wczytaj(plik)
+
+
+def test_odtworz_kopie_zapisuje_pole_kopia_i_wczytuje_je(tmp_path: Path) -> None:
+    zlecenie.ZlecenieKsiag(
+        czynnosc=zlecenie.CZYNNOSC_ODTWORZ_KOPIE,
+        config=str(tmp_path / "config.toml"),
+        skrot_raportu="",
+        potwierdzam="x" * 16,
+        id_polecenia=ID_WYKONANIA,
+        kopia="eliczydlo.ksiegi-20270101T000000000000.sqlite",
+    ).zapisz(tmp_path)
+
+    plik = tmp_path / NAZWA_ZLECENIA_KSIEG
+    dane = json.loads(plik.read_text(encoding="utf-8"))
+    assert dane["czynnosc"] == "odtworz_kopie"
+    assert dane["kopia"] == "eliczydlo.ksiegi-20270101T000000000000.sqlite"
+    assert _zlecenie_z_pliku(plik).kopia == "eliczydlo.ksiegi-20270101T000000000000.sqlite"
+
+
+def test_przelaczenie_i_cofniecie_nie_zapisuja_pola_kopia(tmp_path: Path) -> None:
+    for czynnosc, skrot in ((zlecenie.CZYNNOSC_WYKONAJ, "raport"), (zlecenie.CZYNNOSC_COFNIJ, "")):
+        zlecenie.ZlecenieKsiag(
+            czynnosc=czynnosc,
+            config=str(tmp_path / "config.toml"),
+            skrot_raportu=skrot,
+            potwierdzam="x" * 16,
+            id_polecenia=ID_WYKONANIA,
+        ).zapisz(tmp_path)
+        dane = json.loads((tmp_path / NAZWA_ZLECENIA_KSIEG).read_text(encoding="utf-8"))
+        assert "kopia" not in dane
+        assert _zlecenie_z_pliku(tmp_path / NAZWA_ZLECENIA_KSIEG).kopia is None
+
+
+def test_kopia_przy_przelaczeniu_i_cofnieciu_jest_polem_obcym(tmp_path: Path) -> None:
+    for czynnosc, skrot in ((zlecenie.CZYNNOSC_WYKONAJ, "raport"), (zlecenie.CZYNNOSC_COFNIJ, "")):
+        plik = tmp_path / NAZWA_ZLECENIA_KSIEG
+        plik.write_text(
+            json.dumps(
+                {
+                    "czynnosc": czynnosc,
+                    "config": str(tmp_path / "config.toml"),
+                    "skrot_raportu": skrot,
+                    "potwierdzam": "x" * 16,
+                    "id_polecenia": ID_WYKONANIA,
+                    "kopia": "eliczydlo.ksiegi-1.sqlite",
+                }
+            ),
+            encoding="utf-8",
+        )
+        with pytest.raises(Odmowa) as blad:
+            zlecenie.wczytaj(plik)
+        assert blad.value.kod == zlecenie.KOD_ZLE_ZLECENIE
+        assert "kopia" in blad.value.komunikat
+
+
+def test_odtworz_bez_pola_kopia_odmawia(tmp_path: Path) -> None:
+    plik = tmp_path / NAZWA_ZLECENIA_KSIEG
+    plik.write_text(
+        json.dumps(
+            {
+                "czynnosc": "odtworz_kopie",
+                "config": str(tmp_path / "config.toml"),
+                "skrot_raportu": "",
+                "potwierdzam": "x" * 16,
+                "id_polecenia": ID_WYKONANIA,
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(Odmowa) as blad:
+        zlecenie.wczytaj(plik)
+    assert blad.value.kod == zlecenie.KOD_ZLE_ZLECENIE
+    assert "kopia" in blad.value.komunikat
+
+
+def test_odtworz_z_pusta_kopia_odmawia(tmp_path: Path) -> None:
+    zlecenie.ZlecenieKsiag(
+        czynnosc=zlecenie.CZYNNOSC_ODTWORZ_KOPIE,
+        config=str(tmp_path / "config.toml"),
+        skrot_raportu="",
+        potwierdzam="x" * 16,
+        id_polecenia=ID_WYKONANIA,
+        kopia="",
+    ).zapisz(tmp_path)
+    with pytest.raises(Odmowa) as blad:
+        zlecenie.wczytaj(tmp_path / NAZWA_ZLECENIA_KSIEG)
+    assert blad.value.kod == zlecenie.KOD_ZLE_ZLECENIE
+
+
+def test_odtworz_przez_zlecenie_podaje_kopie_do_operacji(swiat: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # Nieistniejąca kopia idzie do operacji `odtworz-kopie`, która sama odmawia przed zmianą plików
+    kod, wynik = _uruchom(
+        swiat,
+        zlecenie.ZlecenieKsiag(
+            czynnosc=zlecenie.CZYNNOSC_ODTWORZ_KOPIE,
+            config=str(_config(swiat)),
+            skrot_raportu="",
+            potwierdzam="x" * 16,
+            id_polecenia=ID_WYKONANIA,
+            kopia="nieistniejaca.sqlite",
+        ),
+        capsys,
+    )
+
+    assert kod == cli.KOD_OK
+    assert wynik["stan"] == "odmowa"
+    assert _kody(wynik) == ["przeniesienie.kopia_nieznana"]
     assert stan_firmy(_stara(swiat)) is StanFirmy.STARA
 
 

@@ -1,0 +1,16 @@
+{# Ekran „Sprawdź pomysł”: lista z filtrami i szukaniem, panel wybranego sposobu i stałe zastrzeżenie. Tylko makra, bez własnego HTML. #}
+{% extends "baza.html" %}
+{% from "skladniki.html" import naglowek, tabela, panel, czesc, pary, czynnosci, komunikat, zastrzezenie with context %}
+{% block tytul %}Sprawdź pomysł{% endblock %}
+{% block tresc %}
+{{ naglowek("Sprawdź pomysł", e.zdanie, e.wszystkie) }}
+{{ tabela(e.tabela) }}
+{{ e.stopka }}
+{{ zastrzezenie(e.stan_prawny) }}
+{% endblock %}
+{% block panel %}{% if e.wybrany %}{% call panel(e.wybrany.tytul, zamknij=e.adres_listy) %}
+  {{ komunikat(e.wybrany.opis) }}
+  {{ pary(e.wybrany.dane) }}
+  {% for c in e.wybrany.czesci %}{% call czesc(c.tytul) %}{{ pary(c.pozycje) }}{% endcall %}{% endfor %}
+  {% if e.wybrany.karty %}{{ czynnosci(e.wybrany.karty) }}{% endif %}
+{% endcall %}{% endif %}{% endblock %}

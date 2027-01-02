@@ -97,6 +97,45 @@ class WycofajMdr:
 
 
 @dataclass(frozen=True, slots=True)
+class PoprawMdrFormularz:
+    """Pola poprawy płaskie jak w formularzu, bo operacja nie przyjmuje zagnieżdżonych danych. Zamienia się na `PoprawMdr`."""
+
+    id: int
+    przekazano: date | None
+    rodzaj: RodzajMdr
+    podatek: PodatekSchematu
+    rola: RolaWMdr | None
+    podstawa: PodstawaKorzystajacego | None
+    data_zdarzenia: date | None
+    poinformowano: date | None
+    rok: int | None
+    koniec_okresu: date | None
+    nsp: str | None
+    korzysc: Decimal | None
+    korzysc_szacunkowa: bool
+    transgraniczny: bool
+    zgloszony_przed_zmiana: bool
+
+    def poprawa(self) -> PoprawMdr:
+        dane = DodajMdr(
+            rodzaj=self.rodzaj,
+            podatek=self.podatek,
+            rola=self.rola,
+            podstawa=self.podstawa,
+            data_zdarzenia=self.data_zdarzenia,
+            poinformowano=self.poinformowano,
+            rok=self.rok,
+            koniec_okresu=self.koniec_okresu,
+            nsp=self.nsp,
+            korzysc=self.korzysc,
+            korzysc_szacunkowa=self.korzysc_szacunkowa,
+            transgraniczny=self.transgraniczny,
+            zgloszony_przed_zmiana=self.zgloszony_przed_zmiana,
+        )
+        return PoprawMdr(id=self.id, dane=dane, przekazano=self.przekazano)
+
+
+@dataclass(frozen=True, slots=True)
 class PokazMdr:
     pass
 

@@ -1,0 +1,13 @@
+{# Ekran „Zmiany w prawie”: zdanie o dacie sprawdzenia, zmiany w grupach i wybrana zmiana w panelu. Tylko makra, bez własnego HTML. #}
+{% extends "baza.html" %}
+{% from "skladniki.html" import naglowek, tabela, panel, komunikat, czynnosci, zastrzezenie with context %}
+{% block tytul %}Zmiany w prawie{% endblock %}
+{% block tresc %}
+{{ naglowek("Zmiany w prawie", e.zdanie) }}
+{% if e.tabela %}{{ tabela(e.tabela) }}{% endif %}
+{{ zastrzezenie(e.stan_prawny) }}
+{% endblock %}
+{% block panel %}{% if e.wybrana %}{% call panel(e.wybrana.tytul, zamknij=e.adres_listy) %}
+  {{ komunikat(e.wybrana.opis) }}
+  {% if e.wybrana.odsylacze %}{{ czynnosci(e.wybrana.odsylacze) }}{% endif %}
+{% endcall %}{% endif %}{% endblock %}

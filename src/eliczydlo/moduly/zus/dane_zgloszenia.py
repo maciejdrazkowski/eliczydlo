@@ -1,4 +1,4 @@
-"""Dane zgłoszeń płatnika i osoby do ZUS: rodzaj dokumentu, zdarzenie, odnotowanie złożenia i plik."""
+"""Dane zgłoszeń do ZUS: zgłoszenie płatnika, odnotowanie złożenia i plik zgłoszenia osoby."""
 
 from __future__ import annotations
 
@@ -8,11 +8,11 @@ from enum import Enum, auto
 
 from eliczydlo.moduly.place.dane_kedu_zgloszenia import PrzyczynaWyrejestrowania
 from eliczydlo.moduly.rdzen.dane_zlozenia import KanalZlozenia
-from eliczydlo.moduly.zus.dane_terminy import Platnik
+from eliczydlo.moduly.zus.dane_terminy import DrogaZgloszenia, Platnik
 
 
 class RodzajDokumentu(Enum):
-    # Nazwy są wartościami kolumny `okres_wspolnika_zgloszenie.rodzaj`, bo baza ich pilnuje CHECK-iem.
+    # Wartości są zapisem w kolumnie `okres_wspolnika_zgloszenie.rodzaj` i w `zlozenie.rodzaj`.
     ZUA = "ZUA"
     ZZA = "ZZA"
     ZWUA = "ZWUA"
@@ -37,7 +37,7 @@ class OdnotujZgloszenie:
     zdarzenie: date
     zlozono: date
     kanal: KanalZlozenia
-    # Wiersz tabeli okresu wspólnika. Zgłoszenie bez takiego okresu ma None.
+    # Wiersz tabeli okresu wspólnika. Zgłoszenie właściciela i współpracującego go nie ma.
     okres_wspolnika_id: int | None
 
 
@@ -53,4 +53,4 @@ class PlikZgloszenia:
 class WynikZgloszeniaPlatnika:
     termin: date
     dokument: str
-    droga: str
+    droga: DrogaZgloszenia

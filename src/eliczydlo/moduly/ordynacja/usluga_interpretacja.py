@@ -6,7 +6,7 @@ from datetime import date
 from decimal import Decimal
 from typing import assert_never
 
-from eliczydlo.moduly.cit.usluga import rok_podatkowy
+from eliczydlo.moduly.cit.usluga_rok import rok_podatkowy
 from eliczydlo.moduly.ordynacja import baza_interpretacja as baza
 from eliczydlo.moduly.ordynacja.baza_interpretacja import WierszInterpretacji
 from eliczydlo.moduly.ordynacja.dane_interpretacja import (

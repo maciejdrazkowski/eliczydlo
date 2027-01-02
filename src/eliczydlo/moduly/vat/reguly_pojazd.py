@@ -35,17 +35,6 @@ KODY_ODMOW: tuple[str, ...] = (
 )
 
 
-def udzial_po_zmianie(zmiana: Zmiana) -> Decimal:
-    # Powrót do mieszanego użytku zabiera całe odliczenie, a firmowe i sprzedaż przywracają pełne.
-    match zmiana:
-        case Zmiana.NA_MIESZANE:
-            return Decimal(0)
-        case Zmiana.NA_FIRMOWE | Zmiana.SPRZEDAZ:
-            return Decimal(1)
-        case _:
-            raise ValueError(f"Zmiana {zmiana.name} nie ma udziału po zmianie.")
-
-
 def termin_vat26_z_jpk(termin: date, przeslanie_jpk: date | None) -> date:
     # Termin VAT-26 nie może być późniejszy niż dzień przesłania ewidencji, więc wygrywa wcześniejsza data.
     if przeslanie_jpk is not None and przeslanie_jpk < termin:
@@ -120,7 +109,11 @@ def korekta_pojazd(r: Rachunek, d: DaneKorektyPojazdu) -> Obliczenie:
     przed_zmiana = r.dana("miesiace_przed_zmiana", "Miesiące przed zmianą", Decimal(numer_int - 1), Jednostka.MIESIACE)
     pozostale = r.roznica("pozostale", "Pozostałe miesiące okresu", okres, przed_zmiana, przepisy=(VAT_90B_4,))
     udzial_przed = r.dana("udzial_przed", "Udział przed zmianą", d.udzial_przed, Jednostka.ULAMEK)
-    udzial_po = r.dana("udzial_po", "Udział po zmianie", udzial_po_zmianie(d.zmiana), Jednostka.ULAMEK)
+    if d.zmiana is Zmiana.NA_MIESZANE:
+        # Użytek mieszany zostawia 50 % odliczenia (art. 86a ust. 1).
+        udzial_po = r.przepis("vat.pojazd_odliczenie_udzial", jako="udzial_po")
+    else:
+        udzial_po = r.dana("udzial_po", "Udział po zmianie", Decimal(1), Jednostka.ULAMEK)
     roznica = r.roznica("roznica_udzialow", "Zmiana udziału", udzial_po, udzial_przed, przepisy=(VAT_90B_1,))
     proporcja = r.dana("proporcja", "Proporcja z odliczenia", d.proporcja, Jednostka.ULAMEK)
     podatek = r.dana("podatek", "Podatek naliczony z zakupu", d.podatek, Jednostka.ZL)

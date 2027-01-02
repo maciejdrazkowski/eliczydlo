@@ -32,6 +32,7 @@ faktura_zakupu	faktura_zakupu	faktura_zakupu
 informacja_pit	informacja_pit	informacja_pit	
 interpretacja_indywidualna	interpretacja_indywidualna	interpretacja_indywidualna	
 ioss_brak_sprzedazy	ioss_brak_sprzedazy	oswiadczenie	
+ioss_rejestracja	ioss_rejestracja	vat_procedura	
 ioss_zestawienie	ioss_zestawienie	vat_ioss_pozycja	
 iwa_ciaglosc_zgloszenia	iwa_ciaglosc_zgloszenia	oswiadczenie	
 jpk_ewp		brak	Wpis wyłącznie pliku, bez wiersza tabeli. Wpis nie wskazuje tabeli.

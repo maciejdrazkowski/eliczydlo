@@ -35,9 +35,9 @@ dp = _wczytaj_modul()
 
 
 def _zbuduj_dist(katalog_dist: Path, *, katalog_danych: str = "_internal") -> None:
-    """Sztuczny `dist` z kompletem plików: oba `.exe` i dane pakietu."""
+    """Sztuczny `dist` z kompletem plików: trzy `.exe` i dane pakietu."""
     katalog_dist.mkdir(parents=True)
-    for nazwa in ("eliczydlo.exe", "eliczydlo-okno.exe"):
+    for nazwa in ("eliczydlo.exe", "eliczydlo-okno.exe", "eliczydlo-okno-dotychczasowe.exe"):
         (katalog_dist / nazwa).write_bytes(b"MZ")
     korzen = katalog_dist if katalog_danych == "." else katalog_dist / katalog_danych
     for sciezka in dp.pliki_okna(KATALOG_SRC):
@@ -127,6 +127,14 @@ def test_brak_pliku_wykonywalnego_jest_wskazany(tmp_path: Path) -> None:
     assert dp.brakujace_w_dist(KATALOG_SRC, dist) == ["eliczydlo-okno.exe"]
     (dist / "eliczydlo.exe").unlink()
     assert dp.brakujace_w_dist(KATALOG_SRC, dist) == ["eliczydlo.exe", "eliczydlo-okno.exe"]
+    (dist / "eliczydlo-okno-dotychczasowe.exe").unlink()
+    assert dp.brakujace_w_dist(KATALOG_SRC, dist) == ["eliczydlo.exe", "eliczydlo-okno.exe", "eliczydlo-okno-dotychczasowe.exe"]
+
+
+def test_dane_pakietu_wymagaja_trzech_plikow_wykonywalnych() -> None:
+    # Wybór programu, Qt i CLI to trzy programy; brak któregokolwiek to brak w komplecie.
+    assert dp.LICZBA_WYMAGANYCH_SPOZA_DANYCH == 4
+    assert dp.DOMYSLNA_NAZWA_OKNA_DOTYCHCZASOWEGO == "eliczydlo-okno-dotychczasowe"
 
 
 def test_nazwy_plikow_wykonywalnych_podawane_z_zewnatrz(tmp_path: Path) -> None:
@@ -134,7 +142,10 @@ def test_nazwy_plikow_wykonywalnych_podawane_z_zewnatrz(tmp_path: Path) -> None:
     _zbuduj_dist(dist)
     (dist / "eliczydlo.exe").rename(dist / "inne-cli.exe")
     (dist / "eliczydlo-okno.exe").rename(dist / "inne-okno.exe")
-    assert dp.brakujace_w_dist(KATALOG_SRC, dist, nazwa_cli="inne-cli", nazwa_okna="inne-okno") == []
+    (dist / "eliczydlo-okno-dotychczasowe.exe").rename(dist / "inne-qt.exe")
+    assert dp.brakujace_w_dist(
+        KATALOG_SRC, dist, nazwa_cli="inne-cli", nazwa_okna="inne-okno", nazwa_okna_dotychczasowego="inne-qt"
+    ) == []
 
 
 def test_dane_w_korzeniu_dist_nie_zastepuja_internal(tmp_path: Path) -> None:
@@ -238,7 +249,7 @@ def test_nazwa_zmiennej_ma_jedno_zrodlo_w_kodzie() -> None:
     assert "#ifndef ZmiennaConfig" in SKRYPT_ISS
     assert "from eliczydlo.core.config import ZMIENNA_SRODOWISKOWA_CONFIG" in WORKFLOW
     assert '"/DZmiennaConfig=$env:ZMIENNA_CONFIG"' in WORKFLOW
-    assert WORKFLOW.count("-ZmiennaConfig $env:ZMIENNA_CONFIG") == 4
+    assert WORKFLOW.count("-ZmiennaConfig $env:ZMIENNA_CONFIG") == 5
     assert "ELICZYDLO_CONFIG" not in WORKFLOW
 
 
@@ -392,17 +403,13 @@ def test_test_instalatora_sprawdza_licencje_w_katalogu_programu() -> None:
         assert fragment in ps1
 
 
-def test_wydanie_czeka_na_zielony_tests_yml_dla_tego_commita() -> None:
-    """Brak: tag nie uruchamia `tests.yml` (biegnie na push do main), a zadanie
-    `wydanie` szło po samym teście instalatora, więc czerwony albo anulowany bieg
-    testów mogł trafić do wydania `latest`.
-
-    MUTACJA-DOWOD: usunięcie bramki z zadania `wydanie` czerwieni ten test."""
+def test_wydanie_nie_deklaruje_uprawnien_bo_wolany_plik_dziedziczy_je_z_grupy() -> None:
+    # Wołany plik nie deklaruje `permissions`: zapis do wydania daje zadanie `instalator-windows-publikacja`.
+    assert not re.search(r"(?m)^permissions:", WORKFLOW)
     wydanie = WORKFLOW.split("\n  wydanie:\n", 1)[1]
-    assert "actions: read" in wydanie.split("    steps:", 1)[0]
-    assert wydanie.index("tests.yml/runs?head_sha=$GITHUB_SHA") < wydanie.index(
-        "- name: Pobranie repozytorium"
-    )
+    assert "permissions:" not in wydanie.split("    steps:", 1)[0]
+    # Bramkę zielonego tests.yml zastępuje `needs` zadania publikacji w grupie (test_grupa_yml.py).
+    assert "tests.yml/runs" not in WORKFLOW
 
 
 def test_instalacja_na_wierzch_czysci_internal_z_migracjami() -> None:
@@ -414,3 +421,133 @@ def test_instalacja_na_wierzch_czysci_internal_z_migracjami() -> None:
     assert "[InstallDelete]" in SKRYPT_ISS, "instalator.iss nie ma sekcji [InstallDelete]"
     tresc = SKRYPT_ISS.split("[InstallDelete]", 1)[1].split("\n[", 1)[0]
     assert 'Type: filesandordirs; Name: "{app}\\_internal"' in tresc
+
+
+# --------------------------------------------------------------------------
+# Wydanie przejściowe: trzy programy, skróty, WebView2 i .NET, start strony, workflow
+# --------------------------------------------------------------------------
+
+SPEC = (KATALOG_PAKIETU / "eliczydlo.spec").read_text(encoding="utf-8")
+GRUPA = (KATALOG_SRC.parent / ".github" / "workflows" / "grupa.yml").read_text(encoding="utf-8")
+KLUCZ_WEBVIEW2 = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+
+
+def test_spec_buduje_trzy_programy_w_jednym_katalogu() -> None:
+    assert (
+        'NAZWA_OKNA_DOTYCHCZASOWEGO = os.environ.get("PAKIET_OKNO_DOTYCHCZASOWE", "eliczydlo-okno-dotychczasowe")'
+        in SPEC
+    )
+    assert (
+        '[str(KATALOG_SPEC / "okno.py"), str(KATALOG_SPEC / "cli.py"), str(KATALOG_SPEC / "okno_dotychczasowe.py")]'
+        in SPEC
+    )
+    assert '_skrypt("okno_dotychczasowe")' in SPEC
+    assert re.search(r"exe_okno_dotychczasowe = EXE\(.*?console=False", SPEC, re.DOTALL)
+    assert "    exe_okno_dotychczasowe,\n" in SPEC
+    # Biblioteki okna (pywebview z pythonnet) niosą pliki danych, które PyInstaller sam nie zbiera.
+    assert '"webview", "pythonnet", "clr_loader"' in SPEC
+
+
+def test_okno_to_wybor_a_dotychczasowe_to_qt() -> None:
+    okno = (KATALOG_PAKIETU / "okno.py").read_text(encoding="utf-8")
+    dotychczasowe = (KATALOG_PAKIETU / "okno_dotychczasowe.py").read_text(encoding="utf-8")
+    assert "from eliczydlo.okno.wybor import wejscie" in okno
+    assert "eliczydlo.gui" not in okno
+    assert "from eliczydlo.gui.aplikacja import uruchom" in dotychczasowe
+    from eliczydlo.okno import wybor
+
+    # Wybór uruchamia dotychczasowe okno pod tą nazwą pliku, którą buduje spec.
+    assert wybor.NAZWA_DOTYCHCZASOWEGO == f"{dp.DOMYSLNA_NAZWA_OKNA_DOTYCHCZASOWEGO}.exe"
+
+
+def _wiersze_sekcji_iss(sekcja: str) -> list[str]:
+    return [w for s, w in _wiersze_iss_bez_komentarzy() if s == sekcja]
+
+
+def test_skroty_eliczydlo_nowe_ksiegi_i_przegladarka() -> None:
+    skroty = _wiersze_sekcji_iss("icons")
+    assert len(skroty) == 4
+    for wiersz in skroty:
+        assert 'Filename: "{app}\\{#PlikOkna}"' in wiersz
+        nazwa = re.search(r'Name: "([^"]+)"', wiersz)
+        assert nazwa is not None
+        # Windows nie dopuszcza dwukropka w nazwie pliku skrótu.
+        assert ":" not in nazwa.group(1)
+    assert sum("{autodesktop}" in w for w in skroty) == 1
+    assert any('Parameters: "--nowe-ksiegi"' in w for w in skroty)
+    assert any('Parameters: "--przegladarka"' in w for w in skroty)
+
+
+def test_instalator_dociaga_webview2_i_sprawdza_dotnet() -> None:
+    assert KLUCZ_WEBVIEW2 in SKRYPT_ISS
+    assert "SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\" in SKRYPT_ISS
+    assert "Software\\Microsoft\\EdgeUpdate\\Clients\\" in SKRYPT_ISS
+    assert "'pv'" in SKRYPT_ISS
+    assert "/silent /install" in SKRYPT_ISS
+    assert 'Source: "{#SourcePath}webview2\\MicrosoftEdgeWebview2Setup.exe"' in SKRYPT_ISS
+    assert "SOFTWARE\\Microsoft\\NET Framework Setup\\NDP\\v4\\Full" in SKRYPT_ISS
+    assert "394802" in SKRYPT_ISS and "'Release'" in SKRYPT_ISS
+    # Brak WebView2 albo .NET zapisuje tryb przeglądarki, a nie przerywa instalacji.
+    assert "if (not WebView2Jest()) or (not DotNetJest()) then" in SKRYPT_ISS
+    assert 'widok = "przegladarka"' in SKRYPT_ISS
+    assert "ZapiszTrybPrzegladarki" in SKRYPT_ISS
+
+
+def test_przed_instalacja_zamyka_strone_i_przerywa_przy_bledzie() -> None:
+    assert "function PrepareToInstall(var NeedsRestart: Boolean): String;" in SKRYPT_ISS
+    assert "strona-lokalna --zakoncz-dzialajaca --czekaj 120" in SKRYPT_ISS
+    assert "\\eliczydlo-okno\\strona.json" in SKRYPT_ISS
+    assert "ewWaitUntilTerminated" in SKRYPT_ISS
+    assert "Nic nie zostało zmienione." in SKRYPT_ISS
+
+
+def test_plik_cli_przekazuje_workflow() -> None:
+    assert "#ifndef PlikCli" in SKRYPT_ISS
+    assert '"/DPlikCli=$env:PAKIET_CLI.exe"' in WORKFLOW
+
+
+def test_lock_okna_windows_przypina_pywebview_i_pythonnet() -> None:
+    lock = (KATALOG_SRC / "requirements-okno-windows.lock").read_text(encoding="utf-8")
+    przypiecia = dict(re.findall(r"(?m)^([A-Za-z0-9_.-]+)==(\S+)$", lock))
+    assert przypiecia["pywebview"] == "6.2.1"
+    assert przypiecia["pythonnet"] == "3.2.1"
+    assert przypiecia["clr-loader"] == "0.3.1"
+    assert "-r requirements.lock" in lock
+    with (KATALOG_SRC / "pyproject.toml").open("rb") as f:
+        okno = tomllib.load(f)["project"]["optional-dependencies"]["okno"]
+    assert okno == [f"pywebview=={przypiecia['pywebview']}"]
+
+
+def test_instalator_windows_wola_sie_tylko_z_grupy() -> None:
+    wyzwalacze = WORKFLOW.split("\non:\n", 1)[1].split("\nconcurrency:", 1)[0]
+    assert wyzwalacze.strip() == "workflow_call:"
+    assert re.search(r"(?m)^concurrency:\n  group: instalator-windows-\$\{\{ github.ref \}\}\n  cancel-in-progress: true$", WORKFLOW)
+
+
+def _zadanie_grupy(nazwa: str) -> str:
+    return GRUPA.split(f"\n  {nazwa}:\n", 1)[1].split("\n  ", 1)[0]
+
+
+def test_grupa_instalator_windows_dwa_zadania_po_typie_ref() -> None:
+    zwykly = _zadanie_grupy("instalator-windows")
+    assert "if: github.ref_type != 'tag'" in zwykly
+    assert "contents: read" in zwykly
+    assert "uses: ./.github/workflows/instalator-windows.yml" in zwykly
+    publikacja = _zadanie_grupy("instalator-windows-publikacja")
+    assert "if: github.ref_type == 'tag'" in publikacja
+    assert "contents: write" in publikacja
+    assert "uses: ./.github/workflows/instalator-windows.yml" in publikacja
+    # Publikacja czeka na zadania testów tej samej grupy.
+    assert "      - przeniesienie" in publikacja
+    assert GRUPA.count("contents: write") == 1
+
+
+def test_test_instalatora_ma_krok_aktualizacji_z_wydania_021() -> None:
+    ps1 = (KATALOG_PAKIETU / "test_instalatora.ps1").read_text(encoding="utf-8")
+    assert "[ValidateSet('instaluj', 'dymny', 'nawierzch', 'odinstaluj', 'aktualizacja')]" in ps1
+    assert "-Krok aktualizacja" in WORKFLOW
+    assert "gh release download v0.2.1" in WORKFLOW
+    # Po aktualizacji: „nowe księgi” zapisuje w okno.log, a Qt w gui.log.
+    assert "'--nowe-ksiegi'" in ps1
+    assert "Strona wczytana" in ps1
+    assert "Okno główne pokazane" in ps1

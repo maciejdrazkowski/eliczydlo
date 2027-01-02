@@ -1,6 +1,6 @@
 """Obowiązki podatku u źródła: oświadczenie, zawiadomienie, IFT-2R, CIT-10Z, opinia o preferencjach i zwrot.
 
-Przepisy: art. 26 ust. 3a, 3b, 3f, 7b, 7c i art. 26a, 26b, 28b ustawy o CIT.
+Przepisy: art. 26 ust. 2e, 3a, 3b, 3f, 7a do 7c, 7g, art. 26a ust. 1, art. 26b i art. 28b ustawy o CIT.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ class Wnioskodawca(Enum):
 
 class ObowiazekZrodla(Enum):
     OSWIADCZENIE = "oswiadczenie"
+    OSWIADCZENIE_DALSZE = "oswiadczenie_dalsze"
     ZAWIADOMIENIE_ZAKLAD = "zawiadomienie_zaklad"
     IFT2R = "ift2r"
     IFT2R_WNIOSEK = "ift2r_wniosek"
@@ -33,6 +34,9 @@ class DaneObowiazkowZrodla:
     # Dzień, w którym suma wypłat podmiotowi powiązanemu spoza Polski przekroczyła próg, art. 26 ust. 2e.
     dzien_przekroczenia: date | None
     oswiadczenie_zlozono: date | None
+    # Wypłaty po złożeniu oświadczenia, z których płatnik może nie stosować progu do końca roku, art. 26 ust. 7f.
+    dalsze_wyplaty: bool
+    # Brak źródła w programie: wypłata zakładowi bez poboru i wniosek o informację nie mają jeszcze pola.
     dzien_wyplaty_zakladowi: date | None
     dzien_wniosku_informacji: date | None
 
@@ -74,12 +78,6 @@ class ZapiszOswiadczenieZrodla:
     identyfikator: str | None
     skladajacy: str | None
     kierownik: bool | None
-
-
-@dataclass(frozen=True, slots=True)
-class ZlozonoObowiazek:
-    id: int
-    obowiazek: ObowiazekZrodla
 
 
 @dataclass(frozen=True, slots=True)

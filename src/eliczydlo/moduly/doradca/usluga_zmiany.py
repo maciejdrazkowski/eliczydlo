@@ -142,7 +142,7 @@ def _na_cit(k: Kontekst, dzien: date) -> bool:
 def _odsylacze_sposobow(kody: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
     # Odsyłacz tylko do sposobu, który jest w katalogu, bo inaczej strona nie miałaby dokąd prowadzić.
     znane = {s.kod for s in sposoby.katalog()}
-    return tuple((kod, f"/doradca/pomysl?kod={kod}") for kod in kody if kod in znane)
+    return tuple((kod, f"/doradca/pomysly?kod={kod}") for kod in kody if kod in znane)
 
 
 def _rok_po(dzien: date) -> date:

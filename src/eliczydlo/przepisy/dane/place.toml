@@ -1703,3 +1703,54 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2025/1461"
 wartosc = "12"
 podstawy = [{ eli = "DU/2021/1128", jednostka = "art. 32 ust. 3" }, { eli = "DU/2004/2135", jednostka = "art. 83 ust. 2b" }]
+
+# Kody trybu i przyczyny ustania stosunku pracy w ZWUA: zał. 24 część XV do DU/2026/518. Wchodzi z 1 maja 2026 (§ 8).
+[[tabela]]
+klucz = "place.kody_trybu_ustania"
+nazwa = "Kod trybu ustania stosunku pracy w ZWUA"
+kolumny = {}
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "załącznik nr 24 do DU/2026/518, część XV, według dnia zdarzenia"
+
+[[tabela.wersja]]
+od = 2026-05-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/518", jednostka = "§ 8" }
+podstawy = [{ eli = "DU/2026/518", jednostka = "zał. 24 część XV" }]
+wiersze = [
+  { kod = "20R", nazwa = "przejście zakładu, odejście bez wypowiedzenia" },
+  { kod = "21R", nazwa = "przejście zakładu, odmowa nowych warunków" },
+  { kod = "22R", nazwa = "porozumienie stron" },
+  { kod = "23R", nazwa = "wypowiedzenie pracodawcy" },
+  { kod = "24R", nazwa = "wypowiedzenie pracownika" },
+  { kod = "25R", nazwa = "zwolnienie bez wypowiedzenia z winy" },
+  { kod = "26R", nazwa = "przestępstwo" },
+  { kod = "27R", nazwa = "utrata uprawnień" },
+  { kod = "28R", nazwa = "upływ czasu umowy" },
+  { kod = "29R", nazwa = "ukończenie pracy" },
+  { kod = "30R", nazwa = "skrócone wypowiedzenie" },
+  { kod = "31R", nazwa = "przywrócony ma inną pracę" },
+  { kod = "32R", nazwa = "choroba ponad 3 miesiące" },
+  { kod = "33R", nazwa = "wyczerpany okres zasiłkowy" },
+  { kod = "34R", nazwa = "inna nieobecność ponad miesiąc" },
+  { kod = "35R", nazwa = "szkodliwy wpływ pracy" },
+  { kod = "36R", nazwa = "naruszenie obowiązków przez pracodawcę" },
+  { kod = "37R", nazwa = "przepis szczególny" },
+  { kod = "38R", nazwa = "powołanie gdzie indziej" },
+  { kod = "39R", nazwa = "odwołanie" },
+  { kod = "40R", nazwa = "odwołanie natychmiastowe" },
+  { kod = "41R", nazwa = "wygaśnięcie mandatu" },
+  { kod = "42R", nazwa = "młodociany" },
+  { kod = "43R", nazwa = "porozumienie z przyczyn niedotyczących pracownika, grupowe" },
+  { kod = "44R", nazwa = "wypowiedzenie z przyczyn niedotyczących pracownika, grupowe" },
+  { kod = "45R", nazwa = "wypowiedzenie z przyczyn niedotyczących pracownika, indywidualne" },
+  { kod = "46R", nazwa = "porozumienie z przyczyn niedotyczących pracownika, indywidualne" },
+  { kod = "47W", nazwa = "po funkcji z wyboru" },
+  { kod = "48W", nazwa = "śmierć pracownika" },
+  { kod = "49W", nazwa = "śmierć pracodawcy" },
+  { kod = "50W", nazwa = "tymczasowe aresztowanie" },
+  { kod = "51W", nazwa = "żołnierz zawodowy" },
+  { kod = "52W", nazwa = "po służbie" },
+  { kod = "53W", nazwa = "przepis szczególny" },
+]

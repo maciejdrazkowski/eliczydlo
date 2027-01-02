@@ -1,7 +1,7 @@
-"""SQL dokument\u00f3w: czynne wiersze, listy cz\u0119\u015bci, przypi\u0119cia i wycofania, oraz umowy do wyszukiwania.
+"""SQL dokumentów: czynne wiersze, listy części, przypięcia i wycofania oraz umowy do wyszukiwania.
 
-Funkcje nie otwieraj\u0105 transakcji i nie pisz\u0105 do dziennika, bo robi to us\u0142uga. Czynny dokument to taki,
-kt\u00f3rego nie wycofano i kt\u00f3ry nie zosta\u0142 zast\u0105piony nowsz\u0105 wersj\u0105 (`poprzednia_wersja_id`).
+Funkcje nie otwierają transakcji i nie piszą do dziennika, bo robi to usługa. Czynny dokument to taki,
+którego nie wycofano i który nie został zastąpiony nowszą wersją (`poprzednia_wersja_id`).
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from eliczydlo.moduly.rdzen.dane_dokumenty import CzescDokumentow
 from eliczydlo.silnik.baza.klasy import SqlWartosc
 from eliczydlo.silnik.baza.zapis import dodaj_zapis
 
-# Wiersz dokumentu z plikiem, w kolejno\u015bci `_KOLUMNY`.
+# Wiersz dokumentu z plikiem, w kolejności `_KOLUMNY`.
 WierszDokumentu = tuple[
     int, str, int, str, str, str | None, str | None, str | None, str | None, int | None, str, str | None, int | None, str
 ]
@@ -28,8 +28,8 @@ _KOLUMNY = (
 )
 _Z_PLIKIEM = "FROM dokument d JOIN plik p ON p.id = d.plik_id"
 
-# Warunek i kolejno\u015b\u0107 ka\u017cdej cz\u0119\u015bci. Dokument bez daty i bez wpisu jest w pierwszej, bez wpisu w drugiej.
-# UPO nale\u017cy do wysy\u0142ki, wi\u0119c do dw\u00f3ch cz\u0119\u015bci do za\u0142atwienia si\u0119 nie wlicza.
+# Warunek i kolejność każdej części. Dokument bez daty i bez wpisu jest w pierwszej, z datą bez wpisu w drugiej.
+# UPO należy do wysyłki, więc do dwóch części do załatwienia się nie wlicza.
 _CZESCI: dict[CzescDokumentow, tuple[str, str]] = {
     CzescDokumentow.BEZ_DATY: (
         "d.data_dokumentu IS NULL AND d.wiersz_id IS NULL AND d.rodzaj <> 'upo'",
@@ -39,7 +39,7 @@ _CZESCI: dict[CzescDokumentow, tuple[str, str]] = {
         "d.data_dokumentu IS NOT NULL AND d.wiersz_id IS NULL AND d.rodzaj <> 'upo'",
         "d.data_dokumentu, d.id",
     ),
-    # Przypisane s\u0105 od najnowszych, czyli od ostatnio dodanego.
+    # Przypisane są od najnowszych, czyli od ostatnio dodanego.
     CzescDokumentow.PRZYPISANE: ("d.wiersz_id IS NOT NULL", "d.utworzono DESC, d.id DESC"),
 }
 
@@ -77,7 +77,7 @@ def wstaw(conn: sqlite3.Connection, teraz: datetime, naglowek: dict[str, SqlWart
 
 
 def odtworz(conn: sqlite3.Connection, dokument_id: int, wartosci: dict[str, SqlWartosc]) -> None:
-    """Przywraca wycofany dokument z nowymi danymi. Zrodlo i numer dokumentu zostaj\u0105 bez zmian."""
+    """Przywraca wycofany dokument z nowymi danymi. Źródło i numer wiersza zostają, bo plik jest ten sam."""
     ustawienia = ", ".join(f"{kolumna} = ?" for kolumna in wartosci)
     conn.execute(
         f"UPDATE dokument SET {ustawienia}, wycofano = NULL WHERE id = ?",
@@ -98,7 +98,7 @@ def wycofaj(conn: sqlite3.Connection, dokument_id: int, wycofano: str) -> None:
 
 
 def przypiete_inne(conn: sqlite3.Connection, tabela: str, wiersz_id: int, dokument_id: int) -> int:
-    """Ile innych czynnych dokument\u00f3w jest przypi\u0119tych do tego wpisu."""
+    """Ile innych czynnych dokumentów jest przypiętych do tego wpisu."""
     wynik: tuple[int] = conn.execute(
         f"SELECT COUNT(*) FROM dokument d WHERE d.tabela = ? AND d.wiersz_id = ? AND d.id <> ? AND {_CZYNNE}",
         (tabela, wiersz_id, dokument_id),
@@ -112,10 +112,3 @@ def umowy_czynne(conn: sqlite3.Connection) -> tuple[tuple[int, str, str | None],
         "SELECT id, nazwa, numer FROM umowa WHERE wycofano IS NULL ORDER BY id"
     ).fetchall()
     return tuple(wiersze)
-
-
-def umowa_czynna(conn: sqlite3.Connection, umowa_id: int) -> tuple[int, str, str | None] | None:
-    wiersz: tuple[int, str, str | None] | None = conn.execute(
-        "SELECT id, nazwa, numer FROM umowa WHERE id = ? AND wycofano IS NULL", (umowa_id,)
-    ).fetchone()
-    return wiersz

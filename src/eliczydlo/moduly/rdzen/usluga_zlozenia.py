@@ -68,6 +68,7 @@ _POWOD_ZMIANY_STATUSU = "Zmiana statusu"
 _ROK = re.compile(r"[0-9]{4}")
 _MIESIAC = re.compile(r"[0-9]{4}-[0-9]{2}")
 _DZIEN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_KWARTAL = re.compile(r"[0-9]{4}-K[1-4]")
 _RODZAJ_Z_ID = re.compile(r"[a-z_]+:[0-9]+")
 
 
@@ -436,13 +437,13 @@ def _sprawdz_okres(okres: str | None) -> None:
     raise Odmowa(
         kod="rdzen.zlozenie_okres",
         komunikat="Nieprawidłowy zapis okresu.",
-        co_dalej="Wpisz rok, miesiąc RRRR-MM albo dzień.",
+        co_dalej="Wpisz rok, kwartał RRRR-Kn, miesiąc RRRR-MM albo dzień.",
         pole="okres",
     )
 
 
 def _poprawny_okres(okres: str) -> bool:
-    if _RODZAJ_Z_ID.fullmatch(okres) or _ROK.fullmatch(okres):
+    if _RODZAJ_Z_ID.fullmatch(okres) or _ROK.fullmatch(okres) or _KWARTAL.fullmatch(okres):
         return True
     try:
         if _MIESIAC.fullmatch(okres):

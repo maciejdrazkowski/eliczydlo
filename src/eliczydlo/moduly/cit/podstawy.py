@@ -273,6 +273,19 @@ CIT_16_1_57 = Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 57")
 CIT_16_1_57A = Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 57a")
 CIT_16_1_57AA = Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 57aa")
 
+# Odsetki naliczone, lecz niezapłacone albo umorzone, pkt 11; odsetki od własnego kapitału, pkt 13.
+CIT_16_1_11 = Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 11")
+CIT_16_1_13 = Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 13")
+# Finansowanie dłużne na nabycie spółki i na transakcje kapitałowe, pkt 13e i 13f.
+CIT_16_1_13E = Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 13e")
+CIT_16_1_13F = Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 13f")
+# Kolejne finansowanie dłużne, ust. 1d i 1e, wprowadzone ustawą DU/2026/1585 art. 2 pkt 5 lit. b; stosowane od roku po 31.12.2026.
+CIT_16_1_1D = Podstawa("DU/1992/86", "art. 16 ust. 1d")
+CIT_16_1_1E = Podstawa("DU/1992/86", "art. 16 ust. 1e")
+# Odpisy aktualizujące należności, pkt 26a, i ich uprawdopodobnienie w ust. 2a pkt 1.
+CIT_16_1_26A = Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 26a")
+CIT_16_2A_1 = Podstawa("DU/1992/86", "art. 16 ust. 2a pkt 1")
+
 # Samochody osobowe: limit wartości, składka, opłaty, używanie i udział wyłączony z kosztów.
 CIT_16_1_4 = Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 4")
 CIT_16_1_49 = Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 49")
@@ -393,13 +406,14 @@ CIT_26_2G = Podstawa("DU/1992/86", "art. 26 ust. 2g")
 CIT_26_2I = Podstawa("DU/1992/86", "art. 26 ust. 2i")
 ORD_63_1 = Podstawa("DU/1997/926", "art. 63 § 1")
 
-# Obowiązki przy podatku u źródła: oświadczenie, zawiadomienie, IFT-2R i CIT-10Z, art. 26 ust. 3a, 3b, 3f, 7a, 7b, 7c.
+# Obowiązki przy podatku u źródła: oświadczenie, zawiadomienie, IFT-2R i CIT-10Z, art. 26 ust. 3a, 3b, 3f, 7a do 7c, 7g.
 CIT_26_3A = Podstawa("DU/1992/86", "art. 26 ust. 3a")
 CIT_26_3B = Podstawa("DU/1992/86", "art. 26 ust. 3b")
 CIT_26_3F = Podstawa("DU/1992/86", "art. 26 ust. 3f")
 CIT_26_7A = Podstawa("DU/1992/86", "art. 26 ust. 7a")
 CIT_26_7B = Podstawa("DU/1992/86", "art. 26 ust. 7b")
 CIT_26_7C = Podstawa("DU/1992/86", "art. 26 ust. 7c")
+CIT_26_7G = Podstawa("DU/1992/86", "art. 26 ust. 7g")
 CIT_26A_1 = Podstawa("DU/1992/86", "art. 26a ust. 1")
 # Zwrot podatku, art. 28b ust. 1 i 2 pkt 2. Terminy opinii i zwrotu mają podstawy w tabeli przepisów.
 CIT_28B_1 = Podstawa("DU/1992/86", "art. 28b ust. 1")
@@ -438,6 +452,16 @@ CIT_24A_10 = Podstawa("DU/1992/86", "art. 24a ust. 10")
 CIT_24A_13 = Podstawa("DU/1992/86", "art. 24a ust. 13")
 # Działalność gospodarcza w UE albo EOG wyłącza przepisy ust. 1, art. 24a ust. 16.
 CIT_24A_16 = Podstawa("DU/1992/86", "art. 24a ust. 16")
+# Podatek od dochodu CFC, art. 24a ust. 1, 4, 5, 6a, 8, 9, 11 i 12 oraz termin zeznania z art. 27 ust. 2a.
+CIT_24A_1 = Podstawa("DU/1992/86", "art. 24a ust. 1")
+CIT_24A_4 = Podstawa("DU/1992/86", "art. 24a ust. 4")
+CIT_24A_5 = Podstawa("DU/1992/86", "art. 24a ust. 5")
+CIT_24A_6A = Podstawa("DU/1992/86", "art. 24a ust. 6a")
+CIT_24A_8 = Podstawa("DU/1992/86", "art. 24a ust. 8")
+CIT_24A_9 = Podstawa("DU/1992/86", "art. 24a ust. 9")
+CIT_24A_11 = Podstawa("DU/1992/86", "art. 24a ust. 11")
+CIT_24A_12 = Podstawa("DU/1992/86", "art. 24a ust. 12")
+CIT_27_2A = Podstawa("DU/1992/86", "art. 27 ust. 2a")
 
 # Informacja o grupie podmiotów, ustawa o wymianie informacji podatkowych z innymi państwami: obowiązek, progi i zakres grupy.
 WIM_82_1_1B = Podstawa("DU/2017/648", "art. 82 ust. 1 pkt 1 lit. b")

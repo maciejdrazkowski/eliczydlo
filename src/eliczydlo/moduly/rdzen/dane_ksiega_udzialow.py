@@ -135,3 +135,5 @@ class ListaWspolnikow:
     wiersze: tuple[WierszWspolnikow, ...]
     uwagi: tuple[str, ...]
     kapital: Decimal | None
+    # Zdania o zastawach i użytkowaniach obowiązujących na dzień, po jednym na obciążenie.
+    obciazenia: tuple[str, ...]

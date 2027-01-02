@@ -226,13 +226,13 @@ def test_wykreslenie_cofa_tylko_operacja_wykreslenia(k: Kontekst) -> None:
 # Złożenia: okres, status, cofnięcie i zapis ręczny
 
 
-@pytest.mark.parametrize("okres", ["2026", "2026-12", "2026-12-31", "pit:5"])
+@pytest.mark.parametrize("okres", ["2026", "2026-K4", "2026-12", "2026-12-31", "pit:5"])
 def test_okres_w_dozwolonych_postaciach_sie_zapisuje(k: Kontekst, okres: str) -> None:
     usluga_zlozenia.zapisz_zlozenie(k, _zlozenie(okres=okres))
     assert len(usluga_zlozenia.zlozenia(k, KanalZlozenia.URZAD, "CIT-8", okres)) == 1
 
 
-@pytest.mark.parametrize("okres", ["2026-13", "2026-02-30", "26", "pit:"])
+@pytest.mark.parametrize("okres", ["2026-13", "2026-02-30", "2026-K0", "2026-K5", "26", "pit:"])
 def test_zly_okres_odmawia(k: Kontekst, okres: str) -> None:
     with pytest.raises(Odmowa) as blad:
         usluga_zlozenia.zapisz_zlozenie(k, _zlozenie(okres=okres))

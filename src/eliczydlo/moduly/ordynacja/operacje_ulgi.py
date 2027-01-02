@@ -60,9 +60,15 @@ def _zdanie_prolongacyjnej(w: WynikProlongacyjnej) -> str:
 def _zdanie_umorzenia(w: WynikUmorzenia) -> str:
     if not w.milczaco:
         return "Sprawa nie jest załatwiona milcząco."
-    return (
+    zdanie = (
         f"Sprawa załatwiona milcząco. Koniec terminu: {_data_tekst(w.koniec)}, "
         f"załatwiono: {_data_tekst(w.zalatwiono)}, decyzja ostateczna: {_data_tekst(w.ostateczne)}."
+    )
+    if w.zalatwiono is None:
+        return zdanie
+    return (
+        f"{zdanie} Umorzenie zapiszesz w operacji ordynacja.umorzenie_dodaj "
+        f"(Urząd, Zapisz umorzenie zaległości) z dniem skutku {_data_tekst(w.zalatwiono)}."
     )
 
 

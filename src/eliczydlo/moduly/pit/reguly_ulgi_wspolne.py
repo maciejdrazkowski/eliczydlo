@@ -147,3 +147,15 @@ def rozlicz(
         limit = _reszty(r, reszty, w_terminie, limit, odliczenia, p)
         _biezace(r, biezace, limit, odliczenia, p)
     return r.suma("odliczenie", "Odliczenie w roku", *odliczenia, przepisy=p)
+
+
+def doliczenia_roku(
+    r: Rachunek, kwoty_roku: dict[int, list[Kwota]], typ: str, p: tuple[Podstawa, ...]
+) -> list[Kwota]:
+    """Doliczenie z każdego roku jako `doliczenie_rok.{rok}.{typ}`. Zera się pomija, żeby nie było pustych kluczy."""
+    wynik: list[Kwota] = []
+    for rok, kwoty in sorted(kwoty_roku.items()):
+        suma = r.suma(f"doliczenie_rok.{rok}.{typ}", "Doliczenie z roku odliczenia", *kwoty, przepisy=p)
+        if suma.wartosc > 0:
+            wynik.append(suma)
+    return wynik

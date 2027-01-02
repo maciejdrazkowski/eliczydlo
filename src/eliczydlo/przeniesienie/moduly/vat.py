@@ -8,9 +8,11 @@ podmiotem też odmawia, a państwo z odrzuconym numerem odmawia jako wiszące ws
 
 from __future__ import annotations
 
+import calendar
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from eliczydlo.przeniesienie import wartosci as odczyt
 from eliczydlo.przeniesienie.budowa import CO_DALEJ_OBCY_PODMIOT
@@ -161,4 +163,175 @@ def zwolnienie_sme(z: Zrodlo, c: Cel) -> None:
             c.wstaw(NOWA_PANSTWA, values, zrodla=zrodla)
 
 
-LADOWANIE: tuple[Ladowanie, ...] = (Ladowanie(faza=Faza.KARTOTEKI, funkcja=zwolnienie_sme),)
+# Rejestracje OSS i IOSS idą do `vat_procedura` jako okna bez numeru państwa, a zestawienie IOSS do `vat_ioss_pozycja`.
+TABELA_OSS = "oss_rejestracja"
+TABELA_IOSS = "ioss_rejestracja"
+TABELA_ZESTAWIENIA = "ioss_zestawienie"
+TABELA_BRAKU_IOSS = "ioss_brak_sprzedazy"
+PROCEDURA_OSS = "oss"
+PROCEDURA_IOSS = "ioss"
+NOWA_ZESTAWIENIA = "vat_ioss_pozycja"
+RODZAJ_BRAKU_IOSS = "vat.ioss_brak_sprzedazy"
+KOD_BRAKU_IOSS = "brak_sprzedazy"
+# Stary schemat nie ma kolumny podatku, więc podatek liczy się ze stawki, zaokrąglony jak kwoty w złotówkach.
+_GROSZE = Decimal("0.01")
+_PROCENT = Decimal(100)
+
+
+def _kwota(pole: str, wartosc: object) -> Decimal:
+    napis = odczyt.tekst(wartosc)
+    if napis is None:
+        raise ZlaWartosc(pole, wartosc, "kwota liczbowa")
+    try:
+        return Decimal(napis)
+    except InvalidOperation as blad:
+        raise ZlaWartosc(pole, wartosc, "kwota liczbowa") from blad
+
+
+def _wymagany_tekst(pole: str, wartosc: object, oczekiwano: str) -> str:
+    napis = odczyt.tekst(wartosc)
+    if napis is None:
+        raise ZlaWartosc(pole, wartosc, oczekiwano)
+    return napis
+
+
+def oss_rejestracja(z: Zrodlo, c: Cel) -> None:
+    podmiot = _entity_id_podmiotu(z)
+    okna: list[_Okno] = []
+    for w in sorted(z.wiersze(TABELA_OSS), key=lambda wiersz: _nr(wiersz["id"])):
+        nr = _nr(w["id"])
+        zrodla = (Pochodzenie(TABELA_OSS, str(nr)),)
+        with wiersz_starej(c, TABELA_OSS, w["id"]):
+            if not _podmiot_zgodny(c, zrodla, w, podmiot):
+                continue
+            panstwo = _wymagany_tekst("panstwo_identyfikacji", w["panstwo_identyfikacji"], "kod państwa")
+            okno = _okno(w, "data_rejestracji", "data_zakonczenia")
+            if any(_nakladaja_sie(okno, inne) for inne in okna):
+                c.odmowa(
+                    "przeniesienie.okna_nakladaja_sie",
+                    zrodla,
+                    f"Rejestracja OSS nr {nr} obowiązuje w czasie, gdy obowiązuje już inna rejestracja OSS.",
+                    CO_DALEJ_NAKLADANIE,
+                )
+                continue
+            okna.append(okno)
+            c.wstaw(
+                NOWA_NUMERU,
+                {
+                    "procedura": PROCEDURA_OSS,
+                    "numer": None,
+                    "posrednik": None,
+                    "panstwo": panstwo,
+                    "data_zgloszenia": None,
+                    "uprzednie_powiadomienie": None,
+                    "od": okno.od.isoformat(),
+                    "do": _iso(okno.do),
+                },
+                zrodla=zrodla,
+            )
+
+
+def ioss_rejestracja(z: Zrodlo, c: Cel) -> None:
+    podmiot = _entity_id_podmiotu(z)
+    okna: list[_Okno] = []
+    for w in sorted(z.wiersze(TABELA_IOSS), key=lambda wiersz: _nr(wiersz["id"])):
+        nr = _nr(w["id"])
+        zrodla = (Pochodzenie(TABELA_IOSS, str(nr)),)
+        with wiersz_starej(c, TABELA_IOSS, w["id"]):
+            if not _podmiot_zgodny(c, zrodla, w, podmiot):
+                continue
+            numer = _wymagany_tekst("numer_im", w["numer_im"], "numer identyfikacyjny IM")
+            zgloszono = odczyt.data("data_zgloszenia", w["data_zgloszenia"])
+            # Stary schemat zna tylko dzień zgłoszenia, więc on jest też pierwszym dniem procedury.
+            okno = _Okno(zgloszono, None)
+            if any(_nakladaja_sie(okno, inne) for inne in okna):
+                c.odmowa(
+                    "przeniesienie.okna_nakladaja_sie",
+                    zrodla,
+                    f"Rejestracja IOSS nr {nr} obowiązuje w czasie, gdy obowiązuje już inna rejestracja IOSS.",
+                    CO_DALEJ_NAKLADANIE,
+                )
+                continue
+            okna.append(okno)
+            c.wstaw(
+                NOWA_NUMERU,
+                {
+                    "procedura": PROCEDURA_IOSS,
+                    "numer": numer,
+                    "posrednik": odczyt.tekst(w["posrednik_numer_im"]),
+                    "panstwo": None,
+                    "data_zgloszenia": zgloszono.isoformat(),
+                    "uprzednie_powiadomienie": None,
+                    "od": zgloszono.isoformat(),
+                    "do": None,
+                },
+                zrodla=zrodla,
+            )
+
+
+def ioss_zestawienie(z: Zrodlo, c: Cel) -> None:
+    podmiot = _entity_id_podmiotu(z)
+    for w in sorted(z.wiersze(TABELA_ZESTAWIENIA), key=lambda wiersz: _nr(wiersz["id"])):
+        nr = _nr(w["id"])
+        zrodla = (Pochodzenie(TABELA_ZESTAWIENIA, str(nr)),)
+        with wiersz_starej(c, TABELA_ZESTAWIENIA, w["id"]):
+            if not _podmiot_zgodny(c, zrodla, w, podmiot):
+                continue
+            rok = odczyt.calkowita("rok", w["rok"])
+            miesiac = odczyt.calkowita("miesiac", w["miesiac"])
+            if not 1 <= miesiac <= 12:
+                raise ZlaWartosc("miesiac", w["miesiac"], "miesiąc od 1 do 12")
+            netto = _kwota("netto", w["netto"])
+            stawka = _wymagany_tekst("stawka_panstwa", w["stawka_panstwa"], "stawka w procentach")
+            podatek = (netto * _kwota("stawka_panstwa", stawka) / _PROCENT).quantize(_GROSZE, rounding=ROUND_HALF_UP)
+            c.wstaw(
+                NOWA_ZESTAWIENIA,
+                {
+                    "okres": f"{rok:04d}-{miesiac:02d}",
+                    "kraj": _wymagany_tekst("kraj", w["kraj"], "kod państwa"),
+                    "stawka": stawka,
+                    "waluta": _wymagany_tekst("waluta", w["waluta"], "kod waluty"),
+                    "podstawa_wal": f"{netto.quantize(_GROSZE, rounding=ROUND_HALF_UP):f}",
+                    "podatek_wal": f"{podatek:f}",
+                    "rodzaj_zapisu": "pierwotny",
+                    "koryguje_id": None,
+                    "powod_korekty": None,
+                },
+                zrodla=zrodla,
+            )
+
+
+def ioss_brak_sprzedazy(z: Zrodlo, c: Cel) -> None:
+    podmiot = _entity_id_podmiotu(z)
+    for w in z.wiersze(TABELA_BRAKU_IOSS):
+        klucz = f"{_nr(w['rok'])}-{_nr(w['miesiac']):02d}"
+        zrodla = (Pochodzenie(TABELA_BRAKU_IOSS, klucz),)
+        with wiersz_starej(c, TABELA_BRAKU_IOSS, klucz):
+            if not _podmiot_zgodny(c, zrodla, w, podmiot):
+                continue
+            rok = odczyt.calkowita("rok", w["rok"])
+            miesiac = odczyt.calkowita("miesiac", w["miesiac"])
+            if not 1 <= miesiac <= 12:
+                raise ZlaWartosc("miesiac", w["miesiac"], "miesiąc od 1 do 12")
+            potwierdzono = odczyt.data("potwierdzono", w["potwierdzono"])
+            c.wstaw(
+                "oswiadczenie",
+                {
+                    "rodzaj": RODZAJ_BRAKU_IOSS,
+                    "kod": KOD_BRAKU_IOSS,
+                    "od": date(rok, miesiac, 1).isoformat(),
+                    "do": date(rok, miesiac, calendar.monthrange(rok, miesiac)[1]).isoformat(),
+                    "wartosc": "tak",
+                    "data_oswiadczenia": potwierdzono.isoformat(),
+                },
+                zrodla=zrodla,
+            )
+
+
+LADOWANIE: tuple[Ladowanie, ...] = (
+    Ladowanie(faza=Faza.KARTOTEKI, funkcja=zwolnienie_sme),
+    Ladowanie(faza=Faza.KARTOTEKI, funkcja=oss_rejestracja),
+    Ladowanie(faza=Faza.KARTOTEKI, funkcja=ioss_rejestracja),
+    Ladowanie(faza=Faza.ZAPISY, funkcja=ioss_zestawienie),
+    Ladowanie(faza=Faza.KARTOTEKI, funkcja=ioss_brak_sprzedazy),
+)

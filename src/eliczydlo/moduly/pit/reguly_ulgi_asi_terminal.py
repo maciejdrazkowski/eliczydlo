@@ -34,7 +34,7 @@ from eliczydlo.moduly.pit.podstawy import (
     PIT_26HD_13,
     RYCZALT_11_3A,
 )
-from eliczydlo.moduly.pit.reguly_ulgi_wspolne import rozlicz, zestaw_a, zestaw_b
+from eliczydlo.moduly.pit.reguly_ulgi_wspolne import doliczenia_roku, rozlicz, zestaw_a, zestaw_b
 from eliczydlo.silnik.firma import Opodatkowanie
 from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie
 from eliczydlo.silnik.okres import dzien_po
@@ -170,7 +170,11 @@ def doliczenie_asi(r: Rachunek, d: DaneZbyciaAsi) -> Obliczenie:
     doliczenie = r.suma("doliczenie", "Doliczenie do dochodu", *doliczone, przepisy=(PIT_26HC_4,))
     if r.cechy.opodatkowanie is Opodatkowanie.RYCZALT:
         r.ustal("uwaga_ryczalt", "Uwaga dla ryczałtowca", UWAGA_RYCZALT, "Doliczenie przy ryczałcie.", (PIT_26HC_4,))
-    return r.wynik(doliczenie)
+    # Odliczenie przypada na rok nabycia, więc każda pozycja trafia do roku swojego nabycia.
+    roku: dict[int, list[Kwota]] = {}
+    for pozycja, kwota in zip(d.pozycje, doliczone, strict=True):
+        roku.setdefault(pozycja.dzien_nabycia.year, []).append(kwota)
+    return r.wynik(doliczenie, *doliczenia_roku(r, roku, "zwrot", (PIT_26HC_4,)))
 
 
 DOLICZENIE_ASI = Wybor[DaneZbyciaAsi](

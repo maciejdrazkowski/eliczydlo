@@ -88,11 +88,11 @@ def wstaw(
     koryguje_id: int | None,
     przekazano: date | None,
 ) -> int:
-    """Zatwierdzony wiersz. `korzysc_gr` to grosze, bo kwota w zł nie wchodzi do bazy."""
+    """Wiersz roboczy, bo nowy zapis powstaje roboczy i zatwierdza się go osobno. `korzysc_gr` to grosze."""
     kursor = conn.execute(
         "INSERT INTO mdr_informacja (rodzaj, rola, podstawa, data_zdarzenia, poinformowano, rok, koniec_okresu, nsp, "
-        "korzysc_gr, korzysc_szacunkowa, transgraniczny, zgloszony_przed_zmiana, przekazano, koryguje_id, zatwierdzono, "
-        "utworzono) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "korzysc_gr, korzysc_szacunkowa, transgraniczny, zgloszony_przed_zmiana, przekazano, koryguje_id, utworzono) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             p.rodzaj.value,
             None if p.rola is None else p.rola.value,
@@ -109,10 +109,17 @@ def wstaw(
             _iso(przekazano),
             koryguje_id,
             chwila_utc(teraz),
-            chwila_utc(teraz),
         ),
     )
     return int(kursor.lastrowid or 0)
+
+
+def zatwierdz(conn: sqlite3.Connection, id_: int, teraz: datetime) -> None:
+    conn.execute("UPDATE mdr_informacja SET zatwierdzono = ? WHERE id = ?", (chwila_utc(teraz), id_))
+
+
+def ma_korekte(conn: sqlite3.Connection, id_: int) -> bool:
+    return conn.execute("SELECT 1 FROM mdr_informacja WHERE koryguje_id = ?", (id_,)).fetchone() is not None
 
 
 def wiersz(conn: sqlite3.Connection, id_: int) -> WierszMdr | None:

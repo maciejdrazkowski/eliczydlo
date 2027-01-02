@@ -1900,6 +1900,18 @@ wiersze = [
   { kod = "pozostale", nazwa = "pozostałe wartości niematerialne i prawne", miesiace = "60" },
 ]
 
+# Kolejne finansowanie długu w przepisach o finansowaniu dłużnym na nabycie udziałów i kapitał, art. 16 ust. 1d i 1e. Czytane na początek roku podatkowego.
+[[okres]]
+klucz = "cit.dlug_kolejny"
+nazwa = "Kolejne finansowanie długu w przepisach o finansowaniu na nabycie udziałów i kapitał, CIT"
+gdzie_szukac = "art. 16 ust. 1d i 1e ustawy o CIT wprowadzone DU/2026/1585 art. 2 pkt 5 lit. b; stosowane do roku podatkowego rozpoczynającego się po 31.12.2026 wg DU/2026/1585 art. 4 ust. 2"
+
+[[okres.wersja]]
+od = 2027-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2026/1585", jednostka = "art. 4 ust. 2" }
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 16 ust. 1d" }, { eli = "DU/1992/86", jednostka = "art. 16 ust. 1e" }]
+
 # Zmiana stawek amortyzacyjnych, art. 16i ust. 9 od roku podatkowego 2027, z ustawy zmieniającej DU/2026/1585.
 [[okres]]
 klucz = "cit.zmiana_stawki_po_roku"
@@ -2204,6 +2216,65 @@ wzor = { typ = "po_dniach", liczba = 7 }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 24a ust. 14" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
+# Zagraniczna jednostka kontrolowana, podatek od dochodu i zeznanie CFC, art. 24a i 27 ust. 2a ustawy o CIT. Progi od 2022-01-01 z DU/2021/2105 art. 89; reszta od 18.03.2026 z DU/2026/554.
+[[fakt]]
+klucz = "cit.cfc_stawka"
+nazwa = "Stawka podatku od dochodu zagranicznej jednostki kontrolowanej, CFC"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 24a ust. 1 ustawy o CIT (19 %)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "0.19"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 24a ust. 1" }]
+
+[[fakt]]
+klucz = "cit.cfc_dochod_z_aktywow"
+nazwa = "Dochód z aktywów pasywnych jednostki, gdy liczy się go zamiast dochodu, CFC"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 24a ust. 6a ustawy o CIT (8 %)"
+
+[[fakt.wersja]]
+od = 2022-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2021/2105", jednostka = "art. 89" }
+wartosc = "0.08"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 24a ust. 6a" }]
+
+[[fakt]]
+klucz = "cit.cfc_lata"
+nazwa = "Liczba kolejnych lat, w których odlicza się kwoty nieodliczone z lat ubiegłych, CFC"
+jednostka = "LATA"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 24a ust. 5 ustawy o CIT (pięć lat); DU/2026/1586 art. 2 pkt 2 lit. b"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "5"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 24a ust. 5" }]
+
+[[termin]]
+klucz = "cit.cfc_termin_zeznania"
+nazwa = "Zeznanie o podatku od dochodów zagranicznych jednostek kontrolowanych, CFC"
+gdzie_szukac = "art. 27 ust. 2a ustawy o CIT (9 miesięcy po końcu roku podatkowego)"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 9, dzien = "ostatni" }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 27 ust. 2a" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
 # Informacja o grupie podmiotów, ustawa o wymianie informacji podatkowych z innymi państwami. Stan prawny tekstu DU/2025/1379.
 [[fakt]]
 klucz = "cit.cbcr_prog_zl"
@@ -2287,3 +2358,146 @@ odczytano_z = "DU/2026/622"
 wzor = { typ = "po_dniach", liczba = 14 }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1997/926", jednostka = "art. 86c § 5" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Obowiązki podatku u źródła, art. 26 ust. 3a, 3b, 3f, 7c, art. 26a ust. 1 i art. 26b, 28b. Stan prawny tekstu DU/2026/554.
+[[termin]]
+klucz = "cit.zrodlo_oswiadczenie"
+nazwa = "Oświadczenie płatnika o przekroczeniu progu wypłat powiązanemu nierezydentowi"
+gdzie_szukac = "art. 26 ust. 7c ustawy o CIT (ostatni dzień drugiego miesiąca po przekroczeniu progu); dzień wolny przesuwa się wg art. 12 § 5 Ordynacji"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 2, dzien = "ostatni" }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 26 ust. 7c" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+zbior = ["S2b-136"]
+
+[[termin]]
+klucz = "cit.zrodlo_oswiadczenie_dalsze"
+nazwa = "Oświadczenie płatnika o dalszych wypłatach po złożeniu pierwszego oświadczenia"
+gdzie_szukac = "art. 26 ust. 7g ustawy o CIT (ostatni dzień miesiąca po zakończeniu roku podatkowego); dzień wolny przesuwa się wg art. 12 § 5 Ordynacji"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = "ostatni" }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 26 ust. 7g" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+zbior = ["S2b-137"]
+
+[[termin]]
+klucz = "cit.zrodlo_zawiadomienie_zaklad"
+nazwa = "Zawiadomienie o wypłacie zakładowi zagranicznemu bez poboru podatku"
+gdzie_szukac = "art. 26 ust. 3f ustawy o CIT (do 7 dnia miesiąca następującego po wypłacie); dzień wolny przesuwa się wg art. 12 § 5 Ordynacji"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 7 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 26 ust. 3f" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+zbior = ["S2b-142"]
+
+[[termin]]
+klucz = "cit.ift2r_roczna"
+nazwa = "Roczna informacja IFT-2R o wypłatach nierezydentom"
+gdzie_szukac = "art. 26 ust. 3a ustawy o CIT (do końca trzeciego miesiąca roku następującego po roku podatkowym); dzień wolny przesuwa się wg art. 12 § 5 Ordynacji"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 3, dzien = "ostatni" }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 26 ust. 3a" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+zbior = ["S2b-144"]
+
+[[termin]]
+klucz = "cit.ift2r_wniosek"
+nazwa = "Informacja IFT-2R na wniosek nierezydenta"
+gdzie_szukac = "art. 26 ust. 3b ustawy o CIT (14 dni od wniosku); dzień wolny przesuwa się wg art. 12 § 5 Ordynacji"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "po_dniach", liczba = 14 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 26 ust. 3b" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+zbior = ["S2b-145"]
+
+[[termin]]
+klucz = "cit.cit10z_termin"
+nazwa = "Roczna deklaracja CIT-10Z o podatku od wypłat z art. 21 i 22"
+gdzie_szukac = "art. 26a ust. 1 ustawy o CIT (do końca pierwszego miesiąca roku następującego po roku podatkowym); dzień wolny przesuwa się wg art. 12 § 5 Ordynacji"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = "ostatni" }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 26a ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+zbior = ["S2b-146"]
+
+[[termin]]
+klucz = "cit.opinia_termin"
+nazwa = "Termin wydania opinii o stosowaniu preferencji"
+gdzie_szukac = "art. 26b ust. 5 ustawy o CIT (6 miesięcy od wpływu wniosku)"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "po_miesiacach", liczba = 6 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 26b ust. 5" }]
+zbior = ["S2b-138"]
+
+[[termin]]
+klucz = "cit.opinia_oplata_termin"
+nazwa = "Termin opłaty od wniosku o opinię o stosowaniu preferencji"
+gdzie_szukac = "art. 26b ust. 6 ustawy o CIT (7 dni od złożenia wniosku); dzień wolny przesuwa się wg art. 12 § 5 Ordynacji"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "po_dniach", liczba = 7 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 26b ust. 6" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+zbior = ["S2b-138"]
+
+[[termin]]
+klucz = "cit.zrodlo_zwrot_termin"
+nazwa = "Termin wydania decyzji o zwrocie podatku u źródła"
+gdzie_szukac = "art. 28b ust. 6 ustawy o CIT (6 miesięcy od wpływu wniosku)"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "po_miesiacach", liczba = 6 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28b ust. 6" }]
+zbior = ["S2b-141"]
+
+[[fakt]]
+klucz = "cit.opinia_oplata"
+nazwa = "Opłata od wniosku o opinię o stosowaniu preferencji"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 26b ust. 6 ustawy o CIT (2 000 zł)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "2000"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 26b ust. 6" }]
+zbior = ["S2b-139"]

@@ -105,7 +105,13 @@ from eliczydlo.moduly.rdzen.usluga_zawiazanie import (
     zapisz_zawiazanie as zapisz_zawiazanie,
     zawiazanie as zawiazanie,
 )
-from eliczydlo.moduly.rdzen import usluga_kapital, usluga_ksiega_udzialow, usluga_uchwaly_kapital
+from eliczydlo.moduly.rdzen import usluga_kapital, usluga_ksiega_udzialow, usluga_obciazenia, usluga_uchwaly_kapital
+from eliczydlo.moduly.rdzen import usluga_zaskarzenie
+from eliczydlo.moduly.rdzen import usluga_umowy_zarzadu
+from eliczydlo.moduly.rdzen.usluga_umowy_zarzadu import (
+    jedyny_wspolnik as jedyny_wspolnik,
+    sprawdz_umowe_z_zarzadem as sprawdz_umowe_z_zarzadem,
+)
 from eliczydlo.moduly.rdzen.usluga_ksiega_udzialow import (
     osoba_udzialowca as osoba_udzialowca,
     udzialowiec_spolka as udzialowiec_spolka,
@@ -143,11 +149,17 @@ from eliczydlo.moduly.rdzen.usluga_profile import (
 )
 from eliczydlo.moduly.rdzen.usluga_odtworzenie import KODY_ODMOW as KODY_ODMOW_ODTWORZENIA
 from eliczydlo.moduly.rdzen.usluga_pliki import (
+    KODY_ODMOW as KODY_ODMOW_PLIKOW,
     ponow_pliki as ponow_pliki,
     sciezka_na_dysku as sciezka_na_dysku,
     sciezka_pliku as sciezka_pliku,
     stan_plikow as stan_plikow,
     zamiany_korzeni as zamiany_korzeni,
+)
+from eliczydlo.moduly.rdzen.usluga_pliki_okresu import (
+    KODY_ODMOW as KODY_ODMOW_PLIKOW_OKRESU,
+    pliki_okresu as pliki_okresu,
+    pliki_po_id as pliki_po_id,
 )
 from eliczydlo.moduly.rdzen.usluga_qr import obraz_qr as obraz_qr, tekst_qr as tekst_qr
 from eliczydlo.okno_plik import PLIK_OKNA, BladOkna, zapisz_motyw, zapisz_skroty
@@ -233,10 +245,15 @@ KODY_ODMOW: tuple[str, ...] = (
     *usluga_zawiazanie.KODY_ODMOW,
     *usluga_kapital.KODY_ODMOW,
     *usluga_ksiega_udzialow.KODY_ODMOW,
+    *usluga_obciazenia.KODY_ODMOW,
     *usluga_uchwaly_kapital.KODY_ODMOW,
+    *usluga_zaskarzenie.KODY_ODMOW,
+    *usluga_umowy_zarzadu.KODY_ODMOW,
     *usluga_niewyplacalnosc.KODY_ODMOW,
     *usluga_koniec.KODY_ODMOW,
     *KODY_ODMOW_ODTWORZENIA,
+    *KODY_ODMOW_PLIKOW,
+    *KODY_ODMOW_PLIKOW_OKRESU,
 )
 
 NAZWA_CONFIGU = "config.toml"

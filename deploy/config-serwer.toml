@@ -99,6 +99,14 @@ baza_kont = "dane/web.db"
 rp_id = "eliczydlo.kowalski.example"
 origin = "https://eliczydlo.kowalski.example"
 
+[strona]
+# Nowa strona (wydanie przejściowe) pod `nowe.<domena>`, obok starej pod główną domeną. Konta są wspólne z [web]:
+# ten sam web.db i ten sam rp_id, więc konto i passkey działają pod obydwoma adresami.
+# origin to adres, pod którym przeglądarka widzi nową stronę; po przełączeniu głównej domeny (krok 20) wskaże ją.
+baza_kont = "dane/web.db"
+rp_id = "eliczydlo.kowalski.example"
+origin = "https://nowe.eliczydlo.kowalski.example"
+
 [ksef]
 # Domyślnie "test": KSeF w środowisku "prod" przyjmuje faktury nieodwołalnie. Przejście na "prod" jest świadome:
 # `eliczydlo ustawienia srodowisko-ksef --na prod --potwierdzam-srodowisko` (wpis w dzienniku), potem zmiana

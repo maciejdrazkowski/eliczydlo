@@ -284,8 +284,8 @@ def test_config_serwera_ma_klucze_z_15_p11(cfg_serwera):
 
 def test_timery_maja_nazwy_ktore_czyta_program(cfg_serwera):
     for nazwa, polecenie in (
-        (harmonogram.nazwa_zadania(cfg_serwera), "ksef pull"),
-        (harmonogram.nazwa_zadania_backupu(cfg_serwera), "backup zrzut"),
+        (harmonogram.nazwa_zadania(cfg_serwera), "faktury pobierz-zakupy"),
+        (harmonogram.nazwa_zadania_backupu(cfg_serwera), "rdzen kopia-wyslij"),
     ):
         assert (SYSTEMD / f"{nazwa}.timer").is_file(), nazwa
         assert (SYSTEMD / f"{nazwa}.service").is_file(), nazwa
@@ -466,8 +466,9 @@ def test_caddy_przekazuje_do_gniazda_web_z_csp():
     assert aktywne.count("handle {") + sum(l.startswith("handle /") for l in aktywne) == aktywne.count(
         "reverse_proxy unix//run/eliczydlo-sock/web.sock {"
     )
-    assert aktywne.count("header_up X-Real-IP {remote_host}") == aktywne.count(
-        "reverse_proxy unix//run/eliczydlo-sock/web.sock {"
+    # Blok `nowe.` (nowa strona) ma własny `reverse_proxy` do strona.sock i nie ma `handle`.
+    assert aktywne.count("header_up X-Real-IP {remote_host}") == sum(
+        l.startswith("reverse_proxy unix//run/eliczydlo-sock/") for l in aktywne
     )
     # `?`: Caddy dokłada CSP tylko, gdy aplikacja nie wysłała własnej
     assert "?Content-Security-Policy \"default-src 'self'\"" in aktywne
@@ -481,7 +482,10 @@ def _limity_caddy(tekst: str) -> dict[str, int]:
         l = linia.strip()
         if not l or l.startswith("#"):
             continue
-        if l == "handle {":
+        if not linia[0].isspace() and l.endswith(" {"):
+            # Każdy blok strony zaczyna się od nowa, więc `max_size` spoza `handle` nie nadpisuje limitu ogólnego.
+            sciezka = None
+        elif l == "handle {":
             sciezka = ""
         elif l.startswith("handle /"):
             sciezka = l.removeprefix("handle ").removesuffix(" {")
@@ -1147,3 +1151,72 @@ def test_aktualizacja_startuje_tylko_jednostki_z_listy_zatrzymanych():
     assert "tee -a /root/instaluj-aktualizacja.txt" in sekcja
     assert "tee /root/instaluj-aktualizacja.txt" not in sekcja
     assert "systemctl start eliczydlo-" not in sekcja
+
+
+# --- wydanie przejściowe (krok 17): nowa strona i zadania firm NOWA ----------------------------
+
+
+def test_strona_bez_sieci_i_z_kluczami_jak_web():
+    strona = _service("eliczydlo-strona.service")
+    klucze = dict(strona)
+    assert klucze["PrivateNetwork"] == "yes"
+    assert klucze["IPAddressDeny"] == "any"
+    assert klucze["RestrictAddressFamilies"] == "AF_UNIX"
+    assert not any(k == "NetworkNamespacePath" for k, _ in strona)
+    assert [v.split(":", 1)[0] for k, v in strona if k == "LoadCredentialEncrypted"] == [
+        "totp_klucz",
+        "sesja_klucz",
+    ]
+    assert klucze["ExecStart"] == (
+        f"{PYTHON_VENV} -m uvicorn --factory eliczydlo.strona.aplikacja:utworz_serwerowa "
+        "--uds /run/eliczydlo-sock/strona.sock --workers 1 --no-server-header --no-access-log "
+        "--timeout-graceful-shutdown 5"
+    )
+
+
+def test_strona_startuje_po_web_bo_web_zaklada_katalog_gniazda():
+    unit = _sekcje(SYSTEMD / "eliczydlo-strona.service")["Unit"]
+    assert ("Wants", "eliczydlo-web.service") in unit
+    assert ("After", "eliczydlo-web.service") in unit
+    assert ("RuntimeDirectory", "eliczydlo-sock") not in _service("eliczydlo-strona.service")
+
+
+def test_zadania_to_worker_z_innym_poleceniem():
+    zadania = _service("eliczydlo-zadania.service")
+    assert dict(zadania)["ExecStart"] == f"{PYTHON_VENV} -m eliczydlo.wejscie_cli zadania"
+    assert _bez(zadania, {"ExecStart"}) == _bez(_service("eliczydlo-worker.service"), {"ExecStart"})
+
+
+def test_instalator_zadania_dostaja_poswiadczenia_i_sprawdza_strone_przed_zatrzymaniem():
+    tekst = (DEPLOY / "instaluj.sh").read_bytes().decode("utf-8")
+    assert 'zapisz_dropin eliczydlo-zadania.service "$worker"' in tekst
+    assert "find szablony statyczne -type f" in tekst
+    # Brak pliku w kole zatrzymuje instalację, zanim zatrzyma usługi i przestawi dowiązanie `venv`.
+    assert tekst.index("koło bez plików nowej strony") < tekst.index("\t\tzatrzymaj_aktywne\n")
+
+
+def test_nowe_przez_strone_na_gniezdzie_strony_bez_handle():
+    tekst = (DEPLOY / "caddy" / "eliczydlo.caddy").read_bytes().decode("utf-8")
+    aktywne = [l.strip() for l in tekst.splitlines() if l.strip() and not l.strip().startswith("#")]
+    nowe = aktywne[aktywne.index("nowe.eliczydlo.kowalski.example {") :]
+    assert "reverse_proxy unix//run/eliczydlo-sock/strona.sock {" in nowe
+    assert not any(l.startswith("handle") or "web.sock" in l for l in nowe)
+    assert "?Content-Security-Policy \"default-src 'self'\"" in nowe
+    assert "max_size 12MiB" in nowe
+
+
+def test_strona_w_configu_serwera_dzieli_konta_z_web():
+    import tomllib
+
+    from eliczydlo.strona.logowanie.ustawienia import czytaj_sekcje_strona
+
+    surowy = tomllib.loads((DEPLOY / "config-serwer.toml").read_text(encoding="utf-8"))
+    strona, web = surowy["strona"], surowy["web"]
+    assert strona["baza_kont"] == web["baza_kont"]
+    assert strona["rp_id"] == web["rp_id"]
+    host = urlsplit(strona["origin"]).hostname
+    assert host == f"nowe.{web['rp_id']}"
+    # Przeglądarka wchodzi na `nowe.` pod tym samym adresem, który Caddy kieruje do strony.
+    caddy = (DEPLOY / "caddy" / "eliczydlo.caddy").read_text(encoding="utf-8")
+    assert f"\n{host} {{\n" in caddy
+    assert czytaj_sekcje_strona(DEPLOY / "config-serwer.toml").rp_id == web["rp_id"]

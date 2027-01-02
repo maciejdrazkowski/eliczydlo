@@ -99,7 +99,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "zus.chorobowe_bez_obowiazku",
     "zus.zgloszenie_z_przyszlosci",
     "zus.okres_zgloszony",
-    "zus.okres_zgloszenia_nie_ma",
+    "zus.okres_zgloszenia_zla_osoba",
     "zus.zgloszenie_brak_okresu",
     "zus.brak_przyczyny_wyrejestrowania",
     "zus.spolka_cywilna_przez_ceidg",

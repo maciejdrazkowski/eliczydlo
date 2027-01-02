@@ -70,3 +70,83 @@ opis = "numer EX dopisany w nowym programie"
 tabela = "vat_procedura_panstwo"
 warunek = "procedura_id IN (SELECT id FROM vat_procedura WHERE procedura = 'sme')"
 opis = "państwo zwolnienia SME dopisane w nowym programie"
+
+# Rejestracja OSS: okno bez numeru, z państwem identyfikacji. Daty i państwo przechodzą bez zmiany.
+[[tabela]]
+stara = "oss_rejestracja"
+nowe = ["vat_procedura"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(p.stare_id AS INTEGER) AS id, v.od AS data_rejestracji, v."do" AS data_zakonczenia,
+  v.panstwo AS panstwo_identyfikacji
+  FROM vat_procedura v
+  JOIN przeniesienie_id p ON p.nowa_tabela = 'vat_procedura' AND p.nowe_id = v.id
+    AND p.stara_tabela = 'oss_rejestracja'
+  WHERE v.procedura = 'oss'"""
+
+[tabela.kolumny]
+id = "CALKOWITA"
+data_rejestracji = "DATA"
+data_zakonczenia = "DATA"
+panstwo_identyfikacji = "TEKST"
+entity_id = "ENTITY_ID"
+
+# Rejestracja IOSS: stary schemat zna tylko dzień zgłoszenia, więc on jest też początkiem okna, a koniec zostaje pusty.
+[[tabela]]
+stara = "ioss_rejestracja"
+nowe = ["vat_procedura"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(p.stare_id AS INTEGER) AS id, v.numer AS numer_im, v.data_zgloszenia,
+  v.posrednik AS posrednik_numer_im
+  FROM vat_procedura v
+  JOIN przeniesienie_id p ON p.nowa_tabela = 'vat_procedura' AND p.nowe_id = v.id
+    AND p.stara_tabela = 'ioss_rejestracja'
+  WHERE v.procedura = 'ioss'"""
+
+[tabela.kolumny]
+id = "CALKOWITA"
+numer_im = "TEKST"
+data_zgloszenia = "DATA"
+posrednik_numer_im = "TEKST"
+entity_id = "ENTITY_ID"
+
+# Zestawienie IOSS: miesiąc z `okres`, podstawa z netto. Kurs w PLN nie ma kolumny w nowym układzie i nie przechodzi.
+[[tabela]]
+stara = "ioss_zestawienie"
+nowe = ["vat_ioss_pozycja"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(p.stare_id AS INTEGER) AS id, CAST(substr(v.okres, 1, 4) AS INTEGER) AS rok,
+  CAST(substr(v.okres, 6, 2) AS INTEGER) AS miesiac, v.kraj, v.stawka AS stawka_panstwa,
+  v.podstawa_wal AS netto, v.waluta, NULL AS kurs_pln
+  FROM vat_ioss_pozycja v
+  JOIN przeniesienie_id p ON p.nowa_tabela = 'vat_ioss_pozycja' AND p.nowe_id = v.id
+    AND p.stara_tabela = 'ioss_zestawienie'
+  WHERE v.rodzaj_zapisu = 'pierwotny'"""
+
+[tabela.kolumny]
+id = "CALKOWITA"
+rok = "CALKOWITA"
+miesiac = "CALKOWITA"
+kraj = "TEKST"
+stawka_panstwa = "TEKST"
+netto = "TEKST"
+waluta = "TEKST"
+kurs_pln = "TEKST"
+entity_id = "ENTITY_ID"
+
+# Brak sprzedaży IOSS w miesiącu: oswiadczenie z okresem miesiąca i datą potwierdzenia. Stary wiersz nie ma id, klucz to rok i miesiąc.
+[[tabela]]
+stara = "ioss_brak_sprzedazy"
+nowe = ["oswiadczenie"]
+klucz = ["rok", "miesiac"]
+odtworzenie = """SELECT CAST(substr(o.od, 1, 4) AS INTEGER) AS rok, CAST(substr(o.od, 6, 2) AS INTEGER) AS miesiac,
+  o.data_oswiadczenia AS potwierdzono
+  FROM oswiadczenie o
+  JOIN przeniesienie_id p ON p.nowa_tabela = 'oswiadczenie' AND p.nowe_id = o.id
+    AND p.stara_tabela = 'ioss_brak_sprzedazy'
+  WHERE o.rodzaj = 'vat.ioss_brak_sprzedazy'"""
+
+[tabela.kolumny]
+rok = "CALKOWITA"
+miesiac = "CALKOWITA"
+potwierdzono = "DATA"
+entity_id = "ENTITY_ID"

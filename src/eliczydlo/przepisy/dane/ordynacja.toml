@@ -1265,3 +1265,18 @@ wzor = { typ = "po_tygodniach", liczba = 2 }
 przesuniecie = "BRAK"
 podstawy = [{ eli = "DU/1997/926", jednostka = "art. 138i § 3" }]
 
+
+# Informacja o stosowaniu schematu podatkowego, art. 86j § 1 Ordynacji: koniec czwartego miesiąca po roku podatkowym.
+# Nowe przepisy od 1.10.2026 według DU/2026/846 art. 35, a stare okresy nie mają terminu.
+[[termin]]
+klucz = "ordynacja.mdr_stosowanie"
+nazwa = "Przekazanie informacji o stosowaniu schematu podatkowego"
+gdzie_szukac = "art. 86j § 1 Ordynacji podatkowej (koniec czwartego miesiąca po roku); dzień wolny przesuwa się wg art. 12 § 5 Ordynacji"
+
+[[termin.wersja]]
+od = 2026-10-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/846", jednostka = "art. 35" }
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 4, dzien = "ostatni" }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 86j § 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]

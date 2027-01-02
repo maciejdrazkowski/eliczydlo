@@ -1,14 +1,13 @@
 # Księgowość - nocna kopia zapasowa podmiotu 1122003017 (JDG).
 # Nazwa z NIP-em = `uslugi.harmonogram.nazwa_zadania_backupu(cfg)`, pilnuje src/tests/test_deploy.py.
 #
-# instalowany bez `enable` (włączenie timera po przeniesieniu bazy). Dwa kroki po kolei, drugi tylko po udanym pierwszym:
-#   1. `backup zrzut --wyslij` — zrzut bazy VACUUM INTO + wysyłka zrzutu i dane/eksport do celów z configu;
-# 2. `backup pliki` — 20_BIEZACE i dane/eksport do celu crypt + `rclone check --one-way`.
-# Bez /etc/eliczydlo/rclone.conf z remote'em crypt oba kroki odmawiają z komunikatem.
+# instalowany bez `enable` (włączenie timera po przeniesieniu bazy). Jedno polecenie `rdzen kopia-wyslij --raz-dziennie tak`
+# wysyła bazę i pliki do aktywnych celów z configu (RDZEN-2 i N14-1-5), więc drugiego timera plików nie ma.
+# Bez /etc/eliczydlo/rclone.conf z remote'em crypt cel crypt nie działa.
 # Kopia nie obejmuje /var/lib/systemd/credential.secret ani rclone.conf: oba leżą poza
 # /var/lib/eliczydlo. Lokalny git dane/eksport dochodzi, nie tutaj.
 [Unit]
-Description=Księgowość - kopia zapasowa bazy, eksportu i 20_BIEZACE (1122003017)
+Description=Księgowość - kopia zapasowa bazy i plików poza komputer (1122003017)
 Requires=eliczydlo-proxy-most.socket
 After=eliczydlo-proxy-most.socket
 
@@ -22,8 +21,7 @@ Environment=ELICZYDLO_CONFIG=/var/lib/eliczydlo/config.toml ELICZYDLO_REJESTR=/v
 Environment=RCLONE_CONFIG=/tmp/rclone.conf
 LoadCredentialEncrypted=proxy_haslo:/etc/eliczydlo/creds/proxy_haslo.cred
 ExecStartPre=-/usr/bin/install -m 0600 /etc/eliczydlo/rclone.conf /tmp/rclone.conf
-ExecStart=/usr/local/lib/eliczydlo/venv/bin/python -m eliczydlo backup zrzut --wyslij
-ExecStart=/usr/local/lib/eliczydlo/venv/bin/python -m eliczydlo backup pliki
+ExecStart=/usr/local/lib/eliczydlo/venv/bin/python -m eliczydlo.wejscie_cli rdzen kopia-wyslij --raz-dziennie tak
 TimeoutStartSec=2h
 UMask=0007
 

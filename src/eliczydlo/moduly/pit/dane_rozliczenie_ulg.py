@@ -60,3 +60,13 @@ class LiczenieUlgi:
     obliczenie: Obliczenie
     reszty: tuple[ResztaUlgi, ...]
     lata_kwot: tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class CzescDoliczenia:
+    # Część doliczenia z jednego roku odliczenia. `po_terminie` jest prawdą tylko przy przedsięwzięciu po terminie,
+    # a pozostałe części to zwrot wydatków albo odliczenie, którego warunek nie został spełniony.
+    rodzaj: RodzajUlgi
+    rok_odliczenia: int
+    kwota: Decimal
+    po_terminie: bool

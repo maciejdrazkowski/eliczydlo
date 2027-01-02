@@ -182,6 +182,11 @@ kod() {
 		brak_w_kole="$(cd "$repo/src/eliczydlo/web" && find szablony static -type f ! -path static/README.md |
 			while read -r plik; do [ -f "$web_kolo/$plik" ] || echo "$plik"; done)"
 		[ -z "$brak_w_kole" ] || blad "koło bez plików strony (package-data w pyproject.toml): $brak_w_kole"
+		# Nowa strona czyta szablony i pliki statyczne z koła tak samo jak stara, więc brak pliku zatrzymuje instalację tutaj.
+		strona_kolo="$("$venv/bin/python" -c 'import importlib.util, pathlib; print(pathlib.Path(importlib.util.find_spec("eliczydlo.strona").origin).parent)')"
+		brak_w_strona="$(cd "$repo/src/eliczydlo/strona" && find szablony statyczne -type f |
+			while read -r plik; do [ -f "$strona_kolo/$plik" ] || echo "$plik"; done)"
+		[ -z "$brak_w_strona" ] || blad "koło bez plików nowej strony (package-data w pyproject.toml): $brak_w_strona"
 		if "$venv/bin/python" -c 'import PySide6' 2>/dev/null; then blad "PySide6 w venv produkcyjnym"; fi
 		# runtime bez checkoutu w przodkach — polecenie czytające config bez ELICZYDLO_CONFIG odmawia.
 		if wynik="$(cd / && env -u ELICZYDLO_CONFIG -u ELICZYDLO_REJESTR "$venv/bin/python" -m eliczydlo kpir status 2>&1)"; then
@@ -220,7 +225,7 @@ kod() {
 
 # Drop-in 20-poswiadczenia.conf z LoadCredentialEncrypted= dla plików <NIP>.*.cred istniejących w $CREDS.
 # Brakujący plik w samym unicie zatrzymałby start, a poświadczenia KSeF przychodzą.
-#   worker: wszystkie <NIP>.*; eliczydlo-cli@<NIP>: <NIP>.*; eliczydlo-ksef-pull-<NIP>: <NIP>.ksef-*.p12 i
+#   worker i zadania: wszystkie <NIP>.*; eliczydlo-cli@<NIP>: <NIP>.*; eliczydlo-ksef-pull-<NIP>: <NIP>.ksef-*.p12 i
 # <NIP>.haslo_p12_*. Web i proxy nie dostają nic z tej listy. Backup potrzebuje tylko proxy_haslo (w unicie).
 zapisz_dropin() {
 	local tresc="$2" katalog="$UNITY/$1.d" tmp
@@ -250,6 +255,8 @@ poswiadczenia() {
 		case " $nipy " in *" $nip "*) ;; *) nipy="$nipy $nip" ;; esac
 	done
 	zapisz_dropin eliczydlo-worker.service "$worker"
+	# Usługa zadań firm NOWA wykonuje kolejki przez proxy tak jak worker, więc dostaje te same poświadczenia.
+	zapisz_dropin eliczydlo-zadania.service "$worker"
 	for nip in $nipy; do
 		cli=""
 		pull=""

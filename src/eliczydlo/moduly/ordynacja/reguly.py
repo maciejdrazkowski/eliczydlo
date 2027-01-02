@@ -33,6 +33,7 @@ from eliczydlo.moduly.ordynacja.dane_wplata import DaneWplaty, DaneWplatyZSymbol
 from eliczydlo.moduly.ordynacja.dane_zaliczenie import DaneFormyZaplaty, DaneZaliczenia
 from eliczydlo.moduly.ordynacja.reguly_czynny_zal import KODY_ODMOW as KODY_ODMOW_CZYNNY_ZAL
 from eliczydlo.moduly.ordynacja.reguly_czynny_zal import WYBORY as WYBORY_CZYNNY_ZAL
+from eliczydlo.moduly.ordynacja.reguly_mdr import WYBORY_MDR
 from eliczydlo.moduly.ordynacja.reguly_decyzja import WYBORY as WYBORY_DECYZJA
 from eliczydlo.moduly.ordynacja.reguly_raty import WYBORY as WYBORY_RATY
 from eliczydlo.moduly.ordynacja.dane_koszt_rat import DaneDziennegoKosztu, PlanRat
@@ -147,6 +148,7 @@ WYBORY: tuple[
     ODSETKI_HANDLOWE,
     REKOMPENSATA_HANDLOWA,
     *WYBORY_CZYNNY_ZAL,
+    *WYBORY_MDR,
     *WYBORY_INTERPRETACJA,
     *WYBORY_E_US,
     *WYBORY_PELNOMOCNICTWA,

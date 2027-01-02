@@ -34,7 +34,9 @@ _LINIE = _TEKST.splitlines()
 # Zadania, na które `wynik` czeka wprost.
 SPRAWDZANE = {"przyklady", "testy", "typy", "operacje", "przegladarka", "okno", "porownanie", "przeniesienie"}
 # Lista firm tylko zasila macierz. Gdy padnie, `przeniesienie` jest pominięte i `wynik` czerwienieje.
-ZADANIA = SPRAWDZANE | {"firmy-przeniesienia", "wynik"}
+# Instalator Windows biegnie w jednym z dwóch zadań zależnie od typu ref, drugie jest pominięte.
+INSTALATORY = {"instalator-windows", "instalator-windows-publikacja", "instalator-linux", "instalator-linux-publikacja"}
+ZADANIA = SPRAWDZANE | INSTALATORY | {"firmy-przeniesienia", "wynik"}
 
 
 def _zadanie(nazwa: str) -> str:
@@ -103,7 +105,11 @@ def _wynik_zadan(needs: dict[str, dict[str, str]]) -> int:
 
 
 def _zadania(wynik: str = "success") -> dict[str, dict[str, str]]:
-    return {nazwa: {"result": wynik} for nazwa in SPRAWDZANE}
+    zadania = {nazwa: {"result": wynik} for nazwa in SPRAWDZANE}
+    # Na gałęzi biegną zadania `instalator-*`, a publikacje z tagu są pominięte.
+    for nazwa in INSTALATORY:
+        zadania[nazwa] = {"result": "skipped" if nazwa.endswith("-publikacja") else wynik}
+    return zadania
 
 
 def test_wyzwalacz_jest_tylko_reczny() -> None:
@@ -135,8 +141,33 @@ def test_zadanie_operacje_uruchamia_wejscia_i_los() -> None:
     assert "python scripts/los_testow.py sprawdz" in operacje
 
 
-def test_bez_zapisu_do_repozytorium() -> None:
-    assert "contents: write" not in _TEKST
+def _zadania_z_zapisem() -> set[str]:
+    zadania: set[str] = set()
+    biezace = ""
+    for linia in _LINIE[_LINIE.index("jobs:") :]:
+        if dopasowanie := re.fullmatch(r"  ([a-z][a-z0-9-]*):", linia):
+            biezace = dopasowanie.group(1)
+        elif linia.strip() == "contents: write":
+            zadania.add(biezace)
+    return zadania
+
+
+def test_bez_zapisu_do_repozytorium_poza_publikacja() -> None:
+    # Zapis do wydania ma tylko publikacja z tagu; reszta biegu czyta repozytorium.
+    zapis = _zadania_z_zapisem()
+    assert zapis
+    assert all(zadanie.endswith("-publikacja") for zadanie in zapis)
+
+
+def test_tag_publikuje_instalatory_i_pomija_zadania_z_galezi() -> None:
+    srodowisko = {"PATH": os.environ["PATH"], "STARY_KOD": "false", "GITHUB_REF_TYPE": "tag"}
+    zadania = _zadania()
+    for nazwa in INSTALATORY:
+        zadania[nazwa] = {"result": "success" if nazwa.endswith("-publikacja") else "skipped"}
+    assert _uruchom_wynik(zadania, srodowisko).returncode == 0
+    # Publikacja, która została pominięta, czerwieni wynik.
+    zadania["instalator-windows-publikacja"] = {"result": "skipped"}
+    assert _uruchom_wynik(zadania, srodowisko).returncode == 1
 
 
 def test_zadanie_testy_bierze_zakres_z_zakres_kroku() -> None:
@@ -149,7 +180,7 @@ def test_wynik_czeka_na_wszystkie_zadania_nawet_pominiete() -> None:
     wynik = _zadanie("wynik")
     assert "if: ${{ always() }}" in wynik
     wymienione = set(re.findall(r"^      - ([a-z][a-z0-9-]*)$", wynik, re.MULTILINE))
-    assert wymienione == SPRAWDZANE
+    assert wymienione == SPRAWDZANE | INSTALATORY
 
 
 def test_zadanie_wolajace_workflow_ma_workflow_call() -> None:

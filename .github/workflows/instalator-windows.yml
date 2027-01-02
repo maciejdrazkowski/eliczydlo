@@ -9,7 +9,7 @@
 # Minuty runnera Windows są płatne, więc bieg nie rusza z pusha ani commita. Jedyny wyzwalacz to
 # `workflow_call` z `grupa.yml`: zadanie `instalator-windows` na gałęzi z uprawnieniem odczytu, a
 # `instalator-windows-publikacja` na tagu z prawem zapisu, które dokłada instalator do wydania GitHub.
-# Rêczny bieg to `gh workflow run grupa.yml --ref <gałąź albo tag>`.
+# Ręczny bieg to `gh workflow run grupa.yml --ref <gałąź albo tag>`.
 #
 # Tag `v<wersja>` (wersja z `src/pyproject.toml`) dołącza instalator do
 # wydania GitHub o tej nazwie; wydanie powstaje, gdy go jeszcze nie ma. Opis wydania to sekcja
@@ -252,13 +252,13 @@ jobs:
           ./packaging/windows/test_instalatora.ps1 -Krok instaluj
           -NazwaAplikacji $env:APP_NAZWA -AppId $env:APP_ID -ZmiennaConfig $env:ZMIENNA_CONFIG
           -Instalator "../build/wyjscie/$env:APP_NAZWA_PLIKU-$env:WERSJA-instalator.exe"
-          -NazwaCli $env:PAKIET_CLI -NazwaOkna $env:PAKIET_OKNO
+          -NazwaCli $env:PAKIET_CLI -NazwaOkna $env:PAKIET_OKNO -NazwaOknaDotychczasowego $env:PAKIET_OKNO_DOTYCHCZASOWE
 
       - name: Test dymny
         run: >
           ./packaging/windows/test_instalatora.ps1 -Krok dymny
           -NazwaAplikacji $env:APP_NAZWA -AppId $env:APP_ID -ZmiennaConfig $env:ZMIENNA_CONFIG
-          -NazwaCli $env:PAKIET_CLI -NazwaOkna $env:PAKIET_OKNO
+          -NazwaCli $env:PAKIET_CLI -NazwaOkna $env:PAKIET_OKNO -NazwaOknaDotychczasowego $env:PAKIET_OKNO_DOTYCHCZASOWE
 
       - name: Instalacja na wierzch
         run: >
@@ -266,13 +266,33 @@ jobs:
           -NazwaAplikacji $env:APP_NAZWA -AppId $env:APP_ID -ZmiennaConfig $env:ZMIENNA_CONFIG
           -Instalator "../build/wyjscie/$env:APP_NAZWA_PLIKU-$env:WERSJA-na-wierzch-instalator.exe"
           -Wersja "$env:WERSJA-na-wierzch"
-          -NazwaCli $env:PAKIET_CLI -NazwaOkna $env:PAKIET_OKNO
+          -NazwaCli $env:PAKIET_CLI -NazwaOkna $env:PAKIET_OKNO -NazwaOknaDotychczasowego $env:PAKIET_OKNO_DOTYCHCZASOWE
 
       - name: Odinstalowanie
         run: >
           ./packaging/windows/test_instalatora.ps1 -Krok odinstaluj
           -NazwaAplikacji $env:APP_NAZWA -AppId $env:APP_ID -ZmiennaConfig $env:ZMIENNA_CONFIG
-          -NazwaCli $env:PAKIET_CLI -NazwaOkna $env:PAKIET_OKNO
+          -NazwaCli $env:PAKIET_CLI -NazwaOkna $env:PAKIET_OKNO -NazwaOknaDotychczasowego $env:PAKIET_OKNO_DOTYCHCZASOWE
+
+      # Instalator wydania 0.2.1 z wydań GitHub: punkt wyjścia aktualizacji, która musi zachować firmę STARA.
+      - name: Pobranie instalatora 0.2.1 z wydań
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $katalog = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/stary").FullName
+          gh release download v0.2.1 --repo $env:GH_REPO --pattern 'eliczydlo-0.2.1-instalator.exe' --dir $katalog
+          if ($LASTEXITCODE -ne 0) { throw "gh release download v0.2.1: kod $LASTEXITCODE" }
+          if (-not (Test-Path (Join-Path $katalog 'eliczydlo-0.2.1-instalator.exe'))) { throw 'Brak instalatora 0.2.1 po pobraniu' }
+
+      - name: Aktualizacja z wydanego instalatora 0.2.1
+        run: >
+          ./packaging/windows/test_instalatora.ps1 -Krok aktualizacja
+          -NazwaAplikacji $env:APP_NAZWA -AppId $env:APP_ID -ZmiennaConfig $env:ZMIENNA_CONFIG
+          -Instalator "../build/wyjscie/$env:APP_NAZWA_PLIKU-$env:WERSJA-instalator.exe"
+          -StaryInstalator "$env:RUNNER_TEMP/stary/eliczydlo-0.2.1-instalator.exe"
+          -Wersja "$env:WERSJA"
+          -NazwaCli $env:PAKIET_CLI -NazwaOkna $env:PAKIET_OKNO -NazwaOknaDotychczasowego $env:PAKIET_OKNO_DOTYCHCZASOWE
 
       - name: Podsumowanie
         run: |
@@ -301,30 +321,15 @@ jobs:
 
   # Osobne zadanie z prawem zapisu: budowa i test instalatora (cudzy kod z
   # zależności) biegną tylko z prawem odczytu repozytorium.
+  # Bez `permissions`: uprawnienia bierze z zadania `instalator-windows-publikacja` w `grupa.yml`.
+  # Zadanie wołające czeka na zadania testów grupy (`needs`), więc wydanie nie rusza przed zielonym biegiem.
   wydanie:
     name: instalator do wydania GitHub
     needs: instalator
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions:
-      actions: read
-      contents: write
     steps:
-      - name: Bramka zielonego biegu tests.yml dla tego commita
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          # Tag nie uruchamia tests.yml (biegnie na push do main), więc wydanie sprawdza jego wynik
-          # dla dokładnie tego commita. Bez tej bramki wydanie mogło pójść z czerwonym albo
-          # anulowanym biegiem testów.
-          zielone="$(gh api "repos/$GH_REPO/actions/workflows/tests.yml/runs?head_sha=$GITHUB_SHA&status=completed&per_page=100" --jq '[.workflow_runs[] | select(.conclusion == "success")] | length')"
-          if [ "$zielone" -lt 1 ]; then
-            echo "::error::Brak zielonego biegu tests.yml dla $GITHUB_SHA: wydanie odmówione."
-            exit 1
-          fi
-
       - name: Pobranie repozytorium (CHANGELOG i skrypty wydania)
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:

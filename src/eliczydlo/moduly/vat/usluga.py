@@ -10,6 +10,7 @@ from eliczydlo.moduly.vat.usluga_kasowa import (
     maly_podatnik as maly_podatnik,
     zapisz_sprzedaz_brutto as zapisz_sprzedaz_brutto,
 )
+from eliczydlo.moduly.vat.usluga_korekta_roczna import KODY_ODMOW as KODY_ODMOW_KOREKTY_ROCZNEJ
 from eliczydlo.moduly.vat.usluga_kurs import dzien_kursu, moment_media_najem, zmien_zasade_kursu
 from eliczydlo.moduly.vat.usluga_metoda import (
     KODY_ODMOW as KODY_ODMOW_METODY,
@@ -56,6 +57,7 @@ KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_REJESTRACJI,
     *KODY_ODMOW_KASOWA,
     *KODY_ODMOW_METODY,
+    *KODY_ODMOW_KOREKTY_ROCZNEJ,
 )
 
 __all__ = [

@@ -28,7 +28,7 @@ SUS_19_5 = Podstawa("DU/1998/887", "art. 19 ust. 5")
 SUS_36_5A = Podstawa("DU/1998/887", "art. 36 ust. 5a")
 SUS_20_2 = Podstawa("DU/1998/887", "art. 20 ust. 2")
 SUS_20_3 = Podstawa("DU/1998/887", "art. 20 ust. 3")
-DRA_5_2 = Podstawa("DU/2022/1771", "§ 5 ust. 2")
+DRA_5_2 = Podstawa("DU/2017/1831", "§ 5 ust. 2")
 # Zaokrąglenie należnych składek do pełnych groszy, połówa w górę (akt bazowy, nie tekst jednolity).
 ROZ_SKLADEK_5_2 = Podstawa("DU/2017/1831", "§ 5 ust. 2")
 FEP_36_2 = Podstawa("DU/2008/1656", "art. 36 ust. 2")

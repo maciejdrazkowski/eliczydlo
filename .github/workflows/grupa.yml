@@ -309,6 +309,53 @@ jobs:
       contents: read
     uses: ./.github/workflows/okno.yml
 
+  # Grupa „instalatory”: na gałęzi jedno zadanie z odczytem, na tagu drugie z zapisem do wydania.
+  instalator-windows:
+    if: github.ref_type != 'tag'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/instalator-windows.yml
+
+  # Publikacja dopiero po zielonych testach tej samej grupy, bo wołany plik nie zna ich wyników.
+  instalator-windows-publikacja:
+    if: github.ref_type == 'tag'
+    needs:
+      - przyklady
+      - testy
+      - typy
+      - operacje
+      - przegladarka
+      - okno
+      - porownanie
+      - przeniesienie
+    permissions:
+      contents: write
+    uses: ./.github/workflows/instalator-windows.yml
+
+  # Instalator Linux: to samo rozdzielenie co dla Windows. Poza tagiem czyta repozytorium, na tagu publikuje paczkę.
+  instalator-linux:
+    if: github.ref_type != 'tag'
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/instalator-linux.yml
+
+  instalator-linux-publikacja:
+    if: github.ref_type == 'tag'
+    needs:
+      - przyklady
+      - testy
+      - typy
+      - operacje
+      - przegladarka
+      - okno
+      - porownanie
+      - przeniesienie
+    permissions:
+      actions: read
+      contents: write
+    uses: ./.github/workflows/instalator-linux.yml
+
   porownanie:
     name: porównanie silników, fikcyjna firma F02 (Python 3.14)
     runs-on: ubuntu-24.04
@@ -746,6 +793,10 @@ jobs:
       - okno
       - porownanie
       - przeniesienie
+      - instalator-windows
+      - instalator-windows-publikacja
+      - instalator-linux
+      - instalator-linux-publikacja
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -788,6 +839,13 @@ jobs:
 
           potrzebne = json.loads(os.environ["NEEDS"])
           oczekiwane = {"przyklady": "success", "testy": "success", "typy": "success", "operacje": "success", "przegladarka": "success", "okno": "success", "porownanie": "success", "przeniesienie": "success"}
+
+          # Instalator Windows jest w jednym z dwóch zadań zależnie od typu ref, więc drugie jest pominięte z założenia.
+          tag = os.environ.get("GITHUB_REF_TYPE") == "tag"
+          oczekiwane["instalator-windows"] = "skipped" if tag else "success"
+          oczekiwane["instalator-windows-publikacja"] = "success" if tag else "skipped"
+          oczekiwane["instalator-linux"] = "skipped" if tag else "success"
+          oczekiwane["instalator-linux-publikacja"] = "success" if tag else "skipped"
 
           bledy = []
           for zadanie, oczekiwany in oczekiwane.items():

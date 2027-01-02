@@ -5,6 +5,7 @@ from __future__ import annotations
 from eliczydlo.moduly.vat import (
     reguly_import,
     reguly_kasowa,
+    reguly_korekta_roczna,
     reguly_kurs,
     reguly_moment,
     reguly_obowiazek,
@@ -35,6 +36,7 @@ WYBORY = (
     *reguly_rejestracja.WYBORY,
     *reguly_import.WYBORY,
     *reguly_kasowa.WYBORY,
+    *reguly_korekta_roczna.WYBORY,
     *reguly_kurs.WYBORY,
     *reguly_obowiazek.WYBORY,
     *reguly_pojazd.WYBORY,
@@ -54,6 +56,7 @@ KODY_ODMOW: tuple[str, ...] = (
     *reguly_rejestracja.KODY_ODMOW,
     *reguly_import.KODY_ODMOW,
     *reguly_kasowa.KODY_ODMOW,
+    *reguly_korekta_roczna.KODY_ODMOW,
     *reguly_kurs.KODY_ODMOW,
     *reguly_obowiazek.KODY_ODMOW,
     *reguly_pojazd.KODY_ODMOW,

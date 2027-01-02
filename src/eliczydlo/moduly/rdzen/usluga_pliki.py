@@ -27,6 +27,7 @@ from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.transakcja import transakcja
 
 OPERACJA_PONOWIENIA = "rdzen.pliki_ponow"
+KODY_ODMOW = ("rdzen.zamiana_niepoprawna", "rdzen.sciezka_poza_korzeniem", "rdzen.plik_brak_na_dysku")
 _TABELA_OCZEKUJACYCH = "plik_oczekujacy"
 _LITERA_DYSKU = re.compile(r"[A-Za-z]:(/|$)")
 

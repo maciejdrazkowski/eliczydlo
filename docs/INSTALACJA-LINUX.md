@@ -47,10 +47,10 @@ Skrypt odmawia, gdy checkout ma niezatwierdzone zmiany w plikach śledzonych: in
 
 ## Co robi skrypt
 
-Skrypt uruchamia się z katalogu checkoutu albo paczki. Domyślnie bierze katalog, w którym leży, a inny można podać jako jedyny, nieobowiązkowy argument. Wypisuje na końcu jedną linię `instaluj.sh: OK: <sha>, venv -> venv-<sha12>`.
+Skrypt uruchamia się z katalogu checkoutu albo paczki. Domyślnie bierze katalog, w którym leży, a inny można podać jako jedyny, nieobowiązkowy argument. Wypisuje na końcu jedną linię `instaluj.sh: OK: <sha>, biezace -> wydanie-<sha12>`.
 
-1. Buduje koło programu z commita w katalogu tymczasowym i instaluje je w osobnym środowisku Pythona, z zależnościami z `src/requirements-gui.lock`. Środowisko nazywa się `venv-<sha12>` i leży w `~/.local/lib/eliczydlo/`.
-2. Sprawdza, że program się importuje (także okno, z bibliotekami Qt). Dopiero wtedy przełącza dowiązanie `~/.local/lib/eliczydlo/venv` na nowe środowisko. Poprzednie zostaje, żeby dało się cofnąć wymianę; starsze usuwa, chyba że z danego środowiska działa jeszcze uruchomiony program. Wtedy zostaje do kolejnej instalacji po jego zamknięciu.
+1. Buduje koło programu z commita w katalogu tymczasowym i instaluje je w osobnym środowisku Pythona, z zależnościami z `src/requirements-gui.lock`. Katalog wydania nazywa się `wydanie-<sha12>` i leży w `~/.local/lib/eliczydlo/`: mieści `venv` (program), `okno` i plik `WERSJA`. Okno to środowisko z `--system-site-packages` (gi i WebKitGTK 4.1 z systemu) i zależnościami z `src/requirements-okno-linux.lock`.
+2. Sprawdza, że program się importuje, a okno ma GTK, WebKitGTK 4.1 i webview. Dopiero wtedy przełącza dowiązanie `~/.local/lib/eliczydlo/biezace` na nowe wydanie. Poprzednie wydanie zostaje, żeby dało się cofnąć wymianę; starsze usuwa, chyba że z danego wydania działa jeszcze uruchomiony program. Wtedy zostaje do kolejnej instalacji po jego zamknięciu. Brak pakietów okna (`python3-venv`, `python3-gi`, `gir1.2-webkit2-4.1`) nie przerywa instalacji: okna nie ma, a program otwiera się w przeglądarce, a skrypt podaje gotowe `sudo apt install`.
 3. Tworzy polecenia `~/.local/bin/eliczydlo` (wiersz poleceń) i `~/.local/bin/eliczydlo-okno` (okno).
 4. Zakłada skrót `~/.local/share/applications/eliczydlo.desktop` (nazwa „eLiczydło”, kategorie Office i Finance), ikonę `~/.local/share/icons/hicolor/scalable/apps/eliczydlo.svg` i kopię skrótu na pulpicie.
 5. Ustawia zmienną `ELICZYDLO_CONFIG` na `~/.local/share/eliczydlo/config.toml` w pliku `~/.config/environment.d/eliczydlo.conf`, tylko gdy w chwili instalacji nie ma jej w środowisku. Własna wartość użytkownika wygrywa. Sesja graficzna bierze zmienną od następnego logowania; polecenia `eliczydlo` i `eliczydlo-okno` ustawiają ją same, więc działają od razu.
@@ -169,4 +169,4 @@ Skrypt usuwa `~/.local/lib/eliczydlo` (program), polecenia `~/.local/bin/eliczyd
 
 ## Samodzielna kontrola
 
-Ten sam cykl (instalacja, test dymny, instalacja na wierzch innego commita, odinstalowanie) oraz instalacja z paczki wydania biegnie w `.github/workflows/instalator-linux.yml` na czystym `ubuntu-24.04`. Kroki są w `src/packaging/linux/test_instalatora.sh`, paczka w `src/packaging/linux/paczka.sh`.
+Ten sam cykl (instalacja, test dymny, instalacja na wierzch innego commita, przejęcie układu 0.2.1, odinstalowanie) oraz instalacja z paczki wydania biegnie w `.github/workflows/instalator-linux.yml` na czystym `ubuntu-24.04`, Debianie 13 i Ubuntu 26.04. Workflow wołają zadania `instalator-linux` i `instalator-linux-publikacja` z `grupa.yml`. Kroki są w `src/packaging/linux/test_instalatora.sh`, paczka w `src/packaging/linux/paczka.sh`.

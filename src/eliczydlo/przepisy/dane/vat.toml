@@ -762,6 +762,16 @@ czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 86a ust. 1 ustawy o VAT (50 % podatku z pojazdu)"
 
+# Tekst DU/2025/775 (stan 16.05.2025) ma ten sam udział w art. 86a ust. 1, więc wersja zaczyna się tego dnia, a nie dopiero 26.08.2026.
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "0.50"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 86a ust. 1" }]
+
 [[fakt.wersja]]
 od = 2026-08-26
 od_rodzaj = "znany_od"
@@ -1282,6 +1292,36 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2025/775"
 wartosc = "10"
 podstawy = [{ eli = "DU/2004/535", jednostka = "art. 91 ust. 2" }]
+
+# Rezygnacja z korekty rocznej: różnica proporcji, poniżej której składnik nie wchodzi do korekty. Treść nie zmieniła się od ostatniej nowelizacji, więc obowiązuje od 1.02.2026 (N04-vat-4z4, rozdz. 0).
+[[fakt]]
+klucz = "vat.korekta_roczna_roznica"
+nazwa = "Różnica proporcji, przy której rezygnacja z korekty rocznej nie zmienia składnika"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2026-02-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "0.02"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 91 ust. 1b" }]
+
+# Rezygnacja z korekty rocznej: suma ujemnych kwot składników, powyżej której rezygnacji nie ma. Obowiązuje od 1.02.2026 (N04-vat-4z4, rozdz. 0).
+[[fakt]]
+klucz = "vat.korekta_roczna_kwota"
+nazwa = "Suma ujemnych kwot korekty rocznej, powyżej której nie wolno zrezygnować"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2026-02-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "10000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 91 ust. 1b" }]
 
 # Zasada przeliczania kwot w walucie wiąże co najmniej 12 miesięcy, licząc od miesiąca wyboru albo rezygnacji.
 [[fakt]]

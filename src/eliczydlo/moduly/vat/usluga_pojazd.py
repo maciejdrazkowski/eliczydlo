@@ -22,10 +22,11 @@ from eliczydlo.moduly.vat.dane_pojazd import (
     ZapiszPojazd,
     ZapiszVat26,
     ZmienPrzeznaczenie,
+    Zmiana,
 )
 from eliczydlo.moduly.vat.dane_wpis import KwotaPola, NowyWpis, PrawoOdliczenia, RodzajWpisu
 from eliczydlo.moduly.vat.podstawy import VAT_86A_5_1, VAT_86A_5_2A, VAT_86A_5_2B
-from eliczydlo.moduly.vat.reguly_pojazd import WYBOR_KOREKTA, WYBOR_ODLICZENIE, termin_vat26, udzial_po_zmianie
+from eliczydlo.moduly.vat.reguly_pojazd import WYBOR_KOREKTA, WYBOR_ODLICZENIE, termin_vat26
 from eliczydlo.silnik import dziennik
 from eliczydlo.silnik.firma import StatusVat
 from eliczydlo.silnik.kontekst import Kontekst
@@ -229,7 +230,7 @@ def zmien_przeznaczenie(k: Kontekst, z: ZmienPrzeznaczenie) -> int:
         proporcja=Decimal(1) if zakup.proporcja is None else zakup.proporcja,
     )
     korekta = policz_korekte_pojazdu(k, dane).kwota("korekta").wartosc
-    prawo = PrawoOdliczenia.PELNE if udzial_po_zmianie(z.zmiana) == 1 else PrawoOdliczenia.BRAK
+    prawo = PrawoOdliczenia.CZESCIOWE if z.zmiana is Zmiana.NA_MIESZANE else PrawoOdliczenia.PELNE
     okres = dane.miesiac_zmiany
     with transakcja(k.conn):
         zmiana_id = baza.zapisz_zmiane(

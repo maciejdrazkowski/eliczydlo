@@ -16,7 +16,6 @@ from eliczydlo.moduly.cit.dane_zrodlo_obowiazki import (
     Wnioskodawca,
 )
 from eliczydlo.moduly.cit.podstawy import (
-    BRAK_FORMA,
     CIT_26_1,
     CIT_26_2E,
     CIT_26_3A,
@@ -24,6 +23,7 @@ from eliczydlo.moduly.cit.podstawy import (
     CIT_26_3F,
     CIT_26_7A,
     CIT_26_7C,
+    CIT_26_7G,
     CIT_26A_1,
     CIT_28B_1,
     CIT_28B_2_2,
@@ -38,7 +38,7 @@ from eliczydlo.silnik.rachunek import Rachunek
 from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.wybor import Gdy, Wiersz, Wybor
 
-# Kody odmów tej części: zwrot i oświadczenie. Usługa zgłasza odmowy złożenia tym samym kodem.
+# Kody odmów tej części: oświadczenie i zwrot. Usługa zgłasza odmowy złożenia tymi samymi kodami.
 KODY_ODMOW: tuple[str, ...] = (
     "cit.zrodlo_oswiadczenie_pelnomocnik",
     "cit.zrodlo_oswiadczenie_skladajacy",
@@ -50,6 +50,7 @@ KODY_ODMOW: tuple[str, ...] = (
 # Klucze terminów z tabeli przepisów. Usługa czyta z nich termin obowiązku, więc nazwy są wspólne.
 KLUCZE_TERMINOW: dict[ObowiazekZrodla, str] = {
     ObowiazekZrodla.OSWIADCZENIE: "cit.zrodlo_oswiadczenie",
+    ObowiazekZrodla.OSWIADCZENIE_DALSZE: "cit.zrodlo_oswiadczenie_dalsze",
     ObowiazekZrodla.ZAWIADOMIENIE_ZAKLAD: "cit.zrodlo_zawiadomienie_zaklad",
     ObowiazekZrodla.IFT2R: "cit.ift2r_roczna",
     ObowiazekZrodla.IFT2R_WNIOSEK: "cit.ift2r_wniosek",
@@ -76,15 +77,6 @@ def obowiazki_zrodla(r: Rachunek, d: DaneObowiazkowZrodla) -> Obliczenie:
         "Tych przypadków program nie obsługuje, rozlicza je się ręcznie.",
         (CIT_26_1,),
     )
-    zlozone = d.oswiadczenie_zlozono is not None
-    r.ustal(
-        "oswiadczenie_zlozone",
-        "Oświadczenie płatnika złożone",
-        zlozone,
-        "Oświadczenie płatnika z art. 26 ust. 7a jest złożone." if zlozone
-        else "Oświadczenia płatnika z art. 26 ust. 7a nie złożono.",
-        (CIT_26_7A,),
-    )
     if d.dzien_przekroczenia is not None:
         r.ustal(
             "oswiadczenie",
@@ -94,6 +86,15 @@ def obowiazki_zrodla(r: Rachunek, d: DaneObowiazkowZrodla) -> Obliczenie:
             (CIT_26_2E, CIT_26_7C),
         )
         r.termin(KLUCZE_TERMINOW[ObowiazekZrodla.OSWIADCZENIE], d.dzien_przekroczenia)
+    if d.oswiadczenie_zlozono is not None and d.dalsze_wyplaty:
+        r.ustal(
+            "oswiadczenie_dalsze",
+            "Dalsze wypłaty po oświadczeniu",
+            True,
+            "Po złożeniu oświadczenia były dalsze wypłaty, więc płatnik składa kolejne oświadczenie do końca roku.",
+            (CIT_26_7G,),
+        )
+        r.termin(KLUCZE_TERMINOW[ObowiazekZrodla.OSWIADCZENIE_DALSZE], d.koniec_roku)
     if d.dzien_wyplaty_zakladowi is not None:
         r.ustal(
             "zawiadomienie_zaklad",
@@ -174,28 +175,19 @@ def zwrot_zrodla(r: Rachunek, d: DaneZwrotu) -> Obliczenie:
 WYBOR_OBOWIAZKI_ZRODLA: Wybor[DaneObowiazkowZrodla] = Wybor(
     klucz="cit.obowiazki_zrodla",
     od=OD_ROKU_PODATKOWEGO,
-    wiersze=(
-        Wiersz(gdy=Gdy(), regula=obowiazki_zrodla, okno=_OKNO_OD_ROKU),
-        BRAK_FORMA,
-    ),
+    wiersze=(Wiersz(gdy=Gdy(), regula=obowiazki_zrodla, okno=_OKNO_OD_ROKU),),
 )
 
 WYBOR_OPINIA_PREFERENCJI: Wybor[DaneOpinii] = Wybor(
     klucz="cit.opinia_preferencji",
     od=OD_ROKU_PODATKOWEGO,
-    wiersze=(
-        Wiersz(gdy=Gdy(), regula=opinia_preferencji, okno=_OKNO_OD_ROKU),
-        BRAK_FORMA,
-    ),
+    wiersze=(Wiersz(gdy=Gdy(), regula=opinia_preferencji, okno=_OKNO_OD_ROKU),),
 )
 
 WYBOR_ZWROT_ZRODLA: Wybor[DaneZwrotu] = Wybor(
     klucz="cit.zwrot_zrodla",
     od=OD_ROKU_PODATKOWEGO,
-    wiersze=(
-        Wiersz(gdy=Gdy(), regula=zwrot_zrodla, okno=_OKNO_OD_ROKU),
-        BRAK_FORMA,
-    ),
+    wiersze=(Wiersz(gdy=Gdy(), regula=zwrot_zrodla, okno=_OKNO_OD_ROKU),),
 )
 
 WYBORY_ZRODLA_OBOWIAZKI: tuple[Wybor[DaneObowiazkowZrodla] | Wybor[DaneOpinii] | Wybor[DaneZwrotu], ...] = (
