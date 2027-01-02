@@ -10,15 +10,13 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.moduly.cit.dane_cfc import PanstwoCfc
-from eliczydlo.silnik.okres import Okres
 
 
 @dataclass(frozen=True, slots=True)
 class KwotaZLat:
-    # Rok powstania kwoty, do jego końca, i liczba lat, które minęły od tego roku do roku podatkowego.
-    rok_powstania_do: date
+    # Kwota nieodliczona po zamkniętym roku, z rokiem powstania. Wiek liczy reguła od roku podatkowego jednostki.
+    rok_powstania: int
     kwota: Decimal
-    lat_minelo: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,8 +41,10 @@ class DanePodatkuCfc:
 
 @dataclass(frozen=True, slots=True)
 class ZapiszNieodliczoneCfc:
+    # Stan po zamkniętym roku `rok_stanu`: ile kwoty z roku `rok_powstania` zostało do odliczenia w następnych latach.
     jednostka: str
-    rok_powstania: Okres
+    rok_stanu: int
+    rok_powstania: int
     kwota: Decimal
 
 

@@ -72,14 +72,15 @@ def _dodaj(
     nip: str | None = None,
     kwota: Decimal | None = None,
     data: date | None = None,
+    rodzaj: RodzajDokumentu = RodzajDokumentu.INNY,
 ) -> int:
-    # Każdy skan ma inną treść, bo ta sama treść to ten sam plik i program odmówi drugiego dodania.
+    # Każdy skan ma inną treść, bo ta sama treść to ten sam plik i program odmowi drugiego dodania.
     plik = Plik(nazwa="skan.pdf", typ_mime="application/pdf", tresc=f"skan {next(_LICZNIK)}".encode())
     wynik = usluga_dokumenty.dodaj_dokument(
         k,
         DodajDokument(
             plik=plik,
-            rodzaj=RodzajDokumentu.INNY,
+            rodzaj=rodzaj,
             numer=numer,
             kontrahent_nip=nip,
             data_dokumentu=data,
@@ -270,6 +271,14 @@ def test_du13_bez_numerow_ten_sam_nip_kwota_i_data_daja_pare_kontrahent(k: Konte
     pary = _pary(k)
     assert len(pary) == 1
     assert pary[0].powod is PowodPary.KONTRAHENT_KWOTA_I_DATA
+
+
+def test_upo_jest_czynnym_dokumentem_i_tworzy_pare(k: Kontekst) -> None:
+    faktura = _dodaj(k, numer="FV/P", nip=NIP_A)
+    upo = _dodaj(k, numer="FV/P", nip=NIP_A, rodzaj=RodzajDokumentu.UPO)
+    (para,) = _pary(k)
+    assert (para.a.id, para.b.id) == (faktura, upo)
+    assert para.b.rodzaj is RodzajDokumentu.UPO
 
 
 def test_numer_ksef_ma_pierwszenstwo_przed_numerem_i_nip(k: Kontekst, conn: sqlite3.Connection) -> None:

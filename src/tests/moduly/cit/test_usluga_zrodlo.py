@@ -1,4 +1,4 @@
-"""Podatek u źródła: reguła przykładów 001 do 030 i certyfikatu rezydencji, N09-3-11.
+"""Podatek u źródła: reguła przykładów 001 do 030 i certyfikatu rezydencji, N09-3-11, oraz decyzja o ratach, N09-3-11a.
 
 Oczekiwane wartości są przepisane z przykładów N09-3-11 (`N09-cit-3z4.przyklady.md`), bez poprawek.
 Każdy przykład ma osobny test. Wartość oczekiwana nie jest liczona przez testowaną funkcję.
@@ -30,6 +30,9 @@ from eliczydlo.moduly.cit.dane_zrodlo import (
 from eliczydlo.moduly.cit.reguly_zrodlo import WYBOR_CERTYFIKAT_REZYDENCJI, WYBOR_PODATEK_U_ZRODLA
 from eliczydlo.moduly.ksiegi import usluga as ksiegi_usluga
 from eliczydlo.moduly.ksiegi.dane_okres import OtworzOkres, RodzajOkresu
+from eliczydlo.moduly.ordynacja import usluga as ordynacja_usluga
+from eliczydlo.moduly.ordynacja.dane_decyzja import NowaRata, ZapiszDecyzje, Zobowiazanie67a
+from eliczydlo.moduly.ordynacja.dane_ulgi import RodzajUlgi
 from eliczydlo.moduly.rdzen import usluga_kontrahent, usluga_zapisy
 from eliczydlo.moduly.rdzen.dane_kontrahent import DodajKontrahenta
 from eliczydlo.moduly.rdzen.dane_zapisy import NowaWplata, RodzajWplaty
@@ -39,6 +42,7 @@ from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno, Okres
+from eliczydlo.silnik.transakcja import transakcja
 from eliczydlo.silnik.zegar import Zegar
 from eliczydlo.silnik.zobowiazanie import Zobowiazanie
 from tests.atrapy.kontekst import baza_testowa, kontekst_testowy
@@ -547,3 +551,125 @@ def test_storno_wyplaty_zostawia_wiersz_i_zdejmuje_sume(k: Kontekst) -> None:
     usluga_zrodlo.stornuj_wyplate(k, wynik.id, "pomyłka")
     assert usluga_zrodlo.suma_wyplat(k, kontrahent_id, okres) == Decimal("1900000")
     assert usluga_zrodlo.wyplaty_roku(k, WyplatyZrodla(rok=2026)).wiersze == ()
+
+
+# N09-3-11a: decyzja o ratach albo odroczeniu. Przykład jest z maja 2027, więc zegar i okres są z 2027 roku.
+def _k_2027(k: Kontekst) -> Kontekst:
+    """Kontekst z zegarem w czerwcu 2027 i okresem podatkowym od 1.04.2027, bo fixture `k` stoi w 2026 roku."""
+    k27 = replace(k, zegar=Zegar(datetime(2027, 6, 10, 12, 0, tzinfo=WARSZAWA)))
+    ksiegi_usluga.otworz_okres(
+        k27, OtworzOkres("2027", date(2027, 4, 1), date(2028, 3, 31), RodzajOkresu.ZWYKLY, None, None)
+    )
+    usluga_rok.opisz_rok(
+        k27,
+        OpiszRok(
+            rok=date(2027, 6, 1),
+            rodzaj_roku=RodzajRoku.ZWYKLY,
+            rodzaj_podatnika=RodzajPodatnika.ZWYKLY,
+            dzien_rozpoczecia=date(2026, 1, 1),
+            numer_roku=2,
+        ),
+    )
+    return k27
+
+
+def _odbiorca_2027(k: Kontekst) -> int:
+    kontrahent_id = _kontrahent(k)
+    # Certyfikat bez okresu ważności obowiązuje 12 miesięcy, więc na maj 2027 jest wydany w styczniu 2027.
+    usluga_rezydencja.zapisz(
+        k,
+        ZapiszRezydencje(
+            kontrahent_id=kontrahent_id,
+            osoba_id=None,
+            kraj="DE",
+            certyfikat_od=date(2027, 1, 15),
+            certyfikat_do=None,
+            zmiana_siedziby_od=None,
+        ),
+    )
+    return kontrahent_id
+
+
+def _decyzja_2027(k: Kontekst, kwota: str, dzien: date = date(2027, 6, 1)) -> int:
+    # Decyzja na podatek maja 2027 z jedną ratą na całą objętą kwotę, bez odsetek w racie.
+    return ordynacja_usluga.zapisz_decyzje(
+        k,
+        ZapiszDecyzje(
+            zobowiazanie=Zobowiazanie67a.CIT_ZRODLO,
+            okres="2027-05",
+            wspolnik_id=None,
+            rodzaj=RodzajUlgi.PODATEK,
+            wniosek=None,
+            data_decyzji=dzien,
+            doreczono=None,
+            kwota=Decimal(kwota),
+            oplata_prolongacyjna=None,
+            termin_pierwotny=date(2027, 6, 7),
+            raty=(NowaRata(nr=1, termin_podany=date(2027, 6, 7), kwota=Decimal(kwota)),),
+            uwagi=None,
+            osoba_id=None,
+        ),
+    )
+
+
+def _zobowiazanie_2027(k: Kontekst) -> Zobowiazanie:
+    zobowiazania = usluga_zrodlo.zobowiazania_zrodlo(k, Okres.rok(2027))
+    assert len(zobowiazania) == 1
+    return zobowiazania[0]
+
+
+def test_n09_3_11a_przyjecie_z_decyzja_10000_i_wplata_5000_zostawia_10000(k: Kontekst) -> None:
+    k27 = _k_2027(k)
+    kontrahent_id = _odbiorca_2027(k27)
+    _zapisz_odsetki(k27, kontrahent_id, date(2027, 5, 15), "200000", poza=Decimal("1900000"))
+    _decyzja_2027(k27, "10000")
+    _wplac(k27, date(2027, 6, 5), "2027-05", "5000")
+    zobowiazanie = _zobowiazanie_2027(k27)
+    assert zobowiazanie.kwota == Decimal("25000")
+    assert zobowiazanie.zostalo == Decimal("10000")
+    assert zobowiazanie.powod_braku_kwoty is None
+
+
+def test_n09_3_11a_przyjecie_bez_decyzji_wplata_5000_zostawia_20000(k: Kontekst) -> None:
+    k27 = _k_2027(k)
+    kontrahent_id = _odbiorca_2027(k27)
+    _zapisz_odsetki(k27, kontrahent_id, date(2027, 5, 15), "200000", poza=Decimal("1900000"))
+    _wplac(k27, date(2027, 6, 5), "2027-05", "5000")
+    zobowiazanie = _zobowiazanie_2027(k27)
+    assert zobowiazanie.kwota == Decimal("25000")
+    assert zobowiazanie.zostalo == Decimal("20000")
+
+
+def test_n09_3_11a_decyzja_obejmujaca_calosc_zeruje_zostalo_i_daje_dzien_wydania(k: Kontekst) -> None:
+    k27 = _k_2027(k)
+    kontrahent_id = _odbiorca_2027(k27)
+    _zapisz_odsetki(k27, kontrahent_id, date(2027, 5, 15), "200000", poza=Decimal("1900000"))
+    _decyzja_2027(k27, "25000", date(2027, 6, 1))
+    zobowiazanie = _zobowiazanie_2027(k27)
+    assert zobowiazanie.kwota == Decimal("25000")
+    assert zobowiazanie.zostalo == Decimal("0")
+    assert zobowiazanie.zalatwiono == date(2027, 6, 1)
+
+
+def test_n09_3_11a_rata_bez_podzialu_daje_zostalo_none_z_powodem(k: Kontekst) -> None:
+    k27 = _k_2027(k)
+    kontrahent_id = _odbiorca_2027(k27)
+    _zapisz_odsetki(k27, kontrahent_id, date(2027, 5, 15), "200000", poza=Decimal("1900000"))
+    # Rata bez `w_tym_odsetki` to rata przeniesiona bez podziału, więc jej część w podatku nie jest znana.
+    with transakcja(k27.conn):
+        kursor = k27.conn.execute(
+            "INSERT INTO decyzja_organu (zobowiazanie, okres, rodzaj, data_decyzji, kwota_gr, termin_pierwotny, utworzono) "
+            "VALUES ('cit-zrodlo', '2027-05', 'podatek', '2027-06-01', 2500000, '2027-06-07', '2027-06-01T12:00:00')"
+        )
+        decyzja_id = int(kursor.lastrowid or 0)
+        k27.conn.execute(
+            "INSERT INTO rata (decyzja_organu_id, nr, termin_podany, termin, kwota_gr, w_tym_odsetki_gr, utworzono) "
+            "VALUES (?, 1, '2027-06-07', '2027-06-07', 2500000, NULL, '2027-06-01T12:00:00')",
+            (decyzja_id,),
+        )
+    zobowiazanie = _zobowiazanie_2027(k27)
+    assert zobowiazanie.kwota == Decimal("25000")
+    assert zobowiazanie.zostalo is None
+    assert zobowiazanie.zalatwiono is None
+    assert zobowiazanie.powod_braku_kwoty is not None
+    assert zobowiazanie.powod_braku_kwoty.kod == "ordynacja.podzial_raty_nieznany"

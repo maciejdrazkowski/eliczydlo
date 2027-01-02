@@ -24,7 +24,7 @@ from eliczydlo.moduly.cit.dane_cfc_podatek import (
 )
 from eliczydlo.moduly.cit.podstawy import OD_ROKU_PODATKOWEGO
 from eliczydlo.moduly.cit.reguly_cfc import WYBOR_CFC
-from eliczydlo.moduly.cit.reguly_cfc_podatek import KLUCZ_TERMINU_ZEZNANIA, WYBOR_PODATEK_CFC
+from eliczydlo.moduly.cit.reguly_cfc_podatek import KLUCZ_TERMINU_ZEZNANIA, KOD_ROK_POWSTANIA, WYBOR_PODATEK_CFC
 from eliczydlo.moduly.cit.usluga_cfc import KOD_NIEZNANA, jednostki_cfc
 from eliczydlo.moduly.cit.usluga_rok import rok_podatkowy
 from eliczydlo.moduly.ordynacja import usluga_zaliczenie
@@ -80,8 +80,18 @@ def podatek_cfc_roku(k: Kontekst, rok: Okres) -> tuple[Obliczenie, ...]:
 
 
 def zapisz_nieodliczone(k: Kontekst, p: ZapiszNieodliczoneCfc) -> WynikZapisuCfc:
+    if p.rok_powstania > p.rok_stanu:
+        raise Odmowa(
+            kod=KOD_ROK_POWSTANIA,
+            komunikat="Rok powstania kwoty jest późniejszy niż rok, po którym kwota została.",
+            co_dalej="Popraw rok powstania albo rok stanu.",
+            pole="rok_powstania",
+        )
     with transakcja(k.conn):
-        wpis = rdzen_zapisy.wpisz_kwote(k, RODZAJ_NIEODLICZONE, p.jednostka, p.rok_powstania, p.kwota, ZRODLO_ZAPISU)
+        wpis = rdzen_zapisy.wpisz_kwote(
+            k, RODZAJ_NIEODLICZONE, _kod_nieodliczonej(p.rok_powstania, p.jednostka.strip()),
+            Okres.rok(p.rok_stanu), p.kwota, ZRODLO_ZAPISU,
+        )
     return WynikZapisuCfc(wpis, f"Zapisano nieodliczoną kwotę {kwota_tekst(p.kwota)} zł.")
 
 
@@ -300,14 +310,17 @@ def _dane(k: Kontekst, jednostka: JednostkaCfc, punkt: int) -> DanePodatkuCfc:
 
 
 def _nieodliczone_z_lat(k: Kontekst, jednostka: JednostkaCfc) -> tuple[KwotaZLat, ...]:
-    # Kwoty z pięciu lat poprzedzających rok podatkowy. Starsze zostają w bazie, ale nie wchodzą w obliczenie, ust. 5.
-    rok = jednostka.rok.od.year
-    okres = Okres(date(rok - 5, 1, 1), date(rok - 1, 12, 31))
-    return tuple(
-        KwotaZLat(rok_powstania_do=kwota.okres.do, kwota=kwota.kwota, lat_minelo=rok - kwota.okres.od.year)
-        for kwota in rdzen_zapisy.kwoty_wpisane(k, RODZAJ_NIEODLICZONE, okres)
-        if kwota.kod == jednostka.nazwa
-    )
+    # Rok N czyta tylko wpisy po roku N-1, więc ponowne liczenie roku nie zależy od późniejszych zapisów.
+    wpisy = rdzen_zapisy.kwoty_wpisane(k, RODZAJ_NIEODLICZONE, Okres.rok(jednostka.rok.do.year - 1))
+    lata: dict[int, KwotaZLat] = {}
+    for wpis in wpisy:
+        rok_powstania, nazwa = _rozbij_kod(wpis.kod)
+        if nazwa != jednostka.nazwa:
+            continue
+        if rok_powstania in lata:
+            raise ValueError("Dwa wpisy tej samej kwoty CFC po tym samym roku. To błąd programu.")
+        lata[rok_powstania] = KwotaZLat(rok_powstania=rok_powstania, kwota=wpis.kwota)
+    return tuple(lata[rok] for rok in sorted(lata))
 
 
 def _zobowiazanie(r: _Rozliczenie) -> Zobowiazanie:
@@ -337,3 +350,15 @@ def _zobowiazanie(r: _Rozliczenie) -> Zobowiazanie:
 def _okres(jednostka_id: int) -> str:
     # Każda jednostka ma własne zeznanie, więc okres złożenia to numer jednostki, nie rok.
     return f"cfc:{jednostka_id}"
+
+
+def _kod_nieodliczonej(rok_powstania: int, nazwa: str) -> str:
+    # Rok powstania idzie przed dwukropkiem, a nazwa jednostki za nim, więc każda nazwa, także z dwukropkiem, rozbija się jednoznacznie.
+    return f"{rok_powstania}:{nazwa}"
+
+
+def _rozbij_kod(kod: str) -> tuple[int, str]:
+    rok, dwukropek, nazwa = kod.partition(":")
+    if not dwukropek or not rok.isdigit():
+        raise ValueError("Kod nieodliczonej kwoty CFC nie ma roku powstania. To błąd programu.")
+    return int(rok), nazwa

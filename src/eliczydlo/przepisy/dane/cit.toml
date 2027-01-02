@@ -840,7 +840,7 @@ od = 2026-01-01
 od_rodzaj = "wprowadzony"
 od_podstawa = { eli = "DU/2026/1371", jednostka = "art. 4 ust. 2" }
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 11t ust. 2c" }, { eli = "DU/1992/86", jednostka = "art. 11t ust. 4" }, { eli = "DU/1991/350", jednostka = "art. 23zf ust. 2c" }, { eli = "DU/1991/350", jednostka = "art. 23zf ust. 4" }, { eli = "DU/2026/1371", jednostka = "art. 4 ust. 2" }]
-zbior = ["S2b-164", "S2b-183"]
+zbior = ["S2b-164"]
 
 # Dokumentacja cen transferowych, JDG i spółka cywilna, art. 23w do 23ze ustawy o PIT. Stan prawny tekstu DU/2026/592 od 1.04.2026.
 [[tabela]]
@@ -2544,3 +2544,54 @@ odczytano_z = "DU/2026/554"
 wartosc = "2000"
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 26b ust. 6" }]
 zbior = ["S2b-139"]
+
+[[fakt]]
+klucz = "cit.kapital_wlasny_dodatek"
+nazwa = "Dodatek do stopy referencyjnej NBP przy koszcie dopłat i zysku zatrzymanego, CIT"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 15cb ust. 1 ustawy o CIT (1 punkt procentowy)"
+
+# Stan prawny najstarszego przeczytanego tekstu DU/2025/278 (t.j. 17.01.2025).
+[[fakt.wersja]]
+od = 2025-01-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/278"
+wartosc = "0.01"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 15cb ust. 1" }]
+zbior = ["S2b-093"]
+
+[[fakt]]
+klucz = "cit.kapital_wlasny_limit"
+nazwa = "Łączny limit kosztu dopłat i zysku zatrzymanego w roku, CIT"
+jednostka = "ZL"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 15cb ust. 3 ustawy o CIT (250 000 zł)"
+
+# Stan prawny najstarszego przeczytanego tekstu DU/2025/278 (t.j. 17.01.2025).
+[[fakt.wersja]]
+od = 2025-01-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/278"
+wartosc = "250000"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 15cb ust. 3" }]
+zbior = ["S2b-094"]
+
+[[fakt]]
+klucz = "cit.kapital_wlasny_lata"
+nazwa = "Liczba lat od końca roku wniesienia, po których zwrot nie cofa kosztu, CIT"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 15cb ust. 5 ustawy o CIT (3 lata)"
+
+# Stan prawny najstarszego przeczytanego tekstu DU/2025/278 (t.j. 17.01.2025).
+[[fakt.wersja]]
+od = 2025-01-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/278"
+wartosc = "3"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 15cb ust. 5" }]
+zbior = ["S2b-094"]

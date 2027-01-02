@@ -8,6 +8,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import datetime
 
+from eliczydlo.moduly.rdzen import baza_dokumenty
 from eliczydlo.moduly.rdzen.dane_duplikaty import Rozstrzygniecie, WierszRozstrzygniecia
 from eliczydlo.silnik.baza.zapis import cofnij as cofnij_wiersz
 from eliczydlo.silnik.baza.zapis import dodaj_zapis
@@ -28,6 +29,12 @@ def _wiersz(wiersz: _Wiersz) -> WierszRozstrzygniecia:
         rozstrzygniecie=Rozstrzygniecie(rozstrzygniecie),
         utworzono=datetime.fromisoformat(utworzono),
     )
+
+
+def czynne_id_dokumentow(conn: sqlite3.Connection) -> tuple[int, ...]:
+    """Numery wszystkich czynnych dokumentów, także UPO. Czynność bierze z definicji `baza_dokumenty.czynny`."""
+    wiersze: list[tuple[int]] = conn.execute("SELECT id FROM dokument WHERE wycofano IS NULL ORDER BY id").fetchall()
+    return tuple(dokument_id for (dokument_id,) in wiersze if baza_dokumenty.czynny(conn, dokument_id) is not None)
 
 
 def czynne(conn: sqlite3.Connection) -> tuple[WierszRozstrzygniecia, ...]:

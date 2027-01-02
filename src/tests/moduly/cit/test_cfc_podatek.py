@@ -23,7 +23,12 @@ from eliczydlo.moduly.cit.dane_cfc import (
     PokazCfc,
     ZapiszCfc,
 )
-from eliczydlo.moduly.cit.dane_cfc_podatek import DanePodatkuCfc, KwotaZLat, OdnotujZeznanieCfc
+from eliczydlo.moduly.cit.dane_cfc_podatek import (
+    DanePodatkuCfc,
+    KwotaZLat,
+    OdnotujZeznanieCfc,
+    ZapiszNieodliczoneCfc,
+)
 from eliczydlo.moduly.cit.reguly_cfc_podatek import WYBOR_PODATEK_CFC
 from eliczydlo.moduly.cit.dane import OpiszRok, RodzajPodatnika, RodzajRoku
 from eliczydlo.moduly.ksiegi import usluga as ksiegi_usluga
@@ -108,7 +113,7 @@ def test_cp_02_podstawa_zaokraglona_w_dol() -> None:
 # CP-03: dochód 300 000, udział 0,6, dywidenda 20 000, z lat 10 000 (5 lat). Podatek 28 500.
 def test_cp_03_odliczenia_dywidenda_i_kwota_z_5_lat() -> None:
     obl = _podatek(
-        _dane(dywidenda=Decimal("20000"), nieodliczone_z_lat=(KwotaZLat(date(2021, 12, 31), Decimal("10000"), 5),)),
+        _dane(dywidenda=Decimal("20000"), nieodliczone_z_lat=(KwotaZLat(2021, Decimal("10000")),)),
     )
     assert _kwota(obl, "podatek") == Decimal("28500")
 
@@ -212,7 +217,7 @@ def test_cp_16_bez_wymiany_bez_wykazania_cały_zysk() -> None:
 # CP-17: jak CP-03, kwota z lat sprzed 6 lat nie odlicza się. 160 000 x 19 % = 30 400.
 def test_cp_17_kwota_sprzed_6_lat_nie_odlicza_sie() -> None:
     obl = _podatek(
-        _dane(dywidenda=Decimal("20000"), nieodliczone_z_lat=(KwotaZLat(date(2020, 12, 31), Decimal("10000"), 6),)),
+        _dane(dywidenda=Decimal("20000"), nieodliczone_z_lat=(KwotaZLat(2020, Decimal("10000")),)),
     )
     assert _kwota(obl, "podatek") == Decimal("30400")
 
@@ -240,6 +245,57 @@ def test_cp_20_zero_podatnikow_to_odmowa() -> None:
     with pytest.raises(Odmowa) as blad:
         _podatek(_dane(liczba_podatnikow=0))
     assert blad.value.kod == "cit.cfc_podatnicy"
+
+
+def _oblicz(rok: int = 2026, **zmiany: object) -> Obliczenie:
+    # Jednostka z pełnym udziałem: podstawa to dochód, bo udział 1 i cały rok.
+    dane = _dane(udzial_w_zysku=Decimal("1"), koniec_roku=date(rok, 12, 31), **zmiany)
+    return _podatek(dane)
+
+
+# Odliczenia: najpierw kwoty z lat ubiegłych od najstarszej, potem dywidenda. Reszta z lat ubiegłych zostaje osobno.
+def test_stara_kwota_odliczona_przed_biezacymi_reszta_zostaje_dla_roku_powstania() -> None:
+    obl = _oblicz(dochod=Decimal("40000"), dywidenda=Decimal("10000"),
+                  nieodliczone_z_lat=(KwotaZLat(2025, Decimal("50000")),))
+    assert _kwota(obl, "odliczenie.2025.wziete") == Decimal("40000")
+    assert _kwota(obl, "odliczenie.biezace.wziete") == Decimal("0")
+    assert _kwota(obl, "nieodliczone.2025") == Decimal("10000")
+    assert _kwota(obl, "nieodliczone") == Decimal("10000")
+    assert _kwota(obl, "podstawa") == Decimal("0")
+    assert _kwota(obl, "podatek") == Decimal("0")
+
+
+# Dwa kolejne lata: stan po pierwszym roku, czyli reszta z 2025 i nieodliczone z 2026, daje odliczenia w drugim roku.
+def test_dwa_kolejne_lata_czesciowe_zuzycie_starej_kwoty() -> None:
+    pierwszy = _oblicz(2026, dochod=Decimal("40000"), dywidenda=Decimal("10000"),
+                       nieodliczone_z_lat=(KwotaZLat(2025, Decimal("50000")),))
+    stan = (
+        KwotaZLat(2025, _kwota(pierwszy, "nieodliczone.2025")),
+        KwotaZLat(2026, _kwota(pierwszy, "nieodliczone")),
+    )
+    drugi = _oblicz(2027, dochod=Decimal("15000"), nieodliczone_z_lat=stan)
+    # Z 2025 zostało 10 000 i zjada całe 10 000 z dochodu, z 2026 zostaje 5 000 ponad dochód.
+    assert _kwota(drugi, "odliczenie.2025.wziete") == Decimal("10000")
+    assert _kwota(drugi, "odliczenie.2026.wziete") == Decimal("5000")
+    assert _kwota(drugi, "nieodliczone.2026") == Decimal("5000")
+    assert _kwota(drugi, "nieodliczone.2025") == Decimal("0")
+    assert _kwota(drugi, "podstawa") == Decimal("0")
+
+
+# Granica: kwota z 2021 odlicza się w 2026 (piąty rok), w 2027 (szósty rok) już nie i nie wchodzi do wyniku.
+@pytest.mark.parametrize(
+    ("rok", "podstawa", "podatek", "ma_reszte"),
+    [
+        (2026, Decimal("95000"), Decimal("18050"), True),
+        (2027, Decimal("100000"), Decimal("19000"), False),
+    ],
+)
+def test_granica_piatego_i_szostego_roku(rok: int, podstawa: Decimal, podatek: Decimal, ma_reszte: bool) -> None:
+    obl = _oblicz(rok, dochod=Decimal("100000"), nieodliczone_z_lat=(KwotaZLat(2021, Decimal("5000")),))
+    assert _kwota(obl, "podstawa") == podstawa
+    assert _kwota(obl, "podatek") == podatek
+    klucze = {kwota.klucz for kwota in obl.kwoty}
+    assert ("nieodliczone.2021" in klucze) is ma_reszte
 
 
 # Usługa: dwie jednostki w roku, wpłaty rodzaju `cit_cfc` przydzielają się w kolejności numeru, nadwyżka osobno.
@@ -316,13 +372,15 @@ def _podatek_jednostki(**zmiany: object) -> KwotyPodatkuCfc:
     return replace(baza, **zmiany)
 
 
-def _zapisz_jednostke(k: Kontekst, nazwa: str, dochod: Decimal, podatek: KwotyPodatkuCfc | None = None) -> int:
+def _zapisz_jednostke(
+    k: Kontekst, nazwa: str, dochod: Decimal, podatek: KwotyPodatkuCfc | None = None, rok: int = 2026,
+) -> int:
     return usluga_cfc.zapisz_cfc(
         k,
         ZapiszCfc(
             nazwa=nazwa,
             kraj="Niemcy",
-            rok=Okres(date(2026, 1, 1), date(2026, 12, 31)),
+            rok=Okres(date(rok, 1, 1), date(rok, 12, 31)),
             status=_status(dochod),
             podatek=podatek if podatek is not None else _podatek_jednostki(),
         ),
@@ -407,6 +465,75 @@ def test_zobowiazanie_bez_zlozenia_nie_jest_zalatwione(k: Kontekst) -> None:
 
     assert pozycje[0].zostalo == Decimal("0")
     assert pozycje[0].zalatwiono is None
+
+
+def _rok(rok: int) -> Okres:
+    return Okres(date(rok, 1, 1), date(rok, 12, 31))
+
+
+def _jedyne(obliczenia: tuple[Obliczenie, ...]) -> Obliczenie:
+    assert len(obliczenia) == 1
+    return obliczenia[0]
+
+
+def test_ponowne_liczenie_roku_nie_zalezy_od_pozniejszych_zapisow(k: Kontekst) -> None:
+    _zapisz_jednostke(
+        k, "Alfa Sp. z o.o.", Decimal("40000"), _podatek_jednostki(udzial_w_zysku=Decimal("1"), dywidenda=Decimal("10000")),
+    )
+    usluga_cfc_podatek.zapisz_nieodliczone(
+        k, ZapiszNieodliczoneCfc("Alfa Sp. z o.o.", rok_stanu=2025, rok_powstania=2025, kwota=Decimal("50000")),
+    )
+    pierwszy = _jedyne(usluga_cfc_podatek.podatek_cfc_roku(k, _rok(2026)))
+    assert _kwota(pierwszy, "nieodliczone.2025") == Decimal("10000")
+    # Stan po 2026: z 2025 zostało 10 000, a z 2026 nieodliczone 10 000.
+    usluga_cfc_podatek.zapisz_nieodliczone(
+        k, ZapiszNieodliczoneCfc("Alfa Sp. z o.o.", rok_stanu=2026, rok_powstania=2025, kwota=Decimal("10000")),
+    )
+    usluga_cfc_podatek.zapisz_nieodliczone(
+        k, ZapiszNieodliczoneCfc("Alfa Sp. z o.o.", rok_stanu=2026, rok_powstania=2026, kwota=Decimal("10000")),
+    )
+    _zapisz_jednostke(
+        k, "Alfa Sp. z o.o.", Decimal("15000"), _podatek_jednostki(udzial_w_zysku=Decimal("1")), rok=2027,
+    )
+    drugi = _jedyne(usluga_cfc_podatek.podatek_cfc_roku(k, _rok(2027)))
+    assert _kwota(drugi, "nieodliczone.2026") == Decimal("5000")
+    # Zapis stanu po 2027 nie zmienia 2026, bo rok 2026 czyta tylko stan po 2025.
+    usluga_cfc_podatek.zapisz_nieodliczone(
+        k, ZapiszNieodliczoneCfc("Alfa Sp. z o.o.", rok_stanu=2027, rok_powstania=2026, kwota=Decimal("5000")),
+    )
+    usluga_cfc_podatek.zapisz_nieodliczone(
+        k, ZapiszNieodliczoneCfc("Alfa Sp. z o.o.", rok_stanu=2027, rok_powstania=2027, kwota=Decimal("999")),
+    )
+    ponownie = _jedyne(usluga_cfc_podatek.podatek_cfc_roku(k, _rok(2026)))
+    assert _kwota(ponownie, "nieodliczone.2025") == _kwota(pierwszy, "nieodliczone.2025")
+    assert _kwota(ponownie, "nieodliczone") == _kwota(pierwszy, "nieodliczone")
+    assert _kwota(ponownie, "podstawa") == Decimal("0")
+    assert _kwota(ponownie, "podatek") == Decimal("0")
+
+
+def test_nazwa_z_dwukropkiem_nie_miesza_kwot_innej_jednostki(k: Kontekst) -> None:
+    _zapisz_jednostke(k, "Alfa Sp. z o.o.", Decimal("5000"), _podatek_jednostki(udzial_w_zysku=Decimal("1")))
+    _zapisz_jednostke(k, "Beta: Sp. z o.o.", Decimal("40000"), _podatek_jednostki(udzial_w_zysku=Decimal("1")))
+    usluga_cfc_podatek.zapisz_nieodliczone(
+        k, ZapiszNieodliczoneCfc("Alfa Sp. z o.o.", rok_stanu=2025, rok_powstania=2025, kwota=Decimal("7000")),
+    )
+    usluga_cfc_podatek.zapisz_nieodliczone(
+        k, ZapiszNieodliczoneCfc("Beta: Sp. z o.o.", rok_stanu=2025, rok_powstania=2025, kwota=Decimal("10000")),
+    )
+    alfa, beta = usluga_cfc_podatek.podatek_cfc_roku(k, _rok(2026))
+    # Alfa ma 5 000 dochodu, więc 2 000 zostaje. Beta ma 10 000 z 2025 w całości, a z cudzej kwoty nic nie wchodzi.
+    assert _kwota(alfa, "nieodliczone.2025") == Decimal("2000")
+    assert _kwota(beta, "odliczenie.2025.wziete") == Decimal("10000")
+    assert _kwota(beta, "nieodliczone.2025") == Decimal("0")
+
+
+def test_rok_powstania_pozniejszy_niz_rok_stanu_to_odmowa(k: Kontekst) -> None:
+    with pytest.raises(Odmowa) as blad:
+        usluga_cfc_podatek.zapisz_nieodliczone(
+            k, ZapiszNieodliczoneCfc("Alfa Sp. z o.o.", rok_stanu=2025, rok_powstania=2026, kwota=Decimal("1")),
+        )
+    assert blad.value.kod == "cit.cfc_rok_powstania"
+    assert blad.value.pole == "rok_powstania"
 
 
 def test_ck_01_podatek_zero_zostaje_na_liscie_z_kwota_zero(k: Kontekst) -> None:

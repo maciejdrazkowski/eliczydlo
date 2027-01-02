@@ -288,7 +288,6 @@ CIT_15CB_4 = Podstawa("DU/1992/86", "art. 15cb ust. 4")
 CIT_15CB_5 = Podstawa("DU/1992/86", "art. 15cb ust. 5")
 CIT_15CB_7 = Podstawa("DU/1992/86", "art. 15cb ust. 7")
 CIT_15CB_8 = Podstawa("DU/1992/86", "art. 15cb ust. 8")
-CIT_15CB_9 = Podstawa("DU/1992/86", "art. 15cb ust. 9")
 CIT_15CB_10 = Podstawa("DU/1992/86", "art. 15cb ust. 10")
 
 # Wydatki niestanowiące kosztów, art. 16 ust. 1. Każdy punkt ma własną stałą, bo kategorie NKUP cytują je osobno.

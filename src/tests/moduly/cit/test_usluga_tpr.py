@@ -15,7 +15,12 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.moduly.cit import usluga_dokumentacja_tp, usluga_tpr
-from eliczydlo.moduly.cit.dane_dokumentacja_tp import DodajTransakcjeTp, RodzajTransakcji, StronaTransakcji, ZapiszDaneDokumentacjiTp
+from eliczydlo.moduly.cit.dane_dokumentacja_tp import (
+    DodajTransakcjeTp,
+    RodzajTransakcji,
+    StronaTransakcji,
+    ZapiszDaneDokumentacjiTp,
+)
 from eliczydlo.moduly.cit.dane_tpr import CofnijZlozenieTpr, OdnotujTpr, PokazTpr, ZapiszWielkoscTpr
 from eliczydlo.moduly.rdzen import usluga_zlozenia
 from eliczydlo.moduly.rdzen.dane_zlozenia import KanalZlozenia, NoweZlozenie, StatusZlozenia, ZrodloZlozenia

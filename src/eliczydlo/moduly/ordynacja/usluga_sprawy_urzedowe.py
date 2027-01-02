@@ -10,7 +10,6 @@ from datetime import date
 from eliczydlo.moduly.ordynacja import (
     usluga_decyzja,
     usluga_interpretacja,
-    usluga_kontrola_kas,
     usluga_mdr,
     usluga_pelnomocnictwo,
     usluga_pisma,
@@ -24,12 +23,12 @@ from eliczydlo.moduly.ordynacja.dane_pisma import StanPisma
 from eliczydlo.moduly.ordynacja.dane_postepowania import PokazPostepowania, Postepowanie, RodzajPostepowania
 from eliczydlo.moduly.ordynacja.dane_sprawy_urzedowe import (
     CzynnoscSprawy,
+    LiczbaRodzaju,
     NieSprawdzonyRodzaj,
     PokazSprawyUrzedowe,
     RodzajSprawy,
     SprawaUrzedowa,
     StanSprawy,
-    LiczbaRodzaju,
     WynikSprawUrzedowych,
 )
 from eliczydlo.moduly.ordynacja.dane_ulgi import RodzajUlgi
@@ -76,8 +75,6 @@ def _data(dzien: date) -> str:
 
 
 def _okres_tekst(okres: Okres) -> str:
-    if okres == Okres.rok(okres.od.year):
-        return f"rok {okres.od.year}"
     return f"od {_data(okres.od)} do {_data(okres.do)}"
 
 
@@ -87,14 +84,14 @@ def _stan(
     dzis: date,
     *,
     do_uzupelnienia: bool = False,
-    moze_po_terminie: bool = True,
+    po_terminie_mozliwe: bool = True,
 ) -> StanSprawy:
-    # Kolejność jak w opisie: sprawa zamknięta nie dostaje ostrzeżeń, a pismo bez dnia doręczenia nie jest jeszcze po terminie.
+    # Sprawa zamknięta nie dostaje ostrzeżeń. Pismo bez dnia doręczenia czeka na uzupełnienie, zanim można ocenić termin.
     if not otwarta:
         return StanSprawy.ZAKONCZONA
     if do_uzupelnienia:
         return StanSprawy.DO_UZUPELNIENIA
-    if moze_po_terminie and termin is not None and termin < dzis:
+    if po_terminie_mozliwe and termin is not None and termin < dzis:
         return StanSprawy.PO_TERMINIE
     return StanSprawy.OTWARTA
 
@@ -152,18 +149,13 @@ def _z_pisma(pismo: StanPisma, dzis: date) -> SprawaUrzedowa:
 
 def _postepowania(k: Kontekst, dzis: date) -> _Zebrane:
     lista = usluga_postepowania.lista_postepowan(k, PokazPostepowania())
-    return _Zebrane(tuple(_z_postepowania(k, wpis, dzis) for wpis in lista.wiersze), lista.uwagi)
+    return _Zebrane(tuple(_z_postepowania(wpis, dzis) for wpis in lista.wiersze), lista.uwagi)
 
 
-def _z_postepowania(k: Kontekst, wpis: Postepowanie, dzis: date) -> SprawaUrzedowa:
+def _z_postepowania(wpis: Postepowanie, dzis: date) -> SprawaUrzedowa:
     otwarta = wpis.zakonczono is None
     czynnosci = [
-        CzynnoscSprawy(
-            "ordynacja.postepowanie_zakoncz",
-            "Zakończ",
-            "postepowanie_id",
-            "" if otwarta else _ZAKONCZONA,
-        ),
+        CzynnoscSprawy("ordynacja.postepowanie_zakoncz", "Zakończ", "postepowanie_id", "" if otwarta else _ZAKONCZONA),
         CzynnoscSprawy("ordynacja.postepowanie_wznow", "Wznów", "postepowanie_id", _TRWA if otwarta else ""),
         CzynnoscSprawy(
             "ordynacja.postepowanie_doreczenie",
@@ -173,8 +165,8 @@ def _z_postepowania(k: Kontekst, wpis: Postepowanie, dzis: date) -> SprawaUrzedo
         ),
         CzynnoscSprawy("ordynacja.postepowanie_wycofaj", "Wycofaj", "postepowanie_id", ""),
     ]
-    # Kontrola celno-skarbowa nie jest na tej liście, więc przy tym samym podatku i okresie wiersz tylko odsyła do niej.
-    if usluga_kontrola_kas.kontrole_kas(k, wpis.podatek, wpis.okres):
+    # Odnośnik prowadzi do kontroli celno-skarbowych, więc dotyczy tylko kontroli podatkowej, a nie postępowania.
+    if wpis.rodzaj is RodzajPostepowania.KONTROLA:
         czynnosci.append(CzynnoscSprawy("ordynacja.kontrole_kas", "Kontrola celno-skarbowa", "", ""))
     return SprawaUrzedowa(
         id=0,
@@ -227,7 +219,7 @@ def _interpretacje(k: Kontekst, dzis: date) -> _Zebrane:
 
 
 def _z_interpretacji(wniosek: InterpretacjaNaLiscie, dzis: date) -> SprawaUrzedowa:
-    # Termin wydania liczy się tylko przy wniosku, na który organ jeszcze nie wydał odpowiedzi.
+    # Termin wydania liczy się tylko dla wniosku, na który organ jeszcze nie wydał interpretacji.
     termin = wniosek.wydac_do if wniosek.wydano is None else None
     zamknieta = "" if wniosek.otwarta else _ZAKONCZONA
     return SprawaUrzedowa(
@@ -270,7 +262,12 @@ def _z_schematu(schemat: StanMdr, dzis: date) -> SprawaUrzedowa:
         termin=termin,
         otwarta=otwarta,
         czynnosci=(
-            CzynnoscSprawy("ordynacja.mdr_przekazano", "Zapisz dzień przekazania", "id", _PRZEKAZANA if przekazano else ""),
+            CzynnoscSprawy(
+                "ordynacja.mdr_przekazano",
+                "Zapisz dzień przekazania",
+                "id",
+                _PRZEKAZANA if przekazano else "",
+            ),
             CzynnoscSprawy(
                 "ordynacja.mdr_potwierdzenie",
                 "Zapisz potwierdzenie",
@@ -283,13 +280,19 @@ def _z_schematu(schemat: StanMdr, dzis: date) -> SprawaUrzedowa:
                 "id",
                 "" if przekazano else _NIE_PRZEKAZANA,
             ),
-            CzynnoscSprawy("ordynacja.mdr_wycofaj", "Wycofaj", "id", _PRZEKAZANA if przekazano else ""),
+            CzynnoscSprawy(
+                "ordynacja.mdr_wycofaj",
+                "Wycofaj",
+                "id",
+                _PRZEKAZANA if przekazano else "",
+            ),
         ),
     )
 
 
 def _pelnomocnictwa(k: Kontekst, dzis: date) -> _Zebrane:
-    return _Zebrane(tuple(_z_pelnomocnictwa(pelnomocnictwo, dzis) for pelnomocnictwo in usluga_pelnomocnictwo.pelnomocnictwa(k, dzis)))
+    czynne = usluga_pelnomocnictwo.pelnomocnictwa(k, dzis)
+    return _Zebrane(tuple(_z_pelnomocnictwa(pelnomocnictwo, dzis) for pelnomocnictwo in czynne))
 
 
 def _z_pelnomocnictwa(pelnomocnictwo: Pelnomocnictwo, dzis: date) -> SprawaUrzedowa:
@@ -301,7 +304,7 @@ def _z_pelnomocnictwa(pelnomocnictwo: Pelnomocnictwo, dzis: date) -> SprawaUrzed
         organ="",
         znak="",
         opis=f"{pelnomocnictwo.pelnomocnik}, {pelnomocnictwo.zakres}",
-        stan=_stan(True, pelnomocnictwo.skutek_do, dzis, moze_po_terminie=False),
+        stan=_stan(True, pelnomocnictwo.skutek_do, dzis, po_terminie_mozliwe=False),
         termin=pelnomocnictwo.skutek_do,
         otwarta=True,
         czynnosci=(
@@ -313,7 +316,7 @@ def _z_pelnomocnictwa(pelnomocnictwo: Pelnomocnictwo, dzis: date) -> SprawaUrzed
 
 def sprawy_urzedowe(k: Kontekst, p: PokazSprawyUrzedowe) -> WynikSprawUrzedowych:
     dzis = k.zegar.dzis()
-    # Kolejność jak w tabeli rodzajów; każde źródło woła się tu raz.
+    # Kolejność jak w rodzajach sprawy; każde źródło woła się tu dokładnie raz.
     zrodla: tuple[tuple[RodzajSprawy, Callable[[], _Zebrane]], ...] = (
         (RodzajSprawy.PISMO, lambda: _pisma(k, dzis)),
         (RodzajSprawy.KONTROLA, lambda: _postepowania(k, dzis)),

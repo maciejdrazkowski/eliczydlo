@@ -17,6 +17,7 @@ import os
 import re
 import shlex
 import sys
+import tomllib
 import traceback
 import types
 import typing
@@ -40,6 +41,7 @@ from eliczydlo.operacje.deklaracja import (
     sprawdz_plik,
     typy_pol,
 )
+from eliczydlo.operacje.posrednik import ustaw_posrednika
 from eliczydlo.operacje.srodowisko import KOD_BRAK_CONFIGU, srodowisko_programu
 from eliczydlo.operacje.wejscie_danych import teksty_z_json, z_tekstow
 from eliczydlo.operacje.wykonanie import (
@@ -249,7 +251,14 @@ def main(argv: list[str], sr: Srodowisko | None = None) -> int:
     if modul == SPIS_MODUL:
         return _spis(srodowisko.rejestr, _flaga_json(ns))
     if modul == ZADANIA_POLECENIE:
-        return zadania.uruchom(tuple(_sciezki(ns, "config")), srodowisko)
+        configi = tuple(_sciezki(ns, "config"))
+        # Zadania idą do KSeF i Drive, więc bez pośrednika nie startują wcale.
+        try:
+            for zrodlo in sorted({_zrodlo_sekretow(config) for config in configi}):
+                ustaw_posrednika(zrodlo, os.environ, wymagany=True)
+        except Odmowa as odmowa:
+            return _odmowa_wejscia((odmowa.opis(),), False)
+        return zadania.uruchom(configi, srodowisko)
     if modul == ZDALNIE_POLECENIE:
         return _zdalnie(srodowisko, ns)
     if modul == MCP_POLECENIE:
@@ -329,6 +338,9 @@ def _uruchom[D: DataclassInstance, W, R, P](
             ),
             json_wyj,
         )
+    # Operacja SIEC idzie do urzędu przez pośrednika, więc bez hasła odmawia przed dotknięciem danych.
+    zrodlo = "" if config is None else _zrodlo_sekretow(config)
+    ustaw_posrednika(zrodlo, os.environ, wymagany=op.skutek is Skutek.SIEC)
     zapisz_do = _sciezka(ns, "zapisz_do")
     if isinstance(op.wynik, WynikPlik) and zapisz_do is None:
         return _odmowa_wejscia(
@@ -943,6 +955,23 @@ def _lista_opcji(ns: argparse.Namespace, nazwa: str) -> list[str]:
 def _flaga_wlaczona(ns: argparse.Namespace, nazwa: str) -> bool:
     wartosc: object = getattr(ns, nazwa, False)
     return wartosc is True
+
+
+def _zrodlo_sekretow(config: Path) -> str:
+    """Wartość `[sekrety] zrodlo` z configu firmy. Pusty tekst znaczy brak pośrednika.
+
+    Brak pliku albo sekcji daje pusty tekst, tak samo jak źródło inne niż systemd. Zepsuty TOML też daje pusty
+    tekst, bo jego błąd zgłosi operacja, która config czyta. Tu nie ma po co go powtarzać.
+    """
+    if not config.is_file():
+        return ""
+    try:
+        dane = tomllib.loads(config.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError:
+        return ""
+    sekcja: object = dane.get("sekrety")
+    zrodlo: object = sekcja.get("zrodlo") if isinstance(sekcja, dict) else None
+    return zrodlo if isinstance(zrodlo, str) else ""
 
 
 def _flaga_json(ns: argparse.Namespace) -> bool:

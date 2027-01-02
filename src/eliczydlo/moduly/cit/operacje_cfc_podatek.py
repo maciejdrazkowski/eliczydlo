@@ -60,12 +60,13 @@ OPERACJE_CFC_PODATEK: tuple[OperacjaPodatkuCfc, ...] = (
     Operacja(
         klucz="cit.cfc_nieodliczone_zapisz",
         nazwa="Zapisz nieodliczoną kwotę CFC",
-        opis="Zapisuje kwotę odliczeń CFC, która nie weszła w podatek roku. Odlicza się ją w pięciu kolejnych latach.",
+        opis="Zapisuje kwotę CFC nieodliczoną po zamkniętym roku, z rokiem powstania. Odlicza się ją w pięciu kolejnych latach.",
         skutek=Skutek.ZAPIS,
         polecenie=ZapiszNieodliczoneCfc,
         wykonaj=usluga.zapisz_nieodliczone,
         pola=(
             PoleWejscia(nazwa="jednostka", etykieta="Nazwa jednostki"),
+            PoleWejscia(nazwa="rok_stanu", etykieta="Rok, po którym kwota została"),
             PoleWejscia(nazwa="rok_powstania", etykieta="Rok powstania kwoty"),
             PoleWejscia(nazwa="kwota", etykieta="Kwota nieodliczona"),
         ),

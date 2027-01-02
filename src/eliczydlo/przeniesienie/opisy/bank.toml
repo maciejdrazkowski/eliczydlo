@@ -8,7 +8,7 @@ klucz = ["id"]
 # Stara baza nie trzyma dnia wycofania, więc `wycofano` to chwila zapisu. Nowy rachunek ma `zrodlo` bez starych nazw.
 odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, r.czyj AS wlasciciel_typ, r.nip AS wlasciciel_nip,
   r.nazwa AS wlasciciel_nazwa, r.numer AS iban, r.bank AS nazwa_banku, r.waluta,
-  CASE r.zrodlo WHEN 'wyciag' THEN 'import_z_banku' ELSE r.zrodlo END AS zrodlo,
+  CASE r.zrodlo WHEN 'wyciag' THEN 'import_z_banku' WHEN 'wykaz' THEN 'biala_lista' ELSE r.zrodlo END AS zrodlo,
   CASE WHEN r.wycofano IS NULL THEN 1 ELSE 0 END AS aktywny, r.domyslny, r.utworzono AS utworzono_ts
   FROM rachunek_bankowy r
   JOIN przeniesienie_id m ON m.nowa_tabela = 'rachunek_bankowy' AND m.nowe_id = r.id AND m.stara_tabela = 'rachunek_bankowy'"""
@@ -49,6 +49,7 @@ entity_id = "ENTITY_ID"
 stara = "bank_wyciag"
 nowe = ["wyciag"]
 klucz = ["id"]
+# `znormalizuj` zdejmuje PL z numeru, więc 26 cyfr wraca z prefiksem PL, tak jak w starej bazie.
 odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id,
   CASE WHEN length(w.rachunek) = 26 THEN 'PL' || w.rachunek ELSE w.rachunek END AS rachunek_wlasny,
   w.numer, w.saldo_otwarcia_wal AS saldo_otwarcia, w.saldo_zamkniecia_wal AS saldo_zamkniecia,
@@ -81,7 +82,7 @@ odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id,
   FROM wyciag_pozycja p
   JOIN przeniesienie_id m ON m.nowa_tabela = 'wyciag_pozycja' AND m.nowe_id = p.id AND m.stara_tabela = 'wyciag_pozycja'"""
 # Powiązania z fakturami i pewność żyją w `zaplata` i w decyzjach, więc odtworzenie pozycji ich nie zwraca.
-nieodtworzone = { zrodlo_pliku = "Nazwa pliku jest w `wyciag.nazwa_pliku`, a pozycja nie ma wiersza wyciągu po przeniesieniu.", typ_zrodla = "Nowa baza nie zapisuje typu źródła pozycji.", faktura_sprzedazy_id = "Wskazanie faktury żyje w `zaplata` i w decyzjach, nie w pozycji.", faktura_zakupu_id = "Wskazanie faktury żyje w `zaplata` i w decyzjach, nie w pozycji.", pewnosc_dopasowania = "Pewność wskazania nie ma kolumny w nowej pozycji.", zaplata_mpp = "Mechanizm podzielonej płatności żyje w `zaplata.podzielona`.", data_zlecenia = "Nowa baza nie przechowuje daty zlecenia przelewu." }
+nieodtworzone = { zrodlo_pliku = "Nazwa pliku jest w nagłówku wyciągu (`wyciag.nazwa_pliku`), a stara pozycja nie wskazuje wyciągu.", typ_zrodla = "Nowa baza nie zapisuje typu źródła pozycji.", faktura_sprzedazy_id = "Wskazanie faktury żyje w `zaplata` i w decyzjach, nie w pozycji.", faktura_zakupu_id = "Wskazanie faktury żyje w `zaplata` i w decyzjach, nie w pozycji.", pewnosc_dopasowania = "Pewność wskazania nie ma kolumny w nowej pozycji.", zaplata_mpp = "Mechanizm podzielonej płatności żyje w `zaplata.podzielona`.", data_zlecenia = "Nowa baza nie przechowuje daty zlecenia przelewu." }
 [tabela.kolumny]
 id = "CALKOWITA"
 rachunek_wlasny = "TEKST"
@@ -252,7 +253,7 @@ odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, d.pozycja_id,
   COALESCE(d.faktura_sprzedazy_id, d.faktura_zakupu_id) AS faktura_id
   FROM wyciag_pozycja_decyzja d
   JOIN przeniesienie_id m ON m.nowa_tabela = 'wyciag_pozycja_decyzja' AND m.nowe_id = d.id AND m.stara_tabela = 'wyciag_pozycja_cofnieta_para'"""
-nieodtworzone = { cofnieto_ts = "Cofnięcie pary nie ma własnego wiersza w nowej bazie. Sprawa rozstrzygnięcia jest w raporcie jako pytanie." }
+nieodtworzone = { cofnieto_ts = "Nowa decyzja ma czas zapisu przeniesienia, a stara baza czasu cofnięcia nie ma pola w tym miejscu." }
 [tabela.kolumny]
 id = "CALKOWITA"
 pozycja_id = "CALKOWITA"

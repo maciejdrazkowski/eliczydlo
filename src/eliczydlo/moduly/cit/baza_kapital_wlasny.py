@@ -20,6 +20,9 @@ _CZYNNY_WKLAD = "w.cofa_id IS NULL AND NOT EXISTS (SELECT 1 FROM cit_wklad_kapit
 _CZYNNY_KOSZT = "k.cofa_id IS NULL AND NOT EXISTS (SELECT 1 FROM cit_koszt_kapitalu c WHERE c.cofa_id = k.id)"
 _CZYNNY_ZWROT = "z.cofa_id IS NULL AND NOT EXISTS (SELECT 1 FROM cit_zwrot_doplaty c WHERE c.cofa_id = z.id)"
 
+# Wiersz cofnięcia nie jest wkładem, a wkład cofnięty ma wiersz cofający, więc oba są nieczynne.
+_NIECZYNNY_WKLAD = "(w.cofa_id IS NOT NULL OR EXISTS (SELECT 1 FROM cit_wklad_kapitalu c WHERE c.cofa_id = w.id))"
+
 
 @dataclass(frozen=True, slots=True)
 class WkladZapis:
@@ -30,7 +33,7 @@ class WkladZapis:
     na_pokrycie_straty: bool
     bez_uzasadnienia: bool
     dekret_id: int | None
-    cofnieta: bool
+    nieczynny: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,10 +44,18 @@ class KosztZapis:
     kwota: Decimal
 
 
+_KOLUMNY_WKLAD = (
+    "w.id, w.rodzaj, w.kwota_gr, w.data_wplywu, w.na_pokrycie_straty, w.bez_uzasadnienia, w.dekret_id, "
+    f"{_NIECZYNNY_WKLAD} AS nieczynny"
+)
+
+
 def _wklad(w: tuple[object, ...]) -> WkladZapis:
-    id_, rodzaj, kwota_gr, data_wplywu, pokrycie, bez_uzasadnienia, dekret_id, cofnieta = w
+    id_, rodzaj, kwota_gr, data_wplywu, pokrycie, bez_uzasadnienia, dekret_id, nieczynny = w
     if not isinstance(id_, int) or not isinstance(kwota_gr, int) or not isinstance(data_wplywu, str):
         raise ValueError("Wiersz cit_wklad_kapitalu ma kolumny innego typu. To błąd programu.")
+    if not isinstance(rodzaj, str):
+        raise ValueError("Wiersz cit_wklad_kapitalu ma rodzaj innego typu. To błąd programu.")
     return WkladZapis(
         id=id_,
         rodzaj=RodzajKapitalu(rodzaj),
@@ -53,14 +64,17 @@ def _wklad(w: tuple[object, ...]) -> WkladZapis:
         na_pokrycie_straty=pokrycie == 1,
         bez_uzasadnienia=bez_uzasadnienia == 1,
         dekret_id=dekret_id if isinstance(dekret_id, int) else None,
-        cofnieta=bool(cofnieta),
+        nieczynny=bool(nieczynny),
     )
 
 
-_KOLUMNY_WKLAD = (
-    "w.id, w.rodzaj, w.kwota_gr, w.data_wplywu, w.na_pokrycie_straty, w.bez_uzasadnienia, w.dekret_id, "
-    "EXISTS (SELECT 1 FROM cit_wklad_kapitalu c WHERE c.cofa_id = w.id) AS cofnieta"
-)
+def _koszt(w: tuple[object, ...]) -> KosztZapis:
+    id_, rok, roznica_id, kwota_gr = w
+    if not isinstance(id_, int) or not isinstance(rok, str) or not isinstance(roznica_id, int):
+        raise ValueError("Wiersz cit_koszt_kapitalu ma kolumny innego typu. To błąd programu.")
+    if not isinstance(kwota_gr, int):
+        raise ValueError("Wiersz cit_koszt_kapitalu ma kwotę innego typu. To błąd programu.")
+    return KosztZapis(id=id_, rok=date.fromisoformat(rok), roznica_id=roznica_id, kwota=z_groszy(kwota_gr))
 
 
 def wczytaj_wklad(conn: sqlite3.Connection, wklad_id: int) -> WkladZapis | None:
@@ -99,15 +113,6 @@ def zwrocone(conn: sqlite3.Connection, wklad_id: int) -> tuple[Decimal, ...]:
     return tuple(z_groszy(kwota_gr) for (kwota_gr,) in wiersze if isinstance(kwota_gr, int))
 
 
-def _koszt(w: tuple[object, ...]) -> KosztZapis:
-    id_, rok, roznica_id, kwota_gr = w
-    if not isinstance(id_, int) or not isinstance(rok, str) or not isinstance(roznica_id, int):
-        raise ValueError("Wiersz cit_koszt_kapitalu ma kolumny innego typu. To błąd programu.")
-    if not isinstance(kwota_gr, int):
-        raise ValueError("Wiersz cit_koszt_kapitalu ma kwotę innego typu. To błąd programu.")
-    return KosztZapis(id=id_, rok=date.fromisoformat(rok), roznica_id=roznica_id, kwota=z_groszy(kwota_gr))
-
-
 def dodaj_wklad(
     conn: sqlite3.Connection,
     *,
@@ -134,9 +139,7 @@ def cofnij_wklad(conn: sqlite3.Connection, wklad_id: int, powod: str, teraz: dat
     return zapis.cofnij(conn, _WKLAD, wklad_id, powod=powod, teraz=teraz)
 
 
-def dodaj_koszt(
-    conn: sqlite3.Connection, *, rok: date, roznica_id: int, kwota: Decimal, teraz: datetime
-) -> int:
+def dodaj_koszt(conn: sqlite3.Connection, *, rok: date, roznica_id: int, kwota: Decimal, teraz: datetime) -> int:
     naglowek: dict[str, int | str | None] = {
         "rok": rok.isoformat(),
         "roznica_id": roznica_id,

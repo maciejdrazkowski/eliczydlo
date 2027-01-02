@@ -10,6 +10,7 @@ from eliczydlo.moduly.cit.operacje_darowizny import OPERACJE_DAROWIZN, OperacjaD
 from eliczydlo.moduly.cit.operacje_dokumentacja_tp import OPERACJE_DOKUMENTACJI_TP, OperacjaDokumentacjiTp
 from eliczydlo.moduly.cit.operacje_exit import OPERACJE_EXIT, OperacjaExit
 from eliczydlo.moduly.cit.operacje_finansowanie_nkup import OPERACJE_FINANSOWANIE_NKUP, OperacjaFinansowanie
+from eliczydlo.moduly.cit.operacje_kapital_wlasny import OPERACJE_KAPITAL_WLASNY, OperacjaKapital
 from eliczydlo.moduly.cit.operacje_pozyczki import OPERACJE_POZYCZKI, OperacjaPozyczki
 from eliczydlo.moduly.cit.operacje_raportowanie import OPERACJE_RAPORTOWANIA, OperacjaRaportowania
 from eliczydlo.moduly.cit.operacje_zaklady import OPERACJE_ZAKLADY, OperacjaZaklady
@@ -42,7 +43,8 @@ OPERACJE: tuple[
     | OperacjaRaportowania
     | OperacjaZaklady
     | OperacjaExit
-    | OperacjaFinansowanie,
+    | OperacjaFinansowanie
+    | OperacjaKapital,
     ...,
 ] = (
     *OPERACJE_POZYCZKI,
@@ -64,4 +66,5 @@ OPERACJE: tuple[
     *OPERACJE_ZAKLADY,
     *OPERACJE_EXIT,
     *OPERACJE_FINANSOWANIE_NKUP,
+    *OPERACJE_KAPITAL_WLASNY,
 )

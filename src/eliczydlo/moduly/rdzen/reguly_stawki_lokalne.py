@@ -51,7 +51,7 @@ from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Kwota, Obliczenie
 from eliczydlo.silnik.wybor import Gdy, Wiersz, Wybor
 
-# Obowiązek i kategorie pojazdów od 9.11.2022; kwoty roczne od 1.01.2025, jak w planie kroku.
+# Obowiązek i kategorie pojazdów obowiązują od 9.11.2022, kwoty roczne od 1.01.2025.
 OD_STAWEK = date(2022, 11, 9)
 OD_KWOT = date(2025, 1, 1)
 
@@ -122,7 +122,7 @@ def obowiazek(r: Rachunek, d: DaneObowiazku) -> Obliczenie:
         return _deklaracja_lub_informacja(r, d.sklada, od, transport)
     if d.zdarzenie is ZdarzenieLokalne.ZAKONCZENIE_BUDOWY:
         # Budowa zakończona w roku X daje obowiązek od 1 stycznia roku X+1 (art. 6 ust. 2). Informacja liczy się
-        # od dnia zakończenia, nie od początku obowiązku: to odczyt ostrożniejszy, zob. opis w planie kroku.
+        # od dnia zakończenia budowy, nie od początku obowiązku. Art. 6 ust. 6 nie rozstrzyga wprost, od którego dnia liczyć, a ten odczyt jest ostrożniejszy.
         koniec = r.koniec_roku("koniec_roku", "Koniec roku zakończenia budowy", r.dzien, (PL_6_2,))
         od = r.poczatek_nastepnego_miesiaca("obowiazek_od", "Obowiązek od 1 stycznia", koniec, (PL_6_2,))
         return _deklaracja_lub_informacja(r, d.sklada, od, transport)
@@ -145,7 +145,7 @@ def _deklaracja_lub_informacja(r: Rachunek, sklada: Sklada, od: date, transport:
 
 def _zloz_do_informacji(r: Rachunek) -> Obliczenie:
     # Termin liczy się od dnia zdarzenia. Gdy budowa zakończona 20.05.2026 daje obowiązek od 1.01.2027, IN-1 ma termin
-    # 3.06.2026 (odczyt A z planu kroku).
+    # 3.06.2026, bo to ostrożniejszy odczyt art. 6 ust. 6.
     termin = r.termin("rdzen.termin_in1", r.dzien)
     r.ustal("zloz_do", "Złożyć do", termin.dzien, "Informację składa się w 14 dni od zdarzenia.", termin.podstawy)
     return r.wynik()

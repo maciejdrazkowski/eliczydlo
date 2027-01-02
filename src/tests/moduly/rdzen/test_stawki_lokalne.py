@@ -107,7 +107,7 @@ def _targowa(stawka: str, dni: int, dzien: date = date(2026, 6, 1)):
 
 def test_powstanie_nieruchomosci_informacja_w_14_dni() -> None:
     wynik = _obowiazek(PodatekLokalny.NIERUCHOMOSCI, ZdarzenieLokalne.POWSTANIE, date(2026, 3, 10), Sklada.INFORMACJE)
-    assert wynik.termin("zloz_do").dzien == date(2026, 3, 24)
+    assert wynik.ustalenie("zloz_do").wartosc == date(2026, 3, 24)
 
 
 def test_zakonczenie_budowy_informacja_liczy_sie_od_zakonczenia() -> None:
@@ -115,23 +115,23 @@ def test_zakonczenie_budowy_informacja_liczy_sie_od_zakonczenia() -> None:
     wynik = _obowiazek(
         PodatekLokalny.NIERUCHOMOSCI, ZdarzenieLokalne.ZAKONCZENIE_BUDOWY, date(2026, 5, 20), Sklada.INFORMACJE
     )
-    assert wynik.termin("zloz_do").dzien == date(2026, 6, 3)
+    assert wynik.ustalenie("zloz_do").wartosc == date(2026, 6, 3)
 
 
 def test_zakonczenie_budowy_deklaracja_po_terminie_rocznym_liczy_korekte() -> None:
-    # Obowiązek od 1.01.2027 nie jest po 31.01.2027, więc DN-1 idzie w terminie rocznym. 31.01.2027 to niedziela,
+    # Obowiązek od 1.01.2027 powstał przed 31.01.2027, więc DN-1 idzie w terminie rocznym. 31.01.2027 to niedziela,
     # więc termin przechodzi na 1.02.2027 (art. 12 § 5 Ordynacji).
     wynik = _obowiazek(
         PodatekLokalny.NIERUCHOMOSCI, ZdarzenieLokalne.ZAKONCZENIE_BUDOWY, date(2026, 5, 20), Sklada.DEKLARACJE
     )
-    assert wynik.termin("zloz_do").dzien == date(2027, 2, 1)
+    assert wynik.ustalenie("zloz_do").wartosc == date(2027, 2, 1)
     assert wynik.ustalenie("po_terminie_rocznym").wartosc is False
 
 
 def test_transport_powstanie_po_15_lutego_daje_korekte_w_14_dni() -> None:
     # Obowiązek od 1.04.2026 powstał po 15.02.2026, więc DT-1 idzie w 14 dni od 10.03.2026 (art. 9 ust. 6 pkt 1).
     wynik = _obowiazek(PodatekLokalny.SRODKI_TRANSPORTOWE, ZdarzenieLokalne.POWSTANIE, date(2026, 3, 10), Sklada.DEKLARACJE)
-    assert wynik.termin("zloz_do").dzien == date(2026, 3, 24)
+    assert wynik.ustalenie("zloz_do").wartosc == date(2026, 3, 24)
     assert wynik.ustalenie("po_terminie_rocznym").wartosc is True
 
 

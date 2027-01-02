@@ -23,7 +23,9 @@ from eliczydlo.moduly.cit.dane_zrodlo import (
 from eliczydlo.moduly.cit.podstawy import OD_ROKU_PODATKOWEGO
 from eliczydlo.moduly.cit.reguly_zrodlo import WYBOR_PODATEK_U_ZRODLA
 from eliczydlo.moduly.cit.usluga_rok import rok_podatkowy
+from eliczydlo.moduly.ordynacja.dane_decyzja import Zobowiazanie67a
 from eliczydlo.moduly.ordynacja.dane_zaliczenie import WplataNaDlug
+from eliczydlo.moduly.ordynacja.usluga import decyzje_ulgi, objete_decyzja
 from eliczydlo.moduly.ordynacja.usluga_zaliczenie import stan_dlugu
 from eliczydlo.moduly.rdzen import baza_zapisy, usluga_kontrahent, usluga_kurs, usluga_zapisy
 from eliczydlo.moduly.rdzen.dane_zapisy import RodzajWplaty, RodzajZapisu, Wplata
@@ -32,7 +34,7 @@ from eliczydlo.silnik.baza.obliczenie import zapisz_obliczenie
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.kwoty import na_grosze, z_groszy
 from eliczydlo.silnik.licz import policz
-from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 from eliczydlo.silnik.okres import Okres
 from eliczydlo.silnik.transakcja import transakcja
 from eliczydlo.silnik.zobowiazanie import Zobowiazanie
@@ -263,8 +265,39 @@ def _zalatwiono(k: Kontekst, kwota: Decimal, termin: date, wplaty: tuple[Wplata,
     return None
 
 
+def _stan_miesiaca(
+    k: Kontekst, rok: int, miesiac: int, kwota: Decimal, termin: date, wplaty: tuple[Wplata, ...]
+) -> tuple[Decimal | None, date | None, OpisOdmowy | None]:
+    """Zostało do zapłaty, dzień załatwienia i powód braku kwoty dla miesiąca poboru.
+
+    Część podatku objęta decyzją o ratach albo odroczeniu nie jest długiem w `stan_dlugu`, bo raty pokazuje `zobowiazania_rat`.
+    """
+    okres = Okres.miesiac(rok, miesiac)
+    try:
+        objete = objete_decyzja(k, Zobowiazanie67a.CIT_ZRODLO, okres)
+    except Odmowa as blad:
+        # Bez podziału raty nie wiadomo, która część podatku jest w decyzji, więc nie wiadomo, co zostało.
+        return None, None, blad.opis()
+    dlug = max(Decimal(0), kwota - objete)
+    if dlug == 0:
+        # Decyzja obejmuje cały podatek, więc załatwia go dzień wydania, a wpłaty nie zmieniają już zostało.
+        ulgi = decyzje_ulgi(k, Zobowiazanie67a.CIT_ZRODLO, okres)
+        return Decimal(0), (ulgi[0].wydano if ulgi else None), None
+    zostalo = stan_dlugu(
+        k,
+        dlug,
+        termin,
+        tuple(WplataNaDlug(dzien=wplata.data, kwota=wplata.kwota) for wplata in wplaty),
+        k.zegar.dzis(),
+    ).pozostalo
+    return zostalo, _zalatwiono(k, dlug, termin, wplaty), None
+
+
 def zobowiazania_zrodlo(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ...]:
-    """Jeden wiersz `cit.zrodlo_wplata` na miesiąc poboru: kwota to podatek miesiąca, termin 7. dzień następnego miesiąca."""
+    """Jeden wiersz `cit.zrodlo_wplata` na miesiąc poboru: kwota to podatek miesiąca, termin 7. dzień następnego miesiąca.
+
+    Część objęta decyzją o ratach albo odroczeniu zmniejsza dług, a gdy decyzja obejmuje całość, sprawa jest załatwiona.
+    """
     czynne = baza_zrodlo.czynne(k.conn)
     miesiace = sorted({(wiersz.dzien.year, wiersz.dzien.month) for wiersz in czynne})
     wynik: list[Zobowiazanie] = []
@@ -281,13 +314,7 @@ def zobowiazania_zrodlo(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ...]:
         if kwota == 0:
             continue
         wplaty = _wplaty_miesiaca(k, rok, miesiac)
-        zostalo = stan_dlugu(
-            k,
-            kwota,
-            termin.dzien,
-            tuple(WplataNaDlug(dzien=wplata.data, kwota=wplata.kwota) for wplata in wplaty),
-            k.zegar.dzis(),
-        ).pozostalo
+        zostalo, zalatwiono, powod = _stan_miesiaca(k, rok, miesiac, kwota, termin.dzien, wplaty)
         wynik.append(
             Zobowiazanie(
                 klucz=KLUCZ_ZOBOWIAZANIA,
@@ -297,7 +324,8 @@ def zobowiazania_zrodlo(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ...]:
                 encja=ENCJA_ZOBOWIAZANIA,
                 encja_id=f"{rok:04d}-{miesiac:02d}",
                 zostalo=zostalo,
-                zalatwiono=_zalatwiono(k, kwota, termin.dzien, wplaty),
+                zalatwiono=zalatwiono,
+                powod_braku_kwoty=powod,
             )
         )
     return tuple(wynik)

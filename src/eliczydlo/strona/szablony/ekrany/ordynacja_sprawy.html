@@ -1,0 +1,21 @@
+{# Ekran „Sprawy urzędowe”: filtry stanu i rodzaju, lista spraw, przyciski „Dodaj” i panel wybranej sprawy. Tylko makra, bez własnego HTML. #}
+{% extends "baza.html" %}
+{% from "skladniki.html" import naglowek, tabela, panel, pary, czynnosci, komunikat, akapit with context %}
+{% block tytul %}Sprawy urzędowe{% endblock %}
+{% block tresc %}
+{% if e.komunikat %}{{ komunikat(e.komunikat) }}{% endif %}
+{{ naglowek("Sprawy urzędowe", e.zdanie) }}
+{{ czynnosci(e.dodaj) }}
+<nav class="filtry" aria-label="Filtry spraw urzędowych">
+  {% for f in e.filtry %}
+  <a class="filtr{% if f.aktywny %} aktywny{% endif %}" href="{{ f.adres }}"{% if f.aktywny %} aria-current="true"{% endif %}>{{ f.etykieta }}</a>
+  {% endfor %}
+</nav>
+{{ tabela(e.tabela) }}
+{% if e.pokaz_wszystkie %}<p><a href="{{ e.pokaz_wszystkie }}">Pokaż wszystkie</a></p>{% endif %}
+{% for u in e.uwagi %}{{ akapit(u) }}{% endfor %}
+{% endblock %}
+{% block panel %}{% if e.wybrana %}{% call panel(e.wybrana.tytul, zamknij=e.adres_listy) %}
+  {{ pary(e.wybrana.dane) }}
+  {{ czynnosci(e.wybrana.czynnosci) }}
+{% endcall %}{% endif %}{% endblock %}

@@ -25,6 +25,8 @@ from eliczydlo.moduly.ordynacja.operacje_kontrola_kas import OPERACJE_KONTROLI_K
 from eliczydlo.moduly.ordynacja.operacje_postepowania import OperacjaPostepowania
 from eliczydlo.moduly.ordynacja.operacje_sprawy_roczne import OPERACJE as OPERACJE_SPRAWY_ROCZNE
 from eliczydlo.moduly.ordynacja.operacje_sprawy_roczne import OperacjaSprawRocznych
+from eliczydlo.moduly.ordynacja.operacje_sprawy_urzedowe import OPERACJE as OPERACJE_SPRAWY_URZEDOWE
+from eliczydlo.moduly.ordynacja.operacje_sprawy_urzedowe import OperacjaSprawUrzedowych
 from eliczydlo.moduly.ordynacja.operacje_sprawozdanie import OPERACJE as OPERACJE_SPRAWOZDANIA
 from eliczydlo.moduly.ordynacja.operacje_sprawozdanie import OperacjaSprawozdania
 from eliczydlo.moduly.ordynacja.operacje_termin_zaplaty import OPERACJE as OPERACJE_TERMIN_ZAPLATY
@@ -65,6 +67,7 @@ OPERACJE: tuple[
     | Operacja[DaneProguKks, Obliczenie, Never, Never]
     | Operacja[DaneWidelek, Obliczenie, Never, Never]
     | OperacjaSprawRocznych
+    | OperacjaSprawUrzedowych
     | OperacjaKalendarza
     | OperacjaKosztRat
     | OperacjaPelnomocnictw
@@ -91,6 +94,7 @@ OPERACJE: tuple[
     *OPERACJE_HANDLOWE,
     *OPERACJE_CZYNNY_ZAL,
     *OPERACJE_SPRAWY_ROCZNE,
+    *OPERACJE_SPRAWY_URZEDOWE,
     *OPERACJE_INTERPRETACJI,
     *OPERACJE_KALENDARZA,
     *OPERACJE_KOSZT_RAT,

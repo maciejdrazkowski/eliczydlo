@@ -73,8 +73,8 @@ OPERACJE_TPR: tuple[OperacjaTpr, ...] = (
         klucz="cit.tpr",
         nazwa="Informacja o cenach transferowych",
         opis=(
-            "Czy informację się składa za rok, jej zakres i termin. Wzór informacji bierze się z BIP "
-            "Ministerstwa Finansów, bo program go nie tworzy."
+            "Czy informację się składa za rok, jej zakres i termin. Wzór dokumentu bierze się z BIP "
+            "Ministerstwa Finansów, a program go nie tworzy."
         ),
         skutek=Skutek.ODCZYT,
         polecenie=PokazTpr,

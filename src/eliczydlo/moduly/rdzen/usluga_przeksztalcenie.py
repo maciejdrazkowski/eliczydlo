@@ -44,6 +44,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "rdzen.przeksztalcenie_przed_poczatkiem",
     "rdzen.przeksztalcenia_nie_ma",
     "rdzen.pochodzenie_tylko_spolka",
+    "rdzen.przeksztalcenie_wstecz_z_nip",
 )
 
 # NIP spółki i NIP działalności trzymają się w ustawieniach od dnia, w którym obowiązują.
@@ -137,6 +138,15 @@ def _popraw(k: Kontekst, p: PoprawPrzeksztalcenie) -> WynikPrzeksztalcenia:
     stary = _czynne(k, p.zdarzenie_id)
     # NIP spółki czyta się przed cofnięciem, bo cofnięcie wymazuje go od dnia starego wpisu.
     nip = ustawienie_na(k, KLUCZ_SPOLKI, stary.data) or None
+    # Okno NIP-u zaczyna się w dniu starego wpisu i nie da się go przesunąć wcześniej, bo silnik nie cofa okna OKNO.
+    # Odmowa idzie przed jakimkolwiek zapisem, więc stary zapis zostaje nietknięty.
+    if nip is not None and p.dzien_wpisu < stary.data:
+        raise Odmowa(
+            "rdzen.przeksztalcenie_wstecz_z_nip",
+            "Spółka ma zapisany NIP od dotychczasowego dnia wpisu, więc wcześniejszego dnia nie da się ustawić.",
+            "Wpisz dzień nie wcześniejszy niż dotychczasowy albo cofnij zapis i zapisz go bez NIP spółki.",
+            pole="dzien_wpisu",
+        )
     _cofnij(k, p.zdarzenie_id, p.powod)
     wynik = _zapisz(k, Przeksztalc(p.dzien_wpisu, p.kontynuacja_dozwolona, nip))
     return replace(wynik, uwagi=(f"Poprzedni dzień wpisu: {stary.data:%d.%m.%Y}.", *wynik.uwagi))

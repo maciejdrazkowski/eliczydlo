@@ -14,6 +14,7 @@ from eliczydlo.moduly.cit.usluga_rezydencja import rezydencja_osoby
 from eliczydlo.moduly.cit.usluga_rok import KODY_ODMOW as KODY_ODMOW_ROK
 from eliczydlo.moduly.cit.usluga_roznice import KODY_ODMOW as KODY_ODMOW_ROZNICE
 from eliczydlo.moduly.cit.usluga_finansowanie_nkup import KODY_ODMOW as KODY_ODMOW_FINANSOWANIE
+from eliczydlo.moduly.cit.usluga_kapital_wlasny import KODY_ODMOW as KODY_ODMOW_KAPITAL_WLASNY
 from eliczydlo.moduly.cit.usluga_samochody import KODY_ODMOW as KODY_ODMOW_SAMOCHOD
 from eliczydlo.moduly.cit.usluga_rok import (
     data_zlozenia_zeznania,
@@ -41,6 +42,7 @@ KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_ZRODLA_OBOWIAZKI,
     *KODY_ODMOW_ZAKLADY,
     *KODY_ODMOW_FINANSOWANIE,
+    *KODY_ODMOW_KAPITAL_WLASNY,
     *KODY_ODMOW_TPR,
 )
 

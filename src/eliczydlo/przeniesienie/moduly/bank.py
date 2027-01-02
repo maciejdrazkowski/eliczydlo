@@ -48,14 +48,6 @@ _PRZYDZIALY: dict[Strona, str] = {
     Strona.SPRZEDAZ: "wyciag_pozycja_przypisanie",
     Strona.ZAKUP: "wyciag_pozycja_przypisanie_zakup",
 }
-# Tabele, z których stara baza zapisała wskazanie faktury: dopasowanie, przydział i wpis bez rachunku.
-_WSKAZANIA_FAKTUR: tuple[tuple[str, Strona], ...] = (
-    ("wyciag_pozycja", Strona.SPRZEDAZ),
-    ("wyciag_pozycja", Strona.ZAKUP),
-    ("wyciag_pozycja_przypisanie", Strona.SPRZEDAZ),
-    ("wyciag_pozycja_przypisanie_zakup", Strona.ZAKUP),
-    ("zaplata_bez_rachunku", Strona.ZAKUP),
-)
 _ZRODLA_RACHUNKU: dict[str, str] = {
     "recznie": "recznie",
     "faktura": "faktura",
@@ -171,10 +163,14 @@ def sprawdzenia(z: Zrodlo, c: Cel) -> None:
 def zaplaty(z: Zrodlo, c: Cel) -> None:
     """Zapłaty faktur z czterech źródeł. Grupy składa `polacz`, a tu zapisuje się każda zapłata."""
     pewne = _pewne_pozycje(z)
-    pozycje_przydzialow = {
-        (tabela, str(a["id"])): str(a["pozycja_id"]) for tabela in _PRZYDZIALY.values() for a in z.wiersze(tabela)
-    }
-    for strona, fid in _faktury_zaplat(z):
+    # Przydział niesie pozycję i starą flagę podziału. Flaga istnieje tylko w tabeli zakupu, więc sprzedaż daje brak.
+    przydzialy: dict[tuple[str, str], tuple[str, int | None]] = {}
+    for tabela in _PRZYDZIALY.values():
+        for a in z.wiersze(tabela):
+            with wiersz_starej(c, tabela, a["id"]):
+                mpp = _flaga_lub_brak("zaplata_mpp", a.get("zaplata_mpp"))
+                przydzialy[(tabela, str(a["id"]))] = (str(a["pozycja_id"]), mpp)
+    for strona, fid in _faktury_zaplat(z, pewne):
         tabela = _FAKTURY[strona]
         faktura = _wiersz_po_id(z.wiersze(tabela), fid)
         if faktura is None:
@@ -204,7 +200,7 @@ def zaplaty(z: Zrodlo, c: Cel) -> None:
             return c.sprawa(_SPRAWA_LICZBY, tuple(w.zrodlo for w in wiersze), _OPIS_LICZBY, opcje)
 
         for grupa in polacz(zaplaty_faktury, brutto, pytaj).zaplaty:
-            _zapisz_zaplate(c, grupa, strona, nowa_faktura, pozycje_przydzialow)
+            _zapisz_zaplate(c, grupa, strona, nowa_faktura, przydzialy)
 
 
 def decyzje(z: Zrodlo, c: Cel) -> None:
@@ -227,8 +223,8 @@ def decyzje(z: Zrodlo, c: Cel) -> None:
 
 LADOWANIE: tuple[Ladowanie, ...] = (
     Ladowanie(Faza.KARTOTEKI, kartoteki),
-    Ladowanie(Faza.KARTOTEKI, wyciagi),
-    Ladowanie(Faza.ZAPISY, sprawdzenia),
+    Ladowanie(Faza.DOKUMENTY, wyciagi),
+    Ladowanie(Faza.DOKUMENTY, sprawdzenia),
     Ladowanie(Faza.ZAPISY, zaplaty),
     Ladowanie(Faza.DECYZJE_I_OBLICZENIA, decyzje),
 )
@@ -296,6 +292,10 @@ def _wyciag(w: Wiersz, c: Cel) -> None:
     saldo_zamkniecia = _kwota_lub_brak("saldo_zamkniecia", w["saldo_zamkniecia"])
     data_otwarcia = _data_lub_brak("data_otwarcia", w["data_otwarcia"])
     data_zamkniecia = _data_lub_brak("data_zamkniecia", w["data_zamkniecia"])
+    if saldo_otwarcia is None:
+        # Skrót wyciągu bez salda otwarcia liczy się z jego pozycji, a stara baza nie wiąże pozycji z wyciągiem.
+        # Zgadywanie grozi zderzeniem skrótów, więc taki wyciąg jest odmową, a nie wpisem.
+        raise ZlaWartosc("saldo_otwarcia", None, "saldo otwarcia wyciągu")
     skrot = skrot_wyciagu(
         rachunek=rachunek,
         numer=numer,
@@ -303,6 +303,7 @@ def _wyciag(w: Wiersz, c: Cel) -> None:
         saldo_otwarcia=saldo_otwarcia,
         data_zamkniecia=data_zamkniecia,
         saldo_zamkniecia=saldo_zamkniecia,
+        skroty_pozycji=(),
     )
     wiersz: dict[str, SqlWartosc] = {
         "rachunek": rachunek,
@@ -476,7 +477,7 @@ def _zapisz_zaplate(
     grupa: tuple[StaraZaplata, ...],
     strona: Strona,
     nowa_faktura: int,
-    pozycje_przydzialow: Mapping[tuple[str, str], str],
+    przydzialy: Mapping[tuple[str, str], tuple[str, int | None]],
 ) -> None:
     wyciagowe = [w for w in grupa if w.rodzaj in (ZrodloZaplaty.WYCIAG, ZrodloZaplaty.PRZYDZIAL)]
     bez_rachunku = [w for w in grupa if w.rodzaj is ZrodloZaplaty.BEZ_RACHUNKU]
@@ -488,7 +489,7 @@ def _zapisz_zaplate(
     wyciag_kwota: str | None = None
     if wyciagowe:
         rep = wyciagowe[0]
-        pozycja = _pochodzenie_pozycji(rep, pozycje_przydzialow)
+        pozycja, podzielona = _pozycja_przydzialu(rep, przydzialy)
         nowe = None if pozycja is None else c.nowe_id(pozycja, "wyciag_pozycja")
         if nowe is None:
             c.odmowa(
@@ -500,7 +501,6 @@ def _zapisz_zaplate(
             return
         sposob = "wyciag"
         nowa_pozycja = nowe
-        podzielona = 1 if rep.rodzaj is ZrodloZaplaty.PRZYDZIAL else None
         wyciag_kwota = _kwota_wyciagu(rep)
     elif bez_rachunku:
         rep = bez_rachunku[0]
@@ -629,13 +629,23 @@ def _pewne_pozycje(z: Zrodlo) -> dict[int, Wiersz]:
     return wynik
 
 
-def _faktury_zaplat(z: Zrodlo) -> list[tuple[Strona, int]]:
+def _faktury_zaplat(z: Zrodlo, pewne: Mapping[int, Wiersz]) -> list[tuple[Strona, int]]:
+    """Faktury, których zapłaty trzeba złożyć. Niepewne wskazanie nie jest zapłatą, więc nie wskazuje faktury."""
     wynik: set[tuple[Strona, int]] = set()
-    for tabela, strona in _WSKAZANIA_FAKTUR:
-        for w in z.wiersze(tabela):
-            fid = w[_KOLUMNY_FAKTUR[strona]]
+    for p in pewne.values():
+        for strona in (Strona.SPRZEDAZ, Strona.ZAKUP):
+            fid = p[_KOLUMNY_FAKTUR[strona]]
             if isinstance(fid, int):
                 wynik.add((strona, fid))
+    for strona, tabela in _PRZYDZIALY.items():
+        for a in z.wiersze(tabela):
+            fid = a[_KOLUMNY_FAKTUR[strona]]
+            if isinstance(fid, int) and a["pozycja_id"] in pewne:
+                wynik.add((strona, fid))
+    for b in z.wiersze("zaplata_bez_rachunku"):
+        fid = b["faktura_zakupu_id"]
+        if isinstance(fid, int):
+            wynik.add((Strona.ZAKUP, fid))
     return sorted(wynik, key=lambda para: (para[0].name, para[1]))
 
 
@@ -645,11 +655,14 @@ def _brutto(c: Cel, tabela: str, faktura: Wiersz) -> int | None:
     return None
 
 
-def _pochodzenie_pozycji(zapl: StaraZaplata, pozycje_przydzialow: Mapping[tuple[str, str], str]) -> Pochodzenie | None:
+def _pozycja_przydzialu(
+    zapl: StaraZaplata, przydzialy: Mapping[tuple[str, str], tuple[str, int | None]]
+) -> tuple[Pochodzenie | None, int | None]:
+    """Pozycja wyciągu zapłaty i flaga podziału. Dopasowanie wprost nie ma przydziału, więc flagi też nie ma."""
     if zapl.rodzaj is ZrodloZaplaty.WYCIAG:
-        return Pochodzenie("wyciag_pozycja", zapl.zrodlo.stare_id)
-    pozycja = pozycje_przydzialow.get((zapl.zrodlo.stara_tabela, zapl.zrodlo.stare_id))
-    return None if pozycja is None else Pochodzenie("wyciag_pozycja", pozycja)
+        return Pochodzenie("wyciag_pozycja", zapl.zrodlo.stare_id), None
+    pozycja_id, mpp = przydzialy.get((zapl.zrodlo.stara_tabela, zapl.zrodlo.stare_id), (None, None))
+    return (None if pozycja_id is None else Pochodzenie("wyciag_pozycja", pozycja_id)), mpp
 
 
 def _kwota_wyciagu(zapl: StaraZaplata) -> str:

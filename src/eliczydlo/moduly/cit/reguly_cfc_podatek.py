@@ -36,8 +36,9 @@ KLUCZ_TERMINU_ZEZNANIA = "cit.cfc_termin_zeznania"
 KOD_DNI = "cit.cfc_dni"
 KOD_PODATNICY = "cit.cfc_podatnicy"
 KOD_UDZIAL_DOWIEDZIONY = "cit.cfc_udzial_dowiedziony"
+KOD_ROK_POWSTANIA = "cit.cfc_rok_powstania"
 # Kody `cit.cfc_udzial`, `cit.cfc_dni` i `cit.cfc_podatnicy` są już w `reguly_cfc` i `usluga_cfc`. Tu się tylko pojawiają.
-KODY_ODMOW: tuple[str, ...] = (KOD_UDZIAL_DOWIEDZIONY,)
+KODY_ODMOW: tuple[str, ...] = (KOD_UDZIAL_DOWIEDZIONY, KOD_ROK_POWSTANIA)
 
 _OKNO_OD_ROKU = Okno(OD_ROKU_PODATKOWEGO, None)
 _GDY_SPOLKA_CIT = Gdy(forma=(Forma.SPOLKA_ZOO,), opodatkowanie=(Opodatkowanie.CIT, Opodatkowanie.CIT_ESTONSKI))
@@ -106,26 +107,59 @@ def _udzial_i_dni(r: Rachunek, d: DanePodatkuCfc) -> tuple[Kwota, Kwota]:
     return udzial, dni
 
 
-def _odliczenia(r: Rachunek, d: DanePodatkuCfc) -> Kwota:
-    skladniki: list[Kwota] = [
-        r.dana("odliczenie.dywidenda", "Dywidenda od jednostki", d.dywidenda, Jednostka.ZL),
-        r.dana("odliczenie.zbycie", "Dochód ze zbycia jednostki", d.dochod_ze_zbycia, Jednostka.ZL),
-    ]
+def _odlicz(
+    r: Rachunek, d: DanePodatkuCfc, dochod: Kwota,
+) -> tuple[tuple[Kwota, ...], tuple[Kwota, ...], Kwota]:
+    """Odlicza kwoty z lat ubiegłych, od najstarszej, a potem odliczenia bieżącego roku.
+
+    Zwraca odliczone kwoty, reszty z lat ubiegłych (po jednej na rok powstania, tylko dla kwot w pięciu latach) i
+    nieodliczoną część odliczeń bieżącego roku. Kwota, której piąty rok minął, nie wchodzi ani do odliczenia, ani do reszt.
+    """
+    rok = d.koniec_roku.year
     lata_prog = r.przepis("cit.cfc_lata")
-    for numer, kwota in enumerate(d.nieodliczone_z_lat):
-        # Kwota odlicza się tylko w pięciu kolejnych latach od powstania, ust. 5.
+    pozostalo = dochod
+    odliczone: list[Kwota] = []
+    reszty: list[Kwota] = []
+    for stara in sorted(d.nieodliczone_z_lat, key=lambda kwota: kwota.rok_powstania):
         lat = r.dana(
-            f"odliczenie.lata.{numer}.wiek", f"Lat od roku {kwota.rok_powstania_do.year}",
-            Decimal(kwota.lat_minelo), Jednostka.LATA,
+            f"odliczenie.{stara.rok_powstania}.lat", f"Lat od roku {stara.rok_powstania}",
+            Decimal(rok - stara.rok_powstania), Jednostka.LATA,
         )
-        if r.porownaj(
-            f"odliczenie.lata.{numer}.w_terminie", "Kwota z lat w okresie odliczenia",
+        if not r.porownaj(
+            f"odliczenie.{stara.rok_powstania}.w_terminie", f"Kwota z roku {stara.rok_powstania} w pięciu latach",
             lat, Relacja.NIE_WIEKSZE, lata_prog, przepisy=(CIT_24A_5,),
         ):
-            skladniki.append(
-                r.dana(f"odliczenie.lata.{numer}", f"Nieodliczone z roku {kwota.rok_powstania_do.year}", kwota.kwota, Jednostka.ZL),
-            )
-    return r.suma("odliczenia", "Odliczenia: dywidenda, zbycie i kwoty z lat", *skladniki, przepisy=(CIT_24A_4,))
+            continue
+        kwota = r.dana(
+            f"odliczenie.{stara.rok_powstania}", f"Nieodliczone z roku {stara.rok_powstania}", stara.kwota, Jednostka.ZL,
+        )
+        wziete = r.mniejsza(
+            f"odliczenie.{stara.rok_powstania}.wziete", f"Odliczone z roku {stara.rok_powstania}",
+            kwota, pozostalo, przepisy=(CIT_24A_5,),
+        )
+        reszty.append(
+            r.roznica(
+                f"nieodliczone.{stara.rok_powstania}", f"Reszta z roku {stara.rok_powstania} po odliczeniu",
+                kwota, wziete, przepisy=(CIT_24A_5,),
+            ),
+        )
+        pozostalo = r.roznica(
+            f"pozostalo.{stara.rok_powstania}", "Dochód pozostały po odliczeniu z lat ubiegłych",
+            pozostalo, wziete, przepisy=(CIT_24A_4,),
+        )
+        odliczone.append(wziete)
+    # Odliczenia bieżącego roku, dywidenda i dochód ze zbycia, idą po kwotach z lat ubiegłych.
+    dywidenda = r.dana("odliczenie.dywidenda", "Dywidenda od jednostki", d.dywidenda, Jednostka.ZL)
+    zbycie = r.dana("odliczenie.zbycie", "Dochód ze zbycia jednostki", d.dochod_ze_zbycia, Jednostka.ZL)
+    biezace = r.suma("odliczenie.biezace", "Odliczenia bieżącego roku", dywidenda, zbycie, przepisy=(CIT_24A_4,))
+    wziete_biezace = r.mniejsza(
+        "odliczenie.biezace.wziete", "Odliczone z bieżącego roku", biezace, pozostalo, przepisy=(CIT_24A_4,),
+    )
+    # Część odliczeń bieżącego roku bez pokrycia w dochodzie zostaje na kolejne lata, ust. 5.
+    nieodliczone = r.roznica(
+        "nieodliczone", "Odliczenia bieżącego roku bez pokrycia", biezace, wziete_biezace, przepisy=(CIT_24A_5,),
+    )
+    return (*odliczone, wziete_biezace), tuple(reszty), nieodliczone
 
 
 def podatek_cfc(r: Rachunek, d: DanePodatkuCfc) -> Obliczenie:
@@ -141,18 +175,14 @@ def podatek_cfc(r: Rachunek, d: DanePodatkuCfc) -> Obliczenie:
         "podatnik.dochod", "Dochód podatnika za dni udziału", przed, dni, dni_roku, przepisy=(CIT_24A_8,),
     )
 
-    odliczenia = _odliczenia(r, d)
+    wziete, reszty, nieodliczone = _odlicz(r, d, dochod_podatnika)
+    odliczone = r.suma("odliczenia", "Odliczone łącznie", *wziete, przepisy=(CIT_24A_4,))
     po_odliczeniach = r.roznica(
-        "podatnik.po_odliczeniach", "Dochód podatnika po odliczeniach", dochod_podatnika, odliczenia, przepisy=(CIT_24A_4,),
+        "podatnik.po_odliczeniach", "Dochód podatnika po odliczeniach", dochod_podatnika, odliczone, przepisy=(CIT_24A_4,),
     )
     podstawa_przed = r.wieksza(
         "podstawa.nieujemna", "Podstawa nie mniej niż zero", po_odliczeniach, zero, przepisy=(CIT_24A_4,),
     )
-    # Odliczenia bez pokrycia w dochodzie podatnika, ust. 5: zostają na kolejne lata.
-    bez_pokrycia = r.roznica(
-        "nieodliczone.surowe", "Odliczenia ponad dochód podatnika", odliczenia, dochod_podatnika, przepisy=(CIT_24A_5,),
-    )
-    nieodliczone = r.wieksza("nieodliczone", "Odliczenia bez pokrycia", bez_pokrycia, zero, przepisy=(CIT_24A_5,))
 
     podstawa = r.zaokraglij(
         "podstawa", "Podstawa opodatkowania", podstawa_przed, Zaokraglenie.ZLOTY_OD_50_GR, (OP_63_1,),
@@ -190,7 +220,7 @@ def podatek_cfc(r: Rachunek, d: DanePodatkuCfc) -> Obliczenie:
     podatek = r.zaokraglij("podatek", "Podatek", nieujemny, Zaokraglenie.ZLOTY_OD_50_GR, (OP_63_1,))
 
     r.termin(KLUCZ_TERMINU_ZEZNANIA, d.koniec_roku)
-    return r.wynik(podstawa, podatek, nieodliczone)
+    return r.wynik(podstawa, podatek, nieodliczone, *reszty)
 
 
 WYBOR_PODATEK_CFC: Wybor[DanePodatkuCfc] = Wybor(

@@ -11,7 +11,7 @@ from datetime import date
 from itertools import combinations
 
 from eliczydlo.moduly.rdzen import baza_duplikaty, usluga_dokument_szukaj, usluga_dokumenty
-from eliczydlo.moduly.rdzen.dane_dokumenty import CzescDokumentow, Dokument, PokazDokumenty
+from eliczydlo.moduly.rdzen.dane_dokumenty import Dokument
 from eliczydlo.moduly.rdzen.dane_duplikaty import (
     CofnijRozstrzygniecie,
     ListaPar,
@@ -131,11 +131,8 @@ _POLA: tuple[tuple[str, Callable[[Dokument], object]], ...] = (
 
 
 def _czynne(k: Kontekst) -> tuple[Dokument, ...]:
-    # Trzy części listy dają wszystkie czynne dokumenty, bo każdy jest w dokładnie jednej z nich.
-    dokumenty: list[Dokument] = []
-    for czesc in CzescDokumentow:
-        dokumenty.extend(usluga_dokumenty.dokumenty(k, PokazDokumenty(czesc)).wiersze)
-    return tuple(sorted(dokumenty, key=lambda d: d.id))
+    # Wszystkie czynne dokumenty, także UPO. Listy do załatwienia UPO pomijają, a para dotyczy każdego czynnego dokumentu.
+    return tuple(usluga_dokumenty.dokument(k, dokument_id) for dokument_id in baza_duplikaty.czynne_id_dokumentow(k.conn))
 
 
 def _mapa_czynnych(k: Kontekst) -> dict[int, Dokument]:

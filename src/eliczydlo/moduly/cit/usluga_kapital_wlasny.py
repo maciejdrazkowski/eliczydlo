@@ -1,8 +1,8 @@
 """Usługa kosztu dopłat i zatrzymanego zysku CIT: wkłady, ujęcie kosztu roku i zwroty.
 
 Każdy zapis idzie w transakcji i zostaje w dzienniku. Reguły liczy `reguly_kapital_wlasny`, SQL jest w `baza_kapital_wlasny`.
-Koszt roku ujmuje się jako różnica spoza ksiąg bez kategorii, więc jego numer zapisuje `cit_koszt_kapitalu`,
-żeby ponowne ujęcie wiedziało, co odwrócić.
+Koszt roku ujmuje się jako różnica spoza ksiąg bez kategorii. Jej numer zapisuje `cit_koszt_kapitalu`, żeby ponowne
+ujęcie roku wiedziało, którą różnicę cofnąć.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.moduly.cit import baza_kapital_wlasny as baza
+from eliczydlo.moduly.cit.baza_kapital_wlasny import WkladZapis
 from eliczydlo.moduly.cit.dane_kapital_wlasny import (
     CofnietyWklad,
     CofnijWklad,
@@ -24,10 +25,10 @@ from eliczydlo.moduly.cit.dane_kapital_wlasny import (
     ZapisanyWklad,
     ZwrocDoplate,
 )
-from eliczydlo.moduly.cit.dane_roznice import DodajRoznice, OdwrocRoznice, RodzajRoznicy, ZrodloPrzychodow
+from eliczydlo.moduly.cit.dane_roznice import CofnijRoznice, DodajRoznice, RodzajRoznicy, ZrodloPrzychodow
 from eliczydlo.moduly.cit.reguly_kapital_wlasny import WYBOR_KOSZTU, WYBOR_ZWROTU
 from eliczydlo.moduly.cit.usluga_rok import rok_podatkowy
-from eliczydlo.moduly.cit.usluga_roznice import dodaj_roznice, odwroc_roznice
+from eliczydlo.moduly.cit.usluga_roznice import cofnij_roznice, dodaj_roznice
 from eliczydlo.silnik import dziennik
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.kwoty import Zaokraglenie, zaokraglij
@@ -77,10 +78,13 @@ def _grosze(wartosc: Decimal) -> Decimal:
 
 
 def _numer_roku(k: Kontekst, wplyw: date, rok: Okres) -> int:
-    """Numer roku od roku wpływu: 1 w roku wpływu, 2 i 3 w kolejnych, 4 gdy rok jest co najmniej czwarty, 0 gdy wcześniej."""
-    biezacy = rok_podatkowy(k, wplyw)
-    if rok.od < biezacy.od:
+    """Numer roku od roku wpływu: 1 w roku wpływu, 2 i 3 w kolejnych, 4 gdy dalej, 0 gdy wpływ jest po roku.
+
+    Wpływ po końcu roku nie ma numeru, więc jego rok podatkowy nie jest w ogóle sprawdzany.
+    """
+    if wplyw > rok.do:
         return 0
+    biezacy = rok_podatkowy(k, wplyw)
     numer = 1
     while biezacy.od < rok.od and numer < 4:
         biezacy = rok_podatkowy(k, dzien_po(biezacy.do))
@@ -88,7 +92,7 @@ def _numer_roku(k: Kontekst, wplyw: date, rok: Okres) -> int:
     return numer
 
 
-def _wklad_dane(k: Kontekst, w: baza.WkladZapis) -> WkladKapitalu:
+def _wklad_dane(k: Kontekst, w: WkladZapis) -> WkladKapitalu:
     rok = rok_podatkowy(k, w.data_wplywu)
     return WkladKapitalu(
         id=w.id,
@@ -101,18 +105,26 @@ def _wklad_dane(k: Kontekst, w: baza.WkladZapis) -> WkladKapitalu:
     )
 
 
+def _wklady_do(k: Kontekst, zapisy: tuple[WkladZapis, ...], dzien: date) -> tuple[WkladKapitalu, ...]:
+    # Wkłady wpłynięte po `dzien` nie mają roku w tym rozliczeniu, więc ich rok podatkowy nie jest potrzebny.
+    return tuple(_wklad_dane(k, w) for w in zapisy if w.data_wplywu <= dzien)
+
+
 def _objety_rokiem(k: Kontekst, w: WkladKapitalu, rok: Okres) -> bool:
     return w.objety_kosztem() and 1 <= _numer_roku(k, w.rok_od, rok) <= 3
 
 
-def _odliczone(k: Kontekst, wklad: WkladKapitalu, wszystkie: tuple[WkladKapitalu, ...]) -> Decimal:
+def _odliczone(k: Kontekst, wklad: WkladKapitalu, zapisy: tuple[WkladZapis, ...]) -> Decimal:
     """Koszt odliczony od wkładu: w każdym roku objętym kosztem jego część, proporcjonalna do kwoty wkładu."""
     suma = Decimal(0)
     for koszt in baza.koszty_czynne(k.conn):
         rok = rok_podatkowy(k, koszt.rok)
         if not _objety_rokiem(k, wklad, rok):
             continue
-        razem = sum((w.kwota for w in wszystkie if _objety_rokiem(k, w, rok)), Decimal(0))
+        razem = sum(
+            (w.kwota for w in _wklady_do(k, zapisy, rok.do) if _objety_rokiem(k, w, rok)),
+            Decimal(0),
+        )
         suma += _grosze(koszt.kwota * wklad.kwota / razem)
     return suma
 
@@ -145,7 +157,7 @@ def dodaj_wklad(k: Kontekst, p: DodajWklad) -> ZapisanyWklad:
 def cofnij_wklad(k: Kontekst, p: CofnijWklad) -> CofnietyWklad:
     _sprawdz_spolke(k, k.zegar.dzis())
     wklad = baza.wczytaj_wklad(k.conn, p.wklad_id)
-    if wklad is None or wklad.cofnieta:
+    if wklad is None or wklad.nieczynny:
         raise Odmowa(
             kod="cit.kapital_wklad_nieznany",
             komunikat="Nie ma czynnego wkładu o tym numerze.",
@@ -160,7 +172,7 @@ def cofnij_wklad(k: Kontekst, p: CofnijWklad) -> CofnietyWklad:
 
 
 def ujmij_koszt_kapitalu(k: Kontekst, p: UjmijKosztKapitalu) -> KosztKapitalu:
-    """Koszt roku z wkładów objętych kosztem. Ponowne ujęcie roku odwraca poprzednie i zapisuje nowe."""
+    """Koszt roku z wkładów objętych kosztem. Ponowne ujęcie roku cofa poprzednie i zapisuje nowe."""
     _sprawdz_spolke(k, p.rok_koniec)
     if p.stopa_referencyjna is None:
         raise Odmowa(
@@ -170,7 +182,7 @@ def ujmij_koszt_kapitalu(k: Kontekst, p: UjmijKosztKapitalu) -> KosztKapitalu:
             pole="stopa_referencyjna",
         )
     rok = rok_podatkowy(k, p.rok_koniec)
-    wklady = tuple(_wklad_dane(k, w) for w in baza.czynne_wklady(k.conn))
+    wklady = _wklady_do(k, baza.czynne_wklady(k.conn), rok.do)
     numery = tuple(_numer_roku(k, w.rok_od, rok) for w in wklady)
     wynik = _policz(
         k,
@@ -184,7 +196,7 @@ def ujmij_koszt_kapitalu(k: Kontekst, p: UjmijKosztKapitalu) -> KosztKapitalu:
         poprzedni = baza.koszt_roku(k.conn, rok.do)
         zastapiono = poprzedni is not None
         if poprzedni is not None:
-            odwroc_roznice(k, OdwrocRoznice(roznica_id=poprzedni.roznica_id, data_ujecia=rok.do))
+            cofnij_roznice(k, CofnijRoznice(roznica_id=poprzedni.roznica_id, powod=_POWOD_PONOWNEGO_UJECIA))
             cofniecie_id = baza.cofnij_koszt(k.conn, poprzedni.id, _POWOD_PONOWNEGO_UJECIA, teraz)
             dziennik.zapisz(k, _OP_KOSZT, _TABELA_KOSZT, cofniecie_id, None, p)
         wiersz_id: int | None = None
@@ -223,15 +235,15 @@ def zwroc_doplate(k: Kontekst, p: ZwrocDoplate) -> WynikZwrotu:
             pole="zwrocono",
         )
     zapis_wkladu = baza.wczytaj_wklad(k.conn, p.wklad_id)
-    if zapis_wkladu is None or zapis_wkladu.cofnieta:
+    if zapis_wkladu is None or zapis_wkladu.nieczynny:
         raise Odmowa(
             kod="cit.kapital_wklad_nieznany",
             komunikat="Nie ma czynnego wkładu o tym numerze.",
             co_dalej="Wybierz wkład, który nie został cofnięty.",
             pole="wklad_id",
         )
+    zapisy = baza.czynne_wklady(k.conn)
     wklad = _wklad_dane(k, zapis_wkladu)
-    wszystkie = tuple(_wklad_dane(k, w) for w in baza.czynne_wklady(k.conn))
     zwrocono_dotad = sum(baza.zwrocone(k.conn, wklad.id), Decimal(0))
     if p.zwrocono > wklad.kwota - zwrocono_dotad:
         raise Odmowa(
@@ -244,7 +256,7 @@ def zwroc_doplate(k: Kontekst, p: ZwrocDoplate) -> WynikZwrotu:
         rodzaj=wklad.rodzaj,
         kwota=wklad.kwota,
         zwrocono=p.zwrocono,
-        odliczone_koszty=_odliczone(k, wklad, wszystkie),
+        odliczone_koszty=_odliczone(k, wklad, zapisy),
         koniec_roku_wniesienia=wklad.rok_do,
         dzien_zwrotu=p.dzien_zwrotu,
     )
