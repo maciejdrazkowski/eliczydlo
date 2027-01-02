@@ -149,6 +149,28 @@ CIT_28M_7 = Podstawa("DU/1992/86", "art. 28m ust. 7")
 # Kwoty z rozdziału 3a, które liczą się do nieujawnionych operacji.
 CIT_28H_2 = Podstawa("DU/1992/86", "art. 28h ust. 2")
 
+# Rozdysponowany dochód po wyjściu z ryczałtu, art. 28h ust. 3 i 4. Od 1.01.2027 ust. 4 ma brzmienie z DU/2026/1585.
+CIT_28H_3 = Podstawa("DU/1992/86", "art. 28h ust. 3")
+CIT_28H_4 = Podstawa("DU/1992/86", "art. 28h ust. 4")
+CIT_28H_4_NOWE = Podstawa("DU/2026/1585", "art. 2 pkt 14")
+
+# Podstawa ryczałtu od dochodów spółek, art. 28n ust. 1, korekty zagraniczne z ust. 4 do 6 i odliczenia z art. 28p.
+CIT_28N_1_1 = Podstawa("DU/1992/86", "art. 28n ust. 1 pkt 1")
+CIT_28N_1_2 = Podstawa("DU/1992/86", "art. 28n ust. 1 pkt 2")
+CIT_28N_1_3 = Podstawa("DU/1992/86", "art. 28n ust. 1 pkt 3")
+CIT_28N_1_4 = Podstawa("DU/1992/86", "art. 28n ust. 1 pkt 4")
+CIT_28N_1_5 = Podstawa("DU/1992/86", "art. 28n ust. 1 pkt 5")
+CIT_28N_4 = Podstawa("DU/1992/86", "art. 28n ust. 4")
+CIT_28N_5 = Podstawa("DU/1992/86", "art. 28n ust. 5")
+CIT_28N_6 = Podstawa("DU/1992/86", "art. 28n ust. 6")
+CIT_28P_1 = Podstawa("DU/1992/86", "art. 28p ust. 1")
+CIT_28P_2 = Podstawa("DU/1992/86", "art. 28p ust. 2")
+CIT_28P_3 = Podstawa("DU/1992/86", "art. 28p ust. 3")
+
+# Stawka ryczałtu: 10 % dla małego podatnika i rozpoczynającego, 20 % dla pozostałych, art. 28o ust. 1.
+CIT_28O_1_1 = Podstawa("DU/1992/86", "art. 28o ust. 1 pkt 1")
+CIT_28O_1_2 = Podstawa("DU/1992/86", "art. 28o ust. 1 pkt 2")
+
 # Czteroletni okres ryczałtu i rezygnacja w CIT-8E, art. 28f ust. 1 i 2.
 CIT_28F_1 = Podstawa("DU/1992/86", "art. 28f ust. 1")
 CIT_28F_2 = Podstawa("DU/1992/86", "art. 28f ust. 2")
@@ -305,3 +327,71 @@ CIT_16G_5 = Podstawa("DU/1992/86", "art. 16g ust. 5")
 CIT_16G_6 = Podstawa("DU/1992/86", "art. 16g ust. 6")
 CIT_16G_9 = Podstawa("DU/1992/86", "art. 16g ust. 9")
 CIT_16G_13 = Podstawa("DU/1992/86", "art. 16g ust. 13")
+
+# Odpis podatkowy: firma z leasingu, jednorazowy odpis, rata, stawki i limit degresywny, art. 16b, 16d, 16f, 16h, 16i i 16k.
+CIT_16B_2_2_B = Podstawa("DU/1992/86", "art. 16b ust. 2 pkt 2 lit. b")
+CIT_16F_3 = Podstawa("DU/1992/86", "art. 16f ust. 3")
+CIT_16H_1_1 = Podstawa("DU/1992/86", "art. 16h ust. 1 pkt 1")
+CIT_16H_1_3 = Podstawa("DU/1992/86", "art. 16h ust. 1 pkt 3")
+CIT_16I_1 = Podstawa("DU/1992/86", "art. 16i ust. 1")
+CIT_16K_1 = Podstawa("DU/1992/86", "art. 16k ust. 1")
+CIT_16_1_48 = Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 48")
+
+# Przejście na ryczałt od dochodów spółek: dochód z ostatniego roku przed ryczałtem, art. 7aa ust. 2 do 4.
+CIT_7AA_2_1 = Podstawa("DU/1992/86", "art. 7aa ust. 2 pkt 1")
+CIT_7AA_2_2 = Podstawa("DU/1992/86", "art. 7aa ust. 2 pkt 2")
+CIT_7AA_2_3 = Podstawa("DU/1992/86", "art. 7aa ust. 2 pkt 3")
+CIT_7AA_4_1 = Podstawa("DU/1992/86", "art. 7aa ust. 4 pkt 1")
+CIT_7AA_4_2 = Podstawa("DU/1992/86", "art. 7aa ust. 4 pkt 2")
+# Zapłata przy przejściu: wygaśnięcie po czterech latach ryczałtu, raty na dwa lata i przekształcenie, art. 7aa ust. 5 i 9 pkt 4.
+CIT_7AA_5_1 = Podstawa("DU/1992/86", "art. 7aa ust. 5 pkt 1")
+CIT_7AA_5_2 = Podstawa("DU/1992/86", "art. 7aa ust. 5 pkt 2")
+CIT_7AA_9_4 = Podstawa("DU/1992/86", "art. 7aa ust. 9 pkt 4")
+
+# Strata z lat przed ryczałtem: odliczenie w dwóch latach wstecz, utrata prawa i warunek czterech lat, art. 7 ust. 7 i 8.
+CIT_7_7_1 = Podstawa("DU/1992/86", "art. 7 ust. 7 pkt 1")
+CIT_7_7_2 = Podstawa("DU/1992/86", "art. 7 ust. 7 pkt 2")
+CIT_7_8 = Podstawa("DU/1992/86", "art. 7 ust. 8")
+
+# Skutki wyjścia z ryczałtu: przychody spoza wyniku, fundusz i koszty z okresu ryczałtu, art. 12 ust. 1 i art. 16 ust. 1.
+CIT_12_1_6C = Podstawa("DU/1992/86", "art. 12 ust. 1 pkt 6c")
+CIT_12_1_12 = Podstawa("DU/1992/86", "art. 12 ust. 1 pkt 12")
+CIT_16_1_48C = Podstawa("DU/1992/86", "art. 16 ust. 1 pkt 48c")
+
+# Podstawa i podatek zaokrąglane do pełnych złotych w ten sam sposób co w pozostałych podatkach.
+OP_63_1 = Podstawa("DU/1997/926", "art. 63 § 1")
+
+# Podatek od przychodów z budynków, art. 24b ustawy o CIT: stawka, zwolnienia, przychód, podstawa i termin.
+CIT_24B_1_3 = Podstawa("DU/1992/86", "art. 24b ust. 1 pkt 3")
+CIT_24B_2 = Podstawa("DU/1992/86", "art. 24b ust. 2")
+CIT_24B_6 = Podstawa("DU/1992/86", "art. 24b ust. 6")
+CIT_24B_7 = Podstawa("DU/1992/86", "art. 24b ust. 7")
+CIT_24B_8 = Podstawa("DU/1992/86", "art. 24b ust. 8")
+CIT_24B_9 = Podstawa("DU/1992/86", "art. 24b ust. 9")
+CIT_24B_10 = Podstawa("DU/1992/86", "art. 24b ust. 10")
+
+# Podatek u źródła od wypłat spółki, art. 21, 22 i 26 ustawy o CIT, oraz ordynacja przy zaokrągleniu podstawy.
+CIT_21_3 = Podstawa("DU/1992/86", "art. 21 ust. 3")
+CIT_22_1 = Podstawa("DU/1992/86", "art. 22 ust. 1")
+CIT_22_4 = Podstawa("DU/1992/86", "art. 22 ust. 4")
+CIT_26_1 = Podstawa("DU/1992/86", "art. 26 ust. 1")
+CIT_26_1C = Podstawa("DU/1992/86", "art. 26 ust. 1c")
+CIT_26_1I = Podstawa("DU/1992/86", "art. 26 ust. 1i")
+CIT_26_1M = Podstawa("DU/1992/86", "art. 26 ust. 1m")
+CIT_26_2E = Podstawa("DU/1992/86", "art. 26 ust. 2e")
+CIT_26_2G = Podstawa("DU/1992/86", "art. 26 ust. 2g")
+CIT_26_2I = Podstawa("DU/1992/86", "art. 26 ust. 2i")
+ORD_63_1 = Podstawa("DU/1997/926", "art. 63 § 1")
+
+# Darowizny, art. 18 ust. 1 do 1k: odliczenie od dochodu i wyszczególnienie darowizn otrzymanych.
+CIT_18_1_1 = Podstawa("DU/1992/86", "art. 18 ust. 1 pkt 1")
+CIT_18_1_7 = Podstawa("DU/1992/86", "art. 18 ust. 1 pkt 7")
+CIT_18_1_8 = Podstawa("DU/1992/86", "art. 18 ust. 1 pkt 8")
+CIT_18_1A = Podstawa("DU/1992/86", "art. 18 ust. 1a")
+CIT_18_1C = Podstawa("DU/1992/86", "art. 18 ust. 1c")
+CIT_18_1CA = Podstawa("DU/1992/86", "art. 18 ust. 1ca")
+CIT_18_1E_1 = Podstawa("DU/1992/86", "art. 18 ust. 1e pkt 1")
+CIT_18_1EB = Podstawa("DU/1992/86", "art. 18 ust. 1eb")
+CIT_18_1F_1 = Podstawa("DU/1992/86", "art. 18 ust. 1f pkt 1")
+CIT_18_1F_2 = Podstawa("DU/1992/86", "art. 18 ust. 1f pkt 2")
+CIT_18_1K = Podstawa("DU/1992/86", "art. 18 ust. 1k")

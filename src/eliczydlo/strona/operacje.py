@@ -17,13 +17,22 @@ from datetime import date
 from enum import Enum
 from types import UnionType
 from typing import TYPE_CHECKING, cast
-from urllib.parse import parse_qsl, urlencode
+from urllib.parse import urlencode
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import RedirectResponse
 from starlette.datastructures import UploadFile
 
-from eliczydlo.operacje.deklaracja import Skutek, StanWykonania, WynikKarta, WynikLista, WynikPlik, Zakres, typy_pol
+from eliczydlo.operacje.deklaracja import (
+    Skutek,
+    StanWykonania,
+    WynikKarta,
+    WynikLista,
+    WynikPlik,
+    Zakres,
+    typy_pol,
+    ukryte_zlozone,
+)
 from eliczydlo.operacje.srodowisko import sesja
 from eliczydlo.operacje.wejscie_danych import FormyDaty, PoleNiewpisane, czesciowe_z_tekstow, tekst_pola, z_tekstow
 from eliczydlo.operacje.wykonanie import (
@@ -53,7 +62,8 @@ from eliczydlo.strona.menu import PROGRAM_TYLKO_LOKALNIE, adres_operacji
 from eliczydlo.strona.odmowy import status_formularza
 from eliczydlo.strona.pliki import nazwa_archiwum, odpowiedz_wyniku, wczytaj_plik
 from eliczydlo.strona.przeklad import formularz_z_odmowa, komunikat_z_odmowy
-from eliczydlo.strona.rama import miesiac_adresu, miesiac_z_tekstu, renderuj, zbuduj_rame
+from eliczydlo.strona.okres import dozwolony_powrot, miesiac_strony, miesiac_z_adresu, rok_rozliczany, z_miesiacem
+from eliczydlo.strona.rama import renderuj, zbuduj_rame
 from eliczydlo.strona.straze import tozsamosc
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
 from eliczydlo.strona.widok import (
@@ -113,6 +123,8 @@ _KONCOWKA_MIESIAC = ".miesiac"
 # Wartość wyboru miesiąca, która znaczy cały rok. Bez niej pusty miesiąc nie może być rokiem.
 _CALY_ROK = "rok"
 _KONCOWKA_ROK = ".rok"
+# Pole roku w odczycie, które program wypełnia rokiem obrotowym z ramy, gdy użytkownik go nie wpisał
+_POLE_ROKU = "rok"
 
 
 @dataclass(frozen=True, slots=True)
@@ -383,13 +395,27 @@ def _tabela_pol(
     return TabelaPol(klucz=pole.nazwa, tytul=pole.etykieta, wiersze=wiersze, dodaj="Dodaj wiersz")
 
 
+def _wartosc_ukrytego(k: Kontekst, pole: PoleWejscia, wartosci: Mapping[str, str]) -> str:
+    wartosc = wartosci.get(pole.nazwa)
+    if wartosc is None and pole.podstaw is not None:
+        wartosc = pole.podstaw(k)
+    return wartosc or ""
+
+
 def formularz_operacji(k: Kontekst, op: OperacjaRejestru, stan: StanEkranu) -> Formularz:
     wartosci = dict(stan.wartosci)
     dzien = dzien_formularza(k, op, wartosci)
     typy = typy_pol(op.polecenie)
     cechy = k.firma.na_dzien(dzien) if any(pole.gdy != Gdy() for pole in op.pola) else None
     czesci: list[tuple[str, list[Pole]] | TabelaPol] = []
+    # Pole ukryte idzie w formularzu jako `<input type="hidden">`. Typ, którego formularz nie przenosi, zostaje poza nim.
+    zlozone = ukryte_zlozone(op.polecenie, op.pola)
+    ukryte: list[tuple[str, str]] = []
     for pole in op.pola:
+        if pole.ukryte:
+            if pole.nazwa not in zlozone:
+                ukryte.append((pole.nazwa, _wartosc_ukrytego(k, pole, wartosci)))
+            continue
         if cechy is not None and not pole.gdy.pasuje(cechy):
             continue
         if pole.pozycje:
@@ -403,7 +429,9 @@ def formularz_operacji(k: Kontekst, op: OperacjaRejestru, stan: StanEkranu) -> F
     adres = adres_operacji(op.klucz)
     identyfikator = "formularz-" + op.klucz.replace(".", "-")
     if op.skutek is Skutek.ODCZYT:
-        zapis = Czynnosc(etykieta=op.nazwa, adres=adres, rodzaj=RodzajCzynnosci.ODCZYT, formularz=identyfikator)
+        zapis = Czynnosc(
+            etykieta=op.nazwa, adres=adres, rodzaj=RodzajCzynnosci.ODCZYT, formularz=identyfikator, pola=tuple(ukryte)
+        )
     else:
         zapis = Czynnosc(
             etykieta=op.nazwa,
@@ -411,6 +439,7 @@ def formularz_operacji(k: Kontekst, op: OperacjaRejestru, stan: StanEkranu) -> F
             rodzaj=RodzajCzynnosci.ZAPIS,
             id_polecenia=stan.id_polecenia,
             formularz=identyfikator,
+            pola=tuple(ukryte),
         )
     return Formularz(
         id=identyfikator,
@@ -699,22 +728,18 @@ def _sprawdz_obslugi(op: OperacjaRejestru) -> None:
         )
 
 
-def _powrot(wartosc: str) -> None:
-    # Odsyłacz wraca tylko w obrębie tej strony, nigdy na adres zewnętrzny
-    if wartosc and (not wartosc.startswith("/") or wartosc.startswith("//")):
+def _parametry(s: _Strona, request: Request) -> tuple[tuple[str, str], ...]:
+    parametry = tuple((klucz, wartosc) for klucz, wartosc in request.query_params.multi_items())
+    dane = dict(parametry)
+    # Odsyłacz wraca tylko do miejsca w programie, nigdy na adres zewnętrzny
+    if dane.get("powrot", "") and not dozwolony_powrot(dane["powrot"], s.sr.rejestr, s.ekrany):
         raise Odmowa(
             kod="strona.zly_powrot",
             komunikat="Adres powrotu musi wskazywać stronę tego programu.",
             co_dalej="Wejdź na ekran jeszcze raz.",
         )
-
-
-def _parametry(request: Request) -> tuple[tuple[str, str], ...]:
-    parametry = tuple((klucz, wartosc) for klucz, wartosc in request.query_params.multi_items())
-    dane = dict(parametry)
-    _powrot(dane.get("powrot", ""))
     if dane.get("miesiac", ""):
-        miesiac_z_tekstu(dane["miesiac"])
+        miesiac_z_adresu(dane["miesiac"], s.sr.zegar.dzis())
     return parametry
 
 
@@ -746,6 +771,7 @@ def _odpowiedz(s: _Strona, request: Request, widok: WidokEkranu, k: Kontekst, st
 
 def _stan(
     s: _Strona,
+    k: Kontekst,
     parametry: tuple[tuple[str, str], ...],
     wartosci: Mapping[str, str],
     *,
@@ -755,7 +781,7 @@ def _stan(
 ) -> StanEkranu:
     return StanEkranu(
         parametry=parametry,
-        miesiac=miesiac_adresu(parametry, s.sr.zegar.dzis()),
+        miesiac=miesiac_strony(k, parametry),
         wartosci=tuple(wartosci.items()),
         odmowy=odmowy,
         id_polecenia=id_polecenia,
@@ -782,7 +808,8 @@ def _uzupelnij_miesiac(
     wynik = dict(teksty)
     for pole in op.pola:
         nazwa = pole.nazwa
-        if _rozpakuj(typy[nazwa])[0] is not Okres:
+        # Rok odczytu bierze rok obrotowy z `_uzupelnij_okres`, a nie miesiąc z ramy
+        if _rozpakuj(typy[nazwa])[0] is not Okres or (op.skutek is Skutek.ODCZYT and nazwa == _POLE_ROKU):
             continue
         czesci = (nazwa + _KONCOWKA_ROK, nazwa + _KONCOWKA_MIESIAC)
         ma_wpis = any(klucz in wynik for klucz in (nazwa, *czesci))
@@ -794,6 +821,32 @@ def _uzupelnij_miesiac(
     return wynik
 
 
+def _uzupelnij_okres(
+    op: OperacjaRejestru, teksty: Mapping[str, str], k: Kontekst, miesiac: Okres, *, puste_tez: bool
+) -> tuple[dict[str, str], tuple[OpisOdmowy, ...]]:
+    # Odczyt z pustym polem roku dostaje rok obrotowy z ramy; odmowa zostawia pole puste i wraca jako komunikat
+    wynik = _uzupelnij_miesiac(op, teksty, miesiac, puste_tez=puste_tez)
+    pole = next((p for p in op.pola if p.nazwa == _POLE_ROKU), None)
+    if op.skutek is not Skutek.ODCZYT or pole is None:
+        return wynik, ()
+    czesci = (_POLE_ROKU, _POLE_ROKU + _KONCOWKA_ROK, _POLE_ROKU + _KONCOWKA_MIESIAC)
+    ma_wpis = any(klucz in wynik for klucz in czesci)
+    pusty = not any(wynik.get(klucz, "") for klucz in czesci)
+    if ma_wpis and not (puste_tez and pusty):
+        return wynik, ()
+    try:
+        okres = rok_rozliczany(k, miesiac)
+    except Odmowa as odmowa:
+        for klucz in czesci:
+            wynik.pop(klucz, None)
+        return wynik, (odmowa.opis(),)
+    for klucz in czesci:
+        wynik.pop(klucz, None)
+    typy = typy_pol(op.polecenie)
+    wynik[_POLE_ROKU] = tekst_pola(okres) if _rozpakuj(typy[_POLE_ROKU])[0] is Okres else str(okres.do.year)
+    return wynik, ()
+
+
 def _formularz(
     s: _Strona,
     parametry: tuple[tuple[str, str], ...],
@@ -803,8 +856,8 @@ def _formularz(
     *,
     id_polecenia: str,
 ) -> Formularz:
-    wartosci = _uzupelnij_miesiac(op, teksty, miesiac_adresu(parametry, s.sr.zegar.dzis()), puste_tez=False)
-    return formularz_operacji(k, op, _stan(s, parametry, wartosci, id_polecenia=id_polecenia))
+    wartosci, _ = _uzupelnij_okres(op, teksty, k, miesiac_strony(k, parametry), puste_tez=False)
+    return formularz_operacji(k, op, _stan(s, k, parametry, wartosci, id_polecenia=id_polecenia))
 
 
 def _widok_formularza(op: OperacjaRejestru, formularz: Formularz, komunikat: Komunikat | None = None) -> WidokEkranu:
@@ -915,21 +968,16 @@ def _pobierz_z_wyniku(ust: UstawieniaStrony, op: OperacjaRejestru, wynik: object
             return None
 
 
-def _z_miesiacem(adres: str, miesiac: str) -> str:
-    # Miesiąc z dnia zapisu zastępuje ramę, a pozostałe parametry adresu zostają
-    sciezka, _, zapytanie = adres.partition("?")
-    pary = [(klucz, wartosc) for klucz, wartosc in parse_qsl(zapytanie, keep_blank_values=True) if klucz != "miesiac"]
-    pary.append(("miesiac", miesiac))
-    return f"{sciezka}?{urlencode(pary)}"
-
-
 def _adres_po_zapisie(
-    op: OperacjaRejestru, wejscie: object, id_polecenia: str, parametry: tuple[tuple[str, str], ...]
+    s: _Strona, op: OperacjaRejestru, wejscie: object, id_polecenia: str, parametry: tuple[tuple[str, str], ...]
 ) -> str:
     # Po zapisie z dniem wróć do miesiąca, w którym zapis trafił, a nie do ramy, która może być inna
     dzien = cast("Callable[[object], date]", op.dzien)(wejscie)
-    cel = dict(parametry).get("powrot", "") or f"/wykonania/{id_polecenia}"
-    return _z_miesiacem(cel, f"{dzien:%Y-%m}")
+    cel = dict(parametry).get("powrot", "")
+    # Adres powrotu był sprawdzony przy wejściu; gdy już nie prowadzi do programu, wraca się na stronę wykonania
+    if not cel or not dozwolony_powrot(cel, s.sr.rejestr, s.ekrany):
+        cel = f"/wykonania/{id_polecenia}"
+    return z_miesiacem(cel, Okres.miesiac(dzien.year, dzien.month))
 
 
 async def _pliki_formularza(op: OperacjaRejestru, form: FormData) -> dict[str, Plik]:
@@ -966,7 +1014,7 @@ async def _odczyt_formularza(
             komunikat="Ta firma jest tylko do odczytu. Plik nie został przyjęty.",
             co_dalej="Otwórz firmę do zapisu.",
         )
-    parametry = _parametry(request)
+    parametry = _parametry(s, request)
     teksty = _dane_formularza(form)
     with sesja(s.sr, config, wykonawca, tylko_odczyt=True) as k:
         return await _odczyt(s, op, request, k, config, wykonawca, teksty, parametry, pliki)
@@ -977,7 +1025,7 @@ async def _obsluz_get(s: _Strona, op: OperacjaRejestru, request: Request) -> Res
     ta = tozsamosc(request)
     d = dostep(request)
     wykonawca = Wykonawca(osoba=ta.osoba, wejscie=Wejscie.STRONA)
-    parametry = _parametry(request)
+    parametry = _parametry(s, request)
     teksty = {klucz: wartosc for klucz, wartosc in parametry if klucz not in _RESERWACJA}
     with sesja(s.sr, d.config, wykonawca, tylko_odczyt=True) as k:
         if op.skutek is Skutek.ODCZYT:
@@ -1002,7 +1050,11 @@ async def _odczyt(
     pliki: Mapping[str, Plik],
 ) -> Response:
     # Brak wymaganego pola daje formularz bez błędów, zła wartość formularz z błędem
-    teksty = _uzupelnij_miesiac(op, teksty, miesiac_adresu(parametry, k.zegar.dzis()), puste_tez=True)
+    teksty, odmowy_okresu = _uzupelnij_okres(op, teksty, k, miesiac_strony(k, parametry), puste_tez=True)
+    if odmowy_okresu:
+        # Brak roku obrotowego to komunikat na formularzu, bo bez roku odczyt nie ma czego policzyć
+        formularz, komunikat = formularz_z_odmowa(_formularz(s, parametry, op, k, teksty, id_polecenia=""), odmowy_okresu)
+        return _odpowiedz(s, request, _widok_formularza(op, formularz, komunikat), k, status_formularza(odmowy_okresu))
     wejscie = z_tekstow(op, _wejscie(op, teksty), pliki, FormyDaty.KALENDARZ)
     if isinstance(wejscie, tuple):
         zle = tuple(opis for opis in wejscie if opis.kod != _KOD_BRAK_POLA)
@@ -1031,7 +1083,7 @@ async def _zapis(s: _Strona, op: OperacjaRejestru, request: Request) -> Response
     _sprawdz_zapisu(op, d.tylko_odczyt)
     form = await request.form()
     identyfikator = _id_z_formularza(form)
-    parametry = _parametry(request)
+    parametry = _parametry(s, request)
     teksty = _dane_formularza(form)
     if op.potwierdzenie is not None:
         return await _podglad_zapisu(s, op, request, parametry, teksty, identyfikator, d.config, wykonawca)
@@ -1050,7 +1102,7 @@ async def _zapis(s: _Strona, op: OperacjaRejestru, request: Request) -> Response
             co_dalej="Zgłoś kod operacje.blad_programu.",
         )
     if op.skutek is Skutek.ZAPIS and op.dzien is not None:
-        return RedirectResponse(_adres_po_zapisie(op, wejscie, identyfikator, parametry), status_code=303)
+        return RedirectResponse(_adres_po_zapisie(s, op, wejscie, identyfikator, parametry), status_code=303)
     with sesja(s.sr, d.config, wykonawca, tylko_odczyt=True) as k:
         # Operacja programu nie trzyma wiersza w kolejce firmy, więc komunikat bierze się z wyniku zlecenia, a nie z odczytu wiersza
         komunikat = (
@@ -1079,7 +1131,7 @@ async def _formularz_z_bledami(
 
 def _ekran_operacji(s: _Strona, op: OperacjaRejestru) -> Ekran | None:
     # Ekran prowadzi główna operacja, więc to jego widok pokazuje formularz tej operacji
-    return next((ekran for ekran in s.ekrany if ekran.operacje[0] == op.klucz), None)
+    return next((ekran for ekran in s.ekrany if ekran.operacje[:1] == (op.klucz,)), None)
 
 
 def _widok_zapisu(
@@ -1096,7 +1148,7 @@ def _widok_zapisu(
     # Po przeliczeniu i odmowie formularz układa widok ekranu, jeśli operacja go ma, bo tylko on zna jej zestaw pól
     ekran = _ekran_operacji(s, op)
     if ekran is not None:
-        stan = _stan(s, parametry, teksty, id_polecenia=id_polecenia, odmowy=odmowy, komunikat=komunikat)
+        stan = _stan(s, k, parametry, teksty, id_polecenia=id_polecenia, odmowy=odmowy, komunikat=komunikat)
         return ekran.widok(k, stan)
     formularz = _formularz(s, parametry, op, k, teksty, id_polecenia=id_polecenia)
     if odmowy:
@@ -1119,7 +1171,7 @@ async def _przelicz(s: _Strona, op: OperacjaRejestru, request: Request) -> Respo
     identyfikator = form.get("id_polecenia", "")
     if not isinstance(identyfikator, str) or _ID_POLECENIA.fullmatch(identyfikator) is None:
         identyfikator = s.sr.nowe_id()
-    parametry = _parametry(request)
+    parametry = _parametry(s, request)
     with sesja(s.sr, d.config, wykonawca, tylko_odczyt=True) as k:
         odmowy = _odmowy_dnia(k, op, teksty)
         widok = _widok_zapisu(s, op, k, parametry, teksty, id_polecenia=identyfikator, odmowy=odmowy)
@@ -1130,12 +1182,12 @@ async def _ekran(s: _Strona, ekran: Ekran, request: Request) -> Response:
     ta = tozsamosc(request)
     d = dostep(request)
     wykonawca = Wykonawca(osoba=ta.osoba, wejscie=Wejscie.STRONA)
-    parametry = _parametry(request)
+    parametry = _parametry(s, request)
     # Parametry adresu wypełniają pola tak samo jak na trasie operacji, np. `/pcc/czynnosc?rodzaj=…`
     teksty = {klucz: wartosc for klucz, wartosc in parametry if klucz not in _RESERWACJA}
     with sesja(s.sr, d.config, wykonawca, tylko_odczyt=True) as k:
         odmowy = _odmowy_dnia(k, s.sr.rejestr.operacja(ekran.operacje[0]), teksty) if ekran.operacje else ()
-        widok = ekran.widok(k, _stan(s, parametry, teksty, id_polecenia=s.sr.nowe_id(), odmowy=odmowy))
+        widok = ekran.widok(k, _stan(s, k, parametry, teksty, id_polecenia=s.sr.nowe_id(), odmowy=odmowy))
         return _odpowiedz(s, request, widok, k)
 
 
@@ -1407,7 +1459,7 @@ async def _wykonaj_jeden(
     config: Path,
     wykonawca: Wykonawca,
 ) -> Response:
-    parametry = _parametry(request)
+    parametry = _parametry(s, request)
     jawne = _dane_z_potwierdzenia(_tekst_formularza(form, "dane"))
     # Pole poufne przychodzi tylko w tym żądaniu i nie wraca do formularza ani do odpowiedzi
     teksty = dict(jawne)
@@ -1577,7 +1629,7 @@ async def _wykonanie_strona(s: _Strona, request: Request, identyfikator: str) ->
             dane: EkranWysylki | EkranOperacji = EkranWysylki(tytul=op.nazwa, wynik=wynik_wysylki(k, op, wykonanie))
             szablon = "wynik_wysylki.html"
         else:
-            dane = _ekran_zapisanego(s, op, k, wykonanie, _parametry(request))
+            dane = _ekran_zapisanego(s, op, k, wykonanie, _parametry(s, request))
             szablon = "operacja.html"
         return _odpowiedz(s, request, WidokEkranu(szablon=szablon, dane=dane), k)
 

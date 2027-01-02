@@ -155,6 +155,8 @@ class WierszInwestycji:
     podatek_zwolniony: Decimal
     # None: nie wpisano pomocy pozostałej na 1 stycznia tego roku.
     pomoc: Decimal | None
+    # Podatek po utracie zwolnienia za ten rok z terminem, np. „30 000,00 zł do 20.07.2027”; None, gdy utraty nie ma.
+    utrata: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -138,12 +138,29 @@ def _dopinane(
 def _zmiana_i_usuniecie(
     tabela: str, opis: OpisTabeli, kolumny: tuple[str, ...]
 ) -> list[tuple[str, str]]:
+    if opis.usuwa_robocze and opis.klasa is not Klasa.ZAPIS:
+        raise ValueError(f"Tabela {tabela}: usuwa_robocze dotyczy tylko zapisu.")
+    if opis.usuwa_gdy_roboczy is not None and opis.klasa is not Klasa.DZIENNIK:
+        raise ValueError(f"Tabela {tabela}: usuwa_gdy_roboczy dotyczy tylko dziennika nagłówka.")
     wynik: list[tuple[str, str]] = []
     if opis.klasa in _CHRONIONE:
         zmiana = _zmiana(tabela, opis, kolumny)
         if zmiana is not None:
             wynik.append(zmiana)
-    if opis.klasa in _USUWANE_ZAWSZE:
+    if opis.usuwa_gdy_roboczy is not None:
+        naglowek, kolumna = opis.usuwa_gdy_roboczy
+        # Wiersz znika tylko przy roboczym nagłówku, a przy zatwierdzonym baza odrzuca usunięcie.
+        wynik.append(
+            _wyzwalacz(
+                f"trg_{tabela}_usun",
+                "BEFORE DELETE",
+                tabela,
+                f"EXISTS (SELECT 1 FROM {naglowek} h WHERE h.id = OLD.{kolumna} AND h.zatwierdzono IS NOT NULL)",
+                _KOD_NIEUSUWALNY,
+                "Zatwierdzonego wpisu nie usuwa się. Popraw go storno.",
+            )
+        )
+    elif opis.klasa in _USUWANE_ZAWSZE and not opis.usuwa_robocze:
         wynik.append(
             _wyzwalacz(
                 f"trg_{tabela}_usun",
@@ -154,7 +171,7 @@ def _zmiana_i_usuniecie(
                 "Tego wpisu nie usuwa się.",
             )
         )
-    elif opis.klasa is Klasa.DOKUMENT:
+    elif opis.klasa is Klasa.DOKUMENT or opis.usuwa_robocze:
         wynik.append(
             _wyzwalacz(
                 f"trg_{tabela}_usun",
@@ -162,7 +179,11 @@ def _zmiana_i_usuniecie(
                 tabela,
                 "OLD.zatwierdzono IS NOT NULL",
                 _KOD_NIEUSUWALNY,
-                "Zatwierdzonego dokumentu nie usuwa się. Wystaw korektę.",
+                (
+                    "Zatwierdzonego dokumentu nie usuwa się. Wystaw korektę."
+                    if opis.klasa is Klasa.DOKUMENT
+                    else "Zatwierdzonego wpisu nie usuwa się. Popraw go storno."
+                ),
             )
         )
     return wynik

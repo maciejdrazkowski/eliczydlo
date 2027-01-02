@@ -143,6 +143,7 @@ OPERACJA_ZMNIEJSZENIA: OperacjaZmniejszenia = Operacja(
     ),
     cofniecie=_COFNIECIE_WPISU,
     dzien=_dzien_dokumentu,
+    dostepnosc=usluga.dostepnosc_ewidencji,
     ekran="/ryczalt/zmniejsz",
 )
 

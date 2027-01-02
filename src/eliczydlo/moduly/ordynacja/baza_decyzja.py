@@ -11,10 +11,10 @@ from eliczydlo.moduly.ordynacja.dane_decyzja import (
     NosicielRat,
     NowaRata,
     Rata,
-    WplataRaty,
     Zobowiazanie67a,
     ZapiszDecyzje,
 )
+from eliczydlo.moduly.ordynacja.dane_raty import WplataRaty
 from eliczydlo.moduly.ordynacja.dane_ulgi import RodzajUlgi
 from eliczydlo.silnik.baza.chwila import chwila_utc
 from eliczydlo.silnik.kwoty import na_grosze, z_groszy
@@ -166,7 +166,7 @@ def wplaty_raty(conn: sqlite3.Connection, rata_id: int) -> tuple[WplataRaty, ...
         (rata_id,),
     ).fetchall()
     return tuple(
-        WplataRaty(id=id_, data=date.fromisoformat(data), kwota=z_groszy(kwota)) for id_, data, kwota in wiersze
+        WplataRaty(id=id_, rata_id=rata_id, data=date.fromisoformat(data), kwota=z_groszy(kwota)) for id_, data, kwota in wiersze
     )
 
 

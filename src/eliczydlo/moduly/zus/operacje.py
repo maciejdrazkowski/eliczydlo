@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from eliczydlo.moduly.zus import operacje_korekta, operacje_naleznosci, operacje_tytul, operacje_zdrowotna
+from eliczydlo.moduly.zus import operacje_korekta, operacje_naleznosci, operacje_przerwy, operacje_tytul, operacje_zdrowotna
 
 OPERACJE = (
     *operacje_korekta.OPERACJE,
     *operacje_naleznosci.OPERACJE,
+    *operacje_przerwy.OPERACJE,
     *operacje_tytul.OPERACJE,
     *operacje_zdrowotna.OPERACJE,
 )

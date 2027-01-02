@@ -24,7 +24,7 @@ type P = tuple[Podstawa, ...]
 # Mnożniki to liczby i miary. Złote przez złote nie tworzą kwoty w tej samej jednostce.
 _MNOZNIKI = frozenset(
     (Jednostka.ULAMEK, Jednostka.DNI, Jednostka.MIESIACE, Jednostka.LATA, Jednostka.GODZINY, Jednostka.SZTUKI,
-     Jednostka.METRY_KWADRATOWE, Jednostka.KILOMETRY, Jednostka.KILOGRAMY, Jednostka.LITRY)
+     Jednostka.METRY_KWADRATOWE, Jednostka.KILOMETRY, Jednostka.KILOGRAMY, Jednostka.LITRY, Jednostka.ETATY)
 )
 
 

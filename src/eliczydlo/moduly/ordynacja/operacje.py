@@ -9,6 +9,7 @@ from eliczydlo.moduly.ordynacja.dane_pismo_termin import DanePisma
 from eliczydlo.moduly.ordynacja.dane_termin_zaplaty import SprawdzTerminZaplaty, WynikTerminuZaplaty
 from eliczydlo.moduly.ordynacja.operacje_czynny_zal import OPERACJE_CZYNNY_ZAL
 from eliczydlo.moduly.ordynacja.operacje_decyzja import OPERACJE_DECYZJI, OperacjaDecyzji
+from eliczydlo.moduly.ordynacja.operacje_raty import OPERACJE_RATY, OperacjaRaty
 from eliczydlo.moduly.ordynacja.operacje_handlowe import OPERACJE_HANDLOWE, OperacjaHandlowe
 from eliczydlo.moduly.ordynacja.operacje_interpretacja import OPERACJE_INTERPRETACJI, OperacjaInterpretacji
 from eliczydlo.moduly.ordynacja.operacje_naleznosci import OPERACJE_NALEZNOSCI, OperacjaNaleznosci
@@ -52,6 +53,7 @@ OPERACJE: tuple[
     | OperacjaWplaty
     | OperacjaZapisuWspolnika
     | OperacjaDecyzji
+    | OperacjaRaty
     | OperacjaKontroliKas
     | OperacjaHandlowe
     | OperacjaInterpretacji
@@ -77,6 +79,7 @@ OPERACJE: tuple[
     *OPERACJE_ULGI,
     *OPERACJE_WPLATA,
     *OPERACJE_DECYZJI,
+    *OPERACJE_RATY,
     *OPERACJE_HANDLOWE,
     *OPERACJE_CZYNNY_ZAL,
     *OPERACJE_SPRAWY_ROCZNE,

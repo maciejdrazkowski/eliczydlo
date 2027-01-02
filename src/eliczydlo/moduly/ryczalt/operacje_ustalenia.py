@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Never
 
-from eliczydlo.moduly.ryczalt import usluga_ustalenia
+from eliczydlo.moduly.ryczalt import usluga, usluga_ustalenia
 from eliczydlo.moduly.ryczalt.dane import ZrodloPrzychodu
 from eliczydlo.moduly.ryczalt.dane_ustalenia import (
     CofnijUstalenie,
@@ -70,6 +70,7 @@ type OperacjaUstalen = (
 OPERACJE_USTALENIA: tuple[OperacjaUstalen, ...] = (
     Operacja(
         klucz="ryczalt.ustalenia",
+        dostepnosc=usluga.dostepnosc_ewidencji,
         nazwa="Ustalenia ryczałtu",
         opis="Rozliczenia najmu, odpowiedzi i kwoty punktu 4 spoza firmy oraz sposób wpłat za rok.",
         skutek=Skutek.ODCZYT,
@@ -106,6 +107,8 @@ OPERACJE_USTALENIA: tuple[OperacjaUstalen, ...] = (
     ),
     Operacja(
         klucz="ryczalt.najem_rozliczenie",
+        dzien=lambda p: p.od,
+        dostepnosc=usluga.dostepnosc_ewidencji,
         nazwa="Rozliczenie najmu prywatnego",
         opis="Sposób rozliczenia najmu prywatnego od daty do daty, z udziałem albo bez.",
         skutek=Skutek.ZAPIS,
@@ -146,6 +149,8 @@ OPERACJE_USTALENIA: tuple[OperacjaUstalen, ...] = (
     ),
     Operacja(
         klucz="ryczalt.punkt4_poza_dodaj",
+        dzien=lambda p: p.dzien,
+        dostepnosc=usluga.dostepnosc_ewidencji,
         nazwa="Przychód punktu 4 spoza firmy",
         opis="Udział podatnika w przychodzie punktu 4 spoza firmy z dnia, po zmniejszeniach.",
         skutek=Skutek.ZAPIS,
@@ -172,6 +177,8 @@ OPERACJE_USTALENIA: tuple[OperacjaUstalen, ...] = (
     ),
     Operacja(
         klucz="ryczalt.punkt4_poza_potwierdz",
+        dzien=lambda p: p.do,
+        dostepnosc=usluga.dostepnosc_ewidencji,
         nazwa="Odpowiedź o przychodach spoza firmy",
         opis="Czy były przychody punktu 4 spoza firmy do podanego dnia. Lista jest pełna do tego dnia.",
         skutek=Skutek.ZAPIS,
@@ -193,6 +200,8 @@ OPERACJE_USTALENIA: tuple[OperacjaUstalen, ...] = (
     ),
     Operacja(
         klucz="ryczalt.wplaty_sposob",
+        dzien=lambda p: date(p.rok, 12, 31),
+        dostepnosc=usluga.dostepnosc_ewidencji,
         nazwa="Sposób wpłat zaliczek",
         opis="Miesięczne albo kwartalne wpłaty za rok. W JDG na ryczałcie zapisuje się to w profilu PIT.",
         skutek=Skutek.ZAPIS,

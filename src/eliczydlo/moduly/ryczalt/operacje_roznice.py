@@ -104,6 +104,7 @@ OPERACJA_ROZNICY: OperacjaRoznicy = Operacja(
     wynik=_wynik(),
     cofniecie=_COFNIECIE_WPISU,
     dzien=_dzien_roznicy,
+    dostepnosc=usluga.dostepnosc_ewidencji,
     ekran="/ryczalt/roznica",
 )
 
@@ -142,6 +143,7 @@ OPERACJA_ZBYCIA: OperacjaZbycia = Operacja(
     wynik=_wynik(),
     cofniecie=_COFNIECIE_WPISU,
     dzien=_dzien_zbycia,
+    dostepnosc=usluga.dostepnosc_ewidencji,
     ekran="/ryczalt/zbycie",
 )
 

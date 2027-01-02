@@ -10,8 +10,10 @@ from collections.abc import Callable
 from datetime import date
 
 from eliczydlo.moduly.cit.podstawy import OD_ROKU_PODATKOWEGO
+from eliczydlo.moduly.cit.usluga_budynki import zobowiazania_budynki
 from eliczydlo.moduly.cit.reguly_zeznanie import WYBOR_ZEZNANIE
 from eliczydlo.moduly.cit.usluga_rok import data_zlozenia_zeznania, termin_zeznania
+from eliczydlo.moduly.cit.usluga_zrodlo import zobowiazania_zrodlo
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okres
@@ -64,4 +66,8 @@ def _podatnik_cit(k: Kontekst, okres: Okres) -> bool:
 
 
 # Każda część listy zobowiązań CIT dopisuje się tutaj, a `zobowiazania` składa je w jedną listę.
-CZESCI_ZOBOWIAZAN: tuple[Callable[[Kontekst, Okres], tuple[Zobowiazanie, ...]], ...] = (zobowiazania_zeznania,)
+CZESCI_ZOBOWIAZAN: tuple[Callable[[Kontekst, Okres], tuple[Zobowiazanie, ...]], ...] = (
+    zobowiazania_zeznania,
+    zobowiazania_budynki,
+    zobowiazania_zrodlo,
+)

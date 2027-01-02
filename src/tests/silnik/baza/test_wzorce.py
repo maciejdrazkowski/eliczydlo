@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import sqlite3
 
 import pytest
@@ -16,10 +17,10 @@ OKNO_NAKLADA_SIE = "baza.okno_naklada_sie"
 CZAS = "2027-01-31T10:00:00.000Z"
 
 
-def _baza() -> sqlite3.Connection:
+def _baza(zamiana: dict[str, OpisTabeli] | None = None) -> sqlite3.Connection:
     conn = sqlite3.connect(":memory:")
     conn.executescript(DDL)
-    for tabela, opis in OPISY.items():
+    for tabela, opis in {**OPISY, **(zamiana or {})}.items():
         kolumny = tuple(str(wiersz[1]) for wiersz in conn.execute(f"PRAGMA table_info({tabela})"))
         sql = wyzwalacze(tabela, opis, kolumny)
         if sql:
@@ -154,6 +155,80 @@ def test_klucz_z_osoba_id_odroznia_brak_osoby_od_osoby_7() -> None:
     _decyzja(conn, 7)
     with pytest.raises(sqlite3.IntegrityError, match=JEST_CZYNNY):
         _decyzja(conn, 7)
+
+
+def _roboczy_zapis(conn: sqlite3.Connection) -> None:
+    # Zapis bez `zatwierdzono` z jedną kwotą: tak wygląda dekret przed zatwierdzeniem.
+    conn.execute(
+        "INSERT INTO probny_zapis (rok, data_ujecia, opis, rodzaj_zapisu, utworzono) "
+        "VALUES (2027, '2027-01-10', 'Sprzedaż', 'pierwotny', ?)",
+        (CZAS,),
+    )
+    conn.execute(
+        "INSERT INTO probny_zapis_kwota (zapis_id, kolumna, kwota_gr, utworzono) "
+        "VALUES (1, 'przychod', 500, ?)",
+        (CZAS,),
+    )
+
+
+def test_usuwa_robocze_wpuszcza_roboczy_z_pozycjami() -> None:
+    conn = _baza({"probny_zapis": dataclasses.replace(OPISY["probny_zapis"], usuwa_robocze=True)})
+    _roboczy_zapis(conn)
+    conn.execute("DELETE FROM probny_zapis_kwota WHERE zapis_id = 1")
+    conn.execute("DELETE FROM probny_zapis WHERE id = 1")
+    assert conn.execute("SELECT COUNT(*) FROM probny_zapis").fetchone() == (0,)
+
+
+def test_usuwa_robocze_blokuje_usuniecie_zatwierdzonego() -> None:
+    conn = _baza({"probny_zapis": dataclasses.replace(OPISY["probny_zapis"], usuwa_robocze=True)})
+    _zatwierdzony_zapis(conn)
+    with pytest.raises(sqlite3.IntegrityError, match="baza.zapis_nieusuwalny"):
+        conn.execute("DELETE FROM probny_zapis WHERE id = 1")
+
+
+def test_bez_usuwa_robocze_roboczy_zapis_sie_nie_usuwa() -> None:
+    conn = _baza()
+    _roboczy_zapis(conn)
+    conn.execute("DELETE FROM probny_zapis_kwota WHERE zapis_id = 1")
+    with pytest.raises(sqlite3.IntegrityError, match="baza.zapis_nieusuwalny"):
+        conn.execute("DELETE FROM probny_zapis WHERE id = 1")
+
+
+def _wpis_dziennika(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "INSERT INTO probny_dziennik (opis, dekret_id, utworzono) VALUES ('wpis', 1, ?)",
+        (CZAS,),
+    )
+
+
+def test_dziennik_z_naglowkiem_znika_razem_z_roboczym() -> None:
+    opis = dataclasses.replace(OPISY["probny_dziennik"], usuwa_gdy_roboczy=("probny_zapis", "dekret_id"))
+    conn = _baza({"probny_dziennik": opis})
+    _roboczy_zapis(conn)
+    _wpis_dziennika(conn)
+    conn.execute("DELETE FROM probny_dziennik WHERE id = 1")
+    assert conn.execute("SELECT COUNT(*) FROM probny_dziennik").fetchone() == (0,)
+
+
+def test_dziennik_z_naglowkiem_zatwierdzonym_nie_usuwa_sie() -> None:
+    opis = dataclasses.replace(OPISY["probny_dziennik"], usuwa_gdy_roboczy=("probny_zapis", "dekret_id"))
+    conn = _baza({"probny_dziennik": opis})
+    _zatwierdzony_zapis(conn)
+    _wpis_dziennika(conn)
+    with pytest.raises(sqlite3.IntegrityError, match="baza.zapis_nieusuwalny"):
+        conn.execute("DELETE FROM probny_dziennik WHERE id = 1")
+
+
+def test_usuwa_gdy_roboczy_tylko_dla_dziennika() -> None:
+    opis = dataclasses.replace(OPISY["probny_zapis"], usuwa_gdy_roboczy=("probny_zapis", "id"))
+    with pytest.raises(ValueError, match="usuwa_gdy_roboczy dotyczy tylko dziennika"):
+        wyzwalacze("probny_zapis", opis, ("id",))
+
+
+def test_usuwa_robocze_tylko_dla_zapisu() -> None:
+    opis = dataclasses.replace(OPISY["probny_decyzja"], usuwa_robocze=True)
+    with pytest.raises(ValueError, match="usuwa_robocze dotyczy tylko zapisu"):
+        wyzwalacze("probny_decyzja", opis, ("id",))
 
 
 def test_klucz_czynny_bez_kolumny_klucza_nie_powstaje() -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from eliczydlo.moduly.ksiegi.operacje_dekret import OPERACJE as OPERACJE_DEKRETU
 from eliczydlo.moduly.ksiegi.operacje_konto import OPERACJE as OPERACJE_KONTA
 from eliczydlo.moduly.ksiegi.operacje_okres import OPERACJE as OPERACJE_OKRESU
 from eliczydlo.moduly.ksiegi.operacje_inwentaryzacja_zasady import OPERACJE as OPERACJE_INWENTARYZACJI_ZASAD
@@ -16,4 +17,5 @@ OPERACJE = (
     *OPERACJE_INWENTARYZACJI_ZASAD,
     *OPERACJE_OBOWIAZKU,
     *OPERACJE_POZYCJI,
+    *OPERACJE_DEKRETU,
 )

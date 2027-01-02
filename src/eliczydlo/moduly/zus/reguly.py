@@ -3,16 +3,39 @@
 from __future__ import annotations
 
 from eliczydlo.moduly.zus.dane_korekta import DaneKorekty
+from eliczydlo.moduly.zus.dane_mzp import DaneLimituMzp, DaneMzp
 from eliczydlo.moduly.zus.dane_naleznosci import DanePrzedawnienia, DaneZwrotu
+from eliczydlo.moduly.zus.dane_przerwy import DaneOpieki, DaneSkutkow
 from eliczydlo.moduly.zus.dane_terminy import DaneChorobowego, DaneTerminu, DaneTerminuMzp, DaneZgloszenia
 from eliczydlo.moduly.zus.dane_tytul import DaneOkresuTytulu, DaneZbiegu
-from eliczydlo.moduly.zus.dane_zdrowotna import DaneKwotowe, DaneSkladkiDochodowej, DaneSkladkiRyczaltowej, DaneZwolnienia
+from eliczydlo.moduly.zus.dane_zdrowotna import (
+    DaneKwotowe,
+    DaneRokuWspolnika,
+    DaneRoczneDochodowe,
+    DaneRoczneRyczaltu,
+    DaneSkladkiDochodowej,
+    DaneSkladkiRyczaltowej,
+    DaneZwolnienia,
+)
 from eliczydlo.moduly.zus.reguly_korekta import KOD_DEKLAROWANA_BEZ_KOREKTY, WYBOR_KOREKTY
+from eliczydlo.moduly.zus.reguly_mzp import WYBOR_LIMIT_MZP, WYBOR_PODSTAWA_MZP
 from eliczydlo.moduly.zus.reguly_naleznosci import (
     KOD_ZAWIESZENIA_NAKLADAJA_SIE,
     KOD_ZWROT_PRZEDAWNIONY,
     WYBOR_PRZEDAWNIENIA,
     WYBOR_ZWROTU,
+)
+from eliczydlo.moduly.zus.reguly_przerwy import (
+    KOD_NIEZDOLNOSC_DATY,
+    KOD_NIEZDOLNOSC_NAKLADA_SIE,
+    KOD_OPIEKA_CZESC_BEZ_KONCA,
+    KOD_OPIEKA_NIE_DLA_SPOLKI,
+    KOD_OPIEKA_WIEK_DZIECKA,
+    KOD_OPIEKA_ZA_DLUGO,
+    KOD_OPIEKA_ZA_DUZO_CZESCI,
+    KOD_OPIEKA_ZA_KROTKO,
+    WYBOR_OPIEKA,
+    WYBOR_SKUTKI,
 )
 from eliczydlo.moduly.zus.reguly_terminy import WYBOR_CHOROBOWEGO, WYBOR_MZP, WYBOR_SKLADEK, WYBOR_ZGLOSZENIA
 from eliczydlo.moduly.zus.reguly_tytul import WYBOR_OKRESU_TYTULU, WYBOR_ZBIEGU
@@ -23,12 +46,27 @@ from eliczydlo.moduly.zus.reguly_zdrowotna import (
     ZDROWOTNA_ZWOLNIENIE,
     ZDROWOTNA_ZWOLNIENIE_KWOTOWE,
 )
+from eliczydlo.moduly.zus.reguly_zdrowotna_rok import (
+    ZDROWOTNA_ROK,
+    ZDROWOTNA_ROK_RYCZALT,
+    ZDROWOTNA_WSPOLNIKA_ROKU,
+)
 from eliczydlo.silnik.wybor import Wybor
 
 KODY_ODMOW: tuple[str, ...] = (
     "zus.brak_osoby_platnika",
     "zus.osoba_przy_firmie",
     "zus.mzp_nie_dla_wspolnika",
+    "zus.mzp_karta_zwolniona_z_vat",
+    "zus.mzp_sa_preferencyjne",
+    "zus.mzp_za_malo_dni",
+    "zus.mzp_inna_dzialalnosc",
+    "zus.mzp_byly_pracodawca",
+    "zus.mzp_przychod_ponad_limit",
+    "zus.mzp_brak_dochodu",
+    "zus.mzp_limit_miesiecy",
+    "zus.mzp_brak_okresu",
+    "zus.brak_objecia",
     "zus.zdrowotna_przychod_nieznany",
     "zus.brak_osoby",
     "zus.drugi_wlasciciel",
@@ -57,6 +95,14 @@ KODY_ODMOW: tuple[str, ...] = (
     "zus.brak_odpowiedzi",
     "zus.chorobowe_bez_obowiazku",
     KOD_DEKLAROWANA_BEZ_KOREKTY,
+    KOD_NIEZDOLNOSC_DATY,
+    KOD_NIEZDOLNOSC_NAKLADA_SIE,
+    KOD_OPIEKA_CZESC_BEZ_KONCA,
+    KOD_OPIEKA_NIE_DLA_SPOLKI,
+    KOD_OPIEKA_WIEK_DZIECKA,
+    KOD_OPIEKA_ZA_DLUGO,
+    KOD_OPIEKA_ZA_DUZO_CZESCI,
+    KOD_OPIEKA_ZA_KROTKO,
     KOD_ZAWIESZENIA_NAKLADAJA_SIE,
     KOD_ZWROT_PRZEDAWNIONY,
 )
@@ -74,7 +120,14 @@ WYBORY: tuple[
     | Wybor[DanePrzedawnienia]
     | Wybor[DaneZwrotu]
     | Wybor[DaneOkresuTytulu]
-    | Wybor[DaneZbiegu],
+    | Wybor[DaneZbiegu]
+    | Wybor[DaneSkutkow]
+    | Wybor[DaneOpieki]
+    | Wybor[DaneRoczneDochodowe]
+    | Wybor[DaneRoczneRyczaltu]
+    | Wybor[DaneRokuWspolnika]
+    | Wybor[DaneMzp]
+    | Wybor[DaneLimituMzp],
     ...,
 ] = (
     WYBOR_SKLADEK,
@@ -82,6 +135,8 @@ WYBORY: tuple[
     WYBOR_ZBIEGU,
     WYBOR_ZGLOSZENIA,
     WYBOR_MZP,
+    WYBOR_PODSTAWA_MZP,
+    WYBOR_LIMIT_MZP,
     WYBOR_CHOROBOWEGO,
     WYBOR_KOREKTY,
     WYBOR_PRZEDAWNIENIA,
@@ -91,4 +146,9 @@ WYBORY: tuple[
     ZDROWOTNA_KWOTOWA,
     ZDROWOTNA_MIESIAC,
     ZDROWOTNA_MIESIAC_RYCZALT,
+    WYBOR_SKUTKI,
+    WYBOR_OPIEKA,
+    ZDROWOTNA_ROK,
+    ZDROWOTNA_ROK_RYCZALT,
+    ZDROWOTNA_WSPOLNIKA_ROKU,
 )

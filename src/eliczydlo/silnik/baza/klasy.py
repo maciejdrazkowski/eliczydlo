@@ -74,6 +74,12 @@ class OpisTabeli:
     bilans: bool = False
     # Zapis bez pozycji wolno zatwierdzić, gdy ta kolumna ma wartość.
     puste_gdy: str | None = None
+    # Roboczy zapis z pozycjami wolno usunąć (przeniesienie bez zatwierdzenia). Zatwierdzony zostaje chroniony.
+    # Tylko ZAPIS. Pozostałe tabele zostają przy zakazie usuwania.
+    usuwa_robocze: bool = False
+    # Wiersz dopisany do nagłówka znika tylko razem z roboczym nagłówkiem: (tabela nagłówka, kolumna wskazująca ją).
+    # Nie jest to wzorzec pozycji, bo ten blokuje wstawienie po zatwierdzeniu, a tu dopisuje się to po zatwierdzeniu.
+    usuwa_gdy_roboczy: tuple[str, str] | None = None
     # Nazwy wyzwalaczy spoza wzorca, tworzone ręcznie w migracji.
     wlasne: tuple[str, ...] = ()
 
@@ -238,6 +244,12 @@ TABELE: dict[str, OpisTabeli] = {
     ),
     # Stan początkowy, podwyższenie, obniżenie i umorzenie. Wycofany wpis zostaje w tabeli.
     "zmiana_kapitalu": OpisTabeli(Klasa.KARTOTEKA, "rdzen"),
+    "udzialowiec": OpisTabeli(
+        Klasa.KARTOTEKA,
+        "rdzen",
+        klucze=(Klucz(("to_spolka",), gdy=(("to_spolka", "= 1"), ("wycofano", "IS NULL"))),),
+    ),
+    "udzial_ruch": OpisTabeli(Klasa.DECYZJA, "rdzen", klucze=(Klucz(("cofa_id",)),)),
     "dokument": OpisTabeli(Klasa.KARTOTEKA, "rdzen", klucze=(Klucz(("plik_id",)),)),
     "rozstrzygniecie_duplikatu": OpisTabeli(
         Klasa.DECYZJA,
@@ -316,6 +328,13 @@ TABELE: dict[str, OpisTabeli] = {
         klucz_czynny=("ulga", "rok_powstania", "rok_liczenia", "osoba_id"),
         klucze=(Klucz(("cofa_id",)),),
     ),
+    # Zgłoszenie ulgi albo doliczenia. Cofnięcie to osobny wiersz z `cofa_id`, a jedno czynne zgłoszenie przypada na klucz.
+    "ulga_zgloszenie": OpisTabeli(
+        Klasa.DECYZJA,
+        "pit",
+        klucz_czynny=("rodzaj", "ulga", "rok", "osoba_id"),
+        klucze=(Klucz(("cofa_id",)),),
+    ),
     # Klucz czynny dotyczy tylko pomniejszeń zaliczek, które mają miesiąc. Odliczeń i zwrotów w roku może być kilka.
     "ulga_odliczenie": OpisTabeli(
         Klasa.DECYZJA,
@@ -325,6 +344,8 @@ TABELE: dict[str, OpisTabeli] = {
         klucze=(Klucz(("cofa_id",)),),
     ),
     "pozyczka_wspolnika": OpisTabeli(Klasa.KARTOTEKA, "cit"),
+    # Budynek za miesiąc podatku od przychodów z budynków. Jeden czynny budynek na miesiąc i nazwę, cofnięcie zostaje.
+    "cit_budynek_miesiac": OpisTabeli(Klasa.DECYZJA, "cit", klucz_czynny=("od", "nazwa"), klucze=(Klucz(("cofa_id",)),)),
     # Transakcja do dokumentacji cen transferowych. Cofnięcie zostawia wiersz z `cofa_id`.
     "transakcja_tp": OpisTabeli(Klasa.DECYZJA, "cit", klucze=(Klucz(("cofa_id",)),)),
     # Różnica podatkowa CIT. Jedna czynna różnica na miesiąc DRA i datę ujęcia; charakter i odpowiedź o księgach dopina się raz.
@@ -355,6 +376,16 @@ TABELE: dict[str, OpisTabeli] = {
         Klasa.DZIENNIK, "doradca", klucze=(Klucz(("karta", "klucz", "nr")),)
     ),
     # Cofnięcie dowodu zostawia wiersz z `cofa_id`. Czynny jest jeden dowód kodu i pliku przy decyzji.
+    # Darowizna CIT przekazana albo otrzymana. Cofnięcie zostawia wiersz z `cofa_id`.
+    "cit_darowizna": OpisTabeli(Klasa.DECYZJA, "cit", klucze=(Klucz(("cofa_id",)),)),
+    # Wypłata z podatkiem u źródła. Storno to wiersz z `koryguje_id`, a wypłata zostaje w bazie.
+    "cit_wyplata_zrodlo": OpisTabeli(
+        Klasa.ZAPIS,
+        "cit",
+        klucze=(Klucz(("koryguje_id",), gdy=(("rodzaj_zapisu", "= 'storno'"),)),),
+    ),
+    # Kartoteka certyfikatów rezydencji. Wpis zostaje, bo o obowiązywaniu certyfikatu decyduje reguła przy wypłacie.
+    "rezydencja_odbiorcy": OpisTabeli(Klasa.KARTOTEKA, "cit"),
     "doradca_dowod": OpisTabeli(
         Klasa.DECYZJA,
         "doradca",
@@ -403,6 +434,9 @@ TABELE: dict[str, OpisTabeli] = {
     "vat_pojazd_faktura": OpisTabeli(Klasa.KARTOTEKA, "vat", klucze=(Klucz(("faktura_zakupu_id",)),)),
     "vat_zmiana_przeznaczenia": OpisTabeli(Klasa.DECYZJA, "vat", klucze=(Klucz(("cofa_id",)),)),
     "vat_sprzedaz_rodzaj": OpisTabeli(Klasa.DECYZJA, "vat", klucze=(Klucz(("cofa_id",)),)),
+    # Okna procedur SME, OSS i IOSS: numer i państwa mają własne okna, a nakładania pilnuje wzorzec 4.
+    "vat_procedura": OpisTabeli(Klasa.OKNO, "vat", klucz_okna=("procedura",)),
+    "vat_procedura_panstwo": OpisTabeli(Klasa.OKNO, "vat", klucz_okna=("procedura_id", "panstwo")),
     # Pozycje informacji VAT-UE zapisuje wydanie deklaracji jeden raz. Nie mają kolumny zatwierdzono,
     # a poprawia je korekta deklaracji, nie storno, więc klasa DZIENNIK, jak `deklaracja_uzasadnienie`.
     "deklaracja_vat_ue_pozycja": OpisTabeli(Klasa.DZIENNIK, "vat"),
@@ -416,6 +450,41 @@ TABELE: dict[str, OpisTabeli] = {
     ),
     # Zwolnienia art. 21 przypięte do umowy, nie do okna. Wycofanie ustawia `wycofano`, wiersz zostaje.
     "umowa_zwolnienie_art21": OpisTabeli(Klasa.KARTOTEKA, "place"),
+    # Zdarzenia umowy o prowadzenie PPK. Czynne jest jedno zdarzenie danego rodzaju i dnia; cofnięcie to osobny wiersz.
+    "ppk_zdarzenie": OpisTabeli(
+        Klasa.DECYZJA, "place", klucz_czynny=("umowa_placowa_id", "rodzaj", "dzien"), klucze=(Klucz(("cofa_id",)),)
+    ),
+    # Lista płac za miesiąc. Korekta całości zastępuje listę, więc czynna jest ostatnia zatwierdzona.
+    "lista_plac": OpisTabeli(
+        Klasa.DOKUMENT,
+        "place",
+        pozycje=(
+            Pozycje("lista_plac_pozycja", "lista_plac_id"),
+            Pozycje("lista_plac_skladnik", "lista_plac_id"),
+            Pozycje("lista_plac_ekwiwalent", "lista_plac_id"),
+            Pozycje("lista_plac_ewidencja", "lista_plac_id"),
+            Pozycje("lista_plac_nieobecnosc", "lista_plac_id"),
+        ),
+        korekta="calosc",
+        dopinane=("data_przekazania_ppk", "kpir_wpis_pracownikow_id", "kpir_wpis_umow_id", "dekret_id"),
+    ),
+    # Tabele pozycji nie dostają własnych wyzwalaczy wzorcowych, bo generuje je nagłówek. Klucze są do porównania z bazą.
+    "lista_plac_pozycja": OpisTabeli(Klasa.DOKUMENT, "place", klucze=(Klucz(("lista_plac_id", "umowa_placowa_id")),)),
+    "lista_plac_skladnik": OpisTabeli(Klasa.DOKUMENT, "place", klucze=(Klucz(("pozycja_id", "skladnik")),)),
+    "lista_plac_ekwiwalent": OpisTabeli(Klasa.DOKUMENT, "place", klucze=(Klucz(("lista_plac_id", "umowa_placowa_id")),)),
+    "lista_plac_ewidencja": OpisTabeli(Klasa.DOKUMENT, "place", klucze=(Klucz(("lista_plac_id", "umowa_placowa_id")),)),
+    "lista_plac_nieobecnosc": OpisTabeli(Klasa.DOKUMENT, "place"),
+    # Wypłata zasiłku jest znana dopiero po zatwierdzeniu listy, więc wolno ją dopiąć raz.
+    "zasilek_nieobecnosc": OpisTabeli(
+        Klasa.DECYZJA, "place", dopinane=("data_wyplaty",), klucze=(Klucz(("cofa_id",)),)
+    ),
+    # Jeden czynny wniosek o wyrównanie na umowę i datę porodu, a cofnięty nie blokuje nowego.
+    "wniosek_wyrownania_macierzynskiego": OpisTabeli(
+        Klasa.DECYZJA,
+        "place",
+        klucz_czynny=("umowa_placowa_id", "data_porodu"),
+        klucze=(Klucz(("cofa_id",)),),
+    ),
     # Klasa STAN, a nie OKNO: OKNO zakazuje usuwania, a usunięcie pustego ostatniego roku jest celem.
     # Nakładanie lat pisze migracja ręcznie, jak w `okres_zawieszenia`.
     "okres_obrotowy": OpisTabeli(
@@ -425,6 +494,29 @@ TABELE: dict[str, OpisTabeli] = {
         ksiegi=("handlowe",),
         data_okresu="od",
         wlasne=("trg_okres_obrotowy_nakladanie_wstaw", "trg_okres_obrotowy_nakladanie_zmiana"),
+    ),
+    # Dekret: zatwierdzony zapis się nie zmienia, a storno odwraca go do zera. Pozycje to tabela `zapis`.
+    "dekret": OpisTabeli(
+        Klasa.ZAPIS,
+        "ksiegi",
+        pozycje=(Pozycje("zapis", "dekret_id", ("konto_id", "strona")),),
+        klucze=(
+            Klucz(("okres_obrotowy_id", "numer")),
+            # Indeks storna: jedno storno na dekret. Kontrola schematu wymaga, żeby każdy częściowy UNIQUE był w opisie.
+            Klucz(("koryguje_id",), gdy=(("rodzaj_zapisu", "= 'storno'"),)),
+        ),
+        ksiegi=("handlowe",),
+        data_okresu="data_ujecia",
+        bilans=True,
+        usuwa_robocze=True,
+    ),
+    # Pozycja dekretu nie ma własnych wyzwalaczy wzorcowych, bo generuje je nagłówek.
+    "zapis": OpisTabeli(Klasa.ZAPIS, "ksiegi", klucze=(Klucz(("dekret_id", "lp")),)),
+    "dekret_kurs_waluty": OpisTabeli(
+        Klasa.DZIENNIK, "ksiegi", klucze=(Klucz(("dekret_id",)),), usuwa_gdy_roboczy=("dekret", "dekret_id")
+    ),
+    "dekret_uzupelnienie_dowodu": OpisTabeli(
+        Klasa.DZIENNIK, "ksiegi", klucze=(Klucz(("dekret_id",)),), usuwa_gdy_roboczy=("dekret", "dekret_id")
     ),
     # Konta nie usuwa się, bo usunięcie odbierałoby ślad konta w zapisach, a zostaje tylko wycofanie.
     "konto": OpisTabeli(Klasa.KARTOTEKA, "ksiegi", klucze=(Klucz(("numer",)),)),
@@ -594,4 +686,21 @@ TABELE: dict[str, OpisTabeli] = {
     "bank_regula": OpisTabeli(
         Klasa.KARTOTEKA, "bank", klucze=(Klucz(("wzorzec",), gdy=(("wycofano", "IS NULL"),)),)
     ),
+    # Wpis księgi i jego kwoty na kolumny. Storno odwraca kwoty do zera, a zapis zatwierdza się z pozycjami.
+    # Zrodlo z dowodem jest czynne tylko jako jeden wpis, więc `klucz_czynny` pilnuje tego dla `zrodlo_id`.
+    "kpir_wpis": OpisTabeli(
+        Klasa.ZAPIS,
+        "kpir",
+        pozycje=(Pozycje("kpir_wpis_kwota", "wpis_id", ("kolumna",)),),
+        klucz_czynny=("zrodlo", "zrodlo_id", "faktura_zakupu_id", "czesc"),
+        klucz_gdy="zrodlo_id",
+        klucze=(
+            Klucz(("rok", "lp")),
+            Klucz(("koryguje_id",), gdy=(("rodzaj_zapisu", "= 'storno'"),)),
+        ),
+        dopinane=("numer_ksef", "numer_dowodu", "oznaczenie", "faktura_zakupu_id"),
+        ksiegi=("kpir",),
+        data_okresu="data_ujecia",
+    ),
+    "kpir_wpis_kwota": OpisTabeli(Klasa.ZAPIS, "kpir", klucze=(Klucz(("wpis_id", "kolumna")),)),
 }

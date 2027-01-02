@@ -1,6 +1,7 @@
 """Przykłady N08-3-2 (`ksiegi.uklad_sprawozdania`): wartości przepisane z opisu kroku, sprawdzone po kwotach i odmowach.
 
 Dane są fikcyjne. Baza „Z” to zestaw z przykładu 2.1: aktywa 9 345 zł, pasywa 9 345 zł, wynik 3 500 zł.
+Każdy zestaw jest zbilansowany tak jak w opisie, bo bilans sprawdza się przed podatkiem właściciela.
 """
 
 from __future__ import annotations
@@ -56,14 +57,13 @@ def saldo(
     termin: date | None = None,
     pozycja_po_12: str | None = None,
     powiazana: bool = False,
-    wystapilo: bool = True,
 ) -> SaldoPozycji:
     return SaldoPozycji(
         konto=konto,
         pozycja=pozycja,
         wn=Decimal(wn),
         ma=Decimal(ma),
-        wystapilo=wystapilo,
+        wystapilo=True,
         termin=termin,
         pozycja_po_12=pozycja_po_12,
         powiazana=powiazana,
@@ -85,6 +85,21 @@ def baza_z() -> list[SaldoPozycji]:
 
 def bez(*konta: str, dodaj: list[SaldoPozycji] | None = None) -> list[SaldoPozycji]:
     return [s for s in baza_z() if s.konto not in konta] + (dodaj or [])
+
+
+def spolka_zoo_2_26(podatek: int = 6150) -> list[SaldoPozycji]:
+    # Zestaw z przykładu 2.26; podatek i konto 220 są parametrami, bo 2.28 i 2.29 zmieniają tylko je.
+    return [
+        saldo("700", "POR.A.I", ma=100000),
+        saldo("402", "POR.B.III", wn=70000),
+        saldo("760", "POR.D.IV", ma=1000),
+        saldo("765", "POR.E.III", wn=500),
+        saldo("750", "POR.G.V", ma=200),
+        saldo("755", "POR.H.IV", wn=700),
+        saldo("870", "POR.J", wn=podatek),
+        saldo("220", "PAS.B.III.3.g", ma=podatek),
+        saldo("130", "AKT.B.III.1.c.1", wn=30000),
+    ]
 
 
 def dane(
@@ -111,7 +126,9 @@ def kwota(o: Obliczenie, klucz: str) -> Decimal:
 
 
 def pokazana(o: Obliczenie, klucz: str) -> bool:
-    return next(u.wartosc for u in o.ustalenia if u.klucz == f"pokazana.{klucz}")  # type: ignore[return-value]
+    wartosc = next(u.wartosc for u in o.ustalenia if u.klucz == f"pokazana.{klucz}")
+    assert isinstance(wartosc, bool)
+    return wartosc
 
 
 def test_2_1_bilans_i_rachunek_zal_5_porownawczy() -> None:
@@ -130,9 +147,9 @@ def test_2_1_bilans_i_rachunek_zal_5_porownawczy() -> None:
 def test_2_2_zal_4_porownawczy() -> None:
     o = licz(dane(baza_z(), zalacznik=ZalacznikSprawozdania.ZAL_4))
     assert kwota(o, "zal4_akt_b.biezacy") == Decimal("9345")
-    assert kwota(o, "zal4_akt_b_2.biezacy") == Decimal("1345")
+    assert kwota(o, "zal4_akt_b_w_tym_2.biezacy") == Decimal("1345")
     assert kwota(o, "zal4_pas_a.biezacy") == Decimal("8500")
-    assert kwota(o, "zal4_pas_a_1.biezacy") == Decimal("5000")
+    assert kwota(o, "zal4_pas_a_w_tym_1.biezacy") == Decimal("5000")
     assert kwota(o, "zal4_pas_b.biezacy") == Decimal("845")
     assert kwota(o, "zal4_por_a.biezacy") == Decimal("5000")
     assert kwota(o, "zal4_por_b_iv.biezacy") == Decimal("1500")
@@ -206,11 +223,12 @@ def test_2_10_umorzenie_na_koncie_ma_zmniejsza_aktywa() -> None:
 
 
 def test_2_11_zal_1_nie_przyjmuje_konta_na_pozycji_nadrzednej() -> None:
-    salda = bez(dodaj=[saldo("010", "AKT.A.II.1", wn=1000), saldo("070", "AKT.A.II.1", ma=200)])
+    salda = bez(dodaj=[saldo("010", "AKT.A.II.1", wn=1000), saldo("070", "AKT.A.II.1", ma=200), saldo("210", "PAS.B.III.3.d.1", ma=800)])
     with pytest.raises(Odmowa) as blad:
         licz(dane(salda, zalacznik=ZalacznikSprawozdania.ZAL_1))
     assert blad.value.kod == "ksiegi.pozycja_zbyt_ogolna"
-    assert blad.value.pole == "biezacy.salda.7.pozycja" or blad.value.pole is not None
+    # Konta 010 i 070 stoją po ośmiu kontach z bazy, więc 010 jest na indeksie 8.
+    assert blad.value.pole == "biezacy.salda.8.pozycja"
 
 
 def test_2_12_zal_5_wymaga_czesci_emerytalnej() -> None:
@@ -224,7 +242,7 @@ def test_2_13_emerytalne_z_kont_405_1_i_405_2() -> None:
     salda = bez("402", dodaj=[saldo("405.1", "POR.B.VI.1", wn=600), saldo("405.2", "POR.B.VI.9", wn=900)])
     o = licz(dane(salda))
     assert kwota(o, "zal5_por_b_v.biezacy") == Decimal("1500")
-    assert kwota(o, "zal5_por_b_v_1.biezacy") == Decimal("600")
+    assert kwota(o, "zal5_por_b_v_w_tym_1.biezacy") == Decimal("600")
     assert kwota(o, "wynik_netto.biezacy") == Decimal("3500")
 
 
@@ -267,6 +285,7 @@ def test_2_19_bilans_niezgodny_po_nadwyzce() -> None:
     with pytest.raises(Odmowa) as blad:
         licz(dane(salda))
     assert blad.value.kod == "ksiegi.bilans_niezgodny"
+    assert "1,00 zł" in blad.value.komunikat
 
 
 def test_2_20_kalkulacyjny_w_zal_4_odmowa() -> None:
@@ -290,6 +309,23 @@ def test_2_21_najstarszy_okres_zal_5() -> None:
     o = licz(dane(salda, dzien=dzien), dzien=dzien)
     assert kwota(o, "suma_aktywow.biezacy") == Decimal("9345")
     assert kwota(o, "akt_b_ii_3_a_1.biezacy") == Decimal("1230")
+
+
+def test_2_22_najstarszy_okres_zal_1_ma_te_same_pozycje() -> None:
+    dzien = date(2024, 12, 31)
+    salda = [
+        saldo("130", "AKT.B.III.1.c.1", wn=8000),
+        saldo("200", "AKT.B.II.3.a.1", wn=1230, termin=date(2025, 1, 31), pozycja_po_12="AKT.B.II.3.a.2"),
+        saldo("222", "AKT.B.II.3.b", wn=115),
+        saldo("210", "PAS.B.III.3.d.1", ma=615),
+        saldo("221", "PAS.B.III.3.g", ma=230),
+        saldo("800", "PAS.A.I", ma=5000),
+        saldo("700", "POR.A.I", ma=5000),
+        saldo("402", "POR.B.III", wn=1500),
+    ]
+    o = licz(dane(salda, zalacznik=ZalacznikSprawozdania.ZAL_1, dzien=dzien), dzien=dzien)
+    assert kwota(o, "akt_b_ii_3_a_1.biezacy") == Decimal("1230")
+    assert kwota(o, "por_l.biezacy") == Decimal("3500")
 
 
 def test_2_23_wynik_lat_ubieglych_osobno() -> None:
@@ -316,18 +352,7 @@ def test_2_25_od_jednostek_powiazanych_z_przychodu() -> None:
 
 
 def test_2_26_wynik_i_podatek_w_spolce_zoo() -> None:
-    salda = [
-        saldo("700", "POR.A.I", ma=100000),
-        saldo("402", "POR.B.III", wn=70000),
-        saldo("760", "POR.D.IV", ma=1000),
-        saldo("765", "POR.E.III", wn=500),
-        saldo("750", "POR.G.V", ma=200),
-        saldo("755", "POR.H.IV", wn=700),
-        saldo("870", "POR.J", wn=6150),
-        saldo("220", "PAS.B.III.3.g", ma=6150),
-        saldo("130", "AKT.B.III.1.c.1", wn=30000),
-    ]
-    o = licz(dane(salda))
+    o = licz(dane(spolka_zoo_2_26()))
     assert kwota(o, "wynik_netto.biezacy") == Decimal("23850")
     assert kwota(o, "suma_aktywow.biezacy") == Decimal("30000")
     assert kwota(o, "suma_pasywow.biezacy") == Decimal("30000")
@@ -335,43 +360,21 @@ def test_2_26_wynik_i_podatek_w_spolce_zoo() -> None:
 
 
 def test_2_27_jdg_bez_podatku_wlasciciela() -> None:
-    salda = [
-        saldo("700", "POR.A.I", ma=100000),
-        saldo("402", "POR.B.III", wn=70000),
-        saldo("760", "POR.D.IV", ma=1000),
-        saldo("765", "POR.E.III", wn=500),
-        saldo("750", "POR.G.V", ma=200),
-        saldo("755", "POR.H.IV", wn=700),
-        saldo("130", "AKT.B.III.1.c.1", wn=30000),
-    ]
+    salda = [s for s in spolka_zoo_2_26() if s.konto not in ("870", "220")]
     o = licz(dane(salda), cechy=JDG)
     assert kwota(o, "wynik_netto.biezacy") == Decimal("30000")
     assert kwota(o, "suma_aktywow.biezacy") == Decimal("30000")
 
 
 def test_2_28_jdg_podatek_wlasciciela_odmowa() -> None:
-    salda = [
-        saldo("700", "POR.A.I", ma=100000),
-        saldo("402", "POR.B.III", wn=70000),
-        saldo("870", "POR.J", wn=5700),
-        saldo("220", "PAS.B.III.3.g", ma=5700),
-        saldo("130", "AKT.B.III.1.c.1", wn=30000),
-    ]
     with pytest.raises(Odmowa) as blad:
-        licz(dane(salda), cechy=JDG)
+        licz(dane(spolka_zoo_2_26(podatek=5700)), cechy=JDG)
     assert blad.value.kod == "ksiegi.podatek_wlasciciela"
 
 
 def test_2_29_spolka_cywilna_1_zl_podatku_odmowa() -> None:
-    salda = [
-        saldo("700", "POR.A.I", ma=100000),
-        saldo("402", "POR.B.III", wn=70000),
-        saldo("870", "POR.J", wn=1),
-        saldo("220", "PAS.B.III.3.g", ma=1),
-        saldo("130", "AKT.B.III.1.c.1", wn=30000),
-    ]
     with pytest.raises(Odmowa) as blad:
-        licz(dane(salda), cechy=SPOLKA_CYWILNA)
+        licz(dane(spolka_zoo_2_26(podatek=1)), cechy=SPOLKA_CYWILNA)
     assert blad.value.kod == "ksiegi.podatek_wlasciciela"
 
 
@@ -384,14 +387,16 @@ def test_2_30_konta_poza_w_rachunku_porownawczym_zeruja_sie() -> None:
 
 @pytest.mark.parametrize("ma_490", [1499, 1501])
 def test_2_31_konta_poza_nie_znosza_sie(ma_490: int) -> None:
-    salda = [
-        saldo("130", "AKT.B.III.1.c.1", wn=8000),
-        saldo("550", "KAL.E", wn=1500),
-        saldo("402", "POZA", wn=1500),
-        saldo("490", "POZA", ma=ma_490),
-        saldo("800", "PAS.A.I", ma=5000),
-        saldo("700", "KAL.A.I", ma=5000),
-    ]
+    salda = bez(
+        "402",
+        "700",
+        dodaj=[
+            saldo("550", "KAL.E", wn=1500),
+            saldo("402", "POZA", wn=1500),
+            saldo("490", "POZA", ma=ma_490),
+            saldo("700", "KAL.A.I", ma=5000),
+        ],
+    )
     with pytest.raises(Odmowa) as blad:
         licz(dane(salda, wariant=WariantRzis.KALKULACYJNY))
     assert blad.value.kod == "ksiegi.konta_poza_ukladem"
@@ -413,9 +418,9 @@ def test_2_32_zal_4_rozkladaj_wiersze_wyliczane() -> None:
     )
     o = licz(dane(salda, zalacznik=ZalacznikSprawozdania.ZAL_4))
     assert kwota(o, "zal4_por_a.biezacy") == Decimal("5300")
-    assert kwota(o, "zal4_por_a_1.biezacy") == Decimal("300")
+    assert kwota(o, "zal4_por_a_w_tym_1.biezacy") == Decimal("300")
     assert kwota(o, "zal4_por_c.biezacy") == Decimal("50")
-    assert kwota(o, "zal4_por_c_1.biezacy") == Decimal("50")
+    assert kwota(o, "zal4_por_c_w_tym_1.biezacy") == Decimal("50")
     assert kwota(o, "zal4_por_d.biezacy") == Decimal("25")
     assert kwota(o, "zal4_por_f.biezacy") == Decimal("3825")
     assert kwota(o, "suma_aktywow.biezacy") == Decimal("9670")
@@ -423,10 +428,10 @@ def test_2_32_zal_4_rozkladaj_wiersze_wyliczane() -> None:
 
 
 def test_2_33_zal_4_srodki_trwale_z_010() -> None:
-    salda = bez(dodaj=[saldo("010", "AKT.A.II.1", wn=1000), saldo("070", "AKT.A.II.1", ma=200)])
+    salda = bez(dodaj=[saldo("010", "AKT.A.II.1", wn=1000), saldo("070", "AKT.A.II.1", ma=200), saldo("210", "PAS.B.III.3.d.1", ma=800)])
     o = licz(dane(salda, zalacznik=ZalacznikSprawozdania.ZAL_4))
     assert kwota(o, "zal4_akt_a.biezacy") == Decimal("800")
-    assert kwota(o, "zal4_akt_a_1.biezacy") == Decimal("800")
+    assert kwota(o, "zal4_akt_a_w_tym_1.biezacy") == Decimal("800")
 
 
 def test_d_dzien_przed_od_odmowa_brak_reguly() -> None:
@@ -441,6 +446,8 @@ def test_k_jdg_kpir_nie_prowadzi_ksiag() -> None:
     assert blad.value.kod == "ksiegi.nie_prowadzi_ksiag"
 
 
-def test_wiersze_pokazane_zal_5_sumy_zawsze() -> None:
+def test_pokazana_sumy_glowne_zawsze_a_pusta_podpozycja_nie() -> None:
     o = licz(dane(baza_z()))
-    assert pokazana(o, "zal5_akt_a") is True or pokazana(o, "zal5_akt_a_i") is False
+    # Suma główna bez żadnego salda nadal się pokazuje, a podpozycja bez salda już nie.
+    assert pokazana(o, "zal5_akt_c") is True
+    assert pokazana(o, "zal5_akt_a_ii_1") is False

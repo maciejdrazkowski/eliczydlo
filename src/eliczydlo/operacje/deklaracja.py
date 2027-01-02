@@ -210,6 +210,18 @@ class Operacja[D, W, R, P]:
         if isinstance(self.wynik, WynikPlik) and self.skutek is not Skutek.ODCZYT:
             raise ValueError(f"Operacja {self.klucz}: wynik będący plikiem wymaga skutku ODCZYT")
         rozwiniete = list(_pola_z_typami(self.klucz, self.pola, typy))
+        # Pole ukryte typu, którego formularz nie przenosi, nie ma wejścia, więc usługa musi dostać wartość domyślną.
+        domyslne = {
+            pole.name
+            for pole in dataclasses.fields(self.polecenie)
+            if pole.default is not dataclasses.MISSING or pole.default_factory is not dataclasses.MISSING
+        }
+        for nazwa in ukryte_zlozone(self.polecenie, self.pola):
+            if nazwa not in domyslne:
+                raise ValueError(
+                    f"Operacja {self.klucz}: pole ukryte {nazwa} ma typ, którego formularz nie przenosi, "
+                    "i nie ma wartości domyślnej w poleceniu."
+                )
         wiele = self.potwierdzenie is not None and self.potwierdzenie.wiele is not None
 
         for pole, adnotacja in rozwiniete:
@@ -315,6 +327,22 @@ def _bez_none(adnotacja: object) -> tuple[object, bool]:
         if len(reszta) == 1:
             return reszta[0], True
     return adnotacja, False
+
+
+# Typy, które formularz przenosi jako `<input type="hidden">`. Reszta to typy złożone, np. dataklasa kursu.
+_PRZENOSI_SIE = (int, str, date, bool)
+
+
+def _przenosi_sie(typ: object) -> bool:
+    return typ in _PRZENOSI_SIE or (isinstance(typ, type) and issubclass(typ, Enum))
+
+
+def ukryte_zlozone(polecenie: type, pola: tuple[PoleWejscia, ...]) -> frozenset[str]:
+    """Nazwy pól ukrytych, których typu formularz nie przenosi. Ich wartość bierze usługa z domyślnej wartości."""
+    typy = typy_pol(polecenie)
+    return frozenset(
+        pole.nazwa for pole in pola if pole.ukryte and not _przenosi_sie(_bez_none(typy[pole.nazwa])[0])
+    )
 
 
 def _pola_z_typami(

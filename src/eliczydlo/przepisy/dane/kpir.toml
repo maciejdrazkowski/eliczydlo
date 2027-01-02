@@ -59,20 +59,6 @@ wartosc = "20000.00"
 podstawy = [{ eli = "DU/2024/1902", jednostka = "§ 3 ust. 1 pkt 1" }, { eli = "DU/2024/1902", jednostka = "§ 5 ust. 1 pkt 1" }]
 
 [[termin]]
-klucz = "kpir.zapis_przychodu_dzien"
-nazwa = "Termin zapisu przychodu w KPiR"
-gdzie_szukac = "§ 11 ust. 2 i § 14 rozporządzenia o prowadzeniu podatkowej księgi przychodów i rozchodów (DU/2025/1299)"
-
-# Stary rejestr: od nieznanego początku do bez końca.
-[[termin.wersja]]
-od = 2025-09-29
-od_rodzaj = "znany_od"
-odczytano_z = "DU/2025/1299"
-wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
-przesuniecie = "NASTEPNY_ROBOCZY"
-podstawy = [{ eli = "DU/2025/1299", jednostka = "§ 11 ust. 2" }, { eli = "DU/2025/1299", jednostka = "§ 14" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
-
-[[termin]]
 klucz = "kpir.wycena_spisu_dni"
 nazwa = "Termin wyceny spisu z natury"
 gdzie_szukac = "§ 22 ust. 7 rozporządzenia o prowadzeniu podatkowej księgi przychodów i rozchodów (DU/2025/1299)"
@@ -85,3 +71,61 @@ odczytano_z = "DU/2025/1299"
 wzor = { typ = "po_dniach", liczba = 14 }
 przesuniecie = "BRAK"
 podstawy = [{ eli = "DU/2025/1299", jednostka = "§ 22 ust. 7" }]
+
+[[okres]]
+klucz = "kpir.jpk_pkpir_miesieczny"
+nazwa = "Przesyłanie księgi przez podatników z miesięcznym JPK_V7M"
+[[okres.wersja]]
+od = 2026-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2021/2105", jednostka = "art. 89 pkt 7" }
+podstawy = [{ eli = "DU/2021/2105", jednostka = "art. 66 ust. 1 pkt 1" }]
+zbior = ["P5-003"]
+
+[[okres]]
+klucz = "kpir.jpk_pkpir_pozostali"
+nazwa = "Przesyłanie księgi przez pozostałych podatników"
+[[okres.wersja]]
+od = 2027-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2021/2105", jednostka = "art. 89 pkt 8" }
+podstawy = [{ eli = "DU/2021/2105", jednostka = "art. 66 ust. 1 pkt 2" }]
+zbior = ["P5-004"]
+
+[[termin]]
+klucz = "kpir.termin_jpk_rocznego"
+nazwa = "Przesłanie księgi za rok podatkowy"
+[[termin.wersja]]
+od = 2026-07-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1991/350", jednostka = "art. 24a ust. 1e pkt 1" }
+wzor = { typ = "data_roku", lat_po = 1, miesiac = 4, dzien = 30 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 24a ust. 1e pkt 1" }, { eli = "DU/1991/350", jednostka = "art. 45 ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+zbior = ["P5-002"]
+
+[[termin]]
+klucz = "kpir.termin_zapisu_przychodu"
+nazwa = "Ostatni dzień zapisu przychodów miesiąca w księdze"
+[[termin.wersja]]
+od = 2026-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2025/1299", jednostka = "§ 25" }
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2025/1299", jednostka = "§ 11 ust. 2" }, { eli = "DU/2025/1299", jednostka = "§ 14" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+zbior = ["P5-021", "P5-027"]
+
+[[fakt]]
+klucz = "kpir.tolerancja_bledow"
+nazwa = "Dopuszczalna część niewpisanych lub błędnych przychodów"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+[[fakt.wersja]]
+od = 2026-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2025/1299", jednostka = "§ 25" }
+wartosc = "0.005"
+podstawy = [{ eli = "DU/2025/1299", jednostka = "§ 4 ust. 4 pkt 1" }]
+zbior = ["P5-010"]

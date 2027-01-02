@@ -1482,3 +1482,18 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2024/18"
 wartosc = "3"
 podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 174 § 4" }]
+
+# Zbycie udziału: roszczenia spółki do zbywcy przedawniają się po trzech latach od zawiadomienia.
+[[fakt]]
+klucz = "rdzen.zbycie_przedawnienie_lata"
+nazwa = "Przedawnienie roszczeń spółki do zbywcy udziału"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2023-12-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/18"
+wartosc = "3"
+podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 186 § 2" }]

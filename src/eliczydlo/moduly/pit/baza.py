@@ -489,6 +489,16 @@ def suma_odliczen_ulgi_gr(conn: sqlite3.Connection, kwota_id: int) -> int:
     return int(wiersz[0])
 
 
+def czynne_odliczenia_ulgi_roku(conn: sqlite3.Connection, kwota_id: int, rok: int) -> tuple[int, ...]:
+    # Odliczenia kwoty z jednego roku, w kolejności zapisu. Wpis sprzed programu ma ich najwyżej jedno.
+    wiersze: list[tuple[int]] = conn.execute(
+        "SELECT w.id FROM ulga_odliczenie w WHERE w.ulga_kwota_id = ? AND w.rok = ? "
+        f"AND {_czynny_wiersz('w', 'ulga_odliczenie')} ORDER BY w.id",
+        (kwota_id, rok),
+    ).fetchall()
+    return tuple(int(wiersz[0]) for wiersz in wiersze)
+
+
 def czynne_reszty_ulgi(conn: sqlite3.Connection, ulga: str, rok: int, osoba_id: int | None) -> tuple[WierszResztyUlgi, ...]:
     # Własne odliczenie roku się nie liczy, a pomniejszenia zaliczek z tego roku już tak (art. 26e ust. 8 zd. 3).
     wiersze: list[tuple[int, int, int, int, int, int]] = conn.execute(
@@ -572,3 +582,125 @@ def cofnij_odliczenie_ulgi(conn: sqlite3.Connection, odliczenie_id: int, powod: 
         (powod, chwila_utc(teraz), odliczenie_id),
     )
     return int(kursor.lastrowid or 0)
+
+
+@dataclass(frozen=True, slots=True)
+class WierszZgloszenia:
+    id: int
+    rodzaj: str
+    ulga: str
+    rok: int
+    osoba_id: int | None
+    # Treść zgłoszenia to JSON z kodeka, typ wybiera rodzaj i ulga.
+    tresc: str
+
+
+_KOLUMNY_ZGLOSZENIA = "w.id, w.rodzaj, w.ulga, w.rok, w.osoba_id, w.tresc"
+
+
+def wczytaj_zgloszenie(conn: sqlite3.Connection, zgloszenie_id: int) -> WierszZgloszenia | None:
+    wiersz: tuple[int, str, str, int, int | None, str] | None = conn.execute(
+        f"SELECT {_KOLUMNY_ZGLOSZENIA} FROM ulga_zgloszenie w WHERE w.id = ?", (zgloszenie_id,)
+    ).fetchone()
+    return None if wiersz is None else WierszZgloszenia(*wiersz)
+
+
+def czynne_zgloszenie(
+    conn: sqlite3.Connection, rodzaj: str, ulga: str, rok: int, osoba_id: int | None
+) -> WierszZgloszenia | None:
+    # Klucz czynny zgłoszenia ma rodzaj, ulgę, rok i osobę, więc czynny wiersz jest co najwyżej jeden.
+    wiersz: tuple[int, str, str, int, int | None, str] | None = conn.execute(
+        f"SELECT {_KOLUMNY_ZGLOSZENIA} FROM ulga_zgloszenie w WHERE w.rodzaj = :rodzaj AND w.ulga = :ulga "
+        f"AND w.rok = :rok AND w.osoba_id IS :osoba AND {_czynny_wiersz('w', 'ulga_zgloszenie')}",
+        {"rodzaj": rodzaj, "ulga": ulga, "rok": rok, "osoba": osoba_id},
+    ).fetchone()
+    return None if wiersz is None else WierszZgloszenia(*wiersz)
+
+
+def zgloszenie_czynne(conn: sqlite3.Connection, zgloszenie_id: int) -> bool:
+    wiersz: tuple[int] | None = conn.execute(
+        f"SELECT 1 FROM ulga_zgloszenie w WHERE w.id = ? AND {_czynny_wiersz('w', 'ulga_zgloszenie')}",
+        (zgloszenie_id,),
+    ).fetchone()
+    return wiersz is not None
+
+
+def dodaj_zgloszenie(
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    ulga: str,
+    rok: int,
+    osoba_id: int | None,
+    tresc: str,
+    teraz: datetime,
+) -> int:
+    kursor = conn.execute(
+        "INSERT INTO ulga_zgloszenie (rodzaj, ulga, rok, osoba_id, tresc, utworzono) VALUES (?, ?, ?, ?, ?, ?)",
+        (rodzaj, ulga, rok, osoba_id, tresc, chwila_utc(teraz)),
+    )
+    return int(kursor.lastrowid or 0)
+
+
+def cofnij_zgloszenie(conn: sqlite3.Connection, zgloszenie_id: int, powod: str, teraz: datetime) -> int:
+    # Wiersz cofający powtarza zgłoszenie, żeby ślad nie zależał od wiersza, który już nie jest czynny.
+    kursor = conn.execute(
+        "INSERT INTO ulga_zgloszenie (rodzaj, ulga, rok, osoba_id, tresc, cofa_id, powod_cofniecia, utworzono) "
+        "SELECT rodzaj, ulga, rok, osoba_id, tresc, id, ?, ? FROM ulga_zgloszenie WHERE id = ?",
+        (powod, chwila_utc(teraz), zgloszenie_id),
+    )
+    return int(kursor.lastrowid or 0)
+
+
+def uzyto_pozniej(conn: sqlite3.Connection, ulga: str, rok: int, osoba_id: int | None) -> bool:
+    # Ulga z tego roku jest zajęta, gdy późniejsze czynne odliczenie z niej korzysta, gdy termomodernizacja ma
+    # czynną kwotę z późniejszego roku powstania (limit liczy się przez lata), albo gdy późniejsze doliczenie jest czynne.
+    wiersz: tuple[int] = conn.execute(
+        "SELECT EXISTS ("
+        "SELECT 1 FROM ulga_odliczenie o JOIN ulga_kwota k ON k.id = o.ulga_kwota_id "
+        f"WHERE k.ulga = :ulga AND k.osoba_id IS :osoba AND k.rok_powstania <= :rok AND o.rok > :rok "
+        f"AND {_czynny_wiersz('o', 'ulga_odliczenie')} AND {_czynny_wiersz('k', 'ulga_kwota')}) "
+        "OR (:ulga = 'termomodernizacja' AND EXISTS ("
+        "SELECT 1 FROM ulga_kwota k WHERE k.ulga = :ulga AND k.osoba_id IS :osoba AND k.rok_powstania > :rok "
+        f"AND {_czynny_wiersz('k', 'ulga_kwota')})) "
+        "OR EXISTS ("
+        "SELECT 1 FROM ulga_zgloszenie z WHERE z.rodzaj = 'doliczenie' AND z.ulga = :ulga "
+        f"AND z.osoba_id IS :osoba AND z.rok > :rok AND {_czynny_wiersz('z', 'ulga_zgloszenie')})",
+        {"ulga": ulga, "osoba": osoba_id, "rok": rok},
+    ).fetchone()
+    return bool(wiersz[0])
+
+
+def czynna_kwota_ulgi_przed(conn: sqlite3.Connection, ulga: str, rok: int, osoba_id: int | None) -> bool:
+    # Historia ulgi to czynna kwota powstała przed rokiem zgłoszenia, a jej odliczenie nie ma znaczenia.
+    wiersz: tuple[int] = conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM ulga_kwota k WHERE k.ulga = :ulga AND k.osoba_id IS :osoba "
+        f"AND k.rok_powstania < :rok AND {_czynny_wiersz('k', 'ulga_kwota')})",
+        {"ulga": ulga, "osoba": osoba_id, "rok": rok},
+    ).fetchone()
+    return bool(wiersz[0])
+
+
+def czynne_zgloszenia(
+    conn: sqlite3.Connection, rodzaj: str, ulga: str, osoba_id: int | None
+) -> tuple[WierszZgloszenia, ...]:
+    # Zgłoszenia z różnych lat, bo zbycie może przypaść na inny rok niż nabycie.
+    wiersze: list[tuple[int, str, str, int, int | None, str]] = conn.execute(
+        f"SELECT {_KOLUMNY_ZGLOSZENIA} FROM ulga_zgloszenie w WHERE w.rodzaj = :rodzaj AND w.ulga = :ulga "
+        f"AND w.osoba_id IS :osoba AND {_czynny_wiersz('w', 'ulga_zgloszenie')} ORDER BY w.id",
+        {"rodzaj": rodzaj, "ulga": ulga, "osoba": osoba_id},
+    ).fetchall()
+    return tuple(WierszZgloszenia(*wiersz) for wiersz in wiersze)
+
+
+def suma_odliczen_ulgi_roku_gr(
+    conn: sqlite3.Connection, ulga: str, rok_powstania: int, osoba_id: int | None
+) -> int:
+    # Czynne odliczenia wszystkich kwot ulgi z jednego roku powstania, w groszach. Zbycie nie może ich przekroczyć.
+    wiersz: tuple[int] = conn.execute(
+        "SELECT COALESCE(SUM(o.kwota_gr), 0) FROM ulga_odliczenie o JOIN ulga_kwota k ON k.id = o.ulga_kwota_id "
+        f"WHERE k.ulga = :ulga AND k.osoba_id IS :osoba AND k.rok_powstania = :rok "
+        f"AND {_czynny_wiersz('o', 'ulga_odliczenie')} AND {_czynny_wiersz('k', 'ulga_kwota')}",
+        {"ulga": ulga, "osoba": osoba_id, "rok": rok_powstania},
+    ).fetchone()
+    return int(wiersz[0])

@@ -73,6 +73,16 @@ def test_jednostki_kursy_i_zero_w_jednostce() -> None:
     assert na_euro.wartosc == Decimal("200")
     assert na_euro.jednostka is Jednostka.EUR
 
+    # Kurs EBC podaje, ile jednostek waluty daje 1 euro, więc 100 jednostek to 100 / 4 euro.
+    waluta_na_euro = r.na_euro(
+        "waluta_na_euro",
+        "Waluta na euro",
+        r.dana("waluta", "Waluta", Decimal("100"), Jednostka.WALUTA),
+        r.dana("kurs_waluty", "Kurs waluty", Decimal("4.00"), Jednostka.WALUTA_ZA_EUR),
+    )
+    assert waluta_na_euro.wartosc == Decimal("25")
+    assert waluta_na_euro.jednostka is Jednostka.EUR
+
     with pytest.raises(ValueError):
         r.suma("mieszana", "Złote i euro", przeliczone, eur)
 

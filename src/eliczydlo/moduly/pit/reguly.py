@@ -11,6 +11,7 @@ from eliczydlo.moduly.pit import (
     reguly_forma,
     reguly_informacje,
     reguly_inwestycje,
+    reguly_inwestycje_utrata,
     reguly_ipbox,
     reguly_kasowa,
     reguly_koszt,
@@ -21,6 +22,11 @@ from eliczydlo.moduly.pit import (
     reguly_przychod,
     reguly_rozwojowe,
     reguly_termin,
+    reguly_ulgi_asi_terminal,
+    reguly_ulgi_domy,
+    reguly_ulgi_firmy,
+    reguly_ulgi_przychody,
+    reguly_ulgi_wot_roboty,
     reguly_uproszczone,
     reguly_waluty,
     reguly_wplata,
@@ -56,6 +62,23 @@ from eliczydlo.moduly.pit.dane_wydatki import DaneNabytejWierzytelnosci, DaneWyd
 from eliczydlo.moduly.pit.dane_zagranica_opp import DaneAbolicji, DaneOpp
 from eliczydlo.moduly.pit.dane_zle_dlugi import DanePozycjiDlugu, DaneWarunkow, DaneZlychDlugow
 from eliczydlo.moduly.pit.dane_zwolnienia import DaneKosztowPracowniczych, DaneZwolnienia
+from eliczydlo.moduly.pit.dane_ulgi_firmy import (
+    DaneAsi,
+    DaneDoliczeniaTermo,
+    DaneDoliczeniaZabytki,
+    DaneEkspansja,
+    DanePrototyp,
+    DaneRobotyzacja,
+    DaneSponsoring,
+    DaneTermo,
+    DaneTerminal,
+    DaneWot,
+    DaneWzrostu,
+    DaneZabytki,
+    DaneZbyciaAsi,
+    DaneZbyciaRobota,
+)
+from eliczydlo.moduly.pit.dane_zapis_zwolnienia import KODY_ODMOW as KODY_ZAPISU_ZWOLNIENIA
 from eliczydlo.moduly.pit.dane_zwolnienie import DaneDoliczenia, DaneUtraty, DaneZwolnieniaZZaliczek
 from eliczydlo.moduly.pit.reguly_podatek import podatek_liniowy, podatek_skala
 from eliczydlo.moduly.pit.reguly_wspolne import brak_nie_osoba, brak_ryczalt, brak_spolka
@@ -85,12 +108,16 @@ KODY_ODMOW: tuple[str, ...] = (
     *reguly_zle_dlugi.KODY_ODMOW,
     *reguly_zwolnienia.KODY_ODMOW,
     *reguly_zwolnienie.KODY_ODMOW,
+    *KODY_ZAPISU_ZWOLNIENIA,
     *reguly_inwestycje.KODY_ODMOW,
+    *reguly_inwestycje_utrata.KODY_ODMOW,
     *reguly_koszt.KODY_ODMOW,
     *reguly_rozwojowe.KODY_ODMOW,
     *reguly_kwota_przychodu.KODY_ODMOW,
     *reguly_kwoty_zeznania.KODY_ODMOW,
     *reguly_termin.KODY_ODMOW,
+    *reguly_ulgi_firmy.KODY_ODMOW,
+    *reguly_ulgi_domy.KODY_ODMOW,
     *reguly_uproszczone.KODY_ODMOW,
     *reguly_wplata.KODY_ODMOW,
 )
@@ -156,7 +183,21 @@ WYBORY: tuple[
     | Wybor[DaneUrzeduZeznania]
     | Wybor[DaneZwolnieniaZZaliczek]
     | Wybor[DaneUtraty]
-    | Wybor[DaneDoliczenia],
+    | Wybor[DaneDoliczenia]
+    | Wybor[DanePrototyp]
+    | Wybor[DaneEkspansja]
+    | Wybor[DaneWzrostu]
+    | Wybor[DaneSponsoring]
+    | Wybor[DaneTermo]
+    | Wybor[DaneDoliczeniaTermo]
+    | Wybor[DaneZabytki]
+    | Wybor[DaneDoliczeniaZabytki]
+    | Wybor[DaneAsi]
+    | Wybor[DaneZbyciaAsi]
+    | Wybor[DaneTerminal]
+    | Wybor[DaneWot]
+    | Wybor[DaneRobotyzacja]
+    | Wybor[DaneZbyciaRobota],
     ...,
 ] = (
     PODATEK_ROCZNY,
@@ -178,6 +219,7 @@ WYBORY: tuple[
     *reguly_zwolnienia.WYBORY,
     *reguly_zwolnienie.WYBORY,
     *reguly_inwestycje.WYBORY,
+    *reguly_inwestycje_utrata.WYBORY,
     *reguly_koszt.WYBORY,
     *reguly_rozwojowe.WYBORY,
     *reguly_kwota_przychodu.WYBORY,
@@ -185,4 +227,9 @@ WYBORY: tuple[
     *reguly_termin.WYBORY,
     *reguly_uproszczone.WYBORY,
     *reguly_wplata.WYBORY,
+    *reguly_ulgi_firmy.WYBORY,
+    *reguly_ulgi_przychody.WYBORY,
+    *reguly_ulgi_asi_terminal.WYBORY,
+    *reguly_ulgi_domy.WYBORY,
+    *reguly_ulgi_wot_roboty.WYBORY,
 )

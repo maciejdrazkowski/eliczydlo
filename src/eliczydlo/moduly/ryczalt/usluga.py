@@ -13,6 +13,8 @@ from eliczydlo.moduly.ryczalt.usluga_poprawki import (
     zmniejsz_przychod,
     zmniejsz_przychod_w_transakcji,
 )
+from eliczydlo.moduly.ryczalt.usluga_odczyt import dostepnosc_ewidencji, ewidencja, liczba_wpisow, numery_dowodow
+from eliczydlo.moduly.ryczalt.usluga_podatnik import KODY_ODMOW_PODATNIKA, czesci_wpisow, przychody_podatnika
 from eliczydlo.moduly.ryczalt.usluga_roznice import KODY_ODMOW_ROZNICY, dodaj_roznice, dodaj_zbycie
 from eliczydlo.moduly.ryczalt.usluga_ustalenia import KODY_ODMOW_USTALEN, rozliczenie_najmu, sposob_wplat
 from eliczydlo.moduly.ryczalt.usluga_zapis import KODY_ODMOW_ZAPISU, dodaj_przychod, dodaj_przychod_w_transakcji
@@ -20,14 +22,20 @@ from eliczydlo.moduly.ryczalt.usluga_zmniejszenia import wpisy_po_zmniejszeniach
 
 __all__ = [
     "KODY_ODMOW",
+    "czesci_wpisow",
     "dodaj_przychod",
     "dodaj_przychod_w_transakcji",
     "dodaj_roznice",
     "dodaj_zbycie",
+    "dostepnosc_ewidencji",
+    "ewidencja",
+    "liczba_wpisow",
+    "numery_dowodow",
     "podglad_popraw",
     "podglad_zmniejsz",
     "popraw_przychod",
     "popraw_przychod_w_transakcji",
+    "przychody_podatnika",
     "rozliczenie_najmu",
     "sposob_wplat",
     "uzupelnij_nabywce",
@@ -37,4 +45,10 @@ __all__ = [
     "zmniejsz_przychod_w_transakcji",
 ]
 
-KODY_ODMOW: tuple[str, ...] = (*KODY_ODMOW_ZAPISU, *KODY_ODMOW_POPRAWKI, *KODY_ODMOW_ROZNICY, *KODY_ODMOW_USTALEN)
+KODY_ODMOW: tuple[str, ...] = (
+    *KODY_ODMOW_ZAPISU,
+    *KODY_ODMOW_POPRAWKI,
+    *KODY_ODMOW_ROZNICY,
+    *KODY_ODMOW_USTALEN,
+    *KODY_ODMOW_PODATNIKA,
+)

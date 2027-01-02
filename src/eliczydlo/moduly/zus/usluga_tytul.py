@@ -10,7 +10,7 @@ from eliczydlo.moduly.place import usluga_osoba
 from eliczydlo.moduly.place.dane_osoba import RodzajStatusu
 from eliczydlo.moduly.rdzen import usluga_dzialalnosc, usluga_osoby, usluga_zapisy
 from eliczydlo.moduly.rdzen.dane_osoby import Rola
-from eliczydlo.moduly.zus import usluga_kartoteka, usluga_zaplata, usluga_zasilek
+from eliczydlo.moduly.zus import usluga_kartoteka, usluga_ulgi, usluga_zaplata, usluga_zasilek
 from eliczydlo.moduly.zus.dane_kartoteka import (
     OkresWspolnika,
     RodzajUlgi,
@@ -82,15 +82,8 @@ def _rodzaj_osoby(rola: Rola) -> RodzajTytulu:
 
 
 def _ulgi(k: Kontekst, okres_ubezpieczenia_id: int) -> tuple[tuple[RodzajUlgi, date, date | None], ...]:
-    # Ulgi czyta ten plik wprost z `ulga_skladkowa`: `usluga_ulgi` powstaje w N07-1-4, a ten krok go nie może wołać.
-    wiersze: list[tuple[str, str, str | None]] = k.conn.execute(
-        'SELECT rodzaj, od, "do" FROM ulga_skladkowa WHERE okres_ubezpieczenia_id = ? AND wycofano IS NULL ORDER BY od, id',
-        (okres_ubezpieczenia_id,),
-    ).fetchall()
-    return tuple(
-        (RodzajUlgi(rodzaj), date.fromisoformat(od), None if do is None else date.fromisoformat(do))
-        for rodzaj, od, do in wiersze
-    )
+    # Okna ulg z końcem po przycięciu liczy usługa ulgi; podleganie tylko je czyta.
+    return tuple((okno.rodzaj, okno.od, okno.do) for okno in usluga_ulgi.ulgi_okresu(k, okres_ubezpieczenia_id))
 
 
 def _wiersze(k: Kontekst, osoba_id: int, okres: Okres, zaprzestanie: date | None) -> tuple[_Wiersz, ...]:

@@ -29,6 +29,19 @@ from eliczydlo.moduly.ksiegi.usluga_konto import (
     wczytaj_plan_wzorcowy,
     zmien_konto,
 )
+from eliczydlo.moduly.ksiegi.usluga_dekret import (
+    KODY_ODMOW as KODY_ODMOW_DEKRETU,
+    podglad_pozycji,
+    podglad_zapisz_dekret,
+    stornuj_dekret,
+    usun_roboczy,
+    uzupelnij_dowod,
+    wprowadz_bilans_otwarcia,
+    wycofaj_konto,
+    zapisz_dekret,
+    zatwierdz_roboczy,
+)
+from eliczydlo.moduly.ksiegi.reguly_dekret import KODY_ODMOW as KODY_ODMOW_REGUL_DEKRETU
 from eliczydlo.moduly.ksiegi.usluga_pozycje import (
     KODY_ODMOW as KODY_ODMOW_POZYCJI,
     pokaz_pozycje,
@@ -68,6 +81,8 @@ KODY_ODMOW: tuple[str, ...] = (
     "ksiegi.konto_pola",
     *KODY_ODMOW_POLITYKI,
     *KODY_ODMOW_POZYCJI,
+    *KODY_ODMOW_DEKRETU,
+    *KODY_ODMOW_REGUL_DEKRETU,
 )
 
 __all__ = [
@@ -78,6 +93,15 @@ __all__ = [
     "konta",
     "konto",
     "konto_analityczne_w_transakcji",
+    "podglad_pozycji",
+    "podglad_zapisz_dekret",
+    "stornuj_dekret",
+    "usun_roboczy",
+    "uzupelnij_dowod",
+    "wprowadz_bilans_otwarcia",
+    "wycofaj_konto",
+    "zapisz_dekret",
+    "zatwierdz_roboczy",
     "pokaz_pozycje",
     "przypisania",
     "przypisz_konto",

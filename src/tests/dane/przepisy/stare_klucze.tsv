@@ -256,7 +256,7 @@ jpk_v7k_ewidencja_dzien	vat.jpk_v7k_ewidencja_dzien	przeniesiony_z_roznica	DU/20
 jpk_v7k_kwartal_dzien	vat.jpk_v7k_kwartal_dzien	przeniesiony_z_roznica	DU/2004/535 art. 109 ust. 3c pkt 2: od 0001-01-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
 vat_ue_dzien	vat.ue_dzien	przeniesiony_z_roznica	DU/2004/535 art. 100 ust. 3: od 0001-01-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
 zawiadomienie_kwartalne_vat_dzien	vat.zawiadomienie_kwartalne_dzien	przeniesiony_z_roznica	DU/2004/535 art. 99 ust. 3: od 0001-01-01 sprzed najstarszego tekstu DU/2026/1263, wartość znana od stanu 2026-08-26
-zapis_przychodu_kpir_dzien	kpir.zapis_przychodu_dzien	przeniesiony_z_roznica	DU/2025/1299 § 14: od 0001-01-01 sprzed najstarszego tekstu DU/2025/1299, wartość znana od stanu 2025-09-29
+zapis_przychodu_kpir_dzien	kpir.termin_zapisu_przychodu	przeniesiony_z_roznica	DU/2025/1299 § 11 ust. 2 i § 14: 20. dzień miesiąca następnego z przesunięciem na dzień roboczy, od 1.01.2026 (§ 25 rozporządzenia). Przed 2026 r. tekstu z tym terminem nie ma, więc nowy klucz zaczyna się od 2026-01-01
 wycena_spisu_dni	kpir.wycena_spisu_dni	przeniesiony_z_roznica	DU/2025/1299 § 22 ust. 7: od 0001-01-01 sprzed najstarszego tekstu DU/2025/1299, wartość znana od stanu 2025-09-29
 korekta_119g_termin_dni	ordynacja.korekta_119g_termin_dni	przeniesiony_z_roznica	DU/1997/926 art. 81b § 1a: od 0001-01-01 sprzed najstarszego tekstu DU/2026/622, wartość znana od stanu 2026-04-21
 ppk_wplaty_dzien	place.ppk_wplaty_dzien	przeniesiony_z_roznica	DU/2018/2215 art. 28 ust. 4: od 0001-01-01 sprzed najstarszego tekstu DU/2026/192, wartość znana od stanu 2026-02-10

@@ -6,11 +6,20 @@ from collections.abc import Callable
 
 from eliczydlo.moduly.zus.reguly import KODY_ODMOW
 from eliczydlo.moduly.zus.usluga_tytul import podglad_zapisz_rodzaj_renty, podleganie, zapisz_rodzaj_renty
+from eliczydlo.moduly.zus.usluga_zdrowotna_dane import zdrowotna_od_danych, zdrowotna_wspolnika_roku
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.okres import Okres
 from eliczydlo.silnik.zobowiazanie import Zobowiazanie
 
-__all__ = ["KODY_ODMOW", "podglad_zapisz_rodzaj_renty", "podleganie", "zapisz_rodzaj_renty", "zobowiazania"]
+__all__ = [
+    "KODY_ODMOW",
+    "podglad_zapisz_rodzaj_renty",
+    "podleganie",
+    "zapisz_rodzaj_renty",
+    "zdrowotna_od_danych",
+    "zdrowotna_wspolnika_roku",
+    "zobowiazania",
+]
 
 # Każdy krok, który ma zobowiązania właściciela, dopisuje tu swoją część. Na tym kroku nie ma żadnej.
 CZESCI: tuple[Callable[[Kontekst, Okres], tuple[Zobowiazanie, ...]], ...] = ()

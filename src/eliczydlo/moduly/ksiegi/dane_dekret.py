@@ -89,3 +89,63 @@ class DaneDekretu:
     data_zaksiegowania: date
     konta_w_dniu: tuple[str, ...]
     tolerancja: Decimal
+
+
+# Polecenia i wyniki usługi dekretu (krok N08-1-4). Kwoty w `Decimal`, daty jako `date`.
+
+
+@dataclass(frozen=True, slots=True)
+class WynikDekretu:
+    """Numer dekretu w okresie i jego id. `uwagi` to ostrzeżenia, które nie zatrzymują zapisu."""
+
+    id: int
+    numer: int
+    uwagi: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class PodgladDekretu:
+    """Sumy stron i różnica dla formularza. Liczy się też przy niezbilansowanym zapisie, bez zapisu do bazy."""
+
+    suma_wn: Decimal
+    suma_ma: Decimal
+    roznica: Decimal
+    uwagi: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class StornujDekret:
+    dekret_id: int
+    data_ujecia: date
+    powod: str
+
+
+@dataclass(frozen=True, slots=True)
+class ZatwierdzRoboczy:
+    dekret_id: int
+
+
+@dataclass(frozen=True, slots=True)
+class UsunRoboczy:
+    dekret_id: int
+
+
+@dataclass(frozen=True, slots=True)
+class UzupelnijDowod:
+    dekret_id: int
+    numer_dowodu: str | None
+    data_dowodu: date | None
+    rodzaj_dowodu: RodzajDowodu | None
+
+
+@dataclass(frozen=True, slots=True)
+class WprowadzBilansOtwarcia:
+    okres_obrotowy_id: int
+    inwentarz_z_dnia: date
+    osoba_odpowiedzialna: str
+    pozycje: tuple[PozycjaDekretu, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class WycofajKonto:
+    konto_id: int

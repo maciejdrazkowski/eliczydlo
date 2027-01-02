@@ -20,6 +20,7 @@ from eliczydlo.moduly.pcc.dane import (
     WynikCzynnosci,
     ZapiszCzynnosc,
 )
+from eliczydlo.moduly.pcc.operacje_zaplata import OPERACJE_ZAPLATY, OperacjaZaplaty
 from eliczydlo.operacje.deklaracja import (
     CofaOperacja,
     CzynnoscWiersza,
@@ -101,6 +102,7 @@ type OperacjaPcc = (
     Operacja[ZapiszCzynnosc, WynikCzynnosci, Never, Never]
     | Operacja[WycofajCzynnosc, WynikCzynnosci, Never, Never]
     | Operacja[Czynnosci, ListaCzynnosci, Czynnosc, Never]
+    | OperacjaZaplaty
 )
 
 OPERACJE: tuple[OperacjaPcc, ...] = (
@@ -257,6 +259,11 @@ OPERACJE: tuple[OperacjaPcc, ...] = (
             ),
             pusto="Nie ma czynności cywilnoprawnych.",
             dodaj="pcc.czynnosc_zapisz",
+            # Zapłacono i Zostało nie mieszczą się w sześciu kolumnach tabeli, więc idą do panelu.
+            panel=(
+                KolumnaWyniku(nazwa="zaplacono", naglowek="Zapłacono"),
+                KolumnaWyniku(nazwa="zostalo", naglowek="Zostało"),
+            ),
             czynnosci=(
                 CzynnoscWiersza(
                     operacja="pcc.czynnosc_wycofaj",
@@ -267,4 +274,5 @@ OPERACJE: tuple[OperacjaPcc, ...] = (
         ),
         menu=Menu("Podatki", 20),
     ),
+    *OPERACJE_ZAPLATY,
 )

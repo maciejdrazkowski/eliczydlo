@@ -857,3 +857,61 @@ wiersze = [
   { kod = "155", nazwa = "Punkt 155 art. 21 ust. 1 PIT" },
   { kod = "160", nazwa = "Punkt 160 art. 21 ust. 1 PIT" },
 ]
+
+# Kwartalny sposób wpłat: przychody w roku poprzedzającym nie przekroczyły 200 000 euro (art. 21 ust. 1b).
+[[fakt]]
+klucz = "ryczalt.limit_kwartalny_eur"
+nazwa = "Limit przychodów dla kwartalnych wpłat ryczałtu"
+jednostka = "EUR"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 21 ust. 1b ustawy o zryczałtowanym podatku dochodowym (DU/1998/930): 200 000 euro przychodów w roku poprzedzającym rok podatkowy"
+
+[[fakt.wersja]]
+od = 2025-06-12
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/843"
+wartosc = "200000"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 21 ust. 1b" }]
+
+# Wpłata ryczałtu za miesiąc do 20. dnia następnego miesiąca, za grudzień do 20 stycznia (art. 21 ust. 1).
+[[termin]]
+klucz = "ryczalt.termin_wplaty"
+nazwa = "Termin wpłaty ryczałtu za miesiąc"
+gdzie_szukac = "art. 21 ust. 1 ustawy o zryczałtowanym podatku dochodowym (DU/1998/930) oraz art. 12 § 5 Ordynacji podatkowej (DU/1997/926)"
+
+[[termin.wersja]]
+od = 2025-06-12
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/843"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 21 ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Wpłata ryczałtu za kwartał do 20. dnia następnego miesiąca, za ostatni kwartał roku do 20 stycznia (art. 21 ust. 1a).
+[[termin]]
+klucz = "ryczalt.termin_wplaty_kwartalnej"
+nazwa = "Termin wpłaty ryczałtu za kwartał"
+gdzie_szukac = "art. 21 ust. 1a ustawy o zryczałtowanym podatku dochodowym (DU/1998/930) oraz art. 12 § 5 Ordynacji podatkowej (DU/1997/926)"
+
+[[termin.wersja]]
+od = 2025-06-12
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/843"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 21 ust. 1a" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Wpłata ryczałtu za zawieszenie, gdy wznowienie jest w kolejnym roku: 20 stycznia następnego roku (art. 21 ust. 1i pkt 1).
+[[termin]]
+klucz = "ryczalt.termin_po_zawieszeniu"
+nazwa = "Termin wpłaty ryczałtu za okres zawieszenia w roku zawieszenia"
+gdzie_szukac = "art. 21 ust. 1i pkt 1 ustawy o zryczałtowanym podatku dochodowym (DU/1998/930) oraz art. 12 § 5 Ordynacji podatkowej (DU/1997/926)"
+
+[[termin.wersja]]
+od = 2025-06-12
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/843"
+wzor = { typ = "data_roku", lat_po = 1, miesiac = 1, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 21 ust. 1i pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]

@@ -227,6 +227,15 @@ gdzie_szukac = "art. 99 ust. 3 pkt 2 ustawy o VAT (4 000 000 euro)"
 
 # Stary rejestr: od 2026-01-01 do bez końca.
 [[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "4000000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 3 pkt 2" }]
+
+[[fakt.wersja]]
 od = 2026-08-26
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/1263"
@@ -262,6 +271,21 @@ od_podstawa = { eli = "DU/2024/1721", jednostka = "art. 10" }
 wzor = { typ = "po_dniach_roboczych", liczba = 15 }
 przesuniecie = "BRAK"
 podstawy = [{ eli = "DU/2004/535", jednostka = "art. 113b ust. 17" }, { eli = "DU/2024/1721", jednostka = "art. 10" }]
+
+[[termin]]
+klucz = "vat.sme_informacja_kwartalna"
+nazwa = "Termin informacji kwartalnej SME"
+gdzie_szukac = "art. 113b ust. 14 pkt 1 ustawy o VAT (tekst jednolity Dz.U. 2026 poz. 1263)"
+
+# Stary rejestr: od 2025-01-01 do bez końca, jak termin z ustępu 17.
+# Termin liczy się w miesiącach od końca kwartału, bez przesunięcia na dzień roboczy, zgodnie z opisem kroku.
+[[termin.wersja]]
+od = 2025-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2024/1721", jednostka = "art. 10" }
+wzor = { typ = "po_miesiacach", liczba = 1 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 113b ust. 14 pkt 1" }, { eli = "DU/2024/1721", jednostka = "art. 10" }]
 
 [[fakt]]
 klucz = "vat.oss_prog_sprzedazy_eur"
@@ -594,7 +618,17 @@ klucz = "vat.dzien_deklaracji"
 nazwa = "Termin składania deklaracji VAT"
 gdzie_szukac = "art. 103 ust. 1 i 2 ustawy o VAT (25. dzień miesiąca następującego po okresie)"
 
-# Stary rejestr: od 2004-05-01 do bez końca.
+# Od 16.05.2025 do 25.08.2026 według DU/2025/775, od 26.08.2026 według DU/2026/1263. Dzień 25 jest w obu tekstach.
+[[termin.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 103 ust. 1" }, { eli = "DU/2004/535", jednostka = "art. 103 ust. 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
 [[termin.wersja]]
 od = 2026-08-26
 od_rodzaj = "znany_od"
@@ -971,7 +1005,17 @@ klucz = "vat.zawiadomienie_kwartalne_dzien"
 nazwa = "Termin zawiadomienia o rozliczaniu kwartalnym"
 gdzie_szukac = "art. 99 ust. 3 ustawy o VAT (DU/2004/535)"
 
-# Stary rejestr: od nieznanego początku do bez końca.
+# Od 16.05.2025 do 25.08.2026 według DU/2025/775, od 26.08.2026 według DU/2026/1263. Dzień 25 jest w obu tekstach.
+[[termin.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
 [[termin.wersja]]
 od = 2026-08-26
 od_rodzaj = "znany_od"
@@ -1394,3 +1438,148 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2025/775"
 wartosc = "12"
 podstawy = [{ eli = "DU/2004/535", jednostka = "art. 21 ust. 3" }]
+
+# Kwartalne rozliczanie VAT (art. 99 ust. 3a, 4, 4a, 4b). Wartości z tekstu DU/2025/775 (od 16.05.2025) i DU/2026/1263 (od 26.08.2026).
+[[fakt]]
+klucz = "vat.kwartal_zal15_prog"
+nazwa = "Sprzedaż towarów z załącznika nr 15 w miesiącu, która wyłącza kwartalne deklaracje"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 99 ust. 3a pkt 2 ustawy o VAT (50 000 zł bez kwoty podatku w miesiącu)"
+
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "50000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 3a pkt 2" }]
+
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "50000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 3a pkt 2" }]
+
+[[fakt]]
+klucz = "vat.kwartal_zal15_kwartaly"
+nazwa = "Liczba kwartałów przed bieżącym, z których bada się załącznik nr 15"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 99 ust. 3a pkt 2 ustawy o VAT (bieżący kwartał i 4 poprzedzające)"
+
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "4"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 3a pkt 2" }]
+
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "4"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 3a pkt 2" }]
+
+[[fakt]]
+klucz = "vat.kwartal_rejestracja"
+nazwa = "Okres po rejestracji VAT, w którym nie wolno rozliczać się kwartalnie"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 99 ust. 3a pkt 1 ustawy o VAT (12 miesięcy od miesiąca rejestracji)"
+
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "12"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 3a pkt 1" }]
+
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "12"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 3a pkt 1" }]
+
+[[fakt]]
+klucz = "vat.kwartal_po_imporcie"
+nazwa = "Miesiące po kwartale importu towarów, po których można znów rozliczać się kwartalnie"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 99 ust. 4a ustawy o VAT (12 miesięcy po ostatnim miesiącu kwartału importu)"
+
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "12"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 4a" }]
+
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "12"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 4a" }]
+
+[[fakt]]
+klucz = "vat.kwartal_po_naruszeniu"
+nazwa = "Miesiące po naruszeniu obowiązku płatności kartą, po których można znów rozliczać się kwartalnie"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 99 ust. 4b ustawy o VAT (6 miesięcy po ostatnim miesiącu kwartału naruszenia)"
+
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "6"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 4b" }]
+
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "6"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 4b" }]
+
+[[fakt]]
+klucz = "vat.kwartal_minimum"
+nazwa = "Liczba kwartałów rozliczanych kwartalnie, po których można wrócić do miesięcy"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 99 ust. 4 ustawy o VAT (po upływie 4 kwartałów)"
+
+[[fakt.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "4"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 4" }]
+
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "4"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 4" }]

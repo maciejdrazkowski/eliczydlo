@@ -1,4 +1,4 @@
-"""Przykłady operacji CIT dla wspólnego testu wejść: pożyczek i dokumentacji cen transferowych.
+"""Przykłady operacji CIT dla wspólnego testu wejść: budynków, pożyczek i dokumentacji cen transferowych.
 
 Wspólne wejścia budują firmę JDG, więc każdy przykład kończy się odmową o rejestrze spółki z o.o.
 Wynik zapisu, listy i wycofania sprawdza test usługi na spółce z o.o.
@@ -47,6 +47,39 @@ def _transakcja_do_cofniecia(k: Kontekst) -> None:
 
 
 PRZYKLADY: tuple[PrzykladOperacji, ...] = (
+    PrzykladOperacji(
+        klucz="cit.budynki_odpowiedz",
+        opis="JDG odpowiada o budynki w roku: podatek od przychodów z budynków jest tylko dla spółki z o.o.",
+        przygotuj=_bez_stanu,
+        teksty=(("rok", "2026-12-31"), ("sa_budynki", "tak")),
+        wynik=None,
+        kod_odmowy="cit.nie_podatnik",
+    ),
+    PrzykladOperacji(
+        klucz="cit.budynki_zapisz",
+        opis="JDG zapisuje budynki za marzec: podatek od przychodów z budynków jest tylko dla spółki z o.o.",
+        przygotuj=_bez_stanu,
+        teksty=(
+            ("miesiac", "2026-03"),
+            ("budynki.0.nazwa", "Hala"),
+            ("budynki.0.wartosc_poczatkowa", "15000000"),
+            ("budynki.0.powierzchnia", "100"),
+            ("budynki.0.powierzchnia_oddana", "100"),
+            ("budynki.0.powierzchnia_spoleczna", "0"),
+            ("budynki.0.zwolniony_program", "nie"),
+            ("przychody_powiazanych", "0"),
+        ),
+        wynik=None,
+        kod_odmowy="cit.nie_podatnik",
+    ),
+    PrzykladOperacji(
+        klucz="cit.budynki_pokaz",
+        opis="JDG pyta o budynki za marzec: lista budynków jest tylko dla spółki z o.o.",
+        przygotuj=_bez_stanu,
+        teksty=(("miesiac", "2026-03"),),
+        wynik=None,
+        kod_odmowy="cit.nie_podatnik",
+    ),
     PrzykladOperacji(
         klucz="cit.pozyczka_dodaj",
         opis="JDG pożycza wspólnikowi: rejestr pożyczek jest tylko dla spółki z o.o., więc zapis odmawia.",

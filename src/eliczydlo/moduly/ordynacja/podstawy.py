@@ -16,6 +16,12 @@ OP_55_2 = Podstawa("DU/1997/926", "art. 55 § 2")
 # Art. 49 § 1: raty, na jakie rozłożono podatek albo zaległość, obejmują należność i odsetki za zwłokę.
 OP_49_1 = Podstawa("DU/1997/926", "art. 49 § 1")
 
+# Art. 49 § 2: po uchybieniu terminem raty staje się termin pierwotny, od którego liczy się odsetki.
+OP_49_2 = Podstawa("DU/1997/926", "art. 49 § 2")
+
+# Art. 29 ust. 3 SUS: niezapłacona reszta układu ratalnego staje się natychmiast wymagalna.
+SUS_29_3 = Podstawa("DU/1998/887", "art. 29 ust. 3")
+
 # Art. 61 § 1 i 1a-1b, § 3 pkt 1: forma zapłaty podatku zależy od księgi, opłaty skarbowej i mikroprzedsiębiorcy.
 OP_61_1 = Podstawa("DU/1997/926", "art. 61 § 1")
 OP_61_1A = Podstawa("DU/1997/926", "art. 61 § 1a")

@@ -16,6 +16,15 @@ from eliczydlo.moduly.pit.usluga_kasowa import metoda_kasowa, zapisz_metode_kaso
 from eliczydlo.moduly.pit.usluga_waluty import przeliczenie_waluty, roznica_kursowa
 from eliczydlo.moduly.pit.usluga_zagranica_opp import abolicyjna_roku, kwota_opp
 from eliczydlo.moduly.pit.usluga_zeznanie_termin import termin_platnosci_zeznania
+from eliczydlo.moduly.pit.usluga_inwestycje_utrata import (
+    cofnij_utrate,
+    dostepnosc_inwestycji,
+    podatek_po_utracie,
+    podglad_utraty,
+    zapisz_utrate,
+    zapisz_wplate_utraty,
+    zobowiazania_inwestycji,
+)
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.okres import Okres
 from eliczydlo.silnik.zobowiazanie import PodatekPrzedawnienia
@@ -33,6 +42,13 @@ __all__ = [
     "wycofaj_informacje",
     "zapisz_metode_kasowa",
     "zestawienie_informacji",
+    "cofnij_utrate",
+    "dostepnosc_inwestycji",
+    "podatek_po_utracie",
+    "podglad_utraty",
+    "zapisz_utrate",
+    "zapisz_wplate_utraty",
+    "zobowiazania_inwestycji",
 ]
 
 

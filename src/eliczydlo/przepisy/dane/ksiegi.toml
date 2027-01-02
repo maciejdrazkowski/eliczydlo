@@ -165,6 +165,15 @@ odnawiane = "nie"
 gdzie_szukac = "art. 3 ust. 1 pkt 9 ustawy o rachunkowości (rok kalendarzowy lub inny okres trwający 12 kolejnych pełnych miesięcy)"
 
 [[fakt.wersja]]
+od = 2022-11-02
+do = 2026-03-25
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2023/120"
+wartosc = "12"
+podstawy = [{ eli = "DU/1994/591", jednostka = "art. 3 ust. 1 pkt 9" }]
+
+[[fakt.wersja]]
 od = 2026-03-26
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/522"

@@ -76,8 +76,14 @@ def na_dzien(conn: sqlite3.Connection, dzien: date) -> WierszOkresu | None:
 
 
 def dekrety_po(conn: sqlite3.Connection, okres_id: int, dzien: date) -> int:
-    # Tabela dekretów powstaje w późniejszym kroku, więc do tego czasu w roku nie ma dekretów do zablokowania.
-    return 0
+    # Liczy dekrety bez storna, których dzień ujecia jest od `dzien`. Dekret razem ze swoim stornem się nie liczy.
+    wiersz: tuple[int] = conn.execute(
+        "SELECT COUNT(*) FROM dekret AS d WHERE d.okres_obrotowy_id = ? AND d.data_ujecia >= ? "
+        "AND d.rodzaj_zapisu <> 'storno' "
+        "AND NOT EXISTS (SELECT 1 FROM dekret AS s WHERE s.koryguje_id = d.id AND s.rodzaj_zapisu = 'storno')",
+        (okres_id, dzien.isoformat()),
+    ).fetchone()
+    return int(wiersz[0])
 
 
 def _wiersz(wiersz: _Surowy) -> WierszOkresu:

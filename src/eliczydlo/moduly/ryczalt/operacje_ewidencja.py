@@ -111,6 +111,7 @@ OPERACJE_EWIDENCJI: tuple[OperacjaEwidencji, ...] = (
         ),
         cofniecie="Wpis poprawisz stornem. Pierwotny zapis zostaje w ewidencji.",
         dzien=_dzien,
+        dostepnosc=usluga.dostepnosc_ewidencji,
         ekran="/ryczalt/nowy",
     ),
 )

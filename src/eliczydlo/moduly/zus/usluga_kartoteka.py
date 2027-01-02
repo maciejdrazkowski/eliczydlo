@@ -386,7 +386,7 @@ def _sprawdz_rezygnacje(od: date, zgloszono: date | None) -> None:
     if zgloszono is None:
         raise Odmowa(
             "zus.brak_dnia_zgloszenia",
-            "Do chorobowego potrzebny jest dzień zgłoszenia do ZUS.",
+            "Przy rezygnacji z ulgi na start potrzebny jest dzień zgłoszenia do ZUS.",
             "Podaj dzień złożenia zgłoszenia.",
             pole="zgloszono",
         )

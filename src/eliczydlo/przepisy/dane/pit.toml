@@ -1444,6 +1444,542 @@ wzor = { typ = "data_roku", lat_po = 1, miesiac = 4, dzien = 30 }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1991/350", jednostka = "art. 14 ust. 9" }, { eli = "DU/1991/350", jednostka = "art. 45 ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
+# Ulga na prototyp, art. 26ga ust. 1: 30 % kosztów produkcji próbnej i wprowadzenia na rynek, limit 10 % dochodu z działalności.
+[[fakt]]
+klucz = "pit.ulga_prototyp_stawka"
+nazwa = "Stawka odliczenia kosztów produkcji próbnej i wprowadzenia nowego produktu na rynek"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26ga ust. 1 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.30"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26ga ust. 1" }]
+
+[[fakt]]
+klucz = "pit.ulga_prototyp_limit"
+nazwa = "Limit odliczenia na prototyp w roku, jako część dochodu z działalności"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26ga ust. 1 ustawy o PIT (DU/1991/350): wysokość odliczenia nie może w roku przekroczyć 10 % dochodu"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.10"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26ga ust. 1" }]
+
+[[fakt]]
+klucz = "pit.ulga_prototyp_lata"
+nazwa = "Liczba kolejnych lat, w których odlicza się nieodliczoną część ulgi na prototyp"
+jednostka = "LATA"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26ga ust. 11 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "6"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26ga ust. 11" }]
+
+# Zwiększenie przychodów, art. 26gb ust. 1: koszty do 1 000 000 zł w roku. Od 2027 r. nowych kosztów nie ma,
+# a limit zostaje dla reszt z lat do 2026 r. (art. 6 ust. 1 DU/2026/1541).
+[[fakt]]
+klucz = "pit.ekspansja_limit"
+nazwa = "Limit kosztów zwiększenia przychodów w roku podatkowym"
+jednostka = "ZL"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26gb ust. 1 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "1000000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26gb ust. 1" }]
+
+[[fakt.wersja]]
+od = 2027-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/1541", jednostka = "art. 6 ust. 1" }
+wartosc = "1000000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26gb ust. 1" }, { eli = "DU/2026/1541", jednostka = "art. 6 ust. 1" }]
+
+# Zwiększenie przychodów, art. 26gb ust. 9: nieodliczoną część odlicza się w sześciu kolejnych latach.
+[[fakt]]
+klucz = "pit.ekspansja_lata"
+nazwa = "Liczba kolejnych lat, w których odlicza się nieodliczoną część zwiększenia przychodów"
+jednostka = "LATA"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26gb ust. 9 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "6"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26gb ust. 9" }]
+
+[[fakt.wersja]]
+od = 2027-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/1541", jednostka = "art. 6 ust. 1" }
+wartosc = "6"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26gb ust. 9" }, { eli = "DU/2026/1541", jednostka = "art. 6 ust. 1" }]
+
+# Warunek wzrostu przychodów, art. 26gb ust. 4: okres liczy się od roku poniesienia kosztów. Dla kosztów z 2026 r.
+# kończy się w 2027 r. Od 1.01.2027 przepis uchylony, dawne brzmienie zostaje dla kosztów sprzed 2027 r. (art. 6 ust. 1).
+[[fakt]]
+klucz = "pit.ekspansja_lata_warunku"
+nazwa = "Liczba lat okresu, w którym trzeba zwiększyć przychody, żeby zachować ulgę na zwiększenie przychodów"
+jednostka = "LATA"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26gb ust. 4 ustawy o PIT (DU/1991/350); uchylony od 1.01.2027 przez DU/2026/1541 art. 1 pkt 2"
+
+[[fakt.wersja]]
+od = 2026-04-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "2"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26gb ust. 4" }]
+
+[[fakt.wersja]]
+od = 2027-01-01
+do = 2027-12-31
+koniec = "uchylony"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/1541", jednostka = "art. 6 ust. 1" }
+wartosc = "2"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26gb ust. 4" }, { eli = "DU/2026/1541", jednostka = "art. 6 ust. 1" }]
+
+# Sponsoring, art. 26ha ust. 1: połowa kosztów sportu, kultury i nauki.
+[[fakt]]
+klucz = "pit.sponsoring_stawka"
+nazwa = "Stawka odliczenia kosztów sportu, kultury i nauki"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26ha ust. 1 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.50"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26ha ust. 1" }]
+
+# Ulga na ASI, art. 26hc ust. 1: 50 % wydatków, limit 250 000 zł w roku, próg 5 % udziałów albo 90 dni na jego osiągnięcie.
+[[fakt]]
+klucz = "pit.asi_stawka"
+nazwa = "Stawka odliczenia wydatków na nabycie udziałów w ASI i spółce z udziałem ASI"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26hc ust. 1 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.50"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26hc ust. 1" }]
+
+[[fakt]]
+klucz = "pit.asi_limit"
+nazwa = "Limit odliczenia na udziały w ASI w roku podatkowym"
+jednostka = "ZL"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26hc ust. 1 ustawy o PIT (DU/1991/350): do wysokości nieprzekraczającej 250 000 zł w roku podatkowym"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "250000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26hc ust. 1" }]
+
+[[fakt]]
+klucz = "pit.asi_udzial"
+nazwa = "Udział w spółce kapitałowej, od którego ASI ma prawo do odliczenia"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26hc ust. 1 pkt 2 lit. a ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.05"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26hc ust. 1 pkt 2 lit. a" }]
+
+[[fakt]]
+klucz = "pit.asi_dni"
+nazwa = "Liczba dni od nabycia udziałów na osiągnięcie progu udziałów"
+jednostka = "DNI"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26hc ust. 1 pkt 2 lit. b ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "90"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26hc ust. 1 pkt 2 lit. b" }]
+
+[[fakt]]
+klucz = "pit.asi_miesiace"
+nazwa = "Okres nieprzerwanego posiadania udziałów ASI, po którym nie ma doliczenia"
+jednostka = "MIESIACE"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26hc ust. 2 pkt 4 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "24"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26hc ust. 2 pkt 4" }]
+
+# Ulga na terminal płatniczy, art. 26hd ust. 1, 2 i 13: limity kwoty roku, zwrot VAT i sześć lat odliczenia reszty.
+[[fakt]]
+klucz = "pit.terminal_limit_bez_kasy"
+nazwa = "Limit wydatków na terminal u podatnika zwolnionego z kasy rejestrującej"
+jednostka = "ZL"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26hd ust. 1 pkt 1 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "2500"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26hd ust. 1 pkt 1" }]
+
+[[fakt]]
+klucz = "pit.terminal_limit"
+nazwa = "Limit wydatków na terminal u pozostałych podatników"
+jednostka = "ZL"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26hd ust. 1 pkt 2 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "1000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26hd ust. 1 pkt 2" }]
+
+[[fakt]]
+klucz = "pit.terminal_mnoznik"
+nazwa = "Mnożnik wydatków na terminal przy zwrocie VAT"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26hd ust. 2 ustawy o PIT (DU/1991/350): 200 % poniesionych wydatków"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "2"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26hd ust. 2" }]
+
+[[fakt]]
+klucz = "pit.terminal_limit_zwrot"
+nazwa = "Limit odliczenia na terminal przy zwrocie VAT w roku podatkowym"
+jednostka = "ZL"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26hd ust. 2 ustawy o PIT (DU/1991/350): niewięcej jednak niż 2000 zł w roku podatkowym"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "2000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26hd ust. 2" }]
+
+[[fakt]]
+klucz = "pit.terminal_miesiace_zwrotu"
+nazwa = "Liczba miesięcy zwrotu VAT, od której małemu podatnikowi przysługuje odliczenie z terminala"
+jednostka = "MIESIACE"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26hd ust. 2 pkt 1 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "7"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26hd ust. 2 pkt 1" }]
+
+[[fakt]]
+klucz = "pit.terminal_kwartaly_zwrotu"
+nazwa = "Liczba kwartałów zwrotu VAT, od której małemu podatnikowi przysługuje odliczenie z terminala"
+jednostka = "SZTUKI"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26hd ust. 2 pkt 2 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "2"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26hd ust. 2 pkt 2" }]
+
+[[fakt]]
+klucz = "pit.terminal_lata"
+nazwa = "Liczba kolejnych lat, w których odlicza się nieodliczoną część wydatków na terminal"
+jednostka = "LATA"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26hd ust. 13 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "6"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26hd ust. 13" }]
+
+# Termomodernizacja, art. 26h: limit 53 000 zł (ust. 2), czas realizacji 3 lata (ust. 1), lata odliczania 6 (ust. 7).
+[[fakt]]
+klucz = "pit.termo_limit"
+nazwa = "Kwota odliczenia na termomodernizację we wszystkich przedsięwzięciach podatnika"
+jednostka = "ZL"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26h ust. 2 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "53000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26h ust. 2" }]
+
+[[fakt]]
+klucz = "pit.termo_lata_zakonczenia"
+nazwa = "Liczba lat na zakończenie przedsięwzięcia termomodernizacyjnego, licząc od końca roku pierwszego wydatku"
+jednostka = "LATA"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26h ust. 1 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "3"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26h ust. 1" }]
+
+[[fakt]]
+klucz = "pit.termo_lata_odliczania"
+nazwa = "Liczba kolejnych lat, w których odlicza się nieodliczoną część ulgi termomodernizacyjnej"
+jednostka = "LATA"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26h ust. 7 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "6"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26h ust. 7" }]
+
+# Zabytki, art. 26hb: połowa wydatków (ust. 4) i lata odliczania od końca roku odliczenia (ust. 8).
+[[fakt]]
+klucz = "pit.zabytki_stawka"
+nazwa = "Część wydatków na zabytek, którą odlicza się od podstawy"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26hb ust. 4 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.50"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26hb ust. 4" }]
+
+[[fakt]]
+klucz = "pit.zabytki_lata"
+nazwa = "Liczba kolejnych lat, w których odlicza się nieodliczoną część ulgi na zabytek"
+jednostka = "LATA"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26hb ust. 8 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "6"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26hb ust. 8" }]
+
+# Ulga na żołnierzy WOT, art. 26he: mnożniki, lata i miesiące. Kwoty i lata stażu są w tabeli `pit.ulga_wot`.
+[[fakt]]
+klucz = "pit.wot_mnoznik_maly"
+nazwa = "Współczynnik podwyższający kwotę ulgi WOT dla mikroprzedsiębiorcy i małego przedsiębiorcy"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26he ust. 3 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "1.5"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26he ust. 3" }]
+
+[[fakt]]
+klucz = "pit.wot_mnoznik_5_etatow"
+nazwa = "Współczynnik podwyższający kwotę ulgi WOT dla firmy zatrudniającej co najmniej 5 pracowników"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26he ust. 4 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "1.2"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26he ust. 4" }]
+
+[[fakt]]
+klucz = "pit.wot_lata"
+nazwa = "Liczba kolejnych lat, w których odlicza się nieodliczoną część ulgi WOT"
+jednostka = "LATA"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26he ust. 5 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "5"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26he ust. 5" }]
+
+[[fakt]]
+klucz = "pit.wot_miesiace_roku"
+nazwa = "Liczba miesięcy w roku, przez którą liczy się kwotę ulgi WOT"
+jednostka = "MIESIACE"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26he ust. 6 ustawy o PIT (DU/1991/350): 1/12 kwoty za każdy pełny miesiąc"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "12"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26he ust. 6" }]
+
+# Kwota ulgi WOT według lat nieprzerwanej służby: kod to próg lat (art. 26he ust. 1 pkt 1 do 5), `lata` to ten próg, `kwota` to kwota w złotych.
+[[tabela]]
+klucz = "pit.ulga_wot"
+nazwa = "Kwota ulgi WOT według lat nieprzerwanej służby"
+kolumny = { lata = "LATA", kwota = "ZL" }
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26he ust. 1 pkt 1 do 5 ustawy o PIT (DU/1991/350)"
+
+[[tabela.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26he ust. 1 pkt 1" }, { eli = "DU/1991/350", jednostka = "art. 26he ust. 1 pkt 2" }, { eli = "DU/1991/350", jednostka = "art. 26he ust. 1 pkt 3" }, { eli = "DU/1991/350", jednostka = "art. 26he ust. 1 pkt 4" }, { eli = "DU/1991/350", jednostka = "art. 26he ust. 1 pkt 5" }]
+wiersze = [
+  { kod = "1", nazwa = "1 rok służby", lata = "1", kwota = "12000" },
+  { kod = "2", nazwa = "2 lata służby", lata = "2", kwota = "15000" },
+  { kod = "3", nazwa = "3 lata służby", lata = "3", kwota = "18000" },
+  { kod = "4", nazwa = "4 lata służby", lata = "4", kwota = "21000" },
+  { kod = "5", nazwa = "5 lat służby", lata = "5", kwota = "24000" },
+]
+
+# Ulga na robotyzację, art. 52jb ust. 1: połowa kosztów. Ust. 8 odsyła do zasad art. 26e ust. 8, stąd 6 lat nieodliczonej części.
+[[fakt]]
+klucz = "pit.robotyzacja_stawka"
+nazwa = "Część kosztów robotyzacji odliczana od podstawy obliczenia podatku"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 52jb ust. 1 ustawy o PIT (DU/1991/350): 50 % kosztów"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.50"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 52jb ust. 1" }]
+
+[[fakt]]
+klucz = "pit.robotyzacja_lata"
+nazwa = "Liczba kolejnych lat, w których odlicza się nieodliczoną część ulgi na robotyzację"
+jednostka = "LATA"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 52jb ust. 8 w zw. z art. 26e ust. 8 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "6"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 52jb ust. 8" }]
+
+# Okres ulgi na robotyzację: koszty od 2022 do końca 2036 r. (art. 52jb ust. 5). Od 31.12.2026 zmienia go DU/2026/1541 art. 1 pkt 4 lit. b.
+[[okres]]
+klucz = "pit.robotyzacja"
+nazwa = "Ulga na robotyzację: koszty od 2022 do końca 2036 r."
+gdzie_szukac = "art. 52jb ust. 5 ustawy o PIT (DU/1991/350) i DU/2026/1541 art. 1 pkt 4 lit. b"
+
+[[okres.wersja]]
+od = 2022-01-01
+do = 2026-12-30
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1991/350", jednostka = "art. 52jb ust. 5" }
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 52jb ust. 5" }]
+
+[[okres.wersja]]
+od = 2026-12-31
+do = 2036-12-31
+koniec = "uchylony"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/1541", jednostka = "art. 1 pkt 4 lit. b" }
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 52jb ust. 5" }, { eli = "DU/2026/1541", jednostka = "art. 1 pkt 4 lit. b" }]
+
 [[fakt]]
 klucz = "pit.kasowa_limit_przychodu"
 nazwa = "Limit przychodów z działalności prowadzonej samodzielnie, przy którym stosuje się metodę kasową"

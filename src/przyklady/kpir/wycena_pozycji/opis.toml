@@ -1,0 +1,36 @@
+pytanie = "Ile wynosi wartość jednej pozycji spisu z natury według rodzaju składnika i cen z dnia spisu, po cenach zakupu albo nabycia i z obniżką, gdy cena rynkowa jest niższa? Wynik jest w złotych z groszami. Stan liczy się na na_dzien z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "rodzaj składnika spisu: towar, materiał, wyrób, odpad, produkcja usług, wartość dewizowa, zwierzę albo towar obcy"
+ilosc = "ilość w jednostce, do której odnosi się cena; dla wartości dewizowej liczba jednostek waluty"
+cena_pierwotna = "cena zakupu, koszt wytworzenia albo cena zakupu waluty z dnia spisu, w złotych z groszami; brak dla odpadu i zwierzęcia"
+cena_biezaca = "cena rynkowa z dnia spisu; dla odpadu oszacowanie; dla wyrobu niższa wycena; dla zwierzęcia cena rynkowa; brak dla produkcji usług i towaru obcego"
+wskaznik_ubocznych = "wskaźnik kosztów ubocznych z reguły kpir.wskaznik_ubocznych; brak oznacza wycenę po cenach zakupu"
+materialy_bezposrednie = "materiały bezpośrednie na jednostkę, tylko dla produkcji usług, w złotych z groszami"
+kurs_sredni = "kurs średni NBP na koniec roku, tylko dla wartości dewizowej wycenianej na koniec roku"
+koniec_roku = "czy spis jest na dzień kończący rok podatkowy"
+wlasciciel = "właściciel towaru obcego; brak dla towaru własnego"
+
+[kwoty]
+cena_nabycia = "cena nabycia zaokrąglona do groszy, powstaje tylko przy wskaźniku kosztów ubocznych"
+cena_przyjeta = "cena przyjęta do wyceny: niższa z ceny zakupu albo nabycia i ceny bieżącej, wyższa przy produkcji usług, niższa z ceny waluty i kursu średniego na koniec roku"
+wartosc = "wartość pozycji spisu w złotych z groszami; dla towaru obcego zero"
+
+[ustalenia]
+wlasciciel = "właściciel towaru obcego, którego wartości się nie wylicza"
+wycena_obnizona = "czy cena przyjęta jest niższa od ceny zakupu, nabycia albo kosztu wytworzenia, czyli czy trzeba pokazać cenę zakupu"
+
+[[watpliwosc]]
+pole = "cena_biezaca"
+jednostka = "§ 22 ust. 1"
+opis = "Przepis nie mówi, z którą ceną zakupu albo nabycia porównać cenę rynkową. Program porównuje ją z ceną, którą podatnik wybrał."
+
+[[watpliwosc]]
+pole = "wskaznik_ubocznych"
+jednostka = "§ 21 ust. 2"
+opis = "Przepis wymaga ceny w złotych i groszach, ale nie mówi, w którą stronę zaokrąglić cenę nabycia. Program zaokrągla od połowy grosza w górę."
+
+[odmowy]
+"kpir.brak_ceny" = "brakuje danej wymaganej przy danym rodzaju składnika; pole wskazuje brakującą daną, w tym właściciela towaru obcego"
+"kpir.cena_zbedna" = "usługi w toku z podaną ceną bieżącą; pole wskazuje cenę bieżącą"

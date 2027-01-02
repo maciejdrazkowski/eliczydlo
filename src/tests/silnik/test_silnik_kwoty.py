@@ -76,6 +76,13 @@ def test_wartosc_tekst_pokazuje_litry_z_ulamkiem() -> None:
     assert wartosc_tekst(Decimal("2"), Jednostka.LITRY) == "2 l"
 
 
+# Etaty pokazują ułamek z przecinkiem i zawsze mają formę „etatu”, bo przeciętna liczba zatrudnionych bywa ułamkiem.
+def test_wartosc_tekst_pokazuje_etaty_z_ulamkiem() -> None:
+    assert wartosc_tekst(Decimal("50.01"), Jednostka.ETATY) == "50,01 etatu"
+    assert wartosc_tekst(Decimal("50"), Jednostka.ETATY) == "50 etatu"
+    assert wartosc_tekst(Decimal("1.04"), Jednostka.ETATY) == "1,04 etatu"
+
+
 def test_wartosc_tekst_pokazuje_miary() -> None:
     assert wartosc_tekst(Decimal("12"), Jednostka.METRY_KWADRATOWE) == "12 m²"
     assert wartosc_tekst(Decimal("120"), Jednostka.KILOMETRY) == "120 km"

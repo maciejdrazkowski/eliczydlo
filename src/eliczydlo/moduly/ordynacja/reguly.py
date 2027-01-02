@@ -8,6 +8,7 @@ from eliczydlo.moduly.ordynacja.dane_korekta import DaneKorekty81b
 from eliczydlo.moduly.ordynacja.dane_kontrola_kas import DaneKorektyKas
 from eliczydlo.moduly.ordynacja.dane_czynny_zal import DaneCzynnegoZalu, DaneProguKks, DaneWidelek
 from eliczydlo.moduly.ordynacja.dane_decyzja import DanePodzialuRaty
+from eliczydlo.moduly.ordynacja.dane_raty import DaneRaty
 from eliczydlo.moduly.ordynacja.dane_handlowe import DaneOdsetekHandlowych, DaneRekompensaty
 from eliczydlo.moduly.ordynacja.dane_ulgi import DaneProlongacyjnej, DaneRodzajuStawki, DaneUmorzenia
 from eliczydlo.moduly.ordynacja.dane_odsetki import DaneOdsetek
@@ -32,6 +33,7 @@ from eliczydlo.moduly.ordynacja.dane_zaliczenie import DaneFormyZaplaty, DaneZal
 from eliczydlo.moduly.ordynacja.reguly_czynny_zal import KODY_ODMOW as KODY_ODMOW_CZYNNY_ZAL
 from eliczydlo.moduly.ordynacja.reguly_czynny_zal import WYBORY as WYBORY_CZYNNY_ZAL
 from eliczydlo.moduly.ordynacja.reguly_decyzja import WYBORY as WYBORY_DECYZJA
+from eliczydlo.moduly.ordynacja.reguly_raty import WYBORY as WYBORY_RATY
 from eliczydlo.moduly.ordynacja.dane_interpretacja import DaneMilczacej, DaneOchrony, DaneOplaty
 from eliczydlo.moduly.ordynacja.reguly_e_us import KODY_ODMOW as KODY_ODMOW_E_US
 from eliczydlo.moduly.ordynacja.reguly_e_us import WYBORY_E_US
@@ -39,6 +41,7 @@ from eliczydlo.moduly.ordynacja.reguly_handlowe import ODSETKI_HANDLOWE, REKOMPE
 from eliczydlo.moduly.ordynacja.reguly_interpretacja import KODY_ODMOW as KODY_ODMOW_INTERPRETACJA
 from eliczydlo.moduly.ordynacja.reguly_interpretacja import WYBORY_INTERPRETACJA
 from eliczydlo.moduly.ordynacja.usluga_interpretacja import KODY_ODMOW as KODY_ODMOW_USLUGA_INTERPRETACJA
+from eliczydlo.moduly.ordynacja.usluga_raty import KODY_ODMOW as KODY_ODMOW_RATY
 from eliczydlo.moduly.ordynacja.reguly_nadplata import KODY_ODMOW as KODY_ODMOW_NADPLATA
 from eliczydlo.moduly.ordynacja.reguly_nadplata import WYBORY as WYBORY_NADPLATA
 from eliczydlo.moduly.ordynacja.reguly_naleznosci import KOSZTY_EGZEKUCJI, ODSETKI_STALE, ODSETKI_USTAWOWE
@@ -93,6 +96,7 @@ WYBORY: tuple[
     | Wybor[DaneWplaty]
     | Wybor[DaneWplatyZSymbolem]
     | Wybor[DanePodzialuRaty]
+    | Wybor[DaneRaty]
     | Wybor[DaneOprocentowania]
     | Wybor[DaneOdsetekHandlowych]
     | Wybor[DaneRekompensaty]
@@ -127,6 +131,7 @@ WYBORY: tuple[
     *WYBORY_ULGI,
     *WYBORY_WPLATA,
     *WYBORY_DECYZJA,
+    *WYBORY_RATY,
     ODSETKI_HANDLOWE,
     REKOMPENSATA_HANDLOWA,
     *WYBORY_CZYNNY_ZAL,
@@ -153,4 +158,5 @@ KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_USLUGA_INTERPRETACJA,
     *KODY_ODMOW_KALENDARZ,
     *KODY_ODMOW_E_US,
+    *KODY_ODMOW_RATY,
 )

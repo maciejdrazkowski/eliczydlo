@@ -63,6 +63,11 @@ kurs_euro_sme	Kurs euro (SME)	stara
 kurs_nbp	Kurs NBP	stara
 likwidacja	Likwidacja	stara
 lista_plac	Lista płac	stara
+lista_plac_ekwiwalent	Ekwiwalent na liście płac	nowa
+lista_plac_ewidencja	Ewidencja czasu pracy na liście płac	nowa
+lista_plac_nieobecnosc	Nieobecność 331 na liście płac	nowa
+lista_plac_pozycja	Pozycja listy płac	nowa
+lista_plac_skladnik	Składnik pozycji listy płac	nowa
 mail	E-mail	stara
 mdr_informacja	Informacja MDR	stara
 monitoring_potwierdzenia	Potwierdzenie monitoringu	stara

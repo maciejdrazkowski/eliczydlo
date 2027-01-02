@@ -7,6 +7,8 @@ from datetime import date
 from decimal import Decimal
 from enum import Enum, auto
 
+from eliczydlo.moduly.cit.dane_stawka import DaneMalyPodatnik
+
 
 class RodzajTerminu(Enum):
     ZAWIADOMIENIE = auto()
@@ -158,7 +160,8 @@ class DaneWarunkowFormalnych:
 class DanePodzialu:
     """Zysk przeznaczony na wypłatę albo na pokrycie strat sprzed ryczałtu, art. 28m ust. 1 pkt 1 i ust. 2.
 
-    `juz_podzielone` to kwoty z wcześniejszych podziałów tego roku. `w_tym_z_rolnictwa_i_lasow` nie zmniejsza dochodu,
+    `juz_podzielone` to kwoty z wcześniejszych podziałów tego roku razem z zyskiem przeznaczonym na kapitały, bo ten zysk
+    też wchodzi do sumy podziału. `w_tym_z_rolnictwa_i_lasow` nie zmniejsza dochodu,
     bo działy specjalne podlegają CIT, a ryczałt obejmuje cały zysk z działalności rolniczej i leśnej.
     """
 
@@ -358,3 +361,167 @@ class DaneOswiadczeniaWspolnika:
 
     udzial: Decimal
     spolka_ma_transakcje: bool
+
+
+class Przeksztalcenie(Enum):
+    """Rodzaj przekształcenia przy wyborze ryczałtu. `BRAK` znaczy, że składników majątku nie podaje się wcale."""
+
+    BRAK = auto()
+    SPOLKI = auto()
+    JDG_LUB_SPOLKI_OSOBOWEJ = auto()
+
+
+@dataclass(frozen=True, slots=True)
+class SkladnikPrzeksztalcenia:
+    """Składnik majątku na dzień przekształcenia: wartość w księgach i wartość podatkowa."""
+
+    wartosc_bilansowa: Decimal
+    wartosc_podatkowa: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class KwotyPrzejscia:
+    """Kwoty jednego źródła przychodów z ostatniego roku przed ryczałtem, w kolejności z przepisu.
+
+    Pierwsze dwie pozycje tworzą przychody, kolejne dwie koszty. Przychody i koszty spoza wyniku finansowego wchodzą
+    tylko w części, którą przepis zalicza do różnic czasowych.
+    """
+
+    przychody_bilansowe_nieopodatkowane: Decimal
+    koszty_podatkowe_poza_wynikiem: Decimal
+    przychody_podatkowe_poza_wynikiem: Decimal
+    koszty_bilansowe_nierozliczone: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class DanePrzejscia:
+    """Kwoty przejścia na ryczałt osobno dla zysków kapitałowych i innych źródeł oraz składniki przekształcenia.
+
+    Dla JDG i spółki osobowej kwoty rozlicza się w PIT, a reguła liczy je tym samym sposobem co dla spółki.
+    """
+
+    kapitalowe: KwotyPrzejscia
+    inne: KwotyPrzejscia
+    przeksztalcenie: Przeksztalcenie
+    skladniki: tuple[SkladnikPrzeksztalcenia, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class DaneZaplatyPrzejscia:
+    """Lata ryczałtu i daty, od których liczy się termin zapłaty przy przejściu.
+
+    `ostatni_rok_do` to `None`, gdy ryczałt trwa. `w_czesciach` dotyczy tylko przekształcenia.
+    """
+
+    pierwszy_rok_od: date
+    pierwszy_rok_do: date
+    lata_ryczaltu: int
+    ostatni_rok_do: date | None
+    przeksztalcenie: Przeksztalcenie
+    w_czesciach: bool
+
+
+@dataclass(frozen=True, slots=True)
+class DaneStratyPrzedRyczaltem:
+    """Strata z lat przed ryczałtem i to, czy i kiedy można ją odliczyć.
+
+    `rok_od` to rok odliczenia, a `rok_straty_od` rok, w którym strata powstała. `numer_przed_ryczaltem` to 1 dla roku
+    bezpośrednio przed ryczałtem, a `None` dla roku ryczałtu albo późniejszego. `lata_ryczaltu_po_zakonczeniu` to
+    `None`, gdy ryczałt trwa albo dopiero się zacznie.
+    """
+
+    rok_od: date
+    rok_straty_od: date
+    pierwszy_rok_ryczaltu_od: date | None
+    numer_przed_ryczaltem: int | None
+    lata_ryczaltu_po_zakonczeniu: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class DanePoWyjsciu:
+    """Kwoty z okresu ryczałtu, które wracają do klasycznego CIT po wyjściu z ryczałtu."""
+
+    przychody_z_ryczaltu_poza_wynikiem: Decimal
+    koszty_z_ryczaltu_w_wyniku: Decimal
+    fundusz_inwestycyjny_w_kosztach: Decimal
+    warunki_28j_2_do_6_spelnione: bool
+
+
+class StatusStawki(Enum):
+    MALY = auto()
+    ROZPOCZYNAJACY = auto()
+    POZOSTALY = auto()
+
+
+@dataclass(frozen=True, slots=True)
+class DaneStawki:
+    """Status podatnika do stawki ryczałtu, art. 28o ust. 1, i dane małego podatnika z przychodu poprzedniego roku.
+
+    `maly` to `None`, gdy podatnik jest rozpoczynający albo status przeniesiono bez kwot. Wtedy status jest jedyną
+    podstawą stawki.
+    """
+
+    status: StatusStawki
+    maly: DaneMalyPodatnik | None
+
+
+class PodstawaRyczaltu(Enum):
+    PODZIAL = auto()
+    ZALICZKA = auto()
+    MIESIECZNA = auto()
+    ZMIANA_WARTOSCI = auto()
+    NIEUJAWNIONE = auto()
+    ZYSK_NETTO = auto()
+
+
+@dataclass(frozen=True, slots=True)
+class KwotyZagraniczne:
+    """Przychody zagraniczne roku zysku i podatek zapłacony za granicą, w złotych, art. 28n ust. 4 do 6 i art. 28p.
+
+    `zagraniczne_zwolnione` to przychody wyłączone albo wolne na podstawie umowy, `zagraniczne_pozostale` to
+    pozostałe. Podatek od zwolnionych i od pozostałych to podatek zapłacony w obcym państwie.
+    """
+
+    zagraniczne_zwolnione: Decimal
+    koszty_zagranicznych_zwolnionych: Decimal
+    podatek_od_zwolnionych: Decimal
+    zagraniczne_pozostale: Decimal
+    podatek_od_pozostalych: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class DaneRyczaltu:
+    """Jedna pozycja ryczałtu: podstawa, dochód całej grupy i jego część z podzielonego zysku.
+
+    `dochod_podzielony` to część `dochod` z pozycji podzielonego zysku, poza podziałem zero. `zysk_netto_roku`
+    jest wymagany przy podziale, bo od niego liczy się udział. `ryczalt_od_zaliczki` to ryczałt od zaliczki na
+    poczet dywidendy, tylko dla podziału i zysku netto.
+    """
+
+    podstawa: PodstawaRyczaltu
+    dochod: Decimal
+    dochod_podzielony: Decimal
+    zysk_netto_roku: Decimal | None
+    zagraniczne: KwotyZagraniczne
+    ryczalt_od_zaliczki: Decimal
+    stawka: DaneStawki
+
+
+@dataclass(frozen=True, slots=True)
+class DaneRozdysponowania:
+    """Dochód rozdysponowany po wyjściu z ryczałtu, art. 28h ust. 3 i 4.
+
+    `wskazane_w_uchwale_sprzed` to kwota z uchwały o podziale z lat sprzed ryczałtu, czytana od 1.01.2027.
+    `wykazane_z_ryczaltu` to dowód z okresu ryczałtu przed 1.01.2027, a `None` znaczy brak dowodu.
+    `inne_zyski_dostepne` to zyski, które wypłata wyczerpuje przed zyskiem z ryczałtu.
+    """
+
+    rok_od: date
+    wyplata: Decimal
+    wskazane_w_uchwale_sprzed: Decimal
+    inne_zyski_dostepne: Decimal
+    wykazane_z_ryczaltu: Decimal | None
+    dochod_pozostaly: Decimal
+    ryczalt_od_calego_zysku: Decimal
+    ryczalty_dotad: Decimal
+    stawka: DaneStawki

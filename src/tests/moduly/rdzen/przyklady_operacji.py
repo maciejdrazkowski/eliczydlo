@@ -15,6 +15,7 @@ from eliczydlo.moduly.rdzen.dane import Motyw, WynikMotywu, WynikSkrotow, Zalozo
 from eliczydlo.moduly.rdzen.przepisy import BrakPrzepisu, WynikBrakow
 from eliczydlo.moduly.rdzen.dane_historia import StronaHistorii
 from eliczydlo.moduly.rdzen.dane_kapital import ZapisanyKapital
+from eliczydlo.moduly.rdzen.dane_ksiega_udzialow import ListaWspolnikow
 from eliczydlo.moduly.rdzen.dane_kopie import StanKopii
 from eliczydlo.moduly.rdzen.dane_zapisy import ListaWpisow
 from eliczydlo.przepisy.zbior import AKTY_PLIK
@@ -458,5 +459,89 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
         teksty=(("tytul", "DYWIDENDA"), ("dzien", "2026-06-30"), ("kwota", "1000"), ("aktywa_netto", "25000")),
         wynik=None,
         kod_odmowy="rdzen.brak_kapitalu",
+    ),
+    PrzykladOperacji(
+        klucz="rdzen.udzialowiec_dodaj",
+        opis="Anna Testowa bez osoby z kartoteki: wspólnik dostaje numer 1.",
+        przygotuj=_bez_stanu,
+        teksty=(
+            ("nazwa", "Anna Testowa"),
+            ("osoba_fizyczna", "tak"),
+            ("adres", "ul. Testowa 1"),
+        ),
+        wynik=1,
+    ),
+    PrzykladOperacji(
+        klucz="rdzen.udzialowiec_powiaz",
+        opis="Nie ma wspólnika o numerze 999, więc połączenie odmawia.",
+        przygotuj=_bez_stanu,
+        teksty=(("udzialowiec_id", "999"), ("osoba_id", "1")),
+        wynik=None,
+        kod_odmowy="rdzen.udzialowiec_nie_ma",
+    ),
+    PrzykladOperacji(
+        klucz="rdzen.udzialowiec_wycofaj",
+        opis="Nie ma wspólnika o numerze 999, więc wycofanie odmawia.",
+        przygotuj=_bez_stanu,
+        teksty=(("id", "999"), ("powod", "pomyłka")),
+        wynik=None,
+        kod_odmowy="rdzen.udzialowiec_nie_ma",
+    ),
+    PrzykladOperacji(
+        klucz="rdzen.udzialy_obejmij",
+        opis="Nie ma wspólnika o numerze 1, więc objęcie odmawia.",
+        przygotuj=_bez_stanu,
+        teksty=(
+            ("dzien", "2026-06-30"),
+            ("jeden_udzial_na_wspolnika", "nie"),
+            ("pozycje.0.udzialowiec_id", "1"),
+            ("pozycje.0.liczba", "100"),
+            ("pozycje.0.wartosc_nominalna", "50"),
+            ("pozycje.0.cena_objecia", "50"),
+            ("pozycje.0.glosow_na_udzial", "1"),
+            ("pozycje.0.mnoznik_dywidendy", "1"),
+            ("pozycje.0.uprzywilejowanie_likwidacja", "nie"),
+        ),
+        wynik=None,
+        kod_odmowy="rdzen.udzialowiec_nie_ma",
+    ),
+    PrzykladOperacji(
+        klucz="rdzen.udzialy_zbyj",
+        opis="Nie ma zbywcy o numerze 1, więc zbycie odmawia.",
+        przygotuj=_bez_stanu,
+        teksty=(
+            ("zbywca_id", "1"),
+            ("nabywca_id", "2"),
+            ("forma", "PODPISY_POSWIADCZONE"),
+            ("dzien_umowy", "2027-03-10"),
+            ("dzien_zawiadomienia", "2027-03-15"),
+            ("dowod", "tak"),
+            ("liczba", "10"),
+            ("wartosc_nominalna", "50"),
+            ("glosow_na_udzial", "1"),
+            ("mnoznik_dywidendy", "1"),
+            ("uprzywilejowanie_likwidacja", "nie"),
+        ),
+        wynik=None,
+        kod_odmowy="rdzen.udzialowiec_nie_ma",
+    ),
+    PrzykladOperacji(
+        klucz="rdzen.udzialy_cofnij",
+        opis="Nie ma ruchu o numerze 999, więc cofnięcie odmawia.",
+        przygotuj=_bez_stanu,
+        teksty=(("ruch_id", "999"), ("powod", "pomyłka")),
+        wynik=None,
+        kod_odmowy="rdzen.ruch_nie_ma",
+    ),
+    PrzykladOperacji(
+        klucz="rdzen.lista_wspolnikow",
+        opis="Bez kapitału zakładowego lista wspólników pokazuje brak kapitału.",
+        przygotuj=_bez_stanu,
+        teksty=(("dzien", "2026-06-30"),),
+        wynik=ListaWspolnikow(
+            wiersze=(),
+            uwagi=("Nie ma zapisanego kapitału zakładowego.",),
+            kapital=None,
+        ),
     ),
 )

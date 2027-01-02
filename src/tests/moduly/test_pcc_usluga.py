@@ -109,7 +109,8 @@ def test_zobowiazanie_za_listopad_dla_przykladu_3_to_jedna_pozycja_60_zl(k: Kont
     assert zobowiazanie.termin.dzien == date(2026, 11, 24)
     assert zobowiazanie.encja == "czynnosc_cywilnoprawna"
     assert zobowiazanie.encja_id == str(wynik.czynnosc.id)
-    assert zobowiazanie.zostalo is None
+    # Bez wpłat i bez deklaracji cała kwota zostaje do zapłaty, a pozycja nie jest załatwiona.
+    assert zobowiazanie.zostalo == Decimal("60")
     assert zobowiazanie.zalatwiono is None
 
 

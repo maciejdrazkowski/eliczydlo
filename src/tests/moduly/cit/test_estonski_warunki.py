@@ -1,4 +1,4 @@
-"""Warunki ryczałtu od dochodów spółek: wartości z przykładów N09-4-2 wpisane na stałe, nie wyliczane tą samą funkcją."""
+"""Warunki ryczałtu od dochodów spółek: wartości z przykładów wpisane na stałe, nie wyliczane tą samą funkcją."""
 
 from __future__ import annotations
 
@@ -99,7 +99,7 @@ def _zatrudnienie(
     )
 
 
-# Wszystkie przychody są zerowe poza polami, które przypadek zmienia.
+# Wszystkie przychody są zerowe poza polami, które zmienia dany przypadek.
 _PUSTE_PASYWNE = DanePrzychodowPasywnych(
     rozpoczynajacy_w_pierwszym_roku=False,
     ogolem_z_vat=Decimal(200000),

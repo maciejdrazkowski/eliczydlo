@@ -17,7 +17,7 @@ from decimal import Decimal
 from enum import Enum, auto
 from typing import TYPE_CHECKING
 
-from eliczydlo.operacje.deklaracja import sprawdz_plik
+from eliczydlo.operacje.deklaracja import sprawdz_plik, ukryte_zlozone
 from eliczydlo.silnik.kwoty import kwota_z_tekstu
 from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 from eliczydlo.silnik.okres import Okres
@@ -63,6 +63,12 @@ class FormyDaty(Enum):
     KALENDARZ = auto()
 
 
+def _bez_zlozonych_ukrytych[D, W, R, P](op: Operacja[D, W, R, P], teksty: Mapping[str, str]) -> dict[str, str]:
+    # Wartość pola ukrytego typu złożonego nie przychodzi z wejścia, więc tekst o tej nazwie (też z podkluczem) jest ignorowany.
+    zlozone = ukryte_zlozone(op.polecenie, op.pola)
+    return {klucz: wartosc for klucz, wartosc in teksty.items() if klucz.partition(".")[0] not in zlozone}
+
+
 def z_tekstow[D: DataclassInstance, W, R, P](
     op: Operacja[D, W, R, P],
     teksty: Mapping[str, str],
@@ -71,7 +77,7 @@ def z_tekstow[D: DataclassInstance, W, R, P](
 ) -> D | tuple[OpisOdmowy, ...]:
     """Zamienia teksty pól na polecenie operacji albo zwraca wszystkie odmowy naraz."""
     bledy: list[OpisOdmowy] = []
-    wynik = _wypelnij(op.polecenie, op.pola, teksty, pliki, "", bledy, formy)
+    wynik = _wypelnij(op.polecenie, op.pola, _bez_zlozonych_ukrytych(op, teksty), pliki, "", bledy, formy)
     if bledy or wynik is None:
         return tuple(bledy)
     return wynik
@@ -167,6 +173,7 @@ def czesciowe_z_tekstow[D, W, R, P](
     typy: dict[str, object] = typing.get_type_hints(op.polecenie)
     wartosci: dict[str, object] = {}
     odmowy: dict[str, Odmowa] = {}
+    teksty = _bez_zlozonych_ukrytych(op, teksty)
     for pole in op.pola:
         _, base = _rozpakuj(typy[pole.nazwa])
         # Tabele pozycji i pliki nie są tekstem pola, więc dzień z nich nie czyta się

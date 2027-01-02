@@ -13,7 +13,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "rdzen.uchwala_innego_rodzaju",
 )
 
-# Tylko podział zysku niesie kwotę dla wspólników, więc tylko on jej wymaga. Ta sama zasada jest w regule uchwały.
+# Kwotę dla wspólników niesie tylko podział zysku. Ta sama zasada jest w regule uchwały (`rdzen.uchwala_bez_kwoty`).
 _RODZAJE_Z_KWOTA = (RodzajUchwaly.PODZIAL_ZYSKU,)
 
 
@@ -40,7 +40,7 @@ def wymagaj_uchwaly(k: Kontekst, uchwala_id: int, rodzaj: RodzajUchwaly) -> Uchw
             "Wybierz uchwałę właściwego rodzaju.",
             pole="uchwala_id",
         )
-    if rodzaj in _RODZAJE_Z_KWOTA and uchwala.kwota is None:
+    if rodzaj in _RODZAJE_Z_KWOTA and (uchwala.kwota is None or uchwala.kwota <= 0):
         raise Odmowa(
             "rdzen.uchwala_bez_kwoty",
             "W uchwale nie ma kwoty.",

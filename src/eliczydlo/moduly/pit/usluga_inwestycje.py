@@ -22,6 +22,7 @@ from eliczydlo.moduly.pit.dane_inwestycje import (
     WierszZwolnienia,
 )
 from eliczydlo.moduly.pit.reguly_inwestycje import ZWOLNIENIE_PSI, ZWOLNIENIE_SSE
+from eliczydlo.moduly.pit.usluga_inwestycje_utrata import teksty_utrat_roku
 from eliczydlo.moduly.rdzen import usluga_osoby
 from eliczydlo.silnik import dziennik
 from eliczydlo.silnik.firma import Cechy
@@ -230,6 +231,7 @@ def cofnij_pomoc(k: Kontekst, pomoc_id: int, powod: str) -> int:
 def lista_inwestycji(k: Kontekst, rok: int) -> ListaInwestycji:
     """Czynne inwestycje z kwotami firmy i pomocą za rok. Sumy biorą tylko miesiące tego roku."""
     wiersze: list[WierszInwestycji] = []
+    utraty = teksty_utrat_roku(k, rok)
     for inwestycja in baza.czynne_inwestycje(k.conn):
         kwoty = [
             wiersz.dane
@@ -249,6 +251,7 @@ def lista_inwestycji(k: Kontekst, rok: int) -> ListaInwestycji:
                 koszty=sum((kwota.koszty for kwota in kwoty), Decimal(0)),
                 podatek_zwolniony=sum((kwota.podatek_zwolniony for kwota in kwoty), Decimal(0)),
                 pomoc=baza.pomoc_czynna(k.conn, inwestycja.id, rok),
+                utrata=utraty.get(inwestycja.id),
             )
         )
     return ListaInwestycji(wiersze=tuple(wiersze))

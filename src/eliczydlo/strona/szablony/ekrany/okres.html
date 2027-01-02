@@ -1,0 +1,8 @@
+{# Ekran wyboru miesiąca: zdanie o wybranym miesiącu i tabela miesięcy po latach. Tylko makra, bez własnego HTML. #}
+{% extends "baza.html" %}
+{% from "skladniki.html" import naglowek, tabela with context %}
+{% block tytul %}Wybierz miesiąc{% endblock %}
+{% block tresc %}
+{{ naglowek("Wybierz miesiąc", e.zdanie) }}
+{{ tabela(e.miesiace) }}
+{% endblock %}

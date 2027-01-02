@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Never
 
-from eliczydlo.moduly.pit import usluga_inwestycje
+from eliczydlo.moduly.pit import usluga_inwestycje, usluga_inwestycje_utrata
 from eliczydlo.moduly.pit.dane_inwestycje import (
     CofnijKwoty,
     CofnijPomoc,
@@ -136,6 +136,10 @@ def _pomoc_cofnij(k: Kontekst, p: CofnijPomoc) -> WynikInwestycji:
 
 def _lista(k: Kontekst, p: PokazInwestycje) -> ListaInwestycji:
     return usluga_inwestycje.lista_inwestycji(k, p.rok)
+
+
+def _dzien_listy(p: PokazInwestycje) -> date:
+    return _dzien_roku(p.rok)
 
 
 def _zwolnienie(k: Kontekst, p: PokazZwolnienie) -> ListaZwolnienia:
@@ -315,6 +319,8 @@ OPERACJE_INWESTYCJI: tuple[OperacjaInwestycji, ...] = (
         skutek=Skutek.ODCZYT,
         polecenie=PokazInwestycje,
         wykonaj=_lista,
+        dzien=_dzien_listy,
+        dostepnosc=usluga_inwestycje_utrata.dostepnosc_inwestycji,
         pola=(PoleWejscia(nazwa="rok", etykieta="Rok", podpowiedz="Program nie wybiera roku sam, wpisz go."),),
         wynik=WynikLista(
             kolumny=(
@@ -331,6 +337,7 @@ OPERACJE_INWESTYCJI: tuple[OperacjaInwestycji, ...] = (
                 KolumnaWyniku(nazwa="przychod", naglowek="Przychód w roku"),
                 KolumnaWyniku(nazwa="koszty", naglowek="Koszty w roku"),
                 KolumnaWyniku(nazwa="podatek_zwolniony", naglowek="Podatek zwolniony w roku"),
+                KolumnaWyniku(nazwa="utrata", naglowek="Podatek po utracie"),
             ),
             pusto="Nie ma zwolnionych inwestycji za ten rok.",
             dodaj="pit.inwestycja_dodaj",

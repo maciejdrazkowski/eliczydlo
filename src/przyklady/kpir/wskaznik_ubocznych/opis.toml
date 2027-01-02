@@ -1,0 +1,14 @@
+pytanie = "Jaki procentowy wskaźnik kosztów ubocznych zakupu wynika z zakupu towarów i kosztów ubocznych od początku roku do dnia spisu? Wskaźnika nie zaokrągla się. Stan liczy się na na_dzien z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+zakup_towarow = "zakup materiałów i towarów handlowych od początku roku do dnia spisu, kolumna 12, w złotych z groszami"
+koszty_uboczne = "koszty uboczne zakupu od początku roku do dnia spisu, kolumna 13, w złotych z groszami"
+
+[kwoty]
+wskaznik = "wskaźnik kosztów ubocznych jako ułamek, bez zaokrąglenia"
+
+[ustalenia]
+
+[odmowy]
+"kpir.brak_zakupow" = "zakup towarów od początku roku wynosi zero albo mniej, więc wskaźnika nie da się policzyć; pole wskazuje zakup"

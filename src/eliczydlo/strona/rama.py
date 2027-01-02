@@ -7,7 +7,6 @@ który przesłania globalną funkcję `csrf()` z tej instancji.
 from __future__ import annotations
 
 import logging
-import re
 from typing import TYPE_CHECKING, cast
 
 from fastapi import Request
@@ -18,11 +17,13 @@ from eliczydlo.operacje.rejestr import Rejestr
 from eliczydlo.operacje.srodowisko import stara_baza_firmy
 from eliczydlo.przeniesienie.alarm import BladStarejBazy, zmienione_tabele
 from eliczydlo.silnik.odmowa import Odmowa
-from eliczydlo.silnik.okres import Okres
 from eliczydlo.silnik.rejestr_firm import wczytaj_rejestr
 from eliczydlo.stan_firmy import StanFirmy, stan_firmy
+from eliczydlo.strona.daty import nazwa_miesiaca
+from eliczydlo.strona.dzialy import Dzial, dzial_adresu
 from eliczydlo.strona.kopia import katalog_kopii, nip_z_configu, ostatnia_kopia
 from eliczydlo.strona.menu import menu
+from eliczydlo.strona.okres import miesiac_strony, przejscia
 from eliczydlo.strona.srodowisko import zbuduj_srodowisko
 from eliczydlo.strona.straze import tozsamosc_lub_brak
 from eliczydlo.strona.stany import pasek_aktualizacji, srodowisko_testowe
@@ -30,7 +31,6 @@ from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
 from eliczydlo.strona.widok import Czynnosc, Rama
 
 if TYPE_CHECKING:
-    from datetime import date
     from pathlib import Path
 
     from eliczydlo.silnik.kontekst import Kontekst
@@ -43,21 +43,6 @@ _TEKST_ZAJETEJ = "Bazę trzyma inny program. Dane są całe. Zamknij drugie okno
 _TEKST_USZKODZONEJ = "Plik bazy jest uszkodzony. Odtwórz kopię."
 # Pusty pasek znaczy „brak zmian”, więc nieudane sprawdzenie musi mieć własny tekst
 _TEKST_NIE_SPRAWDZONO = "Nie udało się sprawdzić, czy stary program dopisał dane. Brak paska nie oznacza braku zmian."
-_MIESIAC = re.compile(r"(\d{4})-(\d{2})")
-_NAZWY_MIESIECY = (
-    "Styczeń",
-    "Luty",
-    "Marzec",
-    "Kwiecień",
-    "Maj",
-    "Czerwiec",
-    "Lipiec",
-    "Sierpień",
-    "Wrzesień",
-    "Październik",
-    "Listopad",
-    "Grudzień",
-)
 
 
 def zbuduj_rame(request: Request, ust: UstawieniaStrony, k: Kontekst | None) -> Rama:
@@ -82,15 +67,21 @@ def zbuduj_rame(request: Request, ust: UstawieniaStrony, k: Kontekst | None) -> 
             aktualizacja=aktualizacja,
         )
     # Miesiąc ramy to ten sam, który dostają operacje na tej stronie, więc menu liczy się za ten okres
-    miesiac = miesiac_adresu(tuple(request.query_params.multi_items()), k.zegar.dzis())
+    miesiac = miesiac_strony(k, tuple(request.query_params.multi_items()))
     rejestr, ekrany = _rejestr_i_ekrany(request)
     # Na serwerze menu nie pokazuje operacji, które da się wykonać tylko na komputerze z programem
     nawigacja = menu(k, miesiac, request.url.path, rejestr, ekrany, tylko_lokalnie=ust.tryb is Tryb.SERWER)
+    adres = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+    # Na Dziś miesiąc się nie wybiera, więc ramka nie ma odsyłaczy do wyboru
+    wybor = przejscia(adres, miesiac, rejestr, ekrany, bez_wyboru=dzial_adresu(request.url.path, rejestr, ekrany) is Dzial.DZIS)
     return Rama(
         firma=k.firma.nazwa,
         nip=_nip(k),
         adres_firm="/firmy",
-        okres=_napis_miesiaca(miesiac),
+        okres=nazwa_miesiaca(miesiac),
+        adres_okresow=wybor.adres_okresow,
+        poprzedni=wybor.poprzedni,
+        nastepny=wybor.nastepny,
         dzialy=nawigacja.dzialy,
         w_dziale=nawigacja.w_dziale,
         wiecej=nawigacja.wiecej,
@@ -219,31 +210,6 @@ def _rejestr_i_ekrany(request: Request) -> tuple[Rejestr, tuple[Ekran, ...]]:
     if not isinstance(rejestr, Rejestr) or not isinstance(ekrany, tuple):
         raise ValueError("Fabryka strony nie zapisała rejestru i ekranów w app.state.")
     return rejestr, cast("tuple[Ekran, ...]", ekrany)
-
-
-def miesiac_z_tekstu(tekst: str) -> Okres:
-    dopasowanie = _MIESIAC.fullmatch(tekst)
-    if dopasowanie is None or int(dopasowanie.group(1)) < 1 or not 1 <= int(dopasowanie.group(2)) <= 12:
-        raise Odmowa(
-            kod="strona.zly_miesiac",
-            komunikat=f"„{tekst}” nie jest miesiącem.",
-            co_dalej="Wpisz miesiąc w formie RRRR-MM, np. 2026-11.",
-        )
-    return Okres.miesiac(int(dopasowanie.group(1)), int(dopasowanie.group(2)))
-
-
-def miesiac_adresu(parametry: tuple[tuple[str, str], ...], dzis: date) -> Okres:
-    # Ten jeden wybór miesiąca jest wspólny dla ramy i operacji, więc strona nie ma dwóch domyślnych miesięcy
-    tekst = dict(parametry).get("miesiac", "")
-    if tekst:
-        return miesiac_z_tekstu(tekst)
-    # Bez wyboru pokazuje się poprzedni miesiąc, bo bieżący nie jest jeszcze zamknięty
-    rok, miesiac = (dzis.year, dzis.month - 1) if dzis.month > 1 else (dzis.year - 1, 12)
-    return Okres.miesiac(rok, miesiac)
-
-
-def _napis_miesiaca(miesiac: Okres) -> str:
-    return f"{_NAZWY_MIESIECY[miesiac.od.month - 1]} {miesiac.od.year}"
 
 
 def renderuj(szablon: str, status: int, rama: Rama, token: str, e: object) -> HTMLResponse:

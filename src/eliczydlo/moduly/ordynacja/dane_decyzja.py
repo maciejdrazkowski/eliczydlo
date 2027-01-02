@@ -159,10 +159,3 @@ class DecyzjaOrganu:
     termin_pierwotny: date | None
 
 
-@dataclass(frozen=True, slots=True)
-class WplataRaty:
-    """Czynny zapis wpłaty na ratę tak jak czyta go baza. Kwota może być ujemna przy stornie."""
-
-    id: int
-    data: date
-    kwota: Decimal

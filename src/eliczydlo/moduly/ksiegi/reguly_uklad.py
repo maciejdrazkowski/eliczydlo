@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 
 from eliczydlo.moduly.ksiegi.dane_polityka import WariantRzis, ZalacznikSprawozdania
 from eliczydlo.moduly.ksiegi.dane_pozycje import POZA, POZYCJE, Czesc
@@ -19,6 +20,7 @@ from eliczydlo.moduly.ksiegi.dane_uklad import (
     klucz_pozycji,
     opisy,
     podzialy,
+    zal1,
 )
 from eliczydlo.moduly.ksiegi.podstawy import (
     UOR_42_1_4,
@@ -44,10 +46,11 @@ _CZESC = {p.kod: p.czesc for p in POZYCJE}
 _TYTUL = {p.kod: p.tytul for p in POZYCJE}
 _KODY = frozenset(_CZESC)
 _DZIECI: dict[str, tuple[str, ...]] = {
-    rodzic: tuple(p.kod for p in POZYCJE if p.nadrzedna == rodzic) for rodzic in {p.nadrzedna for p in POZYCJE if p.nadrzedna}
+    rodzic: tuple(p.kod for p in POZYCJE if p.nadrzedna == rodzic)
+    for rodzic in {p.nadrzedna for p in POZYCJE if p.nadrzedna}
 }
 
-# Wiersze wyliczane według wzorów z N08-3-1: znak + dodaje składnik, znak − odejmuje.
+# Pozycje liczone wzorem z N08-3-1: znak + dodaje składnik, znak − odejmuje.
 _WZORY: dict[str, tuple[tuple[str, int], ...]] = {
     "POR.C": (("POR.A", 1), ("POR.B", -1)),
     "POR.F": (("POR.C", 1), ("POR.D", 1), ("POR.E", -1)),
@@ -67,22 +70,22 @@ _PODSTAWY_ZAL = (UOR_ZAL_1, UOR_ZAL_4, UOR_ZAL_5)
 
 @dataclass(frozen=True, slots=True)
 class _Wyniki:
-    # Suma aktywów, suma pasywów, wynik netto i przychody netto dla każdej kolumny
+    # Suma aktywów, suma pasywów, przychody netto i wynik netto dla każdej kolumny
     wynikowe: tuple[Kwota, ...]
-    # POR.J albo KAL.M dla każdej kolumny, czyli podatek, który w osobie nie może być w wyniku firmy
+    # Podatek dochodowy z wiersza układu (POR.J albo KAL.M) dla każdej kolumny
     podatek: tuple[Kwota, ...]
 
 
 @dataclass(frozen=True, slots=True)
 class _Efekty:
-    # Saldo z pozycją po podziale na 12 miesięcy; konta POZA idą osobno i nie wchodzą do żadnej pozycji
+    # Każde saldo z pozycją po podziale na 12 miesięcy; konta POZA idą osobno i nie wchodzą do żadnej pozycji
     saldy: tuple[tuple[int, SaldoPozycji, str], ...]
     poza: tuple[tuple[int, SaldoPozycji], ...]
 
 
 @dataclass(frozen=True, slots=True)
 class _Pokaz:
-    # Kody, które mają saldo z wystąpieniem, i tak samo dla kont jednostek powiązanych, oraz wiersze zał. 4 i 5 po kluczu
+    # Kody z saldem, kody z saldem na koncie powiązanym i wiersze załączników po kluczu
     wystapilo: frozenset[str]
     wystapilo_powiazane: frozenset[str]
     wiersze: dict[str, OpisWiersza]
@@ -249,27 +252,24 @@ def _sprawdz_poza(r: Rachunek, nazwa: str, poza: tuple[tuple[int, SaldoPozycji],
         )
 
 
-def _wchodzi(kod: str, celu: str) -> bool:
-    return kod == celu or kod.startswith(f"{celu}.")
-
-
 def _pokaz_wiersz(r: Rachunek, wiersz: OpisWiersza, liczone: dict[str, _Kolumna], pokaz: _Pokaz) -> None:
-    # Każda kolumna liczy się osobno, bo wiersz może mieć kwotę tylko w jednej z nich.
-    if not any([k.wiersz(wiersz) is not None for k in liczone.values()]):
-        return
+    pokazana = _pokazana(wiersz, pokaz)
     r.ustal(
         f"pokazana.{wiersz.klucz}",
         f"Pokazana: {wiersz.tytul}",
-        _pokazana(wiersz, pokaz),
-        "Pokazana, gdy w którejkolwiek kolumnie wystąpiło saldo tej pozycji lub jej podpozycji; sumy główne i wyliczane zawsze.",
+        pokazana,
+        "Pokazana, gdy w którejkolwiek kolumnie wystąpiło saldo tej pozycji lub jej podpozycji; sumy główne zawsze.",
         _PODSTAWY_ZAL,
     )
+    if pokazana:
+        for k in liczone.values():
+            k.wiersz(wiersz)
 
 
 def _pokazana(wiersz: OpisWiersza, pokaz: _Pokaz) -> bool:
     if wiersz.poziom <= 1:
         return True
-    if wiersz.element_xml is None:
+    if zal1(wiersz):
         return _pokazana_skladnika(wiersz.skladniki[0], pokaz)
     return any(_pokazana_skladnika(skladnik.removeprefix("-"), pokaz) for skladnik in wiersz.skladniki)
 
@@ -283,6 +283,10 @@ def _pokazana_skladnika(skladnik: str, pokaz: _Pokaz) -> bool:
     if _CZESC[skladnik] is Czesc.WYNIK or skladnik.count(".") <= 1:
         return True
     return any(_wchodzi(kod_w, skladnik) for kod_w in pokaz.wystapilo)
+
+
+def _wchodzi(kod: str, celu: str) -> bool:
+    return kod == celu or kod.startswith(f"{celu}.")
 
 
 class _Kolumna:
@@ -331,9 +335,11 @@ class _Kolumna:
         return wartosc
 
     def wiersz(self, wiersz: OpisWiersza) -> Kwota | None:
+        if not _pokazana(wiersz, self._pokaz):
+            return None
         klucz = f"wiersz:{wiersz.klucz}"
         if klucz not in self._memo:
-            if wiersz.element_xml is None:
+            if zal1(wiersz):
                 self._memo[klucz] = self._wiersz_zal1(wiersz)
             else:
                 self._memo[klucz] = self._wiersz_zal45(wiersz)
@@ -359,7 +365,8 @@ class _Kolumna:
             kwota = self._powiazane_kwota(kod)
             return kwota if kwota is not None else self._zero(f"{klucz_pozycji(kod)}_powiazane", "od jednostek powiązanych")
         if skladnik.startswith("zal"):
-            return self.wiersz(self._pokaz.wiersze[skladnik]) or self._zero(skladnik, self._pokaz.wiersze[skladnik].tytul)
+            kwota = self.wiersz(self._pokaz.wiersze[skladnik])
+            return kwota if kwota is not None else self._zero(skladnik, self._pokaz.wiersze[skladnik].tytul)
         return self.pozycja_zawsze(skladnik)
 
     def _zero(self, klucz: str, nazwa: str) -> Kwota:
@@ -427,7 +434,7 @@ class _Kolumna:
         return self._dane[(idx, strona)]
 
     def _powiazane_kwota(self, kod: str) -> Kwota | None:
-        # Kwota wiersza „od jednostek powiązanych” liczy się z kont z `powiazana` w tej pozycji, bez względu na to, skąd wiersz wołają.
+        # Kwota „od jednostek powiązanych” liczy się z kont z `powiazana` w tej pozycji.
         if not any(_wchodzi(pk, kod) for pk in self._powiazane):
             return None
         klucz = f"powiazane:{kod}"

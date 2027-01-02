@@ -5,8 +5,14 @@ from __future__ import annotations
 from datetime import date
 from typing import Never
 
+from eliczydlo.moduly.place import usluga_platnik as platnik_usluga
 from eliczydlo.moduly.place import usluga_umowy as usluga
+from eliczydlo.moduly.place.dane_platnik import DaneWyplacajacego, PolecenieKtoWyplaca, Wyplacajacy
+from eliczydlo.moduly.place.operacje_ekwiwalent import OPERACJE_EKWIWALENTU, OperacjaEkwiwalentu
 from eliczydlo.moduly.place.operacje_kadry import OPERACJE_KADRY, OperacjaKadry
+from eliczydlo.moduly.place.operacje_ppk import OPERACJE_PPK, OperacjaPpk
+from eliczydlo.moduly.place.operacje_zfss import OPERACJE_ZFSS
+from eliczydlo.moduly.place.operacje_terminy_zgloszen import OPERACJE_TERMINOW_ZGLOSZEN, OperacjaTerminowZgloszen
 from eliczydlo.moduly.place.dane_umowa import (
     DodajUmowe,
     InnyTytul,
@@ -30,6 +36,8 @@ from eliczydlo.operacje.deklaracja import (
     WynikKarta,
     WynikLista,
 )
+from eliczydlo.silnik.kontekst import Kontekst
+from eliczydlo.silnik.slad import Obliczenie
 
 _NAZWY_RODZAJU = (
     (RodzajUmowy.UMOWA_O_PRACE, "Umowa o pracę"),
@@ -60,6 +68,21 @@ _NAZWY_SKLADEK = (
     (Skladka.CHOROBOWE, "Chorobowe"),
     (Skladka.ZDROWOTNE, "Zdrowotne"),
 )
+
+
+def _kto_wyplaca(k: Kontekst, p: PolecenieKtoWyplaca) -> Obliczenie:
+    dane = DaneWyplacajacego(
+        po_ustaniu=p.po_ustaniu,
+        zus_od_poprzedniego_roku=p.zus_od_poprzedniego_roku,
+        liczba_ubezpieczonych=p.liczba_ubezpieczonych,
+    )
+    return platnik_usluga.kto_wyplaca(k, p.umowa_id, p.dzien, dane)
+
+
+def _zdanie_kto_wyplaca(o: Obliczenie) -> str:
+    if o.ustalenie("wyplaca").wartosc == Wyplacajacy.PLATNIK.value:
+        return "Zasiłek wypłaca płatnik składek."
+    return "Zasiłek wypłaca ZUS."
 
 
 def _pola_warunkow() -> tuple[PoleWejscia, ...]:
@@ -141,7 +164,11 @@ type OperacjaPlace = (
     Operacja[PokazUmowy, ListaUmow, WierszUmowy, Never]
     | Operacja[DodajUmowe, ZapisanaUmowa, Never, Never]
     | Operacja[ZmienUmowe, ZapisanaUmowa, Never, Never]
+    | Operacja[PolecenieKtoWyplaca, Obliczenie, Never, Never]
     | OperacjaKadry
+    | OperacjaEkwiwalentu
+    | OperacjaPpk
+    | OperacjaTerminowZgloszen
 )
 
 OPERACJE: tuple[OperacjaPlace, ...] = (
@@ -217,5 +244,32 @@ OPERACJE: tuple[OperacjaPlace, ...] = (
         # Formularz ma więcej niż osiem pól, więc pokazuje go osobny ekran, a nie generyczny formularz.
         ekran="/place/umowa",
     ),
+    Operacja(
+        klucz="place.kto_wyplaca_zasilki",
+        nazwa="Kto wypłaca zasiłki",
+        opis="Czy zasiłek wypłaca płatnik, czy ZUS, przy liczbie ubezpieczonych z umów i osób. Nic nie zapisuje.",
+        skutek=Skutek.ODCZYT,
+        polecenie=PolecenieKtoWyplaca,
+        wykonaj=_kto_wyplaca,
+        pola=(
+            PoleWejscia(nazwa="umowa_id", etykieta="Numer umowy"),
+            PoleWejscia(nazwa="dzien", etykieta="Pierwszy dzień zasiłku"),
+            PoleWejscia(nazwa="po_ustaniu", etykieta="Zasiłek za okres po ustaniu ubezpieczenia"),
+            PoleWejscia(
+                nazwa="zus_od_poprzedniego_roku",
+                etykieta="ZUS wypłacał zasiłek przed 31 grudnia",
+            ),
+            PoleWejscia(
+                nazwa="liczba_ubezpieczonych",
+                etykieta="Liczba ubezpieczonych, puste znaczy policz",
+                nieobowiazkowe=True,
+            ),
+        ),
+        wynik=WynikKarta(zdanie=_zdanie_kto_wyplaca),
+    ),
     *OPERACJE_KADRY,
+    *OPERACJE_EKWIWALENTU,
+    *OPERACJE_PPK,
+    *OPERACJE_ZFSS,
+    *OPERACJE_TERMINOW_ZGLOSZEN,
 )

@@ -31,6 +31,7 @@ class Jednostka(Enum):
     KILOMETRY = auto()
     KILOGRAMY = auto()
     LITRY = auto()
+    ETATY = auto()
 
 
 class Zaokraglenie(Enum):
@@ -155,6 +156,9 @@ def wartosc_tekst(wartosc: Decimal, jednostka: Jednostka) -> str:
             return f"{_liczba(wartosc)} kg"
         case Jednostka.LITRY:
             return f"{_liczba(wartosc)} l"
+        case Jednostka.ETATY:
+            # Liczba etatów bywa ułamkiem (50,01), a zapis „etatu” zostaje ten sam dla każdej wartości.
+            return f"{_liczba(wartosc)} etatu"
         case _:
             assert_never(jednostka)
 

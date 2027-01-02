@@ -268,6 +268,95 @@ od_rodzaj = "wprowadzony"
 od_podstawa = { eli = "DU/2021/2269", jednostka = "art. 41 pkt 4" }
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 16 ust. 1 pkt 4" }, { eli = "DU/2021/2269", jednostka = "art. 30" }]
 
+# Podatek u źródła od wypłat spółki, art. 21, 22 i 26 ustawy o CIT. Stan prawny DU/2026/554 (t.j. 18.03.2026).
+[[fakt]]
+klucz = "cit.zrodlo_stawka_naleznosci"
+nazwa = "Stawka podatku u źródła od odsetek, licencji, widowisk i usług niematerialnych"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 21 ust. 1 pkt 1, 2 i 2a ustawy o CIT (20 % przychodów)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "0.20"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 21 ust. 1 pkt 1" }, { eli = "DU/1992/86", jednostka = "art. 21 ust. 1 pkt 2" }, { eli = "DU/1992/86", jednostka = "art. 21 ust. 1 pkt 2a" }]
+
+[[fakt]]
+klucz = "cit.zrodlo_stawka_dywidendy"
+nazwa = "Stawka podatku u źródła od dywidendy"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22 ust. 1 ustawy o CIT (19 % uzyskanego przychodu)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "0.19"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 22 ust. 1" }]
+
+[[fakt]]
+klucz = "cit.zrodlo_stawka_raj"
+nazwa = "Stawka podatku u źródła od wypłat do podmiotu w kraju wymienionym w przepisach art. 11j ust. 2"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 26 ust. 1m ustawy o CIT (19 %, chyba że umowa z certyfikatem)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "0.19"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 26 ust. 1m" }]
+
+[[fakt]]
+klucz = "cit.zrodlo_prog"
+nazwa = "Próg wypłat na rzecz podmiotu powiązanego, od którego pobiera się podatek od nadwyżki"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 26 ust. 2e ustawy o CIT (2 000 000 zł w roku podatkowym)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "2000000"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 26 ust. 2e" }]
+
+[[fakt]]
+klucz = "cit.certyfikat_miesiace"
+nazwa = "Okres ważności certyfikatu rezydencji bez daty końca"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 26 ust. 1i ustawy o CIT (kolejne dwanaście miesięcy od wydania certyfikatu)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "12"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 26 ust. 1i" }]
+
+[[termin]]
+klucz = "cit.zrodlo_wplata"
+nazwa = "Termin przekazania podatku u źródła do urzędu skarbowego"
+gdzie_szukac = "art. 26 ust. 3 ustawy o CIT (do 7 dnia miesiąca następującego po miesiącu wypłaty); dzień wolny przesuwa się wg art. 12 § 5 Ordynacji"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 7 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 26 ust. 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
 [[termin]]
 klucz = "cit.zle_dlugi_dni"
 nazwa = "Liczba dni od terminu płatności dla złych długów CIT"
@@ -330,6 +419,36 @@ odczytano_z = "DU/2026/554"
 wartosc = "0.20"
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28o ust. 1 pkt 2" }]
 
+[[fakt]]
+klucz = "cit.estonski_stawka_obnizona"
+nazwa = "Stawka ryczałtu od dochodów spółek dla małego podatnika i podatnika rozpoczynającego działalność"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 28o ust. 1 pkt 1 ustawy o CIT (ryczałt 10 %)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "0.10"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28o ust. 1 pkt 1" }]
+
+[[fakt]]
+klucz = "cit.estonski_stawka"
+nazwa = "Stawka ryczałtu od dochodów spółek dla pozostałego podatnika"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 28o ust. 1 pkt 2 ustawy o CIT (ryczałt 20 %)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "0.20"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28o ust. 1 pkt 2" }]
+
 [[termin]]
 klucz = "cit.zeznanie_termin"
 nazwa = "Termin złożenia i zapłaty zeznania CIT"
@@ -343,6 +462,69 @@ odczytano_z = "DU/2026/554"
 wzor = { typ = "dzien_miesiaca", miesiecy_po = 3, dzien = "ostatni" }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 27 ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Podatek od przychodów z budynków, art. 24b ustawy o CIT. Stan prawny tekstu DU/2026/554 (t.j. 18.03.2026).
+[[fakt]]
+klucz = "cit.budynki_stawka"
+nazwa = "Stawka podatku od przychodów z budynków za każdy miesiąc"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 24b ust. 1 pkt 3 ustawy o CIT (0,035 % podstawy opodatkowania za każdy miesiąc)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "0.00035"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 24b ust. 1 pkt 3" }]
+zbior = ["S2a-026"]
+
+[[fakt]]
+klucz = "cit.budynki_kwota_wolna"
+nazwa = "Kwota pomniejszająca podstawę podatku od przychodów z budynków"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 24b ust. 9 ustawy o CIT (pomniejszenie o 10 000 000 zł)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "10000000"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 24b ust. 9" }]
+zbior = ["S2a-027"]
+
+[[fakt]]
+klucz = "cit.budynki_prog_powierzchni"
+nazwa = "Najwyższy udział powierzchni oddanej, przy którym budynek nie ma przychodu"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 24b ust. 7 ustawy o CIT (udział nie przekracza 5 %)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "0.05"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 24b ust. 7" }]
+zbior = ["S2a-028"]
+
+[[termin]]
+klucz = "cit.budynki_termin"
+nazwa = "Termin wpłaty podatku od przychodów z budynków za miesiąc"
+gdzie_szukac = "art. 24b ust. 11 ustawy o CIT (do 20. dnia miesiąca następującego po miesiącu)"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 24b ust. 11" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+zbior = ["S2a-029"]
 
 [[termin]]
 klucz = "cit.zaliczka_dzien"
@@ -1205,6 +1387,67 @@ odczytano_z = "DU/2026/554"
 wartosc = "4"
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 28f ust. 1" }]
 
+# Przejście na ryczałt i strata z lat przed ryczałtem, art. 7aa i art. 7 ust. 7 ustawy o CIT.
+[[fakt]]
+klucz = "cit.estonski_lata_wygasniecia"
+nazwa = "Liczba lat ryczałtu, po których zobowiązanie przy przejściu wygasa w całości"
+jednostka = "LATA"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 7aa ust. 5 pkt 1 ustawy o CIT (cztery lata podatkowe bez przerwy)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "4"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 7aa ust. 5 pkt 1" }]
+
+[[fakt]]
+klucz = "cit.estonski_raty_lat"
+nazwa = "Liczba lat na zapłatę podatku z przekształcenia w częściach"
+jednostka = "LATA"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 7aa ust. 5 pkt 2 i ust. 9 pkt 4 ustawy o CIT (części w okresie niedłuższym niż 2 lata)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "2"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 7aa ust. 5 pkt 2" }]
+
+[[fakt]]
+klucz = "cit.estonski_strata_lat_wstecz"
+nazwa = "Liczba lat podatkowych przed ryczałtem, z których strata może obniżyć dochód"
+jednostka = "LATA"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 7 ust. 7 pkt 1 ustawy o CIT (2 lata podatkowe bezpośrednio poprzedzające pierwszy rok ryczałtu)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "2"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 7 ust. 7 pkt 1" }]
+
+[[fakt]]
+klucz = "cit.estonski_strata_lat_ryczaltu"
+nazwa = "Liczba lat stosowania ryczałtu, od której zależy odliczenie straty sprzed ryczałtu"
+jednostka = "LATA"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 7 ust. 7 pkt 1 ustawy o CIT (ryczałt stosowany przez co najmniej 4 lata podatkowe)"
+
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "4"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 7 ust. 7 pkt 1" }]
+
 [[fakt]]
 klucz = "cit.estonski_karencja"
 nazwa = "Miesiące od końca roku utraty ryczałtu do ponownego zawiadomienia"
@@ -1610,6 +1853,36 @@ odczytano_z = "DU/2025/278"
 wartosc = "10000"
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 16d ust. 1" }, { eli = "DU/1992/86", jednostka = "art. 16f ust. 3" }]
 
+# Najwyższy współczynnik degresywny, art. 16k ust. 1. Stan prawny DU/2025/278 (t.j. 17.01.2025): nie wyższy niż 2,0.
+[[fakt]]
+klucz = "cit.degresywna_wspolczynnik"
+nazwa = "Najwyższy współczynnik degresywnej amortyzacji, CIT"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 16k ust. 1 ustawy o CIT (współczynnik nie wyższy niż 2,0)"
+
+[[fakt.wersja]]
+od = 2025-01-17
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/278"
+wartosc = "2.0"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 16k ust. 1" }]
+
+# Wartość firmy nabyta przez odpłatne korzystanie z przedsiębiorstwa, art. 16b ust. 2 pkt 2 lit. b. Uchylenie z DU/2026/1585 art. 2 pkt 6.
+[[okres]]
+klucz = "cit.wartosc_firmy_leasing"
+nazwa = "Amortyzacja wartości firmy nabytej przez odpłatne korzystanie z leasingu, CIT"
+gdzie_szukac = "art. 16b ust. 2 pkt 2 lit. b ustawy o CIT (uchylony przez DU/2026/1585 art. 2 pkt 6)"
+
+[[okres.wersja]]
+od = 2025-01-17
+do = 2026-12-31
+koniec = "uchylony"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/278"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 16b ust. 2 pkt 2 lit. b" }, { eli = "DU/2026/1585", jednostka = "art. 2 pkt 6" }]
+
 [[fakt]]
 klucz = "cit.srodek_okres_uzywania"
 nazwa = "Przewidywany okres używania, od którego składnik jest środkiem trwałym, CIT"
@@ -1658,3 +1931,80 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2025/278"
 wartosc = "10000"
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 16g ust. 13" }]
+
+# Darowizny przekazane: limit jednego celu i limit łączny, 10 % dochodu, art. 18 ust. 1 pkt 1, 7, 8 i ust. 1a.
+[[fakt]]
+klucz = "cit.darowizny_limit"
+nazwa = "Limit odliczenia darowizn jednego celu, CIT (10 % dochodu)"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 18 ust. 1 pkt 1, 7 i 8 ustawy o CIT (10 % dochodu, o którym mowa w art. 7 ust. 3 albo 7a ust. 1)"
+
+[[fakt.wersja]]
+od = 2025-02-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/278"
+wartosc = "0.10"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 18 ust. 1 pkt 1" }, { eli = "DU/1992/86", jednostka = "art. 18 ust. 1 pkt 7" }, { eli = "DU/1992/86", jednostka = "art. 18 ust. 1 pkt 8" }]
+
+[[fakt]]
+klucz = "cit.darowizny_limit_laczny"
+nazwa = "Łączny limit odliczeń darowizn, CIT (10 % dochodu)"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 18 ust. 1a ustawy o CIT (łączny limit darowizn z ust. 1 pkt 1, 7 i 8)"
+
+[[fakt.wersja]]
+od = 2025-02-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/278"
+wartosc = "0.10"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 18 ust. 1a" }]
+
+# Darowizny otrzymane: próg wyszczególnienia darczyńcy i próg publikacji, art. 18 ust. 1e, 1eb i 1f.
+[[fakt]]
+klucz = "cit.darowizna_otrzymana_jednorazowa"
+nazwa = "Próg jednej darowizny otrzymanej od osoby prawnej, powyżej którego podaje się darczyńcę, CIT"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 18 ust. 1e pkt 1 i ust. 1f pkt 1 ustawy o CIT (jednorazowa kwota większa niż 15 000 zł)"
+
+[[fakt.wersja]]
+od = 2025-02-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/278"
+wartosc = "15000"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 18 ust. 1e pkt 1" }, { eli = "DU/1992/86", jednostka = "art. 18 ust. 1f pkt 1" }]
+
+[[fakt]]
+klucz = "cit.darowizna_otrzymana_roczna"
+nazwa = "Próg sumy darowizn otrzymanych od jednego darczyńcy w roku, powyżej którego podaje się darczyńcę, CIT"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 18 ust. 1e pkt 1 i ust. 1f pkt 1 ustawy o CIT (suma roku większa niż 35 000 zł)"
+
+[[fakt.wersja]]
+od = 2025-02-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/278"
+wartosc = "35000"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 18 ust. 1e pkt 1" }, { eli = "DU/1992/86", jednostka = "art. 18 ust. 1f pkt 1" }]
+
+[[fakt]]
+klucz = "cit.darowizna_publikacja_dochod"
+nazwa = "Próg dochodu, powyżej którego spółka publikuje informację o darowiznach otrzymanych, CIT"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 18 ust. 1eb i ust. 1f pkt 2 ustawy o CIT (dochód większy niż 20 000 zł)"
+
+[[fakt.wersja]]
+od = 2025-02-05
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/278"
+wartosc = "20000"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 18 ust. 1eb" }, { eli = "DU/1992/86", jednostka = "art. 18 ust. 1f pkt 2" }]

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from typing import assert_never
 
-from eliczydlo.moduly.pcc import baza
+from eliczydlo.moduly.pcc import baza, usluga_zaplata
 from eliczydlo.moduly.pcc.dane import (
     CofnijZbiorcza,
     Czynnosc,
@@ -30,7 +31,9 @@ from eliczydlo.moduly.pcc.dane import (
     WynikZbiorczej,
     ZapiszCzynnosc,
 )
+from eliczydlo.moduly.pcc.dane_zaplata import RODZAJ_DEKLARACJI
 from eliczydlo.moduly.pcc.reguly import ZAKUP_OD_FIRMY, ZBIORCZA, wybor_dla
+from eliczydlo.moduly.rdzen import usluga_zapisy
 from eliczydlo.silnik import dziennik
 from eliczydlo.silnik.firma import Forma
 from eliczydlo.silnik.baza.obliczenie import wczytaj_obliczenie, zapisz_obliczenie
@@ -58,6 +61,8 @@ KODY_ODMOW: tuple[str, ...] = (
     "pcc.wczesniejsze_ujemne",
     "pcc.deklaracja_po_terminie",
     "pcc.deklaracja_jeszcze_w_terminie",
+    "pcc.ma_zaplate",
+    "pcc.zbiorcza_zlozona",
 )
 
 _TABELA = "czynnosc_cywilnoprawna"
@@ -219,7 +224,41 @@ def wycofaj_czynnosc(k: Kontekst, p: WycofajCzynnosc) -> WynikCzynnosci:
 
 def lista_czynnosci(k: Kontekst) -> ListaCzynnosci:
     dzis = k.zegar.dzis()
-    return ListaCzynnosci(tuple(_czynnosc(k, wiersz, dzis) for wiersz in baza.lista(k.conn)))
+    wiersze: list[Czynnosc] = []
+    for czynnosc in czynnosci(k):
+        rozliczenie = usluga_zaplata.rozlicz(k, czynnosc, dzis)
+        wiersze.append(replace(czynnosc, zaplacono=rozliczenie.stan.zaplacono, zostalo=rozliczenie.stan.zostalo))
+    return ListaCzynnosci(tuple(wiersze))
+
+
+def czynnosci(k: Kontekst) -> tuple[Czynnosc, ...]:
+    # Czynności bez wycofanych. Zapłat i reszty tu nie liczy, bo liczy je `usluga_zaplata`.
+    dzis = k.zegar.dzis()
+    return tuple(_czynnosc(k, wiersz, dzis) for wiersz in baza.lista(k.conn))
+
+
+def czynnosc_po_numerze(k: Kontekst, czynnosc_id: int) -> Czynnosc | None:
+    wiersz = baza.wczytaj(k.conn, czynnosc_id)
+    if wiersz is None or wiersz.cofnieta:
+        return None
+    return _czynnosc(k, wiersz, k.zegar.dzis())
+
+
+def zbiorcza_obejmuje(k: Kontekst, czynnosc: Czynnosc) -> bool:
+    # Czynność leży w zbiorczej, gdy się do niej nadaje, a jej miesiąc ma czynny wybór zbiorczej.
+    return _wchodzi_do_zbiorczej(czynnosc) and baza.aktywny_wybor(k.conn, _klucz_dnia(czynnosc.dzien)) is not None
+
+
+def termin_zbiorczej(k: Kontekst, czynnosc: Czynnosc) -> Termin | None:
+    if not zbiorcza_obejmuje(k, czynnosc):
+        return None
+    obliczenie = _obliczenie_zbiorczej(k, Okres.miesiac(czynnosc.dzien.year, czynnosc.dzien.month))
+    if obliczenie is None:
+        return None
+    termin = obliczenie.termin(_KLUCZ_TERMINU_ZBIORCZEGO)
+    if termin is None:
+        raise ValueError("Zbiorcza deklaracja bez terminu to błąd programu.")
+    return termin
 
 
 def rodzaje(k: Kontekst, dzien: date) -> tuple[RodzajDostepny, ...]:
@@ -255,6 +294,13 @@ def cofnij_zbiorcza(k: Kontekst, p: CofnijZbiorcza) -> None:
             "Nic nie trzeba cofać.",
             pole=None,
         )
+    if usluga_zapisy.oswiadczenie(k, RODZAJ_DEKLARACJI, usluga_zaplata.kod_deklaracji_miesiaca(okres), okres) is not None:
+        raise Odmowa(
+            "pcc.zbiorcza_zlozona",
+            "Ta deklaracja jest już oznaczona jako złożona.",
+            "Najpierw cofnij to oznaczenie.",
+            pole="miesiac",
+        )
     if not p.powod.strip():
         raise Odmowa("pcc.brak_powodu_wycofania", "Podaj powód wycofania.", "Wpisz jedno zdanie.", pole="powod")
     # Cofnięcia nie sprawdza się regułą, bo wybór trzeba dać się cofnąć także wtedy, gdy warunek już nie jest spełniony.
@@ -285,74 +331,116 @@ def zobowiazania(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ...]:
         zbiorcze.add(klucz)
         if okres.od <= zobowiazanie.termin.dzien <= okres.do:
             wynik.append(zobowiazanie)
-    for wiersz in baza.lista(k.conn):
-        czynnosc = _czynnosc(k, wiersz, dzis)
+    for czynnosc in czynnosci(k):
         # Przeniesiona czynność i czynność bez terminu albo bez podatku nie mają pozycji.
         if czynnosc.podatek is None or czynnosc.termin is None:
             continue
         # Czynność zbiorczej deklaracji jest już w pozycji miesiąca, a pożyczka wspólnika zostaje osobno.
-        if _klucz_dnia(wiersz.dzien) in zbiorcze and _wchodzi_do_zbiorczej(czynnosc):
+        if _klucz_dnia(czynnosc.dzien) in zbiorcze and _wchodzi_do_zbiorczej(czynnosc):
             continue
         if not okres.od <= czynnosc.termin.dzien <= okres.do:
             continue
-        # Zwolnienie z warunkiem PCC-3 nie ma kwoty, bo podatek wynosi 0, a obowiązek złożenia deklaracji zostaje.
-        if _deklaracja_dla_zwolnienia(czynnosc.obliczenie):
-            wynik.append(
-                Zobowiazanie(
-                    klucz="pcc.zaplata",
-                    nazwa=f"PCC-3 bez zapłaty, warunek zwolnienia pożyczki od rodziny z {_data(wiersz.dzien)}",
-                    kwota=None,
-                    termin=czynnosc.termin,
-                    encja=_TABELA,
-                    encja_id=str(wiersz.id),
-                )
-            )
-            continue
-        # Podatek 0 zł po zaokrągleniu nadal daje obowiązek PCC-3 w terminie, bez kwoty do zapłaty. Zwolnienie bez terminu nie dochodzi tu wcale.
-        if czynnosc.podatek == 0:
-            wynik.append(
-                Zobowiazanie(
-                    klucz="pcc.zaplata",
-                    nazwa=_nazwa_zobowiazania(wiersz, czynnosc, zaplata=False),
-                    kwota=None,
-                    termin=czynnosc.termin,
-                    encja=_TABELA,
-                    encja_id=str(wiersz.id),
-                )
-            )
-            continue
-        wynik.append(
-            Zobowiazanie(
-                klucz="pcc.zaplata",
-                nazwa=_nazwa_zobowiazania(wiersz, czynnosc, zaplata=True),
-                kwota=czynnosc.podatek,
-                termin=czynnosc.termin,
-                encja=_TABELA,
-                encja_id=str(wiersz.id),
-            )
-        )
+        wynik.append(_pozycja_czynnosci(k, czynnosc, czynnosc.termin, czynnosc.podatek, dzis))
     return tuple(wynik)
 
 
-def _zobowiazanie_zbiorcze(k: Kontekst, okres: Okres) -> Zobowiazanie | None:
+def _pozycja_czynnosci(k: Kontekst, czynnosc: Czynnosc, termin: Termin, podatek: Decimal, dzis: date) -> Zobowiazanie:
+    rozliczenie = usluga_zaplata.rozlicz(k, czynnosc, dzis)
+    # Zwolnienie z warunkiem PCC-3 nie ma kwoty, bo podatek wynosi 0, a obowiązek złożenia deklaracji zostaje.
+    if _deklaracja_dla_zwolnienia(czynnosc.obliczenie):
+        return Zobowiazanie(
+            klucz="pcc.zaplata",
+            nazwa=f"PCC-3 bez zapłaty, warunek zwolnienia pożyczki od rodziny z {_data(czynnosc.dzien)}",
+            kwota=None,
+            termin=termin,
+            encja=_TABELA,
+            encja_id=str(czynnosc.id),
+            zostalo=Decimal(0),
+            zalatwiono=rozliczenie.stan.deklaracja,
+        )
+    # Podatek 0 zł po zaokrągleniu nadal daje obowiązek PCC-3 w terminie, bez kwoty do zapłaty.
+    if podatek == 0:
+        return Zobowiazanie(
+            klucz="pcc.zaplata",
+            nazwa=_nazwa_zobowiazania(czynnosc, zaplata=False),
+            kwota=None,
+            termin=termin,
+            encja=_TABELA,
+            encja_id=str(czynnosc.id),
+            zostalo=Decimal(0),
+            zalatwiono=rozliczenie.stan.deklaracja,
+        )
+    # Odmowa podziału rat zostawia pozycję bez kwoty i z powodem, zamiast przerywać całą listę zobowiązań.
+    if rozliczenie.odmowa is not None:
+        return Zobowiazanie(
+            klucz="pcc.zaplata",
+            nazwa=_nazwa_zobowiazania(czynnosc, zaplata=True),
+            kwota=None,
+            termin=termin,
+            encja=_TABELA,
+            encja_id=str(czynnosc.id),
+            powod_braku_kwoty=rozliczenie.odmowa,
+        )
+    return Zobowiazanie(
+        klucz="pcc.zaplata",
+        nazwa=_nazwa_zobowiazania(czynnosc, zaplata=True),
+        kwota=podatek,
+        termin=termin,
+        encja=_TABELA,
+        encja_id=str(czynnosc.id),
+        zostalo=rozliczenie.stan.zostalo,
+        zalatwiono=usluga_zaplata.zalatwiono(rozliczenie),
+    )
+
+
+def _obliczenie_zbiorczej(k: Kontekst, okres: Okres) -> Obliczenie | None:
     try:
-        obliczenie = _policz_zbiorcza(k, okres, _czynnosci_zbiorczej(k, okres))
+        return _policz_zbiorcza(k, okres, _czynnosci_zbiorczej(k, okres))
     except Odmowa as odmowa:
         # Gdy warunek przestał być spełniony, czynności wracają do osobnych pozycji z własnymi terminami.
         # Inna odmowa, np. brak cech firmy na koniec okresu, idzie dalej, bo program nie może po cichu pominąć zbiorczej.
         if odmowa.kod not in ("pcc.zbiorcza_za_malo", "pcc.zbiorcza_za_dlugo"):
             raise
         return None
+
+
+def _zobowiazanie_zbiorcze(k: Kontekst, okres: Okres) -> Zobowiazanie | None:
+    obliczenie = _obliczenie_zbiorczej(k, okres)
+    if obliczenie is None:
+        return None
     termin = obliczenie.termin(_KLUCZ_TERMINU_ZBIORCZEGO)
     if termin is None:
         raise ValueError("Zbiorcza deklaracja bez terminu to błąd programu.")
+    nazwa = f"PCC zbiorcza za {_miesiac_tekst(okres)}"
+    rozliczenia = tuple(
+        usluga_zaplata.rozlicz(k, czynnosc, k.zegar.dzis()) for czynnosc in _czynnosci_zbiorczej(k, okres)
+    )
+    odmowa = next((rozliczenie.odmowa for rozliczenie in rozliczenia if rozliczenie.odmowa is not None), None)
+    if odmowa is not None:
+        # Bez podziału rat nie ma kwoty reszty, ale pozycja zostaje z powodem, a nie znika z listy.
+        return Zobowiazanie(
+            klucz="pcc.zaplata",
+            nazwa=nazwa,
+            kwota=None,
+            termin=termin,
+            encja=_TABELA_ZBIORCZA,
+            encja_id=_klucz_miesiaca(okres),
+            powod_braku_kwoty=odmowa,
+        )
+    reszty = [rozliczenie.stan.zostalo for rozliczenie in rozliczenia]
+    zostalo = None if None in reszty else sum((reszta for reszta in reszty if reszta is not None), Decimal(0))
+    zalatwione = [dzien for dzien in (usluga_zaplata.zalatwiono(r) for r in rozliczenia) if dzien is not None]
+    # Zbiorcza jest załatwiona, gdy każda czynność ma złożenie i spłatę, więc liczy się najpóźniejszy z tych dni.
+    zalatwiono = max(zalatwione) if zalatwione and len(zalatwione) == len(rozliczenia) else None
     return Zobowiazanie(
         klucz="pcc.zaplata",
-        nazwa=f"PCC zbiorcza za {_miesiac_tekst(okres)}",
+        nazwa=nazwa,
         kwota=obliczenie.kwota(_KLUCZ_SUMY_ZBIORCZEJ).wartosc,
         termin=termin,
         encja=_TABELA_ZBIORCZA,
         encja_id=_klucz_miesiaca(okres),
+        zostalo=zostalo,
+        zalatwiono=zalatwiono,
     )
 
 
@@ -378,9 +466,9 @@ def _czynnosci_zbiorczej(k: Kontekst, okres: Okres) -> tuple[Czynnosc, ...]:
     return tuple(wynik)
 
 
-def _nazwa_zobowiazania(wiersz: baza.WierszCzynnosci, czynnosc: Czynnosc, *, zaplata: bool) -> str:
+def _nazwa_zobowiazania(czynnosc: Czynnosc, *, zaplata: bool) -> str:
     opis = "PCC-3 i zapłata" if zaplata else "PCC-3 bez zapłaty"
-    nazwa = f"{opis}: {nazwa_rodzaju(wiersz.dane.rodzaj)} z {_data(wiersz.dzien)}"
+    nazwa = f"{opis}: {nazwa_rodzaju(czynnosc.dane.rodzaj)} z {_data(czynnosc.dzien)}"
     if _platnik_wspolnicy(czynnosc.obliczenie):
         return f"{nazwa} (płacą wspólnicy solidarnie)"
     return nazwa
@@ -591,6 +679,8 @@ def _sprawdz_wycofanie(k: Kontekst, p: WycofajCzynnosc) -> baza.WierszCzynnosci:
         )
     if wiersz.cofnieta:
         raise Odmowa("pcc.juz_wycofana", "Ta czynność jest już wycofana.", "Nic nie trzeba robić.", pole="czynnosc_id")
+    if usluga_zaplata.zaplacono(k, wiersz.id, wiersz.dzien) > 0:
+        raise Odmowa("pcc.ma_zaplate", "Ta czynność ma zapisaną zapłatę.", "Najpierw cofnij zapłatę.", pole="czynnosc_id")
     return wiersz
 
 

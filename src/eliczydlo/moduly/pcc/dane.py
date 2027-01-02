@@ -154,6 +154,9 @@ class Czynnosc:
     zdanie_o_podatku: str | None = None
     # Kolumna terminu i zdanie zapisu: data zapłaty, tekst „pobiera notariusz” albo pusto.
     termin_tekst: str = ""
+    # Kolumny „Zapłacono” i „Zostało” listy. Lista je wypełnia, a `None` znaczy, że reszty nie ustalono.
+    zaplacono: Decimal | None = None
+    zostalo: Decimal | None = None
 
     # Lista czynności czyta rodzaj z pola rejestru, a ten leży w danych czynności.
     @property

@@ -6,12 +6,27 @@ from dataclasses import replace
 from datetime import date
 
 from eliczydlo.moduly.cit.dane_amortyzacja import (
+    DaneOdpisuCit,
     DaneStawkiIndywidualnejCit,
     DaneStawkiWnip,
     DaneStawkiWykazu,
     DaneZmianyStawki,
+    UjetyOdpis,
+    UjmijOdpis,
+)
+from eliczydlo.moduly.cit.dane_roznice import (
+    CharakterRoznicy,
+    DaneRoznicyAmortyzacji,
+    DodajRoznice,
+    KategoriaNkup,
+    OdwrocRoznice,
+    RodzajRoznicy,
 )
 from eliczydlo.moduly.cit.dane_wartosc_poczatkowa import DanePrzyjeciaCit, DaneUlepszeniaCit
+from eliczydlo.moduly.cit.reguly_amortyzacja import WYBOR_ODPIS_PODATKOWY
+from eliczydlo.moduly.cit.reguly_roznice import WYBOR_ROZNICY_AMORTYZACJI
+from eliczydlo.moduly.cit.usluga_rok import rok_podatkowy
+from eliczydlo.moduly.cit.usluga_roznice import dodaj_roznice, odwroc_roznice
 from eliczydlo.moduly.cit.reguly_stawki_amortyzacji import (
     WYBOR_STAWKA_INDYWIDUALNA,
     WYBOR_STAWKA_WNIP,
@@ -75,3 +90,80 @@ def wartosc_i_kwalifikacja(k: Kontekst, dane: DanePrzyjeciaCit) -> tuple[Oblicze
 
 def ulepszenie(k: Kontekst, dane: DaneUlepszeniaCit, dzien: date) -> Obliczenie:
     return _licz(k, WYBOR_ULEPSZENIE, dane, dzien)
+
+
+def odpis_miesiaca(k: Kontekst, dane: DaneOdpisuCit) -> Obliczenie:
+    """Odpis podatkowy za ratę, liczony na ostatni dzień raty. Niczego nie zapisuje."""
+    return _licz(k, WYBOR_ODPIS_PODATKOWY, dane, dane.rata.do)
+
+
+def ujmij_odpis(k: Kontekst, p: UjmijOdpis) -> UjetyOdpis:
+    """Zapisuje różnice odpisu w ewidencji. Wołający trzyma transakcję. Zerowe kwoty nie tworzą wpisów."""
+    wynik = _licz(
+        k,
+        WYBOR_ROZNICY_AMORTYZACJI,
+        DaneRoznicyAmortyzacji(odpis_bilansowy=p.odpis_bilansowy, odpis_podatkowy=p.odpis),
+        rok_podatkowy(k, p.dzien).do,
+    )
+    roznice: list[int] = []
+    nkup_amortyzacji = wynik.kwota("nkup").wartosc
+    if nkup_amortyzacji > 0:
+        roznice.append(
+            dodaj_roznice(
+                k,
+                DodajRoznice(
+                    rodzaj=RodzajRoznicy.NKUP,
+                    zrodlo=p.zrodlo,
+                    kategoria=KategoriaNkup.AMORTYZACJA,
+                    data_ujecia=p.dzien,
+                    kwota=nkup_amortyzacji,
+                    opis=f"Odpis bilansowy wyższy od podatkowego: {p.srodek_opis}",
+                    charakter=CharakterRoznicy.PRZEJSCIOWY,
+                    dekret_id=p.dekret_id,
+                ),
+            ).id
+        )
+    koszt_spoza_ksiag = wynik.kwota("koszt_spoza_ksiag").wartosc
+    if koszt_spoza_ksiag > 0:
+        roznice.append(
+            dodaj_roznice(
+                k,
+                DodajRoznice(
+                    rodzaj=RodzajRoznicy.KOSZT_PODATKOWY_SPOZA_KSIAG,
+                    zrodlo=p.zrodlo,
+                    kategoria=None,
+                    data_ujecia=p.dzien,
+                    kwota=koszt_spoza_ksiag,
+                    opis=f"Odpis podatkowy wyższy od bilansowego: {p.srodek_opis}",
+                    dekret_id=p.dekret_id,
+                ),
+            ).id
+        )
+    # Część sfinansowana i część samochodowa to osobne koszty niepodatkowe, więc każda dostaje własny wpis.
+    for kategoria, kwota, opis in (
+        (KategoriaNkup.ODPIS_SFINANSOWANY, p.nkup, "Odpis sfinansowany z dochodów"),
+        (KategoriaNkup.SAMOCHOD_ODPIS, p.samochod_nkup, "Odpis samochodu, część niepodatkowa"),
+    ):
+        if kwota > 0:
+            roznice.append(
+                dodaj_roznice(
+                    k,
+                    DodajRoznice(
+                        rodzaj=RodzajRoznicy.NKUP,
+                        zrodlo=p.zrodlo,
+                        kategoria=kategoria,
+                        data_ujecia=p.dzien,
+                        kwota=kwota,
+                        opis=f"{opis}: {p.srodek_opis}",
+                        charakter=CharakterRoznicy.TRWALY,
+                        dekret_id=p.dekret_id,
+                    ),
+                ).id
+            )
+    return UjetyOdpis(tuple(roznice))
+
+
+def odwroc_odpis(k: Kontekst, roznice: tuple[int, ...], dzien: date) -> None:
+    """Pełne odwrócenie każdej różnicy odpisu. Drugie odwrócenie tej samej różnicy odmawia jak przy każdej różnicy."""
+    for roznica_id in roznice:
+        odwroc_roznice(k, OdwrocRoznice(roznica_id=roznica_id, data_ujecia=dzien))

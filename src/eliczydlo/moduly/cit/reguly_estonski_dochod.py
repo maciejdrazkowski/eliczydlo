@@ -74,6 +74,7 @@ _OKNO = Okno(OD_ROKU_PODATKOWEGO, None)
 KODY_ODMOW: tuple[str, ...] = (
     "cit.estonski_podzial_ponad_zysk",
     "cit.estonski_zaliczka_straty",
+    "cit.brak_odpowiedzi",
 )
 
 
@@ -122,6 +123,7 @@ def podzial_ryczaltu(r: Rachunek, d: DanePodzialu) -> Obliczenie:
             )
         r.ustal("zaliczka", "Wypłata zaliczki na poczet dywidendy", True, "Limitu zysku nie sprawdza się przed uchwałą.", (CIT_28M_2,))
         return r.wynik(dochod)
+    # Zysk przeznaczony na kapitały wchodzi do sumy podziału, więc przychodzi razem z `juz_podzielone`.
     juz = r.dana("juz_podzielone", "Już podzielony zysk roku", d.juz_podzielone, Jednostka.ZL)
     zysk = r.dana("zysk_netto", "Zysk netto roku", d.zysk_netto, Jednostka.ZL)
     razem = r.suma("podzial_razem", "Podział razem z wcześniejszymi", juz, dochod, przepisy=przepisy)
@@ -193,14 +195,26 @@ def ukryte_zyski(r: Rachunek, d: DaneSwiadczenia) -> Obliczenie:
     przepisy = (ust_3,) if punkt is None else (ust_3, punkt)
     if d.rodzaj is Swiadczenie.NADWYZKA_CENY:
         if d.wartosc_rynkowa is None:
-            raise ValueError("Nadwyżka ceny wymaga wartości rynkowej według art. 11c.")
+            raise Odmowa(
+                "cit.brak_odpowiedzi",
+                "Brakuje wartości rynkowej transakcji według art. 11c.",
+                "Wpisz wartość rynkową transakcji według art. 11c albo zmień rodzaj świadczenia.",
+                pole="wartosc_rynkowa",
+                przepisy=przepisy,
+            )
         rynkowa = r.dana("wartosc_rynkowa", "Wartość rynkowa według art. 11c", d.wartosc_rynkowa, Jednostka.ZL)
         cena = r.dana("cena_ustalona", "Ustalona cena transakcji", d.kwota, Jednostka.ZL)
         roznica = r.roznica("nadwyzka", "Nadwyżka wartości rynkowej nad ceną", rynkowa, cena, przepisy=przepisy)
         return r.wynik(_nie_mniej_niz_zero(r, "dochod", "Dochód z nadwyżki ceny", roznica, przepisy))
     if d.rodzaj is Swiadczenie.ZWROT_DOPLATY:
         if d.kwota_wniesiona is None:
-            raise ValueError("Zwrot dopłaty wymaga kwoty wniesionej w złotych.")
+            raise Odmowa(
+                "cit.brak_odpowiedzi",
+                "Brakuje kwoty dopłaty wniesionej do spółki.",
+                "Wpisz kwotę wniesionej dopłaty w złotych po kursie NBP z dnia wniesienia.",
+                pole="kwota_wniesiona",
+                przepisy=przepisy,
+            )
         zwrot = r.dana("kwota_zwrotu", "Zwrócona kwota dopłaty", d.kwota, Jednostka.ZL)
         wniesiona = r.dana("kwota_wniesiona", "Dopłata wniesiona do spółki", d.kwota_wniesiona, Jednostka.ZL)
         roznica = r.roznica("nadwyzka", "Nadwyżka zwrotu nad wniesioną dopłatą", zwrot, wniesiona, przepisy=przepisy)

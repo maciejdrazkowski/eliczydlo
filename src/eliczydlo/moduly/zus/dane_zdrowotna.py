@@ -9,6 +9,7 @@ from enum import Enum, auto
 
 from eliczydlo.moduly.zus.dane_kartoteka import RodzajSkladki
 from eliczydlo.silnik.okres import Okres
+from eliczydlo.silnik.slad import Obliczenie
 
 
 class StopienNiepelnosprawnosci(Enum):
@@ -194,3 +195,30 @@ class ZasilekMacierzynski:
     od: date
     do: date
     kwota_miesieczna: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class DaneRoczneDochodowe:
+    rok: Okres
+    # Miesiące roku z przychodami i kosztami. Jedna pozycja na cały rok też wystarcza.
+    miesiace: tuple[MiesiacDochodu, ...]
+    # Miesiące podlegania w roku kalendarzowym, bez miesięcy z art. 82 ust. 8 do 9a.
+    miesiace_podlegania: int
+    # Zbycie wchodzi do rocznej podstawy tylko z oświadczeniem z art. 81 ust. 2ze.
+    uwzglednij_zbycie: bool
+    # Limit z art. 82 ust. 10 pkt 2. `None` znaczy, że limitu nie ma.
+    limit_podatku: Decimal | None
+
+
+@dataclass(frozen=True, slots=True)
+class DaneRoczneRyczaltu:
+    rok: Okres
+    przychody: PrzychodyRyczaltu
+    # Miesiące podlegania w roku kalendarzowym, bez miesięcy z art. 82 ust. 8 do 9b.
+    miesiace_podlegania: int
+
+
+@dataclass(frozen=True, slots=True)
+class DaneRokuWspolnika:
+    # Składki miesięczne wspólnika spółki z o.o., po jednej za każdy miesiąc roku.
+    miesiace: tuple[Obliczenie, ...]

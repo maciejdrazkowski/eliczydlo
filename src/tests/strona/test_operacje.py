@@ -48,7 +48,7 @@ from eliczydlo.strona.ekrany import Ekran, WidokEkranu
 from eliczydlo.silnik.rejestr_firm import WpisFirmy
 from eliczydlo.strona.operacje import EkranOperacji, komunikat_wykonania
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
-from eliczydlo.strona.rama import miesiac_adresu
+from eliczydlo.strona.okres import miesiac_z_adresu
 from eliczydlo.strona.widok import Komunikat, Rama, Ton
 
 ID = "0123456789abcdef0123456789abcdef"
@@ -326,8 +326,8 @@ def test_lista_za_miesiac_z_adresu_i_pole_miesiaca_z_ramy(fasada: Fasada) -> Non
 
 
 def test_bez_miesiaca_pokazuje_poprzedni_miesiac() -> None:
-    assert miesiac_adresu((), date(2026, 12, 31)) == Okres.miesiac(2026, 11)
-    assert miesiac_adresu((), date(2026, 1, 15)) == Okres.miesiac(2025, 12)
+    assert miesiac_z_adresu("", date(2026, 12, 31)) == Okres.miesiac(2026, 11)
+    assert miesiac_z_adresu("", date(2026, 1, 15)) == Okres.miesiac(2025, 12)
 
 
 def test_zly_miesiac_w_adresie_to_odmowa(fasada: Fasada) -> None:

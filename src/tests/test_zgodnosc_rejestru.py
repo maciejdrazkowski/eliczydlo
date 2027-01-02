@@ -71,7 +71,7 @@ jpk_v7k_kwartal_dzien|vat.jpk_v7k_kwartal_dzien|dzien|NASTEPNY_ROBOCZY|Termin z�
 vat_ue_dzien|vat.ue_dzien|dzien|NASTEPNY_ROBOCZY|Termin składania informacji podsumowującej VAT-UE
 zawiadomienie_kwartalne_vat_dzien|vat.zawiadomienie_kwartalne_dzien|dzien|NASTEPNY_ROBOCZY|Termin zawiadomienia o rozliczaniu kwartalnym
 vat_dzien_deklaracji|vat.dzien_deklaracji|dzien|NASTEPNY_ROBOCZY|Termin składania deklaracji VAT
-zapis_przychodu_kpir_dzien|kpir.zapis_przychodu_dzien|dzien|NASTEPNY_ROBOCZY|Termin zapisu przychodu w KPiR
+zapis_przychodu_kpir_dzien|kpir.termin_zapisu_przychodu|dzien|NASTEPNY_ROBOCZY|Termin zapisu przychodu w KPiR
 wycena_spisu_dni|kpir.wycena_spisu_dni|dni|BRAK|Termin wyceny spisu z natury
 pfron_dzien_wplaty|place.pfron_dzien_wplaty|dzien|NASTEPNY_ROBOCZY|Termin wpłaty na PFRON
 ppk_wplaty_dzien|place.ppk_wplaty_dzien|dzien|NASTEPNY_ROBOCZY|Termin wpłaty PPK

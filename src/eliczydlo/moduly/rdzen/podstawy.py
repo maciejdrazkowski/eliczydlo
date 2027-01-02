@@ -125,3 +125,11 @@ KSH_174_4 = Podstawa("DU/2000/1037", "art. 174 § 4")
 KSH_189_1 = Podstawa("DU/2000/1037", "art. 189 § 1")
 KSH_189_2 = Podstawa("DU/2000/1037", "art. 189 § 2")
 KSH_190 = Podstawa("DU/2000/1037", "art. 190")
+
+# Zbycie udziałów i księga udziałów: KSH DU/2000/1037 (t.j. 2024 poz. 18), art. 180, 186, 187 i 188.
+KSH_180_1 = Podstawa("DU/2000/1037", "art. 180 § 1")
+KSH_180_2 = Podstawa("DU/2000/1037", "art. 180 § 2")
+KSH_186_1 = Podstawa("DU/2000/1037", "art. 186 § 1")
+KSH_186_2 = Podstawa("DU/2000/1037", "art. 186 § 2")
+KSH_187_1 = Podstawa("DU/2000/1037", "art. 187 § 1")
+KSH_188_3 = Podstawa("DU/2000/1037", "art. 188 § 3")

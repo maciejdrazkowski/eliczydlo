@@ -13,6 +13,7 @@ from eliczydlo.moduly.vat.usluga_kasowa import (
 from eliczydlo.moduly.vat.usluga_kurs import dzien_kursu, moment_media_najem, zmien_zasade_kursu
 from eliczydlo.moduly.vat.usluga_moment import adnotacje, moment
 from eliczydlo.moduly.vat.usluga_odliczenie import okres_korekty_zakupu
+from eliczydlo.moduly.vat.usluga_okres import byla_czynna as byla_czynna, okres_rozliczenia as okres_rozliczenia
 from eliczydlo.moduly.vat.usluga_przelew import (
     ocen_przelew,
     rachunek_banku,
@@ -52,6 +53,7 @@ KODY_ODMOW: tuple[str, ...] = (
 __all__ = [
     "KODY_ODMOW",
     "adnotacje",
+    "byla_czynna",
     "dzien_kursu",
     "kasowa_obowiazek",
     "maly_podatnik",
@@ -61,6 +63,7 @@ __all__ = [
     "ocen_przelew",
     "odnotuj_zgloszenie",
     "okres_korekty_zakupu",
+    "okres_rozliczenia",
     "ostatni_dzien_ebc",
     "przelicz",
     "rachunek_banku",

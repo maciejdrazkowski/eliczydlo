@@ -382,6 +382,7 @@ PLAN_RODZAJE_WPLAT: tuple[tuple[str, str], ...] = (
     ("CIT_ESTONSKI_NIEUJAWNIONE", "cit_estonski_nieujawnione"),
     ("CIT_ESTONSKI_ZYSK_NETTO", "cit_estonski_zysk_netto"),
     ("CIT_ESTONSKI_ROZDYSPONOWANIE", "cit_estonski_rozdysponowanie"),
+    ("CIT_ZRODLO", "cit_zrodlo"),
     ("ZUS_SPOLECZNE", "zus_spoleczne"),
     ("ZUS_ZDROWOTNA", "zus_zdrowotna"),
     ("ZUS_FP_FS", "zus_fp_fs"),

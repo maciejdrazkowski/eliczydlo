@@ -47,6 +47,13 @@ stan_prawny = 2026-08-26
 plik = "akty/DU-2004-535/DU-2026-1263-U/tekst.txt"
 uwzglednione = ["DU/2026/1270", "DU/2026/1446", "DU/2026/1509"]
 
+[[akt.tekst]]
+eli_tekstu = "DU/2024/361"
+rodzaj = "T"
+stan_prawny = 2024-02-07
+plik = "akty/DU-2004-535/DU-2024-361-T/tekst.txt"
+uwzglednione = []
+
 [[akt]]
 eli = "DU/2023/1598"
 tytul = "Ustawa z dnia 16 czerwca 2023 r. o zmianie ustawy o podatku od towarów i usług oraz niektórych innych ustaw."
@@ -124,6 +131,13 @@ eli_tekstu = "DU/2024/497"
 rodzaj = "U"
 stan_prawny = 2024-04-03
 plik = "akty/DU-1998-887/DU-2024-497-U/tekst.txt"
+uwzglednione = []
+
+[[akt.tekst]]
+eli_tekstu = "DU/2020/266"
+rodzaj = "T"
+stan_prawny = 2020-02-06
+plik = "akty/DU-1998-887/DU-2020-266-T/tekst.txt"
 uwzglednione = []
 
 [[akt]]
@@ -2473,3 +2487,39 @@ rodzaj = "T"
 stan_prawny = 2026-07-07
 plik = "akty/DU-2003-592/DU-2026-941-T/tekst.txt"
 uwzglednione = []
+
+[[akt]]
+eli = "DU/2026/1046"
+tytul = "Ustawa z dnia 19 czerwca 2026 r. o zmianie ustawy - Kodeks pracy oraz ustawy - Kodeks postępowania cywilnego"
+skrot = "zmiana Kodeksu pracy, poz. 1046"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1046"
+rodzaj = "T"
+stan_prawny = 2026-08-04
+plik = "akty/DU-2026-1046/DU-2026-1046-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2018/2159"
+tytul = "Ustawa z dnia 23 października 2018 r. o zmianie ustawy o podatku dochodowym od osób fizycznych, ustawy o podatku dochodowym od osób prawnych oraz niektórych innych ustaw"
+skrot = "nowelizacja PIT i CIT, poz. 2159 z 2018"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2018/2159"
+rodzaj = "T"
+stan_prawny = 2018-11-19
+plik = "akty/DU-2018-2159/DU-2018-2159-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/1964/296"
+tytul = "Ustawa z dnia 17 listopada 1964 r. - Kodeks postępowania cywilnego"
+skrot = "Kodeks postępowania cywilnego"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2026/468"
+rodzaj = "U"
+stan_prawny = 2026-03-25
+plik = "akty/DU-1964-296/DU-2026-468-U/tekst.txt"
+uwzglednione = ["DU/2026/473", "DU/2026/830", "DU/2026/1003", "DU/2026/1046", "DU/2026/1296", "DU/2026/1608"]

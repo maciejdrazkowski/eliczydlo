@@ -45,14 +45,14 @@ class WidokEkranu:
 class Ekran:
     adres: str
     nazwa: str
-    # Pierwsza operacja jest główna: z jej `dostepnosc` menu bierze stan ekranu
+    # Pierwsza operacja jest główna: z jej `dostepnosc` menu bierze stan ekranu. Ekran bez operacji, np. wybór miesiąca, nie ma menu.
     operacje: tuple[str, ...]
     widok: Callable[[Kontekst, StanEkranu], WidokEkranu]
     menu: Menu | None = None
 
     def __post_init__(self) -> None:
-        if not self.operacje:
-            raise ValueError(f"Ekran {self.adres} nie ma żadnej operacji")
+        if self.menu is not None and not self.operacje:
+            raise ValueError(f"Ekran {self.adres} ma menu, ale nie ma żadnej operacji")
 
 
 # Import na końcu: ekran importuje `Ekran` i `WidokEkranu` z tego pakietu, więc muszą być już zdefiniowane
@@ -67,6 +67,8 @@ from eliczydlo.strona.ekrany.wspolnik_wystapil import EKRAN as EKRAN_WSPOLNIK_WY
 from eliczydlo.strona.ekrany.pit_darowizna import EKRAN as EKRAN_PIT_DAROWIZNA  # noqa: E402
 from eliczydlo.strona.ekrany.o_programie import EKRAN as EKRAN_O_PROGRAMIE  # noqa: E402
 from eliczydlo.strona.ekrany.umowa_placowa import EKRAN as EKRAN_UMOWA_PLACOWA  # noqa: E402
+from eliczydlo.strona.ekrany.ksiegi_dekret import EKRAN as EKRAN_KSIEGI_DEKRET  # noqa: E402
+from eliczydlo.strona.ekrany.okres import EKRAN as EKRAN_OKRES  # noqa: E402
 
 EKRANY: tuple[Ekran, ...] = (
     EKRAN_PCC_CZYNNOSC,
@@ -81,4 +83,6 @@ EKRANY: tuple[Ekran, ...] = (
     EKRAN_PIT_DAROWIZNA,
     EKRAN_O_PROGRAMIE,
     EKRAN_UMOWA_PLACOWA,
+    EKRAN_KSIEGI_DEKRET,
+    EKRAN_OKRES,
 )

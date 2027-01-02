@@ -8,6 +8,7 @@ from decimal import Decimal
 from typing import assert_never
 
 from eliczydlo.moduly.ordynacja import baza_decyzja as baza
+from eliczydlo.moduly.ordynacja import usluga_raty_stan
 from eliczydlo.moduly.ordynacja.dane_decyzja import (
     DanePodzialuRaty,
     DecyzjaNaLiscie,
@@ -17,21 +18,22 @@ from eliczydlo.moduly.ordynacja.dane_decyzja import (
     Rata,
     RataDecyzji,
     UlgaWSplacie,
-    WplataRaty,
     WycofajDecyzje,
     WynikDecyzji,
     Zobowiazanie67a,
     ZapiszDecyzje,
 )
+from eliczydlo.moduly.ordynacja.dane_raty import WplataRaty
 from eliczydlo.moduly.ordynacja.dane_ulgi import RodzajUlgi
 from eliczydlo.moduly.ordynacja.podstawy import OP_12_5, OP_49_1
 from eliczydlo.moduly.ordynacja.reguly_decyzja import PODZIAL_RATY
+from eliczydlo.moduly.ordynacja.reguly_raty import termin_po_zerwaniu
 from eliczydlo.moduly.ordynacja.reguly_odsetki import OD
 from eliczydlo.moduly.rdzen.usluga_osoby import osoba, osoba_wspolnika
 from eliczydlo.silnik.firma import Forma
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.licz import policz as policz_regule
-from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 from eliczydlo.silnik.okres import Okres
 from eliczydlo.silnik.podstawa import Termin
 from eliczydlo.silnik.slad import Obliczenie
@@ -164,7 +166,13 @@ def zaplacono_ratami(
     razem = Decimal(0)
     for rata in baza.raty_czynne(k.conn, NosicielRat.DECYZJA_ORGANU, decyzja.id):
         obliczenie = _podzial(k, decyzja, rata, baza.wplaty_raty(k.conn, rata.id))
-        razem += obliczenie.kwota("naleznosc_zaplacona").wartosc
+        zaplacona = obliczenie.kwota("naleznosc_zaplacona").wartosc
+        if decyzja.rodzaj is not RodzajUlgi.SKLADKA:
+            # Po terminie część należności to należność raty bez długu, bo odsetki z wpłat idą poza nią.
+            wynik = usluga_raty_stan.stan_po_terminie(k, rata, decyzja.termin_pierwotny, k.zegar.dzis())
+            if wynik is not None:
+                zaplacona = obliczenie.kwota("naleznosc_raty").wartosc - wynik[0].pozostalo
+        razem += zaplacona
     return razem
 
 
@@ -254,28 +262,38 @@ def zobowiazania_rat(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ...]:
     for _, decyzja in pary:
         liczby[decyzja.id] = liczby.get(decyzja.id, 0) + 1
     wynik: list[Zobowiazanie] = []
+    dzis = k.zegar.dzis()
     for rata, decyzja in pary:
         if not okres.od <= rata.termin <= okres.do:
             continue
-        wplaty = baza.wplaty_raty(k.conn, rata.id)
-        zaplacono = _suma(wplaty)
+        # Składka zerwanego układu ZUS jest w całości wymagalna, a jej raty po zerwaniu dostają dzień po zerwaniu.
+        zerwano = (
+            usluga_raty_stan.zerwano_skladki(k, decyzja.id, dzis) if decyzja.rodzaj is RodzajUlgi.SKLADKA else None
+        )
+        zostalo, zalatwiono, powod = _stan_raty_na_liscie(k, rata, decyzja, dzis)
+        nazwa = _nazwa_raty(k, rata, decyzja, liczby[decyzja.id])
+        dzien = rata.termin
+        if zerwano is not None and zostalo is not None and zostalo > 0 and rata.termin > zerwano:
+            dzien = termin_po_zerwaniu(rata.termin, zerwano)
+            nazwa += ", cała reszta jest wymagalna"
         wynik.append(
             Zobowiazanie(
                 klucz="ordynacja.rata",
-                nazwa=_nazwa_raty(k, rata, decyzja, liczby[decyzja.id]),
+                nazwa=nazwa,
                 kwota=rata.kwota,
                 termin=Termin(
                     klucz="ordynacja.rata",
                     nazwa="Termin raty z decyzji organu",
                     najwczesniej=None,
                     dzien_ustawowy=rata.termin_podany,
-                    dzien=rata.termin,
+                    dzien=dzien,
                     podstawy=(OP_49_1, OP_12_5),
                 ),
                 encja="rata",
                 encja_id=str(rata.id),
-                zostalo=max(Decimal(0), rata.kwota - zaplacono),
-                zalatwiono=_zalatwiono(rata.kwota, wplaty),
+                zostalo=zostalo,
+                zalatwiono=zalatwiono,
+                powod_braku_kwoty=powod,
             )
         )
     return tuple(wynik)
@@ -429,16 +447,18 @@ def _suma(wplaty: tuple[WplataRaty, ...]) -> Decimal:
     return sum((wplata.kwota for wplata in wplaty), Decimal(0))
 
 
-def _zalatwiono(kwota: Decimal, wplaty: tuple[WplataRaty, ...]) -> date | None:
-    # Po stornie, które zmniejsza sumę poniżej kwoty, rata jest znów niezałatwiona, więc o dniu decyduje stan końcowy.
-    if _suma(wplaty) < kwota:
-        return None
-    suma = Decimal(0)
-    for wplata in wplaty:
-        suma += wplata.kwota
-        if suma >= kwota:
-            return wplata.data
-    return None
+def _stan_raty_na_liscie(
+    k: Kontekst, rata: Rata, decyzja: DecyzjaOrganu, dzis: date
+) -> tuple[Decimal | None, date | None, OpisOdmowy | None]:
+    # Spóźniona rata bez pierwotnego terminu albo podziału nie ma kwoty, a lista pokazuje, czego brakuje.
+    try:
+        return (
+            usluga_raty_stan.zostalo_raty(k, rata, decyzja, dzis),
+            usluga_raty_stan.zalatwiono_raty(k, rata, decyzja),
+            None,
+        )
+    except Odmowa as odmowa:
+        return None, None, odmowa.opis()
 
 
 def _nazwa(k: Kontekst, osoba_id: int | None) -> str | None:

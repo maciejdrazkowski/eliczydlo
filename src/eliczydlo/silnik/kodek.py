@@ -72,6 +72,9 @@ def _do_wartosci(wartosc: object, typ: object) -> object:
     # `datetime` jest podklasą `date`, więc jeden zapis obejmuje obie.
     if isinstance(wartosc, date):
         return wartosc.isoformat()
+    # Dziennik dostaje wiersz tabeli jako słownik kolumn. Wraca z niego tekst, więc odczyt słownika nie istnieje.
+    if isinstance(wartosc, dict):
+        return {_klucz(klucz): _do_wartosci(element, None) for klucz, element in wartosc.items()}
     if isinstance(wartosc, tuple):
         return [_do_wartosci(element, _typ_elementu(typ, indeks)) for indeks, element in enumerate(wartosc)]
     if dataclasses.is_dataclass(wartosc) and not isinstance(wartosc, type):
@@ -82,6 +85,12 @@ def _do_wartosci(wartosc: object, typ: object) -> object:
             return slad.do_slownika(wartosc)
         return _do_pol(wartosc)
     raise ValueError(f"kodek nie obsługuje typu {type(wartosc).__name__}")
+
+
+def _klucz(klucz: object) -> str:
+    if not isinstance(klucz, str):
+        raise ValueError(f"kodek nie obsługuje klucza typu {type(klucz).__name__}")
+    return klucz
 
 
 def _do_pol(obiekt: DataclassInstance) -> dict[str, object]:

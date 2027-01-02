@@ -22,6 +22,7 @@ PIT_30CA_13 = Podstawa("DU/1991/350", "art. 30ca ust. 13")
 PIT_30CB_3 = Podstawa("DU/1991/350", "art. 30cb ust. 3")
 # Art. 30h ust. 2: podstawa daniny solidarnościowej. Do końca 2026 r. nie wymienia art. 30ca.
 PIT_30H_2 = Podstawa("DU/1991/350", "art. 30h ust. 2")
+PIT_8_2 = Podstawa("DU/1991/350", "art. 8 ust. 2")
 PIT_8_2_2 = Podstawa("DU/1991/350", "art. 8 ust. 2 pkt 2")
 PIT_26E_1 = Podstawa("DU/1991/350", "art. 26e ust. 1")
 PIT_26E_2 = Podstawa("DU/1991/350", "art. 26e ust. 2")
@@ -45,6 +46,7 @@ PIT_21_1_63A = Podstawa("DU/1991/350", "art. 21 ust. 1 pkt 63a")
 PIT_21_1_63B = Podstawa("DU/1991/350", "art. 21 ust. 1 pkt 63b")
 PIT_21_5A = Podstawa("DU/1991/350", "art. 21 ust. 5a")
 PIT_21_5AA = Podstawa("DU/1991/350", "art. 21 ust. 5aa")
+PIT_21_5C = Podstawa("DU/1991/350", "art. 21 ust. 5c")
 PIT_21_5CC = Podstawa("DU/1991/350", "art. 21 ust. 5cc")
 DU_2026_1542_ART_4 = Podstawa("DU/2026/1542", "art. 4 pkt 1 lit. a")
 DU_2026_1542_ART_26 = Podstawa("DU/2026/1542", "art. 26 ust. 1")
@@ -251,6 +253,86 @@ PIT_22K_11 = Podstawa("DU/1991/350", "art. 22k ust. 11")
 PIT_9A_1 = Podstawa("DU/1991/350", "art. 9a ust. 1")
 PIT_9A_2 = Podstawa("DU/1991/350", "art. 9a ust. 2")
 PIT_9A_3 = Podstawa("DU/1991/350", "art. 9a ust. 3")
+# Art. 26ga: ulga na prototyp. Ust. 1 daje 30 % kosztów i limit 10 % dochodu, ust. 3 i 4 produkt z prac B+R, ust. 5 i 6 koszty, ust. 9 pkt 2 i ust. 10 wyłączenia, ust. 11 lata odliczenia.
+PIT_26GA_1 = Podstawa("DU/1991/350", "art. 26ga ust. 1")
+PIT_26GA_3 = Podstawa("DU/1991/350", "art. 26ga ust. 3")
+PIT_26GA_4 = Podstawa("DU/1991/350", "art. 26ga ust. 4")
+PIT_26GA_5 = Podstawa("DU/1991/350", "art. 26ga ust. 5")
+PIT_26GA_9_2 = Podstawa("DU/1991/350", "art. 26ga ust. 9 pkt 2")
+PIT_26GA_10 = Podstawa("DU/1991/350", "art. 26ga ust. 10")
+PIT_26GA_11 = Podstawa("DU/1991/350", "art. 26ga ust. 11")
+# Art. 26he: ulga na żołnierzy WOT. Ust. 1 kwoty i lata służby, ust. 2 dzień ustalenia, ust. 3 i 4 mnożniki,
+# ust. 5 limit dochodu i lata, ust. 6 miesiące zatrudnienia, ust. 7 płaca minimalna i wspólnik spółki.
+PIT_26HE_1 = Podstawa("DU/1991/350", "art. 26he ust. 1")
+PIT_26HE_2 = Podstawa("DU/1991/350", "art. 26he ust. 2")
+PIT_26HE_3 = Podstawa("DU/1991/350", "art. 26he ust. 3")
+PIT_26HE_4 = Podstawa("DU/1991/350", "art. 26he ust. 4")
+PIT_26HE_5 = Podstawa("DU/1991/350", "art. 26he ust. 5")
+PIT_26HE_6 = Podstawa("DU/1991/350", "art. 26he ust. 6")
+PIT_26HE_7 = Podstawa("DU/1991/350", "art. 26he ust. 7")
+# Art. 52jb: ulga na robotyzację. Ust. 1 połowa kosztów, ust. 2a odpisy od 2027 r., ust. 5 okres, ust. 5a wyłączenia
+# do 2026 r., ust. 6 doliczenie przy zbyciu przed końcem amortyzacji, ust. 8 lata odliczenia i odesłanie do art. 26e.
+PIT_52JB_1 = Podstawa("DU/1991/350", "art. 52jb ust. 1")
+PIT_52JB_2A = Podstawa("DU/1991/350", "art. 52jb ust. 2a")
+PIT_52JB_5 = Podstawa("DU/1991/350", "art. 52jb ust. 5")
+PIT_52JB_5A = Podstawa("DU/1991/350", "art. 52jb ust. 5a")
+PIT_52JB_6 = Podstawa("DU/1991/350", "art. 52jb ust. 6")
+PIT_52JB_8 = Podstawa("DU/1991/350", "art. 52jb ust. 8")
+# Art. 26gb: zwiększenie przychodów. Ust. 1 koszty do 1 000 000 zł, ust. 4 warunek wzrostu, ust. 6 doliczenie,
+# ust. 7 koszty, ust. 8 i 10 wyłączenia, ust. 9 lata odliczenia.
+PIT_26GB_1 = Podstawa("DU/1991/350", "art. 26gb ust. 1")
+PIT_26GB_4 = Podstawa("DU/1991/350", "art. 26gb ust. 4")
+PIT_26GB_6 = Podstawa("DU/1991/350", "art. 26gb ust. 6")
+PIT_26GB_7 = Podstawa("DU/1991/350", "art. 26gb ust. 7")
+PIT_26GB_8 = Podstawa("DU/1991/350", "art. 26gb ust. 8")
+PIT_26GB_9 = Podstawa("DU/1991/350", "art. 26gb ust. 9")
+PIT_26GB_10 = Podstawa("DU/1991/350", "art. 26gb ust. 10")
+# Art. 26ha: sponsoring. Ust. 1 połowa kosztów i limit dochodu, ust. 2 sport, ust. 4 kultura, ust. 5 nauka,
+# ust. 6 umowa z uczelnią, ust. 7 założyciel uczelni niepublicznej.
+PIT_26HA_1 = Podstawa("DU/1991/350", "art. 26ha ust. 1")
+PIT_26HA_2 = Podstawa("DU/1991/350", "art. 26ha ust. 2")
+PIT_26HA_4 = Podstawa("DU/1991/350", "art. 26ha ust. 4")
+PIT_26HA_5 = Podstawa("DU/1991/350", "art. 26ha ust. 5")
+PIT_26HA_6 = Podstawa("DU/1991/350", "art. 26ha ust. 6")
+PIT_26HA_7 = Podstawa("DU/1991/350", "art. 26ha ust. 7")
+# Art. 26h: termomodernizacja. Ust. 1 czas realizacji, ust. 2 limit, ust. 4 i 5 wydatki, ust. 7 lata odliczania, ust. 8 i 9 doliczenie.
+PIT_26H_1 = Podstawa("DU/1991/350", "art. 26h ust. 1")
+PIT_26H_2 = Podstawa("DU/1991/350", "art. 26h ust. 2")
+PIT_26H_4 = Podstawa("DU/1991/350", "art. 26h ust. 4")
+PIT_26H_5 = Podstawa("DU/1991/350", "art. 26h ust. 5")
+PIT_26H_7 = Podstawa("DU/1991/350", "art. 26h ust. 7")
+PIT_26H_8 = Podstawa("DU/1991/350", "art. 26h ust. 8")
+PIT_26H_9 = Podstawa("DU/1991/350", "art. 26h ust. 9")
+# Art. 26hb: zabytki. Ust. 2 właściciel, pozwolenie i zaświadczenie, ust. 4 połowa, ust. 7 zeznanie, ust. 8 lata, ust. 9 wyłączenia, ust. 10 zwrot.
+PIT_26HB_2 = Podstawa("DU/1991/350", "art. 26hb ust. 2")
+PIT_26HB_4 = Podstawa("DU/1991/350", "art. 26hb ust. 4")
+PIT_26HB_7 = Podstawa("DU/1991/350", "art. 26hb ust. 7")
+PIT_26HB_8 = Podstawa("DU/1991/350", "art. 26hb ust. 8")
+PIT_26HB_9 = Podstawa("DU/1991/350", "art. 26hb ust. 9")
+PIT_26HB_10 = Podstawa("DU/1991/350", "art. 26hb ust. 10")
+# Art. 26hc: ulga na nabycie udziałów w ASI. Ust. 1 daje 50 % i limit 250 000 zł, pkt 2 lit. a i b to próg 5 % albo 90 dni,
+# ust. 2 pkt 1 do 4 to warunki, ust. 3 to zeznanie roku nabycia, ust. 4 to doliczenie przy zbyciu.
+PIT_26HC_1 = Podstawa("DU/1991/350", "art. 26hc ust. 1")
+PIT_26HC_1_2_A = Podstawa("DU/1991/350", "art. 26hc ust. 1 pkt 2 lit. a")
+PIT_26HC_1_2_B = Podstawa("DU/1991/350", "art. 26hc ust. 1 pkt 2 lit. b")
+PIT_26HC_2_1 = Podstawa("DU/1991/350", "art. 26hc ust. 2 pkt 1")
+PIT_26HC_2_2 = Podstawa("DU/1991/350", "art. 26hc ust. 2 pkt 2")
+PIT_26HC_2_3 = Podstawa("DU/1991/350", "art. 26hc ust. 2 pkt 3")
+PIT_26HC_2_4 = Podstawa("DU/1991/350", "art. 26hc ust. 2 pkt 4")
+PIT_26HC_3 = Podstawa("DU/1991/350", "art. 26hc ust. 3")
+PIT_26HC_4 = Podstawa("DU/1991/350", "art. 26hc ust. 4")
+# Art. 26hd: ulga na terminal płatniczy. Ust. 1 pkt 1 i 2 to limity, ust. 2 zwrot VAT, ust. 3 limit dochodu,
+# ust. 6 programy finansujące zwrot, ust. 7 ponowny start w ciągu 12 miesięcy, ust. 13 sześć lat odliczenia.
+PIT_26HD_1 = Podstawa("DU/1991/350", "art. 26hd ust. 1")
+PIT_26HD_1_1 = Podstawa("DU/1991/350", "art. 26hd ust. 1 pkt 1")
+PIT_26HD_1_2 = Podstawa("DU/1991/350", "art. 26hd ust. 1 pkt 2")
+PIT_26HD_2 = Podstawa("DU/1991/350", "art. 26hd ust. 2")
+PIT_26HD_3 = Podstawa("DU/1991/350", "art. 26hd ust. 3")
+PIT_26HD_6 = Podstawa("DU/1991/350", "art. 26hd ust. 6")
+PIT_26HD_7 = Podstawa("DU/1991/350", "art. 26hd ust. 7")
+PIT_26HD_13 = Podstawa("DU/1991/350", "art. 26hd ust. 13")
+# Art. 11 ust. 3a ustawy o ryczałcie: terminal na ryczałcie odlicza się od przychodu na zasadach art. 26hd.
+RYCZALT_11_3A = Podstawa("DU/1998/930", "art. 11 ust. 3a")
 
 # Odmowy ulg, które używa kilka miejsc: kod, komunikat i co dalej. Ulgi osobiste nie należą do spółki,
 # a spółka cywilna ma je u każdego wspólnika z osobna.

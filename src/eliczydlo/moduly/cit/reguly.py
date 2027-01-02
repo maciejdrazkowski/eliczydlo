@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from eliczydlo.moduly.cit.dane import DaneRokPodatkowy, DaneTerminuZeznania
+from eliczydlo.moduly.cit.dane_darowizny import DaneDarowizn, DaneDarowiznOtrzymanych
 from eliczydlo.moduly.cit.dane_roznice import DaneKategorii, DaneRoznicOkresu, DaneRoznicyAmortyzacji
 from eliczydlo.moduly.cit.dane_samochody import (
     DaneOplatySamochodu,
@@ -13,6 +14,7 @@ from eliczydlo.moduly.cit.dane_samochody import (
 from eliczydlo.moduly.cit.dane_wartosc_poczatkowa import DaneKwalifikacjiCit, DaneUlepszeniaCit, DaneWartosciCit
 from eliczydlo.moduly.cit.dane_stawka import DaneMalyPodatnik, DaneStawka
 from eliczydlo.moduly.cit.dane_amortyzacja import (
+    DaneOdpisuCit,
     DaneStawkiIndywidualnejCit,
     DaneStawkiWnip,
     DaneStawkiWykazu,
@@ -27,8 +29,14 @@ from eliczydlo.moduly.cit.dane_estonski import (
     DanePodzialu,
     DanePonownegoWyboru,
     DanePowiazania,
+    DanePoWyjsciu,
+    DanePrzejscia,
     DanePrzychodowPasywnych,
+    DaneRozdysponowania,
+    DaneRyczaltu,
     DaneSkladnika,
+    DaneStawki,
+    DaneStratyPrzedRyczaltem,
     DaneSwiadczenia,
     DaneTerminu,
     DaneUtraty,
@@ -37,15 +45,24 @@ from eliczydlo.moduly.cit.dane_estonski import (
     DaneWylaczen,
     DaneWynagrodzeniaWspolnika,
     DaneZatrudnienia,
+    DaneZaplatyPrzejscia,
     DaneZmianyWartosci,
 )
+from eliczydlo.moduly.cit.dane_budynki import DaneBudynki
+from eliczydlo.moduly.cit.dane_zrodlo import DaneCertyfikatu, DaneWyplatyZrodlo
 from eliczydlo.moduly.cit.dane_uproszczenia_tp import DanePozyczkiTp, DaneUslugNiskiejWartosci
+from eliczydlo.moduly.cit.reguly_budynki import KODY_ODMOW as KODY_ODMOW_BUDYNKI
+from eliczydlo.moduly.cit.reguly_budynki import WYBORY as WYBORY_BUDYNKI
 from eliczydlo.moduly.cit.reguly_estonski_dochod import KODY_ODMOW as KODY_ODMOW_ESTONSKI_DOCHOD
 from eliczydlo.moduly.cit.reguly_estonski_dochod import WYBORY as WYBORY_ESTONSKI_DOCHOD
 from eliczydlo.moduly.cit.reguly_estonski_kapital import KODY_ODMOW as KODY_ODMOW_ESTONSKI_KAPITAL
 from eliczydlo.moduly.cit.reguly_estonski_kapital import WYBORY as WYBORY_ESTONSKI_KAPITAL
 from eliczydlo.moduly.cit.reguly_estonski_prawo import KODY_ODMOW as KODY_ODMOW_ESTONSKI_PRAWO
 from eliczydlo.moduly.cit.reguly_estonski_prawo import WYBORY as WYBORY_ESTONSKI_PRAWO
+from eliczydlo.moduly.cit.reguly_estonski_przejscie import KODY_ODMOW as KODY_ODMOW_ESTONSKI_PRZEJSCIE
+from eliczydlo.moduly.cit.reguly_estonski_przejscie import WYBORY as WYBORY_ESTONSKI_PRZEJSCIE
+from eliczydlo.moduly.cit.reguly_estonski_ryczalt import KODY_ODMOW as KODY_ODMOW_ESTONSKI_RYCZALT
+from eliczydlo.moduly.cit.reguly_estonski_ryczalt import WYBORY as WYBORY_ESTONSKI_RYCZALT
 from eliczydlo.moduly.cit.reguly_estonski_terminy import WYBORY as WYBORY_ESTONSKI_TERMIN
 from eliczydlo.moduly.cit.reguly_estonski_warunki import KODY_ODMOW as KODY_ODMOW_ESTONSKI_WARUNKI
 from eliczydlo.moduly.cit.reguly_estonski_warunki import WYBORY as WYBORY_ESTONSKI_WARUNKI
@@ -56,13 +73,19 @@ from eliczydlo.moduly.cit.reguly_stawka import WYBORY as WYBORY_STAWKA
 from eliczydlo.moduly.cit.reguly_uproszczenia_tp import WYBOR_POZYCZKI, WYBOR_USLUGI
 from eliczydlo.moduly.cit.reguly_wartosc_poczatkowa import KODY_ODMOW as KODY_ODMOW_WARTOSC
 from eliczydlo.moduly.cit.reguly_wartosc_poczatkowa import WYBORY as WYBORY_WARTOSC
+from eliczydlo.moduly.cit.reguly_amortyzacja import KODY_ODMOW as KODY_ODMOW_ODPIS
+from eliczydlo.moduly.cit.reguly_amortyzacja import WYBORY as WYBORY_ODPIS
 from eliczydlo.moduly.cit.reguly_stawki_amortyzacji import KODY_ODMOW as KODY_ODMOW_AMORTYZACJA
 from eliczydlo.moduly.cit.reguly_stawki_amortyzacji import WYBORY as WYBORY_AMORTYZACJA
+from eliczydlo.moduly.cit.reguly_darowizny import KODY_ODMOW as KODY_ODMOW_DAROWIZNY
+from eliczydlo.moduly.cit.reguly_darowizny import WYBORY as WYBORY_DAROWIZN
 from eliczydlo.moduly.cit.reguly_roznice import KODY_ODMOW as KODY_ODMOW_ROZNICE
 from eliczydlo.moduly.cit.reguly_roznice import WYBORY as WYBORY_ROZNICE
 from eliczydlo.moduly.cit.reguly_samochody import KODY_ODMOW as KODY_ODMOW_SAMOCHOD
 from eliczydlo.moduly.cit.reguly_samochody import WYBORY as WYBORY_SAMOCHOD
 from eliczydlo.moduly.cit.reguly_zeznanie import WYBORY as WYBORY_ZEZNANIE
+from eliczydlo.moduly.cit.reguly_zrodlo import KODY_ODMOW as KODY_ODMOW_ZRODLA
+from eliczydlo.moduly.cit.reguly_zrodlo import WYBORY_ZRODLA
 from eliczydlo.silnik.wybor import Wybor
 
 WYBORY: tuple[
@@ -83,6 +106,9 @@ WYBORY: tuple[
     | Wybor[DaneWydatku]
     | Wybor[DaneZmianyWartosci]
     | Wybor[DaneNieujawnionych]
+    | Wybor[DaneStawki]
+    | Wybor[DaneRyczaltu]
+    | Wybor[DaneRozdysponowania]
     | Wybor[DaneTerminuZeznania]
     | Wybor[DaneMalyPodatnik]
     | Wybor[DaneStawka]
@@ -104,7 +130,17 @@ WYBORY: tuple[
     | Wybor[DaneOswiadczeniaWspolnika]
     | Wybor[DaneKwalifikacjiCit]
     | Wybor[DaneWartosciCit]
-    | Wybor[DaneUlepszeniaCit], ...
+    | Wybor[DaneUlepszeniaCit]
+    | Wybor[DaneOdpisuCit]
+    | Wybor[DanePrzejscia]
+    | Wybor[DaneZaplatyPrzejscia]
+    | Wybor[DaneStratyPrzedRyczaltem]
+    | Wybor[DanePoWyjsciu]
+    | Wybor[DaneBudynki]
+    | Wybor[DaneWyplatyZrodlo]
+    | Wybor[DaneCertyfikatu]
+    | Wybor[DaneDarowizn]
+    | Wybor[DaneDarowiznOtrzymanych], ...
 ] = (
     WYBOR_USLUGI,
     WYBOR_POZYCZKI,
@@ -114,12 +150,18 @@ WYBORY: tuple[
     *WYBORY_ESTONSKI_KAPITAL,
     *WYBORY_ESTONSKI_WARUNKI,
     *WYBORY_ESTONSKI_PRAWO,
+    *WYBORY_ESTONSKI_PRZEJSCIE,
+    *WYBORY_ESTONSKI_RYCZALT,
     *WYBORY_ZEZNANIE,
     *WYBORY_STAWKA,
     *WYBORY_AMORTYZACJA,
+    *WYBORY_ODPIS,
     *WYBORY_WARTOSC,
     *WYBORY_ROZNICE,
     *WYBORY_SAMOCHOD,
+    *WYBORY_BUDYNKI,
+    *WYBORY_ZRODLA,
+    *WYBORY_DAROWIZN,
 )
 
 # Odmowy uproszczeń cen transferowych zapisane są w regułach, więc ich kody trzymamy razem z nimi.
@@ -130,11 +172,17 @@ KODY_ODMOW: tuple[str, ...] = (
     "cit.tp_pozyczka_brak_stopy",
     *KODY_ODMOW_ROK,
     *KODY_ODMOW_AMORTYZACJA,
+    *KODY_ODMOW_ODPIS,
     *KODY_ODMOW_WARTOSC,
     *KODY_ODMOW_STAWKA,
     *KODY_ODMOW_ESTONSKI_DOCHOD,
     *KODY_ODMOW_ESTONSKI_KAPITAL,
     *KODY_ODMOW_ESTONSKI_WARUNKI,
     *KODY_ODMOW_ESTONSKI_PRAWO,
+    *KODY_ODMOW_ESTONSKI_PRZEJSCIE,
+    *KODY_ODMOW_ESTONSKI_RYCZALT,
     *KODY_ODMOW_SAMOCHOD,
+    *KODY_ODMOW_BUDYNKI,
+    *KODY_ODMOW_ZRODLA,
+    *KODY_ODMOW_DAROWIZNY,
 )

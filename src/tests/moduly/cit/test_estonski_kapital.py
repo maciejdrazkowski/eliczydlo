@@ -19,9 +19,11 @@ from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.slad import Obliczenie
 
 SPOLKA_ESTONSKA = Cechy(Forma.SPOLKA_ZOO, Ksiega.KSIEGI_RACHUNKOWE, Opodatkowanie.CIT_ESTONSKI, StatusVat.CZYNNY)
-JDG = Cechy(Forma.JDG, Ksiega.KPIR, Opodatkowanie.SKALA, StatusVat.ZWOLNIONY)
-SPOLKA_CYWILNA = Cechy(Forma.SPOLKA_CYWILNA, Ksiega.KPIR, Opodatkowanie.U_WSPOLNIKOW, StatusVat.CZYNNY)
+JDG = Cechy(Forma.JDG, Ksiega.KPIR, Opodatkowanie.LINIOWY, StatusVat.CZYNNY)
+SPOLKA_CYWILNA = Cechy(Forma.SPOLKA_CYWILNA, Ksiega.KPIR, Opodatkowanie.U_WSPOLNIKOW, StatusVat.ZWOLNIONY)
 
+# Wybór ocenia się na stan z 31.12.2026 r., czyli przed wejściem w życie zmian z 1.01.2027 r.
+NA_DZIEN_WYBORU = date(2026, 12, 31)
 # Stan kapitału liczy się na koniec 2028 r.
 NA_DZIEN_KAPITALU = date(2028, 12, 31)
 
@@ -31,7 +33,7 @@ def _pierwszy_rok(dane: DanePierwszegoRoku, cechy: Cechy = SPOLKA_ESTONSKA) -> O
         WYBOR_ESTONSKI_PIERWSZY_ROK,
         dane,
         cechy=cechy,
-        na_dzien=dane.pierwszy_dzien,
+        na_dzien=NA_DZIEN_WYBORU,
         przepisy=wczytaj_przepisy(),
     )
 
@@ -80,8 +82,9 @@ def _rok_kapitalu(
 
 
 # Dwa lata sprzed ryczałtu i dwa lata ryczałtu, z pokryciem straty i zyskiem na kapitałach.
+# Strata 8 000 zł jest pokryta w całości: 3 000 zł wcześniej i 5 000 zł z zysku 2027 r., więc niepokryte są 0 zł.
 LATA_001 = (
-    _rok_kapitalu(date(2025, 12, 31), False, -8000, strata_pokryta=3000),
+    _rok_kapitalu(date(2025, 12, 31), False, -8000, strata_pokryta=8000),
     _rok_kapitalu(date(2026, 12, 31), False, 50000, wyplacono=10000, na_kapitaly=15000),
     _rok_kapitalu(date(2027, 12, 31), True, 80000, wyplacono=30000, pokrycie_sprzed=5000, na_kapitaly=20000),
     _rok_kapitalu(date(2028, 12, 31), True, -12000),
@@ -91,7 +94,7 @@ KAPITAL_001 = DaneKapitalu(lata=LATA_001, rozdysponowane_po_ryczalcie=Decimal(0)
 WYNIK_001 = {
     "zyski_niepodzielone_sprzed": Decimal(25000),
     "zyski_na_kapitalach_sprzed": Decimal(15000),
-    "straty_niepokryte_sprzed": Decimal(5000),
+    "straty_niepokryte_sprzed": Decimal(0),
     "zyski_niepodzielone_ryczaltu": Decimal(25000),
     "zyski_na_kapitalach_ryczaltu": Decimal(20000),
     "straty_niepokryte_ryczaltu": Decimal(12000),
@@ -171,6 +174,21 @@ def test_kapital_001_wszystkie_klucze_z_przykladu() -> None:
     assert _kwoty(obliczenie, tuple(WYNIK_001)) == WYNIK_001
 
 
+# Wypłata równa zyskowi nie zostawia nic do rozdysponowania, więc wszystkie kwoty wychodzą zerem.
+WYNIK_002 = {
+    "zyski_niepodzielone_sprzed": Decimal(0),
+    "zyski_na_kapitalach_sprzed": Decimal(0),
+    "straty_niepokryte_sprzed": Decimal(0),
+    "zyski_niepodzielone_ryczaltu": Decimal(0),
+    "zyski_na_kapitalach_ryczaltu": Decimal(0),
+    "straty_niepokryte_ryczaltu": Decimal(0),
+    "dochod_z_zysku_netto": Decimal(0),
+}
+
+# Jeden złoty zysku po wypłacie zostaje niepodzielony i jest dochodem z zysku netto.
+WYNIK_004 = {**WYNIK_002, "zyski_niepodzielone_ryczaltu": Decimal(1), "dochod_z_zysku_netto": Decimal(1)}
+
+
 @pytest.mark.parametrize(
     ("dane", "oczekiwane"),
     [
@@ -182,20 +200,20 @@ def test_kapital_001_wszystkie_klucze_z_przykladu() -> None:
         pytest.param(
             DaneKapitalu(lata=(_rok_kapitalu(date(2027, 12, 31), True, 80000, wyplacono=80000),),
                          rozdysponowane_po_ryczalcie=Decimal(0)),
-            {"dochod_z_zysku_netto": Decimal(0)},
+            WYNIK_002,
             id="002",
+        ),
+        pytest.param(
+            DaneKapitalu(lata=(_rok_kapitalu(date(2027, 12, 31), True, 80000, wyplacono=79999),),
+                         rozdysponowane_po_ryczalcie=Decimal(0)),
+            WYNIK_004,
+            id="004",
         ),
     ],
 )
 def test_kapital_z_przykladu(dane: DaneKapitalu, oczekiwane: dict[str, Decimal]) -> None:
     obliczenie = _kapital(dane)
     assert _kwoty(obliczenie, tuple(oczekiwane)) == oczekiwane
-
-
-def test_kapital_004_dochod_z_wyplaty_79999() -> None:
-    dane = DaneKapitalu(lata=(_rok_kapitalu(date(2027, 12, 31), True, 80000, wyplacono=79999),),
-                        rozdysponowane_po_ryczalcie=Decimal(0))
-    assert _kwoty(_kapital(dane), ("dochod_z_zysku_netto",)) == {"dochod_z_zysku_netto": Decimal(1)}
 
 
 def test_kapital_003_wyplata_ponad_zysk_to_odmowa_z_polem_wyplaty() -> None:

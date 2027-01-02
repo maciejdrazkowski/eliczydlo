@@ -161,6 +161,14 @@ PIT_27G_2 = Podstawa("DU/1991/350", "art. 27g ust. 2")
 U_4_1_11 = Podstawa("DU/1998/930", "art. 4 ust. 1 pkt 11")
 U_12_3 = Podstawa("DU/1998/930", "art. 12 ust. 3")
 
+# Okres rozliczenia: limit kwartalnych wpłat (ust. 1b), terminy wpłat (ust. 1 i 1a) i po zawieszeniu (ust. 1g do 1i).
+RYCZ_21_1 = Podstawa("DU/1998/930", "art. 21 ust. 1")
+RYCZ_21_1A = Podstawa("DU/1998/930", "art. 21 ust. 1a")
+RYCZ_21_1B = Podstawa("DU/1998/930", "art. 21 ust. 1b")
+RYCZ_21_1G = Podstawa("DU/1998/930", "art. 21 ust. 1g")
+RYCZ_21_1H = Podstawa("DU/1998/930", "art. 21 ust. 1h")
+RYCZ_21_1I = Podstawa("DU/1998/930", "art. 21 ust. 1i pkt 1")
+
 
 def odmowa_miesiace_otwarte(miesiace: tuple[Okres, ...]) -> Odmowa:
     lista = ", ".join(f"{miesiac.od.month:02d}.{miesiac.od.year}" for miesiac in miesiace)

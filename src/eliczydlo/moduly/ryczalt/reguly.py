@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Never
 
-from eliczydlo.moduly.ryczalt import reguly_odliczenia, reguly_zagranica, reguly_zatory, reguly_zwolnienie
+from eliczydlo.moduly.ryczalt import reguly_odliczenia, reguly_okres, reguly_zagranica, reguly_zatory, reguly_zwolnienie
 from eliczydlo.moduly.ryczalt.reguly_oswiadczenia import TERMIN_OSWIADCZENIA
 from eliczydlo.moduly.ryczalt.reguly_prawo import PRAWO_DO_RYCZALTU, UTRATA_RYCZALTU
 from eliczydlo.moduly.ryczalt.reguly_przychod import RZETELNOSC, TERMIN_WPISU, ZMNIEJSZENIE_PRZYCHODU
@@ -18,6 +18,9 @@ from eliczydlo.silnik.wybor import Wybor
 
 WYBORY: tuple[Wybor[Never], ...] = (
     reguly_odliczenia.ODLICZENIA,
+    reguly_okres.PRAWO_DO_KWARTALU,
+    reguly_okres.ZA_OKRES,
+    reguly_okres.TERMIN_WPLATY,
     STAWKA_PRZYCHODU,
     PRAWO_DO_RYCZALTU,
     UTRATA_RYCZALTU,
@@ -41,6 +44,7 @@ WYBORY: tuple[Wybor[Never], ...] = (
 # Kody odmów z wierszy `Brak` dochodzą same w spisie, więc tu są tylko odmowy reguł.
 KODY_ODMOW: tuple[str, ...] = (
     *reguly_odliczenia.KODY_ODMOW,
+    *reguly_okres.KODY_ODMOW,
     *reguly_zatory.KODY_ODMOW,
     *reguly_zagranica.KODY_ODMOW,
     "ryczalt.brak_pierwszego_przychodu",

@@ -129,7 +129,8 @@ def test_usluga_trzy_zakupy_daja_jedna_pozycje_300_zl_do_7_kwietnia(k: Kontekst)
     assert zobowiazanie.termin.dzien == date(2027, 4, 7)
     assert zobowiazanie.encja == "pcc_deklaracja_zbiorcza"
     assert zobowiazanie.encja_id == "2027-03"
-    assert zobowiazanie.zostalo is None
+    # Bez wpłat i bez deklaracji cała suma podatków zostaje do zapłaty.
+    assert zobowiazanie.zostalo == Decimal("300")
     assert zobowiazanie.zalatwiono is None
 
 

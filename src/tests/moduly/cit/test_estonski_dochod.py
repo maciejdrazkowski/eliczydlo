@@ -241,6 +241,13 @@ def test_podzial_ponad_zysk_odmawia_przy_wyplacie() -> None:
     assert blad.value.pole == "do_wyplaty"
 
 
+def test_zysk_na_kapitalach_wchodzi_do_sumy_podzialu() -> None:
+    # Zysk na kapitały jest w `juz_podzielone`, więc 41 000 i wypłata 60 000 przekraczają zysk 100 000.
+    with pytest.raises(Odmowa) as blad:
+        _dochod(WYBOR_PODZIAL, _podzial("60000", juz="41000", zysk="100000"), NA_31_12_2027)
+    assert blad.value.kod == "cit.estonski_podzial_ponad_zysk"
+
+
 def test_zaliczka_nie_pokrywa_strat_sprzed_ryczaltu() -> None:
     with pytest.raises(Odmowa) as blad:
         _dochod(WYBOR_PODZIAL, _podzial("40000", "1", zaliczka=True), NA_31_12_2027)
@@ -270,9 +277,19 @@ def test_wylaczony_ukryty_zysk_ma_dochod_zero() -> None:
     assert _dochod(WYBOR_UKRYTE_ZYSKI, dane, NA_31_12_2027) == Decimal("0")
 
 
-def test_nadwyzka_ceny_bez_wartosci_rynkowej_to_blad_programu() -> None:
-    with pytest.raises(ValueError):
-        _dochod(WYBOR_UKRYTE_ZYSKI, _swiadczenie(Swiadczenie.NADWYZKA_CENY, "10000"), NA_31_12_2027)
+@pytest.mark.parametrize(
+    ("dane", "pole"),
+    [
+        pytest.param(_swiadczenie(Swiadczenie.NADWYZKA_CENY, "10000"), "wartosc_rynkowa", id="nadwyzka_ceny"),
+        pytest.param(_swiadczenie(Swiadczenie.ZWROT_DOPLATY, "21000"), "kwota_wniesiona", id="zwrot_doplaty"),
+    ],
+)
+def test_brak_pola_potrzebnego_rodzajowi_odmawia(dane: DaneSwiadczenia, pole: str) -> None:
+    # Brak wartości potrzebnej do rodzaju świadczenia to odmowa z nazwą pola, a nie zero dochodu.
+    with pytest.raises(Odmowa) as blad:
+        _dochod(WYBOR_UKRYTE_ZYSKI, dane, NA_31_12_2027)
+    assert blad.value.kod == "cit.brak_odpowiedzi"
+    assert blad.value.pole == pole
 
 
 @pytest.mark.parametrize(("dane", "na_dzien", "oczekiwany"), WYNAGRODZENIE_PRZYKLADY)

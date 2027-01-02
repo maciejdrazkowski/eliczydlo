@@ -18,3 +18,6 @@ CREATE TABLE umowa_zwolnienie_art21 (
   CHECK ((rok_od IS NULL) = (rok_do IS NULL)),
   CHECK (rok_do IS NULL OR rok_do >= rok_od)
 ) STRICT;
+
+CREATE TRIGGER trg_umowa_zwolnienie_art21_usun BEFORE DELETE ON umowa_zwolnienie_art21
+BEGIN SELECT RAISE(ABORT, 'baza.zapis_nieusuwalny|Tego wpisu nie usuwa się.'); END;

@@ -47,38 +47,6 @@ wartosc = "14"
 podstawy = [{ eli = "DU/1974/141", jednostka = "art. 92 § 1 pkt 1" }, { eli = "DU/1974/141", jednostka = "art. 92 § 5" }]
 
 [[fakt]]
-klucz = "place.ppk_wplata_pracodawcy_stawka"
-nazwa = "Wpłata podstawowa PPK podmiotu zatrudniającego"
-jednostka = "ULAMEK"
-czytaj_na = "dzien_zdarzenia"
-odnawiane = "nie"
-gdzie_szukac = "art. 26 ust. 1 ustawy o pracowniczych planach kapitałowych (wpłata podstawowa podmiotu zatrudniającego, 1,5%)"
-
-# Stary rejestr: od 2019-01-01 do bez końca.
-[[fakt.wersja]]
-od = 2026-02-10
-od_rodzaj = "znany_od"
-odczytano_z = "DU/2026/192"
-wartosc = "0.015"
-podstawy = [{ eli = "DU/2018/2215", jednostka = "art. 26 ust. 1" }]
-
-[[fakt]]
-klucz = "place.ppk_wplata_uczestnika_stawka"
-nazwa = "Wpłata podstawowa PPK uczestnika"
-jednostka = "ULAMEK"
-czytaj_na = "dzien_zdarzenia"
-odnawiane = "nie"
-gdzie_szukac = "art. 27 ust. 1 ustawy o pracowniczych planach kapitałowych (wpłata podstawowa uczestnika, 2%)"
-
-# Stary rejestr: od 2019-01-01 do bez końca.
-[[fakt.wersja]]
-od = 2026-02-10
-od_rodzaj = "znany_od"
-odczytano_z = "DU/2026/192"
-wartosc = "0.02"
-podstawy = [{ eli = "DU/2018/2215", jednostka = "art. 27 ust. 1" }]
-
-[[fakt]]
 klucz = "place.zasilek_chorobowy_stopa"
 nazwa = "Stopa zasiłku chorobowego"
 jednostka = "ULAMEK"
@@ -397,6 +365,51 @@ wartosc = "2"
 podstawy = [{ eli = "DU/1999/636", jednostka = "art. 34" }]
 
 [[fakt]]
+klucz = "place.ekwiwalent_miesiace_zmienne"
+nazwa = "Miesiące, z których bierze się składniki zmienne do ekwiwalentu za urlop"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "§ 16 ust. 1 rozporządzenia o urlopach wypoczynkowych i ekwiwalencie (DU/1997/14)"
+
+[[fakt.wersja]]
+od = 1999-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1997/14", jednostka = "§ 16 ust. 1" }
+wartosc = "3"
+podstawy = [{ eli = "DU/1997/14", jednostka = "§ 16 ust. 1" }]
+
+[[fakt]]
+klucz = "place.ekwiwalent_miesiace_dluzsze"
+nazwa = "Miesiące, z których bierze się składniki za okresy dłuższe do ekwiwalentu za urlop"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "§ 17 ust. 1 rozporządzenia o urlopach wypoczynkowych i ekwiwalencie (DU/1997/14)"
+
+[[fakt.wersja]]
+od = 1999-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1997/14", jednostka = "§ 17 ust. 1" }
+wartosc = "12"
+podstawy = [{ eli = "DU/1997/14", jednostka = "§ 17 ust. 1" }]
+
+[[fakt]]
+klucz = "place.ekwiwalent_miesiace_roku"
+nazwa = "Miesiące w roku, przez które dzieli się dni pracy w ekwiwalencie za urlop"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "§ 19 ust. 2 rozporządzenia o urlopach wypoczynkowych i ekwiwalencie (DU/1997/14)"
+
+[[fakt.wersja]]
+od = 1999-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1997/14", jednostka = "§ 19 ust. 2" }
+wartosc = "12"
+podstawy = [{ eli = "DU/1997/14", jednostka = "§ 19 ust. 2" }]
+
+[[fakt]]
 klucz = "place.ekwiwalent_dzielnik"
 nazwa = "Dzielnik współczynnika ekwiwalentu za urlop"
 jednostka = "SZTUKI"
@@ -411,38 +424,6 @@ od_rodzaj = "przepis"
 od_podstawa = { eli = "DU/1997/14", jednostka = "§ 19 ust. 2" }
 wartosc = "12"
 podstawy = [{ eli = "DU/1997/14", jednostka = "§ 19 ust. 2" }]
-
-[[fakt]]
-klucz = "place.ppk_cykl_rezygnacji_lat"
-nazwa = "Długość cyklu do rezygnacji z PPK"
-jednostka = "LATA"
-czytaj_na = "dzien_zdarzenia"
-odnawiane = "nie"
-gdzie_szukac = "art. 23 ust. 5 ustawy o pracowniczych planach kapitałowych (co 4 lata)"
-
-# Stary rejestr: od 1999-01-01 do bez końca.
-[[fakt.wersja]]
-od = 2026-02-10
-od_rodzaj = "znany_od"
-odczytano_z = "DU/2026/192"
-wartosc = "4"
-podstawy = [{ eli = "DU/2018/2215", jednostka = "art. 23 ust. 5" }]
-
-[[fakt]]
-klucz = "place.ppk_rok_poczatku_cyklu"
-nazwa = "Rok początku cyklu PPK"
-jednostka = "SZTUKI"
-czytaj_na = "dzien_zdarzenia"
-odnawiane = "nie"
-gdzie_szukac = "art. 144 pkt 4 ustawy o pracowniczych planach kapitałowych (1 stycznia 2023 r.)"
-
-# Stary rejestr: od 1999-01-01 do bez końca.
-[[fakt.wersja]]
-od = 2026-02-10
-od_rodzaj = "znany_od"
-odczytano_z = "DU/2026/192"
-wartosc = "2023"
-podstawy = [{ eli = "DU/2018/2215", jednostka = "art. 144 pkt 4" }]
 
 [[fakt]]
 klucz = "place.student_wiek_do_ukonczenia"
@@ -477,9 +458,33 @@ wartosc = "10"
 podstawy = [{ eli = "DU/2002/1673", jednostka = "art. 28 ust. 2" }]
 
 [[termin]]
+klucz = "place.termin_ekwiwalentu_po_ustaniu"
+nazwa = "Termin wypłaty ekwiwalentu za urlop, liczony od dnia ustania stosunku pracy"
+gdzie_szukac = "art. 171 § 5 Kodeksu pracy (DU/1974/141), tekst DU/2026/1245"
+
+[[termin.wersja]]
+od = 2026-08-27
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1245"
+wzor = { typ = "po_dniach", liczba = 10 }
+przesuniecie = "POPRZEDNI_ROBOCZY"
+podstawy = [{ eli = "DU/1974/141", jednostka = "art. 171 § 5" }]
+
+[[termin]]
 klucz = "place.wynagrodzenie_termin_wyplaty_dnia"
 nazwa = "Termin wypłaty wynagrodzenia"
 gdzie_szukac = "art. 85 § 2 i § 3 Kodeksu pracy (do 10. dnia następnego miesiąca; gdy ten dzień jest dniem wolnym od pracy, wynagrodzenie wypłaca się w dniu poprzedzającym)"
+
+# Od 7.02.2025 art. 85 § 2 i 3 ma to samo brzmienie co w tekście DU/2026/1245 (tekst DU/2025/277 nie jest w akty.toml).
+[[termin.wersja]]
+od = 2025-02-07
+do = 2026-08-26
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1245"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 10 }
+przesuniecie = "POPRZEDNI_ROBOCZY"
+podstawy = [{ eli = "DU/1974/141", jednostka = "art. 85 § 2" }, { eli = "DU/1974/141", jednostka = "art. 85 § 3" }]
 
 # Stary rejestr: od 1999-01-01 do bez końca.
 [[termin.wersja]]
@@ -603,7 +608,7 @@ podstawy = [{ eli = "DU/1997/776", jednostka = "art. 2 pkt 4" }, { eli = "DU/199
 [[fakt]]
 klucz = "place.zfss_prog_etatow"
 nazwa = "Próg etatów uprawniający do ZFŚS"
-jednostka = "SZTUKI"
+jednostka = "ETATY"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
 gdzie_szukac = "art. 3 ust. 1 ustawy o ZFŚS (tekst jednolity DU/2024/288)"
@@ -684,19 +689,76 @@ od_podstawa = { eli = "MP/2026/232", jednostka = "poz. 232" }
 wartosc = "7848.60"
 podstawy = [{ eli = "DU/1994/163", jednostka = "art. 5 ust. 2" }, { eli = "DU/1994/163", jednostka = "art. 5 ust. 7" }, { eli = "MP/2026/232", jednostka = "poz. 232" }]
 
-[[termin]]
-klucz = "place.ppk_wplaty_dzien"
-nazwa = "Termin wpłaty PPK"
-gdzie_szukac = "art. 28 ust. 4 ustawy o pracowniczych planach kapitałowych (DU/2018/2215)"
+[[fakt]]
+klucz = "place.zfss_prog_zwiazek"
+nazwa = "Próg etatów, od którego wniosek związku tworzy fundusz"
+jednostka = "ETATY"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 3 ust. 1c ustawy o ZFŚS (tekst jednolity DU/2024/288)"
 
-# Stary rejestr: od nieznanego początku do bez końca.
-[[termin.wersja]]
-od = 2026-02-10
+[[fakt.wersja]]
+od = 2026-01-01
 od_rodzaj = "znany_od"
-odczytano_z = "DU/2026/192"
-wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 15 }
-przesuniecie = "NASTEPNY_ROBOCZY"
-podstawy = [{ eli = "DU/2018/2215", jednostka = "art. 28 ust. 4" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+odczytano_z = "DU/2024/288"
+wartosc = "20"
+podstawy = [{ eli = "DU/1994/163", jednostka = "art. 3 ust. 1c" }]
+
+[[fakt]]
+klucz = "place.zfss_odpis_szczegolny"
+nazwa = "Procent odpisu szczególnego na ZFŚS"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 5 ust. 3 ustawy o ZFŚS (tekst jednolity DU/2024/288)"
+
+[[fakt.wersja]]
+od = 2026-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/288"
+wartosc = "0.5"
+podstawy = [{ eli = "DU/1994/163", jednostka = "art. 5 ust. 3" }]
+
+[[fakt]]
+klucz = "place.zfss_zwiekszenie_niepelnosprawni"
+nazwa = "Procent zwiększenia ZFŚS na zatrudnionego z orzeczeniem o niepełnosprawności"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 5 ust. 4 ustawy o ZFŚS (tekst jednolity DU/2024/288)"
+
+[[fakt.wersja]]
+od = 2026-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/288"
+wartosc = "0.0625"
+podstawy = [{ eli = "DU/1994/163", jednostka = "art. 5 ust. 4" }]
+
+[[termin]]
+klucz = "place.termin_zfss_pierwsza"
+nazwa = "Termin pierwszej części odpisu na ZFŚS"
+gdzie_szukac = "art. 6 ust. 2 ustawy o ZFŚS (tekst jednolity DU/2024/288)"
+
+[[termin.wersja]]
+od = 2026-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/288"
+wzor = { typ = "data_roku", lat_po = 0, miesiac = 5, dzien = 31 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1994/163", jednostka = "art. 6 ust. 2" }]
+
+[[termin]]
+klucz = "place.termin_zfss_calosc"
+nazwa = "Termin całego odpisu na ZFŚS"
+gdzie_szukac = "art. 6 ust. 2 ustawy o ZFŚS (tekst jednolity DU/2024/288)"
+
+[[termin.wersja]]
+od = 2026-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/288"
+wzor = { typ = "data_roku", lat_po = 0, miesiac = 9, dzien = 30 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1994/163", jednostka = "art. 6 ust. 2" }]
 
 # N06-place-1-1: dane płacowe z tekstów ELI, wartości bez kodu i bez list z przeszłości.
 [[fakt]]
@@ -1121,7 +1183,7 @@ nazwa = "Liczba pracowników, od której pracodawca ma regulamin przeciwdziałan
 jednostka = "SZTUKI"
 czytaj_na = "dzien_zdarzenia"
 odnawiane = "nie"
-gdzie_szukac = "art. 94(3a) § 1 Kodeksu pracy w brzmieniu DU/2026/1046; tekst DU/2026/1046 nie jest w akty-eli"
+gdzie_szukac = "art. 94(3a) § 1 Kodeksu pracy w brzmieniu DU/2026/1046 art. 1"
 
 [[fakt.wersja]]
 od = 2026-11-05
@@ -1134,7 +1196,7 @@ podstawy = [{ eli = "DU/1974/141", jednostka = "art. 94(3a) § 1" }]
 [[termin]]
 klucz = "place.termin_regulamin_mobbing"
 nazwa = "Regulamin przeciwdziałania mobbingowi, liczony od 5.11.2026"
-gdzie_szukac = "DU/2026/1046 art. 4; tekst DU/2026/1046 nie jest w akty-eli"
+gdzie_szukac = "DU/2026/1046 art. 4: 6 miesięcy od dnia wejścia w życie"
 
 [[termin.wersja]]
 od = 2026-11-05
@@ -1172,4 +1234,396 @@ od_rodzaj = "wprowadzony"
 od_podstawa = { eli = "DU/2026/473", jednostka = "art. 20" }
 wzor = { typ = "po_miesiacach", liczba = 1 }
 przesuniecie = "NASTEPNY_ROBOCZY"
-podstawy = [{ eli = "DU/2026/473", jednostka = "art. 477(7b) § 1" }, { eli = "DU/2026/468", jednostka = "art. 165 § 1" }, { eli = "DU/2026/795", jednostka = "art. 115" }]
+podstawy = [{ eli = "DU/1964/296", jednostka = "art. 477(7b) § 1" }, { eli = "DU/1964/296", jednostka = "art. 165 § 1" }, { eli = "DU/1964/93", jednostka = "art. 115" }]
+
+# Podatek pobrany za miesiąc wpłaca się do 20. dnia następnego miesiąca, art. 42 ust. 1 PIT. Dzień wolny przesuwa termin.
+[[termin]]
+klucz = "place.termin_podatku_art42"
+nazwa = "Termin wpłaty podatku pobranego od wynagrodzeń i zasiłków"
+gdzie_szukac = "art. 42 ust. 1 ustawy o PIT (DU/1991/350) i art. 12 § 5 Ordynacji podatkowej (DU/1997/926)"
+
+[[termin.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 42 ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Roczna deklaracja PIT-4R za rok podatkowy, do końca stycznia następnego roku, art. 42 ust. 1a PIT.
+[[termin]]
+klucz = "place.termin_pit4r"
+nazwa = "Termin złożenia rocznej deklaracji PIT-4R"
+gdzie_szukac = "art. 42 ust. 1a ustawy o PIT (DU/1991/350): do końca stycznia roku następującego po roku podatkowym"
+
+[[termin.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = "ostatni" }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 42 ust. 1a" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Informacja PIT-11 dla urzędu skarbowego, do końca stycznia roku następującego po roku podatkowym, art. 42g ust. 1 pkt 1 PIT.
+[[termin]]
+klucz = "place.termin_pit11_urzad"
+nazwa = "Termin przesłania rocznych informacji PIT-11 do urzędu skarbowego"
+gdzie_szukac = "art. 42g ust. 1 pkt 1 ustawy o PIT (DU/1991/350): do końca stycznia roku następującego po roku podatkowym"
+
+[[termin.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = "ostatni" }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 42g ust. 1 pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Informacja PIT-11 dla podatnika, do końca lutego roku następującego po roku podatkowym, art. 42g ust. 1 pkt 2 PIT.
+[[termin]]
+klucz = "place.termin_pit11_podatnik"
+nazwa = "Termin przesłania rocznych informacji PIT-11 podatnikowi"
+gdzie_szukac = "art. 42g ust. 1 pkt 2 ustawy o PIT (DU/1991/350): do końca lutego roku następującego po roku podatkowym"
+
+[[termin.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 2, dzien = "ostatni" }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 42g ust. 1 pkt 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# Zryczałtowany podatek od usług wypłacanych osobom z zagranicy, stawka ustawowa.
+[[fakt]]
+klucz = "place.ryczalt_nierezydenta_stawka"
+nazwa = "Stawka ryczałtu dla osoby z zagranicy od usług i praw autorskich"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 29 ust. 1 pkt 1 ustawy o PIT (DU/1991/350): 20 % przychodu"
+
+# Tekst z DU/2025/163 ma tę samą treść co z DU/2026/592, więc jedna wersja obejmuje też początek 2026 r.
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "0.20"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 29 ust. 1 pkt 1" }]
+
+# Stawka dla dywidend wypłacanych osobom z zagranicy, art. 30a ust. 1 pkt 4 ustawy o PIT.
+[[fakt]]
+klucz = "place.ryczalt_30a_stawka"
+nazwa = "Stawka zryczałtowanego podatku od dywidend dla osoby z zagranicy"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 30a ust. 1 pkt 4 ustawy o PIT (DU/1991/350): 19 % dywidend i innych przychodów z udziału w zyskach osób prawnych"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.19"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30a ust. 1 pkt 4" }]
+
+# Próg wypłat na rzecz podmiotu powiązanego z zagranicy w roku podatkowym. Dywidend dla podatnika z art. 3 ust. 1 próg nie dotyczy.
+[[fakt]]
+klucz = "place.dywidenda_prog_nierezydenta"
+nazwa = "Próg wypłat na rzecz podmiotu powiązanego z zagranicy w roku podatkowym"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 41 ust. 12 ustawy o PIT (DU/1991/350): 2 000 000 zł łącznie w roku podatkowym płatnika na rzecz tego samego podatnika"
+
+[[fakt.wersja]]
+od = 2022-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2021/2105", jednostka = "art. 1" }
+wartosc = "2000000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 41 ust. 12" }, { eli = "DU/2021/2105", jednostka = "art. 1" }]
+
+# PPK: wartości z ustawy o PPK (DU/2018/2215) z tekstu DU/2026/192, stan od 2026-02-10. Tekstu DU/2024/427 nie ma w akty-eli, więc jego daty nie wpisuję.
+# Wpłata podstawowa pracodawcy 1,5 % wynagrodzenia, art. 26 ust. 1.
+[[fakt]]
+klucz = "place.ppk_wplata_pracodawcy"
+nazwa = "Wpłata podstawowa finansowana przez podmiot zatrudniający"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 26 ust. 1 ustawy o PPK (DU/2018/2215)"
+
+[[fakt.wersja]]
+od = 2026-02-10
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/192"
+wartosc = "0.015"
+podstawy = [{ eli = "DU/2018/2215", jednostka = "art. 26 ust. 1" }]
+
+# Wpłata dodatkowa pracodawcy do 2,5 % wynagrodzenia, art. 26 ust. 2.
+[[fakt]]
+klucz = "place.ppk_dodatkowa_pracodawcy_maks"
+nazwa = "Największa wpłata dodatkowa finansowana przez podmiot zatrudniający"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 26 ust. 2 ustawy o PPK (DU/2018/2215)"
+
+[[fakt.wersja]]
+od = 2026-02-10
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/192"
+wartosc = "0.025"
+podstawy = [{ eli = "DU/2018/2215", jednostka = "art. 26 ust. 2" }]
+
+# Wpłata podstawowa uczestnika 2 %, art. 27 ust. 1.
+[[fakt]]
+klucz = "place.ppk_wplata_uczestnika"
+nazwa = "Wpłata podstawowa finansowana przez uczestnika PPK"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 27 ust. 1 ustawy o PPK (DU/2018/2215)"
+
+[[fakt.wersja]]
+od = 2026-02-10
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/192"
+wartosc = "0.02"
+podstawy = [{ eli = "DU/2018/2215", jednostka = "art. 27 ust. 1" }]
+
+# Najniższa obniżona wpłata podstawowa uczestnika 0,5 %, art. 27 ust. 2.
+[[fakt]]
+klucz = "place.ppk_wplata_uczestnika_min"
+nazwa = "Najniższa wpłata podstawowa uczestnika przy wynagrodzeniu do 1,2 minimalnego"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 27 ust. 2 ustawy o PPK (DU/2018/2215)"
+
+[[fakt.wersja]]
+od = 2026-02-10
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/192"
+wartosc = "0.005"
+podstawy = [{ eli = "DU/2018/2215", jednostka = "art. 27 ust. 2" }]
+
+# Mnożnik minimalnego wynagrodzenia, od którego nie obniża się wpłaty podstawowej, art. 27 ust. 2.
+[[fakt]]
+klucz = "place.ppk_krotnosc_minimalnego"
+nazwa = "Wynagrodzenie, od którego wpłata podstawowa uczestnika nie może być obniżona, w krotności minimalnego"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 27 ust. 2 ustawy o PPK (DU/2018/2215)"
+
+[[fakt.wersja]]
+od = 2026-02-10
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/192"
+wartosc = "1.2"
+podstawy = [{ eli = "DU/2018/2215", jednostka = "art. 27 ust. 2" }]
+
+# Największa wpłata dodatkowa uczestnika 2 %, art. 27 ust. 3.
+[[fakt]]
+klucz = "place.ppk_dodatkowa_uczestnika_maks"
+nazwa = "Największa wpłata dodatkowa finansowana przez uczestnika PPK"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 27 ust. 3 ustawy o PPK (DU/2018/2215)"
+
+[[fakt.wersja]]
+od = 2026-02-10
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/192"
+wartosc = "0.02"
+podstawy = [{ eli = "DU/2018/2215", jednostka = "art. 27 ust. 3" }]
+
+# Wiek, od którego osoba jest osobą zatrudnioną, art. 2 ust. 1 pkt 18 ustawy o PPK (pkt 33 nie jest sprawdzony).
+[[fakt]]
+klucz = "place.ppk_wiek_od"
+nazwa = "Wiek, od którego osoba zatrudniona może być uczestnikiem PPK"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 2 ust. 1 pkt 18 ustawy o PPK (DU/2018/2215)"
+
+[[fakt.wersja]]
+od = 2026-02-10
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/192"
+wartosc = "18"
+podstawy = [{ eli = "DU/2018/2215", jednostka = "art. 2 ust. 1 pkt 18" }]
+
+# Wiek, od którego umowa o prowadzenie PPK wymaga wniosku, art. 15 ust. 2 ustawy o PPK.
+[[fakt]]
+klucz = "place.ppk_wiek_wniosku"
+nazwa = "Wiek, od którego umowa o prowadzenie PPK wymaga wniosku osoby zatrudnionej"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 15 ust. 2 ustawy o PPK (DU/2018/2215)"
+
+[[fakt.wersja]]
+od = 2026-02-10
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/192"
+wartosc = "55"
+podstawy = [{ eli = "DU/2018/2215", jednostka = "art. 15 ust. 2" }]
+
+# Wiek, od którego nie zawiera się umowy o prowadzenie PPK, art. 15 ust. 1 ustawy o PPK.
+[[fakt]]
+klucz = "place.ppk_wiek_konca"
+nazwa = "Wiek, od którego nie zawiera się umowy o prowadzenie PPK"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 15 ust. 1 ustawy o PPK (DU/2018/2215)"
+
+[[fakt.wersja]]
+od = 2026-02-10
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/192"
+wartosc = "70"
+podstawy = [{ eli = "DU/2018/2215", jednostka = "art. 15 ust. 1" }]
+
+# Okres zatrudnienia, po którym trzeba zawrzeć umowę o prowadzenie PPK, art. 16 ust. 1 ustawy o PPK.
+[[fakt]]
+klucz = "place.ppk_okres_zatrudnienia"
+nazwa = "Okres zatrudnienia, po którym trzeba zawrzeć umowę o prowadzenie PPK"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 16 ust. 1 ustawy o PPK (DU/2018/2215)"
+
+[[fakt.wersja]]
+od = 2026-02-10
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/192"
+wartosc = "3"
+podstawy = [{ eli = "DU/2018/2215", jednostka = "art. 16 ust. 1" }]
+
+# Cykl ponownych wpłat: co 4 lata od 1 kwietnia, art. 23 ust. 5 i 6 ustawy o PPK.
+[[fakt]]
+klucz = "place.ppk_cykl"
+nazwa = "Długość cyklu ponownych wpłat w latach"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 23 ust. 5 i 6 ustawy o PPK (DU/2018/2215)"
+
+[[fakt.wersja]]
+od = 2026-02-10
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/192"
+wartosc = "4"
+podstawy = [{ eli = "DU/2018/2215", jednostka = "art. 23 ust. 5" }, { eli = "DU/2018/2215", jednostka = "art. 23 ust. 6" }]
+
+# Ponowne wpłaty od 1 kwietnia cyklu, którego pierwszy rok to rok wejścia w życie art. 23 ust. 5 i 6, 2023 r.
+[[okres]]
+klucz = "place.ppk_ponowny_zapis"
+nazwa = "Ponowne wpłaty za uczestnika, który zrezygnował, od 1 kwietnia cyklu"
+gdzie_szukac = "art. 23 ust. 5 i 6 ustawy o PPK (DU/2018/2215) oraz art. 144 pkt 4 tej ustawy"
+
+[[okres.wersja]]
+od = 2023-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2018/2215", jednostka = "art. 144 pkt 4" }
+podstawy = [{ eli = "DU/2018/2215", jednostka = "art. 23 ust. 5" }, { eli = "DU/2018/2215", jednostka = "art. 23 ust. 6" }]
+
+# Termin zawarcia umowy o prowadzenie PPK: 10. dzień miesiąca po upływie 3 miesięcy zatrudnienia, art. 16 ust. 1.
+[[termin]]
+klucz = "place.termin_umowa_prowadzenie_ppk"
+nazwa = "Termin zawarcia umowy o prowadzenie PPK"
+gdzie_szukac = "art. 16 ust. 1 ustawy o PPK (DU/2018/2215)"
+
+[[termin.wersja]]
+od = 2026-02-10
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/192"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 10 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2018/2215", jednostka = "art. 16 ust. 1" }]
+
+# Termin zawarcia umowy o zarządzanie PPK: 10 dni roboczych przed terminem umowy o prowadzenie, art. 8 ust. 1.
+[[termin]]
+klucz = "place.termin_umowa_zarzadzanie_ppk"
+nazwa = "Termin zawarcia umowy o zarządzanie PPK"
+gdzie_szukac = "art. 8 ust. 1 ustawy o PPK (DU/2018/2215)"
+
+[[termin.wersja]]
+od = 2026-02-10
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/192"
+wzor = { typ = "przed_dniach_roboczych", liczba = 10 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2018/2215", jednostka = "art. 8 ust. 1" }]
+
+# Wpłaty PPK do 15. dnia miesiąca następującego po miesiącu wypłaty, art. 28 ust. 1 i 4.
+[[termin]]
+klucz = "place.termin_wplaty_ppk"
+nazwa = "Termin wpłaty PPK za wypłatę"
+gdzie_szukac = "art. 28 ust. 1 i 4 ustawy o PPK (DU/2018/2215)"
+
+[[termin.wersja]]
+od = 2026-02-10
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/192"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 15 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2018/2215", jednostka = "art. 28 ust. 4" }]
+
+# Informacja o ponownych wpłatach do ostatniego dnia lutego roku cyklu, art. 23 ust. 5.
+[[termin]]
+klucz = "place.termin_informacji_ppk"
+nazwa = "Termin informacji o ponownych wpłatach PPK, ostatni dzień lutego roku cyklu"
+gdzie_szukac = "art. 23 ust. 5 ustawy o PPK (DU/2018/2215)"
+
+[[termin.wersja]]
+od = 2026-02-10
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/192"
+wzor = { typ = "data_roku", lat_po = 0, miesiac = 2, dzien = "ostatni" }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2018/2215", jednostka = "art. 23 ust. 5" }]
+
+# Pracownik z art. 18 ust. 12 wyrejestrowany w 30 dni od ustania stosunku pracy, SUS art. 36 ust. 12. Dzień wolny przesuwa termin.
+[[termin]]
+klucz = "place.termin_wyrejestrowania_art18"
+nazwa = "Termin wyrejestrowania pracownika z art. 18 ust. 12 po ustaniu stosunku pracy"
+gdzie_szukac = "SUS art. 36 ust. 12 (DU/1998/887): 30 dni od dnia ustania stosunku pracy; przesunięcie: SUS art. 123 i KPA art. 57 § 4"
+
+[[termin.wersja]]
+od = 2026-10-04
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1474"
+wzor = { typ = "po_dniach", liczba = 30 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 36 ust. 12" }, { eli = "DU/1998/887", jednostka = "art. 123" }, { eli = "DU/1960/168", jednostka = "art. 57 § 4" }]
+
+# Umowa o dzieło zgłaszana do ZUS w 7 dni od zawarcia, SUS art. 36 ust. 17. Dzień wolny przesuwa termin.
+[[termin]]
+klucz = "place.termin_rud"
+nazwa = "Termin zgłoszenia umowy o dzieło do ZUS (RUD)"
+gdzie_szukac = "SUS art. 36 ust. 17 (DU/1998/887): 7 dni od dnia zawarcia umowy; przesunięcie: SUS art. 123 i KPA art. 57 § 4"
+
+[[termin.wersja]]
+od = 2026-10-04
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1474"
+wzor = { typ = "po_dniach", liczba = 7 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 36 ust. 17" }, { eli = "DU/1998/887", jednostka = "art. 123" }, { eli = "DU/1960/168", jednostka = "art. 57 § 4" }]
+
+# Zgłoszenie po ostatecznej decyzji PIP o istnieniu stosunku pracy: 7 dni, SUS art. 36 ust. 4e. Dzień wolny przesuwa termin.
+[[termin]]
+klucz = "place.termin_zgloszenia_po_decyzji_pip"
+nazwa = "Termin zgłoszenia do ZUS po ostatecznej decyzji PIP o stosunku pracy"
+gdzie_szukac = "SUS art. 36 ust. 4e (DU/1998/887): 7 dni od dnia, w którym decyzja stała się ostateczna, a przy odwołaniu do sądu od prawomocności orzeczenia; przesunięcie: SUS art. 123 i KPA art. 57 § 4"
+
+[[termin.wersja]]
+od = 2026-10-04
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1474"
+wzor = { typ = "po_dniach", liczba = 7 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 36 ust. 4e" }, { eli = "DU/1998/887", jednostka = "art. 123" }, { eli = "DU/1960/168", jednostka = "art. 57 § 4" }]

@@ -4,12 +4,27 @@ from __future__ import annotations
 
 from typing import Never
 
+from eliczydlo.moduly.place.reguly_ekwiwalent import (
+    WYBOR_EKWIWALENTU,
+    WYBOR_TERMIN_EKWIWALENTU,
+    WYBOR_TERMIN_WYPLATY,
+)
 from eliczydlo.moduly.place.reguly_fundusze import WYBOR_FUNDUSZY
 from eliczydlo.moduly.place.reguly_kadry import WYBOR_BADAN, WYBOR_REGULAMINOW
+from eliczydlo.moduly.place.reguly_nierezydent import WYBOR_DYWIDENDY_NIEREZYDENTA, WYBOR_RYCZALTU_NIEREZYDENTA
+from eliczydlo.moduly.place.reguly_platnik import (
+    WYBOR_PLATNIKA_ZASILKOW,
+    WYBOR_TERMINU_PODATKU,
+    WYBOR_WYNAGRODZENIA_PLATNIKA,
+)
 from eliczydlo.moduly.place.reguly_pozycja import WYBOR_MINIMUM_GODZINOWE, WYBOR_MINIMUM_MIESIECZNE, WYBOR_POZYCJI
+from eliczydlo.moduly.place.reguly_ppk import WYBOR_STANU_PPK, WYBOR_UMOWY_PPK, WYBOR_WPLAT_PPK
+from eliczydlo.moduly.place.reguly_przychod import WYBOR_KOSZTOW, WYBOR_SAMOCHODU, WYBOR_ZWOLNIENIA_ART21
 from eliczydlo.moduly.place.reguly_skladki import SKLADKI_SPOLECZNE
 from eliczydlo.moduly.place.reguly_student import WYBOR_STUDENTA
+from eliczydlo.moduly.place.reguly_terminy_zgloszen import WYBOR_TERMIN_ZGLOSZENIA_SZCZEGOLNY
 from eliczydlo.moduly.place.reguly_tytul import WYBOR_TYTULU
+from eliczydlo.moduly.place.reguly_zfss import WYBOR_ZFSS
 from eliczydlo.silnik.wybor import Wybor
 
 KODY_ODMOW: tuple[str, ...] = (
@@ -38,6 +53,36 @@ KODY_ODMOW: tuple[str, ...] = (
     "place.zwolnienie_rok_brak",
     "place.zwolnienie_dane",
     "place.brak_zwolnienia",
+    "place.samochod_dni",
+    "place.powrot_bez_roku",
+    "place.wyplata_przed_miesiacem",
+    "place.lista_nie_robocza",
+    "place.za_duzo_godzin",
+    "place.godziny_ewidencji_ujemne",
+    "place.brak_listy",
+    "place.brak_pozycji",
+    "place.liczba_ubezpieczonych_ujemna",
+    "place.brak_liczby_ubezpieczonych",
+    "place.kwota_ujemna",
+    "place.brak_certyfikatu",
+    "place.rezydent",
+    "place.dywidenda_brak_powiazania",
+    "place.ekwiwalent_godziny",
+    "place.brak_normy_dobowej",
+    "place.norma_dobowa_bledna",
+    "place.dni_pracy_bledne",
+    "place.kilka_list_roboczych",
+    "place.brak_dnia_wyplaty",
+    "place.lista_innego_miesiaca",
+    "place.ekwiwalent_brak",
+    "place.ppk_wysokosc",
+    "place.ppk_bez_umowy",
+    "place.ppk_brak_zdarzenia",
+    "place.ppk_cofniete",
+    "place.ppk_brak_podstawy",
+    "place.brak_terminu_skladek",
+    "place.zfss_sposob",
+    "place.zfss_bez_danych",
 )
 
 WYBORY: tuple[Wybor[Never], ...] = (
@@ -50,4 +95,20 @@ WYBORY: tuple[Wybor[Never], ...] = (
     WYBOR_MINIMUM_MIESIECZNE,
     WYBOR_REGULAMINOW,
     WYBOR_BADAN,
+    WYBOR_TERMINU_PODATKU,
+    WYBOR_PLATNIKA_ZASILKOW,
+    WYBOR_WYNAGRODZENIA_PLATNIKA,
+    WYBOR_RYCZALTU_NIEREZYDENTA,
+    WYBOR_UMOWY_PPK,
+    WYBOR_STANU_PPK,
+    WYBOR_WPLAT_PPK,
+    WYBOR_DYWIDENDY_NIEREZYDENTA,
+    WYBOR_EKWIWALENTU,
+    WYBOR_TERMIN_EKWIWALENTU,
+    WYBOR_TERMIN_WYPLATY,
+    WYBOR_TERMIN_ZGLOSZENIA_SZCZEGOLNY,
+    WYBOR_SAMOCHODU,
+    WYBOR_ZWOLNIENIA_ART21,
+    WYBOR_KOSZTOW,
+    WYBOR_ZFSS,
 )

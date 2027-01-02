@@ -1,0 +1,16 @@
+pytanie = "Ile wynosi wartość spisu z natury po pomniejszeniach z art. 22p i z tytułu niezapłaconych zakupów? Wynik jest w złotych z groszami. Stan liczy się na na_dzien z wydruku."
+dzien = "dzien_zdarzenia"
+
+[pola]
+wartosci = "wartości wycenionych pozycji spisu w złotych z groszami; lista, każda pozycja osobno"
+pomniejszenie_22p = "zmniejszenie kosztów albo zwiększenie przychodów z art. 22p przypadające na towary z tego spisu, podaje użytkownik, w złotych z groszami"
+pomniejszenie_niezaplacone = "koszty zakupu objętych spisem, których zobowiązanie nie zostało uregulowane, podaje użytkownik, w złotych z groszami"
+
+[kwoty]
+suma_pozycji = "suma wartości pozycji spisu"
+wartosc_spisu = "wartość spisu po obu pomniejszeniach"
+
+[ustalenia]
+
+[odmowy]
+"kpir.pomniejszenie_ponad_spis" = "pomniejszenia są większe niż suma wartości pozycji; pole wskazuje pomniejszenie z art. 22p"
