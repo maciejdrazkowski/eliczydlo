@@ -2217,6 +2217,13 @@ plik = "akty/DU-2003-1268/DU-2003-1268-T/tekst.txt"
 uwzglednione = []
 
 [[akt.tekst]]
+eli_tekstu = "DU/2025/420"
+rodzaj = "T"
+stan_prawny = 2025-04-01
+plik = "akty/DU-2003-1268/DU-2025-420-T/tekst.txt"
+uwzglednione = []
+
+[[akt.tekst]]
 eli_tekstu = "DU/2026/377"
 rodzaj = "T"
 stan_prawny = 2026-03-20
