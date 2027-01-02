@@ -1,6 +1,6 @@
-"""Podgląd i odnotowanie zgłoszenia ZUS: przykłady 3 do 7 z opisu kroku N06-place-2-17.
+"""Podgląd i odnotowanie zgłoszenia ZUS: przykłady 1 do 7 z opisu kroku N06-place-2-17.
 
-Daty i odmowy są przepisane z przykładów opisu, a nie liczone usługą. Osoba i firma są fikcyjne.
+Daty i odmowy są przepisane z przykładów opisu, a nie liczone usługą. Osoba, firma i NIP są fikcyjne.
 """
 
 from __future__ import annotations
@@ -13,15 +13,19 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.moduly.place.dane_kedu_zgloszenia import RodzajZgloszenia
+from eliczydlo.moduly.place.dane_kedu_zgloszenia import PrzygotujZgloszenie, RodzajZgloszenia
 from eliczydlo.moduly.place.dane_odnotowanie import CofnijOdnotowanie, OdnotujZgloszenie
 from eliczydlo.moduly.place.dane_umowa import DodajUmowe, Kup, RodzajUmowy
-from eliczydlo.moduly.place.usluga_odnotowanie import cofnij_odnotowanie, odnotuj_zgloszenie
+from eliczydlo.moduly.place.usluga_odnotowanie import cofnij_odnotowanie, odnotuj_zgloszenie, pokaz_zgloszenie
 from eliczydlo.moduly.place.usluga_umowy import dodaj_umowe
+from eliczydlo.moduly.rdzen import baza
 from eliczydlo.moduly.rdzen.baza_zlozenia import zlozenia_czynne
 from eliczydlo.moduly.rdzen.dane_osoba import Adres, Rola, ZapiszOsobe
+from eliczydlo.moduly.rdzen.dane_osoby import AdresZus, UzupelnijOsobe
 from eliczydlo.moduly.rdzen.dane_zlozenia import KanalZlozenia, StatusZlozenia
-from eliczydlo.moduly.rdzen.usluga_osoby import zapisz_osobe
+from eliczydlo.moduly.rdzen.usluga_firma import KLUCZ_NAZWY
+from eliczydlo.moduly.rdzen.usluga_osoby import uzupelnij_osobe, zapisz_osobe
+from eliczydlo.moduly.rdzen.usluga_zapisy import zmien_ustawienie
 from eliczydlo.moduly.rdzen.usluga_zlozenia import zlozenia
 from eliczydlo.moduly.zus.dane_kartoteka import Skladka
 from eliczydlo.przepisy.zbior import ZbiorPrzepisow, wczytaj
@@ -29,12 +33,18 @@ from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, OkresCech, Opoda
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno
+from eliczydlo.silnik.transakcja import transakcja
 from eliczydlo.silnik.zegar import WARSZAWA
 from tests.atrapy.kontekst import baza_testowa, kontekst_testowy
 
 JDG = Cechy(Forma.JDG, Ksiega.KPIR, Opodatkowanie.SKALA, StatusVat.CZYNNY)
 BRAK_ADRESU = Adres(None, None, None, None, None, None, None, None)
 WSZYSTKIE_SKLADKI = (Skladka.EMERYTALNE, Skladka.RENTOWE, Skladka.WYPADKOWE, Skladka.CHOROBOWE, Skladka.ZDROWOTNE)
+# Suma kontrolna i data urodzenia zgadzają się: 80 01 02 to 2 stycznia 1980.
+PESEL = "80010200007"
+DATA_URODZENIA = date(1980, 1, 2)
+NIP = "1234567890"
+ROZPOCZECIE_FIRMY = date(2024, 1, 1)
 
 
 @pytest.fixture(scope="module")
@@ -48,7 +58,7 @@ def k(tmp_path: Path, przepisy: ZbiorPrzepisow) -> Iterator[Kontekst]:
     firma = Firma(
         id="firma-testowa",
         nazwa="Firma testowa",
-        okresy=(OkresCech(okno=Okno(od=date(2024, 1, 1), do=None), cechy=JDG),),
+        okresy=(OkresCech(okno=Okno(od=ROZPOCZECIE_FIRMY, do=None), cechy=JDG),),
     )
     yield replace(kontekst_testowy(polaczenie), firma=firma, przepisy=przepisy)
     polaczenie.close()
@@ -61,6 +71,13 @@ def _odmowa(kod: str, wywolanie: Callable[[], object]) -> Odmowa:
     return blad.value
 
 
+def _firma(k: Kontekst) -> None:
+    # Podmiot z NIP i nazwą to to, co czyta `dane_firmy`; bez nich zgłoszenie nie ma płatnika.
+    with transakcja(k.conn):
+        baza.wstaw_podmiot(k.conn, NIP, ROZPOCZECIE_FIRMY, k.zegar.teraz())
+    zmien_ustawienie(k, KLUCZ_NAZWY, "Firma testowa", ROZPOCZECIE_FIRMY)
+
+
 def _osoba(k: Kontekst) -> int:
     return zapisz_osobe(
         k,
@@ -68,8 +85,8 @@ def _osoba(k: Kontekst) -> int:
             id=None,
             imie="Jan",
             nazwisko="Testowy",
-            pesel=None,
-            data_urodzenia=date(1980, 1, 1),
+            pesel=PESEL,
+            data_urodzenia=DATA_URODZENIA,
             kobieta=False,
             nip=None,
             rola=Rola.PRACOWNIK,
@@ -77,6 +94,31 @@ def _osoba(k: Kontekst) -> int:
             kod_urzedu_skarbowego=None,
         ),
     )
+
+
+def _karta_zus(k: Kontekst, osoba_id: int, obywatelstwo: str | None) -> None:
+    # Karta do ZUS bez obywatelstwa zostaje dla przykładu 2; pozostałe pola są wypełnione.
+    with transakcja(k.conn):
+        uzupelnij_osobe(
+            k,
+            UzupelnijOsobe(
+                osoba_id=osoba_id,
+                kod_zawodu="251201",
+                kod_oddzialu_nfz="103",
+                obywatelstwo=obywatelstwo,
+                zameldowanie=AdresZus(
+                    kod="00001",
+                    miejscowosc="Testowo",
+                    gmina=None,
+                    ulica="Fikcyjna",
+                    dom="1",
+                    lokal=None,
+                    telefon=None,
+                ),
+                korespondencja=None,
+                nazwisko_rodowe="Testowy",
+            ),
+        )
 
 
 def _umowa(k: Kontekst, osoba_id: int, od: date, do: date | None) -> int:
@@ -125,7 +167,50 @@ def _odnotowanie(
     )
 
 
-# Przykład 3: odnotowanie ZUA od dnia początku i ZWUA od dnia końca umowy daje po jednym złożeniu w kanale ZUS.
+def _podglad(umowa_id: int, rodzaj: RodzajZgloszenia) -> PrzygotujZgloszenie:
+    return PrzygotujZgloszenie(umowa_id=umowa_id, rodzaj=rodzaj, przyczyna=None, ustanie=None)
+
+
+# Przykład 1: podgląd ZUA z pełną kartą tekstem po polsku i bez zapisu w bazie.
+
+
+def test_przyklad_1_podglad_zua_tekst_bez_zapisu(k: Kontekst) -> None:
+    _firma(k)
+    osoba = _osoba(k)
+    _karta_zus(k, osoba, obywatelstwo="polskie")
+    umowa = _umowa(k, osoba, date(2027, 6, 1), None)
+    przed = zlozenia_czynne(k.conn)
+
+    tekst = pokaz_zgloszenie(k, _podglad(umowa, RodzajZgloszenia.ZUA))
+
+    pola = {pole.nazwa: pole.wartosc for pole in tekst.pola}
+    assert pola["NIP płatnika"] == NIP
+    assert pola["PESEL"] == PESEL
+    assert pola["Nazwisko"] == "Testowy"
+    assert pola["Imię"] == "JAN"
+    assert pola["Obywatelstwo"] == "polskie"
+    assert pola["Kod zawodu"] == "251201"
+    assert zlozenia_czynne(k.conn) == przed
+
+
+# Przykład 2: podgląd bez obywatelstwa odmawia z nazwą brakującego pola.
+
+
+def test_przyklad_2_podglad_bez_obywatelstwa_odmowa(k: Kontekst) -> None:
+    _firma(k)
+    osoba = _osoba(k)
+    _karta_zus(k, osoba, obywatelstwo=None)
+    umowa = _umowa(k, osoba, date(2027, 6, 1), None)
+
+    odmowa = _odmowa(
+        "place.zgloszenie_brak_danych",
+        lambda: pokaz_zgloszenie(k, _podglad(umowa, RodzajZgloszenia.ZUA)),
+    )
+
+    assert odmowa.pole == "obywatelstwo"
+
+
+# Przykład 3: ZUA od początku i ZWUA od końca tej samej umowy daje po jednym złożeniu w kanale ZUS.
 
 
 def test_przyklad_3_odnotowanie_zua_i_zwua_w_kanale_zus(k: Kontekst) -> None:

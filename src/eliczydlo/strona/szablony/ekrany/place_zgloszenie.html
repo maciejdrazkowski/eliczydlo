@@ -1,0 +1,23 @@
+{# Ekran zgłoszenia do ZUS: formularz podglądu, pod nim tekst zgłoszenia i formularz odnotowania. Tylko makra, bez własnego HTML i bez arytmetyki. #}
+{% extends "baza.html" %}
+{% from "skladniki.html" import naglowek, formularz, pary, akapit, komunikat, czesc with context %}
+{% block tytul %}{{ e.tytul }}{% endblock %}
+{% block tresc %}
+{% if e.komunikat %}{{ komunikat(e.komunikat) }}{% endif %}
+{{ naglowek(e.tytul, e.zdanie) }}
+{% call czesc("Podgląd zgłoszenia") %}
+{{ formularz(e.pokaz, podsumowanie=false) }}
+{% if e.podglad %}
+{{ akapit(e.podglad.tytul) }}
+{{ pary(e.podglad.pola) }}
+{% for u in e.podglad.uwagi %}{{ akapit(u) }}{% endfor %}
+{% elif e.podglad_odmowa %}
+{{ komunikat(e.podglad_odmowa) }}
+{% else %}
+{{ akapit(e.zdanie_bez_podgladu) }}
+{% endif %}
+{% endcall %}
+{% call czesc("Odnotowanie złożenia") %}
+{{ formularz(e.odnotuj, podsumowanie=false, braki=e.komunikat.pola if e.komunikat else ()) }}
+{% endcall %}
+{% endblock %}
