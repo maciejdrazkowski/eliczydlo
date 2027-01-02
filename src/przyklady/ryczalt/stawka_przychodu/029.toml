@@ -75,3 +75,15 @@ stawka = "0.055"
 [autor]
 sesja = "208-R1-PrzykladyRyczalt"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B168"
+dzien = 2027-01-02
+skrot = "d439726100a2e43f01b7c714fe04e7998a595c86dba556956562de1e837178f4"
+podstawy = ["DU/1998/930 art. 12 ust. 1 pkt 6"]
+rachunek = "P6: 100.00 x 0.055 (art. 12 ust. 1 pkt 6); bez limitu, nadwyzka 0.00"
+
+[sprawdzenie.wynik]
+"przychod_podstawowy" = "100.00"
+"przychod_nadwyzka" = "0.00"
+"stawka" = "0.055"

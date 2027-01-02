@@ -66,3 +66,18 @@ podstawy = []
 [autor]
 sesja = "636-636-R11-VatPrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B179"
+dzien = 2027-01-02
+skrot = "8a2e8f8760d29a0b4a7a09ca2528a91c7c7b2b27b3c27b3144c9f0b07669cd37"
+podstawy = ["DU/2004/535 art. 86 ust. 19a (brzmienie do 31.01.2026)"]
+rachunek = "Dawne brzmienie: brak dnia uzgodnienia albo spełnienia warunków, a od tego zależy okres"
+
+[sprawdzenie.odmowa]
+kod = "vat.brak_warunkow_korekty"
+pole = "warunki_spelniono"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2021/2076 art. 1 pkt 4 lit. a. Tylko drugi rachunek podaje: DU/2004/535 art. 86 ust. 19a (brzmienie do 31.01.2026)."

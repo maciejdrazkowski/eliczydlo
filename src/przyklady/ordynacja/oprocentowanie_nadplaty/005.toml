@@ -182,3 +182,24 @@ ponizej_progu = true
 [autor]
 sesja = "645-645-R13-OrdPitPrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B157"
+dzien = 2027-01-02
+skrot = "a6710d44d695fcd90edb14154e7766414f4272f5ea9b3161fbd4c6dc0a16f21d"
+podstawy = ["DU/1997/926 art. 56 § 1 i art. 56c", "DU/1997/926 art. 77 § 1 pkt 5 albo 5a", "DU/1997/926 art. 78 § 3 pkt 4 albo 4a", "DU/2021/67 § 1 (koszty upomnienia 16 zł)", "MP/2026/269 stawka 10.50%"]
+rachunek = "32.00 × (10.50%×93) / 365 = 0.8561095890 zł przed progiem; kwota ≤ 32 zł, więc oprocentowanie 0 (art. 78 § 2). Tytuł od 2026-03-31 do 2026-07-01 włącznie."
+
+[sprawdzenie.wynik]
+"oprocentowanie_surowe" = "0"
+"oprocentowanie" = "0"
+
+[sprawdzenie.ustalenia]
+"przysluguje" = true
+"termin_zwrotu" = 2026-06-30
+"od_dnia" = 2026-03-31
+"ponizej_progu" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1997/926 art. 12 § 3; DU/1997/926 art. 12 § 5; DU/1997/926 art. 73 § 2 pkt 1; DU/1997/926 art. 77 § 1 pkt 5; DU/1997/926 art. 78 § 2; DU/1997/926 art. 78 § 3 pkt 4; DU/1997/926 art. 78 § 4; DU/2021/67 § 1. Tylko drugi rachunek podaje: DU/1997/926 art. 56 § 1 i art. 56c; DU/1997/926 art. 77 § 1 pkt 5 albo 5a; DU/1997/926 art. 78 § 3 pkt 4 albo 4a; DU/2021/67 § 1 (koszty upomnienia 16 zł); MP/2026/269 stawka 10.50%."

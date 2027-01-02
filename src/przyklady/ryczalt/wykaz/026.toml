@@ -102,3 +102,18 @@ podstawy = [1]
 [autor]
 sesja = "517-P47-Ryczalt"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B170"
+dzien = 2027-01-02
+skrot = "e7888bf2220fc1069d77995e63a14c54c6526a4e0b8c217f31a00a637da72b27"
+podstawy = ["DU/1998/930 art. 15 ust. 1", "DU/2025/1294 § 8 ust. 1", "DU/1991/350 art. 22d ust. 1"]
+rachunek = "Przy NISKOCENNY brakuje wartości początkowej; to jedyna dana, której brak daje odmowę, bo od niej zależy próg 10 000 zł."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.wykaz_brak_danych"
+pole = "wartosc_poczatkowa"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 15 ust. 1; DU/2025/1294 § 8 ust. 1."

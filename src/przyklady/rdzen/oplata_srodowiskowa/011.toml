@@ -115,3 +115,20 @@ bez_wykazu = true
 [autor]
 sesja = "307-E27-RdzenA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B165"
+dzien = 2027-01-02
+skrot = "c749e6c05b3b3bce559684d8b2415daa73d60047fb4b0e159293b991d48b3389"
+podstawy = ["DU/2001/627 art. 289 ust. 1", "DU/2001/627 art. 285 ust. 2", "DU/2001/627 art. 286 ust. 1"]
+rachunek = "GAZY_I_PYLY 100.00 i SKLADOWANIE_ODPADOW 100.00: każdy rodzaj <= 100 -> brak opłaty (<= 800) i brak wykazu (art. 289 ust. 1 zd. 2)"
+
+[sprawdzenie.wynik]
+"do_zaplaty" = "0"
+
+[sprawdzenie.ustalenia]
+"bez_wykazu" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2001/627 art. 289 ust. 2. Tylko drugi rachunek podaje: DU/2001/627 art. 286 ust. 1."

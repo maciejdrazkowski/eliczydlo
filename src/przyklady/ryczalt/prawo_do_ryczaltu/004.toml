@@ -130,3 +130,17 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 6 ust. 4 pkt 1 lit. a; DU/1998/930 art. 6 ust. 4 pkt 1 lit. b. Tylko drugi rachunek podaje: DU/1998/930 art. 6 ust. 4 pkt 1; DU/1998/930 art. 6 ust. 5."
+
+[sprawdzenie]
+sesja = "B166"
+dzien = 2027-01-02
+skrot = "08342f4e0a1717604dc38e1a0ecf4b3ea99b89895bdcbe5c073caa3f05cce64e"
+podstawy = ["DU/1998/930 art. 6 ust. 4 pkt 1 lit. b, ust. 5; art. 4 ust. 2"]
+rachunek = "Spółka cywilna z RYCZALT = wspólnik. Samodzielnie 8 600 000,00 ≤ limit; spółka 8 599 999,00 ≤ limit. Ryczałt od 2027-01-01."
+
+[sprawdzenie.wynik]
+"limit" = "8600000.00"
+
+[sprawdzenie.ustalenia]
+"samodzielnie_miesci_sie" = true
+"spolka_miesci_sie" = true

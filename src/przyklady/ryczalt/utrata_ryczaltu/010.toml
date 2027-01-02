@@ -41,3 +41,13 @@ dzien = 2027-01-02
 eli = "DU/1998/930"
 jednostka = "art. 8 ust. 1 pkt 5"
 cytat = "jeżeli małżonek lub małżonkowie przed zmianą opłacali z tytułu prowadzenia tej działalności podatek dochodowy na ogólnych zasadach."
+
+[sprawdzenie]
+sesja = "B168"
+dzien = 2027-01-02
+skrot = "71d4ac3337cfad181d521b0d6721caf0406ae63b6ab73b69440ebd7ab447cd02"
+podstawy = ["DU/1998/930 art. 8 ust. 1 pkt 5"]
+rachunek = "Malzonek nie placil na zasadach ogolnych: pkt 5 nie zachodzi."
+
+[sprawdzenie.ustalenia]
+"przysluguje" = true

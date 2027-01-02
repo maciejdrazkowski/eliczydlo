@@ -3,7 +3,7 @@ dzien = "koniec_roku_podatkowego"
 
 [pola]
 dzien_wszczecia = "dzień wszczęcia postępowania o wsparcie, od niego zależy czas decyzji"
-dzien_wydania = "dzień wydania decyzji o wsparciu"
+dzien_wydania = "dzień wydania decyzji o wsparciu; miesiąc, który kończy się przed nim, nie wchodzi do zwolnienia"
 dzien_konca = "dzień końca decyzji o wsparciu"
 dzien_startu_pomocy = "dzień zakończenia terminu inwestycji albo początku kosztów pracy; wymagany dla decyzji wszczętych od 2027 roku; przy wcześniejszym wszczęciu pusty"
 rodzaj_pomocy = "inwestycja albo praca"

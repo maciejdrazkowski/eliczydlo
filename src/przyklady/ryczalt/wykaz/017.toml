@@ -116,3 +116,14 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2025/1294 § 10 ust. 1; DU/2025/1294 § 8 ust. 2."
+
+[sprawdzenie]
+sesja = "B170"
+dzien = 2027-01-02
+skrot = "a1442268f2d086a904c614526814bfbd1003fc30c36565515bb4d49312a35619"
+podstawy = ["DU/1998/930 art. 15 ust. 1", "DU/2025/1294 § 8 ust. 1"]
+rachunek = "Brak pola stawka_amortyzacji, wymaganego wg DU/2025/1294 dla wpisu z 2026-03-31 (sposób NABYCIE); pierwsze brakujące w kolejności z opisu kodu."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.wykaz_brak_danych"
+pole = "stawka_amortyzacji"

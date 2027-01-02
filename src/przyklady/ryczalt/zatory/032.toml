@@ -86,3 +86,14 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 11 ust. 10; DU/1998/930 art. 11 ust. 11; DU/1998/930 art. 11 ust. 4; DU/1998/930 art. 11 ust. 5. Tylko drugi rachunek podaje: DU/1998/930 art. 11 ust. 16; DU/1998/930 art. 11 ust. 4 pkt 1."
+
+[sprawdzenie]
+sesja = "B172"
+dzien = 2027-01-02
+skrot = "4cc3b00bdc62c63c028411593e761f6b757abaad5f5a4b3f0b936689590b28e8"
+podstawy = ["DU/1998/930 art. 11 ust. 4 i 6"]
+rachunek = "Odmowa: zapłaty większe niż kwota dokumentu: suma zapłat 600 + 500 = 1100 > wartość dokumentu 1000."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.zator_nadplata"
+pole = "pozycje.0.zaplaty"

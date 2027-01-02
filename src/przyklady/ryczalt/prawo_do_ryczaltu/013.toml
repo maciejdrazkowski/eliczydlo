@@ -53,3 +53,17 @@ przysluguje = false
 [autor]
 sesja = "208-R1-PrzykladyRyczalt"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B166"
+dzien = 2027-01-02
+skrot = "51c064eb103f3d0ef61823b5fedab1e3aee36b6b029b5e72efa3eec358e0fcd3"
+podstawy = ["DU/1998/930 art. 6 ust. 4 pkt 2; art. 7 ust. 1"]
+rachunek = "Rozpoczęcie w roku wyboru z kartą podatkową (karta_teraz=true): art. 6 ust. 4 pkt 2 nie dotyczy, a art. 8 ust. 1 pkt 1 wyłącza ryczałt. Ryczałt nie przysługuje."
+
+[sprawdzenie.ustalenia]
+"przysluguje" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 8 ust. 1 pkt 1. Tylko drugi rachunek podaje: DU/1998/930 art. 6 ust. 4 pkt 2; art. 7 ust. 1."

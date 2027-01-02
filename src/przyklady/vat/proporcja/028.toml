@@ -68,3 +68,20 @@ szacunek = false
 [autor]
 sesja = "177-U1-VatPojazd"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B179"
+dzien = 2027-01-02
+skrot = "f5a50c5f3f745b4de34f79c5723dfbedabe223845749289c2d4ad2254f7b0223"
+podstawy = ["DU/2004/535 art. 86 ust. 2a-2g"]
+rachunek = "150000.50/200000.00 = 75.0002% w górę -> 76%"
+
+[sprawdzenie.wynik]
+"proporcja" = "0.76"
+
+[sprawdzenie.ustalenia]
+"szacunek" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 86 ust. 2e; DU/2004/535 art. 86 ust. 2g. Tylko drugi rachunek podaje: DU/2004/535 art. 86 ust. 2a-2g."

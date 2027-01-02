@@ -57,3 +57,13 @@ podstawy = []
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 91 ust. 2. Tylko drugi rachunek podaje: DU/2004/535 art. 91 ust. 7e."
+
+[sprawdzenie]
+sesja = "B177"
+dzien = 2027-01-02
+skrot = "d097b3de90904fd19555700ec623f49a77124b7e48c4b8dea43f12dbf73706fe"
+podstawy = ["DU/2004/535 art. 91 ust. 7"]
+rachunek = "vat = ZWOLNIONY; reguła dotyczy czynnego podatnika, brak odpowiedzi programu."
+
+[sprawdzenie.odmowa]
+kod = "vat.tylko_czynny"

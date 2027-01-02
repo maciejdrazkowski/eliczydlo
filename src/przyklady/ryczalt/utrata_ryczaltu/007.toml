@@ -41,3 +41,13 @@ dzien = 2027-01-02
 eli = "DU/1998/930"
 jednostka = "art. 8 ust. 1 pkt 4"
 cytat = "wytwarzających wyroby opodatkowane podatkiem akcyzowym, na podstawie odrębnych przepisów, z wyjątkiem wytwarzania energii elektrycznej z odnawialnych źródeł energii;"
+
+[sprawdzenie]
+sesja = "B168"
+dzien = 2027-01-02
+skrot = "591b68b6578445ab03479c71f37527c234788bebfc1f4cc55023055f2afe6339"
+podstawy = ["DU/1998/930 art. 8 ust. 1 pkt 4"]
+rachunek = "Wytwarzanie wylacznie energii z OZE - wylaczenie z art. 8 ust. 1 pkt 4 nie dziala."
+
+[sprawdzenie.ustalenia]
+"przysluguje" = true

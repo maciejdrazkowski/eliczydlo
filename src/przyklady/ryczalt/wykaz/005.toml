@@ -95,3 +95,18 @@ podstawy = [3]
 [autor]
 sesja = "304-E24-RyczaltA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B170"
+dzien = 2027-01-02
+skrot = "88987aa33c947e63ff0f2dc547ba6f3cc8a10f1743d48fd9f2f1a5480e3bbdc9"
+podstawy = ["DU/1998/930 art. 15 ust. 1", "DU/2025/1294 § 8 ust. 1"]
+rachunek = "Brak pola numer_dokumentu, wymaganego wg DU/2025/1294 dla wpisu z 2026-01-01 (sposób WYTWORZENIE); pierwsze brakujące w kolejności z opisu kodu."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.wykaz_brak_danych"
+pole = "numer_dokumentu"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2025/1294 § 10 ust. 1; DU/2025/1294 § 8 ust. 1 pkt 2 lit. b; DU/2025/1294 § 8 ust. 2. Tylko drugi rachunek podaje: DU/1998/930 art. 15 ust. 1; DU/2025/1294 § 8 ust. 1."

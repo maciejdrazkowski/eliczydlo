@@ -4,20 +4,20 @@ dzien = "dzien_zdarzenia"
 [pola]
 kierunek = "ZMNIEJSZENIE albo ZWIEKSZENIE podatku naliczonego"
 wystawiono = "dzień wystawienia faktury korygującej; wybiera brzmienie przepisu. Do 31.01.2026 działa dawne, od 1.02.2026 nowe (DU/2023/1598 art. 11 i art. 23 zmieniony przez DU/2024/852)"
-otrzymano = "dzień otrzymania faktury korygującej"
+otrzymano = "dzień otrzymania faktury korygującej; przy fakturze ustrukturyzowanej dzień przydzielenia numeru w KSeF (DU/2021/2076 art. 1 pkt 13, art. 106na ust. 3)"
 prawo_do_odliczenia = "czy zakup dawał prawo do odliczenia"
 odliczono_oryginal = "czy podatnik odliczył podatek z faktury oryginalnej"
 dzien_przyczyny = "dzień zdarzenia, które zwiększa podatek; przy zwiększeniu"
 warunki_uzgodniono = "dzień uzgodnienia warunków obniżenia; dawne brzmienie"
 warunki_spelniono = "dzień spełnienia warunków obniżenia; dawne brzmienie"
-ustrukturyzowana = "czy faktura korygująca jest fakturą ustrukturyzowaną otrzymaną w KSeF"
+ustrukturyzowana = "czy faktura korygująca jest fakturą ustrukturyzowaną otrzymaną w KSeF; wtedy dzień ujęcia to dzień otrzymania, nie uzgodnienia (DU/2021/2076 art. 1 pkt 4 lit. b, art. 86 ust. 19d w dawnym brzmieniu, obowiązującym od 1.01.2022)"
 
 [kwoty]
 
 [ustalenia]
 korekta = "czy korekta wchodzi do rozliczenia"
 razem_z_odliczeniem = "czy korekta jest ujęta razem z odliczeniem, bez osobnego dnia"
-dzien_ujecia = "dzień, który wskazuje okres ujęcia korekty. Przy zwiększeniu obowiązuje też art. 86 ust. 10b pkt 1, czyli nie wcześniej niż okres otrzymania faktury"
+dzien_ujecia = "dzień, który wskazuje okres ujęcia korekty. Przy dwóch warunkach (uzgodnienie i spełnienie, dawne brzmienie) to późniejszy z dwóch dni: okres uzgodnienia, gdy spełnienie przypada w tym samym okresie, a okres spełnienia, gdy później (DU/2021/2076 art. 1 pkt 4 lit. a, art. 86 ust. 19a zdania pierwsze i drugie). Przy zwiększeniu obowiązuje też art. 86 ust. 10b pkt 1, czyli nie wcześniej niż okres otrzymania faktury"
 kierunek = "kierunek korekty zapisany małymi literami: zmniejsza albo zwieksza, a nie wartością pola `kierunek`"
 
 [odmowy]

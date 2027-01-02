@@ -164,3 +164,17 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 11 ust. 10; DU/1998/930 art. 11 ust. 11; DU/1998/930 art. 11 ust. 4; DU/1998/930 art. 11 ust. 5. Tylko drugi rachunek podaje: DU/1991/350 art. 14c ust. 2."
+
+[sprawdzenie]
+sesja = "B172"
+dzien = 2027-01-02
+skrot = "8cedf27b6da8749e22dfc55d5d1acd8148dd3c98b215d1f62b196e1781b9b9a8"
+podstawy = ["DU/1998/930 art. 11 ust. 4 pkt 1", "DU/1998/930 art. 11 ust. 21"]
+rachunek = "Kasowa (przychod_kasowy): data przychodu z art. 14c ust. 2 pkt 1 PIT 2028-09-01; rozliczenie w roku 2028. Data przychodu poza okresem (brak zmniejszenia w okresie). Przychód części D_170 5000.00 + zwiększenia 0.00 − zmniejszenia 0.00 = D_170 5000.00."
+
+[sprawdzenie.wynik]
+"po_zatorach.D_170" = "5000"
+"zwiekszenia" = "0"
+"zmniejszenia_uzyte" = "0"
+"reszty_uzyte" = "0"
+"nierozliczone" = "0"

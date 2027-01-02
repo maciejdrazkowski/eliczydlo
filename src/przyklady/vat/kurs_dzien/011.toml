@@ -74,3 +74,18 @@ podstawy = [4]
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B179"
+dzien = 2027-01-02
+skrot = "438685423b169b4e1312e5f53a3971ebab5274d12edfdd7e69468342fa7911df"
+podstawy = ["DU/2004/535 art. 31b ust. 1"]
+rachunek = "Zmiana kwot bez dnia pierwotnego wpisu: kursu przed zmianą nie da się ustalić"
+
+[sprawdzenie.odmowa]
+kod = "vat.kurs_brak_pierwotnego"
+pole = "pierwotny_dzien"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 31a ust. 2; DU/2004/535 art. 31a ust. 2a; DU/2004/535 art. 31a ust. 4."

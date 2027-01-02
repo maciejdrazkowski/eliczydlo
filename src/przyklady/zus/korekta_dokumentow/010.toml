@@ -121,3 +121,20 @@ raport_korygujacy = true
 [autor]
 sesja = "336-E45-Zus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B165"
+dzien = 2027-01-02
+skrot = "fa53d8f6fd8b8fb9a21e2b9ad368da1f02bd94dcf6401cf493b27b51b54f6f8b"
+podstawy = ["DU/1998/887 art. 41 ust. 6a", "DU/1998/887 art. 47 ust. 3", "DU/1998/887 art. 47 ust. 3a", "DU/1998/887 art. 41 ust. 7b pkt 2", "DU/1960/168 art. 57 § 1 i § 4", "DU/1998/887 art. 123"]
+rachunek = "KONTROLA 2027-03-05, roznica 50,00 zł -> korekta i raport; 2027-04-04 (ndz) przechodzi na 2027-04-05 (pon) wg art. 57 § 4 KPA"
+
+[sprawdzenie.ustalenia]
+"korekta_wymagana" = true
+"raport_korygujacy" = true
+"zus.termin_korekty_po_kontroli.ustawowy" = 2027-04-04
+"zus.termin_korekty_po_kontroli" = 2027-04-05
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1960/168 art. 57 § 4. Tylko drugi rachunek podaje: DU/1960/168 art. 57 § 1 i § 4."

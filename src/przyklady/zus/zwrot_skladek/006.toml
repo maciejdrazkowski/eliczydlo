@@ -60,3 +60,18 @@ podstawy = [1]
 [autor]
 sesja = "336-E45-Zus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B165"
+dzien = 2027-01-02
+skrot = "4779702b604079008d860ce1ec82d6b07ebd54fa573ab856e5296fd899bcaa47"
+podstawy = ["DU/1998/887 art. 24 ust. 6g", "DU/1998/887 art. 24 ust. 6d"]
+rachunek = "koniec = 2022-03-10 + 5 lat = 2027-03-10 (ust. 6g pkt 2); odczyt 2027-03-11 po końcu, brak zawiadomienia i wniosku w biegu -> przedawnione"
+
+[sprawdzenie.odmowa]
+kod = "zus.zwrot_przedawniony"
+pole = "oplacono"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/887 art. 24 ust. 6d."

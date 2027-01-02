@@ -114,3 +114,13 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2025/1294 § 10 ust. 1; DU/2025/1294 § 8 ust. 2. Tylko drugi rachunek podaje: DU/1991/350 art. 22a ust. 1; DU/2025/1294 § 8 ust. 1 pkt 2 lit. c–e, pkt 3–6."
+
+[sprawdzenie]
+sesja = "B170"
+dzien = 2027-01-02
+skrot = "2335c10e70787e8913ec8f05210552b8a18f41a619074295dc4d54c9a577150d"
+podstawy = ["DU/1998/930 art. 15 ust. 1", "DU/2025/1294 § 8 ust. 1", "DU/1991/350 art. 22d ust. 2"]
+rachunek = "RUCHOMY, SRODEK_TRWALY, WYTWORZENIE; wpis 2026-01-01, przyjęto 2026-01-01; komplet danych wg DU/2025/1294 § 8 ust. 1: określenie, KŚT, wartość 20000.00, stawka 0.14, dokumenty i daty obecne."
+
+[sprawdzenie.ustalenia]
+"podlega" = true

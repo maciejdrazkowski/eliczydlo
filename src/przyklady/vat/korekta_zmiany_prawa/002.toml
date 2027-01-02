@@ -198,3 +198,20 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 91 ust. 7."
+
+[sprawdzenie]
+sesja = "B177"
+dzien = 2027-01-02
+skrot = "c3fd06625395ab368a59833d2bc140eafdedf65d8b052e2dde525cb65be9e96c"
+podstawy = ["DU/2004/535 art. 91 ust. 2, ust. 3, ust. 7a"]
+rachunek = "podatek 3450.00 / 5 = 690.00 rocznie; zmiana w pełnym roku 2027; lata 2027-2030 = 4: 690.00 x 4 = 2760.00"
+
+[sprawdzenie.wynik]
+"kwota_razem" = "2760.00"
+"kwota_roczna" = "690.00"
+"lata_pozostale" = "4"
+
+[sprawdzenie.ustalenia]
+"korekta" = true
+"kierunek" = "zwieksza"
+"pierwszy_dzien_ujecia" = 2028-01-01

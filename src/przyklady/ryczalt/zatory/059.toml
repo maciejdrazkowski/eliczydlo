@@ -169,3 +169,21 @@ nierozliczone = "0"
 [autor]
 sesja = "683-G17-OrdVatKoniec"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B172"
+dzien = 2027-01-02
+skrot = "b7b432d1ed74addf989becef3eda617153199316f609314d85832ece361c9c44"
+podstawy = ["DU/1998/930 art. 11 ust. 4 pkt 1"]
+rachunek = "90. dzień 2027-01-10: prawo istnieje dopiero od 2027-01-11, a dzień złożenia 2027-01-09 jest wcześniej: brak zmniejszenia w tym zeznaniu. Przychód części D_170 5000.00 + zwiększenia 0.00 − zmniejszenia 0.00 = D_170 5000.00."
+
+[sprawdzenie.wynik]
+"po_zatorach.D_170" = "5000"
+"zwiekszenia" = "0"
+"zmniejszenia_uzyte" = "0"
+"reszty_uzyte" = "0"
+"nierozliczone" = "0"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 11 ust. 10; DU/1998/930 art. 11 ust. 11; DU/1998/930 art. 11 ust. 13; DU/1998/930 art. 11 ust. 4; DU/1998/930 art. 11 ust. 5. Tylko drugi rachunek podaje: DU/1998/930 art. 11 ust. 4 pkt 1."

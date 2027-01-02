@@ -41,3 +41,17 @@ dzien = 2027-01-02
 eli = "DU/1998/930"
 jednostka = "art. 6 ust. 1"
 cytat = "Opodatkowaniu ryczałtem od przychodów ewidencjonowanych podlegają przychody osób fizycznych lub przedsiębiorstw w spadku z pozarolniczej działalności gospodarczej"
+
+[sprawdzenie]
+sesja = "B168"
+dzien = 2027-01-02
+skrot = "7d2d7e297c642c4edba5e43ab1242ac9f6180c0bc07404222ab7d7fda62c095a"
+podstawy = ["DU/1998/930 art. 9 ust. 2"]
+rachunek = "Spolka cywilna z U_WSPOLNIKOW: podatnikiem jest wspolnik, wydruk go nie podaje."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.u_wspolnika"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 6 ust. 1. Tylko drugi rachunek podaje: DU/1998/930 art. 9 ust. 2."

@@ -208,3 +208,17 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 11 ust. 10; DU/1998/930 art. 11 ust. 11; DU/1998/930 art. 11 ust. 4; DU/1998/930 art. 11 ust. 5; DU/1998/930 art. 11 ust. 6; DU/1998/930 art. 11 ust. 8. Tylko drugi rachunek podaje: DU/1998/930 art. 11 ust. 10 pkt 2; DU/1998/930 art. 11 ust. 4 pkt 1."
+
+[sprawdzenie]
+sesja = "B172"
+dzien = 2027-01-02
+skrot = "8de02900fea45458f844a7d811f247785ea23cd3d8e2634ee8a6cdaa36084a5b"
+podstawy = ["DU/1998/930 art. 11 ust. 4 pkt 1"]
+rachunek = "Dwa lata od końca roku faktury minęły przed dniem złożenia 2027-04-30 (ust. 10 pkt 2): brak zmniejszenia. Przychód części D_170 5000.00 + zwiększenia 0.00 − zmniejszenia 0.00 = D_170 5000.00."
+
+[sprawdzenie.wynik]
+"po_zatorach.D_170" = "5000"
+"zwiekszenia" = "0"
+"zmniejszenia_uzyte" = "0"
+"reszty_uzyte" = "0"
+"nierozliczone" = "0"

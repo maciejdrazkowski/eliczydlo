@@ -43,3 +43,14 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 12 ust. 1 pkt 4 lit. a; DU/1998/930 art. 2 ust. 1a."
+
+[sprawdzenie]
+sesja = "B168"
+dzien = 2027-01-02
+skrot = "36f5bec893da74693971a32097455b557e37ebacde061d843dc6ffdd71f7782e"
+podstawy = ["DU/1998/930 art. 6 ust. 1a"]
+rachunek = "Najem prywatny (art. 6 ust. 1a) podano w punkcie P5; dozwolone P4 i P1B."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.najem_zly_punkt"
+pole = "punkt"

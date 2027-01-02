@@ -74,3 +74,18 @@ podstawy = [4]
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B179"
+dzien = 2027-01-02
+skrot = "a0c4c4d3755843e7a8ab2b7dfb868db6effd9e601f059b004d795afc679c3faf"
+podstawy = ["DU/2004/535 art. 31b ust. 2"]
+rachunek = "Opust sprzedawcy z wyborem kursu z korekty, brak zasady kursu opustu"
+
+[sprawdzenie.odmowa]
+kod = "vat.kurs_opustu_brak"
+pole = "kurs_opustu"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 31a ust. 2; DU/2004/535 art. 31a ust. 2a; DU/2004/535 art. 31a ust. 4."

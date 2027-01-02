@@ -61,3 +61,18 @@ podstawy = [1]
 [autor]
 sesja = "352-E51-VatUe"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B179"
+dzien = 2027-01-02
+skrot = "23545636e4b08422fa46cbe9760480e1a9771f1934b9d8b459f6e1e9187124df"
+podstawy = ["DU/2004/535 art. 7 ust. 2"]
+rachunek = "Wartość przekazania zerowa albo ujemna"
+
+[sprawdzenie.odmowa]
+kod = "vat.przekazanie_kwota"
+pole = "podstawa"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 29a ust. 2. Tylko drugi rachunek podaje: DU/2004/535 art. 7 ust. 2."

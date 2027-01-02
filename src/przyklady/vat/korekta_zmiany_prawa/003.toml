@@ -135,3 +135,18 @@ podstawy = []
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 91 ust. 7a; DU/2004/535 art. 91 ust. 7c. Tylko drugi rachunek podaje: DU/1997/926 art. 12 § 3; DU/2004/535 art. 91 ust. 7b; ust. 7c."
+
+[sprawdzenie]
+sesja = "B177"
+dzien = 2027-01-02
+skrot = "86b289d63b89a179f93018f721157dbbcb7174b9567b4f9570b0795df125934c"
+podstawy = ["DU/2004/535 art. 91 ust. 2 zdanie trzecie, ust. 7, ust. 7b, ust. 7c"]
+rachunek = "Środek <= 15 000 zł, 7c: zmiana 2027-06-30 w ciągu 12 mies. od końca okresu 2026-06-30 (do 2027-06-30); całość podatku 3450.00"
+
+[sprawdzenie.wynik]
+"kwota_razem" = "3450.00"
+
+[sprawdzenie.ustalenia]
+"korekta" = true
+"kierunek" = "zwieksza"
+"pierwszy_dzien_ujecia" = 2027-06-30

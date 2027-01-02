@@ -84,3 +84,19 @@ podstawy = []
 [autor]
 sesja = "636-636-R11-VatPrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B179"
+dzien = 2027-01-02
+skrot = "f1161f8380e6ec15ae33be7ddba51d6408205ac5567a0168459bf573db74617f"
+podstawy = ["DU/2004/535 art. 86 ust. 19a (brzmienie do 31.01.2026)"]
+rachunek = "Przyczyna 2026-01-20, faktura otrzymana 2026-01-22: ujęcie nie wcześniej niż okres otrzymania (art. 86 ust. 10b pkt 1): 2026-01-22"
+
+[sprawdzenie.ustalenia]
+"korekta" = true
+"kierunek" = "zwieksza"
+"dzien_ujecia" = 2026-01-22
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 29a ust. 17; DU/2004/535 art. 86 ust. 10; DU/2004/535 art. 86 ust. 10b pkt 1. Tylko drugi rachunek podaje: DU/2004/535 art. 86 ust. 19a (brzmienie do 31.01.2026)."

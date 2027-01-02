@@ -8,7 +8,6 @@ ksiega = "KPIR"
 opodatkowanie = "LINIOWY"
 vat = "CZYNNY"
 
-
 [dane]
 sposob = "E_US"
 nadawca = "KAS"
@@ -49,22 +48,12 @@ eli = "DU/2016/1947"
 jednostka = "art. 35d ust. 1"
 cytat = "obowiązek doręczania pism na to konto wynika z odrębnych przepisów"
 
-[[podstawa]]
-eli = "DU/2020/2320"
-jednostka = "art. 41 ust. 1 pkt 3"
-cytat = "upływie 14 dni od dnia wpłynięcia korespondencji przesłanej przez podmiot publiczny na adres do doręczeń elektronicznych podmiotu niepublicznego"
-
-[[podstawa]]
-eli = "DU/2020/2320"
-jednostka = "art. 42 ust. 2"
-cytat = "korespondencję uznaje się za doręczoną w dniu następującym po upływie 14 dni od wskazanego w dowodzie otrzymania dnia wpłynięcia korespondencji na adres do doręczeń elektronicznych podmiotu niepublicznego"
-
 [[rachunek]]
 krok = "fikcja"
 dzialanie = "przesun:DNI"
 z = ["dane.wplynelo", "fakt.e_us"]
 wynik = 2026-12-28
-podstawy = [1]
+podstawy = [2]
 
 [[rachunek]]
 krok = "doreczono"
@@ -79,7 +68,6 @@ dzialanie = "ustal"
 z = ["krok.fikcja"]
 wynik = true
 podstawy = [1]
-
 
 [[pominiete]]
 pole = "sposob"
@@ -114,19 +102,3 @@ fikcja = 2026-12-28
 [autor]
 sesja = "321-E32-OrdA"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B23"
-dzien = 2027-01-02
-skrot = "534bffd6aaef7c49adbae669a7e4073450b79b50826bb53df60fa2c6bba7431b"
-podstawy = ["DU/2016/1947 art. 35e ust. 10 pkt 1–2", "DU/2020/2320 art. 155 ust. 1 i ust. 11"]
-rachunek = "Umieszczenie 2026-12-14; brak odbioru, więc z upływem ostatniego dnia okresu 2026-12-28 (art. 35e ust. 10 pkt 2)."
-
-[sprawdzenie.ustalenia]
-"doreczono" = 2026-12-28
-"zalozone" = true
-"fikcja" = 2026-12-28
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2016/1947 art. 35d ust. 1; DU/2016/1947 art. 35e ust. 10 pkt 1; DU/2016/1947 art. 35e ust. 10 pkt 2; DU/2016/1947 art. 35e ust. 4 pkt 1; DU/2016/1947 art. 35e ust. 4 pkt 2; DU/2020/2320 art. 41 ust. 1 pkt 3; DU/2020/2320 art. 42 ust. 2. Tylko drugi rachunek podaje: DU/2016/1947 art. 35e ust. 10 pkt 1–2; DU/2020/2320 art. 155 ust. 1 i ust. 11."

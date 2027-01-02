@@ -90,3 +90,15 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 12 ust. 1 pkt 5; DU/1998/930 art. 4 ust. 1 pkt 1. Tylko drugi rachunek podaje: DU/1998/930 art. 12 ust. 1 pkt 5 lit. a."
+
+[sprawdzenie]
+sesja = "B168"
+dzien = 2027-01-02
+skrot = "643a801e337f0295943bb88972709eb6e0f5532d91304167b27a6cc0d6d055a3"
+podstawy = ["DU/1998/930 art. 12 ust. 1 pkt 5 lit. a"]
+rachunek = "P5: 1000.00 x 0.085 (art. 12 ust. 1 pkt 5 lit. a); bez limitu, nadwyzka 0.00"
+
+[sprawdzenie.wynik]
+"przychod_podstawowy" = "1000.00"
+"przychod_nadwyzka" = "0.00"
+"stawka" = "0.085"

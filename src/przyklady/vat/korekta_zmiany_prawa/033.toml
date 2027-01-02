@@ -227,3 +227,26 @@ pierwszy_dzien_ujecia = 2028-01-01
 [autor]
 sesja = "207-V3-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B177"
+dzien = 2027-01-02
+skrot = "8e52d4feb46285d078ccd4a69a66c9c87e0c17bed48cc11b77efa3ffb7be8dae"
+podstawy = ["DU/2004/535 art. 91 ust. 2, ust. 3, ust. 7a"]
+rachunek = "podatek 1234.56 / 5 = 246.91 rocznie; rok zmiany 2027 proporcja 0.55: część 135.80 (nabycie); lata 2027-2030 = 4: 135.80 + 246.91 x 3 = 876.53"
+
+[sprawdzenie.wynik]
+"kwota_razem" = "876.53"
+"kwota_roczna" = "246.91"
+"lata_pozostale" = "4"
+"czesc_roku_zmiany" = "135.80"
+"rata_roku_zmiany" = "135.80"
+
+[sprawdzenie.ustalenia]
+"korekta" = true
+"kierunek" = "zwieksza"
+"pierwszy_dzien_ujecia" = 2028-01-01
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 91 ust. 2; DU/2004/535 art. 91 ust. 3; DU/2004/535 art. 91 ust. 7a. Tylko drugi rachunek podaje: DU/2004/535 art. 91 ust. 2, ust. 3, ust. 7a."

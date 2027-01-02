@@ -136,3 +136,20 @@ korekta = false
 [autor]
 sesja = "207-V3-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B177"
+dzien = 2027-01-02
+skrot = "e118c0ff78b5fa590aa4730559c1b289e92d3da3707e1e7980a36d96ad8c44f4"
+podstawy = ["DU/2004/535 art. 91 ust. 2, ust. 3, ust. 7a"]
+rachunek = "NAB: okres 5 lat od oddania 2020 kończy się 2024; zmiana 2026 poza okresem -> 0.00"
+
+[sprawdzenie.wynik]
+"kwota_razem" = "0.00"
+
+[sprawdzenie.ustalenia]
+"korekta" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 91 ust. 2; DU/2004/535 art. 91 ust. 7a. Tylko drugi rachunek podaje: DU/2004/535 art. 91 ust. 2, ust. 3, ust. 7a."

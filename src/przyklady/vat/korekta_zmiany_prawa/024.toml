@@ -35,3 +35,18 @@ dzien = 2027-01-02
 pole = "rok_pierwszej_korekty"
 powod = "rok zmiany to rok dnia zdarzenia, ta gałąź reguły go nie czyta, więc nie wchodzi do rachunku"
 podstawy = []
+
+[sprawdzenie]
+sesja = "B177"
+dzien = 2027-01-02
+skrot = "c84bb36c3b5aac9e7040567ef7b1d1cd8a1557225124bc446528e9b4afeab4c7"
+podstawy = ["DU/2004/535 art. 91 ust. 7"]
+rachunek = "Rzecz używana bez dnia oddania: nie wiadomo, czy minęło 12 miesięcy (ust. 7c)."
+
+[sprawdzenie.odmowa]
+kod = "vat.brak_dnia_oddania"
+pole = "koniec_okresu_oddania"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 91 ust. 7c. Tylko drugi rachunek podaje: DU/2004/535 art. 91 ust. 7."

@@ -213,3 +213,17 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 11 ust. 4; DU/1998/930 art. 11 ust. 5; DU/1998/930 art. 11 ust. 8. Tylko drugi rachunek podaje: DU/1998/930 art. 11 ust. 4 pkt 1."
+
+[sprawdzenie]
+sesja = "B172"
+dzien = 2027-01-02
+skrot = "f7af013648d9ac245f2a0ad7e966a0dc37cb1cf53eb94c8ef9c8eabe95e63863"
+podstawy = ["DU/1998/930 art. 11 ust. 4 pkt 1", "DU/1998/930 art. 11 ust. 10"]
+rachunek = "Wierzytelność 500.00 (kwota 1000.00, brutto 1000.00); zapłacono do 2027-04-30: 0.00; niezapłacona część 1.0000 → zmniejszenie 500.00. Przychód części D_170 5000.00 + zwiększenia 0.00 − zmniejszenia 500.00 = D_170 4500.00."
+
+[sprawdzenie.wynik]
+"po_zatorach.D_170" = "4500"
+"zwiekszenia" = "0"
+"zmniejszenia_uzyte" = "500"
+"reszty_uzyte" = "0"
+"nierozliczone" = "0"

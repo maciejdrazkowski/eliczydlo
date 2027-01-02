@@ -168,6 +168,23 @@ def test_przyklady_prawa_do_korekty_kas(
     assert _licz(dzien, kontrola) == oczekiwane
 
 
+# Przykład 12-22 (korekta 20.01.2027 w dniu przekształcenia): korekta jest już w postępowaniu, nie w kontroli.
+# Art. 83 ust. 3 KAS: przekształcenie następuje z dniem doręczenia postanowienia; art. 83 ust. 1c: ustalenia nie są cofane.
+def test_przekształcenie_z_dniem_korekty_wyklucza_korekte_w_kontroli() -> None:
+    kontrola = _kontrola(
+        zakonczono=date(2026, 12, 1), koniec=WYNIK, nieprawidlowosci=True, przeksztalcono=date(2027, 1, 20),
+    )
+    assert _licz(date(2027, 1, 20), kontrola) == (False, "PRZEKSZTALCONA", True, False)
+
+
+# Korekta 10.12.2026, w 14 dniach od wyniku i przed przekształceniem, zostaje w kontroli: wolno ja złożyć, bez cofnięcia ustaleń.
+def test_korekta_przed_przeksztalceniem_zostaje_w_kontroli() -> None:
+    kontrola = _kontrola(
+        zakonczono=date(2026, 12, 1), koniec=WYNIK, nieprawidlowosci=True, przeksztalcono=date(2027, 1, 20),
+    )
+    assert _licz(date(2026, 12, 10), kontrola) == (True, "BRAK", True, True)
+
+
 def test_przyklad_12_02_termin_wypada_w_poniedzialek() -> None:
     # Upoważnienie 31.10.2026 daje 14 dni na 14.11.2026, czyli sobotę; termin przechodzi na 16.11.2026.
     obliczenie = policz(

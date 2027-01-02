@@ -187,3 +187,17 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 11 ust. 10; DU/1998/930 art. 11 ust. 4; DU/1998/930 art. 11 ust. 5."
+
+[sprawdzenie]
+sesja = "B172"
+dzien = 2027-01-02
+skrot = "dfe4c4d8cdb3d26154dfdc36925ebac45a92d1dd61880ecb0eda3fd398c05489"
+podstawy = ["DU/1998/930 art. 11 ust. 4 pkt 1", "DU/1998/930 art. 11 ust. 10"]
+rachunek = "Zero: podmioty powiazane (ust.17). Przychód części D_170 5000.00 + zwiększenia 0.00 − zmniejszenia 0.00 = D_170 5000.00."
+
+[sprawdzenie.wynik]
+"po_zatorach.D_170" = "5000"
+"zwiekszenia" = "0"
+"zmniejszenia_uzyte" = "0"
+"reszty_uzyte" = "0"
+"nierozliczone" = "0"

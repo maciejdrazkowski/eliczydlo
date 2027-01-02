@@ -31,3 +31,18 @@ podstawy = [1]
 [autor]
 sesja = "352-E51-VatUe"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B179"
+dzien = 2027-01-02
+skrot = "71bb02228013b75811d74c604285d8d5da86ae8f3ce87348451a043200eef47e"
+podstawy = ["DU/2004/535 art. 7 ust. 2-4"]
+rachunek = "Prezent na cele firmowe bez osoby w ewidencji i bez ceny jednostkowej: nie da się ocenić"
+
+[sprawdzenie.odmowa]
+kod = "vat.prezent_brak_ceny"
+pole = "cena_jednostkowa"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 7 ust. 4 pkt 1. Tylko drugi rachunek podaje: DU/2004/535 art. 7 ust. 2-4."

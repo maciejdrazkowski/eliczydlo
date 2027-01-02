@@ -112,3 +112,15 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 4 ust. 1 pkt 1; DU/2026/1585 art. 4 ust. 1. Tylko drugi rachunek podaje: DU/1998/930 art. 12 ust. 14."
+
+[sprawdzenie]
+sesja = "B168"
+dzien = 2027-01-02
+skrot = "1d296c12b3a41a95cdb7820b3c0368a039605b4b40eaf369a4598fa1af425a0c"
+podstawy = ["DU/1998/930 art. 12 ust. 1 pkt 4"]
+rachunek = "limit 100000 - wczesniej_punkt4 100000.00 = 0; podstawowy 0.00 x 0.085; nadwyzka 1000.00 x 0.125 (przychod 1000.00)"
+
+[sprawdzenie.wynik]
+"przychod_podstawowy" = "0.00"
+"przychod_nadwyzka" = "1000.00"
+"stawka_nadwyzki" = "0.125"

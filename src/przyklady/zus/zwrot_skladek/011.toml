@@ -76,3 +76,19 @@ kolejnosc_zaliczenia = "zalegle_biezace, zdrowotna_roczna, przyszle"
 [autor]
 sesja = "336-E45-Zus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B165"
+dzien = 2027-01-02
+skrot = "8d2b0d2023801ce63b2877f7fc8d7bdb2ee12bf54b88229f512f380cfdaf228d"
+podstawy = ["DU/1998/887 art. 24 ust. 6g", "DU/1998/887 art. 24 ust. 6d", "DU/2026/1713 art. 2 pkt 1 (art. 24 ust. 6a)", "DU/2026/1713 art. 11 pkt 1"]
+rachunek = "koniec = 2025-03-10 + 5 lat = 2030-03-10; odczyt 2027-12-17 po wejściu w życie DU/2026/1713 art. 2 pkt 1; brak wniosku -> zaliczenie z urzędu"
+
+[sprawdzenie.ustalenia]
+"koniec" = 2030-03-10
+"przedawnione" = false
+"kolejnosc_zaliczenia" = "zalegle_biezace, zdrowotna_roczna, przyszle"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2026/1713 art. 2 pkt 1. Tylko drugi rachunek podaje: DU/1998/887 art. 24 ust. 6d; DU/2026/1713 art. 2 pkt 1 (art. 24 ust. 6a)."

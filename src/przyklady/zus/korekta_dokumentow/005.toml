@@ -101,3 +101,20 @@ raport_korygujacy = true
 [autor]
 sesja = "678-678-R16-S19Przyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B165"
+dzien = 2027-01-02
+skrot = "aca673799b131586ee8a35e1f3df5915b92011f4c15f9212b18e7ccac6172b6d"
+podstawy = ["DU/1998/887 art. 41 ust. 6a", "DU/1998/887 art. 47 ust. 3", "DU/1998/887 art. 47 ust. 3a", "DU/1998/887 art. 41 ust. 7b pkt 2", "DU/1960/168 art. 57 § 1 i § 4", "DU/1998/887 art. 123"]
+rachunek = "KONTROLA 2027-03-03: brak roznicy podstawy = podstawa dobra, poprawa innych danych -> korekta i raport; 2027-03-03 + 30 dni od protokołu = 2027-04-02 (art. 41 ust. 7b pkt 2)"
+
+[sprawdzenie.ustalenia]
+"korekta_wymagana" = true
+"raport_korygujacy" = true
+"zus.termin_korekty_po_kontroli.ustawowy" = 2027-04-02
+"zus.termin_korekty_po_kontroli" = 2027-04-02
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1960/168 art. 57 § 4. Tylko drugi rachunek podaje: DU/1960/168 art. 57 § 1 i § 4; DU/1998/887 art. 41 ust. 6a."

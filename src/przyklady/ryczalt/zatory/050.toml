@@ -162,3 +162,21 @@ nierozliczone = "0"
 [autor]
 sesja = "329-E38-Zatory"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B172"
+dzien = 2027-01-02
+skrot = "decc8ce1e209c75bc3fa3d44cc8f1dd7c388ca6449f8a672afeb60a5307ebe3c"
+podstawy = ["DU/1998/930 art. 11 ust. 4 pkt 1"]
+rachunek = "90. dzień 2026-12-31 wypada poza tym okresem: prawo należy do innego roku. Przychód części D_170 5000.00 + zwiększenia 0.00 − zmniejszenia 0.00 = D_170 5000.00."
+
+[sprawdzenie.wynik]
+"po_zatorach.D_170" = "5000"
+"zwiekszenia" = "0"
+"zmniejszenia_uzyte" = "0"
+"reszty_uzyte" = "0"
+"nierozliczone" = "0"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 11 ust. 10 pkt 2; DU/1998/930 art. 11 ust. 11; DU/1998/930 art. 11 ust. 4; DU/1998/930 art. 11 ust. 5. Tylko drugi rachunek podaje: DU/1998/930 art. 11 ust. 4 pkt 1."

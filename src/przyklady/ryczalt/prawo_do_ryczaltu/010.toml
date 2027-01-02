@@ -64,3 +64,19 @@ ryczalt_od = 2027-05-10
 [autor]
 sesja = "208-R1-PrzykladyRyczalt"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B166"
+dzien = 2027-01-02
+skrot = "602ec35652590f98f394f6adb9e63d6e94d59e72ec6e206950160ae11074c9ce"
+podstawy = ["DU/1998/930 art. 6 ust. 4 pkt 2; art. 7 ust. 1"]
+rachunek = "Rozpoczęcie działalności bez karty w roku wyboru: ryczałt bez względu na wysokość przychodów (art. 6 ust. 4 pkt 2). Od dnia pierwszego przychodu 2027-05-10 (art. 7 ust. 1)."
+
+[sprawdzenie.ustalenia]
+"bez_limitu" = true
+"przysluguje" = true
+"ryczalt_od" = 2027-05-10
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 6 ust. 4 pkt 2; DU/1998/930 art. 7 ust. 1. Tylko drugi rachunek podaje: DU/1998/930 art. 6 ust. 4 pkt 2; art. 7 ust. 1."

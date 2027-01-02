@@ -48,3 +48,14 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 2 ust. 1; DU/1998/930 art. 2 ust. 1a."
+
+[sprawdzenie]
+sesja = "B168"
+dzien = 2027-01-02
+skrot = "429d849dcb0c303d09c47a739d54983042cf2e33aa8c248467d30608e2752be5"
+podstawy = ["DU/1998/930 art. 6 ust. 1a i 1b"]
+rachunek = "Opodatkowanie SKALA: ryczaltem rozlicza sie tylko najem prywatny (art. 6 ust. 1a), a wydruk podaje dzialalnosc."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.tylko_najem"
+pole = "zrodlo"

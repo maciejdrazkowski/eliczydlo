@@ -28,6 +28,16 @@ eli = "DU/2016/1947"
 jednostka = "art. 83 ust. 1a"
 cytat = "Do postępowania podatkowego, o którym mowa w ust. 1, przepisy art. 81b § 1 pkt 1 oraz pkt 2 lit. b Ordynacji podatkowej stosuje się odpowiednio."
 
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 83 ust. 1c"
+cytat = "Skorygowanie deklaracji ani ponowne skorygowanie deklaracji po zakończeniu kontroli celno-skarbowej nie wywołują skutków prawnych w zakresie, w jakim dokonana korekta przewiduje cofnięcie ustaleń kontroli celno-skarbowej."
+
+[[podstawa]]
+eli = "DU/2016/1947"
+jednostka = "art. 83 ust. 3"
+cytat = "Przekształcenie, o którym mowa w ust. 1, następuje z dniem doręczenia kontrolowanemu postanowienia o przekształceniu, na które nie służy zażalenie."
+
 [[rachunek]]
 krok = "przed_zakonczeniem"
 dzialanie = "porownaj_dni:MNIEJSZE"
@@ -40,40 +50,40 @@ krok = "przeksztalcona"
 dzialanie = "porownaj_dni:NIE_MNIEJSZE"
 z = ["dane.dzien", "dane.kontrola.przeksztalcono"]
 wynik = true
-podstawy = [1]
+podstawy = [3]
 
 [[rachunek]]
 krok = "wolno"
 dzialanie = "ustal"
 z = ["krok.przeksztalcona"]
-wynik = true
+wynik = false
 podstawy = [1]
 
 [[rachunek]]
 krok = "przyczyna"
 dzialanie = "ustal"
-z = ["krok.wolno"]
+z = ["krok.przeksztalcona"]
 wynik = "PRZEKSZTALCONA"
-podstawy = [1]
+podstawy = [3]
 
 [[rachunek]]
 krok = "nie_cofa_ustalen"
 dzialanie = "ustal"
-z = ["krok.wolno"]
-wynik = false
-podstawy = [1]
+z = ["krok.przeksztalcona"]
+wynik = true
+podstawy = [2]
 
 [[rachunek]]
 krok = "zgodna_z_wynikiem"
 dzialanie = "ustal"
-z = ["krok.wolno"]
+z = ["krok.przeksztalcona"]
 wynik = false
 podstawy = [1]
 
 [ustalenia]
-wolno = true
+wolno = false
 przyczyna = "PRZEKSZTALCONA"
-nie_cofa_ustalen = false
+nie_cofa_ustalen = true
 zgodna_z_wynikiem = false
 
 [autor]

@@ -39,3 +39,13 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 6 ust. 1."
+
+[sprawdzenie]
+sesja = "B166"
+dzien = 2027-01-02
+skrot = "4476046d3a3736cd3b3a0da0f369298fa4d638163ffdf14ec2a606670139eeb8"
+podstawy = ["DU/1998/930 art. 6 ust. 1 (udział wspólnika w przychodzie spółki wg wydruku)"]
+rachunek = "SPOLKA_CYWILNA z U_WSPOLNIKOW: podatnikiem jest wspólnik, program wymaga jego wskazania."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.u_wspolnika"

@@ -6,7 +6,7 @@ Reguła podaje dzień, a miesiąc wybiera wołający. Każda odmowa ma kod z `KO
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 from eliczydlo.moduly.vat.dane import (
     DaneFaktur,
@@ -167,6 +167,14 @@ def _pelny_rok(r: Rachunek, nabycie: bool) -> bool:
     )
 
 
+def _dzien_zmiany(r: Rachunek, nabycie: bool) -> date:
+    # Przy nabyciu pierwszy dzień z prawem jest dniem zmiany, a przy utracie dniem zmiany jest pierwszy dzień bez prawa,
+    # bo na ten dzień przypada zmiana prawa (art. 91 ust. 7c i 7d). Dzień `na_dzien` przy utracie to ostatni dzień z prawem.
+    if nabycie:
+        return r.dzien
+    return r.dzien + timedelta(days=1)
+
+
 def _towar(r: Rachunek, d: DaneKorekty, podatek: Kwota, nabycie: bool) -> Obliczenie:
     if d.niewykorzystany is None:
         raise _odmowa(
@@ -179,7 +187,7 @@ def _towar(r: Rachunek, d: DaneKorekty, podatek: Kwota, nabycie: bool) -> Oblicz
     if not d.niewykorzystany:
         return _bez_korekty_zmiany(r, "Towar został wykorzystany przed zmianą, więc korekty nie ma.", (VAT_91_7D,))
     _ustal_korekte(r, nabycie, (VAT_91_7D,))
-    _ustal_pierwszy_dzien(r, r.dzien, (VAT_91_7D,))
+    _ustal_pierwszy_dzien(r, _dzien_zmiany(r, nabycie), (VAT_91_7D,))
     return r.wynik(r.suma("kwota_razem", "Korekta razem", podatek, przepisy=(VAT_91_7D,)))
 
 
@@ -210,7 +218,7 @@ def _bez_progu(r: Rachunek, d: DaneKorekty, podatek: Kwota, nabycie: bool) -> Ob
     if not w_terminie:
         return _bez_korekty_zmiany(r, "Od końca okresu oddania upłynęło 12 miesięcy, więc korekty nie ma.", (VAT_91_7C,))
     _ustal_korekte(r, nabycie, (VAT_91_7C,))
-    _ustal_pierwszy_dzien(r, r.dzien, (VAT_91_7C,))
+    _ustal_pierwszy_dzien(r, _dzien_zmiany(r, nabycie), (VAT_91_7C,))
     return r.wynik(r.suma("kwota_razem", "Korekta razem", podatek, przepisy=(VAT_91_7C,)))
 
 

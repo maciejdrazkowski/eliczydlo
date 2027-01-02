@@ -35,3 +35,14 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2004/535 art. 91 ust. 2; DU/2004/535 art. 91 ust. 3."
+
+[sprawdzenie]
+sesja = "B177"
+dzien = 2027-01-02
+skrot = "58e1460c4e3e8cabe25e4ea87c86a0109cdd8b8282b16ca631f0b5e7576f0f6d"
+podstawy = ["DU/2004/535 art. 91 ust. 7"]
+rachunek = "Brak wartości początkowej: decyduje o progu 15 000 zł i o 5 czy 10 latach; pierwsze brakujące pole."
+
+[sprawdzenie.odmowa]
+kod = "vat.brak_wartosci_poczatkowej"
+pole = "wartosc_poczatkowa"

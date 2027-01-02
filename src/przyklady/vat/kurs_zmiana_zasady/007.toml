@@ -70,3 +70,18 @@ najwczesniejsza_zmiana = 2029-03-01
 [autor]
 sesja = "170-U1-Vat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B179"
+dzien = 2027-01-02
+skrot = "5d21da98db123148434e4765ca7b814d93cdcb9ca6d6d445c48381b76a7cd884"
+podstawy = ["DU/2004/535 art. 31a ust. 2a-2c"]
+rachunek = "Ponowny wybór PIT od miesiąca wniosku 2029-04-01; najwcześniejsza zmiana po 12 miesiącach od 2028-03-01: 2029-03-01"
+
+[sprawdzenie.ustalenia]
+"obowiazuje_od" = 2029-04-01
+"najwczesniejsza_zmiana" = 2029-03-01
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 31a ust. 2a; DU/2004/535 art. 31a ust. 2b; DU/2004/535 art. 31a ust. 2c. Tylko drugi rachunek podaje: DU/2004/535 art. 31a ust. 2a-2c."

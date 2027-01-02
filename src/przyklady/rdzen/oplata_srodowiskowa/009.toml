@@ -130,3 +130,17 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2001/627 art. 289 ust. 1; DU/2001/627 art. 289 ust. 2. Tylko drugi rachunek podaje: DU/2001/627 art. 286 ust. 1."
+
+[sprawdzenie]
+sesja = "B165"
+dzien = 2027-01-02
+skrot = "43f37a6e7627b4360fe07f30f062cd1000ba1053e15319b0434dc416ec99c145"
+podstawy = ["DU/2001/627 art. 289 ust. 1", "DU/2001/627 art. 285 ust. 2", "DU/2001/627 art. 286 ust. 1"]
+rachunek = "SPOLKA_CYWILNA, rok 2025: GAZY_I_PYLY 1000.00 > 800 -> 1000.00; wykaz do 2026-03-31"
+
+[sprawdzenie.wynik]
+"do_zaplaty" = "1000.00"
+
+[sprawdzenie.ustalenia]
+"bez_wykazu" = false
+"rdzen.termin_oplaty_srodowiskowej" = 2026-03-31

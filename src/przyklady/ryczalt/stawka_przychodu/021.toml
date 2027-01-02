@@ -53,3 +53,14 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 4 ust. 1 pkt 1."
+
+[sprawdzenie]
+sesja = "B168"
+dzien = 2027-01-02
+skrot = "5cf00ecf37af84497a5bdb87905ae045195b3f31497b35fa371711ae2632f87b"
+podstawy = ["DU/1998/930 art. 12 ust. 1"]
+rachunek = "Od 2029-01-01 PKWiU 2015 nie obowiazuje dla ryczaltu (DU/2025/1829 par. 2 pkt 2); punkt nie wskazuje klasy PKWiU 2025, wiec nie da sie ustalic stawki."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.pkwiu_wygasla"
+pole = "punkt"

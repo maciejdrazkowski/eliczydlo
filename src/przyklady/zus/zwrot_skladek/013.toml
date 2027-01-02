@@ -79,3 +79,15 @@ przedawnione = false
 [autor]
 sesja = "630-R7-FirmaPrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B165"
+dzien = 2027-01-02
+skrot = "ecaffc89f51065bc75ded326cc4625202bddef55b1628774d69c3759b2a97e1c"
+podstawy = ["DU/1998/887 art. 24 ust. 6g", "DU/1998/887 art. 24 ust. 6d"]
+rachunek = "koniec = 2021-10-03 + 5 lat = 2026-10-03; wniosek 2026-09-15 w biegu; termin zwrotu 2026-09-15 + 30 = 2026-10-15; odczyt 2026-10-02 przed terminem, brak oprocentowania"
+
+[sprawdzenie.ustalenia]
+"koniec" = 2026-10-03
+"przedawnione" = false
+"zus.termin_zwrotu_skladek" = 2026-10-15

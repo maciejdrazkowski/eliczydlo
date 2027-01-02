@@ -66,3 +66,17 @@ podstawy = []
 [autor]
 sesja = "574-G7-RyczPlace"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B166"
+dzien = 2027-01-02
+skrot = "4cd3175651eef38e1442a23e9b239c18c98e3228a7b7becb6a3706364954db8d"
+podstawy = ["DU/1998/930 art. 6 ust. 1"]
+rachunek = "SPOLKA_CYWILNA z opodatkowaniem U_WSPOLNIKOW: podatnikiem jest wspólnik, program wymaga jego wskazania."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.u_wspolnika"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 6 ust. 1."

@@ -188,8 +188,8 @@ def test_e_doreczenie_bez_odbioru_daje_29_12() -> None:
 def test_zalozone_przy_odbiorze_po_ostatnim_dniu_okresu(
     sposob: SposobElektroniczny, odebrano: str, oczekiwane: bool
 ) -> None:
-    # Odbiór w ostatnim dniu okresu mieści się w nim, dzień po nim już nie: DU/2016/1947 art. 35e ust. 10 pkt 2
-    # i DU/2020/2320 art. 41 ust. 1 pkt 3. Wynik z przykładów 004, 007 i 008.
+    # Odbiór w ostatnim dniu okresu mieści się w nim, dzień po nim już nie: DU/2016/1947 art. 35e ust. 10 pkt 2.
+    # Ustawa o doręczeniach elektronicznych (DU/2020/2320) do e-US nie ma zastosowania. Wynik z przykładów 004, 007 i 008.
     o = _e_dor(sposob, _d("14.12.2026"), _d(odebrano))
     assert _flaga(o, "zalozone") is oczekiwane
 

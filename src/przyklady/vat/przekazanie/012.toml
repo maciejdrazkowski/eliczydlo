@@ -95,3 +95,22 @@ opodatkowane = true
 [autor]
 sesja = "352-E51-VatUe"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B179"
+dzien = 2027-01-02
+skrot = "73dcfc1f2ca5bf4a6523ba0dd4dfee5fb40ab8bc8f8f0222e6f86cffa6b50a08"
+podstawy = ["DU/2004/535 art. 7 ust. 3 i 7", "DU/2004/535 art. 146ef ust. 1 pkt 1"]
+rachunek = "10.00 x 0.23 = 2.30"
+
+[sprawdzenie.wynik]
+"podstawa" = "10.00"
+"stawka" = "0.23"
+"podatek" = "2.30"
+
+[sprawdzenie.ustalenia]
+"opodatkowane" = true
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 29a ust. 2; DU/2004/535 art. 7 ust. 7. Tylko drugi rachunek podaje: DU/2004/535 art. 7 ust. 3 i 7."

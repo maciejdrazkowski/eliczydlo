@@ -61,3 +61,15 @@ cytat = "jeżeli małżonek lub małżonkowie przed zmianą opłacali z tytułu 
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 22 ust. 2."
+
+[sprawdzenie]
+sesja = "B168"
+dzien = 2027-01-02
+skrot = "9c68c57fc135d03eb75c37162ecd7f434efab7b2bb404af53b2c25e2c34154fe"
+podstawy = ["DU/1998/930 art. 8 ust. 1 pkt 5", "DU/1998/930 art. 22 ust. 1"]
+rachunek = "Malzonek placil na zasadach ogolnych przed zmiana (art. 8 ust. 1 pkt 5): od dnia podjecia zmienionej dzialalnosci"
+
+[sprawdzenie.ustalenia]
+"przysluguje" = false
+"ogolne_od" = 2027-04-01
+"ogolne_do" = 2027-12-31

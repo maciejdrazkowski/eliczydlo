@@ -44,3 +44,17 @@ obowiazuje_od = 2027-02-01
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B179"
+dzien = 2027-01-02
+skrot = "027ec53a672f8dba3eba6630af03d98c642c8687d7751b4e17407c709335f198"
+podstawy = ["DU/2004/535 art. 31a ust. 2a-2c"]
+rachunek = "Pierwszy wybór zasad PIT: od miesiąca wyboru 2027-02-01 (art. 31a ust. 2b liczy 12 miesięcy od miesiąca wyboru); brak wcześniejszej zasady dochodowej, więc nie ma wiązania"
+
+[sprawdzenie.ustalenia]
+"obowiazuje_od" = 2027-02-01
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 31a ust. 2a; DU/2004/535 art. 31a ust. 2b. Tylko drugi rachunek podaje: DU/2004/535 art. 31a ust. 2a-2c."

@@ -86,3 +86,14 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 11 ust. 10; DU/1998/930 art. 11 ust. 11; DU/1998/930 art. 11 ust. 4; DU/1998/930 art. 11 ust. 5. Tylko drugi rachunek podaje: DU/1998/930 art. 11 ust. 4 pkt 2."
+
+[sprawdzenie]
+sesja = "B172"
+dzien = 2027-01-02
+skrot = "12fe0595d49896093bf62a4cf26d7d6f8ccbea2092365694e6213e6815d62770"
+podstawy = ["DU/1998/930 art. 11 ust. 4 pkt 2"]
+rachunek = "Odmowa: brakuje odpowiedzi pozycje.0.zakup_towaru, bez której nie rozstrzygnę ust. 10 i ust. 4 ustawy (DU/1998/930)."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.zator_brak_odpowiedzi"
+pole = "pozycje.0.zakup_towaru"

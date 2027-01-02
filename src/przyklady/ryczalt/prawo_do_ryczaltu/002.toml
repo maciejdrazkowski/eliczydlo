@@ -116,3 +116,16 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 6 ust. 4 pkt 1 lit. a. Tylko drugi rachunek podaje: DU/1998/930 art. 6 ust. 4 pkt 1."
+
+[sprawdzenie]
+sesja = "B166"
+dzien = 2027-01-02
+skrot = "cc354b5e6510112b069c61955ed52ab57bd43e66f0197fbafde5ece8efc24599"
+podstawy = ["DU/1998/930 art. 6 ust. 4 pkt 1 lit. a; art. 4 ust. 2"]
+rachunek = "Przychód samodzielny 8 600 000,00 ≤ limit (nieprzekraczająca). Ryczałt od 2027-01-01."
+
+[sprawdzenie.wynik]
+"limit" = "8600000.00"
+
+[sprawdzenie.ustalenia]
+"samodzielnie_miesci_sie" = true

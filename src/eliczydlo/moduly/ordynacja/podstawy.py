@@ -142,14 +142,16 @@ KAS_82_3 = Podstawa("DU/2016/1947", "art. 82 ust. 3")
 KAS_82_4 = Podstawa("DU/2016/1947", "art. 82 ust. 4")
 KAS_83_1A = Podstawa("DU/2016/1947", "art. 83 ust. 1a")
 KAS_83_1C = Podstawa("DU/2016/1947", "art. 83 ust. 1c")
+KAS_83_3 = Podstawa("DU/2016/1947", "art. 83 ust. 3")
 
 # Wpłata na mikrorachunek podatkowy każdego podatnika, płatnika i urzędu oraz składnia jego numeru.
 OP_61B_1 = Podstawa("DU/1997/926", "art. 61b § 1")
 OP_61B_2 = Podstawa("DU/1997/926", "art. 61b § 2")
 # Art. 61b § 2 pkt 3: numer porządkowy rachunku, w którym jest identyfikator podatnika albo płatnika.
 OP_61B_2_PKT_3 = Podstawa("DU/1997/926", "art. 61b § 2 pkt 3")
-# Objaśnienie pola 09 formularza wpłaty: NIP albo PESEL, a litera N albo P.
-OP_POLE_09 = Podstawa("DU/2026/537", "objaśnienie pola 09")
+# Objaśnienie pola 09 formularza wpłaty (NIP albo PESEL, a litera N albo P) jest w załączniku nr 2 do DU/2026/537.
+# Gramatyka nie zna pola, więc jednostką jest zał. 2.
+OP_POLE_09 = Podstawa("DU/2026/537", "zał. 2")
 # Załącznik do DU/2026/1510: symbol formularza na przelewie jest w wykazie rodzajów płatności (cz. II).
 # Gramatyka nie przyjmuje załącznika bez numeru, więc jednostką jest zał. 1.
 ZALACZNIK_DU_2026_1510 = Podstawa("DU/2026/1510", "zał. 1")

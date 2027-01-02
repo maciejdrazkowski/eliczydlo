@@ -65,3 +65,17 @@ podstawy = [1]
 [autor]
 sesja = "352-E51-VatUe"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B179"
+dzien = 2027-01-02
+skrot = "bf3d31475ec2513c3fd805e480bad00fa2b0495b4f5adfef241fb5e4d2c1a156"
+podstawy = ["DU/2004/535 art. 7 ust. 2"]
+rachunek = "Firma zwolniona z VAT: nie nalicza podatku od przekazania"
+
+[sprawdzenie.odmowa]
+kod = "vat.przekazanie_zwolniony"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 113 ust. 1. Tylko drugi rachunek podaje: DU/2004/535 art. 7 ust. 2."

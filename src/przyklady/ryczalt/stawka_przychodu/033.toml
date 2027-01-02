@@ -64,3 +64,14 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2026/1585 art. 3 pkt 3 lit. a tiret drugie; art. 4 ust. 1."
+
+[sprawdzenie]
+sesja = "B168"
+dzien = 2027-01-02
+skrot = "faf4289dc9c8fa87014ee58ebcafc3156934a05ff4c89e65fb6444e4c16f1399"
+podstawy = ["DU/2026/1585 art. 12 ust. 1 pkt 1 lit. b i pkt 4"]
+rachunek = "Od 2027 r. przychod ponad limit punktu 4 (albo najem od podmiotu powiazanego) wymaga wiedzy, czy platnik jest podmiotem powiazanym (DU/2026/1585 art. 3 pkt 3)."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.brak_powiazania"
+pole = "powiazany"

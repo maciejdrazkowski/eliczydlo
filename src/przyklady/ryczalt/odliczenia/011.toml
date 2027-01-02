@@ -395,3 +395,25 @@ cytat = "Podatnik uzyskujący przychody wymienione w art. 6 ust. 1, opłacający
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 9 ust. 3; DU/1998/930 art. 11 ust. 1a; DU/1998/930 art. 11 ust. 3a; DU/1998/930 art. 21 ust. 3. Tylko drugi rachunek podaje: DU/1991/350 art. 26 ust. 1 pkt 2; DU/1991/350 art. 26hb ust. 1, 7; DU/1998/930 art. 11 ust. 1-2; DU/1998/930 art. 6 ust. 1."
+
+[sprawdzenie]
+sesja = "B166"
+dzien = 2027-01-02
+skrot = "512dd162948cea622c03267c3c21ea6f0beae87fe337d8eed4af18730f248cec"
+podstawy = ["DU/1998/930 art. 11 ust. 1, 1a, 3"]
+rachunek = "D_30 1000; społeczne 300 → D 700. Zabytki 1500: największa kwota zab.+termo przypadająca D = 700×1000/1000=700; odliczono 700, 800 nieodliczone. Po: D_30 0."
+
+[sprawdzenie.wynik]
+"uzyte.strata_dzialalnosci" = "0"
+"uzyte.strata_najmu" = "0"
+"uzyte.spoleczne" = "300"
+"uzyte.skladki_zagraniczne" = "0"
+"uzyte.zwrot_swiadczen" = "0"
+"uzyte.osobiste_pit" = "0"
+"uzyte.zdrowotna" = "0"
+"uzyte.terminal" = "0"
+"uzyte.zabytki" = "700.0"
+"uzyte.termomodernizacja" = "0"
+"dostepne_dzialalnosci" = "700.0"
+"dostepne_ogolne" = "700.0"
+"po_odliczeniach.D_30" = "0"

@@ -54,3 +54,17 @@ podstawy = []
 [autor]
 sesja = "559-G5-Vat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B179"
+dzien = 2027-01-02
+skrot = "4f4df9e0c60b22ffcf1895a08767694b888c7724163afd1ac3f58a7efbdd957a"
+podstawy = ["DU/2004/535 art. 90"]
+rachunek = "Firma zwolniona z VAT: proporcja dotyczy tylko czynnego podatnika"
+
+[sprawdzenie.odmowa]
+kod = "vat.tylko_czynny"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2004/535 art. 90."

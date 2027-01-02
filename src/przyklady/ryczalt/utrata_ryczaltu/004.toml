@@ -56,3 +56,15 @@ cytat = "a) prowadzenia aptek,"
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 22 ust. 2; DU/1998/930 art. 8 ust. 3."
+
+[sprawdzenie]
+sesja = "B168"
+dzien = 2027-01-02
+skrot = "91c74486d886589b3b2cf98cbb90deabb16e84401fc96c8ab8b2d50102bfc2fa"
+podstawy = ["DU/1998/930 art. 8 ust. 1 pkt 3 lit. a", "DU/1998/930 art. 22 ust. 1"]
+rachunek = "Przychod w roku poprzednim (art. 8 ust. 1 pkt 3 z przychodem w roku poprzednim): od 1 stycznia"
+
+[sprawdzenie.ustalenia]
+"przysluguje" = false
+"ogolne_od" = 2027-01-01
+"ogolne_do" = 2027-12-31

@@ -482,3 +482,29 @@ eli = "DU/1998/930"
 jednostka = "art. 11 ust. 3"
 cytat = "odliczeń tych dokonuje w takim stosunku, w jakim w roku podatkowym pozostają poszczególne przychody wymienione w art. 6 ust. 1, 1a lub 1d"
 
+[sprawdzenie]
+sesja = "B166"
+dzien = 2027-01-02
+skrot = "20cf4700997e4b54e5e164c7c60f473b9f3949f7b8a4f319c6ae2bcad9526c10"
+podstawy = ["DU/1998/930 art. 11 ust. 1, 1a, 3", "DU/1998/930 art. 11 ust. 3a"]
+rachunek = "P=8000: D_120 6000, N_85 2000. Terminal 1000 (tylko D): D 5000 po terminalu. Największa kwota zab.+termo przypadająca D: 5000×8000/6000=6666,66 (w dół). Termo 2000 odliczone: D 2000×6000/8000=1500, N 500. Po: D_120 6000−1000−1500=3500; N_85 2000−500=1500."
+
+[sprawdzenie.wynik]
+"uzyte.strata_dzialalnosci" = "0"
+"uzyte.strata_najmu" = "0"
+"uzyte.spoleczne" = "0"
+"uzyte.skladki_zagraniczne" = "0"
+"uzyte.zwrot_swiadczen" = "0"
+"uzyte.osobiste_pit" = "0"
+"uzyte.zdrowotna" = "0"
+"uzyte.terminal" = "1000"
+"uzyte.zabytki" = "0"
+"uzyte.termomodernizacja" = "2000"
+"dostepne_dzialalnosci" = "6000.0"
+"dostepne_ogolne" = "6666.66"
+"po_odliczeniach.D_120" = "3500.00"
+"po_odliczeniach.N_85" = "1500.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 9 ust. 3; DU/1998/930 art. 11 ust. 1; DU/1998/930 art. 11 ust. 1a; DU/1998/930 art. 11 ust. 3; DU/1998/930 art. 21 ust. 3. Tylko drugi rachunek podaje: DU/1998/930 art. 11 ust. 1, 1a, 3."

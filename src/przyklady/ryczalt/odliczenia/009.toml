@@ -431,3 +431,26 @@ cytat = "Podatnik uzyskujący przychody wymienione w art. 6 ust. 1, opłacający
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 9 ust. 3; DU/1998/930 art. 11 ust. 1; DU/1998/930 art. 11 ust. 1a; DU/1998/930 art. 11 ust. 3a; DU/1998/930 art. 21 ust. 3. Tylko drugi rachunek podaje: DU/1991/350 art. 26 ust. 1 pkt 2; DU/1998/930 art. 11 ust. 1 i 3."
+
+[sprawdzenie]
+sesja = "B166"
+dzien = 2027-01-02
+skrot = "9c1606d46022d78edc35f573126fa12b9fc9c643231321e257f039740a7a8f8e"
+podstawy = ["DU/1998/930 art. 11 ust. 1, 1a, 3"]
+rachunek = "D_30 9000 + D_170 61000 = 70000 = przychód. Ogólne (społeczne) 70000 pochłania cały przychód. Po: D_30 0; D_170 0."
+
+[sprawdzenie.wynik]
+"uzyte.strata_dzialalnosci" = "0"
+"uzyte.strata_najmu" = "0"
+"uzyte.spoleczne" = "70000"
+"uzyte.skladki_zagraniczne" = "0"
+"uzyte.zwrot_swiadczen" = "0"
+"uzyte.osobiste_pit" = "0"
+"uzyte.zdrowotna" = "0"
+"uzyte.terminal" = "0"
+"uzyte.zabytki" = "0"
+"uzyte.termomodernizacja" = "0"
+"dostepne_dzialalnosci" = "0"
+"dostepne_ogolne" = "0"
+"po_odliczeniach.D_30" = "0"
+"po_odliczeniach.D_170" = "0"

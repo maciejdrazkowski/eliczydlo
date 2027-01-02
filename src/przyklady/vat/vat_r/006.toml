@@ -37,3 +37,14 @@ rodzaj_zgloszenia = "zgłoszenie VAT-R przed powiadomieniem SME"
 [autor]
 sesja = "318-E30-VatB"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B179"
+dzien = 2027-01-02
+skrot = "1e0baa970b550b014f4c766605767081f5f2d064efc55b82c1aad8fa83f00b56"
+podstawy = ["DU/2004/535 art. 96 ust. 3c"]
+rachunek = "Zamiar skorzystania ze zwolnienia SME bez rejestracji: zgłoszenie VAT-R przed powiadomieniem SME"
+
+[sprawdzenie.ustalenia]
+"obowiazek" = true
+"rodzaj_zgloszenia" = "zgłoszenie VAT-R przed powiadomieniem SME"

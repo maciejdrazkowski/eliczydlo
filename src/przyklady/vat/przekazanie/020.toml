@@ -30,3 +30,14 @@ podstawy = [1]
 [autor]
 sesja = "352-E51-VatUe"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B179"
+dzien = 2027-01-02
+skrot = "299335a6d131f9e0003ebc27d5ed2cd5f6db673fa7be029c7c71f1eede6e9930"
+podstawy = ["DU/2004/535 art. 7 ust. 2"]
+rachunek = "Brak danej, czy przy zakupie przysługiwało odliczenie: od tego zależy dostawa z art. 7 ust. 2"
+
+[sprawdzenie.odmowa]
+kod = "vat.przekazanie_brak_odliczenia"
+pole = "prawo_do_odliczenia"

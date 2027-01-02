@@ -70,3 +70,18 @@ najwczesniejsza_zmiana = 2028-02-01
 [autor]
 sesja = "317-E29-VatA"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B179"
+dzien = 2027-01-02
+skrot = "7e38fab658cc2fafdca2f28be41d927ec89e35e26acc9d7b958ac5b52c0b25d6"
+podstawy = ["DU/2004/535 art. 31a ust. 2a-2c"]
+rachunek = "Rezygnacja z PIT: nowa zasada NBP od miesiąca następującego po wniosku, 2028-03-01; 12 miesięcy PIT od 2027-02-01 minęło 2028-02-01"
+
+[sprawdzenie.ustalenia]
+"obowiazuje_od" = 2028-03-01
+"najwczesniejsza_zmiana" = 2028-02-01
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 31a ust. 2a; DU/2004/535 art. 31a ust. 2b; DU/2004/535 art. 31a ust. 2c. Tylko drugi rachunek podaje: DU/2004/535 art. 31a ust. 2a-2c."

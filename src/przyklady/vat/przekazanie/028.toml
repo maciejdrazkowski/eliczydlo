@@ -99,3 +99,21 @@ opodatkowane = false
 [autor]
 sesja = "352-E51-VatUe"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B179"
+dzien = 2027-01-02
+skrot = "8ebef653707b3a26cb5b67a9f74f33da499449ed320f6b287e8ffc0e35eafb29"
+podstawy = ["DU/2004/535 art. 7 ust. 2-4"]
+rachunek = "nie podlega: podstawa 0.00, podatek 0.00 (prezent na cele firmowe, ewidencja osoby: suma roku 100.00 <= 100 zł)"
+
+[sprawdzenie.wynik]
+"podstawa" = "0.00"
+"podatek" = "0.00"
+
+[sprawdzenie.ustalenia]
+"opodatkowane" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 29a ust. 2; DU/2004/535 art. 7 ust. 2; DU/2004/535 art. 7 ust. 4 pkt 1. Tylko drugi rachunek podaje: DU/2004/535 art. 7 ust. 2-4."

@@ -55,3 +55,18 @@ podstawy = [1]
 [autor]
 sesja = "206-V2-PrzykladyVat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B179"
+dzien = 2027-01-02
+skrot = "b986766ac3c905d7c35b1acf2a0ebff8e0ad79256e388964da5c1cb3f099fa2a"
+podstawy = ["DU/2004/535 art. 90 ust. 3"]
+rachunek = "Mianownik zero i brak proporcji szacunkowej: proporcji nie da się obliczyć"
+
+[sprawdzenie.odmowa]
+kod = "vat.proporcja_bez_obrotu"
+pole = "mianownik"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 86 ust. 2g. Tylko drugi rachunek podaje: DU/2004/535 art. 90 ust. 3."

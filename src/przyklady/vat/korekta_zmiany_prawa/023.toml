@@ -35,3 +35,14 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2004/535 art. 91 ust. 3; DU/2004/535 art. 91 ust. 7a."
+
+[sprawdzenie]
+sesja = "B177"
+dzien = 2027-01-02
+skrot = "5d50fa4d5e96b0d3bcd4780f9af606eb0e0aa0578a3f9bbce081f525650ce76a"
+podstawy = ["DU/2004/535 art. 91 ust. 7"]
+rachunek = "Brak roku oddania do używania (brak także koniec_okresu_oddania); od niego liczy się okres korekty."
+
+[sprawdzenie.odmowa]
+kod = "vat.brak_dnia_oddania"
+pole = "rok_oddania"

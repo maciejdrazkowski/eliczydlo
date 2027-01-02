@@ -424,3 +424,22 @@ eli = "DU/1992/86"
 jednostka = "art. 28j ust. 1 pkt 3 lit. a"
 cytat = "a w przypadku gdy rokiem podatkowym nie jest okres kolejnych dwunastu miesięcy kalendarzowych – przez co najmniej 82 % dni przypadających w roku podatkowym"
 
+[sprawdzenie]
+sesja = "B165"
+dzien = 2027-01-02
+skrot = "b230d87c5646b1e897d9690f40ecd989f70c721dc8afb6491bc0d39cda64c4a9"
+podstawy = ["DU/1992/86 art. 28j ust. 1 pkt 3 lit. a", "DU/1992/86 art. 28j ust. 1 pkt 3 lit. b", "DU/1992/86 art. 28c pkt 2a", "MP/2026/1032 obwieszczenie GUS: 9386,28 zł", "DU/2026/1585 art. 2 pkt 15 lit. a"]
+rachunek = "dni z 3 etatami 0 < 300 (lit. a); wydatki 26563,83 w każdym miesiącu < 3 x 9386,28 = 28158,84 (brakuje 1595,01 miesięcznie); osoby 3 >= 3 w każdym miesiącu"
+
+[sprawdzenie.ustalenia]
+"start_dzialalnosci" = false
+"dwanascie_miesiecy" = true
+"dni_etatow" = false
+"wydatki_wystarczaja" = false
+"osoby_wystarczaja" = true
+"spelniony" = false
+"sposob" = "brak"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1992/86 art. 28j ust. 2 pkt 2; DU/2026/1585 art. 4 ust. 2; MP/2026/1032 obwieszczenie o przeciętnym wynagrodzeniu. Tylko drugi rachunek podaje: DU/1992/86 art. 28c pkt 2a; DU/2026/1585 art. 2 pkt 15 lit. a; MP/2026/1032 obwieszczenie GUS: 9386,28 zł."

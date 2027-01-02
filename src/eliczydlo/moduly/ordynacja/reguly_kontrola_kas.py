@@ -10,7 +10,7 @@ from eliczydlo.moduly.ordynacja.dane_kontrola_kas import (
     KoniecKontroliKas,
     PrzyczynaKorektyKas,
 )
-from eliczydlo.moduly.ordynacja.podstawy import KAS_62_4, KAS_62_4C, KAS_82_3, KAS_82_4, KAS_83_1A, KAS_83_1C
+from eliczydlo.moduly.ordynacja.podstawy import KAS_62_4, KAS_62_4C, KAS_82_3, KAS_82_4, KAS_83_1A, KAS_83_1C, KAS_83_3
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.rachunek import Rachunek, Relacja
@@ -19,22 +19,28 @@ from eliczydlo.silnik.wybor import Gdy, Wiersz, Wybor
 
 KODY_ODMOW: tuple[str, ...] = ("ordynacja.brak_wyniku_kas",)
 
-_WOLNO = (KAS_62_4, KAS_62_4C, KAS_82_3, KAS_82_4, KAS_83_1A, KAS_83_1C)
-_PRZYCZYNA = (KAS_62_4, KAS_82_3, KAS_83_1A)
+_WOLNO = (KAS_62_4, KAS_62_4C, KAS_82_3, KAS_82_4, KAS_83_1A, KAS_83_1C, KAS_83_3)
+_PRZYCZYNA = (KAS_62_4, KAS_82_3, KAS_83_1A, KAS_83_3)
 _NIE_COFA = (KAS_62_4C, KAS_82_4, KAS_83_1C)
 _ZGODNA = (KAS_82_3,)
+_OPIS_WOLNO: dict[PrzyczynaKorektyKas, str] = {
+    PrzyczynaKorektyKas.BRAK: "Nie ma przeszkody z ustawy o KAS.",
+    PrzyczynaKorektyKas.PO_TERMINIE_KAS: "Korekta przyszła po terminie z ustawy o KAS.",
+    PrzyczynaKorektyKas.PRZEKSZTALCONA: "Kontrola przekształcona w postępowanie, korekta jest w tym postępowaniu.",
+}
 
 type _Ocena = tuple[PrzyczynaKorektyKas, bool, bool]
 
 
 def prawo_do_korekty_kas_regula(r: Rachunek, d: DaneKorektyKas) -> Obliczenie:
     przyczyna, nie_cofa, zgodna = _ocena(r, d)
-    wolno = przyczyna is not PrzyczynaKorektyKas.PO_TERMINIE_KAS
+    # Przekształcona kontrola zawiesza prawo do korekty w kontroli, a korekta idzie do postępowania (art. 83 ust. 1a KAS).
+    wolno = przyczyna is PrzyczynaKorektyKas.BRAK
     r.ustal(
         "wolno",
         "Korektę wolno złożyć",
         wolno,
-        "Nie ma przeszkody z ustawy o KAS." if wolno else "Korekta przyszła po terminie z ustawy o KAS.",
+        _OPIS_WOLNO[przyczyna],
         _WOLNO,
     )
     r.ustal(
@@ -126,6 +132,10 @@ def _po_wyniku(r: Rachunek, d: DaneKorektyKas, zakonczono: date) -> _Ocena:
     if not k.nieprawidlowosci:
         # Bez nieprawidłowości korektę wolno złożyć bez terminu i nie ma ustaleń do cofnięcia.
         return PrzyczynaKorektyKas.BRAK, False, False
+    if k.przeksztalcono is not None and d.dzien >= k.przeksztalcono:
+        # Przekształcenie następuje z dniem doręczenia postanowienia (art. 83 ust. 3), więc korekta tego dnia jest już w postępowaniu.
+        # Ustalenia kontroli nie są cofane po zakończeniu kontroli (art. 83 ust. 1c).
+        return PrzyczynaKorektyKas.PRZEKSZTALCONA, True, False
     if k.przeksztalcono is not None and r.porownaj_dni(
         "przeksztalcona",
         "Dzień korekty jest nie wcześniej niż przekształcenie w postępowanie",

@@ -83,3 +83,21 @@ opodatkowane = false
 [autor]
 sesja = "352-E51-VatUe"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B179"
+dzien = 2027-01-02
+skrot = "eb6b8e1e9edff0d25b84f7f082b6d596dc1081554f901cbcb677c0b05f0696df"
+podstawy = ["DU/2004/535 art. 7 ust. 2"]
+rachunek = "nie podlega: podstawa 0.00, podatek 0.00 (dostawa nieodpłatna z art. 7 ust. 2 bez prawa do odliczenia: nie podlega)"
+
+[sprawdzenie.wynik]
+"podstawa" = "0.00"
+"podatek" = "0.00"
+
+[sprawdzenie.ustalenia]
+"opodatkowane" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 29a ust. 2."

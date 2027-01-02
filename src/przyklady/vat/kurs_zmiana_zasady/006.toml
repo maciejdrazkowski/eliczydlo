@@ -35,3 +35,18 @@ podstawy = [1]
 [autor]
 sesja = "170-U1-Vat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B179"
+dzien = 2027-01-02
+skrot = "13988241fed12ca8b1610685ffef3d65d1b307ca3b27d9d3fcaeeedafbe81d0c"
+podstawy = ["DU/2004/535 art. 31a ust. 2a-2c"]
+rachunek = "Obecna i nowa zasada to PODATEK_DOCHODOWY: zmiana nie ma skutku i nie zaczyna okresu 12 miesięcy"
+
+[sprawdzenie.odmowa]
+kod = "vat.kurs_zasada_bez_zmiany"
+pole = "nowa"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 31a ust. 2b. Tylko drugi rachunek podaje: DU/2004/535 art. 31a ust. 2a-2c."

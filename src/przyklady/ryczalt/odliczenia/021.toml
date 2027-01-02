@@ -126,3 +126,13 @@ cytat = "mogą uwzględniać odliczenia i obniżki, o których mowa w art. 11, z
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 11 ust. 3; DU/1998/930 art. 21 ust. 3. Tylko drugi rachunek podaje: DU/1998/930 art. 6 ust. 1."
+
+[sprawdzenie]
+sesja = "B166"
+dzien = 2027-01-02
+skrot = "a16489a5e884ccc420aeac990d7fde84f516b3e08e4fe67dcadbbdee25b37335"
+podstawy = ["DU/1998/930 art. 11 ust. 1–3a"]
+rachunek = "Spółka cywilna z U_WSPOLNIKOW: podatnikiem jest wspólnik. Art. 6 ust. 1 ryczałtu."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.u_wspolnika"

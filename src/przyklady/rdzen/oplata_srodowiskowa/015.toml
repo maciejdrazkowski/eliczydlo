@@ -65,3 +65,14 @@ podstawy = [2]
 [autor]
 sesja = "141-U1-RdzenObowiazki"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B165"
+dzien = 2027-01-02
+skrot = "1541418a05053d4aac832743331880ff006b51588866d0f71d9674438239acad"
+podstawy = ["DU/2001/627 art. 289 ust. 2", "DU/2001/627 art. 289 ust. 1"]
+rachunek = "prog_uchwaly 0,00 < 800 (ustawowy próg); sejmik może tylko podnieść próg (art. 289 ust. 2)"
+
+[sprawdzenie.odmowa]
+kod = "rdzen.prog_srodowiska_za_niski"
+pole = "prog_uchwaly"

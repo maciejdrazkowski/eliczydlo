@@ -54,3 +54,18 @@ podstawy = []
 [autor]
 sesja = "636-636-R11-VatPrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B179"
+dzien = 2027-01-02
+skrot = "ef050dc636f92cd36e3c1c8229e20ff46fc37a4c47ec96cba65d5a1f8a51582f"
+podstawy = ["DU/2004/535 art. 86 ust. 19a-19ad"]
+rachunek = "Brak danej, czy zakup dawał prawo do odliczenia: od tego zależy korekta"
+
+[sprawdzenie.odmowa]
+kod = "vat.brak_prawa_z_oryginalu"
+pole = "prawo_do_odliczenia"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 86 ust. 19a. Tylko drugi rachunek podaje: DU/2004/535 art. 86 ust. 19a-19ad."

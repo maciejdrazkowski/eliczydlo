@@ -133,3 +133,18 @@ w_deklaracji = true
 [autor]
 sesja = "559-G5-Vat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B177"
+dzien = 2027-01-02
+skrot = "5403b6eea70a63d65d575b3622a225d14a24dcf826b7fcd06c517a7dceaed927"
+podstawy = ["DU/2004/535 art. 33a ust. 1", "DU/2004/535 art. 33a ust. 2 pkt 1 lit. a, ust. 2a, ust. 3", "DU/2004/535 art. 33a ust. 2 pkt 3, ust. 2d", "DU/2004/535 art. 33a ust. 6a pkt 1"]
+rachunek = "pkt 1: zaświadczenie z 2027-01-16 (granica 6 mies.: 2027-01-15) po granicy -> spełniony; pkt 3: przedstawiciel -> spełniony; w_deklaracji = true; korekta: 4 miesiące od miesiąca po 2027-07 -> 2027-11-30"
+
+[sprawdzenie.ustalenia]
+"w_deklaracji" = true
+"vat.import_korekta" = 2027-11-30
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 33a ust. 2 pkt 1; DU/2004/535 art. 33a ust. 2 pkt 3; DU/2004/535 art. 33a ust. 2a; DU/2004/535 art. 33a ust. 3; DU/2026/1270 art. 1 pkt 11 lit. a. Tylko drugi rachunek podaje: DU/2004/535 art. 33a ust. 2 pkt 1 lit. a, ust. 2a, ust. 3; DU/2004/535 art. 33a ust. 2 pkt 3, ust. 2d."

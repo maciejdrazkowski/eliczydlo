@@ -48,3 +48,17 @@ podstawy = []
 [autor]
 sesja = "574-G7-RyczPlace"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B168"
+dzien = 2027-01-02
+skrot = "ecde409a44737d72d71864651b16cb618e4006d4f5b9b35d51bc2c0f66222d11"
+podstawy = ["DU/1998/930 art. 9 ust. 2 i art. 6 ust. 1"]
+rachunek = "Spolka cywilna z opodatkowaniem U_WSPOLNIKOW: podatnikiem jest wspolnik, a wydruk nie wskazuje wspolnika."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.u_wspolnika"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 9 ust. 2 i art. 6 ust. 1."

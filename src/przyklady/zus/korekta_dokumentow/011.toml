@@ -119,3 +119,20 @@ raport_korygujacy = true
 [autor]
 sesja = "573-G6-Zus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B165"
+dzien = 2027-01-02
+skrot = "d2772df5c9edcc00a806b67e4b5cb73e8a1f57209b8760cd2ce7d5010a3f1005"
+podstawy = ["DU/1998/887 art. 41 ust. 6a", "DU/1998/887 art. 47 ust. 3", "DU/1998/887 art. 47 ust. 3a", "DU/1998/887 art. 41 ust. 7a", "DU/1960/168 art. 57 § 1 i § 4", "DU/1998/887 art. 123"]
+rachunek = "WLASNA 2026-10-03, roznica 100,00 zł -> korekta i raport; 2026-10-10 (sob) przechodzi na 2026-10-12 (pon)"
+
+[sprawdzenie.ustalenia]
+"korekta_wymagana" = true
+"raport_korygujacy" = true
+"zus.termin_korekty.ustawowy" = 2026-10-10
+"zus.termin_korekty" = 2026-10-12
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1960/168 art. 57 § 4. Tylko drugi rachunek podaje: DU/1960/168 art. 57 § 1 i § 4."

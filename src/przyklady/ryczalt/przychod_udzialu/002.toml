@@ -38,3 +38,18 @@ przychod_podatnika = "45.0045"
 [autor]
 sesja = "173-E5-PrzykladyRyczaltZus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B166"
+dzien = 2027-01-02
+skrot = "7d1e5160d24b5b2cfde1d982b8632ec599592d4225aed7ee61597ce90e46633d"
+podstawy = ["DU/1998/930 art. 6 ust. 1 (udział wspólnika w przychodzie spółki wg wydruku)"]
+rachunek = "100,01 × 9 = 900,09; 900,09 / 20 = 45,0045. Wynik dokładny, bez zaokrąglenia (przepis o zaokrągleniu tu nie dotyczy)."
+
+[sprawdzenie.wynik]
+"iloczyn_udzialu" = "900.09"
+"przychod_podatnika" = "45.0045"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 12 ust. 5. Tylko drugi rachunek podaje: DU/1998/930 art. 6 ust. 1 (udział wspólnika w przychodzie spółki wg wydruku)."

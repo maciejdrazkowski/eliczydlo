@@ -60,3 +60,17 @@ podstawy = []
 [autor]
 sesja = "636-636-R11-VatPrzyklady"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B179"
+dzien = 2027-01-02
+skrot = "6ee7f2e809e02fb9ab1629fb2d3a65b865b25242e7008c6282ffc3184de773d7"
+podstawy = ["DU/2004/535 art. 86 ust. 19a-19ad"]
+rachunek = "Brak prawa do odliczenia z oryginału: korekta nie wchodzi do rozliczenia"
+
+[sprawdzenie.ustalenia]
+"korekta" = false
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 86 ust. 19a. Tylko drugi rachunek podaje: DU/2004/535 art. 86 ust. 19a-19ad."

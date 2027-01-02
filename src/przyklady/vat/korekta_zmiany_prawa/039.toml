@@ -132,3 +132,18 @@ podstawy = [1]
 [autor]
 sesja = "170-U1-Vat"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B177"
+dzien = 2027-01-02
+skrot = "342006c71c92d4ae0574e1d051af55b12e2c72a37d825aa15509c66feaa7b5e0"
+podstawy = ["DU/2004/535 art. 91 ust. 7"]
+rachunek = "Zmiana prawa 2026 przed rokiem oddania 2027; program nie liczy takiej korekty."
+
+[sprawdzenie.odmowa]
+kod = "vat.korekta_zmiana_przed_oddaniem"
+pole = "rok_pierwszej_korekty"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2004/535 art. 91 ust. 2; DU/2004/535 art. 91 ust. 7a. Tylko drugi rachunek podaje: DU/2004/535 art. 91 ust. 7."

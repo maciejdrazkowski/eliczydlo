@@ -108,3 +108,21 @@ oprocentowanie_od = 2026-09-15
 [autor]
 sesja = "178-U1-Zus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B165"
+dzien = 2027-01-02
+skrot = "5074ae96bc4c83a2762447eea8f67a3a5782ab4e298d20cf1f75485595781fda"
+podstawy = ["DU/1998/887 art. 24 ust. 6g", "DU/1998/887 art. 24 ust. 6d"]
+rachunek = "koniec = 2021-10-03 + 5 lat = 2026-10-03; odczyt 2026-10-05 po końcu, ale wniosek 2026-09-15 wpłynął do końca biegu -> nie odmawia; termin zwrotu 2026-10-15, zwrot 2026-10-20 po terminie -> oprocentowanie od 2026-09-15 (ust. 6e)"
+
+[sprawdzenie.ustalenia]
+"koniec" = 2026-10-03
+"przedawnione" = true
+"wniosek_w_biegu" = true
+"oprocentowanie_od" = 2026-09-15
+"zus.termin_zwrotu_skladek" = 2026-10-15
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/887 art. 24 ust. 6e."

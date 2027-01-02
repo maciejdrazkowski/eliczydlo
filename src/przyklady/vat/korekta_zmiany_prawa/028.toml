@@ -1,4 +1,4 @@
-opis = "Pozostałe rzeczy używane z VAT 2 300 zł, koniec okresu oddania 31.12.2027, utrata 30.12.2028: korekta 2 300 zł."
+opis = "Pozostałe rzeczy używane z VAT 2 300 zł, koniec okresu oddania 31.12.2027, utrata 30.12.2028 (ostatni dzień z prawem): zmiana przypada na 31.12.2028, korekta 2 300 zł."
 na_dzien = 2028-12-30
 brak = ["wartosc_poczatkowa", "rok_oddania", "proporcja_roku_zmiany", "niewykorzystany"]
 
@@ -74,7 +74,7 @@ podstawy = [1]
 krok = "pierwszy_dzien_ujecia"
 dzialanie = "ustal"
 z = ["na_dzien", "dane.jednorazowo"]
-wynik = 2028-12-30
+wynik = 2028-12-31
 podstawy = [1]
 
 [[pominiete]]
@@ -88,7 +88,7 @@ kwota_razem = "2300.00"
 [ustalenia]
 korekta = true
 kierunek = "zmniejsza"
-pierwszy_dzien_ujecia = 2028-12-30
+pierwszy_dzien_ujecia = 2028-12-31
 
 [autor]
 sesja = "207-V3-PrzykladyVat"
@@ -102,3 +102,18 @@ podstawy = []
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/2004/535 art. 91 ust. 7b."
+
+[sprawdzenie]
+sesja = "B177"
+dzien = 2027-01-02
+skrot = "72d37e4796ecdd1204c63a3a1880173dceef0945e35f2a5de717656ce40bb938"
+podstawy = ["DU/2004/535 art. 91 ust. 2 zdanie trzecie, ust. 7, ust. 7b, ust. 7c"]
+rachunek = "Rzecz używana, 7c: zmiana 2028-12-31 w ciągu 12 mies. od końca okresu 2027-12-31 (do 2028-12-31); całość podatku 2300.00"
+
+[sprawdzenie.wynik]
+"kwota_razem" = "2300.00"
+
+[sprawdzenie.ustalenia]
+"korekta" = true
+"kierunek" = "zmniejsza"
+"pierwszy_dzien_ujecia" = 2028-12-31

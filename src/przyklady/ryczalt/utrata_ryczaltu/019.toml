@@ -45,3 +45,13 @@ cytat = "Opodatkowaniu ryczałtem od przychodów ewidencjonowanych podlegają pr
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 6 ust. 1. Tylko drugi rachunek podaje: DU/1998/930 art. 2 ust. 1."
+
+[sprawdzenie]
+sesja = "B168"
+dzien = 2027-01-02
+skrot = "0b166ce4d04bc4597bb805c773d20b0e21ad936a44517177e0644f6d73cd3345"
+podstawy = ["DU/1998/930 art. 6 ust. 1"]
+rachunek = "Opodatkowanie SKALA: podatnik nie jest w ryczalcie."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.inna_forma"

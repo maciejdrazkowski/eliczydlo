@@ -168,3 +168,19 @@ forma = "RYCZALT"
 [autor]
 sesja = "96-U1-Pit1"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B165"
+dzien = 2027-01-02
+skrot = "44f132c55d789df4d36f062e2630a8d248022b62a43787d56285876830b4af05"
+podstawy = ["DU/1998/930 art. 9 ust. 1", "DU/1991/350 art. 9a ust. 2a", "DU/1991/350 art. 9a ust. 2a", "DU/1997/926 art. 12 § 5"]
+rachunek = "2027: pierwszy przychód 2027-01-10 -> termin 2027-02-22; oświadczenie RYCZALT 2027-01-15 i REZYGNACJA_Z_LINIOWEGO 2027-01-20 w terminie"
+
+[sprawdzenie.ustalenia]
+"spoznione" = false
+"utrata_liniowego" = false
+"forma" = "RYCZALT"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 9a ust. 2; DU/1991/350 art. 9a ust. 3; DU/1998/930 art. 9 ust. 1a."

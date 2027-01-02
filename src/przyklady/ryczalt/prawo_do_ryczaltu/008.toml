@@ -129,3 +129,16 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 6 ust. 4 pkt 1 lit. a. Tylko drugi rachunek podaje: DU/1998/930 art. 6 ust. 4 pkt 1; DU/1998/930 art. 6 ust. 5."
+
+[sprawdzenie]
+sesja = "B166"
+dzien = 2027-01-02
+skrot = "faffbf7767df2b156429844936ac569b293171f028e8bd9b6a2a196dfb84f883"
+podstawy = ["DU/1998/930 art. 6 ust. 6, ust. 4–5; art. 4 ust. 2"]
+rachunek = "Karta w roku poprzednim (ust. 6), łącznie 5 000 000,00 + 3 600 000,00 = 8 600 000,00 ≤ 8 600 000,00. Ryczałt od 2027-01-01."
+
+[sprawdzenie.wynik]
+"limit" = "8600000.00"
+
+[sprawdzenie.ustalenia]
+"przysluguje" = true

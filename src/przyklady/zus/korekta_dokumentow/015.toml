@@ -59,3 +59,18 @@ podstawy = [2]
 [autor]
 sesja = "573-G6-Zus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B165"
+dzien = 2027-01-02
+skrot = "1f59ba3d11c98a5c80ec7f29d535ce0d15eadcb806c1dcb5d44298d859a5016b"
+podstawy = ["DU/1998/887 art. 18 ust. 8a", "DU/1998/887 art. 41 ust. 6b"]
+rachunek = "WLASNA 2027-03-03, roznica 100,00 zł, podstawa zadeklarowana i obniżona: podwyższonej podstawy nie można obniżyć za miesiąc, w którym ją zadeklarowano (art. 18 ust. 8a)"
+
+[sprawdzenie.odmowa]
+kod = "zus.deklarowana_bez_korekty"
+pole = "obnizenie_deklarowanej"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/887 art. 18 ust. 8. Tylko drugi rachunek podaje: DU/1998/887 art. 41 ust. 6b."

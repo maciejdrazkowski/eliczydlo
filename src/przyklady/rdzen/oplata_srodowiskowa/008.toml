@@ -99,3 +99,14 @@ dzien = 2027-01-02
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2001/627 art. 285 ust. 2; DU/2001/627 art. 289 ust. 1; DU/2001/627 art. 289 ust. 1."
+
+[sprawdzenie]
+sesja = "B165"
+dzien = 2027-01-02
+skrot = "b003b96456b49995a8880b833dc3066ff5debde815bc1fec9ad6b34c6ce97084"
+podstawy = ["DU/2001/627 art. 289 ust. 2", "DU/2001/627 art. 289 ust. 1"]
+rachunek = "prog_uchwaly 1200.01 > 1200,00 (800 zł + 50 %, art. 289 ust. 2)"
+
+[sprawdzenie.odmowa]
+kod = "rdzen.prog_srodowiska_za_wysoki"
+pole = "prog_uchwaly"
