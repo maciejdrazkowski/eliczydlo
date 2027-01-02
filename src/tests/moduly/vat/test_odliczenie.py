@@ -187,7 +187,7 @@ def test_okres_odliczenia_010_zwolniony_tylko_czynny() -> None:
     [
         pytest.param(_dane(N, odliczono=False, proporcja="0.60"), date(2027, 6, 14), "3312.00", True,
                      date(2028, 1, 1), id="001"),
-        pytest.param(_dane(N, odliczono=False, wartosc="15000.01"), date(2027, 1, 1), "2760.00", True,
+        pytest.param(_dane(N, odliczono=False, podatek="3450", wartosc="15000.01"), date(2027, 1, 1), "2760.00", True,
                      date(2028, 1, 1), id="002"),
         pytest.param(_dane(N, rodzaj=SRODEK, podatek="3450", wartosc="15000", koniec=date(2026, 6, 30)),
                      date(2027, 6, 30), "3450.00", True, date(2027, 6, 30), id="003"),
