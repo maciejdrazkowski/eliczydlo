@@ -1,4 +1,4 @@
-opis = "Ujawnione w kontroli, VAT, zaniżenie 24 999,99 zł przy należnej 100 000 zł: art. 56b pkt 1 daje stawkę podwyższoną bez progu; kod stosuje próg z pkt 2 i wychodzi podstawowa, więc różnica."
+opis = "Ujawnione w kontroli, VAT, zaniżenie 24 999,99 zł przy należnej 100 000 zł: art. 56b pkt 1 daje stawkę podwyższoną bez progu"
 na_dzien = 2026-01-26
 brak = ["termin_deklaracji", "korekta"]
 
@@ -17,25 +17,6 @@ nalezna = "100000"
 dzien_po_terminie = 2026-01-27
 sankcja_vat = false
 
-[[fakt]]
-id = "udzial"
-klucz = "ordynacja.podwyzszona_udzial_kwoty"
-wartosc = "0.25"
-podstawy = [2]
-
-[[fakt]]
-id = "placa"
-klucz = "rdzen.minimalne_wynagrodzenie"
-dzien = 2026-01-27
-wartosc = "4806"
-podstawy = [3]
-
-[[fakt]]
-id = "krotnosc"
-klucz = "ordynacja.podwyzszona_krotnosc_placy"
-wartosc = "5"
-podstawy = [2]
-
 [[podstawa]]
 eli = "DU/1997/926"
 jednostka = "art. 56b"
@@ -43,34 +24,8 @@ cytat = "Podwyższoną stawkę odsetek za zwłokę w wysokości 150 % stawki ods
 
 [[podstawa]]
 eli = "DU/1997/926"
-jednostka = "art. 56b pkt 2"
-cytat = "jeżeli kwota zaniżenia zobowiązania podatkowego, zawyżenia kwoty nadpłaty lub zwrotu podatku przekracza 25 % kwoty należnej i jest wyższa niż pięciokrotna wysokość minimalnego wynagrodzenia"
-
-[[podstawa]]
-eli = "DU/2025/1242"
-jednostka = "§ 1"
-cytat = "ustala się minimalne wynagrodzenie za pracę"
-
-[[rachunek]]
-krok = "dzien_po_terminie"
-dzialanie = "przyjmij"
-z = ["dane.dzien_po_terminie"]
-wynik = 2026-01-27
-podstawy = []
-
-[[rachunek]]
-krok = "zanizenie"
-dzialanie = "przyjmij"
-z = ["dane.zanizenie"]
-wynik = "24999.99"
-podstawy = []
-
-[[rachunek]]
-krok = "nalezna"
-dzialanie = "przyjmij"
-z = ["dane.nalezna"]
-wynik = "100000"
-podstawy = []
+jednostka = "art. 56b pkt 1"
+cytat = "zaniżenia zobowiązania podatkowego, zawyżenia kwoty nadpłaty lub zwrotu podatku ujawnionych przez organ podatkowy w toku kontroli podatkowej, kontroli celno-skarbowej lub postępowania podatkowego"
 
 [[rachunek]]
 krok = "rodzaj"
@@ -81,12 +36,22 @@ podstawy = [1]
 
 [[pominiete]]
 pole = "zanizenie"
-powod = "przy ujawnieniu w kontroli próg z art. 56b pkt 2 nie dotyczy"
+powod = "ujawnienie w kontroli to art. 56b pkt 1, bez progu"
 podstawy = [1]
 
 [[pominiete]]
 pole = "zaplata"
 powod = "przy ujawnieniu w kontroli zapłata nie zmienia stawki"
+podstawy = []
+
+[[pominiete]]
+pole = "nalezna"
+powod = "ujawnienie w kontroli to art. 56b pkt 1, bez progu, więc reguła tego pola nie czyta"
+podstawy = []
+
+[[pominiete]]
+pole = "dzien_po_terminie"
+powod = "ujawnienie w kontroli to art. 56b pkt 1, bez progu, więc reguła tego pola nie czyta"
 podstawy = []
 
 [autor]

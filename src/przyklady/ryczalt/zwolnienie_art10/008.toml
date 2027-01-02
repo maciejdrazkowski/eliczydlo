@@ -1,0 +1,22 @@
+opis = "Przychód zerowy: kwota musi być dodatnia."
+na_dzien = 2026-06-15
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+kod = "129"
+przychod = "0.00"
+
+[odmowa]
+kod = "ryczalt.kwota_niedodatnia"
+pole = "przychod"
+z = []
+podstawy = []
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

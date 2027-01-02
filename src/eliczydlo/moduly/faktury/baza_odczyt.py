@@ -30,6 +30,10 @@ _SPRZEDAZ_NIE_ODRZUCONA = (
     "ORDER BY w.id DESC LIMIT 1), '') <> 'odrzucone'"
 )
 
+# Test i demo to nie prawdziwe faktury, więc nie wchodzą do liczb, wyszukiwania ani stanu wystawienia. Tak jak sprzedaż w usługi.
+_PROD_SPRZEDAZ = "(f.srodowisko IS NULL OR f.srodowisko = 'prod')"
+_PROD_ZAKUP = "(z.srodowisko IS NULL OR z.srodowisko = 'prod')"
+
 # Jedno zapytanie dla wszystkich kontrahentów: kartoteka plus ci z faktur w dowolnym roku.
 # Szkic i faktura w innym okresie dają zera, a kontrahent bez zatwierdzonej faktury nie jest nabywcą ani dostawcą.
 _LICZBY_SQL = f"""
@@ -37,13 +41,13 @@ WITH sprzedaz AS (
     SELECT {_identyfikator("f.nabywca_kraj", "f.nabywca_numer")} AS identyfikator,
         f.data_wystawienia AS dzien, f.zatwierdzono IS NOT NULL AS zatwierdzona
     FROM faktura_sprzedazy AS f
-    WHERE f.nabywca_numer IS NOT NULL AND {_SPRZEDAZ_NIE_ODRZUCONA}
+    WHERE f.nabywca_numer IS NOT NULL AND {_PROD_SPRZEDAZ} AND {_SPRZEDAZ_NIE_ODRZUCONA}
 ),
 zakup AS (
     SELECT {_identyfikator("z.sprzedawca_kraj", "z.sprzedawca_identyfikator")} AS identyfikator,
         z.data_wystawienia AS dzien, z.zatwierdzono IS NOT NULL AS zatwierdzona
     FROM faktura_zakupu AS z
-    WHERE z.sprzedawca_identyfikator IS NOT NULL AND z.anulowano IS NULL
+    WHERE z.sprzedawca_identyfikator IS NOT NULL AND z.anulowano IS NULL AND {_PROD_ZAKUP}
 ),
 identyfikatory AS (
     SELECT identyfikator FROM kontrahent
@@ -75,7 +79,7 @@ SELECT f.id AS wiersz_id, COALESCE(f.numer, '') AS numer,
     COALESCE(NULLIF(f.nabywca_nazwa, ''), {_identyfikator("f.nabywca_kraj", "f.nabywca_numer")}, '') AS opis,
     f.data_wystawienia AS dzien, f.brutto_gr AS brutto_gr, f.zatwierdzono IS NOT NULL AS zaksiegowany
 FROM faktura_sprzedazy AS f
-WHERE {_SPRZEDAZ_NIE_ODRZUCONA}
+WHERE {_PROD_SPRZEDAZ} AND {_SPRZEDAZ_NIE_ODRZUCONA}
 """
 
 _ZRODLO_ZAKUPU = f"""
@@ -83,7 +87,7 @@ SELECT z.id AS wiersz_id, z.numer AS numer,
     COALESCE(NULLIF(z.sprzedawca_nazwa, ''), {_identyfikator("z.sprzedawca_kraj", "z.sprzedawca_identyfikator")}, '') AS opis,
     z.data_wystawienia AS dzien, z.brutto_gr AS brutto_gr, z.zatwierdzono IS NOT NULL AS zaksiegowany
 FROM faktura_zakupu AS z
-WHERE z.anulowano IS NULL
+WHERE z.anulowano IS NULL AND {_PROD_ZAKUP}
 """
 
 
@@ -147,7 +151,7 @@ def wystawiona(conn: sqlite3.Connection, faktura_id: int) -> bool:
     Szkic nie ma `zatwierdzono`, więc odpada. Wycofania dla sprzedaży nie ma w schemacie.
     """
     wiersz: tuple[int] | None = conn.execute(
-        f"SELECT 1 FROM faktura_sprzedazy AS f WHERE f.id = ? AND f.zatwierdzono IS NOT NULL AND {_SPRZEDAZ_NIE_ODRZUCONA}",
+        f"SELECT 1 FROM faktura_sprzedazy AS f WHERE f.id = ? AND f.zatwierdzono IS NOT NULL AND {_PROD_SPRZEDAZ} AND {_SPRZEDAZ_NIE_ODRZUCONA}",
         (faktura_id,),
     ).fetchone()
     return wiersz is not None

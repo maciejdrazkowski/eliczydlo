@@ -1,0 +1,31 @@
+opis = "Jednoosobowa działalność gospodarcza nie płaci CIT, więc zmiany wartości składników nie liczy się."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[[dane.skladniki]]
+rynkowa = "100.00"
+podatkowa = "60.00"
+
+[[pominiete]]
+pole = "skladniki"
+powod = "firma nie płaci CIT, więc składniki nie wchodzą do rachunku"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 1 ust. 1"
+cytat = "Ustawa reguluje opodatkowanie podatkiem dochodowym dochodów osób prawnych i spółek kapitałowych w organizacji."
+
+[odmowa]
+kod = "cit.nie_podatnik"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "301-E21-CitEst2"
+dzien = 2027-01-02

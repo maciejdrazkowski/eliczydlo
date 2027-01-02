@@ -1,0 +1,562 @@
+opis = "Spółka na ryczałcie od 2027: rok 2025 ze stratą pokrytą częściowo, rok 2026 przed ryczałtem z wypłatą, lata 2027 i 2028 na ryczałcie."
+na_dzien = 2028-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+rozdysponowane_po_ryczalcie = "0"
+
+[[dane.lata]]
+koniec = 2025-12-31
+na_ryczalcie = false
+wynik_netto = "-8000"
+wyplacono_wspolnikom = "0"
+pokrycie_strat_sprzed = "0"
+pokrycie_innych_strat = "0"
+na_kapitaly = "0"
+strata_pokryta = "3000"
+
+[[dane.lata]]
+koniec = 2026-12-31
+na_ryczalcie = false
+wynik_netto = "50000"
+wyplacono_wspolnikom = "10000"
+pokrycie_strat_sprzed = "0"
+pokrycie_innych_strat = "0"
+na_kapitaly = "15000"
+strata_pokryta = "0"
+
+[[dane.lata]]
+koniec = 2027-12-31
+na_ryczalcie = true
+wynik_netto = "80000"
+wyplacono_wspolnikom = "30000"
+pokrycie_strat_sprzed = "5000"
+pokrycie_innych_strat = "0"
+na_kapitaly = "20000"
+strata_pokryta = "0"
+
+[[dane.lata]]
+koniec = 2028-12-31
+na_ryczalcie = true
+wynik_netto = "-12000"
+wyplacono_wspolnikom = "0"
+pokrycie_strat_sprzed = "0"
+pokrycie_innych_strat = "0"
+na_kapitaly = "0"
+strata_pokryta = "0"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28d ust. 1 pkt 2"
+cytat = "w kapitale własnym:"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28d ust. 2"
+cytat = "Podatnik i jego następca prawny są obowiązani wykazywać wyodrębnienie w kapitale własnym zysków lub strat"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28m ust. 1 pkt 5"
+cytat = "sumie zysków netto osiągniętych w każdym roku podatkowym stosowania opodatkowania ryczałtem"
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["na_dzien"]
+wynik = "0"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.0.koniec"
+dzialanie = "ustal"
+z = ["dane.lata.0.koniec"]
+wynik = 2025-12-31
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.0.wynik_netto"
+dzialanie = "przyjmij"
+z = ["dane.lata.0.wynik_netto"]
+wynik = "-8000"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.0.wyplacono_wspolnikom"
+dzialanie = "przyjmij"
+z = ["dane.lata.0.wyplacono_wspolnikom"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.0.pokrycie_strat_sprzed"
+dzialanie = "przyjmij"
+z = ["dane.lata.0.pokrycie_strat_sprzed"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.0.pokrycie_innych_strat"
+dzialanie = "przyjmij"
+z = ["dane.lata.0.pokrycie_innych_strat"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.0.na_kapitaly"
+dzialanie = "przyjmij"
+z = ["dane.lata.0.na_kapitaly"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.0.strata_pokryta"
+dzialanie = "przyjmij"
+z = ["dane.lata.0.strata_pokryta"]
+wynik = "3000"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.0.zysk"
+dzialanie = "wieksza"
+z = ["krok.lata.0.wynik_netto", "krok.zero"]
+wynik = "0"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.0.wynik_odwrotny"
+dzialanie = "roznica"
+z = ["krok.zero", "krok.lata.0.wynik_netto"]
+wynik = "8000"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.0.strata"
+dzialanie = "wieksza"
+z = ["krok.lata.0.wynik_odwrotny", "krok.zero"]
+wynik = "8000"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.0.rozdzial"
+dzialanie = "suma"
+z = ["krok.lata.0.wyplacono_wspolnikom", "krok.lata.0.pokrycie_strat_sprzed", "krok.lata.0.pokrycie_innych_strat", "krok.lata.0.na_kapitaly"]
+wynik = "0"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.0.rozdzial_ponad_zysk"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.lata.0.rozdzial", "krok.lata.0.zysk"]
+wynik = false
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.0.zysk_niepodzielony"
+dzialanie = "roznica"
+z = ["krok.lata.0.zysk", "krok.lata.0.rozdzial"]
+wynik = "0"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.0.strata_niepokryta"
+dzialanie = "roznica"
+z = ["krok.lata.0.strata", "krok.lata.0.strata_pokryta"]
+wynik = "5000"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.1.koniec"
+dzialanie = "ustal"
+z = ["dane.lata.1.koniec"]
+wynik = 2026-12-31
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.1.wynik_netto"
+dzialanie = "przyjmij"
+z = ["dane.lata.1.wynik_netto"]
+wynik = "50000"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.1.wyplacono_wspolnikom"
+dzialanie = "przyjmij"
+z = ["dane.lata.1.wyplacono_wspolnikom"]
+wynik = "10000"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.1.pokrycie_strat_sprzed"
+dzialanie = "przyjmij"
+z = ["dane.lata.1.pokrycie_strat_sprzed"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.1.pokrycie_innych_strat"
+dzialanie = "przyjmij"
+z = ["dane.lata.1.pokrycie_innych_strat"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.1.na_kapitaly"
+dzialanie = "przyjmij"
+z = ["dane.lata.1.na_kapitaly"]
+wynik = "15000"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.1.strata_pokryta"
+dzialanie = "przyjmij"
+z = ["dane.lata.1.strata_pokryta"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.1.zysk"
+dzialanie = "wieksza"
+z = ["krok.lata.1.wynik_netto", "krok.zero"]
+wynik = "50000"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.1.wynik_odwrotny"
+dzialanie = "roznica"
+z = ["krok.zero", "krok.lata.1.wynik_netto"]
+wynik = "-50000"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.1.strata"
+dzialanie = "wieksza"
+z = ["krok.lata.1.wynik_odwrotny", "krok.zero"]
+wynik = "0"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.1.rozdzial"
+dzialanie = "suma"
+z = ["krok.lata.1.wyplacono_wspolnikom", "krok.lata.1.pokrycie_strat_sprzed", "krok.lata.1.pokrycie_innych_strat", "krok.lata.1.na_kapitaly"]
+wynik = "25000"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.1.rozdzial_ponad_zysk"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.lata.1.rozdzial", "krok.lata.1.zysk"]
+wynik = false
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.1.zysk_niepodzielony"
+dzialanie = "roznica"
+z = ["krok.lata.1.zysk", "krok.lata.1.rozdzial"]
+wynik = "25000"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.1.strata_niepokryta"
+dzialanie = "roznica"
+z = ["krok.lata.1.strata", "krok.lata.1.strata_pokryta"]
+wynik = "0"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.2.koniec"
+dzialanie = "ustal"
+z = ["dane.lata.2.koniec"]
+wynik = 2027-12-31
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.2.wynik_netto"
+dzialanie = "przyjmij"
+z = ["dane.lata.2.wynik_netto"]
+wynik = "80000"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.2.wyplacono_wspolnikom"
+dzialanie = "przyjmij"
+z = ["dane.lata.2.wyplacono_wspolnikom"]
+wynik = "30000"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.2.pokrycie_strat_sprzed"
+dzialanie = "przyjmij"
+z = ["dane.lata.2.pokrycie_strat_sprzed"]
+wynik = "5000"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.2.pokrycie_innych_strat"
+dzialanie = "przyjmij"
+z = ["dane.lata.2.pokrycie_innych_strat"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.2.na_kapitaly"
+dzialanie = "przyjmij"
+z = ["dane.lata.2.na_kapitaly"]
+wynik = "20000"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.2.strata_pokryta"
+dzialanie = "przyjmij"
+z = ["dane.lata.2.strata_pokryta"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.2.zysk"
+dzialanie = "wieksza"
+z = ["krok.lata.2.wynik_netto", "krok.zero"]
+wynik = "80000"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.2.wynik_odwrotny"
+dzialanie = "roznica"
+z = ["krok.zero", "krok.lata.2.wynik_netto"]
+wynik = "-80000"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.2.strata"
+dzialanie = "wieksza"
+z = ["krok.lata.2.wynik_odwrotny", "krok.zero"]
+wynik = "0"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.2.rozdzial"
+dzialanie = "suma"
+z = ["krok.lata.2.wyplacono_wspolnikom", "krok.lata.2.pokrycie_strat_sprzed", "krok.lata.2.pokrycie_innych_strat", "krok.lata.2.na_kapitaly"]
+wynik = "55000"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.2.rozdzial_ponad_zysk"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.lata.2.rozdzial", "krok.lata.2.zysk"]
+wynik = false
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.2.zysk_niepodzielony"
+dzialanie = "roznica"
+z = ["krok.lata.2.zysk", "krok.lata.2.rozdzial"]
+wynik = "25000"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.2.strata_niepokryta"
+dzialanie = "roznica"
+z = ["krok.lata.2.strata", "krok.lata.2.strata_pokryta"]
+wynik = "0"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.2.dochod_z_zysku"
+dzialanie = "roznica"
+z = ["krok.lata.2.zysk", "krok.lata.2.wyplacono_wspolnikom", "krok.lata.2.pokrycie_strat_sprzed", "krok.lata.2.pokrycie_innych_strat"]
+wynik = "45000"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.3.koniec"
+dzialanie = "ustal"
+z = ["dane.lata.3.koniec"]
+wynik = 2028-12-31
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.3.wynik_netto"
+dzialanie = "przyjmij"
+z = ["dane.lata.3.wynik_netto"]
+wynik = "-12000"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.3.wyplacono_wspolnikom"
+dzialanie = "przyjmij"
+z = ["dane.lata.3.wyplacono_wspolnikom"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.3.pokrycie_strat_sprzed"
+dzialanie = "przyjmij"
+z = ["dane.lata.3.pokrycie_strat_sprzed"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.3.pokrycie_innych_strat"
+dzialanie = "przyjmij"
+z = ["dane.lata.3.pokrycie_innych_strat"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.3.na_kapitaly"
+dzialanie = "przyjmij"
+z = ["dane.lata.3.na_kapitaly"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.3.strata_pokryta"
+dzialanie = "przyjmij"
+z = ["dane.lata.3.strata_pokryta"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "lata.3.zysk"
+dzialanie = "wieksza"
+z = ["krok.lata.3.wynik_netto", "krok.zero"]
+wynik = "0"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.3.wynik_odwrotny"
+dzialanie = "roznica"
+z = ["krok.zero", "krok.lata.3.wynik_netto"]
+wynik = "12000"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.3.strata"
+dzialanie = "wieksza"
+z = ["krok.lata.3.wynik_odwrotny", "krok.zero"]
+wynik = "12000"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.3.rozdzial"
+dzialanie = "suma"
+z = ["krok.lata.3.wyplacono_wspolnikom", "krok.lata.3.pokrycie_strat_sprzed", "krok.lata.3.pokrycie_innych_strat", "krok.lata.3.na_kapitaly"]
+wynik = "0"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.3.rozdzial_ponad_zysk"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.lata.3.rozdzial", "krok.lata.3.zysk"]
+wynik = false
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.3.zysk_niepodzielony"
+dzialanie = "roznica"
+z = ["krok.lata.3.zysk", "krok.lata.3.rozdzial"]
+wynik = "0"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.3.strata_niepokryta"
+dzialanie = "roznica"
+z = ["krok.lata.3.strata", "krok.lata.3.strata_pokryta"]
+wynik = "12000"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "lata.3.dochod_z_zysku"
+dzialanie = "roznica"
+z = ["krok.lata.3.zysk", "krok.lata.3.wyplacono_wspolnikom", "krok.lata.3.pokrycie_strat_sprzed", "krok.lata.3.pokrycie_innych_strat"]
+wynik = "0"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "zyski_niepodzielone_sprzed"
+dzialanie = "suma"
+z = ["krok.lata.0.zysk_niepodzielony", "krok.lata.1.zysk_niepodzielony"]
+wynik = "25000"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "zyski_na_kapitalach_sprzed"
+dzialanie = "suma"
+z = ["krok.lata.0.na_kapitaly", "krok.lata.1.na_kapitaly"]
+wynik = "15000"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "straty_niepokryte_sprzed"
+dzialanie = "suma"
+z = ["krok.lata.0.strata_niepokryta", "krok.lata.1.strata_niepokryta"]
+wynik = "5000"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "zyski_niepodzielone_ryczaltu_przed_rozdysponowaniem"
+dzialanie = "suma"
+z = ["krok.lata.2.zysk_niepodzielony", "krok.lata.3.zysk_niepodzielony"]
+wynik = "25000"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "rozdysponowane_po_ryczalcie"
+dzialanie = "przyjmij"
+z = ["dane.rozdysponowane_po_ryczalcie"]
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "zyski_niepodzielone_ryczaltu_po_rozdysponowaniu"
+dzialanie = "roznica"
+z = ["krok.zyski_niepodzielone_ryczaltu_przed_rozdysponowaniem", "krok.rozdysponowane_po_ryczalcie"]
+wynik = "25000"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "zyski_niepodzielone_ryczaltu"
+dzialanie = "wieksza"
+z = ["krok.zyski_niepodzielone_ryczaltu_po_rozdysponowaniu", "krok.zero"]
+wynik = "25000"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "zyski_na_kapitalach_ryczaltu"
+dzialanie = "suma"
+z = ["krok.lata.2.na_kapitaly", "krok.lata.3.na_kapitaly"]
+wynik = "20000"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "straty_niepokryte_ryczaltu"
+dzialanie = "suma"
+z = ["krok.lata.2.strata_niepokryta", "krok.lata.3.strata_niepokryta"]
+wynik = "12000"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "dochod_z_zysku_netto"
+dzialanie = "suma"
+z = ["krok.lata.2.dochod_z_zysku", "krok.lata.3.dochod_z_zysku"]
+wynik = "45000"
+podstawy = [1, 2, 3]
+
+[wynik]
+zyski_niepodzielone_sprzed = "25000"
+zyski_na_kapitalach_sprzed = "15000"
+straty_niepokryte_sprzed = "5000"
+zyski_niepodzielone_ryczaltu = "25000"
+zyski_na_kapitalach_ryczaltu = "20000"
+straty_niepokryte_ryczaltu = "12000"
+dochod_z_zysku_netto = "45000"
+
+[autor]
+sesja = "302-E22-CitEst3"
+dzien = 2027-01-02

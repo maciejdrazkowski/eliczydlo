@@ -24,6 +24,7 @@ from przyklady.format import (
     KATALOGI,
     KATALOG_MODULOW,
     BladPrzykladu,
+    FaktPrzykladu,
     Oczekiwane,
     OpisReguly,
     Przyklad,
@@ -125,13 +126,16 @@ def _pary(mapa: Mapping[str, str]) -> list[str]:
 
 
 def _wiersze_danych(dane: Mapping[str, WartoscDanej], prefiks: str = "") -> list[str]:
-    # Wiersze tabeli wypisuje się z numerem, bo wykonawca sprawdza je po pozycji.
+    # Wiersze tabeli wypisuje się z numerem, bo wykonawca sprawdza je po pozycji. Lista napisów idzie tak samo.
     wiersze: list[str] = []
     for klucz, wartosc in dane.items():
         nazwa = f"{prefiks}{klucz}"
         if isinstance(wartosc, tuple):
-            for numer, wiersz in enumerate(wartosc):
-                wiersze.extend(_wiersze_danych(wiersz, f"{nazwa}.{numer}."))
+            for numer, element in enumerate(wartosc):
+                if isinstance(element, Mapping):
+                    wiersze.extend(_wiersze_danych(element, f"{nazwa}.{numer}."))
+                else:
+                    wiersze.append(f"{nazwa}.{numer} = {_tekst(element)}")
         else:
             wiersze.append(f"{nazwa} = {_tekst(wartosc)}")
     return wiersze
@@ -345,21 +349,32 @@ def _akty_wersji_faktow(p: Przyklad, przepisy: Przepisy) -> frozenset[str]:
     for fakt in p.fakty:
         dzien = p.na_dzien if fakt.dzien is None else fakt.dzien
         try:
-            akty.update(pod.eli for pod in _podstawy_faktu(przepisy, fakt.klucz, fakt.czesc, dzien))
+            akty.update(pod.eli for pod in _podstawy_faktu(przepisy, fakt, dzien))
+        except (KeyError, ValueError, Odmowa):
+            continue
+    for okres in p.okresy:
+        dzien = p.na_dzien if okres.dzien is None else okres.dzien
+        try:
+            akty.update(pod.eli for pod in przepisy.obowiazuje(okres.klucz, dzien).podstawy)
         except (KeyError, ValueError, Odmowa):
             continue
     return frozenset(akty)
 
 
-def _podstawy_faktu(
-    przepisy: Przepisy, klucz: str, czesc: str | None, dzien: date
-) -> tuple[Podstawa, ...]:
-    """Podstawy wersji, którą dane podają dla klucza faktu w dniu: termin, wartość albo komórka tabeli."""
-    if czesc is not None:
+def _podstawy_faktu(przepisy: Przepisy, fakt: FaktPrzykladu, dzien: date) -> tuple[Podstawa, ...]:
+    """Podstawy wersji, którą dane podają dla klucza faktu w dniu: termin, wartość, komórka albo wiersz tabeli."""
+    klucz = fakt.klucz
+    if fakt.czesc is not None:
         return przepisy.termin(klucz, dzien).podstawy
     bazowy, _, reszta = klucz.partition("/")
     if not reszta:
-        return przepisy.wartosc(klucz, dzien).podstawy
+        try:
+            return przepisy.wartosc(klucz, dzien).podstawy
+        except KeyError:
+            # Tabela bez kolumn: fakt niesie kod wiersza, a podstawy bierze tabela na ten dzień.
+            tabela = przepisy.tabela(klucz, dzien)
+            tabela.dla_kodu(str(fakt.wartosc))
+            return tabela.podstawy
     kod, _, kolumna = reszta.partition("/")
     wiersz = przepisy.tabela(bazowy, dzien).dla_kodu(kod)
     for wartosc in wiersz.wartosci:
@@ -678,7 +693,10 @@ def _bez_dat(dane: Mapping[str, WartoscDanej]) -> dict[str, WartoscDanej]:
         if isinstance(wartosc, date):
             continue
         if isinstance(wartosc, tuple):
-            wynik[klucz] = tuple(_bez_dat(wiersz) for wiersz in wartosc)
+            # Daty w liście to pola typu data, więc wypadają tak samo jak w polach bez listy.
+            wynik[klucz] = tuple(
+                _bez_dat(w) if isinstance(w, Mapping) else w for w in wartosc if not isinstance(w, date)
+            )
         else:
             wynik[klucz] = wartosc
     return wynik

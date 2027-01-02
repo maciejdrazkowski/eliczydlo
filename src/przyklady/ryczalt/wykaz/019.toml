@@ -1,0 +1,109 @@
+opis = "Wspólny przykład BW1: firma z inną księgą lub formą nie prowadzi ewidencji ryczałtu."
+na_dzien = 2026-03-31
+brak = ["wartosc_z_art_22g_ust_10"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "RUCHOMY"
+grupa = "SRODEK_TRWALY"
+sposob = "NABYCIE"
+niematerialny = false
+amortyzowany = true
+przyjeto = 2026-03-10
+wprowadzono = 2026-03-31
+okreslenie = "Tokarka"
+kst = "400"
+wartosc_poczatkowa = "20000.00"
+stawka_amortyzacji = "0.14"
+numer_dokumentu = "PT 1"
+rodzaj_dokumentu = "faktura"
+data_uzyskania = 2026-03-05
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 15 ust. 1"
+cytat = "oraz, odrębnie za każdy rok podatkowy, ewidencję przychodów, zwaną dalej „ewidencją”"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "grupa"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "sposob"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "niematerialny"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "amortyzowany"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "przyjeto"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "wprowadzono"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "okreslenie"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "kst"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "wartosc_poczatkowa"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "stawka_amortyzacji"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "numer_dokumentu"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "rodzaj_dokumentu"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "data_uzyskania"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[odmowa]
+kod = "ryczalt.inna_ksiega"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "304-E24-RyczaltA"
+dzien = 2027-01-02

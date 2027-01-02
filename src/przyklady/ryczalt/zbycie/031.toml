@@ -1,0 +1,43 @@
+opis = "Ruchomy środek trwały sprzedany za 40 000 zł w maju 2027 r. wchodzi do ryczałtu po 3 %."
+na_dzien = 2027-05-10
+brak = ["wartosc_poczatkowa", "wycofano", "nabyto"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "RUCHOMY"
+grupa = "SRODEK_TRWALY"
+przychod = "40000.00"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 15 ust. 1"
+cytat = "oraz, odrębnie za każdy rok podatkowy, ewidencję przychodów, zwaną dalej „ewidencją”"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "grupa"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "przychod"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[odmowa]
+kod = "ryczalt.inna_ksiega"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "304-E24-RyczaltA"
+dzien = 2027-01-02

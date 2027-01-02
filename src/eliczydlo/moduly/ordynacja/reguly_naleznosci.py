@@ -6,7 +6,15 @@ from datetime import date
 
 from eliczydlo.moduly.ordynacja.dane_naleznosci import DaneEgzekucji, DaneOdsetekStalych, DaneOdsetekUstawowych
 from eliczydlo.moduly.ordynacja.dane_odsetki_roczne import OdcinekDlugu
-from eliczydlo.moduly.ordynacja.podstawy_naleznosci import EGZ_64_4, KC_481_1, KC_481_2
+from eliczydlo.moduly.ordynacja.podstawy_naleznosci import (
+    EGZ_64_4,
+    EGZ_64_5,
+    EGZ_64_5A,
+    EGZ_64_10,
+    EGZ_64B_1,
+    KC_481_1,
+    KC_481_2,
+)
 from eliczydlo.moduly.ordynacja.reguly_odsetki_roczne import odsetki_surowe
 from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie
 from eliczydlo.silnik.okres import Okno
@@ -56,18 +64,20 @@ def koszty_egzekucji_regula(r: Rachunek, d: DaneEgzekucji) -> Obliczenie:
     if d.dobrowolnie:
         stawka = r.przepis("ordynacja.egzekucja_stawka_dobrowolna")
         limit = r.przepis("ordynacja.egzekucja_limit_dobrowolny")
+        przepisy_stawki = (EGZ_64_5,)
     else:
         stawka = r.przepis("ordynacja.egzekucja_stawka")
         limit = r.przepis("ordynacja.egzekucja_limit")
-    surowa = r.iloczyn("oplata_surowa", "Opłata przed limitem", podstawa, stawka, przepisy=(EGZ_64_4,))
+        przepisy_stawki = (EGZ_64_4,)
+    surowa = r.iloczyn("oplata_surowa", "Opłata przed limitem", podstawa, stawka, przepisy=przepisy_stawki)
     przed_limitem = r.mniejsza("oplata_przed_limitem", "Opłata według limitu", surowa, limit)
     oplata_egzekucyjna = r.zaokraglij(
         "oplata_egzekucyjna", "Opłata egzekucyjna", przed_limitem, Zaokraglenie.GROSZ_OD_POLOWY, ()
     )
     oplata_manipulacyjna = r.przepis("ordynacja.egzekucja_manipulacyjna", jako="oplata_manipulacyjna")
     razem = r.suma("razem", "Razem z opłatą manipulacyjną", oplata_manipulacyjna, oplata_egzekucyjna)
-    r.ustal("uwaga.wydatki", "Wydatki egzekucyjne", _UWAGA_WYDATKI, _UWAGA_WYDATKI, ())
-    r.ustal("uwaga.czesciowa", "Egzekucja częściowa", _UWAGA_CZESCIOWA, _UWAGA_CZESCIOWA, ())
+    r.ustal("uwaga.wydatki", "Wydatki egzekucyjne", _UWAGA_WYDATKI, _UWAGA_WYDATKI, (EGZ_64B_1, EGZ_64_10))
+    r.ustal("uwaga.czesciowa", "Egzekucja częściowa", _UWAGA_CZESCIOWA, _UWAGA_CZESCIOWA, (EGZ_64_5A,))
     return r.wynik(oplata_manipulacyjna, oplata_egzekucyjna, razem)
 
 

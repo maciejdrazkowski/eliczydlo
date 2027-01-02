@@ -91,3 +91,13 @@ rachunek = "INNY, 10 000 zł > 1000 zł, lit. d nie. Stawka 0,5 % (art. 7 ust. 1
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 6 ust. 1 pkt 7. Tylko drugi rachunek podaje: DU/2000/959 art. 10 ust. 1; DU/2000/959 art. 7 ust. 1 pkt 4."
+
+[[pominiete]]
+pole = "dzien_umowy"
+powod = "dzień zawarcia wybiera wersję przepisów i termin, kwota z niego do rachunku nie wchodzi"
+podstawy = []
+
+[[pominiete]]
+pole = "podatek_zaplacony"
+powod = "stawka tej pożyczki nie zależy od zapłaty podatku, pole nie wchodzi do rachunku"
+podstawy = []

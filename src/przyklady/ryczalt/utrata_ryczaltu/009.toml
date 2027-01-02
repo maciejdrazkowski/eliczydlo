@@ -1,0 +1,60 @@
+opis = "Małżonek płacił z tej działalności podatek na ogólnych zasadach: utrata od dnia zmiany."
+na_dzien = 2027-04-01
+brak = ["byla_rok_wczesniej", "tylko_energia_oze", "czynnosci_ze_stosunku_pracy"]
+
+[[pominiete]]
+pole = "malzonek_na_skali"
+powod = "Pole nie zmienia wyniku w tym przypadku."
+podstawy = [1, 2]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+przyczyna = "MALZONEK"
+dzien = 2027-04-01
+malzonek_na_skali = true
+
+[[rachunek]]
+krok = "przysluguje"
+dzialanie = "ustal"
+z = ["dane.przyczyna"]
+wynik = false
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "ogolne_od"
+dzialanie = "przyjmij"
+z = ["dane.dzien"]
+wynik = 2027-04-01
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "ogolne_do"
+dzialanie = "koniec_roku"
+z = ["dane.dzien"]
+wynik = 2027-12-31
+podstawy = [1, 2]
+
+[ustalenia]
+"przysluguje" = false
+"ogolne_od" = 2027-04-01
+"ogolne_do" = 2027-12-31
+
+[autor]
+sesja = "305-E25-RyczaltB"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 8 ust. 1 pkt 5"
+cytat = "podejmujących wykonywanie działalności w roku podatkowym po zmianie działalności wykonywanej:"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 8 ust. 1 pkt 5 zdanie końcowe"
+cytat = "jeżeli małżonek lub małżonkowie przed zmianą opłacali z tytułu prowadzenia tej działalności podatek dochodowy na ogólnych zasadach."
+

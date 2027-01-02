@@ -6,7 +6,17 @@ from datetime import date
 from typing import assert_never
 
 from eliczydlo.moduly.pit.dane_platnosci import DanePlatnosci, Naruszenie, PoPlatnosci
-from eliczydlo.moduly.pit.podstawy import PIT_22P_1, PIT_22P_2, PIT_22P_3, PIT_22P_4_1, PP_19_1, PP_19_2
+from eliczydlo.moduly.pit.podstawy import (
+    PIT_22P_1,
+    PIT_22P_2,
+    PIT_22P_3,
+    PIT_22P_4_1,
+    PIT_22P_4_2,
+    PIT_22P_4_3,
+    PIT_22P_4_4,
+    PP_19_1,
+    PP_19_2,
+)
 from eliczydlo.moduly.pit.reguly_wspolne import brak_kosztow_ryczalt, brak_nie_osoba
 from eliczydlo.silnik.firma import Ksiega, Opodatkowanie
 from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie
@@ -125,8 +135,24 @@ def _naruszenie(r: Rachunek, d: DanePlatnosci, wartosc: Kwota) -> Naruszenie:
         if not d.zaplacono_podzielona:
             # Wyjątki z ust. 4 nie wyłączają tego naruszenia, bo dotyczą tylko przelewu na inny rachunek.
             return Naruszenie.BEZ_PODZIELONEJ
-    # Wyjątki z ust. 4 pkt 2 do 4 działają bez pytania o wykaz, więc sprawdza się je przed nim.
-    if d.rachunek_banku or d.zaplacono_podzielona is True or d.rozlicza_nabywca:
+    # Wyjątki działają bez pytania o wykaz, więc sprawdza się je przed nim. Każdy ma własne ustalenie,
+    # żeby ślad pokazał, który z nich zwolnił płatność, a które były sprawdzone i nie zachodziły.
+    wylaczenie_pkt_2 = d.rachunek_banku
+    r.ustal(
+        "wylaczenie_rachunek_banku", "Rachunek banku albo SKOK", wylaczenie_pkt_2,
+        "Bank albo sprzedawca podał, że rachunek jest rachunkiem banku albo SKOK.", (PIT_22P_4_2,),
+    )
+    wylaczenie_pkt_3 = d.zaplacono_podzielona is True
+    r.ustal(
+        "wylaczenie_mechanizm_podzielonej", "Zapłata w mechanizmie podzielonej płatności", wylaczenie_pkt_3,
+        "Zapłacono w mechanizmie podzielonej płatności.", (PIT_22P_4_3,),
+    )
+    wylaczenie_pkt_4 = d.rozlicza_nabywca
+    r.ustal(
+        "wylaczenie_rozlicza_nabywca", "Dostawę rozlicza nabywca", wylaczenie_pkt_4,
+        "Faktura dotyczy transakcji rozliczanej przez nabywcę.", (PIT_22P_4_4,),
+    )
+    if wylaczenie_pkt_2 or wylaczenie_pkt_3 or wylaczenie_pkt_4:
         return Naruszenie.BRAK
     if d.sprzedawca_vat_czynny is None:
         raise _brak_wykazu("sprzedawca_vat_czynny")

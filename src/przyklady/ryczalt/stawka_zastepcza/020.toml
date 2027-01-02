@@ -1,0 +1,40 @@
+opis = "Bez ewidencji każdego rodzaju przychodu jedna stawka 8,5 % bez podziału na punkty."
+na_dzien = 2026-06-15
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+punkty = ["P2", "P4"]
+ewidencja_dla_kazdego_rodzaju = false
+
+[[fakt]]
+id = "bez"
+klucz = "ryczalt.stawka_zastepcza/bez_ewidencji/stawka"
+wartosc = "0.085"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 3"
+cytat = "wynosi 8,5 % przychodów, z tym że"
+
+[[rachunek]]
+krok = "stawka"
+dzialanie = "przyjmij"
+z = ["fakt.bez"]
+wynik = "0.085"
+podstawy = [1]
+
+[wynik]
+stawka = "0.085"
+
+[ustalenia]
+bez_ewidencji = true
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

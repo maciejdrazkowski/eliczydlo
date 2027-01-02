@@ -1,0 +1,36 @@
+opis = "JDG z udziałem 5 %: JDG nie płaci CIT, więc powiązania spółki się nie liczy, odmowa przed rachunkiem."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+udzial = "0.05"
+inne_powiazanie_art_11a = false
+
+[[pominiete]]
+pole = "udzial"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = []
+
+[[pominiete]]
+pole = "inne_powiazanie_art_11a"
+powod = "odmowa przed rachunkiem, dana nie wchodzi do wyniku"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 1 ust. 1"
+cytat = "Ustawa reguluje opodatkowanie podatkiem dochodowym dochodów osób prawnych i spółek kapitałowych w organizacji."
+
+[odmowa]
+kod = "cit.nie_podatnik"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "302-E22-CitEst3"
+dzien = 2027-01-02

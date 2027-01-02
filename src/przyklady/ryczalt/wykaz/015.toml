@@ -1,0 +1,111 @@
+opis = "Samodzielny grunt będący środkiem trwałym podlega wykazowi, a stawki nie trzeba podawać, bo grunt się nie amortyzuje."
+na_dzien = 2026-02-11
+brak = ["wartosc_z_art_22g_ust_10", "stawka_amortyzacji"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "PRAWO_LUB_NIERUCHOMOSC"
+grupa = "SRODEK_TRWALY"
+sposob = "NABYCIE"
+niematerialny = false
+amortyzowany = false
+przyjeto = 2026-02-10
+wprowadzono = 2026-02-11
+okreslenie = "Działka przy warsztacie"
+kst = "010"
+wartosc_poczatkowa = "60000.00"
+numer_dokumentu = "PT 4"
+rodzaj_dokumentu = "umowa"
+data_uzyskania = 2026-02-01
+
+[[podstawa]]
+eli = "DU/2025/1294"
+jednostka = "§ 10 ust. 1 pkt 1"
+cytat = "dotyczących danego środka trwałego lub danej wartości niematerialnej i prawnej wprowadzonych do wykazu przed dniem 1 stycznia 2026 r."
+
+[[podstawa]]
+eli = "DU/2025/1294"
+jednostka = "§ 8 ust. 5 pkt 1"
+cytat = "budynki mieszkalne, lokale mieszkalne stanowiące odrębną nieruchomość, grunty lub prawo użytkowania wieczystego gruntu, związane z tym budynkiem lub lokalem"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22c pkt 1"
+cytat = "Amortyzacji nie podlegają: 1) grunty i prawa wieczystego użytkowania gruntów"
+
+[[okres]]
+id = "pelne"
+klucz = "ryczalt.wykaz_pelne_dane"
+wartosc = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "pelne"
+dzialanie = "przyjmij"
+z = ["okres.pelne"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "podlega"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.grupa", "dane.niematerialny", "dane.amortyzowany"]
+wynik = true
+podstawy = [2, 3]
+
+[[pominiete]]
+pole = "sposob"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "przyjeto"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "wprowadzono"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "okreslenie"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "kst"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "wartosc_poczatkowa"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "numer_dokumentu"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "rodzaj_dokumentu"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "data_uzyskania"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[ustalenia]
+podlega = true
+
+[autor]
+sesja = "304-E24-RyczaltA"
+dzien = 2027-01-02

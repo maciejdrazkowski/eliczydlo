@@ -1,0 +1,67 @@
+opis = "Ryczałt od zmiany wartości składników majątku po przekształceniu z 31.03.2027: termin 20.04.2027."
+na_dzien = 2027-03-31
+brak = ["zdarzenie_przyspieszajace"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ZMIANA_WARTOSCI"
+zdarzenie = 2027-03-31
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28t ust. 1 pkt 5"
+cytat = "do 20. dnia miesiąca następującego po miesiącu przejęcia, przekształcenia lub wniesienia wkładu niepieniężnego"
+tekst = "DU-1992-86.tj-2026-554.txt:3935"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+tekst = "DU-1997-926.tj-2026-622.txt:154"
+
+[[fakt]]
+id = "miesiecy"
+klucz = "cit.estonski_termin_zmiany_wartosci"
+czesc = "miesiecy_po"
+wartosc = "1"
+podstawy = [1]
+
+[[fakt]]
+id = "dzien"
+klucz = "cit.estonski_termin_zmiany_wartosci"
+czesc = "dzien"
+wartosc = "20"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rodzaj"
+dzialanie = "przyjmij"
+z = ["dane.rodzaj"]
+wynik = "ZMIANA_WARTOSCI"
+podstawy = []
+
+[[rachunek]]
+krok = "termin_ustawowy"
+dzialanie = "dzien_miesiaca"
+z = ["dane.zdarzenie", "fakt.miesiecy", "fakt.dzien"]
+wynik = 2027-04-20
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_ustawowy"]
+wynik = 2027-04-20
+podstawy = [2]
+
+[ustalenia]
+termin = 2027-04-20
+
+[autor]
+sesja = "300-E20-CitEst1"
+dzien = 2027-01-02

@@ -7,6 +7,7 @@ Polecenia, uruchamiane z `PYTHONPATH=src`:
 - `--artykul AKT NUMER` wypisuje, co zależy od numeru jednostki, w grupach rodzajów.
 - `--akt AKT` wypisuje jednostki aktu z miejscami.
 - `--sporne` wypisuje wyjścia kart o pewności SPORNE i sposoby o werdykcie SPORNE z sygnaturami.
+- `--ustawa AKT` wypisuje raport o ustawie zmieniającej z tekstu zapisanego w katalogu `ELICZYDLO_AKTY_ELI`.
 - `--sprawdz` kończy się kodem 1, gdy wpis mapy wskazuje akt spoza `przepisy/akty.toml`, gdy tekst `moduly/**/*.py`
   powołuje jednostkę, której nie ma w `Podstawa` tego modułu ani w jego danych, albo gdy wpis z
   `mapa_pominiete.toml` nie ma powodu albo nie ma już jednostki w pliku.
@@ -17,6 +18,7 @@ from __future__ import annotations
 import argparse
 import ast
 import io
+import os
 import re
 import tokenize
 import tomllib
@@ -33,6 +35,8 @@ from eliczydlo.silnik.podstawa import Podstawa
 
 PAKIET = Path(__file__).resolve().parents[1] / "eliczydlo"
 MAPA_POMINIETE = Path(__file__).resolve().with_name("mapa_pominiete.toml")
+# Ta sama zmienna co w `akty_eli.py`: korzeń katalogu tekstów aktów, z którego czyta się zapisany tekst ustawy.
+ZMIENNA_KATALOGU = "ELICZYDLO_AKTY_ELI"
 
 # Numer artykułu albo paragrafu bez ustępów i punktów. Numer kończy spacja albo koniec tekstu,
 # więc „art. 27” nie łapie „art. 27b”.
@@ -216,6 +220,40 @@ def _docstringi(drzewo: ast.Module) -> Iterator[tuple[int, str]]:
                 yield pierwszy.lineno + przesuniecie, wiersz
 
 
+def _tytuly_i_teksty(katalog: Path) -> tuple[dict[str, str], dict[str, str]]:
+    """Tytuły aktów i ścieżki ich zapisanych tekstów z `przepisy/akty.toml`, po ELI."""
+    with (katalog / "przepisy" / "akty.toml").open("rb") as plik:
+        dane = tomllib.load(plik)
+    tytuly: dict[str, str] = {}
+    pliki: dict[str, str] = {}
+    for wpis in dane.get("akt", []):
+        eli = str(wpis["eli"])
+        if "tytul" in wpis:
+            tytuly[eli] = str(wpis["tytul"])
+        for tekst in wpis.get("tekst", []):
+            if str(tekst["eli_tekstu"]) == eli:
+                pliki[eli] = str(tekst["plik"])
+    return tytuly, pliki
+
+
+def _pokaz_ustawe(katalog: Path, eli: str) -> int:
+    # Import w funkcji: zmiany_ustawy czyta Miejsce z tego pliku, a na poziomie modułu wyszedłby cykl.
+    from zmiany_ustawy import raport
+
+    tytuly, pliki = _tytuly_i_teksty(katalog)
+    korzen = os.environ.get(ZMIENNA_KATALOGU, "").strip()
+    if eli not in tytuly or eli not in pliki or not korzen:
+        print(f"Brak zapisanego tekstu {eli}: sprawdź przepisy/akty.toml i {ZMIENNA_KATALOGU}.")
+        return 1
+    plik = Path(korzen) / pliki[eli]
+    if not plik.is_file():
+        print(f"Brak pliku tekstu {plik}.")
+        return 1
+    wynik = raport(tytuly[eli], plik.read_text(encoding="utf-8"), tytuly, wszystkie_miejsca(katalog))
+    print(wynik.tresc)
+    return 0
+
+
 def _sygnatury(sygnatury: Sequence[str]) -> str:
     return ", ".join(sygnatury) if sygnatury else "bez wyroku"
 
@@ -271,6 +309,7 @@ def main(
     parser.add_argument("--akt", metavar="AKT", help="np. --akt DU/1991/350")
     parser.add_argument("--sporne", action="store_true", help="wyjścia kart i sposoby SPORNE z sygnaturami")
     parser.add_argument("--sprawdz", action="store_true", help="kontrola powołań i mapa_pominiete.toml")
+    parser.add_argument("--ustawa", metavar="AKT", help="raport o ustawie zmieniającej, np. --ustawa DU/2026/1541")
     args = parser.parse_args(argv)
     if args.sprawdz:
         problemy = (
@@ -289,6 +328,8 @@ def main(
     if args.artykul is not None:
         eli, numer = args.artykul
         return _pokaz_artykul(katalog, eli, numer)
+    if args.ustawa is not None:
+        return _pokaz_ustawe(katalog, args.ustawa)
     parser.print_help()
     return 2
 

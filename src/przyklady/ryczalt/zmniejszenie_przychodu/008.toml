@@ -1,0 +1,83 @@
+opis = "Bez innych przychodów reszta 100 zł przechodzi na kolejny okres."
+na_dzien = 2027-03-31
+brak = ["przychod_punktu_reszty"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+zmniejszenie = "300"
+przychod_punktu = "200"
+przychod_innych_punktow = "0"
+
+[[rachunek]]
+krok = "miesci_sie_w_punkcie"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["dane.zmniejszenie", "dane.przychod_punktu"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.przychod_innych_punktow"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "z_punktu"
+dzialanie = "mniejsza"
+z = ["dane.zmniejszenie", "dane.przychod_punktu"]
+wynik = "200"
+podstawy = [1]
+
+[[rachunek]]
+krok = "reszta"
+dzialanie = "roznica"
+z = ["dane.zmniejszenie", "krok.z_punktu"]
+wynik = "100"
+podstawy = [2]
+
+[[rachunek]]
+krok = "sa_inne_przychody"
+dzialanie = "porownaj:WIEKSZE"
+z = ["dane.przychod_innych_punktow", "krok.zero"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "z_punktu_reszty"
+dzialanie = "przyjmij"
+z = ["krok.zero"]
+wynik = "0"
+podstawy = [2]
+
+[[rachunek]]
+krok = "do_przeniesienia"
+dzialanie = "przyjmij"
+z = ["krok.reszta"]
+wynik = "100"
+podstawy = [2]
+
+[wynik]
+"z_punktu" = "200"
+"z_punktu_reszty" = "0"
+"do_przeniesienia" = "100"
+
+[autor]
+sesja = "305-E25-RyczaltB"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 14 ust. 1m"
+cytat = "Jeżeli korekta przychodu nie jest spowodowana błędem rachunkowym lub inną oczywistą omyłką, korekty dokonuje się poprzez zmniejszenie lub zwiększenie przychodów osiągniętych w okresie rozliczeniowym, w którym została wystawiona faktura korygująca"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 6 ust. 1e"
+cytat = "Jeżeli w okresie rozliczeniowym, w którym podatnik ma obowiązek dokonać zmniejszenia przychodów na podstawie art. 14 ust. 1m ustawy o podatku dochodowym, podatnik nie osiągnął przychodów lub osiągnięte przychody są niższe od kwoty zmniejszenia, podatnik dokonuje zmniejszenia w kolejnych okresach rozliczeniowych."
+

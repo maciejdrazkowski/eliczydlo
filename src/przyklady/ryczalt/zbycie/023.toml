@@ -1,0 +1,90 @@
+opis = "Rzecz ruchoma z leasingu nabyta 1.01.2022 r. i sprzedana w maju 2027 r. wchodzi do ryczałtu po 3 %."
+na_dzien = 2027-05-10
+brak = ["wartosc_poczatkowa", "wycofano"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "RUCHOMY"
+grupa = "PO_LEASINGU"
+przychod = "40000.00"
+nabyto = 2022-01-01
+
+[[podstawa]]
+eli = "DU/2021/2105"
+jednostka = "art. 51"
+cytat = "Przepisy art. 10 ust. 2 pkt 4 i art. 14 ust. 2 pkt 19 ustawy zmienianej w art. 1 mają zastosowanie do składników nabytych po dniu 31 grudnia 2021 r."
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 1 pkt 7"
+cytat = "7) 3,0 % przychodów:"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 1 pkt 7 lit. e"
+cytat = "o których mowa w art. 14 ust. 2 pkt 2, 5–10 i 19–21 ustawy o podatku dochodowym"
+
+[[fakt]]
+id = "granica"
+klucz = "ryczalt.zbycie_po_leasingu_granica"
+wartosc = 2021-12-31
+podstawy = [1]
+
+[[fakt]]
+id = "stawka"
+klucz = "ryczalt.stawka_7"
+wartosc = "0.03"
+podstawy = [2]
+
+[[rachunek]]
+krok = "nabyte_przed_2022"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.nabyto", "fakt.granica"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "punkt"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.grupa"]
+wynik = "PUNKT_7"
+podstawy = [3]
+
+[[rachunek]]
+krok = "stawka"
+dzialanie = "przyjmij"
+z = ["fakt.stawka"]
+wynik = "0.03"
+podstawy = [2]
+
+[[rachunek]]
+krok = "przychod_zbycia"
+dzialanie = "przyjmij"
+z = ["dane.przychod"]
+wynik = "40000.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "sposob"
+dzialanie = "ustal"
+z = ["krok.punkt"]
+wynik = "ryczalt"
+podstawy = [3]
+
+[wynik]
+przychod_zbycia = "40000.00"
+stawka = "0.03"
+
+[ustalenia]
+punkt = "PUNKT_7"
+sposob = "ryczalt"
+nabyte_przed_2022 = false
+
+[autor]
+sesja = "304-E24-RyczaltA"
+dzien = 2027-01-02

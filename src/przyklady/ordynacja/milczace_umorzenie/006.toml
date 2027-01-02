@@ -47,7 +47,7 @@ pole = "dni_zawieszenia"
 powod = "okres podatkowy już odpada, więc reguła nie czyta zawieszenia"
 podstawy = []
 
-[[fakt]]
+[[okres]]
 id = "okres"
 klucz = "ordynacja.milczace_okres"
 wartosc = false
@@ -69,7 +69,7 @@ podstawy = [1]
 [[rachunek]]
 krok = "nowe_zasady"
 dzialanie = "przyjmij"
-z = ["fakt.okres"]
+z = ["okres.okres"]
 wynik = false
 podstawy = [1]
 

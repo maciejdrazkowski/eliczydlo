@@ -30,7 +30,6 @@ KODY_ODMOW: tuple[str, ...] = (
     "vat.proporcja_szacunkowa_brak",
     "vat.proporcja_bez_obrotu",
     "vat.nieodliczony_nieznany",
-    "vat.brak_proporcji",
 )
 
 

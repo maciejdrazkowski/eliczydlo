@@ -63,8 +63,18 @@ from eliczydlo.strona.straze import Tozsamosc, nazwa_ciastka
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
 from tests.atrapy.gotowosc import podmien_gotowe
 from tests.atrapy.porty import AtrapaKopiiZdalnej
+from tests.moduly.bank.przyklady_operacji import PRZYKLADY as PRZYKLADY_BANK
+from tests.moduly.cit.przyklady_operacji import PRZYKLADY as PRZYKLADY_CIT
+from tests.moduly.doradca.przyklady_operacji import PRZYKLADY as PRZYKLADY_DORADCA
+from tests.moduly.faktury.przyklady_operacji import PRZYKLADY as PRZYKLADY_FAKTURY
+from tests.moduly.ksiegi.przyklady_operacji import PRZYKLADY as PRZYKLADY_KSIEGI
+from tests.moduly.ordynacja.przyklady_operacji import PRZYKLADY as PRZYKLADY_ORDYNACJA
+from tests.moduly.pit.przyklady_operacji import PRZYKLADY as PRZYKLADY_PIT
 from tests.moduly.rdzen.przyklady_operacji import PRZYKLADY as PRZYKLADY_RDZENU
 from tests.moduly.pcc.przyklady_operacji import PRZYKLADY as PRZYKLADY_PCC
+from tests.moduly.ryczalt.przyklady_operacji import PRZYKLADY as PRZYKLADY_RYCZALT
+from tests.moduly.vat.przyklady_operacji import PRZYKLADY as PRZYKLADY_VAT
+from tests.moduly.zus.przyklady_operacji import PRZYKLADY as PRZYKLADY_ZUS
 from tests.przeniesienie.przyklady_operacji import PRZYKLADY as PRZYKLADY_PRZENIESIENIA
 from tests.operacje import modul_probny
 from tests.operacje.przyklad import PrzykladOperacji
@@ -109,7 +119,21 @@ ZESTAW_PRZENIESIENIA = Zestaw(
 ZESTAW_PROGRAMU = Zestaw(
     rejestr=REJESTR_PROGRAMU,
     schemat=None,
-    przyklady=PRZYKLADY_RDZENU + PRZYKLADY_PRZENIESIENIA + PRZYKLADY_PCC,
+    przyklady=(
+        PRZYKLADY_RDZENU
+        + PRZYKLADY_PRZENIESIENIA
+        + PRZYKLADY_PCC
+        + PRZYKLADY_CIT
+        + PRZYKLADY_PIT
+        + PRZYKLADY_VAT
+        + PRZYKLADY_RYCZALT
+        + PRZYKLADY_ORDYNACJA
+        + PRZYKLADY_KSIEGI
+        + PRZYKLADY_FAKTURY
+        + PRZYKLADY_ZUS
+        + PRZYKLADY_BANK
+        + PRZYKLADY_DORADCA
+    ),
     ekrany=EKRANY,
 )
 
@@ -1202,8 +1226,8 @@ def test_zakres_program_idzie_tylko_przez_cli_i_strone(
 
 @pytest.mark.parametrize("modul", spis.MODULY_OPERACJI, ids=[m.__name__ for m in spis.MODULY_OPERACJI])
 def test_kazdy_modul_spisu_ma_plik_przykladow(modul: types.ModuleType) -> None:
-    # Nazwa pliku przykładów idzie od nazwy modułu, więc brak pliku czerwieni test z tą nazwą
-    nazwa = "tests." + modul.__name__.removeprefix("eliczydlo.").removesuffix(".operacje") + ".przyklady_operacji"
+    # Plik przykładów leży w pakiecie modułu, a nie obok pliku operacji, więc brak pliku czerwieni test z tą nazwą
+    nazwa = "tests." + modul.__name__.rpartition(".")[0].removeprefix("eliczydlo.") + ".przyklady_operacji"
     try:
         przyklady = importlib.import_module(nazwa)
     except ModuleNotFoundError as blad:

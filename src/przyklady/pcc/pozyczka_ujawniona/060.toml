@@ -90,3 +90,8 @@ rachunek = "INNY, 999 zł <= 1000 zł: zwolnienie art. 9 pkt 10 lit. d. 0 zł. B
 [uzgodnienie]
 sesja = "0-Main"
 powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/2000/959 art. 1 ust. 1 pkt 1 lit. b; DU/2000/959 art. 6 ust. 1 pkt 7."
+
+[[pominiete]]
+pole = "dzien_umowy"
+powod = "dzień zawarcia wybiera wersję przepisów i termin, kwota z niego do rachunku nie wchodzi"
+podstawy = []

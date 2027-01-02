@@ -1,0 +1,777 @@
+kod = "B01"
+tytul = "JPK_V7 nie poszedł w terminie"
+skrot_listy = "JPK za {okres} nie jest złożony, termin minął {termin}."
+sytuacja = "JPK_V7 to jednocześnie deklaracja VAT i ewidencja. Termin to 25. dzień następnego miesiąca (w sobotę i święto następny dzień roboczy). Spóźnienie to wykroczenie skarbowe nawet bez podatku do zapłaty, a niezapłacony VAT to dodatkowo zaległość z odsetkami."
+okno_czasu = "Termin to 25. dzień po miesiącu, a w dzień wolny następny dzień roboczy. Czynny żal działa tylko przed wiedzą urzędu lub jego czynnościami. Po trzech miesiącach albo kwartale bez deklaracji urząd może wykreślić firmę z VAT."
+kogo = "czynnych podatników VAT"
+rodzaj = "PO_TERMINIE"
+stan = "DO_POKAZANIA"
+sprawdzono = 2027-01-02
+wazna_do = 2027-07-02
+przykrywa = ["A02"]
+slowa = ["nie wysłałem jpk", "spóźniony jpk", "zaległy vat"]
+kiedy_do_doradcy = "Gdy przyszło zawiadomienie o wszczęciu postępowania karnego skarbowego albo kontroli, brak deklaracji obejmuje kilka miesięcy z dużym VAT (ponad 24 030 zł w 2026 r.) albo są zarzuty celowego działania, gdy spółce grozi dodatkowe zobowiązanie, albo odmówiono przywrócenia do VAT."
+do_ustalenia = ["Czynny żal składa ta osoba, która odpowiada: właściciel, wspólnik, członek zarządu albo księgowy zajmujący się rozliczeniami. Każdy chroni tylko siebie.", "Dla przedsiębiorcy limit pomocy de minimis albo ulga bez pomocy publicznej.", "Czynny żal chroni tylko, gdy należność zapłacisz w terminie wyznaczonym przez urząd.", "Przy przywróceniu wszystkie brakujące deklaracje najpóźniej z wnioskiem.", "Mandat tylko za Twoją zgodą i po zapłacie zaległości.", "Dobrowolne poddanie się wymaga zapłaty należności, co najmniej najniższej grzywny i kosztów, przed aktem oskarżenia.", "Zapłata najpóźniej w dniu złożenia deklaracji.", "Nie dotyczy osoby fizycznej, która za ten sam czyn odpowiada z KKS (jej dodatkowego zobowiązania w ogóle się nie ustala).", "Czy ten JPK wysłałeś poza programem i masz UPO? Jeśli tak, z jaką datą? Sygnał oznacza tylko brak wpisu w rejestrze. Z prawdziwym UPO wystarczy dopisać złożenie.", "Czy urząd już pisał, dzwonił albo wezwał w sprawie tego miesiąca? Kiedy doręczono pismo i jaki daje termin? Od tego zależy, czy czynny żal jeszcze zadziała.", "Czy możesz teraz zapłacić cały zaległy VAT z odsetkami? Wybór między zapłatą od razu a wnioskiem o raty.", "Czy dostałeś informację, że wykreślono Cię z rejestru VAT? Kiedy? Na wniosek o przywrócenie są 2 miesiące od wykreślenia."]
+
+[najpierw]
+tekst = "JPK za {okres} nie jest złożony, a VAT nie jest zapłacony w całości."
+do_kiedy = "Termin minął {termin}. Odsetki rosną co dzień."
+ile = "{zalegly_vat} VAT i {odsetki} odsetek, razem {razem} na {dzis}."
+tekst_bez_kwoty = "JPK za {okres} nie jest złożony."
+ile_bez_kwoty = "Program nie widzi zaległej wpłaty VAT za ten okres."
+
+[[najpierw.podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 99 ust. 1"
+cytat = "w terminie do 25. dnia miesiąca następującego po każdym kolejnym miesiącu"
+sha256 = ["961d44b10b0688f0982fe60a5ee7175f5786820a33dc7ad0fa895430bb9fc0ca"]
+
+[[pytanie]]
+fakt = "wyslano_poza_programem"
+tresc = "Czy ten JPK wysłałeś poza programem i masz UPO?"
+typ = "WYBOR"
+odpowiedzi = [["tak", "Tak", "Wpisz UPO w programie, wtedy sprawa zniknie."], ["nie", "Nie"]]
+po_co = "Sygnał oznacza tylko brak wpisu w rejestrze. Z prawdziwym UPO wystarczy dopisać złożenie."
+
+[[pytanie]]
+fakt = "urzad_pisal"
+tresc = "Czy urząd już pisał, dzwonił albo wezwał w sprawie tego miesiąca?"
+typ = "WYBOR"
+odpowiedzi = [["tak", "Tak"], ["nie", "Nie"]]
+po_co = "Od tego zależy, czy czynny żal jeszcze zadziała."
+
+[[pytanie]]
+fakt = "moze_zaplacic"
+tresc = "Czy możesz dziś zapłacić całość zaległego VAT z odsetkami?"
+typ = "WYBOR"
+odpowiedzi = [["calosc", "Tak, całość"], ["czesc", "Tylko część"], ["nie", "Nie"]]
+po_co = "Wybór między zapłatą od razu a wnioskiem o raty."
+
+[[pytanie]]
+fakt = "wezwanie_lub_wykreslenie"
+tresc = "Czy urząd wezwał Cię albo wykreślił z rejestru VAT?"
+typ = "WYBOR"
+odpowiedzi = [["wezwanie", "Wezwanie"], ["wykreslenie", "Wykreślenie"], ["nie", "Nie"]]
+po_co = "Na wniosek o przywrócenie są 2 miesiące od wykreślenia."
+
+[[pytanie]]
+fakt = "data_wykreslenia"
+tresc = "Kiedy urząd wykreślił Cię z rejestru VAT?"
+typ = "DATA"
+odpowiedzi = [["data", "Data wykreślenia"]]
+po_co = "Od tej daty liczy się 2 miesiące na wniosek o przywrócenie."
+gdy = [["wezwanie_lub_wykreslenie", "wykreslenie"]]
+
+[[pytanie]]
+fakt = "zakupy_w_zawieszeniu"
+tresc = "Czy w czasie zawieszenia była sprzedaż, korekta albo zakup, od którego sam rozliczasz VAT?"
+typ = "WYBOR"
+odpowiedzi = [["tak", "Tak"], ["nie", "Nie"]]
+po_co = "Częściowe zawieszenie albo np. import usług przywraca obowiązek."
+gdy = [["zawieszenie_w_okresie", "tak"]]
+
+[[pytanie]]
+fakt = "po_kontroli"
+tresc = "Czy kontrola już się skończyła i stwierdziła brak JPK i wpłaty?"
+typ = "WYBOR"
+odpowiedzi = [["tak", "Tak"], ["nie", "Nie"]]
+po_co = "Obniża górną granicę dodatkowego zobowiązania z 30% do 20%."
+gdy = [["urzad_pisal", "tak"]]
+
+[[liczenie]]
+nazwa = "zalegly_vat"
+etykieta = "Zaległy VAT za okres"
+rodzaj = "KWOTA_SPRAWY"
+parametry = []
+wzor = "VAT do zapłaty po obniżeniu minus wpłaty za okres"
+dane = "rejestry VAT i wpłaty"
+
+[[liczenie]]
+nazwa = "odsetki"
+etykieta = "Odsetki na dziś"
+rodzaj = "ODSETKI"
+parametry = [["stawka", "podstawowa"]]
+wzor = "zaległość × stawka × dni po terminie / 365, do złotych, 0 gdy nie więcej niż próg"
+dane = "pozycja zaległości VAT"
+
+[[liczenie]]
+nazwa = "odsetki_urzad"
+etykieta = "Odsetki przy ujawnieniu przez urząd"
+rodzaj = "ODSETKI"
+parametry = [["stawka", "podwyzszona"]]
+wzor = "odsetki × 150%"
+dane = "jak wyżej"
+
+[[liczenie]]
+nazwa = "liczenie4"
+etykieta = "Termin JPK"
+rodzaj = "WZOR"
+parametry = []
+wzor = "25. dzień po miesiącu, przesunięty na dzień roboczy"
+dane = "okres"
+
+[[liczenie]]
+nazwa = "okresy_bez_jpk"
+etykieta = "Liczba kolejnych okresów bez JPK"
+rodzaj = "LICZNIK_JPK"
+parametry = []
+wzor = "3 miesiące albo 1 kwartał pod rząd bez złożenia"
+dane = "rejestr złożeń"
+
+[[liczenie]]
+nazwa = "przywrocenie"
+etykieta = "Ostatni dzień na wniosek o przywrócenie do VAT"
+rodzaj = "TERMIN"
+parametry = [["klucz", "vat.przywrocenie_rejestracji"], ["od", "data_wykreslenia"]]
+wzor = "dzień wykreślenia + 2 miesiące"
+dane = "data wykreślenia podana przez człowieka"
+
+[[liczenie]]
+nazwa = "razem"
+etykieta = "Zaległy VAT z odsetkami"
+rodzaj = "SUMA"
+parametry = [["skladniki", "zalegly_vat,odsetki"]]
+wzor = ""
+dane = ""
+
+[[wyjscie]]
+kod = "w1"
+nazwa = "Wyślij JPK, zapłać VAT i złóż czynny żal, zanim urząd zapyta"
+dotyczy = []
+do_kiedy = "Jak najszybciej, przed pierwszym pismem lub czynnością urzędu."
+co_zamyka = "Karę za spóźnioną deklarację i ewidencję. Zapłata i złożenie przed kontrolą wyłączają też dodatkowe zobowiązanie VAT do 30%."
+koszt = "Koszt: odsetki = zaległy VAT × 10,5% × dni po terminie / 365, do pełnych złotych; nie nalicza się ich, gdy nie przekraczają trzykrotności opłaty za list polecony (dziś 8,70 zł). Czynny żal nic nie kosztuje. Zysk: brak mandatu (od 480,60 zł w 2026 r., od 495 zł w 2027 r.)."
+ryzyko = "Czynny żal jest bezskuteczny, gdy złożony za późno. Sam JPK bez zawiadomienia nie chroni przed karą."
+pewnosc = "PRZEPIS_WPROST"
+zalezy_od = "Od tego, czy urząd już miał udokumentowaną wiadomość albo zaczął czynności."
+ochrona = "Niepodleganie karze z art. 16 KKS, gdy spełnione są jego warunki. Brak innej formalnej ochrony."
+skutek_w_ksiegach = "Zobowiązanie VAT bez zmian co do kwoty, wpis wpłaty VAT. Odsetki od zaległości podatkowej nie są kosztem podatkowym; w księgach spółki to koszt niepodatkowy."
+operacja_w_programie = "JPK przygotujesz i wyślesz w dziale Rozliczenie, a wpłatę zapiszesz przy zobowiązaniu."
+rozstrzygniecie = []
+wstrzymane = ""
+
+[[wyjscie.warunek]]
+tekst = "Urząd nie ma jeszcze wyraźnie udokumentowanej wiadomości o spóźnieniu i nie zaczął czynności, które dają podstawę do sprawy."
+fakt = ""
+rowne = []
+ocenia = "URZAD"
+
+[[wyjscie.warunek]]
+tekst = "Zaległy VAT zapłacony w terminie wyznaczonym przez urząd."
+fakt = "moze_zaplacic"
+rowne = ["calosc"]
+ocenia = "CZLOWIEK"
+
+[[wyjscie.warunek]]
+tekst = "Urząd jeszcze nie pisał w tej sprawie."
+fakt = "urzad_pisal"
+rowne = ["nie"]
+ocenia = "CZLOWIEK"
+
+[[wyjscie.warunek]]
+tekst = "Ten JPK nie poszedł poza programem."
+fakt = "wyslano_poza_programem"
+rowne = ["nie"]
+ocenia = "CZLOWIEK"
+
+[[wyjscie.krok]]
+tekst = "Zapłać VAT z odsetkami od razu, nawet jeśli plik nie jest jeszcze gotowy."
+operacja = ""
+
+[[wyjscie.krok]]
+tekst = "Przygotuj JPK_V7 (V7M albo V7K) z zaległą deklaracją i ewidencją."
+operacja = ""
+
+[[wyjscie.krok]]
+tekst = "Tego samego dnia złóż w e-Urzędzie Skarbowym czynny żal, najlepiej tuż przed wysyłką JPK albo razem z nią. Napisz: który miesiąc, co i kiedy miało być złożone, dlaczego się spóźniło, kto się tym zajmował, że VAT zapłacono i JPK wysłano albo wysyłasz dziś."
+operacja = ""
+
+[[wyjscie.krok]]
+tekst = "Wyślij JPK i zachowaj UPO."
+operacja = ""
+
+[[wyjscie.dowod]]
+kod = "d1"
+tekst = "UPO JPK_V7"
+
+[[wyjscie.dowod]]
+kod = "d2"
+tekst = "potwierdzenie przelewu VAT i odsetek"
+
+[[wyjscie.dowod]]
+kod = "d3"
+tekst = "potwierdzenie złożenia czynnego żalu (UPP z e-US) z datą"
+
+[[wyjscie.podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 16 § 1"
+cytat = "Nie podlega karze za przestępstwo skarbowe lub wykroczenie skarbowe sprawca, który po popełnieniu czynu zabronionego zawiadomił o tym organ powołany do ścigania"
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 16 § 2"
+cytat = "Przepis § 1 stosuje się tylko wtedy, gdy w terminie wyznaczonym przez uprawniony organ postępowania przygotowawczego uiszczono w całości wymagalną należność publicznoprawną uszczuploną popełnionym czynem zabronionym."
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 16 § 4a"
+cytat = "Zawiadomienie do finansowego organu postępowania przygotowawczego może być złożone także za pośrednictwem konta w e-Urzędzie Skarbowym."
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 16 § 5 pkt 1"
+cytat = "w czasie, kiedy organ ścigania miał już wyraźnie udokumentowaną wiadomość o popełnieniu przestępstwa skarbowego lub wykroczenia skarbowego"
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 56 § 4"
+cytat = "Karze określonej w § 3 podlega także ten podatnik, który mimo ujawnienia przedmiotu lub podstawy opodatkowania nie składa w terminie organowi podatkowemu lub płatnikowi deklaracji"
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 61a § 3"
+cytat = "Karze określonej w § 2 podlega także ten, kto księgę przesyła po terminie lub wadliwą."
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 9 § 3"
+cytat = "odpowiada, jak sprawca, także ten, kto na podstawie przepisu prawa, decyzji właściwego organu, umowy lub faktycznego wykonywania zajmuje się sprawami gospodarczymi"
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 112b ust. 3 pkt 1 lit. b"
+cytat = "b) złożył deklarację podatkową z wykazanymi kwotami podatku"
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 112b ust. 3 pkt 1"
+cytat = "– oraz wpłacił na rachunek urzędu skarbowego kwotę wynikającą ze złożonej deklaracji albo korekty deklaracji podatkowej wraz z odsetkami za zwłokę;"
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 54 § 1 pkt 5"
+cytat = "jeżeli wysokość odsetek nie przekraczałaby trzykrotności wartości opłaty pobieranej przez operatora wyznaczonego"
+sha256 = ["acbbad7131f7c95f5e59fe48a4343fa749115ad88b0ac3e9c489bac1364805e1"]
+
+[[wyjscie]]
+kod = "w2"
+nazwa = "Nie masz na VAT: wyślij JPK i czynny żal teraz, a o pieniądze poproś osobno"
+dotyczy = []
+do_kiedy = "JPK i czynny żal natychmiast. Wniosek o raty od razu, bo do dnia jego złożenia liczą się odsetki."
+co_zamyka = "Ogranicza karę za deklarację, a przy przyznanych ratach wstrzymuje egzekucję w zakresie rat spłacanych w terminie."
+koszt = "Odsetki 10,5% liczą się do dnia złożenia wniosku o raty włącznie. Gdy urząd się zgodzi, od następnego dnia zamiast odsetek płacisz opłatę prolongacyjną = kwota × 5,25% × dni / 365 (stawka z dnia decyzji). Gdy odmówi, odsetki wracają: przy decyzji przed upływem 2 miesięcy za cały czas od terminu płatności, przy późniejszej bez okresu od dnia po wniosku do doręczenia decyzji."
+ryzyko = "Odmowa rat. Nie wiadomo, czy decyzja o ratach wystarcza jako zapłata dla czynnego żalu. Uporczywe niepłacenie to osobne wykroczenie."
+pewnosc = "SPORNE"
+zalezy_od = "Od oceny interesu przez urząd, limitu de minimis i terminu wyznaczonego przy czynnym żalu."
+ochrona = "Brak. Po decyzji o ratach chroni sama decyzja, o ile raty są płacone."
+skutek_w_ksiegach = "Zobowiązanie VAT zostaje, zmienia się terminarz spłat; każda rata jako wpłata."
+operacja_w_programie = "JPK przygotujesz i wyślesz w dziale Rozliczenie, a wpłatę zapiszesz przy zobowiązaniu."
+rozstrzygniecie = []
+wstrzymane = ""
+
+[[wyjscie.warunek]]
+tekst = "Ulga tylko przy ważnym interesie podatnika albo interesie publicznym, decyzja urzędu."
+fakt = ""
+rowne = []
+ocenia = "URZAD"
+
+[[wyjscie.warunek]]
+tekst = "Nie możesz dziś zapłacić całości."
+fakt = "moze_zaplacic"
+rowne = ["czesc", "nie"]
+ocenia = "CZLOWIEK"
+
+[[wyjscie.warunek]]
+tekst = "Ten JPK nie poszedł poza programem."
+fakt = "wyslano_poza_programem"
+rowne = ["nie"]
+ocenia = "CZLOWIEK"
+
+[[wyjscie.krok]]
+tekst = "Wyślij JPK_V7 w tym stanie, w jakim ma być, nie czekaj na pieniądze."
+operacja = ""
+
+[[wyjscie.krok]]
+tekst = "Złóż czynny żal i napisz, że wnosisz o raty."
+operacja = ""
+
+[[wyjscie.krok]]
+tekst = "Złóż wniosek o rozłożenie zaległości z odsetkami na raty albo odroczenie, z opisem sytuacji i dowodami; dla przedsiębiorcy wskaż pomoc de minimis i dołącz wymagane informacje."
+operacja = ""
+
+[[wyjscie.krok]]
+tekst = "Płać, ile możesz: wpłata zmniejsza zaległość i dalsze odsetki."
+operacja = ""
+
+[[wyjscie.dowod]]
+kod = "d1"
+tekst = "UPO JPK"
+
+[[wyjscie.dowod]]
+kod = "d2"
+tekst = "czynny żal z potwierdzeniem"
+
+[[wyjscie.dowod]]
+kod = "d3"
+tekst = "wniosek o raty z załącznikami finansowymi"
+
+[[wyjscie.dowod]]
+kod = "d4"
+tekst = "decyzja urzędu"
+
+[[wyjscie.dowod]]
+kod = "d5"
+tekst = "potwierdzenia wpłat"
+
+[[wyjscie.podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 67a § 1"
+cytat = "w przypadkach uzasadnionych ważnym interesem podatnika lub interesem publicznym, może:"
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 67a § 1 pkt 2"
+cytat = "odroczyć lub rozłożyć na raty zapłatę zaległości podatkowej wraz z odsetkami za zwłokę"
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 67b § 1 pkt 2"
+cytat = "które stanowią pomoc de minimis"
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 57 § 2"
+cytat = "Stawka opłaty prolongacyjnej jest równa obniżonej stawce odsetek za zwłokę."
+sha256 = ["169a863632ccaaf546f68ef52adf2d22f1423b037323b56dc43cc00458b0c748"]
+
+[[wyjscie.podstawa]]
+eli = "DU/2005/1373"
+jednostka = "§ 9"
+cytat = "odsetki za zwłokę są naliczane do dnia wniesienia podania o odroczenie lub rozłożenie na raty zapłaty zaległości podatkowej, włącznie z tym dniem"
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/2005/1373"
+jednostka = "§ 11 pkt 2"
+cytat = "od dnia następującego po dniu, w którym złożono podanie w tej sprawie."
+sha256 = ["c664059f7171808747645d06b3a86abdb9488cbfbcba26aebbdd2dc13fdbad19"]
+
+[[wyjscie.podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 57 § 1"
+cytat = "Podatnik, który uporczywie nie wpłaca w terminie podatku, podlega karze grzywny za wykroczenie skarbowe."
+sha256 = []
+
+[[wyjscie]]
+kod = "w3"
+nazwa = "Działalność była zawieszona przez cały okres: obowiązku nie było"
+dotyczy = []
+do_kiedy = "W terminie z ewentualnego wezwania."
+co_zamyka = "Usuwa zaległość: deklaracji nie trzeba składać."
+koszt = "Zero."
+ryzyko = "Częściowe zawieszenie albo np. import usług (faktura za program z zagranicy) przywraca obowiązek. Dla miesięcy 1 i 2 kwartału przy V7K przepis mówi tylko o deklaracjach, nie o ewidencji."
+pewnosc = "PRZEPIS_WPROST"
+zalezy_od = "NIC przy pełnym okresie i braku wyjątków."
+ochrona = "Brak potrzeby."
+skutek_w_ksiegach = "Brak."
+operacja_w_programie = ""
+rozstrzygniecie = []
+wstrzymane = ""
+
+[[wyjscie.warunek]]
+tekst = "Zawieszenie objęło cały okres rozliczeniowy. Przy rozliczeniu kwartalnym cały kwartał."
+fakt = "zawieszenie_w_okresie"
+rowne = ["tak"]
+ocenia = "PROGRAM"
+
+[[wyjscie.warunek]]
+tekst = "Brak nabyć i czynności z art. 99 ust. 7b."
+fakt = "zakupy_w_zawieszeniu"
+rowne = ["nie"]
+ocenia = "CZLOWIEK"
+
+[[wyjscie.krok]]
+tekst = "Sprawdź w CEIDG lub KRS daty zawieszenia."
+operacja = ""
+
+[[wyjscie.krok]]
+tekst = "Sprawdź, czy w tym okresie nie było sprzedaży, korekt, importu usług, WNT ani zakupów, od których sam rozliczasz VAT."
+operacja = ""
+
+[[wyjscie.krok]]
+tekst = "Wpisz zawieszenie w programie."
+operacja = ""
+
+[[wyjscie.krok]]
+tekst = "Jeśli urząd pyta, odpowiedz z datami i podstawą."
+operacja = ""
+
+[[wyjscie.dowod]]
+kod = "d1"
+tekst = "wpis o zawieszeniu w CEIDG lub KRS"
+
+[[wyjscie.dowod]]
+kod = "d2"
+tekst = "brak faktur w okresie"
+
+[[wyjscie.podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 99 ust. 7a"
+cytat = "podatnicy nie mają obowiązku składania deklaracji, o których mowa w ust. 1 i 2, za okresy rozliczeniowe, których to zawieszenie dotyczy."
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 99 ust. 7b pkt 4"
+cytat = "okresów rozliczeniowych, w których zawieszenie wykonywania działalności gospodarczej nie dotyczyło pełnego okresu rozliczeniowego;"
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 109 ust. 3b"
+cytat = "ewidencję, o której mowa w ust. 3, łącznie z deklaracją podatkową, w terminie do złożenia tej deklaracji."
+sha256 = []
+
+[[wyjscie]]
+kod = "w4"
+nazwa = "Grozi albo nastąpiło wykreślenie z VAT: obroń rejestrację albo ją przywróć"
+dotyczy = []
+do_kiedy = "Przed wykreśleniem: niezwłocznie po wezwaniu. Po wykreśleniu: 2 miesiące."
+co_zamyka = "Utrzymuje albo przywraca status czynnego VAT bez nowego zgłoszenia VAT-R."
+koszt = "Koszt: odsetki od zaległości. Zysk: można dalej odliczać VAT i kontrahenci nie widzą Cię jako wykreślonego."
+ryzyko = "Po 2 miesiącach zostaje ponowna rejestracja. Wykreślenie utrudnia sprzedaż i odliczenie."
+pewnosc = "PRZEPIS_WPROST"
+zalezy_od = "Od dowodów prowadzenia działalności i dochowania 2 miesięcy."
+ochrona = "Brak innej niż sam przepis."
+skutek_w_ksiegach = "Brak zmian w księgach; zmienia się status VAT firmy."
+operacja_w_programie = "JPK przygotujesz i wyślesz w dziale Rozliczenie, a wpłatę zapiszesz przy zobowiązaniu."
+wstrzymane = ""
+
+[[wyjscie.warunek]]
+tekst = "Wykreślenie grozi po 3 kolejnych miesiącach albo 1 kwartale bez deklaracji."
+fakt = "wezwanie_lub_wykreslenie"
+rowne = ["wezwanie", "wykreslenie"]
+ocenia = "CZLOWIEK"
+
+[[wyjscie.warunek]]
+tekst = "Trzeba udowodnić, że prowadzisz opodatkowaną działalność."
+fakt = ""
+rowne = []
+ocenia = "URZAD"
+
+[[wyjscie.warunek]]
+tekst = "Ten JPK nie poszedł poza programem."
+fakt = "wyslano_poza_programem"
+rowne = ["nie"]
+ocenia = "CZLOWIEK"
+
+[[wyjscie.krok]]
+tekst = "Na wezwanie urzędu od razu wyślij wszystkie brakujące JPK i pokaż, że firma działa (faktury, umowy, przelewy)."
+operacja = ""
+
+[[wyjscie.krok]]
+tekst = "Po wykreśleniu w ciągu 2 miesięcy złóż wniosek o przywrócenie razem z brakującymi deklaracjami i dowodami działalności."
+operacja = ""
+
+[[wyjscie.krok]]
+tekst = "Zapłać zaległy VAT i sprawdź swój status na białej liście."
+operacja = ""
+
+[[wyjscie.dowod]]
+kod = "d1"
+tekst = "UPO wszystkich brakujących JPK"
+
+[[wyjscie.dowod]]
+kod = "d2"
+tekst = "faktury sprzedaży i zakupu, umowy, wyciągi"
+
+[[wyjscie.dowod]]
+kod = "d3"
+tekst = "pismo o wykreśleniu z datą"
+
+[[wyjscie.podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 96 ust. 9a pkt 2"
+cytat = "nie złożył takich deklaracji za 3 kolejne miesiące lub takiej deklaracji za kwartał, lub"
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 96 ust. 9d"
+cytat = "podatnik udowodni, że prowadzi opodatkowaną działalność gospodarczą oraz złoży niezwłocznie brakujące deklaracje."
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 96 ust. 9h"
+cytat = "jeżeli najpóźniej wraz ze złożeniem wniosku o przywrócenie zarejestrowania złoży brakujące deklaracje."
+sha256 = []
+
+[[wyjscie.rozstrzygniecie]]
+sygnatura = "III SA/Wa 1986/20"
+data = "2021-05-13"
+strona = "ZA"
+teza = "Przed wykreśleniem za niezłożone deklaracje urząd musi ustalić, czy podatnik prowadzi działalność i czy niezwłocznie złożył brakujące deklaracje (art. 96 ust. 9d); możliwość przywrócenia nie zastępuje tej obrony."
+adres = ""
+rodzaj = "pelny_tekst"
+
+[[wyjscie]]
+kod = "w5"
+nazwa = "Urząd już pyta: wyślij i zapłać, potem mandat, dobrowolne poddanie się albo obrona"
+dotyczy = []
+do_kiedy = "W terminie z wezwania. Dodatkowego zobowiązania VAT unikniesz tylko wtedy, gdy JPK i zapłata z odsetkami są przed dniem wszczęcia kontroli."
+co_zamyka = "Zamyka sprawę karną skarbową na ustalonej kwocie; dobrowolne poddanie się nie trafia do Krajowego Rejestru Karnego."
+koszt = "Odsetki (10,5%, a przy ujawnieniu przez urząd 150% tej stawki) plus grzywna za wykroczenie: od 1/10 do 20 minimalnych wynagrodzeń (2026: 480,60 do 96 120 zł; 2027: 495 do 99 000 zł). Mandat najwyżej 5 minimalnych (24 030 zł w 2026 r., 24 750 zł w 2027 r.)."
+ryzyko = "Niezapłacona zaległość blokuje mandat. Przyjęty mandat można uchylić tylko w wyjątkowych przypadkach z art. 140 KKS. Możliwe dodatkowe zobowiązanie VAT do 30% lub 20% (nie dla osoby fizycznej, która za ten czyn odpowiada z KKS)."
+pewnosc = "SPORNE"
+zalezy_od = "Od etapu czynności urzędu, historii spóźnień i kwoty."
+ochrona = "Brak."
+skutek_w_ksiegach = "Wpłata VAT i odsetek; grzywna nie jest kosztem podatkowym."
+operacja_w_programie = "JPK przygotujesz i wyślesz w dziale Rozliczenie, a wpłatę zapiszesz przy zobowiązaniu."
+rozstrzygniecie = []
+wstrzymane = ""
+
+[[wyjscie.warunek]]
+tekst = "Znikoma szkodliwość i odstąpienie od kary zależą od oceny organu lub sądu."
+fakt = ""
+rowne = []
+ocenia = "URZAD"
+
+[[wyjscie.warunek]]
+tekst = "Urząd już pisał w tej sprawie."
+fakt = "urzad_pisal"
+rowne = ["tak"]
+ocenia = "CZLOWIEK"
+
+[[wyjscie.warunek]]
+tekst = "Ten JPK nie poszedł poza programem."
+fakt = "wyslano_poza_programem"
+rowne = ["nie"]
+ocenia = "CZLOWIEK"
+
+[[wyjscie.krok]]
+tekst = "Zapisz dzień doręczenia pisma i wyślij JPK w terminie z wezwania, z krótkim wyjaśnieniem przyczyny."
+operacja = ""
+
+[[wyjscie.krok]]
+tekst = "Zapłać cały VAT z odsetkami przed przyjęciem mandatu, a najlepiej przed wszczęciem kontroli. Gdy urząd sam ujawnił, że nie było ani JPK, ani wpłaty, licz odsetki stawką 150% (dziś 15,75% rocznie), chyba że ustala dodatkowe zobowiązanie VAT. Za mała wpłata zamyka drogę do mandatu."
+operacja = ""
+
+[[wyjscie.krok]]
+tekst = "Czynny żal działa, gdy czynność urzędu nie dała podstaw do sprawy. W razie wątpliwości i tak możesz go złożyć."
+operacja = ""
+
+[[wyjscie.krok]]
+tekst = "Gdy proponują mandat, przyjmij go albo odmów. Mandatu nie zaskarża się sprzeciwem. Po odmowie sprawa idzie zwykłym trybem: tam możesz się bronić (znikoma szkodliwość, odstąpienie od kary) albo wnioskować o dobrowolne poddanie się odpowiedzialności. Od 26.12.2026 możliwy jest mandat zaoczny: zapłata w 14 dni oznacza zgodę."
+operacja = ""
+
+[[wyjscie.dowod]]
+kod = "d1"
+tekst = "pismo urzędu z datą doręczenia"
+
+[[wyjscie.dowod]]
+kod = "d2"
+tekst = "UPO JPK"
+
+[[wyjscie.dowod]]
+kod = "d3"
+tekst = "potwierdzenie przelewu"
+
+[[wyjscie.dowod]]
+kod = "d4"
+tekst = "dowody przyczyny spóźnienia (choroba, awaria)"
+
+[[wyjscie.podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 274a § 1"
+cytat = "Organ podatkowy może zażądać złożenia wyjaśnień w sprawie przyczyn niezłożenia deklaracji lub sprawozdania finansowego lub wezwać do ich złożenia"
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 16 § 5 pkt 2"
+cytat = "chyba że czynność ta nie dostarczyła podstaw do wszczęcia postępowania o ten czyn zabroniony."
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 137 § 2 pkt 1"
+cytat = "w związku z wykroczeniem skarbowym nastąpiło uszczuplenie należności publicznoprawnej, chyba że do chwili przyjęcia mandatu karnego wymagalna należność została w całości uiszczona;"
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 139 § 1"
+cytat = "W razie braku zgody, o której mowa w art. 137 § 3, sprawa podlega rozpoznaniu na zasadach ogólnych."
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 48 § 1"
+cytat = "Kara grzywny może być wymierzona w granicach od jednej dziesiątej do dwudziestokrotnej wysokości minimalnego wynagrodzenia"
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 48 § 2"
+cytat = "Mandatem karnym można nałożyć karę grzywny w granicach nieprzekraczających pięciokrotnej wysokości minimalnego wynagrodzenia."
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 142 § 1"
+cytat = "sprawca przestępstwa skarbowego lub wykroczenia skarbowego może zgłosić wniosek o zezwolenie na dobrowolne poddanie się odpowiedzialności."
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 18 § 2"
+cytat = "Prawomocny wyrok o zezwoleniu na dobrowolne poddanie się odpowiedzialności nie podlega wpisowi do Krajowego Rejestru Karnego."
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 1 § 2"
+cytat = "Nie jest przestępstwem skarbowym lub wykroczeniem skarbowym czyn zabroniony, którego społeczna szkodliwość jest znikoma."
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/1999/930"
+jednostka = "art. 19 § 1 pkt 2"
+cytat = "za wykroczenia skarbowe – w wypadkach zasługujących na szczególne uwzględnienie"
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56b pkt 3"
+cytat = "niezłożenia deklaracji, mimo ciążącego obowiązku oraz braku zapłaty podatku."
+sha256 = ["d20eca1dee09af10d99cd78e7f39237aa51fcb70346924eab6b9afdc513eab4a"]
+
+[[wyjscie]]
+kod = "w6"
+nazwa = "Po kontroli: złóż zaległą deklarację i tego samego dnia zapłać (dodatkowe zobowiązanie do 20% zamiast do 30%)"
+do_kiedy = "Po kontroli celno-skarbowej: najpóźniej 14 dni od doręczenia wyniku kontroli, z wpłatą najpóźniej w dniu złożenia deklaracji. Po tym terminie deklaracja nie wywoła skutków przynajmniej do dnia, w którym dostaniesz postanowienie o przekształceniu kontroli w postępowanie podatkowe, więc nie spóźnij się; gdy termin już minął, idź do doradcy. Po kontroli podatkowej: od razu po jej zakończeniu, zanim urząd wszcznie postępowanie."
+co_zamyka = "Obniża górną granicę dodatkowego zobowiązania z 30% do 20%. Nie usuwa odpowiedzialności z KKS."
+koszt = "Koszt: VAT i odsetki, które i tak są należne. Zysk: do 10% kwoty mniej (przy 8 000 zł to do 800 zł); gdy urząd ustala dodatkowe zobowiązanie, odsetki liczy się zwykłą stawką, nie 150%."
+ryzyko = "Urząd nadal może ustalić do 20%; dokładny procent zależy od okoliczności."
+pewnosc = "PRZEPIS_WPROST"
+zalezy_od = "Górna granica z przepisu; konkretny procent od oceny urzędu."
+ochrona = "Sam art. 112b ust. 2."
+skutek_w_ksiegach = "Wpłata VAT i odsetek; dodatkowe zobowiązanie jako osobna należność, gdy zostanie ustalone."
+operacja_w_programie = "JPK przygotujesz i wyślesz w dziale Rozliczenie, a wpłatę zapiszesz przy zobowiązaniu."
+rozstrzygniecie = []
+wstrzymane = ""
+
+[[wyjscie.dotyczy]]
+forma = ["SPOLKA_CYWILNA", "SPOLKA_ZOO"]
+
+[[wyjscie.warunek]]
+tekst = "Jesteś czynnym podatnikiem VAT, a kontrola stwierdziła brak deklaracji i wpłaty."
+fakt = "po_kontroli"
+rowne = ["tak"]
+ocenia = "CZLOWIEK"
+
+[[wyjscie.warunek]]
+tekst = "Ten JPK nie poszedł poza programem."
+fakt = "wyslano_poza_programem"
+rowne = ["nie"]
+ocenia = "CZLOWIEK"
+
+[[wyjscie.warunek]]
+tekst = "Górna granica z przepisu; konkretny procent od oceny urzędu."
+fakt = ""
+rowne = []
+ocenia = "URZAD"
+
+[[wyjscie.krok]]
+tekst = "Po zakończeniu kontroli przygotuj zaległy JPK_V7 z deklaracją, zgodny z ustaleniami kontroli, które uznajesz."
+operacja = ""
+
+[[wyjscie.krok]]
+tekst = "Wyślij go i najpóźniej tego samego dnia zapłać cały VAT z deklaracji oraz odsetki za zwłokę."
+operacja = ""
+
+[[wyjscie.krok]]
+tekst = "Zachowaj UPO i potwierdzenie przelewu i przekaż je urzędowi."
+operacja = ""
+
+[[wyjscie.dowod]]
+kod = "d1"
+tekst = "protokół lub wynik kontroli"
+
+[[wyjscie.dowod]]
+kod = "d2"
+tekst = "UPO deklaracji"
+
+[[wyjscie.dowod]]
+kod = "d3"
+tekst = "potwierdzenie przelewu z datą"
+
+[[wyjscie.podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 112b ust. 2 pkt 2"
+cytat = "ust. 1 pkt 2, podatnik złożył deklarację podatkową i najpóźniej w dniu złożenia tej deklaracji wpłacił kwotę zobowiązania podatkowego"
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 112b ust. 3 pkt 3"
+cytat = "w stosunku do osób fizycznych, które za ten sam czyn ponoszą odpowiedzialność za wykroczenie skarbowe albo za przestępstwo skarbowe."
+sha256 = []
+
+[[wyjscie.podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56ba"
+cytat = "Przepisu art. 56b nie stosuje się do zaległości w podatku od towarów i usług, w przypadku gdy ustala się dodatkowe zobowiązanie podatkowe"
+sha256 = ["9e9c9ed1fb685bd5fd4fc7e4da7bb6fb113e1533944d671f74abc15118f0edc4"]
+
+[[poza_skala]]
+tekst = "Wpisać w programie albo urzędowi datę złożenia, której nie było Fikcja: rejestr urzędu pokazuje prawdziwą datę, a podanie nieprawdy to osobny czyn. Wysłać JPK teraz i złożyć czynny żal z prawdziwymi datami."
+bez_przepisu = "Jeszcze nie połączone z przepisem."
+
+[[poza_skala]]
+tekst = "Wysłać pusty albo zaniżony JPK, żeby zdążyć, i poprawić kiedyś Deklaracja z nieprawdą to czyn z art. 56 § 1 KKS i ryzyko dodatkowego zobowiązania VAT. Zapłacić od razu szacowany VAT i wysłać prawdziwy JPK jak najszybciej."
+bez_przepisu = "Jeszcze nie połączone z przepisem."
+
+[[poza_skala]]
+tekst = "Zawieszenie działalności wpisane wstecz za okres, w którym firma działała Zdarzenie nie zaszło w podanej dacie, a sprzedaż i tak trzeba rozliczyć. Złożyć JPK za okres faktycznej działalności."
+bez_przepisu = "Jeszcze nie połączone z przepisem."
+
+[[poza_skala]]
+tekst = "Czekać, aż karalność się przedawni Nie usuwa obowiązku ani podatku, a wszczęcie postępowania wydłuża karalność o 2 lata; grozi wykreślenie z VAT i wyższe odsetki. Złożyć, zapłacić, czynny żal."
+bez_przepisu = "Jeszcze nie połączone z przepisem."
+
+[[mit]]
+tekst = "Korekta JPK z art. 16a KKS załatwia spóźnienie. Nie: art. 16a dotyczy korekt, spóźniony pierwszy JPK wymaga czynnego żalu z art. 16."
+bez_przepisu = "Jeszcze nie połączone z przepisem."
+
+[[mit]]
+tekst = "Zapłacę w 7 dni i będzie połowa odsetek. Nie: obniżona stawka z art. 56a OP dotyczy korekty deklaracji, nie spóźnionego pierwszego złożenia."
+bez_przepisu = "Jeszcze nie połączone z przepisem."
+
+[[mit]]
+tekst = "JPK bez VAT do zapłaty można wysłać kiedy się chce. Nie: spóźnienie jest wykroczeniem także wtedy."
+bez_przepisu = "Jeszcze nie połączone z przepisem."
+
+[[mit]]
+tekst = "Spóźniony JPK traci VAT naliczony. Nie: termin złożenia nie odbiera odliczenia, przepisy o okresach odliczenia i 5 latach zostają."
+bez_przepisu = "Jeszcze nie połączone z przepisem."
+
+[[mit]]
+tekst = "Czynny żal trzeba zanieść do urzędu. Nie: można złożyć przez e-Urząd Skarbowy."
+bez_przepisu = "Jeszcze nie połączone z przepisem."
+
+[[dotyczy]]
+vat = ["CZYNNY"]

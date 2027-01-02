@@ -1,0 +1,17 @@
+pytanie = "Ile wynosi opłata środowiskowa za rok, czy trzeba złożyć wykaz i do kiedy? Stan liczy się na 31 grudnia roku korzystania ze środowiska z wydruku."
+dzien = "koniec_okresu"
+
+[pola]
+oplaty = "roczne opłaty za rodzaje korzystania ze środowiska, każda z kwotą roczną"
+prog_uchwaly = "próg podwyższony uchwałą sejmiku, brak gdy sejmik nie podwyższył"
+
+[kwoty]
+do_zaplaty = "opłata do zapłaty za rok w złotych, suma rodzajów ponad próg"
+
+[ustalenia]
+bez_wykazu = "czy nie trzeba przedkładać wykazu, bo każdy rodzaj do 100 zł"
+"rdzen.termin_oplaty_srodowiskowej" = "termin wniesienia opłaty i złożenia wykazu, 31 marca, gdy jest zapłata albo wykaz"
+
+[odmowy]
+"rdzen.prog_srodowiska_za_wysoki" = "uchwała sejmiku podnosi próg ponad 50 % ustawowego progu"
+"przepisy.brak_reguly" = "przed 7.12.2023 nie ma przepisu"

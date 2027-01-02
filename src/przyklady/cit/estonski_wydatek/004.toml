@@ -1,0 +1,77 @@
+opis = "Kara publiczna 1 000 zł w roku 2026: stare brzmienie nie definiuje sankcji, więc kara liczy się ostrożnie jako dochód."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+rok_od = 2026-01-01
+kwota = "1000.00"
+cel = "SANKCJA_PUBLICZNA"
+
+[[okres]]
+id = "nowe_brzmienie"
+klucz = "cit.estonski_nowe_brzmienie"
+wartosc = false
+podstawy = [1, 2, 3]
+dzien = 2026-01-01
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 4 ust. 2"
+cytat = "Przepisy ustawy zmienianej w art. 2, w brzmieniu nadanym niniejszą ustawą, stosuje się do dochodów (przychodów) uzyskanych w roku podatkowym rozpoczynającym się po dniu 31 grudnia 2026 r."
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 2 pkt 16"
+cytat = "16) w art. 28m:"
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 6"
+cytat = "Ustawa wchodzi w życie z dniem 1 stycznia 2027 r."
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28m ust. 1 pkt 3"
+cytat = "wysokości wydatków niezwiązanych z działalnością gospodarczą (dochód z tytułu wydatków niezwiązanych z działalnością gospodarczą);"
+
+[[rachunek]]
+krok = "nowe_brzmienie"
+dzialanie = "przyjmij"
+z = ["okres.nowe_brzmienie"]
+wynik = false
+podstawy = []
+
+[[rachunek]]
+krok = "sankcja_stare_brzmienie"
+dzialanie = "ustal"
+z = ["dane.cel"]
+wynik = true
+podstawy = [4]
+
+[[rachunek]]
+krok = "wydatek_niezwiazany"
+dzialanie = "suma"
+z = ["dane.kwota"]
+wynik = "1000.00"
+podstawy = [4]
+
+[[pominiete]]
+pole = "rok_od"
+powod = "rok wybiera brzmienie przepisu przez okres, sam nie wchodzi do kwoty"
+podstawy = [1]
+
+[ustalenia]
+nowe_brzmienie = false
+sankcja_stare_brzmienie = true
+
+[wynik]
+wydatek_niezwiazany = "1000.00"
+
+[autor]
+sesja = "301-E21-CitEst2"
+dzien = 2027-01-02

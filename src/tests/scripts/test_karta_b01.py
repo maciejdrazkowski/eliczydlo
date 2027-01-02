@@ -128,3 +128,23 @@ def test_kwoty_karty_pochodza_z_regul_silnika() -> None:
 
     assert "{zalegly_vat}" in karta.najpierw.ile
     assert "{odsetki}" in karta.najpierw.ile
+
+
+def test_razem_sumuje_vat_i_odsetki_i_stoi_za_nimi() -> None:
+    # Suma z planu: zaległy VAT i odsetki, a `razem` pokazany w tekście „ile”.
+    karta = _karta()
+    nazwy = [liczenie.nazwa for liczenie in karta.liczenia]
+    razem = next(liczenie for liczenie in karta.liczenia if liczenie.nazwa == "razem")
+    assert razem.rodzaj is RodzajLiczenia.SUMA
+    assert dict(razem.parametry) == {"skladniki": "zalegly_vat,odsetki"}
+    assert nazwy.index("razem") > nazwy.index("zalegly_vat")
+    assert nazwy.index("razem") > nazwy.index("odsetki")
+    assert "{razem}" in karta.najpierw.ile
+
+
+def test_poprawka_jednostki_wariantu_1_jest_zastosowana() -> None:
+    # Zdanie „oraz wpłacił” jest w pkt 1 ust. 3 art. 112b, więc w karcie nie ma jednostki z dopiskiem.
+    karta = _karta()
+    jednostki = {p.podstawa.jednostka for w in karta.wyjscia for p in w.podstawy}
+    assert "art. 112b ust. 3 pkt 1" in jednostki
+    assert "art. 112b ust. 3 pkt 1, część wspólna" not in jednostki

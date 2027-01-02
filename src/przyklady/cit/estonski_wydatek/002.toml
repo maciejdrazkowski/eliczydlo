@@ -1,0 +1,74 @@
+opis = "Wydatek 1 000 zł poniesiony w innym celu niż przychody w roku 2027: cały wydatek jest dochodem."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+rok_od = 2027-01-01
+kwota = "1000.00"
+cel = "INNY"
+
+[[okres]]
+id = "nowe_brzmienie"
+klucz = "cit.estonski_nowe_brzmienie"
+wartosc = true
+podstawy = [1, 2, 3]
+dzien = 2027-01-01
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 4 ust. 2"
+cytat = "Przepisy ustawy zmienianej w art. 2, w brzmieniu nadanym niniejszą ustawą, stosuje się do dochodów (przychodów) uzyskanych w roku podatkowym rozpoczynającym się po dniu 31 grudnia 2026 r."
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 2 pkt 16"
+cytat = "16) w art. 28m:"
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 6"
+cytat = "Ustawa wchodzi w życie z dniem 1 stycznia 2027 r."
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 2 pkt 16 lit. b"
+cytat = "1) wydatki poniesione w innym celu niż osiągnięcie przychodów lub zachowanie albo zabezpieczenie źródła przychodów lub"
+
+[[rachunek]]
+krok = "nowe_brzmienie"
+dzialanie = "przyjmij"
+z = ["okres.nowe_brzmienie"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "wydatek_niezwiazany"
+dzialanie = "suma"
+z = ["dane.kwota"]
+wynik = "1000.00"
+podstawy = [4]
+
+[[pominiete]]
+pole = "cel"
+powod = "cel wybiera pozycję 1 z ustawy, w kwocie nic nie zmienia"
+podstawy = [4]
+
+[[pominiete]]
+pole = "rok_od"
+powod = "rok wybiera brzmienie przepisu przez okres, sam nie wchodzi do kwoty"
+podstawy = [1]
+
+[ustalenia]
+nowe_brzmienie = true
+
+[wynik]
+wydatek_niezwiazany = "1000.00"
+
+[autor]
+sesja = "301-E21-CitEst2"
+dzien = 2027-01-02

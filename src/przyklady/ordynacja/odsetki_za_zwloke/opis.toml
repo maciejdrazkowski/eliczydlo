@@ -18,4 +18,6 @@ odsetki = "odsetki do zapłaty, nie mniej niż zero"
 w_progu = "czy odsetki nie przekraczają progu trzykrotności opłaty za polecenie"
 
 [odmowy]
+"przepisy.brak_wartosci" = "dzień jest przed najstarszym przeczytanym tekstem, więc stawki na ten dzień nie ma"
+"przepisy.brak_reguly" = "dzień przed najstarszym przepisem reguly, stanu prawnego nie ma"
 "ordynacja.kwota_ujemna" = "kwota zaległości, surowe odsetki wcześniej albo odsetki wcześniej są ujemne"

@@ -26,6 +26,9 @@ from eliczydlo.silnik.wybor import Gdy, Wiersz, Wybor
 
 _PUBLICZNI = (RodzajDluznika.PUBLICZNY, RodzajDluznika.PUBLICZNY_LECZNICZY)
 
+# Umowy zawarte przed 1.01.2020 r. ocenia się według dotychczasowych przepisów, więc wybór zaczyna się od tej daty.
+OD = date(2020, 1, 1)
+
 KODY_ODMOW: tuple[str, ...] = (
     "ordynacja.sprzeczny_dluznik",
     "ordynacja.badanie_przed_otrzymaniem",
@@ -184,7 +187,7 @@ def termin_zaplaty_umowy(r: Rachunek, d: DaneTerminuZaplaty) -> Obliczenie:
 
 
 TERMIN_ZAPLATY_UMOWY = Wybor(
-    "ordynacja.termin_zaplaty_umowy",
-    date(2020, 1, 1),
-    (Wiersz(Gdy(), termin_zaplaty_umowy, Okno(date(2020, 1, 1), None)),),
+    klucz="ordynacja.termin_zaplaty_umowy",
+    od=OD,
+    wiersze=(Wiersz(gdy=Gdy(), regula=termin_zaplaty_umowy, okno=Okno(OD, None)),),
 )

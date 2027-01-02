@@ -1,0 +1,20 @@
+pytanie = "Czy import towarów można rozliczyć w deklaracji VAT za okres powstania długu celnego według art. 33a, a jeśli tak, do kiedy trzeba złożyć korektę? Stan liczy się na dzień długu celnego."
+dzien = "dzien_zdarzenia"
+
+[pola]
+dlug_celny = "dzień powstania długu celnego; od niego liczy się termin korekty"
+zaswiadczenia = "najstarsze zaświadczenie o braku zaległości, data; BRAK, gdy nie złożono"
+oswiadczenie = "podatnik złożył oświadczenie o tej samej treści co zaświadczenie, art. 33a ust. 2a"
+dokumenty_u_naczelnika = "naczelnik ma aktualne dokumenty podatnika, art. 33a ust. 3"
+przedstawiciel = "zgłoszenie celne dokonywane przez przedstawiciela bezpośredniego lub pośredniego, art. 33a ust. 2 pkt 3"
+aeo_lub_uproszczenie = "podatnik ma status AEO albo pozwolenie na uproszczenie, art. 33a ust. 2d"
+
+[kwoty]
+
+[ustalenia]
+w_deklaracji = "import można wykazać w deklaracji za okres powstania długu celnego"
+termin_korekty = "ostatni dzień czwartego miesiąca od miesiąca następującego po powstaniu długu celnego"
+
+[odmowy]
+"vat.import_bez_warunkow" = "import zapisywany z danymi warunków, a warunki art. 33a ust. 2 i 3 nie są spełnione; pole import_33a"
+"vat.import_zwolniony" = "firma zwolniona z VAT; art. 33a ust. 1 dotyczy podatnika VAT czynnego"

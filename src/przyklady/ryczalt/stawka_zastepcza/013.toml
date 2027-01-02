@@ -1,0 +1,22 @@
+opis = "Punkt 8 ma osobną ewidencję produktów rolnych."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+punkty = ["P8", "P5"]
+ewidencja_dla_kazdego_rodzaju = true
+
+[odmowa]
+kod = "ryczalt.punkt8_poza_ewidencja"
+pole = "punkty"
+z = []
+podstawy = []
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

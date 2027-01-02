@@ -29,7 +29,7 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
-punkt = "4"
+punkt = "P4"
 zrodlo = "dzialalnosc"
 przychod = "2000.00"
 powiazany = false

@@ -1,0 +1,13 @@
+[[wpis]]
+pole = "mity"
+numer = 1
+poczatek = "Płatnik może dostać umorzenie pobranej z"
+usun = "Zdanie mówi o umorzeniu zaliczki płatnika. Art. 67c § 1 stosuje do płatników tylko art. 67a § 1 pkt 1 i 2, a art. 67d § 1 wyłącza umorzenie podatku."
+
+[[wpis]]
+pole = "mity"
+numer = 2
+poczatek = "Czynny żal działa bez zapłaty: wymaga za"
+podstawa = [
+  "Kodeks karny skarbowy | art. 16 § 2 | uiszczono w całości wymagalną należność publicznoprawną uszczuploną popełnionym czynem zabronionym",
+]

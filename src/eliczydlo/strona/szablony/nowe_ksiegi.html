@@ -1,5 +1,5 @@
 {% extends "baza.html" %}
-{% from "skladniki.html" import naglowek, formularz_prosty, pary, laduje, pole_tekstu with context %}
+{% from "skladniki.html" import naglowek, formularz_prosty, pary, laduje, pole_tekstu, odsylacz with context %}
 {% block tytul %}Nowe księgi{% endblock %}
 {% block tresc %}
 {{ naglowek("Nowe księgi", e.zdanie) }}
@@ -34,6 +34,27 @@
 {% if e.stan == "komplet" %}
 {% call formularz_prosty(e.adres_sprawdz, "Sprawdź przeniesienie", glowna=true) %}{% endcall %}
 {% endif %}
+{% if e.stan == "podglad" %}
+<section class="czesc">
+  <h3>Tabele nowych ksiąg</h3>
+  {% if e.podglad %}{{ pary(e.podglad) }}{% else %}<p>Podgląd nie ma tabel.</p>{% endif %}
+</section>
+{{ odsylacz("Wróć do Nowe księgi", e.adres_ekran) }}
+{% endif %}
+{% if e.stan == "wynik" %}
+{% if e.adres_otworz %}
+{% call formularz_prosty(e.adres_otworz, "Otwórz księgi", glowna=true) %}{% endcall %}
+{% endif %}
+{% if e.adres_cofnij %}{{ odsylacz("Cofnij przełączenie", e.adres_cofnij) }}{% endif %}
+{% call formularz_prosty(e.adres_dalej, "Dalej", glowna=(not e.adres_otworz), ukryte=(("id_polecenia", e.id_polecenia),)) %}{% endcall %}
+{% endif %}
+{% if e.stan == "aktualizacja" %}
+<section class="czesc">
+  <h3>Migracje do wykonania</h3>
+  <ul>{% for m in e.migracje %}<li>{{ m }}</li>{% endfor %}</ul>
+</section>
+{% call formularz_prosty(e.adres_aktualizuj, "Zrób kopię i zaktualizuj", glowna=true, ukryte=(("id_polecenia", e.id_polecenia),)) %}{% endcall %}
+{% endif %}
 {% if e.sumy %}
 <section class="czesc">
   <h3>Sumy przed i po</h3>
@@ -51,6 +72,18 @@
   <h3>Różnice</h3>
   {{ pary(e.roznice) }}
 </section>
+{% endif %}
+{% if e.stan == "zgodny" %}
+{% if e.adres_zatwierdz %}
+{% call formularz_prosty(e.adres_zatwierdz, "Zatwierdź i przełącz", ukryte=(("skrot_raportu", e.skrot),), glowna=true) %}{% endcall %}
+{% endif %}
+{{ odsylacz("Podgląd nowych ksiąg (tylko do odczytu)", e.adres_podglad) }}
+{% if e.polecenia %}
+<section class="czesc">
+  <h3>Polecenia dla administratora</h3>
+  <ol>{% for p in e.polecenia %}<li><code>{{ p }}</code></li>{% endfor %}</ol>
+</section>
+{% endif %}
 {% endif %}
 {% if e.dotychczasowy and e.adres_dotychczasowy %}
 {% call formularz_prosty(e.adres_dotychczasowy, "Otwórz dotychczasowy program", glowna=true) %}{% endcall %}

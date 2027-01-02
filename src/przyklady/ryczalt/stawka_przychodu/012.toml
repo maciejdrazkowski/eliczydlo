@@ -33,7 +33,7 @@ opodatkowanie = "RYCZALT"
 vat = "ZWOLNIONY"
 
 [dane]
-punkt = "4"
+punkt = "P4"
 zrodlo = "najem_prywatny"
 przychod = "50000.00"
 wczesniej_punkt4 = "100000.00"

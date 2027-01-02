@@ -1,0 +1,21 @@
+pytanie = "Czy spółka spełnia warunek art. 28j ust. 1 pkt 2: mniej niż 50 % przychodów z działalności poprzedniego roku pochodzi z przychodów pasywnych? Stan liczy się na koniec roku podatkowego z wydruku."
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+rozpoczynajacy_w_pierwszym_roku = "czy podatnik rozpoczyna działalność, więc warunek w pierwszym roku ryczałtu uznaje się za spełniony (art. 28j ust. 2 pkt 1)"
+ogolem_z_vat = "przychody z działalności poprzedniego roku z kwotą VAT, w złotych"
+wierzytelnosci = "przychody z wierzytelności, w złotych"
+odsetki_i_pozyczki = "odsetki i pożytki od wszelkiego rodzaju pożyczek, w złotych"
+czesc_odsetkowa_leasingu = "część odsetkowa raty leasingowej, w złotych"
+poreczenia_i_gwarancje = "przychody z poręczeń i gwarancji, w złotych"
+prawa_autorskie_i_wlasnosc = "przychody z praw autorskich albo praw własności przemysłowej, w złotych"
+instrumenty_finansowe = "przychody ze zbycia i realizacji praw z instrumentów finansowych, w złotych"
+powiazani_bez_wartosci_dodanej = "transakcje z podmiotami powiązanymi według art. 11a ust. 1 pkt 4 bez wartości dodanej, w złotych"
+
+[kwoty]
+
+[ustalenia]
+spelniony = "czy warunek przychodów pasywnych jest spełniony"
+
+[odmowy]
+"cit.nie_podatnik" = "forma inna niż spółka z o.o., np. JDG albo spółka cywilna, nie płaci CIT"

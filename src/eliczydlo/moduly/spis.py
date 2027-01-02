@@ -54,6 +54,7 @@ from eliczydlo.moduly.rdzen import usluga as rdzen_usluga
 from eliczydlo.moduly.vat import operacje as vat_operacje
 from eliczydlo.moduly.vat import reguly as vat_reguly
 from eliczydlo.moduly.vat import reguly_odliczenie as vat_reguly_odliczenie
+from eliczydlo.moduly.vat import usluga_proporcja as vat_usluga_proporcja
 from eliczydlo.moduly.vat import usluga_rejestracja as vat_usluga_rejestracja
 from eliczydlo.moduly.vat import usluga_stan_ue as vat_usluga_stan_ue
 from eliczydlo.moduly.vat import usluga_limit as vat_usluga_limit
@@ -98,6 +99,7 @@ KODY_MODULOW: tuple[tuple[str, ...], ...] = (
     vat_usluga_limit.KODY_ODMOW,
     vat_usluga_stan_ue.KODY_ODMOW,
     vat_usluga_rejestracja.KODY_ODMOW,
+    vat_usluga_proporcja.KODY_ODMOW,
     ksiegi_reguly.KODY_ODMOW,
     ksiegi_usluga.KODY_ODMOW,
     ordynacja_reguly.KODY_ODMOW,

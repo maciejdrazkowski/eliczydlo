@@ -69,7 +69,7 @@ wartosc = "1"
 dzien = 2026-02-01
 podstawy = [3, 4]
 
-[[fakt]]
+[[okres]]
 id = "bez_zbycia"
 klucz = "zus.zdrowotna_bez_zbycia"
 wartosc = true

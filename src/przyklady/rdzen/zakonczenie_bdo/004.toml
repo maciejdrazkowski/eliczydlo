@@ -1,0 +1,59 @@
+opis = "JDG kończy działalność bez wpisu, składa sprawozdanie do 17.03.2027."
+na_dzien = 2027-03-10
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+ma_wpis = false
+sklada_sprawozdanie = true
+
+[[fakt]]
+id = "spr"
+klucz = "rdzen.termin_sprawozdania_bdo_koniec"
+wartosc = "7"
+czesc = "liczba"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/2013/21"
+jednostka = "art. 60 ust. 1"
+cytat = "w terminie 14 dni od dnia trwałego zaprzestania wykonywania tej działalności, do złożenia marszałkowi województwa wniosku o wykreślenie z rejestru"
+
+[[podstawa]]
+eli = "DU/2013/21"
+jednostka = "art. 76 ust. 3"
+cytat = "W przypadku trwałego zaprzestania wykonywania działalności przedsiębiorca sporządza i składa sprawozdania, o których mowa w art. 73, art. 74a i art. 75, w terminie 7 dni od dnia zaprzestania wykonywania tej działalności."
+
+[[rachunek]]
+krok = "wykreslic"
+dzialanie = "ustal"
+z = ["dane.ma_wpis"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "zlozyc_sprawozdanie"
+dzialanie = "ustal"
+z = ["dane.sklada_sprawozdanie"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "rdzen.termin_sprawozdania_bdo_koniec"
+dzialanie = "przesun:DNI"
+z = ["na_dzien", "fakt.spr"]
+wynik = 2027-03-17
+podstawy = [2]
+
+[ustalenia]
+wykreslic = false
+zlozyc_sprawozdanie = true
+"rdzen.termin_sprawozdania_bdo_koniec" = 2027-03-17
+
+[autor]
+sesja = "307-E27-RdzenA"
+dzien = 2027-01-02

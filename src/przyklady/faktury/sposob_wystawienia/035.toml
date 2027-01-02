@@ -48,7 +48,7 @@ pole = "brutto"
 powod = "awaria całkowita kończy rachunek przed limitami przejściowymi"
 podstawy = []
 
-[[fakt]]
+[[okres]]
 id = "obowiazek"
 klucz = "faktury.obowiazek_ksef"
 wartosc = true
@@ -91,6 +91,13 @@ dzialanie = "ustal"
 z = ["dane.stan_ksef"]
 wynik = false
 podstawy = [1]
+
+[[rachunek]]
+krok = "faktury.obowiazek_ksef"
+dzialanie = "przyjmij"
+z = ["okres.obowiazek"]
+wynik = true
+podstawy = [2]
 
 [ustalenia]
 "faktury.obowiazek_ksef" = true

@@ -20,6 +20,7 @@ from eliczydlo.moduly.pit.dane_wspolne import (
     RodzajDziecka,
     Sposob,
 )
+from eliczydlo.moduly.pit.podstawy import PIT_7_1, PIT_7_2, PIT_7_3
 from eliczydlo.moduly.pit.reguly_wspolne_rozliczenie import (
     DOCHODY_DZIECI,
     PODATEK_ROCZNY_WSPOLNY,
@@ -343,6 +344,28 @@ def test_separacja_przy_rozliczeniu_wspolnym_nie_blokuje_doliczenia(przepisy: Pr
         przepisy=przepisy,
     )
     assert o.kwota("doliczenie").wartosc == Decimal("5000")
+
+
+# Podstawą doliczenia jest art. 7 ustawy o PIT, a nie art. 6 ust. 3, który dotyczy małżonków bez przychodów.
+def test_brak_prawa_do_pozytkow_cytuje_art_7_ust_1(przepisy: Przepisy) -> None:
+    o = policz(DOCHODY_DZIECI, _dzieci(pobieranie=False), cechy=JDG_SKALA, na_dzien=DZIEN, przepisy=przepisy)
+    assert o.kwota("doliczenie").przepisy == (PIT_7_1,)
+
+
+def test_doliczenie_przy_rozliczeniu_wspolnym_cytuje_art_7_ust_1(przepisy: Przepisy) -> None:
+    o = policz(DOCHODY_DZIECI, _dzieci("5000", wspolne=True), cechy=JDG_SKALA, na_dzien=DZIEN, przepisy=przepisy)
+    assert o.kwota("doliczenie").przepisy == (PIT_7_1,)
+
+
+def test_doliczenie_przy_rozliczeniu_osobnym_cytuje_art_7_ust_2(przepisy: Przepisy) -> None:
+    o = policz(DOCHODY_DZIECI, _dzieci("5001"), cechy=JDG_SKALA, na_dzien=DZIEN, przepisy=przepisy)
+    assert o.kwota("doliczenie").przepisy == (PIT_7_2,)
+
+
+def test_separacja_odmowa_cytuje_art_7_ust_1_i_3(przepisy: Przepisy) -> None:
+    with pytest.raises(Odmowa) as blad:
+        policz(DOCHODY_DZIECI, _dzieci(separacja=True), cechy=JDG_SKALA, na_dzien=DZIEN, przepisy=przepisy)
+    assert blad.value.przepisy == (PIT_7_1, PIT_7_3)
 
 
 # Doradca liczy wspólne rozliczenie bez zapisu i bez sprawdzania prawa.

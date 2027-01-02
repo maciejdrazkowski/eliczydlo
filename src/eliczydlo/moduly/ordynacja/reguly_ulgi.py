@@ -15,9 +15,13 @@ from eliczydlo.moduly.ordynacja.dane_ulgi import (
     Ujawnienie,
 )
 from eliczydlo.moduly.ordynacja.podstawy import (
+    OP_56_1,
     OP_56A_1_PKT_1,
     OP_56A_1_PKT_2,
+    OP_56B,
+    OP_56B_PKT_1,
     OP_56B_PKT_2,
+    OP_56B_PKT_3,
     OP_56BA,
     OP_57_2,
     OP_57_3,
@@ -52,13 +56,14 @@ KODY_ODMOW: tuple[str, ...] = (
     "ordynacja.dni_ujemne",
 )
 
-# Ujawnienia po czynnościach organu: korekta po zawiadomieniu, upoważnieniu i czynnościach oraz ujawnione w kontroli.
-_UJAWNIONE_PRZEZ_ORGAN = (
-    Ujawnienie.UJAWNIONE_W_KONTROLI,
+# Art. 56b pkt 2: korekty po czynnościach organu dostają podwyższoną stawkę dopiero po progu.
+_KOREKTY_PO_CZYNNOSCIACH = (
     Ujawnienie.KOREKTA_PO_ZAWIADOMIENIU,
     Ujawnienie.KOREKTA_PO_UPOWAZNIENIU,
     Ujawnienie.KOREKTA_PO_CZYNNOSCIACH,
 )
+# Ujawnienia, na które wchodzi art. 56b: pkt 1 i 3 bez progu, pkt 2 z progiem.
+_OBJETE_56B = (Ujawnienie.UJAWNIONE_W_KONTROLI, Ujawnienie.BRAK_DEKLARACJI, *_KOREKTY_PO_CZYNNOSCIACH)
 
 
 def _brak(pole: str) -> Odmowa:
@@ -90,36 +95,46 @@ def pierwszy_dzien_oplaty(d: DaneProlongacyjnej) -> date:
             assert_never(d.rodzaj)
 
 
-def _rodzaj(r: Rachunek, d: DaneRodzajuStawki) -> RodzajStawki:
-    if d.podatek_vat and not d.sankcja_vat:
+def _prog_korekty(r: Rachunek, zanizenie_wartosc: Decimal, nalezna_wartosc: Decimal, dzien_po_terminie: date) -> bool:
+    """Próg z art. 56b pkt 2: zaniżenie ponad 25 % kwoty należnej i ponad pięciokrotność płacy minimalnej."""
+    zanizenie = r.dana("zanizenie", "Zaniżenie zobowiązania", zanizenie_wartosc, Jednostka.ZL)
+    nalezna = r.dana("nalezna", "Kwota należna", nalezna_wartosc, Jednostka.ZL)
+    udzial = r.przepis("ordynacja.podwyzszona_udzial_kwoty")
+    prog_udzialu = r.iloczyn(
+        "prog_udzialu", "Próg: 25 % kwoty należnej", nalezna, udzial, przepisy=(OP_56B_PKT_2,),
+    )
+    placa = r.przepis("rdzen.minimalne_wynagrodzenie", dzien_po_terminie)
+    krotnosc = r.przepis("ordynacja.podwyzszona_krotnosc_placy")
+    prog_placy = r.iloczyn(
+        "prog_placy", "Próg: pięciokrotność płacy minimalnej", placa, krotnosc, przepisy=(OP_56B_PKT_2,),
+    )
+    ponad_udzialu = r.porownaj(
+        "ponad_progu_udzialu", "Zaniżenie większe niż próg udziału", zanizenie, Relacja.WIEKSZE,
+        prog_udzialu, (OP_56B_PKT_2,),
+    )
+    ponad_placy = r.porownaj(
+        "ponad_progu_placy", "Zaniżenie większe niż próg płacy", zanizenie, Relacja.WIEKSZE,
+        prog_placy, (OP_56B_PKT_2,),
+    )
+    return ponad_udzialu and ponad_placy
+
+
+def _rodzaj(r: Rachunek, d: DaneRodzajuStawki) -> tuple[RodzajStawki, tuple[Podstawa, ...]]:
+    if d.podatek_vat and d.ujawnienie in _OBJETE_56B:
+        if d.sankcja_vat:
+            # Dodatkowe zobowiązanie z art. 112b albo 112c VAT wyłącza art. 56b, więc zostaje stawka podstawowa.
+            return RodzajStawki.PODSTAWOWA, (OP_56_1, OP_56BA)
         if d.ujawnienie is Ujawnienie.BRAK_DEKLARACJI:
-            return RodzajStawki.PODWYZSZONA
-        if d.ujawnienie in _UJAWNIONE_PRZEZ_ORGAN:
-            if d.zanizenie is None:
-                raise _brak("zanizenie")
-            if d.nalezna is None:
-                raise _brak("nalezna")
-            zanizenie = r.dana("zanizenie", "Zaniżenie zobowiązania", d.zanizenie, Jednostka.ZL)
-            nalezna = r.dana("nalezna", "Kwota należna", d.nalezna, Jednostka.ZL)
-            udzial = r.przepis("ordynacja.podwyzszona_udzial_kwoty")
-            prog_udzialu = r.iloczyn(
-                "prog_udzialu", "Próg: 25 % kwoty należnej", nalezna, udzial, przepisy=(OP_56B_PKT_2,),
-            )
-            placa = r.przepis("rdzen.minimalne_wynagrodzenie", d.dzien_po_terminie)
-            krotnosc = r.przepis("ordynacja.podwyzszona_krotnosc_placy")
-            prog_placy = r.iloczyn(
-                "prog_placy", "Próg: pięciokrotność płacy minimalnej", placa, krotnosc, przepisy=(OP_56B_PKT_2,),
-            )
-            ponad_udzialu = r.porownaj(
-                "ponad_progu_udzialu", "Zaniżenie większe niż próg udziału", zanizenie, Relacja.WIEKSZE,
-                prog_udzialu, (OP_56B_PKT_2,),
-            )
-            ponad_placy = r.porownaj(
-                "ponad_progu_placy", "Zaniżenie większe niż próg płacy", zanizenie, Relacja.WIEKSZE,
-                prog_placy, (OP_56B_PKT_2,),
-            )
-            if ponad_udzialu and ponad_placy:
-                return RodzajStawki.PODWYZSZONA
+            return RodzajStawki.PODWYZSZONA, (OP_56B, OP_56B_PKT_3)
+        if d.ujawnienie is Ujawnienie.UJAWNIONE_W_KONTROLI:
+            # Pkt 1 nie ma progu, więc reguła go nie czyta, nawet gdy podano kwotę należną.
+            return RodzajStawki.PODWYZSZONA, (OP_56B, OP_56B_PKT_1)
+        if d.zanizenie is None:
+            raise _brak("zanizenie")
+        if d.nalezna is None:
+            raise _brak("nalezna")
+        if _prog_korekty(r, d.zanizenie, d.nalezna, d.dzien_po_terminie):
+            return RodzajStawki.PODWYZSZONA, (OP_56B, OP_56B_PKT_2)
     if d.ujawnienie is Ujawnienie.KOREKTA_WLASNA:
         if d.korekta is None:
             raise _brak("korekta")
@@ -137,25 +152,13 @@ def _rodzaj(r: Rachunek, d: DaneRodzajuStawki) -> RodzajStawki:
             (OP_56A_1_PKT_2,),
         )
         if korekta_w_terminie and zaplata_w_terminie:
-            return RodzajStawki.OBNIZONA
-    return RodzajStawki.PODSTAWOWA
-
-
-def _podstawy_rodzaju(rodzaj: RodzajStawki) -> tuple[Podstawa, ...]:
-    match rodzaj:
-        case RodzajStawki.PODSTAWOWA:
-            return ()
-        case RodzajStawki.OBNIZONA:
-            return (OP_56A_1_PKT_1, OP_56A_1_PKT_2)
-        case RodzajStawki.PODWYZSZONA:
-            return (OP_56B_PKT_2, OP_56BA)
-        case _:
-            assert_never(rodzaj)
+            return RodzajStawki.OBNIZONA, (OP_56A_1_PKT_1, OP_56A_1_PKT_2)
+    return RodzajStawki.PODSTAWOWA, (OP_56_1,)
 
 
 def rodzaj_stawki(r: Rachunek, d: DaneRodzajuStawki) -> Obliczenie:
-    rodzaj = _rodzaj(r, d)
-    r.ustal("rodzaj", "Rodzaj stawki odsetek", rodzaj.name, f"Stawka {rodzaj.name.lower()}.", _podstawy_rodzaju(rodzaj))
+    rodzaj, przepisy = _rodzaj(r, d)
+    r.ustal("rodzaj", "Rodzaj stawki odsetek", rodzaj.name, f"Stawka {rodzaj.name.lower()}.", przepisy)
     return r.wynik()
 
 

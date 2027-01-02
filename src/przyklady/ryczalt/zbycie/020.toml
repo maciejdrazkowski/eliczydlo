@@ -1,0 +1,65 @@
+opis = "Samodzielny grunt będący środkiem trwałym sprzedany za 80 000 zł wchodzi do ryczałtu po 10 %."
+na_dzien = 2027-05-10
+brak = ["wartosc_poczatkowa", "wycofano", "nabyto"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "PRAWO_LUB_NIERUCHOMOSC"
+grupa = "SRODEK_TRWALY"
+przychod = "80000.00"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 10"
+cytat = "ryczałt od przychodów ewidencjonowanych wynosi 10 % uzyskanego przychodu, nawet jeżeli przed zbyciem zostały wycofane z pozarolniczej działalności gospodarczej, a pomiędzy pierwszym dniem miesiąca następującego po miesiącu, w którym składnik majątku został wycofany z działalności, i dniem jego zbycia nie upłynęło sześć lat"
+
+[[fakt]]
+id = "stawka"
+klucz = "ryczalt.stawka_zbycia_praw"
+wartosc = "0.10"
+podstawy = [1]
+
+[[rachunek]]
+krok = "punkt"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.grupa"]
+wynik = "ZBYCIE_PRAW"
+podstawy = [1]
+
+[[rachunek]]
+krok = "stawka"
+dzialanie = "przyjmij"
+z = ["fakt.stawka"]
+wynik = "0.10"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przychod_zbycia"
+dzialanie = "przyjmij"
+z = ["dane.przychod"]
+wynik = "80000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "sposob"
+dzialanie = "ustal"
+z = ["krok.punkt"]
+wynik = "ryczalt"
+podstawy = [1]
+
+[wynik]
+przychod_zbycia = "80000.00"
+stawka = "0.10"
+
+[ustalenia]
+punkt = "ZBYCIE_PRAW"
+sposob = "ryczalt"
+
+[autor]
+sesja = "304-E24-RyczaltA"
+dzien = 2027-01-02

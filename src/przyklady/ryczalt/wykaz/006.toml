@@ -1,0 +1,109 @@
+opis = "Środek nabyty bez daty nabycia wpisany 31.12.2025 r. nie ma danych z wykazu."
+na_dzien = 2025-12-31
+brak = ["wartosc_z_art_22g_ust_10", "data_uzyskania"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "RUCHOMY"
+grupa = "SRODEK_TRWALY"
+sposob = "NABYCIE"
+niematerialny = false
+amortyzowany = true
+przyjeto = 2025-12-20
+wprowadzono = 2025-12-31
+okreslenie = "Tokarka"
+kst = "400"
+wartosc_poczatkowa = "20000.00"
+stawka_amortyzacji = "0.14"
+numer_dokumentu = "PT 1"
+rodzaj_dokumentu = "faktura"
+
+[[podstawa]]
+eli = "DU/2025/1294"
+jednostka = "§ 10 ust. 1 pkt 1"
+cytat = "dotyczących danego środka trwałego lub danej wartości niematerialnej i prawnej wprowadzonych do wykazu przed dniem 1 stycznia 2026 r."
+
+[[podstawa]]
+eli = "DU/2025/1294"
+jednostka = "§ 8 ust. 2"
+cytat = "Za środki trwałe oraz wartości niematerialne i prawne uznaje się składniki majątkowe, o których mowa w art. 22a–22o ustawy o podatku dochodowym."
+
+[[podstawa]]
+eli = "DU/2021/2414"
+jednostka = "§ 12 ust. 1 pkt 2"
+cytat = "datę nabycia;"
+
+[[okres]]
+id = "pelne"
+klucz = "ryczalt.wykaz_pelne_dane"
+wartosc = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "pelne"
+dzialanie = "przyjmij"
+z = ["okres.pelne"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "podlega"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.grupa", "dane.niematerialny", "dane.amortyzowany"]
+wynik = true
+podstawy = [2]
+
+[[pominiete]]
+pole = "przyjeto"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "wprowadzono"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "okreslenie"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "kst"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "wartosc_poczatkowa"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "stawka_amortyzacji"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "numer_dokumentu"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "rodzaj_dokumentu"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[odmowa]
+kod = "ryczalt.wykaz_brak_danych"
+pole = "data_uzyskania"
+z = ["dane.sposob"]
+podstawy = [3]
+
+[autor]
+sesja = "304-E24-RyczaltA"
+dzien = 2027-01-02

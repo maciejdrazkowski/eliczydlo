@@ -1,0 +1,39 @@
+opis = "Zbycie bez przychodu nie ma wyniku, bo kwota musi być większa od zera."
+na_dzien = 2027-05-10
+brak = ["wartosc_poczatkowa", "wycofano", "nabyto"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "RUCHOMY"
+grupa = "SRODEK_TRWALY"
+przychod = "0.00"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 1 pkt 7 lit. f"
+cytat = "z odpłatnego zbycia ruchomych składników majątku wykorzystywanych w pozarolniczej działalności gospodarczej, nawet jeżeli przed zbyciem zostały wycofane z tej działalności gospodarczej, a pomiędzy pierwszym dniem miesiąca następującego po miesiącu, w którym składnik majątku został wycofany z działalności, i dniem jego zbycia nie upłynęło sześć lat"
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "grupa"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[odmowa]
+kod = "ryczalt.kwota_niedodatnia"
+pole = "przychod"
+z = ["dane.przychod"]
+podstawy = [1]
+
+[autor]
+sesja = "304-E24-RyczaltA"
+dzien = 2027-01-02

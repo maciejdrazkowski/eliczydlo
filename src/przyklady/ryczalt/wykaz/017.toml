@@ -1,0 +1,114 @@
+opis = "Składnik amortyzowany bez stawki amortyzacyjnej nie ma danych z wykazu, a brakujące pole to stawka."
+na_dzien = 2026-03-31
+brak = ["wartosc_z_art_22g_ust_10", "stawka_amortyzacji"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "RUCHOMY"
+grupa = "SRODEK_TRWALY"
+sposob = "NABYCIE"
+niematerialny = false
+amortyzowany = true
+przyjeto = 2026-03-10
+wprowadzono = 2026-03-31
+okreslenie = "Tokarka"
+kst = "400"
+wartosc_poczatkowa = "20000.00"
+numer_dokumentu = "PT 1"
+rodzaj_dokumentu = "faktura"
+data_uzyskania = 2026-03-05
+
+[[podstawa]]
+eli = "DU/2025/1294"
+jednostka = "§ 10 ust. 1 pkt 1"
+cytat = "dotyczących danego środka trwałego lub danej wartości niematerialnej i prawnej wprowadzonych do wykazu przed dniem 1 stycznia 2026 r."
+
+[[podstawa]]
+eli = "DU/2025/1294"
+jednostka = "§ 8 ust. 2"
+cytat = "Za środki trwałe oraz wartości niematerialne i prawne uznaje się składniki majątkowe, o których mowa w art. 22a–22o ustawy o podatku dochodowym."
+
+[[podstawa]]
+eli = "DU/2025/1294"
+jednostka = "§ 8 ust. 1 pkt 6"
+cytat = "6) stawkę amortyzacyjną;"
+
+[[okres]]
+id = "pelne"
+klucz = "ryczalt.wykaz_pelne_dane"
+wartosc = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "pelne"
+dzialanie = "przyjmij"
+z = ["okres.pelne"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "podlega"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.grupa", "dane.niematerialny", "dane.amortyzowany"]
+wynik = true
+podstawy = [2]
+
+[[pominiete]]
+pole = "sposob"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "przyjeto"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "wprowadzono"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "okreslenie"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "kst"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "wartosc_poczatkowa"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "numer_dokumentu"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "rodzaj_dokumentu"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "data_uzyskania"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[odmowa]
+kod = "ryczalt.wykaz_brak_danych"
+pole = "stawka_amortyzacji"
+z = ["dane.stawka_amortyzacji"]
+podstawy = [3]
+
+[autor]
+sesja = "304-E24-RyczaltA"
+dzien = 2027-01-02

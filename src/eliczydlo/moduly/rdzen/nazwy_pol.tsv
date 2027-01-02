@@ -23,6 +23,21 @@ operacja	pole	nazwa	pochodzenie
 *	wartosc	wartość	stara
 *	wersja_regul	wersja reguł	stara
 *	wynik	wynik	stara
+bank.rachunek_dodaj	nazwa	Nazwa rachunku	nowa
+bank.rachunek_dodaj	iban	Numer rachunku	nowa
+bank.rachunek_dodaj	bank	Nazwa banku	nowa
+bank.rachunek_dodaj	waluta	Waluta, trzy litery	nowa
+bank.rachunek_dodaj	domyslny	Ustawić jako domyślny na fakturach	nowa
+bank.rachunek_dodaj	rodzaj	Rodzaj rachunku	nowa
+bank.rachunek_domyslny	rachunek_id	Rachunek	nowa
+bank.rachunek_przywroc	rachunek_id	Rachunek	nowa
+bank.rachunek_wycofaj	rachunek_id	Rachunek	nowa
+bank.rachunek_wycofaj	powod	Powód wycofania	nowa
+bank.rachunek_zmien	rachunek_id	Rachunek	nowa
+bank.rachunek_zmien	nazwa	Nazwa rachunku	nowa
+bank.rachunek_zmien	waluta	Waluta, trzy litery	nowa
+bank.rachunek_zus_ustaw	numer	Numer rachunku	nowa
+bank.rachunek_zus_ustaw	od	Od dnia	nowa
 cit.pozyczka_dodaj	kierunek	Kierunek pożyczki	nowa
 cit.pozyczka_dodaj	wspolnik_nazwa	Wspólnik	nowa
 cit.pozyczka_dodaj	data	Dzień zawarcia umowy	nowa
@@ -108,6 +123,65 @@ ordynacja.decyzja_dodaj	raty.w_tym_odsetki	W tym odsetki i opłata prolongacyjna
 ordynacja.decyzja_dodaj	uwagi	Uwagi	nowa
 ordynacja.decyzja_wycofaj	decyzja_id	Numer decyzji	nowa
 ordynacja.decyzja_wycofaj	powod	Powód wycofania	nowa
+ordynacja.interpretacja_dodaj	znak	Znak sprawy	nowa
+ordynacja.interpretacja_dodaj	zakres	Zakres wniosku	nowa
+ordynacja.interpretacja_dodaj	zlozono	Dzień złożenia wniosku	nowa
+ordynacja.interpretacja_dodaj	otrzymano	Dzień otrzymania przez organ	nowa
+ordynacja.interpretacja_dodaj	stany_faktyczne	Liczba stanów faktycznych we wniosku	nowa
+ordynacja.interpretacja_dodaj	dni_wylaczone	Dni wyłączone z terminu	nowa
+ordynacja.interpretacja_uzupelnij	id	Wniosek	nowa
+ordynacja.interpretacja_uzupelnij	dni_wylaczone	Dni wyłączone z terminu	nowa
+ordynacja.interpretacja_uzupelnij	otrzymano	Dzień otrzymania przez organ	nowa
+ordynacja.interpretacja_uzupelnij	wydano	Dzień wydania interpretacji	nowa
+ordynacja.interpretacja_uzupelnij	doreczono	Dzień doręczenia interpretacji	nowa
+ordynacja.interpretacja_uzupelnij	zmieniono	Dzień doręczenia zmienionej interpretacji	nowa
+ordynacja.interpretacja_uzupelnij	rozliczenie	Rozliczenie podatków	nowa
+ordynacja.interpretacja_wycofaj	id	Wniosek	nowa
+ordynacja.interpretacja_wycofaj	powod	Powód wycofania	nowa
+ordynacja.interpretacja_zamknij	id	Wniosek	nowa
+ordynacja.interpretacja_zamknij	zamkniecie	Sposób zamknięcia	nowa
+ordynacja.interpretacja_zamknij	dzien	Dzień zamknięcia	nowa
+ordynacja.kontrola_kas_dodaj	podatek	Podatek	nowa
+ordynacja.kontrola_kas_dodaj	organ	Organ prowadzący kontrolę	nowa
+ordynacja.kontrola_kas_dodaj	od_miesiaca	Pierwszy miesiąc okresu	nowa
+ordynacja.kontrola_kas_dodaj	do_miesiaca	Ostatni miesiąc okresu	nowa
+ordynacja.kontrola_kas_dodaj	doreczono_upowaznienie	Dzień doręczenia upoważnienia	nowa
+ordynacja.kontrola_kas_uzupelnij	kontrola_id	Numer kontroli	nowa
+ordynacja.kontrola_kas_uzupelnij	uwzgledniono	Dzień doręczenia zawiadomienia o uwzględnieniu korekty	nowa
+ordynacja.kontrola_kas_uzupelnij	przeksztalcono	Dzień doręczenia postanowienia o przekształceniu	nowa
+ordynacja.kontrola_kas_wycofaj	kontrola_id	Numer kontroli	nowa
+ordynacja.kontrola_kas_wycofaj	powod	Powód wycofania	nowa
+ordynacja.kontrola_kas_zakoncz	kontrola_id	Numer kontroli	nowa
+ordynacja.kontrola_kas_zakoncz	zakonczono	Dzień doręczenia wyniku albo zawiadomienia	nowa
+ordynacja.kontrola_kas_zakoncz	koniec	Jak zakończyła się kontrola	nowa
+ordynacja.kontrola_kas_zakoncz	nieprawidlowosci	Czy wykazano nieprawidłowości, tylko przy wyniku	nowa
+ordynacja.monitoring_potwierdz	identyfikator	Identyfikator publikacji	nowa
+ordynacja.monitoring_potwierdz	rok	Rok	nowa
+ordynacja.odpowiedz_dowod	pismo_id	Pismo	nowa
+ordynacja.odpowiedz_dowod	dowod_otrzymania	Dzień dowodu otrzymania	nowa
+ordynacja.odpowiedz_dowod	dotarlo	Dzień dotarcia	nowa
+ordynacja.pismo_odbierz	pismo_id	Pismo	nowa
+ordynacja.pismo_odbierz	dzien	Dzień odbioru	nowa
+ordynacja.pismo_odpowiedz	pismo_id	Pismo	nowa
+ordynacja.pismo_odpowiedz	sposob	Sposób wysłania odpowiedzi	nowa
+ordynacja.pismo_odpowiedz	znak	Znak odpowiedzi	nowa
+ordynacja.pismo_odpowiedz	data_zdarzenia	Dzień nadania, złożenia albo wysłania	nowa
+ordynacja.pismo_odpowiedz	dotarlo	Dzień dotarcia do placówki albo urzędu	nowa
+ordynacja.pismo_odpowiedz	dowod_otrzymania	Dowód otrzymania wydany przez e-Doręczenia	nowa
+ordynacja.pismo_wycofaj	id	Wpis	nowa
+ordynacja.pismo_wycofaj	powod	Powód wycofania	nowa
+ordynacja.pismo_zalatw	pismo_id	Pismo	nowa
+ordynacja.pismo_zalatw	powod	Powód załatwienia	nowa
+ordynacja.pismo_zapisz	nadawca	Kto wysłał pismo	nowa
+ordynacja.pismo_zapisz	organ	Organ	nowa
+ordynacja.pismo_zapisz	znak	Znak pisma	nowa
+ordynacja.pismo_zapisz	sposob	Sposób doręczenia	nowa
+ordynacja.pismo_zapisz	data_zdarzenia	Dzień wręczenia, awiza, odmowy albo wpływu	nowa
+ordynacja.pismo_zapisz	data_odebrania	Dzień odbioru	nowa
+ordynacja.pismo_zapisz	automatyczne	Pismo wygenerowane automatycznie	nowa
+ordynacja.pismo_zapisz	obowiazek_konta	Doręczanie na konto wynika z odrębnych przepisów	nowa
+ordynacja.pismo_zapisz	termin_jednostka	Jednostka terminu odpowiedzi	nowa
+ordynacja.pismo_zapisz	termin_liczba	Liczba dni albo miesięcy	nowa
 ordynacja.postepowanie_dodaj	rodzaj	Rodzaj	nowa
 ordynacja.postepowanie_dodaj	organ	Organ prowadzący sprawę	nowa
 ordynacja.postepowanie_dodaj	podatek	Podatek	nowa
@@ -133,6 +207,8 @@ ordynacja.termin_zalatw	wykonano	Dzień wykonania	nowa
 ordynacja.wspolnik_vat_zapisz	wspolnik_id	Wspólnik	nowa
 ordynacja.wspolnik_vat_zapisz	od	Odpowiedź obowiązuje od	nowa
 ordynacja.wspolnik_vat_zapisz	tak	Wspólnik jest zarejestrowany w VAT	nowa
+ordynacja.zgoda_e_us_wycofaj	dzien	Ostatni dzień zgody	nowa
+ordynacja.zgoda_e_us_zapisz	od	Zgoda obowiązuje od	nowa
 pcc.czynnosc_wycofaj	czynnosc_id	Numer czynności	nowa
 pcc.czynnosc_wycofaj	powod	Powód wycofania	nowa
 pcc.czynnosc_zapisz	rodzaj	Rodzaj czynności	nowa
@@ -275,6 +351,8 @@ rdzen.firma_zaloz	zaliczki_cit	Zaliczki CIT	nowa
 rdzen.firma_zaloz	vat	Status VAT	nowa
 rdzen.firma_zaloz	data_rozpoczecia	Dzień rozpoczęcia	nowa
 rdzen.firma_zaloz	katalog	Katalog firmy	nowa
+rdzen.firma_zmiane_wycofaj	zmiana_id	Numer zmiany	nowa
+rdzen.firma_zmiane_wycofaj	powod	Powód wycofania	nowa
 rdzen.firma_zmien	od	Od kiedy	nowa
 rdzen.firma_zmien	nazwa	Nazwa firmy	nowa
 rdzen.firma_zmien	regon	REGON	nowa
@@ -297,6 +375,7 @@ rdzen.forma_zmien	od	Od dnia	nowa
 rdzen.forma_zmien	forma	Forma opodatkowania	nowa
 rdzen.forma_zmien	ksiega	Księga	nowa
 rdzen.forma_zmien	zaliczki	Zaliczki	nowa
+rdzen.gus_zrodlo	srodowisko	Rejestr	nowa
 rdzen.haslo_zapisz	rodzaj	Rodzaj hasła	nowa
 rdzen.kontrahent_dodaj	nip	NIP	nowa
 rdzen.kontrahent_dodaj	kraj	Kraj	nowa
@@ -305,14 +384,17 @@ rdzen.kontrahent_dodaj	nazwa	Nazwa	nowa
 rdzen.kontrahent_dodaj	adres	Adres	nowa
 rdzen.kontrahent_dodaj	powiazany	Czy podmiot powiązany	nowa
 rdzen.kontrahent_dodaj	bez_numeru	Osoba prywatna bez numeru	nowa
+rdzen.kontrahent_pobierz	nip	NIP	nowa
 rdzen.kontrahent_przywroc	id	Numer kontrahenta	nowa
 rdzen.kontrahent_wycofaj	id	Numer kontrahenta	nowa
 rdzen.kontrahent_zmien	id	Numer kontrahenta	nowa
 rdzen.kontrahent_zmien	nazwa	Nazwa	nowa
 rdzen.kontrahent_zmien	adres	Adres	nowa
 rdzen.kontrahent_zmien	powiazany	Czy podmiot powiązany	nowa
+rdzen.kopia_sprawdz	nazwa	Nazwa kopii	nowa
 rdzen.kopia_wyslij	kopia_id	Numer kopii	nowa
 rdzen.kopia_wyslij	raz_dziennie	Najwyżej raz dziennie	nowa
+rdzen.kopia_wyslij_potwierdz	kopia_id	Numer kopii	nowa
 rdzen.kopia_zrob	raz_dziennie	Najwyżej raz dziennie	nowa
 rdzen.kurs_cofnij	kurs_id	Numer kursu	nowa
 rdzen.kurs_cofnij	powod	Powód cofnięcia	nowa
@@ -325,6 +407,15 @@ rdzen.kurs_wpisz	kurs	Kurs z tabeli A	nowa
 rdzen.kurs_wpisz	tabela	Numer tabeli	nowa
 rdzen.kurs_wpisz	data	Data tabeli	nowa
 rdzen.motyw_ustaw	motyw	Motyw	nowa
+rdzen.niewyplacalnosc_zamknij	obliczenie_id	Numer ostrzeżenia	nowa
+rdzen.niewyplacalnosc_zamknij	sposob	Sposób zamknięcia	nowa
+rdzen.niewyplacalnosc_zamknij	dzien	Dzień złożenia albo ustania	nowa
+rdzen.niewyplacalnosc_zapisz	dzien	Dzień badania	nowa
+rdzen.niewyplacalnosc_zapisz	najstarszy_termin	Najstarszy niezapłacony termin	nowa
+rdzen.niewyplacalnosc_zapisz	utrata_zdolnosci	Dzień utraty zdolności do płacenia	nowa
+rdzen.niewyplacalnosc_zapisz	dlugi	Długi w złotych	nowa
+rdzen.niewyplacalnosc_zapisz	majatek	Majątek w złotych	nowa
+rdzen.niewyplacalnosc_zapisz	przewaga_od	Od kiedy długi przewyższają majątek	nowa
 rdzen.odpad_wycofaj	id	Numer wpisu	nowa
 rdzen.odpad_wycofaj	powod	Powód wycofania	nowa
 rdzen.odpad_zapisz	rok	Rok	nowa
@@ -361,6 +452,13 @@ rdzen.osoba_zapisz	adres_zagraniczny.numer	Numer	nowa
 rdzen.osoba_zapisz	nr_zagraniczny	Numer zagraniczny	nowa
 rdzen.osoba_zapisz	kraj_wydania_numeru	Kraj wydania numeru	nowa
 rdzen.skroty_ustaw	wlaczone	Skróty jednoznakowe	nowa
+rdzen.srodowisko_zapisz	rok	Rok korzystania	nowa
+rdzen.srodowisko_zapisz	oplaty	Opłaty roczne według stawek	nowa
+rdzen.srodowisko_zapisz	oplaty.rodzaj	Rodzaj korzystania	nowa
+rdzen.srodowisko_zapisz	oplaty.kwota	Kwota roczna	nowa
+rdzen.srodowisko_zapisz	prog_uchwaly	Próg z uchwały sejmiku	nowa
+rdzen.srodowisko_zlozone	rok	Rok korzystania	nowa
+rdzen.srodowisko_zlozone	dzien_zlozenia	Dzień złożenia	nowa
 rdzen.umowa_spolki_zapisz	dzien	Dzień zawarcia umowy	nowa
 rdzen.umowa_spolki_zapisz	forma	Forma umowy	nowa
 rdzen.umowa_spolki_zapisz	kapital	Kapitał zakładowy w złotych z groszami	nowa
@@ -401,6 +499,9 @@ rdzen.wspolnik_zapisz	wspolnicy.mianownik	Mianownik udziału	nowa
 rdzen.wspolnik_zapisz	wspolnicy.forma	Opodatkowanie	nowa
 rdzen.wystapienie_cofnij	wspolnik_id	Numer wspólnika	nowa
 rdzen.wystapienie_cofnij	powod	Powód cofnięcia	nowa
+rdzen.wznow	zawieszenie_id	Numer zawieszenia	nowa
+rdzen.wznow	dzien_wznowienia	Pierwszy dzień działania po wznowieniu	nowa
+rdzen.wznow	dzien_wniosku	Dzień złożenia wniosku o wznowienie do KRS	nowa
 rdzen.zawiazanie_wycofaj	id	Numer zapisanych danych zawiązania	nowa
 rdzen.zawiazanie_wycofaj	powod	Powód wycofania	nowa
 rdzen.zawiazanie_zapisz	umowa_id	Numer zdarzenia umowy spółki z listy dat	nowa
@@ -413,6 +514,15 @@ rdzen.zawiazanie_zapisz	podpisali_wszyscy	Wniosek podpisali wszyscy członkowie 
 rdzen.zawiazanie_zapisz	odmowa_prawomocna	Dzień prawomocnej odmowy rejestracji	nowa
 rdzen.zawiazanie_zapisz	wklady_wniesione	Dzień ostatniego wkładu pieniężnego	nowa
 rdzen.zawiazanie_zapisz	oswiadczenie	Dzień złożenia oświadczenia zarządu do sądu	nowa
+rdzen.zawies	od	Pierwszy dzień zawieszenia	nowa
+rdzen.zawies	zatrudnienie	Pracownicy w firmie	nowa
+rdzen.zawies	dzien_wznowienia	Pierwszy dzień działania po przerwie	nowa
+rdzen.zawies	dzien_wniosku	Dzień złożenia wniosku do KRS	nowa
+rdzen.zawies	wszyscy_wspolnicy	Czy zawieszają wszyscy wspólnicy	nowa
+rdzen.zawies	opieka	Zawieszenie na opiekę nad dzieckiem	nowa
+rdzen.zawies	przychody_kasowo	Czy przychody z czasu zawieszenia rozliczasz metodą kasową?	nowa
+rdzen.zawieszenie_wycofaj	zawieszenie_id	Numer zawieszenia	nowa
+rdzen.zawieszenie_wycofaj	powod	Powód wycofania	nowa
 rdzen.zdarzenie_cofnij	zdarzenie_id	Numer zdarzenia	nowa
 rdzen.zdarzenie_cofnij	powod	Powód cofnięcia	nowa
 rdzen.zdarzenie_spolki_cofnij	zdarzenie_id	Numer zdarzenia z listy dat spółki	nowa
@@ -429,6 +539,14 @@ rdzen.zlozenie_odnotuj	wspolnik_id	Wspólnik, który złożył	nowa
 rdzen.zlozenie_odnotuj	uwagi	Uwagi, np. papier albo e-Urząd Skarbowy	nowa
 rdzen.zlozenie_status	zlozenie_id	Numer złożenia	nowa
 rdzen.zlozenie_status	status	Nowy status	nowa
+ryczalt.decyzja_organu_zapisz	rok	Rok podatkowy	nowa
+ryczalt.decyzja_organu_zapisz	wspolnik_id	Wspólnik, tylko w spółce cywilnej	nowa
+ryczalt.decyzja_organu_zapisz	przychod	Przychód z decyzji w złotych z groszami	nowa
+ryczalt.decyzja_organu_zapisz	ryczalt	Ryczałt z decyzji w złotych z groszami	nowa
+ryczalt.nabywca_uzupelnij	wpis_id	Wpis	nowa
+ryczalt.nabywca_uzupelnij	kontrahent_kraj	Kraj nabywcy	nowa
+ryczalt.nabywca_uzupelnij	kontrahent_numer	Numer nabywcy	nowa
+ryczalt.nabywca_uzupelnij	nr_ksef	Numer KSeF	nowa
 ryczalt.odliczenie_zapisz	rok	Rok podatkowy	nowa
 ryczalt.odliczenie_zapisz	wspolnik_id	Wspólnik, tylko w spółce cywilnej	nowa
 ryczalt.odliczenie_zapisz	tytul	Tytuł odliczenia	nowa
@@ -448,6 +566,22 @@ ryczalt.przychod_dodaj	pozycje.punkt	Punkt	nowa
 ryczalt.przychod_dodaj	pozycje.kwota	Kwota z dowodu w złotych z groszami. Przy najmie prywatnym kwota otrzymana	nowa
 ryczalt.przychod_dodaj	pozycje.vat_nalezny	VAT należny w złotych z groszami	nowa
 ryczalt.przychod_dodaj	pozycje.powiazany	Podmiot powiązany	nowa
+ryczalt.przychod_popraw	wpis_id	Wpis	nowa
+ryczalt.przychod_popraw	powod	Powód poprawki	nowa
+ryczalt.przychod_popraw	kwota	Kwota z dowodu w złotych z groszami. Puste znaczy samo storno	nowa
+ryczalt.przychod_popraw	vat_nalezny	VAT należny w złotych z groszami	nowa
+ryczalt.przychod_popraw	punkt	Punkt	nowa
+ryczalt.przychod_popraw	powiazany	Podmiot powiązany	nowa
+ryczalt.przychod_popraw	zrodlo	Źródło przychodu	nowa
+ryczalt.przychod_popraw	kontrahent_kraj	Kraj nabywcy	nowa
+ryczalt.przychod_popraw	kontrahent_numer	Numer nabywcy	nowa
+ryczalt.przychod_zmniejsz	numer_dokumentu	Numer dokumentu	nowa
+ryczalt.przychod_zmniejsz	dzien_dokumentu	Data dokumentu	nowa
+ryczalt.przychod_zmniejsz	pozycje	Wpisy z dowodu	nowa
+ryczalt.przychod_zmniejsz	pozycje.wpis_id	Wpis	nowa
+ryczalt.przychod_zmniejsz	pozycje.kwota	Kwota z dowodu w złotych z groszami. Puste znaczy, że wpisu nie zmniejszasz	nowa
+ryczalt.przychod_zmniejsz	pozycje.vat_nalezny	VAT należny w złotych z groszami	nowa
+ryczalt.przychod_zmniejsz	pozycje.punkt_reszty	Punkt dla reszty	nowa
 ryczalt.zagranica_cofnij	rok	Rok podatkowy	nowa
 ryczalt.zagranica_cofnij	wspolnik_id	Wspólnik, tylko w spółce cywilnej	nowa
 ryczalt.zagranica_cofnij	kod	Kod wpisu	nowa
@@ -486,11 +620,38 @@ vat.proporcja_zapisz	uproszczenie	Czy stosować uproszczenie z art. 90 ust. 10, 
 vat.proporcja_zapisz	nieodliczony_rok	Podatek naliczony niepodlegający odliczeniu w skali roku, tylko przy uproszczeniu	nowa
 vat.proporcja_zapisz	pierwsze_zastosowanie	Dzień pierwszego zastosowania proporcji szacunkowej	nowa
 vat.proporcja_zapisz	przeslanie_jpk	Dzień przesłania ewidencji, jeżeli jest znany	nowa
+vat.przekazanie_cofnij	prezent_id	Numer prezentu z listy	nowa
+vat.przekazanie_cofnij	wpis_id	Numer wpisu VAT przekazania	nowa
+vat.przekazanie_cofnij	powod	Powód cofnięcia	nowa
+vat.przekazanie_dodaj	rodzaj	Rodzaj przekazania	nowa
+vat.przekazanie_dodaj	dzien	Dzień przekazania	nowa
+vat.przekazanie_dodaj	opis	Opis	nowa
+vat.przekazanie_dodaj	osoba	Osoba, której przekazano prezent	nowa
+vat.przekazanie_dodaj	wartosc	Wartość bez VAT: cena nabycia, koszt wytworzenia albo koszt usługi	nowa
+vat.przekazanie_dodaj	cena_jednostkowa	Cena jednej sztuki bez VAT, gdy prezent bez osoby	nowa
+vat.przekazanie_dodaj	cel_firmowy	Przekazanie na cele związane z działalnością	nowa
+vat.przekazanie_dodaj	prawo_do_odliczenia	Przy zakupie przysługiwało odliczenie VAT	nowa
+vat.przekazanie_dodaj	probka_spelnia_warunki	Próbka spełnia warunki art. 7 ust. 7	nowa
+vat.przekazanie_dodaj	pojazd_50	Pojazd z odliczeniem 50 %	nowa
+vat.przekazanie_dodaj	stawka	Stawka	nowa
 vat.przyczyna_utraty_zapisz	dzien	Dzień utraty zwolnienia	nowa
 vat.przyczyna_utraty_zapisz	przyczyna	Powód utraty	nowa
 vat.rachunek_banku_zapisz	rachunek	Numer rachunku	nowa
 vat.rachunek_banku_zapisz	od	Dzień, od którego oświadczenie obowiązuje	nowa
 vat.rachunek_banku_zapisz	z_informacja	Bank albo SKOK podał, że to rachunek z art. 117ba § 3 pkt 3	nowa
+vat.rozpoczecie_zapisz	dzien	Dzień pierwszej sprzedaży	nowa
+vat.sprzedaz_bez_faktur_zapisz	dzien	Dzień sprzedaży	nowa
+vat.sprzedaz_bez_faktur_zapisz	rodzaj	Rodzaj sprzedaży	nowa
+vat.sprzedaz_bez_faktur_zapisz	kwota	Kwota bez VAT	nowa
+vat.sprzedaz_bez_faktur_zapisz	powiazany_zaniza	Kupujący jest powiązany i cena jest niższa od rynkowej	nowa
+vat.sprzedaz_bez_faktur_zapisz	wartosc_rynkowa	Wartość rynkowa	nowa
+vat.sprzedaz_oznacz	zrodlo	Sprzedaż	nowa
+vat.sprzedaz_oznacz	rodzaj	Rodzaj sprzedaży	nowa
+vat.sprzedaz_oznaczenie_cofnij	oznaczenie_id	Oznaczenie	nowa
+vat.sprzedaz_oznaczenie_cofnij	powod	Powód cofnięcia	nowa
+vat.sprzedaz_roku_zapisz	rok	Rok	nowa
+vat.sprzedaz_roku_zapisz	do	Sprzedaż do dnia	nowa
+vat.sprzedaz_roku_zapisz	kwota	Kwota bez VAT	nowa
 vat.status_zmien	status	Status VAT	nowa
 vat.status_zmien	od	Status obowiązuje od dnia	nowa
 vat.status_zmien	czestotliwosc	Rozliczenie VAT, dla czynnego	nowa

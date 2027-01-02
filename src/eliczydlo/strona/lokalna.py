@@ -54,6 +54,7 @@ from eliczydlo.strona.firmy import (
     srodowisko_strony,
 )
 from eliczydlo.strona.nowe_ksiegi import podlacz_dotychczasowy
+from eliczydlo.strona.nowe_ksiegi_przelaczenie import podlacz_przelaczenie
 from eliczydlo.strona.odmowy import strona_odmowy
 from eliczydlo.strona.operacje import podlacz_operacje
 from eliczydlo.strona.start import podlacz_start, wpis_z_configu
@@ -396,6 +397,7 @@ def zbuduj_lokalna(
     podlacz_operacje(app, ust, sr)
     podlacz_start(app, ust, koniec.zakoncz)
     podlacz_dotychczasowy(app, ust, koniec.zakoncz)
+    podlacz_przelaczenie(app, ust, koniec.zakoncz)
     _podlacz_trasy(app, ust, bilety, sesje, klucz, koniec.zakoncz, firma)
     return app
 

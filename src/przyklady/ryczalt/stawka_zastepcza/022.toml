@@ -1,0 +1,21 @@
+opis = "Firma na KPiR przy skali: nie jest na ryczałcie."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+punkty = ["P5", "P7"]
+ewidencja_dla_kazdego_rodzaju = true
+
+[odmowa]
+kod = "ryczalt.inna_forma"
+z = []
+podstawy = []
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

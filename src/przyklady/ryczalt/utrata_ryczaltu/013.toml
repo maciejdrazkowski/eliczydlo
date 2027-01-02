@@ -1,0 +1,54 @@
+opis = "Sprzedaż produktów objętych art. 20 ust. 1c PIT: utrata od dnia przychodu."
+na_dzien = 2027-03-03
+brak = ["byla_rok_wczesniej", "tylko_energia_oze", "malzonek_na_skali", "czynnosci_ze_stosunku_pracy"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+przyczyna = "SPRZEDAZ_PRODUKTOW"
+dzien = 2027-03-03
+
+[[rachunek]]
+krok = "przysluguje"
+dzialanie = "ustal"
+z = ["dane.przyczyna"]
+wynik = false
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "ogolne_od"
+dzialanie = "przyjmij"
+z = ["dane.dzien"]
+wynik = 2027-03-03
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "ogolne_do"
+dzialanie = "koniec_roku"
+z = ["dane.dzien"]
+wynik = 2027-12-31
+podstawy = [1, 2]
+
+[ustalenia]
+"przysluguje" = false
+"ogolne_od" = 2027-03-03
+"ogolne_do" = 2027-12-31
+
+[autor]
+sesja = "305-E25-RyczaltB"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 22 ust. 1"
+cytat = "W razie utraty warunków do opodatkowania ryczałtem od przychodów ewidencjonowanych podatnik jest obowiązany, poczynając od dnia, w którym nastąpiła utrata tych warunków, zaprowadzić właściwe księgi"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 22 ust. 3"
+cytat = "Za utratę warunków do opodatkowania ryczałtem od przychodów ewidencjonowanych, o której mowa w ust. 1, uważa się również niespełnienie, w trakcie roku podatkowego, warunków określonych w art. 20 ust. 1c ustawy o podatku dochodowym."
+

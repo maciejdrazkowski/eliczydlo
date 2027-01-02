@@ -1,0 +1,21 @@
+opis = "Wiersz formy: skala, KPiR, bez zwolnienia z art. 10."
+na_dzien = 2026-06-15
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+kod = "129"
+przychod = "100.00"
+
+[odmowa]
+kod = "ryczalt.inna_forma"
+z = []
+podstawy = []
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

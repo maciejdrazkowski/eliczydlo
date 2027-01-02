@@ -1,0 +1,22 @@
+opis = "Punkt 148 nie jest w art. 10, ryczałt go nie zwalnia."
+na_dzien = 2026-06-15
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+kod = "148"
+przychod = "1000.00"
+
+[odmowa]
+kod = "ryczalt.zwolnienie_spoza_art10"
+pole = "kod"
+z = []
+podstawy = []
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

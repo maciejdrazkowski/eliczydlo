@@ -1,0 +1,89 @@
+opis = "Zwrot kapitału pożyczki 50 000 zł wspólnikowi w 2027 r.: nie jest ukrytym zyskiem, dochód 0 zł."
+na_dzien = 2027-12-31
+brak = ["wartosc_rynkowa", "kwota_wniesiona"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+rok_od = 2027-01-01
+rodzaj = "ZWROT_KAPITALU_POZYCZKI"
+beneficjent_wspolnik_lub_powiazany = true
+zwiazane_z_prawem_do_zysku = true
+wyplata_z_podzialu_zysku = false
+kwota = "50000.00"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28m ust. 4 pkt 3"
+cytat = "kwoty pożyczki (kredytu) zwróconej przez podatnika udziałowcowi akcjonariuszowi lub wspólnikowi"
+tekst = "DU-1992-86.tj-2026-554.txt:3868"
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 4 ust. 2"
+cytat = "stosuje się do dochodów (przychodów) uzyskanych w roku podatkowym rozpoczynającym się po dniu 31 grudnia 2026 r."
+tekst = "DU-2026-1585.tj-2026-1585.txt:209"
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 6"
+cytat = "Ustawa wchodzi w życie z dniem 1 stycznia 2027 r."
+tekst = "DU-2026-1585.tj-2026-1585.txt:227"
+
+[[okres]]
+id = "nowe_brzmienie"
+klucz = "cit.estonski_nowe_brzmienie"
+wartosc = true
+dzien = 2027-01-01
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "rodzaj"
+dzialanie = "przyjmij"
+z = ["dane.rodzaj"]
+wynik = "ZWROT_KAPITALU_POZYCZKI"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rok"
+dzialanie = "przyjmij"
+z = ["dane.rok_od"]
+wynik = 2027-01-01
+podstawy = [2]
+
+[[rachunek]]
+krok = "nowe_brzmienie"
+dzialanie = "przyjmij"
+z = ["okres.nowe_brzmienie"]
+wynik = true
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "wylaczenie"
+dzialanie = "ustal"
+z = ["dane.beneficjent_wspolnik_lub_powiazany", "dane.zwiazane_z_prawem_do_zysku", "dane.wyplata_z_podzialu_zysku", "krok.rodzaj", "krok.rok", "krok.nowe_brzmienie"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "dochod"
+dzialanie = "zero"
+z = ["krok.wylaczenie"]
+wynik = "0.00"
+podstawy = [1]
+
+[[pominiete]]
+pole = "kwota"
+powod = "zwrot kapitału pożyczki nie jest ukrytym zyskiem, więc kwota nie wchodzi do rachunku"
+podstawy = [1]
+
+[wynik]
+dochod = "0.00"
+
+[autor]
+sesja = "300-E20-CitEst1"
+dzien = 2027-01-02

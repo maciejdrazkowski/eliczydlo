@@ -1,0 +1,21 @@
+pytanie = "Ile wynoszą zyski niepodzielone, zyski odniesione na kapitały i straty niepokryte z lat przed ryczałtem oraz z lat ryczałtu, a także dochód z tytułu zysku netto, gdy spółka wypłaca wspólnikom i pokrywa straty? Stan liczy się na koniec ostatniego roku z wydruku."
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+lata = "lata zysku i strat spółki, jeden wpis na rok, od najstarszego; wpis z na_ryczalcie = false to rok sprzed ryczałtu"
+rozdysponowane_po_ryczalcie = "suma dochodu rozdysponowanego po ryczałcie, odejmowana od zysków niepodzielonych z lat ryczałtu; zero, gdy takich pozycji nie ma"
+
+[kwoty]
+zyski_niepodzielone_sprzed = "zyski niepodzielone z lat sprzed ryczałtu"
+zyski_na_kapitalach_sprzed = "zyski odniesione na kapitały z lat sprzed ryczałtu"
+straty_niepokryte_sprzed = "straty niepokryte z lat sprzed ryczałtu"
+zyski_niepodzielone_ryczaltu = "zyski niepodzielone z lat ryczałtu po rozdysponowaniu, nie niżej niż zero"
+zyski_na_kapitalach_ryczaltu = "zyski odniesione na kapitały z lat ryczałtu"
+straty_niepokryte_ryczaltu = "straty niepokryte z lat ryczałtu"
+dochod_z_zysku_netto = "dochód z tytułu zysku netto w latach ryczałtu, po wypłatach i pokryciu strat sprzed ryczałtu"
+
+[ustalenia]
+
+[odmowy]
+"cit.estonski_podzial_ponad_zysk" = "wypłata wspólnikom i pokrycie strat w roku są większe niż zysk netto roku; pole wskazuje wypłatę"
+"cit.nie_podatnik" = "forma inna niż spółka z o.o., np. JDG albo spółka cywilna, nie płaci CIT"

@@ -1,0 +1,67 @@
+opis = "Ryczałt od nieujawnionych operacji za rok 2027: termin do końca trzeciego miesiąca roku następnego, czyli 31.03.2028."
+na_dzien = 2027-12-31
+brak = ["zdarzenie_przyspieszajace"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "NIEUJAWNIONE"
+zdarzenie = 2027-12-31
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28t ust. 1 pkt 3"
+cytat = "do końca trzeciego miesiąca roku podatkowego następującego po roku, w którym przychody lub koszty powinny zostać zarachowane"
+tekst = "DU-1992-86.tj-2026-554.txt:3933"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+tekst = "DU-1997-926.tj-2026-622.txt:154"
+
+[[fakt]]
+id = "miesiecy"
+klucz = "cit.estonski_termin_nieujawnionych"
+czesc = "miesiecy_po"
+wartosc = "3"
+podstawy = [1]
+
+[[fakt]]
+id = "dzien"
+klucz = "cit.estonski_termin_nieujawnionych"
+czesc = "dzien"
+wartosc = "31"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rodzaj"
+dzialanie = "przyjmij"
+z = ["dane.rodzaj"]
+wynik = "NIEUJAWNIONE"
+podstawy = []
+
+[[rachunek]]
+krok = "termin_ustawowy"
+dzialanie = "dzien_miesiaca"
+z = ["dane.zdarzenie", "fakt.miesiecy", "fakt.dzien"]
+wynik = 2028-03-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_ustawowy"]
+wynik = 2028-03-31
+podstawy = [2]
+
+[ustalenia]
+termin = 2028-03-31
+
+[autor]
+sesja = "300-E20-CitEst1"
+dzien = 2027-01-02

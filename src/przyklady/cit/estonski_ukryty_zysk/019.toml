@@ -1,0 +1,84 @@
+opis = "Pożyczka udzielona wspólnikowi 50 000 zł w roku 2026, przed nowym brzmieniem: dochód to cała kwota, bo stare brzmienie też ją obejmuje."
+na_dzien = 2026-12-31
+brak = ["wartosc_rynkowa", "kwota_wniesiona"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+rok_od = 2026-01-01
+rodzaj = "POZYCZKA_UDZIELONA"
+beneficjent_wspolnik_lub_powiazany = true
+zwiazane_z_prawem_do_zysku = true
+wyplata_z_podzialu_zysku = false
+kwota = "50000.00"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28m ust. 3 pkt 1"
+cytat = "kwotę pożyczki (kredytu) udzielonej przez podatnika udziałowcowi, akcjonariuszowi albo wspólnikowi"
+tekst = "DU-1992-86.tj-2026-554.txt:3849"
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 4 ust. 2"
+cytat = "stosuje się do dochodów (przychodów) uzyskanych w roku podatkowym rozpoczynającym się po dniu 31 grudnia 2026 r."
+tekst = "DU-2026-1585.tj-2026-1585.txt:209"
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 6"
+cytat = "Ustawa wchodzi w życie z dniem 1 stycznia 2027 r."
+tekst = "DU-2026-1585.tj-2026-1585.txt:227"
+
+[[okres]]
+id = "nowe_brzmienie"
+klucz = "cit.estonski_nowe_brzmienie"
+wartosc = false
+dzien = 2026-01-01
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "rodzaj"
+dzialanie = "przyjmij"
+z = ["dane.rodzaj"]
+wynik = "POZYCZKA_UDZIELONA"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rok"
+dzialanie = "przyjmij"
+z = ["dane.rok_od"]
+wynik = 2026-01-01
+podstawy = [2]
+
+[[rachunek]]
+krok = "nowe_brzmienie"
+dzialanie = "przyjmij"
+z = ["okres.nowe_brzmienie"]
+wynik = false
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "wylaczenie"
+dzialanie = "ustal"
+z = ["dane.beneficjent_wspolnik_lub_powiazany", "dane.zwiazane_z_prawem_do_zysku", "dane.wyplata_z_podzialu_zysku", "krok.rodzaj", "krok.rok", "krok.nowe_brzmienie"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "dochod"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "50000.00"
+podstawy = [1]
+
+[wynik]
+dochod = "50000.00"
+
+[autor]
+sesja = "300-E20-CitEst1"
+dzien = 2027-01-02

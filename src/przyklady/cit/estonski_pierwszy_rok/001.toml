@@ -1,0 +1,60 @@
+opis = "Spółka z o.o. wybiera ryczałt od pierwszego dnia roku obrotowego 2027, rok podatkowy trwa do 31.12.2027."
+na_dzien = 2026-12-31
+brak = ["sprawozdanie_przekazane_kas"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+pierwszy_dzien = 2027-01-01
+poczatek_roku_obrotowego = 2027-01-01
+koniec_roku_obrotowego = 2027-12-31
+ksiegi_zamkniete_dzien_wczesniej = true
+sprawozdanie_sporzadzone = true
+
+[[pominiete]]
+pole = "ksiegi_zamkniete_dzien_wczesniej"
+powod = "rok obrotowy zaczyna się tego dnia, więc nie ma poprzedniego miesiąca do zamknięcia ksiąg"
+podstawy = [1]
+
+[[pominiete]]
+pole = "sprawozdanie_sporzadzone"
+powod = "przy wyborze od początku roku obrotowego sprawozdania za poprzedni okres się nie sprawdza"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28e ust. 1"
+cytat = "Rokiem podatkowym podatnika opodatkowanego ryczałtem jest rok obrotowy w rozumieniu przepisów o rachunkowości."
+
+[[rachunek]]
+krok = "pierwszy_dzien_roku"
+dzialanie = "porownaj_dni:ROWNE"
+z = ["dane.pierwszy_dzien", "dane.poczatek_roku_obrotowego"]
+wynik = true
+podstawy = []
+
+[[rachunek]]
+krok = "rok_od"
+dzialanie = "ustal"
+z = ["dane.pierwszy_dzien"]
+wynik = 2027-01-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "rok_do"
+dzialanie = "ustal"
+z = ["dane.koniec_roku_obrotowego"]
+wynik = 2027-12-31
+podstawy = [1]
+
+[ustalenia]
+rok_od = 2027-01-01
+rok_do = 2027-12-31
+
+[autor]
+sesja = "302-E22-CitEst3"
+dzien = 2027-01-02

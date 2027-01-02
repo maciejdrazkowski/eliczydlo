@@ -83,13 +83,15 @@ def zly_dlug_warunki(r: Rachunek, d: DaneWarunkow) -> Obliczenie:
 def zly_dlug_pozycja(r: Rachunek, d: DanePozycjiDlugu) -> Obliczenie:
     w = r.policz(ZLY_DLUG_WARUNKI, d.warunki)
     dzien_prawa = _data_ustalenia(w, "dzien_prawa")
+    # Oba porównania niżej biorą dzień prawa z warunków, więc niosą podstawę, którą ten dzień ustalił.
+    podstawa_dnia = _podstawa_dnia_prawa(d.warunki)
     if not r.porownaj_dni(
         "uplynelo_od_poczatku_roku",
         "Dzień prawa nie wcześniej niż 1 stycznia roku",
         dzien_prawa,
         Relacja.NIE_MNIEJSZE,
         date(r.dzien.year, 1, 1),
-        (PIT_26I_1,),
+        (PIT_26I_1, podstawa_dnia),
     ):
         # Prawo powstało w roku wcześniejszym, więc ulgę poprawia korekta tamtego zeznania.
         return _brak_ulgi(r, "wczesniejszy_rok", PIT_26I_1)
@@ -101,10 +103,12 @@ def zly_dlug_pozycja(r: Rachunek, d: DanePozycjiDlugu) -> Obliczenie:
         dzien_prawa,
         Relacja.NIE_WIEKSZE,
         granica,
-        (PIT_26I_14,),
+        (PIT_26I_14, podstawa_dnia),
     ):
         return _brak_ulgi(r, "pozniejszy_rok", PIT_26I_14)
-    kwota_ulgi = r.z_obliczenia("kwota_ulgi", "Kwota ulgi", w, "czesc_dlugu")
+    # Kwota ulgi to część długu, a jej obliczenie przy częściowym uregulowaniu to ust. 17.
+    czesc = w.kwota("czesc_dlugu")
+    kwota_ulgi = r.suma("kwota_ulgi", "Kwota ulgi", czesc, przepisy=(PIT_26I_1, PIT_26I_17))
     return r.wynik(kwota_ulgi)
 
 
@@ -137,8 +141,18 @@ def _sprawdz_kwote(d: DaneWarunkow) -> None:
         )
 
 
+def _kasowa_ustalona(d: DaneWarunkow) -> bool:
+    # Wierzyciel na metodzie kasowej z ustalonym przychodem liczy dzień prawa od dnia tego przychodu.
+    return d.strona is Strona.WIERZYCIEL and d.metoda_kasowa and d.przychod_kasowy_ustalony is not None
+
+
+def _podstawa_dnia_prawa(d: DaneWarunkow) -> Podstawa:
+    # Dzień prawa z metody kasowej ma ust. 21, a dzień z 90 dni od terminu ma ust. 11.
+    return PIT_26I_21 if _kasowa_ustalona(d) else PIT_26I_11
+
+
 def _dzien_prawa(r: Rachunek, d: DaneWarunkow) -> None:
-    if d.strona is Strona.WIERZYCIEL and d.metoda_kasowa and d.przychod_kasowy_ustalony is not None:
+    if _kasowa_ustalona(d):
         # Przy metodzie kasowej prawo przypada w roku ustalenia przychodu, a nie po 90 dniach od terminu (art. 26i ust. 21).
         r.ustal(
             "dzien_prawa",

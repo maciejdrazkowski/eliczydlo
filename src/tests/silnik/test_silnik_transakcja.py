@@ -7,7 +7,14 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.silnik import transakcja as transakcja_modul
-from eliczydlo.silnik.transakcja import BladTransakcji, po_zatwierdzeniu, transakcja, wymagaj_aktywnej, zajeta
+from eliczydlo.silnik.transakcja import (
+    BladTransakcji,
+    po_zatwierdzeniu,
+    przed_zatwierdzeniem,
+    transakcja,
+    wymagaj_aktywnej,
+    zajeta,
+)
 
 
 @pytest.fixture
@@ -81,6 +88,52 @@ def test_akcja_po_zatwierdzeniu_wycofanego_bloku_sie_nie_wykonuje(conn: sqlite3.
     with pytest.raises(ValueError):
         with transakcja(conn):
             po_zatwierdzeniu(conn, lambda: wykonane.append("plik"))
+            raise ValueError("awaria")
+    assert wykonane == []
+
+
+def test_przed_zatwierdzeniem_poza_blokiem_daje_blad_transakcji(conn: sqlite3.Connection) -> None:
+    with pytest.raises(BladTransakcji):
+        przed_zatwierdzeniem(conn, lambda: None)
+
+
+def test_akcja_przed_zatwierdzeniem_wykonuje_sie_w_transakcji_przed_commitem(conn: sqlite3.Connection) -> None:
+    w_transakcji: list[bool] = []
+    with transakcja(conn):
+        przed_zatwierdzeniem(conn, lambda: w_transakcji.append(conn.in_transaction))
+        assert w_transakcji == []
+    assert w_transakcji == [True]
+
+
+def test_blad_akcji_przed_zatwierdzeniem_wycofuje_caly_blok(conn: sqlite3.Connection) -> None:
+    def zepsuta() -> None:
+        raise ValueError("brak wpisu")
+
+    with pytest.raises(ValueError, match="brak wpisu"):
+        with transakcja(conn):
+            conn.execute("INSERT INTO t VALUES (1)")
+            przed_zatwierdzeniem(conn, zepsuta)
+    assert _wartosci(conn) == []
+    # Stos poziomów jest czysty, więc kolejny blok działa bez śladu po poprzednim.
+    with transakcja(conn):
+        conn.execute("INSERT INTO t VALUES (2)")
+    assert _wartosci(conn) == [2]
+
+
+def test_akcja_przed_zatwierdzeniem_z_bloku_wewnetrznego_czeka_na_zewnetrzny(conn: sqlite3.Connection) -> None:
+    w_transakcji: list[bool] = []
+    with transakcja(conn):
+        with transakcja(conn):
+            przed_zatwierdzeniem(conn, lambda: w_transakcji.append(conn.in_transaction))
+        assert w_transakcji == []
+    assert w_transakcji == [True]
+
+
+def test_akcja_przed_zatwierdzeniem_wycofanego_bloku_sie_nie_wykonuje(conn: sqlite3.Connection) -> None:
+    wykonane: list[bool] = []
+    with pytest.raises(ValueError):
+        with transakcja(conn):
+            przed_zatwierdzeniem(conn, lambda: wykonane.append(True))
             raise ValueError("awaria")
     assert wykonane == []
 

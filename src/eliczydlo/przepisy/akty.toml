@@ -1926,6 +1926,102 @@ plik = "akty/DU-2024-852/DU-2024-852-T/tekst.txt"
 uwzglednione = []
 
 [[akt]]
+eli = "DU/2026/1745"
+tytul = "Ustawa z dnia 6 listopada 2026 r. o zmianie ustawy o podatku od towarów i usług oraz ustawy o zmianie ustawy o podatku od towarów i usług oraz niektórych innych ustaw."
+skrot = "nowelizacja VAT, KSeF, kary od 2028"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1745"
+rodzaj = "T"
+stan_prawny = 2026-12-18
+plik = "akty/DU-2026-1745/DU-2026-1745-T/tekst.txt"
+nowelizacja = true
+
+[[akt]]
+eli = "DU/2026/846"
+tytul = "Ustawa z dnia 29 maja 2026 r. o zmianie ustawy – Ordynacja podatkowa oraz niektórych innych ustaw."
+skrot = "nowelizacja Ordynacji, zwrot podatku"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2026/846"
+rodzaj = "T"
+stan_prawny = 2026-06-25
+plik = "akty/DU-2026-846/DU-2026-846-T/tekst.txt"
+nowelizacja = true
+
+[[akt]]
+eli = "DU/2026/1586"
+tytul = "Ustawa z dnia 5 listopada 2026 r. o zmianie ustawy o podatku dochodowym od osób fizycznych oraz ustawy o podatku dochodowym od osób prawnych."
+skrot = "nowelizacja PIT i CIT, poz. 1586"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1586"
+rodzaj = "T"
+stan_prawny = 2026-11-30
+plik = "akty/DU-2026-1586/DU-2026-1586-T/tekst.txt"
+nowelizacja = true
+
+[[akt]]
+eli = "DU/2026/473"
+tytul = "Ustawa z dnia 11 marca 2026 r. o zmianie ustawy o Państwowej Inspekcji Pracy oraz niektórych innych ustaw."
+skrot = "nowelizacja PIP, poz. 473"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2026/473"
+rodzaj = "T"
+stan_prawny = 2026-04-07
+plik = "akty/DU-2026-473/DU-2026-473-T/tekst.txt"
+nowelizacja = true
+
+[[akt]]
+eli = "DU/2024/1936"
+tytul = "Rozporządzenie Rady Ministrów z dnia 18 grudnia 2024 r. w sprawie Polskiej Klasyfikacji Działalności (PKD)."
+skrot = "PKD 2025"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2024/1936"
+rodzaj = "U"
+stan_prawny = 2024-12-27
+plik = "akty/DU-2024-1936/DU-2024-1936-U/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/1998/973"
+tytul = "Rozporządzenie Ministra Pracy i Polityki Socjalnej z dnia 1 grudnia 1998 r. w sprawie bezpieczeństwa i higieny pracy na stanowiskach wyposażonych w monitory ekranowe."
+skrot = "monitory ekranowe"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2025/58"
+rodzaj = "T"
+stan_prawny = 2025-01-20
+plik = "akty/DU-2025-58/DU-2025-58-T/tekst.txt"
+uwzglednione = ["DU/2023/2367"]
+
+[[akt]]
+eli = "DU/1998/1106"
+tytul = "Rozporządzenie Ministra Pracy i Polityki Socjalnej z dnia 18 grudnia 1998 r. w sprawie szczegółowych zasad ustalania podstawy wymiaru składek na ubezpieczenia emerytalne i rentowe."
+skrot = "podstawa wymiaru składek ZUS"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2025/316"
+rodzaj = "T"
+stan_prawny = 2025-03-13
+plik = "akty/DU-2025-316/DU-2025-316-T/tekst.txt"
+uwzglednione = ["DU/2023/1665"]
+
+[[akt]]
+eli = "DU/2019/1520"
+tytul = "Ustawa z dnia 4 lipca 2019 r. o zmianie ustawy o podatku od towarów i usług oraz niektórych innych ustaw."
+skrot = "nowelizacja VAT, poz. 1520 z 2019"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2019/1520"
+rodzaj = "T"
+stan_prawny = 2019-08-13
+plik = "akty/DU-2019-1520/DU-2019-1520-T/tekst.txt"
+nowelizacja = true
+
+[[akt]]
 eli = "DU/2026/1371"
 tytul = "Ustawa z dnia 18 września 2026 r. o zmianie ustawy o podatku dochodowym od osób fizycznych oraz ustawy o podatku dochodowym od osób prawnych"
 skrot = "ustawa zmieniająca PIT i CIT (2026)"
@@ -2202,5 +2298,5 @@ eli_tekstu = "DU/2026/1395"
 rodzaj = "T"
 stan_prawny = 2026-10-01
 plik = "akty/DU-2006-1635/DU-2026-1395-T/tekst.txt"
-uwzglednione = []
+uwzglednione = ["DU/2026/1206", "DU/2026/875"]
 

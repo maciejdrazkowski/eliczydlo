@@ -1,0 +1,67 @@
+opis = "CIT-8E za rok od 1.07.2026 do 30.06.2027: trzeci miesiąc nowego roku to wrzesień, więc termin wypada 30.09.2027."
+na_dzien = 2027-06-30
+brak = ["zdarzenie_przyspieszajace"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "CIT8E"
+zdarzenie = 2027-06-30
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28r ust. 1"
+cytat = "Do końca trzeciego miesiąca roku podatkowego"
+tekst = "DU-1992-86.tj-2026-554.txt:3917"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+tekst = "DU-1997-926.tj-2026-622.txt:154"
+
+[[fakt]]
+id = "miesiecy"
+klucz = "cit.estonski_termin_cit8e"
+czesc = "miesiecy_po"
+wartosc = "3"
+podstawy = [1]
+
+[[fakt]]
+id = "dzien"
+klucz = "cit.estonski_termin_cit8e"
+czesc = "dzien"
+wartosc = "31"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rodzaj"
+dzialanie = "przyjmij"
+z = ["dane.rodzaj"]
+wynik = "CIT8E"
+podstawy = []
+
+[[rachunek]]
+krok = "termin_ustawowy"
+dzialanie = "dzien_miesiaca"
+z = ["dane.zdarzenie", "fakt.miesiecy", "fakt.dzien"]
+wynik = 2027-09-30
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_ustawowy"]
+wynik = 2027-09-30
+podstawy = [2]
+
+[ustalenia]
+termin = 2027-09-30
+
+[autor]
+sesja = "300-E20-CitEst1"
+dzien = 2027-01-02

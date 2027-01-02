@@ -17,25 +17,6 @@ nalezna = "10000"
 dzien_po_terminie = 2025-12-30
 sankcja_vat = false
 
-[[fakt]]
-id = "udzial"
-klucz = "ordynacja.podwyzszona_udzial_kwoty"
-wartosc = "0.25"
-podstawy = [2]
-
-[[fakt]]
-id = "placa"
-klucz = "rdzen.minimalne_wynagrodzenie"
-dzien = 2025-12-30
-wartosc = "4666"
-podstawy = [3]
-
-[[fakt]]
-id = "krotnosc"
-klucz = "ordynacja.podwyzszona_krotnosc_placy"
-wartosc = "5"
-podstawy = [2]
-
 [[pominiete]]
 pole = "zaplata"
 powod = "w tym stanie faktycznym reguła tego pola nie czyta"
@@ -48,34 +29,13 @@ cytat = "Podwyższoną stawkę odsetek za zwłokę w wysokości 150 % stawki ods
 
 [[podstawa]]
 eli = "DU/1997/926"
-jednostka = "art. 56b pkt 2"
-cytat = "jeżeli kwota zaniżenia zobowiązania podatkowego, zawyżenia kwoty nadpłaty lub zwrotu podatku przekracza 25 % kwoty należnej i jest wyższa niż pięciokrotna wysokość minimalnego wynagrodzenia"
+jednostka = "art. 56b pkt 1"
+cytat = "zaniżenia zobowiązania podatkowego, zawyżenia kwoty nadpłaty lub zwrotu podatku ujawnionych przez organ podatkowy w toku kontroli podatkowej, kontroli celno-skarbowej lub postępowania podatkowego"
 
 [[podstawa]]
 eli = "DU/2024/1362"
 jednostka = "§ 1"
 cytat = "ustala się minimalne wynagrodzenie za pracę"
-
-[[rachunek]]
-krok = "dzien_po_terminie"
-dzialanie = "przyjmij"
-z = ["dane.dzien_po_terminie"]
-wynik = 2025-12-30
-podstawy = []
-
-[[rachunek]]
-krok = "zanizenie"
-dzialanie = "przyjmij"
-z = ["dane.zanizenie"]
-wynik = "23500"
-podstawy = []
-
-[[rachunek]]
-krok = "nalezna"
-dzialanie = "przyjmij"
-z = ["dane.nalezna"]
-wynik = "10000"
-podstawy = []
 
 [[rachunek]]
 krok = "rodzaj"
@@ -86,8 +46,18 @@ podstawy = [1]
 
 [[pominiete]]
 pole = "zanizenie"
-powod = "przy ujawnieniu w kontroli próg z art. 56b pkt 2 nie dotyczy"
+powod = "ujawnienie w kontroli to art. 56b pkt 1, bez progu"
 podstawy = [1]
+
+[[pominiete]]
+pole = "nalezna"
+powod = "ujawnienie w kontroli to art. 56b pkt 1, bez progu, więc reguła tego pola nie czyta"
+podstawy = []
+
+[[pominiete]]
+pole = "dzien_po_terminie"
+powod = "ujawnienie w kontroli to art. 56b pkt 1, bez progu, więc reguła tego pola nie czyta"
+podstawy = []
 
 [autor]
 sesja = "266-E14-Ord-Ulgi"

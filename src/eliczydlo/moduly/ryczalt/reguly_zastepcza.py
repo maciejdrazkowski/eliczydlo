@@ -20,6 +20,8 @@ from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.wybor import Brak, Gdy, Podmiot, Regula, Stan, Wiersz, Wybor
 
 _TABELA_STAWEK = "ryczalt.stawka_zastepcza"
+# Wiersz tabeli z jedną stawką dla całego przychodu, gdy nie ma ewidencji każdego rodzaju (art. 12 ust. 3).
+_KOD_BEZ_EWIDENCJI = "bez_ewidencji"
 _TABELA_ZAWODOW = "ryczalt.wolne_zawody"
 _TABELA_ZWOLNIEN = "ryczalt.zwolnienia_art10"
 # Punkty 152 do 154 mają własny limit w PIT, więc ryczałt ich nie zwalnia.
@@ -41,6 +43,24 @@ def stawka_zastepcza(r: Rachunek, d: DaneZastepcza) -> Obliczenie:
             co_dalej="Przy jednym punkcie stosuje się stawkę tego punktu z art. 12 ust. 1.",
             pole="punkty",
         )
+    if d.ewidencja_dla_kazdego_rodzaju is None:
+        raise Odmowa(
+            kod="ryczalt.brak_odpowiedzi_ewidencja",
+            komunikat="Nie wiadomo, czy ewidencja pozwala ustalić przychody każdego rodzaju.",
+            co_dalej="Odpowiedz tak albo nie.",
+            pole="ewidencja_dla_kazdego_rodzaju",
+        )
+    if not d.ewidencja_dla_kazdego_rodzaju:
+        # Bez ewidencji każdego rodzaju przepis daje jedną stawkę dla wszystkich punktów, więc nie czyta się kodów.
+        kwota = r.wiersz_tabeli(_TABELA_STAWEK, kod=_KOD_BEZ_EWIDENCJI, jako="wiersz_bez_ewidencji").kwota("stawka")
+        r.ustal(
+            "bez_ewidencji",
+            "Brak ewidencji przychodów każdego rodzaju",
+            True,
+            "Bez ewidencji przepis daje 8,5 % przychodów bez podziału na punkty.",
+            (U_12_3,),
+        )
+        return r.wynik(r.suma("stawka", "Stawka bez ewidencji", kwota))
     # Każdy kod czyta się raz, bo drugi odczyt tego samego klucza zostałby odrzucony.
     kody = tuple(dict.fromkeys(_kod(punkt) for punkt in d.punkty))
     stawki = tuple(

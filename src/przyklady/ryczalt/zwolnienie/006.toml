@@ -1,0 +1,43 @@
+opis = "Lipiec: narastająco 14 000, wcześniej 6 000, zwolnione 8 000 z części 9 000."
+na_dzien = 2026-07-31
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+zwolnione_narastajaco = "14000.00"
+zwolnione_wczesniej = "6000.00"
+wagi = ["9000.00"]
+
+[dane.okres]
+od = 2026-07-01
+do = 2026-07-31
+
+[[dane.czesci]]
+kod = "D_85"
+zrodlo = "DZIALALNOSC"
+stawka = "0.085"
+przychod = "9000.00"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 44"
+cytat = "nie może w roku podatkowym przekroczyć kwoty 85 528 zł"
+
+[[rachunek]]
+krok = "roznica_okresu"
+dzialanie = "roznica"
+z = ["dane.zwolnione_narastajaco", "dane.zwolnione_wczesniej"]
+wynik = "8000.00"
+podstawy = []
+
+[wynik]
+"zwolnione" = "8000.00"
+"po_zwolnieniu.D_85" = "1000.00"
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

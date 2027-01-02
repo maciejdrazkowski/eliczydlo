@@ -163,3 +163,8 @@ podstawy = []
 [autor]
 sesja = "94-W5-PrzykladyA"
 dzien = 2027-01-02
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "wybiera wariant stawki z przepisów, do rachunku nie wchodzi jako kwota"
+podstawy = []

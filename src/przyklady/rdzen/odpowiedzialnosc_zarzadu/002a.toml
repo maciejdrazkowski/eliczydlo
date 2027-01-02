@@ -1,0 +1,120 @@
+opis = "Cywilny dług, bezskuteczna egzekucja, zgłoszono wniosek w czasie: 0 zł."
+na_dzien = 2026-12-20
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "CYWILNY"
+kwota = "50000.00"
+egzekucja_bezskuteczna = true
+w_kadencji = true
+wniosek_albo_restrukturyzacja_w_czasie = true
+bez_winy = false
+bez_szkody = false
+wskazano_mienie = false
+egzekucja_przez_zarzad = false
+byly_czlonek = false
+postepowanie_po_odejsciu = false
+dlug_nie_istnieje = false
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 299 § 1"
+cytat = "Jeżeli egzekucja przeciwko spółce okaże się bezskuteczna, członkowie zarządu odpowiadają solidarnie za jej zobowiązania."
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 299 § 2"
+cytat = "Członek zarządu może się uwolnić od odpowiedzialności, o której mowa w § 1, jeżeli wykaże, że we właściwym czasie zgłoszono wniosek o ogłoszenie upadłości lub w tym samym czasie wydano postanowienie o otwarciu postępowania restrukturyzacyjnego albo o zatwierdzeniu układu w postępowaniu w przedmiocie zatwierdzenia układu, albo że niezgłoszenie wniosku o ogłoszenie upadłości nastąpiło nie z jego winy, albo że pomimo niezgłoszenia wniosku o ogłoszenie upadłości oraz niewydania postanowienia o otwarciu postępowania restrukturyzacyjnego albo niezatwierdzenia układu w postępowaniu w przedmiocie zatwierdzenia układu wierzyciel nie poniósł szkody."
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 299 § 4"
+cytat = "Osoby, o których mowa w § 1, nie ponoszą odpowiedzialności za niezłożenie wniosku o ogłoszenie upadłości w czasie, gdy prowadzona jest egzekucja przez zarząd przymusowy albo przez sprzedaż przedsiębiorstwa, na podstawie przepisów Kodeksu postępowania cywilnego, jeżeli obowiązek złożenia wniosku o ogłoszenie upadłości powstał w czasie prowadzenia egzekucji."
+
+[[podstawa]]
+eli = "DU/2000/1037"
+jednostka = "art. 299 § 1, przypis 12"
+cytat = "Uznany za niezgodny z Konstytucją z dniem 19 kwietnia 2023 r. w zakresie, w jakim nie przewiduje możliwości, aby pozwany były członek zarządu spółki z ograniczoną odpowiedzialnością uwolnił się od odpowiedzialności poprzez wykazanie, że wierzytelność, stwierdzona orzeczeniem, na podstawie którego wszczęto przeciwko spółce bezskuteczną egzekucję, nie istnieje, w sytuacji, w której orzeczenie zapadło w postępowaniu wszczętym po dacie utraty przez pozwanego statusu członka zarządu spółki"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 116 § 1"
+cytat = "odpowiadają solidarnie całym swoim majątkiem członkowie jej zarządu, jeżeli egzekucja z majątku spółki okazała się w całości lub w części bezskuteczna, a członek zarządu:"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 116 § 1 pkt 1 lit. a"
+cytat = "nie wykazał, że: a) we właściwym czasie zgłoszono wniosek o ogłoszenie upadłości"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 116 § 1 pkt 1 lit. b"
+cytat = "b) niezgłoszenie wniosku o ogłoszenie upadłości nastąpiło bez jego winy;"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 116 § 1 pkt 2"
+cytat = "2) nie wskazuje mienia spółki, z którego egzekucja umożliwi zaspokojenie zaległości podatkowych spółki w znacznej części."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 116 § 1a"
+cytat = "Jeżeli obowiązek zgłoszenia wniosku o ogłoszenie upadłości powstał i istniał wyłącznie w czasie, gdy prowadzona była egzekucja przez zarząd przymusowy albo przez sprzedaż przedsiębiorstwa na podstawie przepisów Kodeksu postępowania cywilnego, uznaje się, że niezgłoszenie wniosku o ogłoszenie upadłości nastąpiło bez winy członka zarządu, o którym mowa w § 1."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 116 § 4"
+cytat = "Przepisy § 1–3 stosuje się również do byłego członka zarządu oraz byłego pełnomocnika lub wspólnika spółki w organizacji."
+
+[[rachunek]]
+krok = "kadencja"
+dzialanie = "ustal"
+z = ["dane.egzekucja_bezskuteczna", "dane.w_kadencji"]
+wynik = true
+podstawy = [1, 5]
+
+[[rachunek]]
+krok = "zwolnienie"
+dzialanie = "ustal"
+z = ["dane.wniosek_albo_restrukturyzacja_w_czasie", "dane.bez_winy", "dane.bez_szkody", "dane.egzekucja_przez_zarzad", "dane.byly_czlonek", "dane.postepowanie_po_odejsciu", "dane.dlug_nie_istnieje"]
+wynik = true
+podstawy = [2, 3, 4]
+
+[[rachunek]]
+krok = "do_zaplaty"
+dzialanie = "zero"
+z = ["dane.kwota"]
+wynik = "0"
+podstawy = [5]
+
+[[rachunek]]
+krok = "solidarnie"
+dzialanie = "ustal"
+z = ["krok.kadencja", "krok.zwolnienie"]
+wynik = false
+podstawy = [1]
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[[pominiete]]
+pole = "wskazano_mienie"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[wynik]
+do_zaplaty = "0"
+
+[ustalenia]
+solidarnie = false
+
+[autor]
+sesja = "307-E27-RdzenA"
+dzien = 2027-01-02

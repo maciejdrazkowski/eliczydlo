@@ -1,0 +1,55 @@
+opis = "Jednoosobowa działalność na skali i KPiR z podziałem zysku: ryczałt od dochodów spółek jej nie dotyczy, program odmawia."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+zysk_netto = "100000.00"
+w_tym_z_rolnictwa_i_lasow = "0.00"
+juz_podzielone = "0.00"
+do_wyplaty = "60000.00"
+na_straty_sprzed_ryczaltu = "39999.00"
+zaliczka = false
+
+[[pominiete]]
+pole = "zysk_netto"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "w_tym_z_rolnictwa_i_lasow"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "juz_podzielone"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "do_wyplaty"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "na_straty_sprzed_ryczaltu"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[[pominiete]]
+pole = "zaliczka"
+powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+podstawy = []
+
+[odmowa]
+kod = "cit.nie_podatnik"
+z = []
+podstawy = []
+
+[autor]
+sesja = "300-E20-CitEst1"
+dzien = 2027-01-02

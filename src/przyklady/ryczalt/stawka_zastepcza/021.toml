@@ -1,0 +1,22 @@
+opis = "Brak odpowiedzi, czy ewidencja pozwala ustalić rodzaje przychodów."
+na_dzien = 2026-06-15
+brak = ["ewidencja_dla_kazdego_rodzaju"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+punkty = ["P2", "P4"]
+
+[odmowa]
+kod = "ryczalt.brak_odpowiedzi_ewidencja"
+pole = "ewidencja_dla_kazdego_rodzaju"
+z = []
+podstawy = []
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

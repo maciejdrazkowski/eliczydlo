@@ -1,0 +1,21 @@
+pytanie = "Ile wynosi dochód z ryczałtu od dochodów spółek z podziału zysku i pokrycia strat, gdy łączna kwota mieści się w zysku netto?"
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+zysk_netto = "zysk netto wypracowany w okresie opodatkowania ryczałtem"
+w_tym_z_rolnictwa_i_lasow = "część zysku z działalności rolniczej i leśnej; w ryczałcie opodatkowana w całości"
+juz_podzielone = "kwota zysku podzielona wcześniej w tym roku podatkowym"
+do_wyplaty = "kwota zysku wypłacona wspólnikom w tym podziale"
+na_straty_sprzed_ryczaltu = "kwota zysku przeznaczona na pokrycie strat powstałych przed opodatkowaniem ryczałtem"
+zaliczka = "czy wypłata jest zaliczką na poczet przewidywanej dywidendy"
+
+[kwoty]
+dochod_podzielony = "część dochodu z tytułu podzielonego zysku, równa wypłacie"
+dochod_na_straty = "część dochodu z tytułu zysku przeznaczonego na pokrycie strat"
+dochod = "suma obu części dochodu"
+
+[ustalenia]
+
+[odmowy]
+"cit.estonski_podzial_ponad_zysk" = "podział razem z wcześniejszymi podziałami przekracza zysk netto; przy zaliczce limitu nie sprawdza się"
+"cit.nie_podatnik" = "podatnik nie jest spółką na ryczałcie od dochodów spółek, więc nie ma tego dochodu"

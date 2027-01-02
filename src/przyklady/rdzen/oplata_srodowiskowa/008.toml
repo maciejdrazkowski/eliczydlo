@@ -1,0 +1,96 @@
+opis = "JDG, uchwała sejmiku 1200,01 zł: ponad 50 % ustawowego progu, program odmawia."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+prog_uchwaly = "1200.01"
+
+[[dane.oplaty]]
+rodzaj = "GAZY_I_PYLY"
+kwota = "800.00"
+
+[[fakt]]
+id = "prog"
+klucz = "rdzen.srodowisko_prog_oplaty"
+wartosc = "800"
+podstawy = [1]
+
+[[fakt]]
+id = "podwyzszenie"
+klucz = "rdzen.srodowisko_podwyzszenie"
+wartosc = "0.5"
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/2001/627"
+jednostka = "art. 289 ust. 1"
+cytat = "Nie wnosi się opłat z tytułu tych rodzajów korzystania ze środowiska spośród wymienionych w art. 273 ust. 1, których roczna wysokość wnoszona na rachunek urzędu marszałkowskiego nie przekracza 800 zł."
+
+[[podstawa]]
+eli = "DU/2001/627"
+jednostka = "art. 289 ust. 1 zdanie drugie"
+cytat = "W przypadku gdy roczna wysokość opłaty z tytułu każdego z rodzajów korzystania ze środowiska spośród wymienionych w art. 273 ust. 1 nie przekracza 100 zł, nie przedkłada się także wykazów, o których mowa w art. 286 ust. 1."
+
+[[podstawa]]
+eli = "DU/2001/627"
+jednostka = "art. 289 ust. 2"
+cytat = "Sejmik województwa może, w drodze aktu prawa miejscowego, uchwalić podwyższenie kwoty, o której mowa w ust. 1, jednak niewięcej niż do 50 %."
+
+[[podstawa]]
+eli = "DU/2001/627"
+jednostka = "art. 285 ust. 2"
+cytat = "Podmiot korzystający ze środowiska wnosi opłatę za dany rok kalendarzowy do dnia 31 marca następnego roku."
+
+[[rachunek]]
+krok = "prog_ustawowy"
+dzialanie = "przyjmij"
+z = ["fakt.prog"]
+wynik = "800"
+podstawy = [1]
+
+[[rachunek]]
+krok = "podwyzka"
+dzialanie = "iloczyn"
+z = ["fakt.prog", "fakt.podwyzszenie"]
+wynik = "400"
+podstawy = [3]
+
+[[rachunek]]
+krok = "prog_maks"
+dzialanie = "suma"
+z = ["krok.prog_ustawowy", "krok.podwyzka"]
+wynik = "1200"
+podstawy = [3]
+
+[[rachunek]]
+krok = "prog"
+dzialanie = "przyjmij"
+z = ["dane.prog_uchwaly"]
+wynik = "1200.01"
+podstawy = [3]
+
+[[rachunek]]
+krok = "prog_dozwolony"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.prog", "krok.prog_maks"]
+wynik = false
+podstawy = [3]
+
+[[pominiete]]
+pole = "oplaty"
+powod = "pole nie wchodzi do rachunku w tym stanie faktycznym"
+podstawy = []
+
+[odmowa]
+kod = "rdzen.prog_srodowiska_za_wysoki"
+z = ["dane.prog_uchwaly"]
+podstawy = [3]
+
+[autor]
+sesja = "307-E27-RdzenA"
+dzien = 2027-01-02

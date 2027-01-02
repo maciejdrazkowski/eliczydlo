@@ -123,7 +123,7 @@ tekst = "DU-2000-959.tj-2026-191.txt:137"
 [[fakt]]
 id = "koniec"
 klucz = "pcc.koniec_pieciu_lat"
-czesc = "liczba"
+czesc = "lat_po"
 wartosc = "5"
 dzien = 2027-03-10
 podstawy = [17]

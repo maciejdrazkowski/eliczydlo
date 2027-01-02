@@ -1,0 +1,62 @@
+opis = "Składnik przejęty po wartości podatkowej, wartości równe: nadwyżki nie ma, dochodu nie ma."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[[dane.skladniki]]
+rynkowa = "100.00"
+podatkowa = "100.00"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28m ust. 1 pkt 4"
+cytat = "nadwyżce wartości rynkowej składników przejmowanego majątku lub wniesionego w drodze wkładu niepieniężnego ponad wartość podatkową tych składników (dochód z tytułu zmiany wartości składników majątku)"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28m ust. 6"
+cytat = "Wartość rynkową składnika majątku, o której mowa w ust. 1 pkt 4, określa się:"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28m ust. 7"
+cytat = "Przez wartość podatkową składnika majątku, o której mowa w ust. 1 pkt 4, rozumie się wartość niezaliczoną uprzednio w jakiejkolwiek formie do kosztów lub wartość obciążającą wynik finansowy netto w jakiejkolwiek innej formie"
+
+[[rachunek]]
+krok = "skladniki.0.nadwyzka"
+dzialanie = "roznica"
+z = ["dane.skladniki.0.rynkowa", "dane.skladniki.0.podatkowa"]
+wynik = "0.00"
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "skladniki.0.dochod.zero"
+dzialanie = "zero"
+z = ["krok.skladniki.0.nadwyzka"]
+wynik = "0.00"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "skladniki.0.dochod"
+dzialanie = "wieksza"
+z = ["krok.skladniki.0.nadwyzka", "krok.skladniki.0.dochod.zero"]
+wynik = "0.00"
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "dochod"
+dzialanie = "suma"
+z = ["krok.skladniki.0.dochod"]
+wynik = "0.00"
+podstawy = [1, 2, 3]
+
+[wynik]
+dochod = "0.00"
+
+[autor]
+sesja = "301-E21-CitEst2"
+dzien = 2027-01-02

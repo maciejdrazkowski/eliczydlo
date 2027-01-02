@@ -43,19 +43,19 @@ pole = "brutto"
 powod = "limit z art. 145m nie działa w 2027 r., do rachunku nie wchodzi"
 podstawy = []
 
-[[fakt]]
+[[okres]]
 id = "obowiazek"
 klucz = "faktury.obowiazek_ksef"
 wartosc = true
 podstawy = [2]
 
-[[fakt]]
+[[okres]]
 id = "poza_145l"
 klucz = "faktury.poza_ksef_145l"
 wartosc = false
 podstawy = [4]
 
-[[fakt]]
+[[okres]]
 id = "poza_145m"
 klucz = "faktury.poza_ksef_145m"
 wartosc = false
@@ -84,14 +84,14 @@ cytat = "W okresie od dnia 1 lutego 2026 r. do dnia 31 marca 2026 r."
 [[rachunek]]
 krok = "obowiazek"
 dzialanie = "ustal"
-z = ["dane.wylaczenie", "dane.stan_ksef", "dane.dokument_kasowy", "fakt.poza_145l", "fakt.poza_145m"]
+z = ["dane.wylaczenie", "dane.stan_ksef", "dane.dokument_kasowy", "okres.poza_145l", "okres.poza_145m"]
 wynik = true
 podstawy = [2]
 
 [[rachunek]]
 krok = "mozna_poza_ksef"
 dzialanie = "ustal"
-z = ["fakt.poza_145l", "fakt.poza_145m"]
+z = ["okres.poza_145l", "okres.poza_145m"]
 wynik = false
 podstawy = [3, 4]
 
@@ -108,6 +108,27 @@ dzialanie = "ustal"
 z = ["dane.stan_ksef"]
 wynik = true
 podstawy = [1]
+
+[[rachunek]]
+krok = "faktury.obowiazek_ksef"
+dzialanie = "przyjmij"
+z = ["okres.obowiazek"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "faktury.poza_ksef_145l"
+dzialanie = "przyjmij"
+z = ["okres.poza_145l"]
+wynik = false
+podstawy = [4]
+
+[[rachunek]]
+krok = "faktury.poza_ksef_145m"
+dzialanie = "przyjmij"
+z = ["okres.poza_145m"]
+wynik = false
+podstawy = [3]
 
 [ustalenia]
 "faktury.obowiazek_ksef" = true

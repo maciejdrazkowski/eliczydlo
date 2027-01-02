@@ -1,0 +1,14 @@
+pytanie = "Ile dochodu ryczałtem daje wydatek i odpis od składnika majątku spółki na estońskim CIT? Składnik używany wyłącznie w firmie nie daje dochodu, mieszany daje połowę wydatków i odpisów, a JDG i spółka cywilna nie płacą CIT."
+dzien = "dzien_zdarzenia"
+
+[pola]
+wydatki_i_odpisy = "wydatki i odpisy amortyzacyjne od składnika majątku w złotych, bez zaokrąglenia"
+uzycie = "WYLACZNIE_FIRMOWE albo MIESZANE: czy składnik jest używany wyłącznie na cele firmy"
+
+[kwoty]
+skladnik_majatku = "dochód ze składnika majątku w złotych"
+
+[ustalenia]
+
+[odmowy]
+"cit.nie_podatnik" = "firma nie jest spółką kapitałową, tylko JDG albo spółką cywilną"

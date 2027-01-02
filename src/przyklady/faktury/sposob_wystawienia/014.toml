@@ -1,6 +1,7 @@
 opis = "1 lutego 2026: zwykła faktura w okresie odroczenia z art. 145l, a sprzedaży z 2024 r. nie podano, więc program odmawia."
 na_dzien = 2026-02-01
 
+brak = ["sprzedaz_2024"]
 [cechy]
 forma = "JDG"
 ksiega = "KPIR"
@@ -16,7 +17,6 @@ ostatni_dzien = false
 wczesniej_poza_ksef = "0"
 utracone_prawo = false
 brutto = "1000"
-brak = ["sprzedaz_2024"]
 
 [[pominiete]]
 pole = "wdt_nabywca_z_vat_ue"
@@ -58,13 +58,13 @@ pole = "brutto"
 powod = "nie wchodzi do odmowy"
 podstawy = []
 
-[[fakt]]
+[[okres]]
 id = "obowiazek"
 klucz = "faktury.obowiazek_ksef"
 wartosc = true
 podstawy = [1]
 
-[[fakt]]
+[[okres]]
 id = "poza_145l"
 klucz = "faktury.poza_ksef_145l"
 wartosc = true

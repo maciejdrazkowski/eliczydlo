@@ -1,0 +1,31 @@
+opis = "Składnik używany wyłącznie w firmie, wydatki 2 000 zł: dochodu nie ma."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+wydatki_i_odpisy = "2000.00"
+uzycie = "WYLACZNIE_FIRMOWE"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28m ust. 4 pkt 2 lit. a"
+cytat = "a) w pełnej wysokości – w przypadku składników majątku wykorzystywanych wyłącznie na cele działalności gospodarczej,"
+
+[[rachunek]]
+krok = "skladnik_majatku"
+dzialanie = "zero"
+z = ["dane.wydatki_i_odpisy", "dane.uzycie"]
+wynik = "0.00"
+podstawy = [1]
+
+[wynik]
+skladnik_majatku = "0.00"
+
+[autor]
+sesja = "301-E21-CitEst2"
+dzien = 2027-01-02

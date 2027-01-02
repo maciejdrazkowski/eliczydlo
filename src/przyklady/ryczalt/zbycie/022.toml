@@ -1,0 +1,70 @@
+opis = "Ruchomy środek trwały sprzedany 31.01.2025 r. wchodzi do ryczałtu po 3 %, według brzmienia z 2025 r."
+na_dzien = 2025-01-31
+brak = ["wartosc_poczatkowa", "wycofano", "nabyto"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "RUCHOMY"
+grupa = "SRODEK_TRWALY"
+przychod = "40000.00"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 1 pkt 7"
+cytat = "7) 3,0 % przychodów:"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 1 pkt 7 lit. f"
+cytat = "z odpłatnego zbycia ruchomych składników majątku wykorzystywanych w pozarolniczej działalności gospodarczej, nawet jeżeli przed zbyciem zostały wycofane z tej działalności gospodarczej, a pomiędzy pierwszym dniem miesiąca następującego po miesiącu, w którym składnik majątku został wycofany z działalności, i dniem jego zbycia nie upłynęło sześć lat"
+
+[[fakt]]
+id = "stawka"
+klucz = "ryczalt.stawka_7"
+wartosc = "0.03"
+podstawy = [1]
+
+[[rachunek]]
+krok = "punkt"
+dzialanie = "ustal"
+z = ["dane.rodzaj", "dane.grupa"]
+wynik = "PUNKT_7"
+podstawy = [2]
+
+[[rachunek]]
+krok = "stawka"
+dzialanie = "przyjmij"
+z = ["fakt.stawka"]
+wynik = "0.03"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przychod_zbycia"
+dzialanie = "przyjmij"
+z = ["dane.przychod"]
+wynik = "40000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "sposob"
+dzialanie = "ustal"
+z = ["krok.punkt"]
+wynik = "ryczalt"
+podstawy = [2]
+
+[wynik]
+przychod_zbycia = "40000.00"
+stawka = "0.03"
+
+[ustalenia]
+punkt = "PUNKT_7"
+sposob = "ryczalt"
+
+[autor]
+sesja = "304-E24-RyczaltA"
+dzien = 2027-01-02

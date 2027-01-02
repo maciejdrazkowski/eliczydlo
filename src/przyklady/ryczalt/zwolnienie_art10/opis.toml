@@ -1,0 +1,19 @@
+pytanie = "Czy przychód z ryczałtu jest zwolniony z podatku jako zwolnienie z art. 10 ustawy o ryczałcie i ile się zwalnia? Stan liczy się na dzień przychodu, bo lista zwolnień zmienia się od 1.11.2024."
+dzien = "dzien_zdarzenia"
+
+[pola]
+kod = "numer punktu z art. 21 ust. 1 PIT, np. 129"
+przychod = "przychód objęty zwolnieniem, w złotych; musi być dodatni"
+
+[kwoty]
+zwolniony = "Przychód zwolniony z podatku"
+
+[ustalenia]
+
+[odmowy]
+"ryczalt.inna_forma" = "skala albo podatek liniowy, ryczałt nie jest formą opodatkowania"
+"ryczalt.kwota_niedodatnia" = "przychód jest zerowy albo ujemny"
+"ryczalt.spolka_zoo" = "spółka z o.o. na CIT, ryczałtu nie liczy się"
+"ryczalt.u_wspolnika" = "spółka cywilna z opodatkowaniem u wspólników, zwolnienie liczy się u wspólnika"
+"ryczalt.zwolnienie_do_limitu" = "punkty 152 do 154 art. 21 ust. 1 PIT zwalniają się do limitu w PIT, a nie z ryczałtu"
+"ryczalt.zwolnienie_spoza_art10" = "kod nie jest na liście zwolnień z art. 10 ustawy o ryczałcie"

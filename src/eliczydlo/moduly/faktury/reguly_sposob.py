@@ -19,8 +19,10 @@ from eliczydlo.moduly.faktury.podstawy import (
     VAT_106NH_1,
     VAT_145L,
     VAT_145M_1,
+    VAT_145N_1,
     VAT_145N_1_1,
     VAT_145N_1_2,
+    WYL_2,
     WYL_2_1,
     WYL_2_2,
     WYL_2_3,
@@ -91,7 +93,7 @@ def _awaria_calkowita(r: Rachunek, d: DaneSposobuWystawienia) -> Obliczenie:
 def _wyjatek_przejsciowy(r: Rachunek, d: DaneSposobuWystawienia) -> tuple[Podstawa, ...] | None:
     # Kolejność ma znaczenie: pierwszy spełniony wyjątek kończy szukanie.
     if d.dokument_kasowy is not DokumentKasowy.NIE and r.obowiazuje("faktury.poza_ksef_145n"):
-        return (_podstawa_kasowa(d.dokument_kasowy),)
+        return (VAT_145N_1, _podstawa_kasowa(d.dokument_kasowy))
     if r.obowiazuje("faktury.poza_ksef_145l"):
         if d.sprzedaz_2024 is None:
             raise Odmowa(
@@ -153,18 +155,18 @@ def _podstawy_wylaczenia(d: DaneSposobuWystawienia) -> tuple[Podstawa, ...]:
         case Wylaczenie.ZWOLNIENIE_113A:
             return (VAT_106GA_2_6,)
         case Wylaczenie.AUTOSTRADA:
-            return (WYL_2_1,)
+            return (WYL_2, WYL_2_1)
         case Wylaczenie.BILET:
-            return (WYL_2_2,)
+            return (WYL_2, WYL_2_2)
         case Wylaczenie.OPLATY_TRASOWE:
-            return (WYL_2_3,)
+            return (WYL_2, WYL_2_3)
         case Wylaczenie.USLUGI_ZWOLNIONE_WEZSZY_ZAKRES:
-            return (WYL_2_4,)
+            return (WYL_2, WYL_2_4)
         case Wylaczenie.SAMOFAKTUROWANIE_NABYWCA_BEZ_NIP:
             # Paragraf 3 dopuszcza dobrowolną fakturę tylko przy WDT z numerem VAT UE nabywcy.
-            return (WYL_2_5, WYL_3) if d.wdt_nabywca_z_vat_ue else (WYL_2_5,)
+            return (WYL_2, WYL_2_5, WYL_3) if d.wdt_nabywca_z_vat_ue else (WYL_2, WYL_2_5)
         case Wylaczenie.SAMOFAKTUROWANIE_SPRZEDAWCA_BEZ_NIP:
-            return (WYL_2_6,)
+            return (WYL_2, WYL_2_6)
         case Wylaczenie.BRAK:
             raise ValueError("Brak wyłączenia nie ma podstaw wyłączenia.")
         case _:

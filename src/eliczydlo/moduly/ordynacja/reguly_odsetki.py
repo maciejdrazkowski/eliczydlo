@@ -121,7 +121,8 @@ def odsetki_za_zwloke(r: Rachunek, d: DaneOdsetek) -> Obliczenie:
 
     odsetki_okresu = kwota_za_dni(r, kwota, d.okresy, d.rodzaj)
     surowe = r.suma(
-        "odsetki_surowe", "Odsetki przed zaokrągleniem", odsetki_okresu, surowe_wczesniej, przepisy=(OP_53_1, OP_53_2),
+        "odsetki_surowe", "Odsetki przed zaokrągleniem", odsetki_okresu, surowe_wczesniej,
+        przepisy=(OP_53_1, OP_53_2, OP_53_4),
     )
 
     # Próg liczy się od kwoty przed zaokrągleniem (art. 54 § 1 pkt 5), a zaokrąglenie dopiero przy naliczeniu.

@@ -13,9 +13,11 @@ from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import cast
 
 import pytest
 
+from eliczydlo.moduly.ryczalt import operacje_poprawki
 from eliczydlo.moduly.ryczalt.dane import Punkt, ZrodloPrzychodu
 from eliczydlo.moduly.ryczalt.dane_ewidencja import DodajPrzychod, PozycjaPrzychodu
 from eliczydlo.moduly.ryczalt.dane_poprawki import (
@@ -189,6 +191,27 @@ def test_f2_samo_storno_daje_sume_zero(conn: sqlite3.Connection) -> None:
     wpis_id = dodaj_przychod(k, _wpis(_poz(Punkt.P5, "10000"))).wpisy[0]
     popraw_przychod(k, _popraw(wpis_id, kwota=None))
     assert _suma_czynnych(conn) == 0
+
+
+# F2a: druga pełna korekta tego samego wpisu to odmowa `ryczalt.brak_wpisu`, a nie drugie storno z kwotą ujemną.
+def test_f2a_druga_pelna_korekta_tego_samego_wpisu_odmawia(conn: sqlite3.Connection) -> None:
+    k = _kontekst(conn, _firma(JDG_RYCZALT_ZWOLNIONY))
+    wpis_id = dodaj_przychod(k, _wpis(_poz(Punkt.P5, "10000"))).wpisy[0]
+    popraw_przychod(k, _popraw(wpis_id, kwota=None))
+    blad = _odmowa_popraw(k, _popraw(wpis_id, kwota=None))
+    assert blad.kod == "ryczalt.brak_wpisu"
+    assert blad.komunikat == "Nie ma takiego czynnego wpisu."
+    assert _suma_czynnych(conn) == 0
+    assert len(_wiersze(conn)) == 2
+
+
+# F2b: pusta kwota pozycji zmniejszenia nie idzie do polecenia, a pozycja z kwotą zostaje.
+# Formularz podaje pusty wiersz jako None, a typ pola tego nie oddaje, więc wartość wstawia się jawnie.
+def test_f2b_pozycja_zmniejszenia_bez_kwoty_jest_odfiltrowana() -> None:
+    pusta = PozycjaZmniejszenia(wpis_id=2, kwota=cast("Decimal", None), vat_nalezny=None, punkt_reszty=None)
+    dokument = _zmniejsz(_rabat(1, "300"), pusta)
+    wynik = operacje_poprawki._bez_pustych(dokument)
+    assert [poz.wpis_id for poz in wynik.pozycje] == [1]
 
 
 # F3: wpis 5 000 z 5.05, rabat 400 z 20.06 to zmniejszenie −40 000 gr z datą 20.06.

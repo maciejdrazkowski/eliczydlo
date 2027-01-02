@@ -13,6 +13,9 @@ w środku przez kod programu.
 
 Operacje nieodwracalne poza bazą (plik na dysku) rejestruje się przez
 `po_zatwierdzeniu`. Wykonują się dopiero po udanym commicie.
+
+Zapis, który potrzebuje wpisu powstałego dopiero w tym bloku, rejestruje się przez `przed_zatwierdzeniem`.
+Akcja wykonuje się tuż przed commitem, w tej samej transakcji, a jej błąd wycofuje cały blok.
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 
 
 class BladTransakcji(ValueError):
@@ -45,9 +49,16 @@ _KODY_PRZEPUSZCZANE = (
 )
 
 
-# Każde połączenie ma stos poziomów. Poziom to lista akcji po zatwierdzeniu tego poziomu.
-# Wpis znika razem z blokiem zewnętrznym, więc słownik nie rośnie.
-_STOS: dict[sqlite3.Connection, list[list[Callable[[], None]]]] = {}
+@dataclass(frozen=True, slots=True)
+class _Poziom:
+    # Akcje przed zatwierdzeniem idą w transakcji, więc ich błąd cofa zapisy całego bloku.
+    przed: list[Callable[[], None]]
+    # Akcje po zatwierdzeniu idą dopiero po udanym commicie, więc ich błąd nie cofa zapisów.
+    po: list[Callable[[], None]]
+
+
+# Każde połączenie ma stos poziomów. Wpis znika razem z blokiem zewnętrznym, więc słownik nie rośnie.
+_STOS: dict[sqlite3.Connection, list[_Poziom]] = {}
 
 
 def wymagaj_aktywnej(conn: sqlite3.Connection, operacja: str) -> None:
@@ -59,7 +70,16 @@ def wymagaj_aktywnej(conn: sqlite3.Connection, operacja: str) -> None:
 def po_zatwierdzeniu(conn: sqlite3.Connection, akcja: Callable[[], None]) -> None:
     """Rejestruje akcję na po udanym commicie bloku zewnętrznego."""
     wymagaj_aktywnej(conn, "po_zatwierdzeniu")
-    _STOS[conn][-1].append(akcja)
+    _STOS[conn][-1].po.append(akcja)
+
+
+def przed_zatwierdzeniem(conn: sqlite3.Connection, akcja: Callable[[], None]) -> None:
+    """Rejestruje akcję wykonywaną w transakcji tuż przed commitem bloku zewnętrznego.
+
+    Błąd akcji wycofuje cały blok, więc akcja nie zapisuje nic poza tym, co ma wejść razem z resztą bloku.
+    """
+    wymagaj_aktywnej(conn, "przed_zatwierdzeniem")
+    _STOS[conn][-1].przed.append(akcja)
 
 
 @contextmanager
@@ -75,7 +95,7 @@ def transakcja(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
         if zewnetrzny:
             del _STOS[conn]
         raise
-    stos.append([])
+    stos.append(_Poziom([], []))
     try:
         yield conn
     except BaseException as wyjatek:
@@ -90,7 +110,7 @@ def transakcja(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
 
 def _wycofaj(
     conn: sqlite3.Connection,
-    stos: list[list[Callable[[], None]]],
+    stos: list[_Poziom],
     nazwa: str,
     zewnetrzny: bool,
     przyczyna: BaseException,
@@ -130,33 +150,41 @@ def _przepuszczany(blad: BaseException) -> bool:
     return isinstance(blad, sqlite3.Error) and _kod(blad) in _KODY_PRZEPUSZCZANE
 
 
-def _zatwierdz(conn: sqlite3.Connection, stos: list[list[Callable[[], None]]], nazwa: str, zewnetrzny: bool) -> None:
+def _zatwierdz(conn: sqlite3.Connection, stos: list[_Poziom], nazwa: str, zewnetrzny: bool) -> None:
     if zewnetrzny and not conn.in_transaction:
         # Commit albo rollback w środku bloku zabrał transakcję, więc akcje po zatwierdzeniu nie mogą się wykonać.
         _zdejmij(conn, stos, zewnetrzny)
         raise BladTransakcji(_KOMUNIKAT_ZAKONCZONEGO_BLOKU)
     try:
         if zewnetrzny:
+            # Akcje przed zatwierdzeniem idą przed commitem, więc ich zapisy wchodzą do tej samej transakcji.
+            for akcja in stos[-1].przed:
+                akcja()
             conn.commit()
         else:
             conn.execute(f"RELEASE {nazwa}")
     except (sqlite3.Error, MemoryError) as blad:
         _wycofaj(conn, stos, nazwa, zewnetrzny, blad)
-        # Zajętość i błędy, które SQLite wycofał sam, idą dalej bez zmiany.
+        # Zajetość i błędy, które SQLite wycofał sam, idą dalej bez zmiany.
         if _przepuszczany(blad):
             raise
         raise BladTransakcji(f"Nie udało się zatwierdzić bloku transakcji: {blad}") from blad
-    akcje = _zdejmij(conn, stos, zewnetrzny)
+    except BaseException as blad:
+        # Błąd akcji przed zatwierdzeniem cofa cały blok i idzie do wołającego bez zmiany.
+        _wycofaj(conn, stos, nazwa, zewnetrzny, blad)
+        raise
+    poziom = _zdejmij(conn, stos, zewnetrzny)
     if zewnetrzny:
-        for akcja in akcje:
+        for akcja in poziom.po:
             akcja()
     else:
         # Akcje wewnętrznego bloku czekają na zatwierdzenie bloku zewnętrznego.
-        stos[-1].extend(akcje)
+        stos[-1].przed.extend(poziom.przed)
+        stos[-1].po.extend(poziom.po)
 
 
-def _zdejmij(conn: sqlite3.Connection, stos: list[list[Callable[[], None]]], zewnetrzny: bool) -> list[Callable[[], None]]:
-    akcje = stos.pop()
+def _zdejmij(conn: sqlite3.Connection, stos: list[_Poziom], zewnetrzny: bool) -> _Poziom:
+    poziom = stos.pop()
     if zewnetrzny:
         del _STOS[conn]
-    return akcje
+    return poziom

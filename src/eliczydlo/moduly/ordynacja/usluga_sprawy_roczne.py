@@ -20,8 +20,9 @@ from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 
 _LOG = logging.getLogger(__name__)
 
-# Kolejność z tej krotki to kolejność odpytywania źródeł. Dodanie modułu to jedna pozycja tutaj.
-ZRODLA_ROCZNE: tuple[str, ...] = ("ksiegi", "kpir", "ryczalt", "pit", "cit", "place")
+# Kolejność z tej krotki to kolejność odpytywania źródeł. Na liście są tylko moduły z własną usługą
+# `sprawy_roczne`: brakujący import jednego źródła zrywa odpytywanie wszystkich pozostałych.
+ZRODLA_ROCZNE: tuple[str, ...] = ()
 
 KOD_ROK_PRZED_FIRMA = "ordynacja.rok_przed_firma"
 KOD_ROK_PRZYSZLY = "ordynacja.rok_przyszly"

@@ -1,4 +1,4 @@
-"""Wspólne rozliczenie małżonków, samotnego rodzica i dochody dzieci (art. 6 ustawy o PIT)."""
+"""Wspólne rozliczenie małżonków, samotnego rodzica i dochody dzieci (art. 6 i 7 ustawy o PIT)."""
 
 from __future__ import annotations
 
@@ -20,7 +20,6 @@ from eliczydlo.moduly.pit.dane_wspolne import (
 from eliczydlo.moduly.pit.podstawy import (
     PIT_6_2,
     PIT_6_2_2,
-    PIT_6_3,
     PIT_6_3A,
     PIT_6_4C,
     PIT_6_4C_3,
@@ -30,6 +29,9 @@ from eliczydlo.moduly.pit.podstawy import (
     PIT_6_6A,
     PIT_6_8_1,
     PIT_6_8_2,
+    PIT_7_1,
+    PIT_7_2,
+    PIT_7_3,
 )
 from eliczydlo.moduly.pit.reguly_wspolne import brak_nie_osoba, brak_ryczalt, brak_spolka, f_osoba
 from eliczydlo.silnik.firma import Opodatkowanie
@@ -114,13 +116,13 @@ def podatek_wspolny_skala(r: Rachunek, d: DaneWspolne) -> Obliczenie:
 
 def dochody_dzieci(r: Rachunek, d: DaneDzieci) -> Obliczenie:
     if not d.prawo_pobierania_pozytkow:
-        doliczenie = r.zero(
-            "doliczenie", "Dochód dziecka do doliczenia", "bez prawa pobierania pożytków", (PIT_6_3,)
+            doliczenie = r.zero(
+            "doliczenie", "Dochód dziecka do doliczenia", "bez prawa pobierania pożytków", (PIT_7_1,)
         )
     else:
         dochod = r.dana("dochod_dziecka", "Dochód dziecka", d.dochod_dzieci, Jednostka.ZL)
         if d.rozliczenie_wspolne:
-            doliczenie = r.suma("doliczenie", "Dochód dziecka do doliczenia", dochod, przepisy=(PIT_6_3,))
+            doliczenie = r.suma("doliczenie", "Dochód dziecka do doliczenia", dochod, przepisy=(PIT_7_1,))
         else:
             if d.separacja:
                 # Przy separacji przepis nie mówi, któremu z rodziców doliczyć dochód, więc program nie dzieli go sam.
@@ -129,10 +131,10 @@ def dochody_dzieci(r: Rachunek, d: DaneDzieci) -> Obliczenie:
                     "Przy separacji dochodu dziecka nie dzieli się automatycznie po połowie.",
                     "Ustal, któremu z rodziców przysługuje dochód dziecka, i wpisz go u tej osoby.",
                     pole="separacja",
-                    przepisy=(PIT_6_3,),
+                    przepisy=(PIT_7_1, PIT_7_3),
                 )
             dwa = r.dana("dzielnik_polowy", "Dzielnik, połowa", Decimal(2), Jednostka.SZTUKI)
-            doliczenie = r.iloraz("doliczenie", "Dochód dziecka do doliczenia", dochod, dwa, (PIT_6_3,))
+            doliczenie = r.iloraz("doliczenie", "Dochód dziecka do doliczenia", dochod, dwa, (PIT_7_2,))
     return r.wynik(doliczenie)
 
 

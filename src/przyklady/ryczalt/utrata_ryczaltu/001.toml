@@ -1,0 +1,60 @@
+opis = "Czynności ze stosunku pracy po 15 maja 2027 r. wyłączają ryczałt od tego dnia."
+na_dzien = 2027-05-15
+brak = ["byla_rok_wczesniej", "tylko_energia_oze", "malzonek_na_skali"]
+
+[[pominiete]]
+pole = "czynnosci_ze_stosunku_pracy"
+powod = "Pole nie zmienia wyniku w tym przypadku."
+podstawy = [1, 2]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+przyczyna = "PRACODAWCA"
+dzien = 2027-05-15
+czynnosci_ze_stosunku_pracy = true
+
+[[rachunek]]
+krok = "przysluguje"
+dzialanie = "ustal"
+z = ["dane.przyczyna"]
+wynik = false
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "ogolne_od"
+dzialanie = "przyjmij"
+z = ["dane.dzien"]
+wynik = 2027-05-15
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "ogolne_do"
+dzialanie = "koniec_roku"
+z = ["dane.dzien"]
+wynik = 2027-12-31
+podstawy = [1, 2]
+
+[ustalenia]
+"przysluguje" = false
+"ogolne_od" = 2027-05-15
+"ogolne_do" = 2027-12-31
+
+[autor]
+sesja = "305-E25-RyczaltB"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 8 ust. 2"
+cytat = "Jeżeli podatnik prowadzący działalność samodzielnie lub w formie spółki, który wybrał opodatkowanie w formie ryczałtu od przychodów ewidencjonowanych, uzyska z tej działalności przychody ze sprzedaży towarów handlowych lub wyrobów lub ze świadczenia usług na rzecz byłego lub obecnego pracodawcy"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 8 ust. 2"
+cytat = "podatnik ten traci w roku podatkowym prawo do opodatkowania w formie ryczałtu od przychodów ewidencjonowanych i, poczynając od dnia uzyskania tego przychodu do końca roku podatkowego, opłaca podatek dochodowy na ogólnych zasadach."
+

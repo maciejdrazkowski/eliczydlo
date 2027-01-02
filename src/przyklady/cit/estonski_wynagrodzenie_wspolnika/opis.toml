@@ -1,0 +1,15 @@
+pytanie = "Ile wynosi dochód z tytułu wynagrodzenia wspólnika ponad limit: pięciokrotność średniego miesięcznego wynagrodzenia u podatnika albo przeciętnego wynagrodzenia w sektorze przedsiębiorstw?"
+dzien = "koniec_roku_podatkowego"
+
+[pola]
+rok_od = "pierwszy dzień roku podatkowego, w którym wypłacono wynagrodzenie"
+wyplacono = "wynagrodzenia i zasiłki tej osoby wypłacone w miesiącu"
+srednie_u_podatnika = "średnie miesięczne wynagrodzenie wypłacane przez podatnika za miesiąc poprzedni"
+
+[kwoty]
+dochod = "nadwyżka wypłaty ponad limit, nie mniej niż zero"
+
+[ustalenia]
+
+[odmowy]
+"cit.nie_podatnik" = "podatnik nie jest spółką na ryczałcie od dochodów spółek, więc nie ma tego dochodu"

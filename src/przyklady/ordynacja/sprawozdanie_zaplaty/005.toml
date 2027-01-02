@@ -25,3 +25,8 @@ podstawy = [1]
 [autor]
 sesja = "94-W5-PrzykladyA"
 dzien = 2027-01-02
+
+[[pominiete]]
+pole = "wylaczony"
+powod = "JDG nie składa sprawozdania, odmowa zapada przez formę, pole nie wchodzi do rachunku"
+podstawy = []

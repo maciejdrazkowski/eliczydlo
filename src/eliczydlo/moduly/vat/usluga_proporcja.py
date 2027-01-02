@@ -18,6 +18,10 @@ from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.transakcja import transakcja
 
 
+# Kody odmów zgłaszane w tym pliku. Brak proporcji za rok to odmowa usługi, bo zapis i związek zależą od zapisów.
+KODY_ODMOW: tuple[str, ...] = ("vat.tylko_czynny", "vat.brak_proporcji")
+
+
 def ostatni_dzien_czynnej(k: Kontekst, rok: int) -> date:
     # Proporcja za rok liczy się na ostatni dzień roku, w którym firma była czynnym podatnikiem VAT.
     czesci = sorted(k.firma.podziel(Okres.rok(rok)), key=lambda czesc: czesc.okno.od)

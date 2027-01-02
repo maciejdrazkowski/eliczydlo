@@ -1,0 +1,22 @@
+opis = "Punkt 154 zwalnia się do limitu w PIT."
+na_dzien = 2026-06-15
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+kod = "154"
+przychod = "1000.00"
+
+[odmowa]
+kod = "ryczalt.zwolnienie_do_limitu"
+pole = "kod"
+z = []
+podstawy = []
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

@@ -6,6 +6,7 @@ from datetime import date
 from typing import Never
 
 from eliczydlo.moduly.ordynacja import usluga_decyzja as usluga
+from eliczydlo.moduly.rdzen import usluga_osoby
 from eliczydlo.moduly.ordynacja.dane_decyzja import (
     DecyzjaNaLiscie,
     PokazDecyzje,
@@ -27,7 +28,9 @@ from eliczydlo.operacje.deklaracja import (
     WynikKarta,
     WynikLista,
 )
+from eliczydlo.silnik.firma import Forma
 from eliczydlo.silnik.kontekst import Kontekst
+from eliczydlo.silnik.wybor import Gdy
 
 _NAZWY_ZOBOWIAZANIA = tuple((zobowiazanie, usluga.etykieta_zobowiazania(zobowiazanie)) for zobowiazanie in Zobowiazanie67a)
 _NAZWY_RODZAJU = (
@@ -61,6 +64,13 @@ def _dzien_dodania(p: ZapiszDecyzje) -> date:
 
 def _bez_blokady(_: DecyzjaNaLiscie) -> str:
     return ""
+
+
+def _wybory_osob(k: Kontekst, _dzien: date) -> tuple[tuple[str, str], ...]:
+    # Wybór osoby firmy zamiast numeru z formularza. Pole pokazuje się tylko w spółce z o.o., a usługa sprawdza resztę.
+    return tuple(
+        (str(osoba.id), f"{osoba.imie} {osoba.nazwisko}") for osoba in usluga_osoby.osoby(k, None) if not osoba.wycofana
+    )
 
 
 # Bez jawnego typu mypy nie wnioskuje typu operacji, której R albo P zostaje Never.
@@ -126,7 +136,9 @@ OPERACJE_DECYZJI: tuple[OperacjaDecyzji, ...] = (
                 nazwa="osoba_id",
                 etykieta="Osoba jedynego wspólnika spółki z o.o.",
                 podpowiedz="Tylko przy składkach spółki z o.o.",
+                gdy=Gdy(forma=(Forma.SPOLKA_ZOO,)),
                 nieobowiazkowe=True,
+                wybory=_wybory_osob,
             ),
             PoleWejscia(nazwa="rodzaj", etykieta="Rodzaj ulgi", nazwy=_NAZWY_RODZAJU),
             PoleWejscia(nazwa="wniosek", etykieta="Dzień wniosku", nieobowiazkowe=True),

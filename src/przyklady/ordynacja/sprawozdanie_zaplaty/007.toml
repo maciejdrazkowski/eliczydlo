@@ -20,3 +20,13 @@ podstawy = []
 [autor]
 sesja = "94-W5-PrzykladyA"
 dzien = 2027-01-02
+
+[[pominiete]]
+pole = "na_liscie"
+powod = "odmowa zapada przed czytaniem danych, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "wylaczony"
+powod = "odmowa zapada przed czytaniem danych, pole nie wchodzi do rachunku"
+podstawy = []

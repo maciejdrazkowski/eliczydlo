@@ -1,0 +1,111 @@
+opis = "Spółka cywilna, jak 002: podstawa 2.01.2027, wniosek do 1.02.2027, dłużnik każdy wspólnik."
+na_dzien = 2027-01-02
+brak = ["utrata_zdolnosci", "dlugi", "majatek", "przewaga_od"]
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+najstarszy_termin = 2026-10-01
+
+[[fakt]]
+id = "opoznienie"
+klucz = "rdzen.niewyplacalnosc_opoznienie"
+wartosc = "3"
+czesc = "liczba"
+podstawy = [2]
+
+[[fakt]]
+id = "termin"
+klucz = "rdzen.termin_wniosku_o_upadlosc"
+wartosc = "30"
+czesc = "liczba"
+podstawy = [4]
+
+[[podstawa]]
+eli = "DU/2003/535"
+jednostka = "art. 11 ust. 1"
+cytat = "Dłużnik jest niewypłacalny, jeżeli utracił zdolność do wykonywania swoich wymagalnych zobowiązań pieniężnych."
+
+[[podstawa]]
+eli = "DU/2003/535"
+jednostka = "art. 11 ust. 1a"
+cytat = "Domniemywa się, że dłużnik utracił zdolność do wykonywania swoich wymagalnych zobowiązań pieniężnych, jeżeli opóźnienie w wykonaniu zobowiązań pieniężnych przekracza trzy miesiące."
+
+[[podstawa]]
+eli = "DU/2003/535"
+jednostka = "art. 11 ust. 2"
+cytat = "Dłużnik będący osobą prawną albo jednostką organizacyjną nieposiadającą osobowości prawnej, której odrębna ustawa przyznaje zdolność prawną, jest niewypłacalny także wtedy, gdy jego zobowiązania pieniężne przekraczają wartość jego majątku, a stan ten utrzymuje się przez okres przekraczający dwadzieścia cztery miesiące."
+
+[[podstawa]]
+eli = "DU/2003/535"
+jednostka = "art. 21 ust. 1"
+cytat = "Dłużnik jest obowiązany, niepóźniej niż w terminie trzydziestu dni od dnia, w którym wystąpiła podstawa do ogłoszenia upadłości, zgłosić w sądzie wniosek o ogłoszenie upadłości."
+
+[[podstawa]]
+eli = "DU/2003/535"
+jednostka = "art. 21 ust. 2"
+cytat = "obowiązek, o którym mowa w ust. 1, spoczywa na każdym, kto na podstawie ustawy, umowy spółki lub statutu ma prawo do prowadzenia spraw dłużnika i do jego reprezentowania, samodzielnie lub łącznie z innymi osobami."
+
+[[rachunek]]
+krok = "opoznienie_koniec"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.najstarszy_termin", "fakt.opoznienie"]
+wynik = 2027-01-01
+podstawy = [2]
+
+[[rachunek]]
+krok = "plynnosc_przekroczona"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["krok.opoznienie_koniec", "na_dzien"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [2]
+
+[[rachunek]]
+krok = "podstawa_od"
+dzialanie = "przesun:DNI"
+z = ["krok.opoznienie_koniec", "krok.jeden"]
+wynik = 2027-01-02
+podstawy = [2]
+
+[[rachunek]]
+krok = "rdzen.termin_wniosku_o_upadlosc"
+dzialanie = "przesun:DNI"
+z = ["krok.podstawa_od", "fakt.termin"]
+wynik = 2027-02-01
+podstawy = [4]
+
+[[rachunek]]
+krok = "niewyplacalny"
+dzialanie = "ustal"
+z = ["krok.plynnosc_przekroczona"]
+wynik = true
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "dluznik_kazdy_wspolnik"
+dzialanie = "ustal"
+z = ["krok.niewyplacalny"]
+wynik = true
+podstawy = [5]
+
+[ustalenia]
+niewyplacalny = true
+opoznienie_koniec = 2027-01-01
+podstawa_od = 2027-01-02
+"rdzen.termin_wniosku_o_upadlosc" = 2027-02-01
+dluznik_kazdy_wspolnik = true
+
+[autor]
+sesja = "307-E27-RdzenA"
+dzien = 2027-01-02

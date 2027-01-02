@@ -70,6 +70,7 @@ def _srodowisko(
         nakladki=tmp_path / "nakladki",
         ostrzezenia=tmp_path / "ostrzezenia",
         akty_kart=karty_doradcy.AKTY_KART,
+        jednostki=tmp_path / "karty_jednostki.toml",
         dzien=BIEG,
         przepisy=przepisy,
     )
@@ -158,8 +159,159 @@ def _cli(monkeypatch: pytest.MonkeyPatch, u: karty_doradcy.Ustawienia, kody: str
     monkeypatch.setattr(karty_doradcy, "KATALOG_KART", u.katalog_kart)
     monkeypatch.setattr(karty_doradcy, "NAKLADKI", u.nakladki)
     monkeypatch.setattr(karty_doradcy, "OSTRZEZENIA", u.ostrzezenia)
+    monkeypatch.setattr(karty_doradcy, "JEDNOSTKI_KART", u.jednostki)
     monkeypatch.setattr(zbior, "wczytaj", lambda *_: u.przepisy)
     return karty_doradcy.main(["--zrodlo", str(u.zrodlo), "--teksty", str(u.teksty), "--kody", kody])
+
+
+_ZAPIS_VAT = "art. 112b ust. 3 pkt 1, część wspólna"
+_POPRAWKA_VAT = (
+    '[[poprawka]]\neli = "DU/2004/535"\nzapis = "art. 112b ust. 3 pkt 1, część wspólna"\n'
+    'jednostka = "art. 112b ust. 3 pkt 1"\npowod = "Fikcyjny powód."\n'
+)
+
+
+def _karta_z_zapisem(u: karty_doradcy.Ustawienia, kod: str) -> None:
+    warianty = [_wariant("Fikcyjna droga", [f"VAT DU/2004/535 | {_ZAPIS_VAT} | {CYTAT}"])]
+    _karta(u, kod, _json(warianty=warianty), _nakladka())
+
+
+def test_suma_bez_pozycji_json_powstaje_i_drugi_bieg_nie_rusza_pliku(tmp_path: Path) -> None:
+    # Nakładka dodaje SUMA z dwóch pozycji JSON. Drugi bieg na tych samych danych nie zmienia pliku.
+    u = _srodowisko(tmp_path, _Przepisy({}), _teksty_z_cytatem())
+    wyliczenia = [{"co": "Kwota sprawy", "wzor": "", "dane": ""}, {"co": "Odsetki", "wzor": "", "dane": ""}]
+    dodatki = (
+        "\n[[liczenie]]\nnumer = 1\nnazwa = 'kwota'\nrodzaj = 'KWOTA_SPRAWY'\n"
+        "\n[[liczenie]]\nnumer = 2\nnazwa = 'odsetki'\n"
+        "\n[[liczenie]]\nnazwa = 'razem'\netykieta = 'Razem'\nrodzaj = 'SUMA'\nparametry = [['skladniki', 'kwota,odsetki']]\n"
+    )
+    _karta(u, "T01", _json(wyliczenia=wyliczenia), _nakladka(dodatki=dodatki))
+
+    raport = karty_doradcy.przetworz(u, ["T01"])
+
+    assert raport.karty_niezgodne == 0, raport.wiersze
+    razem = {"nazwa": "razem", "etykieta": "Razem", "rodzaj": "SUMA", "parametry": [["skladniki", "kwota,odsetki"]], "wzor": "", "dane": ""}
+    assert razem in _wczytana(u, "T01")["liczenie"]
+    plik = u.katalog_kart / "T01.toml"
+    pierwszy = plik.read_bytes()
+    znacznik = plik.stat().st_mtime_ns
+
+    raport = karty_doradcy.przetworz(u, ["T01"])
+
+    assert plik.read_bytes() == pierwszy
+    assert plik.stat().st_mtime_ns == znacznik
+    assert raport.karty_przeniesione == 1
+
+
+def test_suma_z_nieznana_pozycja_i_pozniejsza_pozycja_to_blad(tmp_path: Path) -> None:
+    u = _srodowisko(tmp_path, _Przepisy({}), _teksty_z_cytatem())
+    wyliczenia = [{"co": "Kwota sprawy", "wzor": "", "dane": ""}]
+    kwota = "\n[[liczenie]]\nnumer = 1\nnazwa = 'kwota'\nrodzaj = 'KWOTA_SPRAWY'\n"
+
+    nieznana = kwota + "\n[[liczenie]]\nnazwa = 'razem'\netykieta = 'Razem'\nrodzaj = 'SUMA'\nparametry = [['skladniki', 'kwota,nieistnieje']]\n"
+    _karta(u, "T01", _json(wyliczenia=wyliczenia), _nakladka(dodatki=nieznana))
+    raport = karty_doradcy.przetworz(u, ["T01"])
+    assert "BŁĄD T01: SUMA razem wskazuje pozycję nieistnieje, której nie ma wcześniej na karcie." in raport.wiersze
+    assert raport.karty_niezgodne == 1
+    assert not (u.katalog_kart / "T01.toml").exists()
+
+    # Suma wskazuje pozycję, która stoi dopiero za nią.
+    pozniej = kwota + (
+        "\n[[liczenie]]\nnazwa = 'razem'\netykieta = 'Razem'\nrodzaj = 'SUMA'\nparametry = [['skladniki', 'kwota,pozniej']]\n"
+        "\n[[liczenie]]\nnazwa = 'pozniej'\netykieta = 'Później'\nrodzaj = 'SUMA'\nparametry = [['skladniki', 'kwota']]\n"
+    )
+    _karta(u, "T01", _json(wyliczenia=wyliczenia), _nakladka(dodatki=pozniej))
+    raport = karty_doradcy.przetworz(u, ["T01"])
+    assert "BŁĄD T01: SUMA razem wskazuje pozycję pozniej, której nie ma wcześniej na karcie." in raport.wiersze
+    assert raport.karty_niezgodne == 1
+
+
+def test_liczenie_bez_pozycji_json_to_tylko_suma_z_nazwa_bez_numeru(tmp_path: Path) -> None:
+    u = _srodowisko(tmp_path, _Przepisy({}), _teksty_z_cytatem())
+
+    _karta(u, "T01", _json(), _nakladka(dodatki="\n[[liczenie]]\nnazwa = 'zwrot'\netykieta = 'Zwrot'\nrodzaj = 'KWOTA_SPRAWY'\n"))
+    raport = karty_doradcy.przetworz(u, ["T01"])
+    assert "BŁĄD T01: liczenie zwrot bez pozycji w JSON może być tylko SUMA, jest KWOTA_SPRAWY." in raport.wiersze
+    assert raport.karty_niezgodne == 1
+
+    obca = "\n[[liczenie]]\nnumer = 9\nnazwa = 'obca'\netykieta = 'Obca'\nrodzaj = 'SUMA'\nparametry = [['skladniki', 'x']]\n"
+    _karta(u, "T01", _json(), _nakladka(dodatki=obca))
+    raport = karty_doradcy.przetworz(u, ["T01"])
+    assert "BŁĄD T01: liczenie obca ma numer 9, którego nie ma w JSON." in raport.wiersze
+    assert raport.karty_niezgodne == 1
+
+
+def test_nazwa_liczenia_nie_powtarza_sie(tmp_path: Path) -> None:
+    u = _srodowisko(tmp_path, _Przepisy({}), _teksty_z_cytatem())
+    wyliczenia = [{"co": "Kwota sprawy", "wzor": "", "dane": ""}]
+    dodatki = (
+        "\n[[liczenie]]\nnumer = 1\nnazwa = 'kwota'\nrodzaj = 'KWOTA_SPRAWY'\n"
+        "\n[[liczenie]]\nnazwa = 'kwota'\netykieta = 'Druga'\nrodzaj = 'SUMA'\nparametry = [['skladniki', 'kwota']]\n"
+    )
+    _karta(u, "T01", _json(wyliczenia=wyliczenia), _nakladka(dodatki=dodatki))
+
+    raport = karty_doradcy.przetworz(u, ["T01"])
+
+    assert "BŁĄD T01: dwa liczenia o nazwie kwota." in raport.wiersze
+    assert raport.karty_niezgodne == 1
+
+
+def test_poprawka_jednostki_dziala_tylko_przy_tym_akcie_i_zapisie(tmp_path: Path) -> None:
+    u = _srodowisko(tmp_path, _Przepisy({}), _teksty_z_cytatem())
+    u.jednostki.write_text(_POPRAWKA_VAT, encoding="utf-8")
+    _karta_z_zapisem(u, "T01")
+
+    raport = karty_doradcy.przetworz(u, ["T01"])
+
+    assert raport.karty_niezgodne == 0, raport.wiersze
+    assert raport.poprawki_nieuzyte == 0
+    podstawy = _wczytana(u, "T01")["wyjscie"][0]["podstawa"]
+    assert [p["jednostka"] for p in podstawy] == ["art. 112b ust. 3 pkt 1"]
+
+
+def test_zapis_bez_poprawki_to_blad_karty(tmp_path: Path) -> None:
+    u = _srodowisko(tmp_path, _Przepisy({}), _teksty_z_cytatem())
+    _karta_z_zapisem(u, "T01")
+
+    raport = karty_doradcy.przetworz(u, ["T01"])
+
+    assert f"BŁĄD T01 w1: zapis jednostki '{_ZAPIS_VAT}' w akcie DU/2004/535 nie pasuje do gramatyki" in raport.wiersze
+    assert raport.karty_niezgodne == 1
+
+
+def test_poprawka_przy_innym_akcie_nie_dziala_i_jest_bledem_biegu(tmp_path: Path) -> None:
+    u = _srodowisko(tmp_path, _Przepisy({}), _teksty_z_cytatem())
+    u.jednostki.write_text(_POPRAWKA_VAT.replace("DU/2004/535", "DU/1992/86"), encoding="utf-8")
+    _karta_z_zapisem(u, "T01")
+
+    raport = karty_doradcy.przetworz(u, ["T01"])
+
+    assert raport.karty_niezgodne == 1
+    assert raport.poprawki_nieuzyte == 1
+    assert any(w.startswith("BŁĄD poprawka jednostki DU/1992/86") for w in raport.wiersze)
+
+
+def test_poprawka_nieuzyta_daje_kod_wyjscia_1(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    u = _srodowisko(tmp_path, _Przepisy({}), _teksty_z_cytatem())
+    u.jednostki.write_text(
+        '[[poprawka]]\neli = "DU/2004/535"\nzapis = "art. 1 ust. 1"\njednostka = "art. 1 ust. 2"\npowod = "Fikcyjny powód."\n',
+        encoding="utf-8",
+    )
+    _karta(u, "T01", _json(), _nakladka())
+
+    assert _cli(monkeypatch, u, "T01") == 1
+
+
+def test_poprawka_z_niepoprawna_jednostka_zatrzymuje_bieg(tmp_path: Path) -> None:
+    u = _srodowisko(tmp_path, _Przepisy({}), _teksty_z_cytatem())
+    u.jednostki.write_text(
+        '[[poprawka]]\neli = "DU/2004/535"\nzapis = "x"\njednostka = "to nie jest jednostka"\npowod = "Fikcyjny powód."\n',
+        encoding="utf-8",
+    )
+    _karta(u, "T01", _json(), _nakladka())
+
+    with pytest.raises(ValueError, match="poprawna jednostka nie przechodzi gramatyki"):
+        karty_doradcy.przetworz(u, ["T01"])
 
 
 def test_2_01_cytat_liczy_tylko_litery_i_cyfry(tmp_path: Path) -> None:

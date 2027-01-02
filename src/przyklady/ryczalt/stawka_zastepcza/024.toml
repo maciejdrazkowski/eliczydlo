@@ -1,0 +1,21 @@
+opis = "Spółka z o.o. na CIT: stawek ryczałtu nie liczy się."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "ZWOLNIONY"
+
+[dane]
+punkty = ["P5", "P7"]
+ewidencja_dla_kazdego_rodzaju = true
+
+[odmowa]
+kod = "ryczalt.spolka_zoo"
+z = []
+podstawy = []
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

@@ -1,0 +1,23 @@
+opis = "Pismo w e-US bez obowiązku konta i przy zgodzie BRAK: nie składa się go w e-US, bo użytkownik nie zgodził się na doręczenia na konto."
+na_dzien = 2027-01-04
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+zarejestrowano = 2027-01-04
+termin = 2027-01-04
+zgoda = "BRAK"
+obowiazek_konta = false
+
+[odmowa]
+kod = "ordynacja.e_us_brak_zgody"
+z = ["dane.zgoda", "dane.obowiazek_konta"]
+podstawy = []
+
+[autor]
+sesja = "322-E33-OrdB"
+dzien = 2027-01-02

@@ -1,0 +1,198 @@
+opis = "Z oświadczeniem z art. 81 ust. 2h liczy się przychód poprzedniego roku 45000 zł, a nie bieżący 90000 zł: pierwszy próg, składka 498,35 zł."
+na_dzien = 2026-05-31
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+zwolniony = false
+powod_zwolnienia = "brak zwolnienia"
+
+[dane.miesiac]
+od = 2026-05-01
+do = 2026-05-31
+
+[dane.biezace]
+przychody = "90000.00"
+zbycie = "0.00"
+zawieszenie = "0.00"
+miesiace_zwolnione = "0.00"
+bez_podatku = "0.00"
+skladki = "0.00"
+
+[dane.poprzedni_rok]
+przychody = "45000.00"
+zbycie = "0.00"
+zawieszenie = "0.00"
+miesiace_zwolnione = "0.00"
+bez_podatku = "0.00"
+skladki = "0.00"
+
+[[pominiete]]
+pole = "miesiac"
+powod = "Miesiąc składki wyznacza dzień odczytu stawki, przeciętnego wynagrodzenia i tabeli progów, nie wchodzi do kwot."
+podstawy = []
+
+[[pominiete]]
+pole = "zwolniony"
+powod = "Miesiąc nie jest zwolniony, więc gałąź zwolnienia się nie stosuje."
+podstawy = []
+
+[[pominiete]]
+pole = "powod_zwolnienia"
+powod = "Bez zwolnienia powód nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "biezace"
+powod = "Przy oświadczeniu z art. 81 ust. 2h liczy się przychód poprzedniego roku, bieżący nie wchodzi do rachunku."
+podstawy = []
+
+[[rachunek]]
+krok = "wylaczenia"
+dzialanie = "suma"
+z = ["dane.poprzedni_rok.zbycie", "dane.poprzedni_rok.zawieszenie", "dane.poprzedni_rok.miesiace_zwolnione", "dane.poprzedni_rok.bez_podatku", "dane.poprzedni_rok.skladki"]
+wynik = "0.00"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "przychod_po_wylaczeniach"
+dzialanie = "roznica"
+z = ["dane.poprzedni_rok.przychody", "krok.wylaczenia"]
+wynik = "45000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.poprzedni_rok.przychody"]
+wynik = "0.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "przychod_do_progow"
+dzialanie = "wieksza"
+z = ["krok.przychod_po_wylaczeniach", "krok.zero"]
+wynik = "45000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "rok_przychodu"
+dzialanie = "ustal"
+z = ["dane.poprzedni_rok.przychody"]
+wynik = "poprzedni"
+podstawy = [3]
+
+[[rachunek]]
+krok = "rdzen.przecietne_iv_kwartal"
+dzialanie = "przyjmij"
+z = ["fakt.przecietne"]
+wynik = "9228.64"
+podstawy = [4]
+
+[[rachunek]]
+krok = "zus.zdrowotna_ryczalt_progi/1/udzial"
+dzialanie = "przyjmij"
+z = ["fakt.udzial"]
+wynik = "0.6"
+podstawy = [5]
+
+[[rachunek]]
+krok = "podstawa_surowa"
+dzialanie = "iloczyn"
+z = ["krok.rdzen.przecietne_iv_kwartal", "krok.zus.zdrowotna_ryczalt_progi/1/udzial"]
+wynik = "5537.184"
+podstawy = [5]
+
+[[rachunek]]
+krok = "podstawa_zdrowotna"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.podstawa_surowa"]
+wynik = "5537.18"
+podstawy = [5]
+
+[[rachunek]]
+krok = "rdzen.zdrowotna_stawka"
+dzialanie = "przyjmij"
+z = ["fakt.stawka"]
+wynik = "0.09"
+podstawy = [6]
+
+[[rachunek]]
+krok = "skladka_surowa"
+dzialanie = "iloczyn"
+z = ["krok.podstawa_zdrowotna", "krok.rdzen.zdrowotna_stawka"]
+wynik = "498.3462"
+podstawy = [6]
+
+[[rachunek]]
+krok = "skladka_zdrowotna"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.skladka_surowa"]
+wynik = "498.35"
+podstawy = [6]
+
+[[fakt]]
+id = "przecietne"
+klucz = "rdzen.przecietne_iv_kwartal"
+wartosc = "9228.64"
+dzien = 2026-05-01
+podstawy = [4]
+
+[[fakt]]
+id = "udzial"
+klucz = "zus.zdrowotna_ryczalt_progi/1/udzial"
+wartosc = "0.6"
+podstawy = [5]
+
+[[fakt]]
+id = "stawka"
+klucz = "rdzen.zdrowotna_stawka"
+wartosc = "0.09"
+dzien = 2026-05-01
+podstawy = [6]
+
+[wynik]
+podstawa_zdrowotna = "5537.18"
+skladka_zdrowotna = "498.35"
+
+[ustalenia]
+rok_przychodu = "poprzedni"
+
+[[podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 81 ust. 2zd"
+cytat = "Ilekroć w ust. 2, 2b–2c, 2d–2f, 2g i 2h–2zc jest mowa o przychodach lub kosztach ich uzyskania"
+
+[[podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 81 ust. 2g"
+cytat = "Przychody, o których mowa w ust. 2e i 2f, są pomniejszane o kwoty opłaconych składek na ubezpieczenia emerytalne, rentowe, chorobowe i wypadkowe, jeżeli nie zostały zaliczone do kosztów uzyskania przychodów lub odliczone od dochodu, na podstawie ustawy z dnia 26 lipca 1991 r. o podatku dochodowym od osób fizycznych."
+
+[[podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 81 ust. 2h"
+cytat = "Ubezpieczony, o którym mowa w ust. 2f, który przez cały poprzedni rok kalendarzowy prowadził działalność gospodarczą, i przychody z tej działalności były opodatkowane na podstawie art. 27, art. 30c lub art. 30ca ustawy z dnia 26 lipca 1991 r. o podatku dochodowym od osób fizycznych lub ryczałtem od przychodów ewidencjonowanych zgodnie z przepisami ustawy z dnia 20 listopada 1998 r. o zryczałtowanym podatku dochodowym od niektórych przychodów osiąganych przez osoby fizyczne, może przy określaniu miesięcznej podstawy wymiaru składki na ubezpieczenie zdrowotne przyjąć kwotę przychodów uzyskanych w poprzednim roku kalendarzowym pomniejszoną o kwotę opłaconych w poprzednim roku kalendarzowym składek na ubezpieczenia emerytalne, rentowe, chorobowe i wypadkowe"
+
+[[podstawa]]
+eli = "MP/2026/117"
+jednostka = "poz. 117"
+cytat = "przeciętne miesięczne wynagrodzenie w sektorze przedsiębiorstw, włącznie z wypłatami z zysku, w czwartym kwartale w 2025 r. wyniosło 9228,64 zł."
+
+[[podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 81 ust. 2f"
+cytat = "Za każdy miesiąc podlegania ubezpieczeniu ubezpieczony, o którym mowa w ust. 2e, wpłaca składkę na ubezpieczenie zdrowotne od miesięcznej podstawy wymiaru składki na ubezpieczenie zdrowotne, którą stanowi:"
+
+[[podstawa]]
+eli = "DU/2004/2135"
+jednostka = "art. 79 ust. 1"
+cytat = "Składka na ubezpieczenie zdrowotne wynosi 9 % podstawy wymiaru składki, z zastrzeżeniem art. 79a, art. 80, art. 82 i art. 242."
+
+[autor]
+sesja = "269-E17-Zus-Zdrowotna"
+dzien = 2027-01-02

@@ -10,14 +10,22 @@ from eliczydlo.moduly.ryczalt.operacje_poprawki import (
     OperacjaPoprawy,
     OperacjaZmniejszenia,
 )
+from eliczydlo.moduly.ryczalt.operacje_sankcja import OPERACJE_SANKCJA, OperacjaSankcji
 from eliczydlo.moduly.ryczalt.operacje_zagranica import OPERACJE_ZAGRANICA, OperacjaZagranicy
 
 OPERACJE: tuple[
-    OperacjaOdliczen | OperacjaEwidencji | OperacjaZagranicy | OperacjaPoprawy | OperacjaZmniejszenia | OperacjaNabywcy,
+    OperacjaOdliczen
+    | OperacjaEwidencji
+    | OperacjaZagranicy
+    | OperacjaPoprawy
+    | OperacjaZmniejszenia
+    | OperacjaNabywcy
+    | OperacjaSankcji,
     ...,
 ] = (
     *OPERACJE_ODLICZENIA,
     *OPERACJE_EWIDENCJI,
     *OPERACJE_ZAGRANICA,
     *OPERACJE_POPRAWKI,
+    *OPERACJE_SANKCJA,
 )

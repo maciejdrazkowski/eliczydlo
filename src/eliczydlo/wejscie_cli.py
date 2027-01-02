@@ -180,6 +180,10 @@ def _ostrzez_znacznik(blad: Exception) -> None:
 
 def _nowy(argv: list[str]) -> int:
     # Import dopiero po wyborze, żeby nowy program nie ciągnął starego kodu.
+    if argv[:1] == ["zlecenie-ksiag"]:
+        from eliczydlo.przeniesienie.zlecenie import main as main_zlecenia
+
+        return main_zlecenia(argv[1:])
     from eliczydlo.operacje.cli import main as main_nowego
 
     return main_nowego(argv)

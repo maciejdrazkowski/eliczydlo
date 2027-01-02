@@ -1,19 +1,25 @@
-"""Ekran Nowe księgi: brak starej bazy, raport z różnicami i raport bez różnic.
+"""Ekran Nowe księgi: sprawdzenie, raport, podgląd i stan oczekiwania.
 
-Dane są fikcyjne. Odpowiedź operacji sprawdzenia podmienia się tam, gdzie test chce konkretny raport,
-a sam ekran, jego straż sesji i jego szablon działają prawdziwe.
+Dane są fikcyjne. Firma ma config w katalogu tymczasowym, a ekran, straż sesji i szablon działają prawdziwie.
+Operacja `odczytaj` jest podmieniana tam, gdzie test chce konkretny raport albo odmowę. Podgląd, raport i
+blokada idą z prawdziwych plików, które zostawia sprawdzenie.
 """
 
 from __future__ import annotations
 
+import hashlib
+import sqlite3
 from pathlib import Path
 from typing import cast
 
 import pytest
 from fastapi.testclient import TestClient
 
+from eliczydlo.operacje.blokada import zajmij, zwolnij
 from eliczydlo.przeniesienie.dowod import DowodTabeli, RoznicaKomorki, Suma
+from eliczydlo.przeniesienie.przelaczenie import BLOKADA_SPRAWDZENIA, NAZWA_PODGLADU, NAZWA_RAPORTU, katalog_przeniesienia
 from eliczydlo.przeniesienie.raport import Raport
+from eliczydlo.silnik.kodek import do_json
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.rejestr_firm import WpisFirmy, dopisz_firme
 from eliczydlo.silnik.zegar import Zegar
@@ -29,7 +35,12 @@ ADRES = "http://127.0.0.1:43127"
 KLUCZ_SESJI = "klucz-sesji-nowe-ksiegi"
 CSRF = "csrf-nowe-ksiegi"
 NAGLOWEK_ZRODLA = {"Origin": ADRES}
-ADRES_SPRAWDZ = f"/firmy/{NIP}/nowe-ksiegi/sprawdz"
+BAZA = f"/firmy/{NIP}/nowe-ksiegi"
+ADRES_SPRAWDZ = f"{BAZA}/sprawdz"
+ADRES_PODGLAD = f"{BAZA}/podglad"
+ADRES_RAPORT = f"{BAZA}/raport"
+ADRES_STAN = f"{BAZA}/stan"
+NAZWA_ZNACZNIKA = "eliczydlo.ksiegi.znacznik.json"
 
 
 def _ustawienia(katalog: Path) -> UstawieniaStrony:
@@ -43,11 +54,19 @@ def _ustawienia(katalog: Path) -> UstawieniaStrony:
     )
 
 
-def _firma(ust: UstawieniaStrony, katalog: Path) -> None:
-    config = (katalog / "firma" / "config.toml").resolve()
-    config.parent.mkdir(parents=True)
-    config.write_text(f'[firma]\nnip = "{NIP}"\nnazwa = "Firma Testowa"\n', encoding="utf-8")
+def _firma(ust: UstawieniaStrony, katalog: Path, *, stara: bool = True) -> Path:
+    """Zakłada firmę w `katalog/firma`. Baza `eliczydlo.db` istnieje tylko, gdy `stara` jest prawdą."""
+    firma = (katalog / "firma").resolve()
+    firma.mkdir(parents=True)
+    config = firma / "config.toml"
+    config.write_text(
+        f'[firma]\nnip = "{NIP}"\nnazwa = "Firma Testowa"\n\n[sciezki]\nbaza_danych = "eliczydlo.db"\n',
+        encoding="utf-8",
+    )
+    if stara:
+        (firma / "eliczydlo.db").write_bytes(b"")
     dopisz_firme(ust.rejestr, WpisFirmy(id=NIP, nazwa="Firma Testowa", config=config))
+    return firma
 
 
 def _klient(ust: UstawieniaStrony) -> TestClient:
@@ -85,11 +104,44 @@ def _raport(zgodny: bool, kontrole: tuple[Suma, ...], roznice: tuple[RoznicaKomo
     )
 
 
+def _zgodny() -> Raport:
+    return _raport(
+        zgodny=True,
+        kontrole=(Suma(nazwa="przychod", przed="1500.00", po="1500.00"), Suma(nazwa="vat", przed="345.00", po="345.00")),
+        roznice=(),
+    )
+
+
+def _zapisz_podglad(firma: Path) -> Path:
+    # Podgląd zostawia sprawdzenie obok starej bazy; tu ma dwie tabele fikcyjnej firmy
+    plik = firma / NAZWA_PODGLADU
+    polaczenie = sqlite3.connect(plik)
+    try:
+        polaczenie.execute("CREATE TABLE faktura (id INTEGER PRIMARY KEY, netto TEXT)")
+        polaczenie.execute("INSERT INTO faktura (netto) VALUES ('600.00'), ('600.00')")
+        polaczenie.execute("CREATE TABLE kontrahent (id INTEGER PRIMARY KEY, nazwa TEXT)")
+        polaczenie.commit()
+    finally:
+        polaczenie.close()
+    return plik
+
+
+def _zapisz_raport(firma: Path, raport: Raport) -> None:
+    # Raport zapisuje sprawdzenie w katalogu przeniesienia, a ekran tylko go czyta
+    katalog = katalog_przeniesienia(firma / "eliczydlo.db")
+    katalog.mkdir(parents=True, exist_ok=True)
+    (katalog / NAZWA_RAPORTU).write_text(do_json(raport), encoding="utf-8")
+
+
+def _skrot(plik: Path) -> str:
+    return hashlib.sha256(plik.read_bytes()).hexdigest()
+
+
 def test_brak_starej_bazy_pokazuje_odmowe_i_dotychczasowy_program(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ust = _ustawienia(tmp_path)
-    _firma(ust, tmp_path)
+    _firma(ust, tmp_path, stara=False)
     klient = _klient(ust)
 
     def brak_starej(*_args: object, **_kwargs: object) -> Raport:
@@ -123,23 +175,119 @@ def test_raport_z_roznicami_pokazuje_sumy_i_roznice(tmp_path: Path, monkeypatch:
     assert "300.00" in tekst
     assert "Otwórz dotychczasowy program" in tekst
     assert "Raport zgodny" not in tekst
+    assert 'name="skrot_raportu"' not in tekst
 
 
-def test_raport_bez_roznic_pokazuje_zgodnosc_bez_dotychczasowego_programu(
+def test_raport_bez_roznic_pokazuje_zgodnosc_i_skrot_do_zatwierdzenia(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ust = _ustawienia(tmp_path)
     _firma(ust, tmp_path)
     klient = _klient(ust)
-    raport = _raport(
-        zgodny=True,
-        kontrole=(Suma(nazwa="przychod", przed="1500.00", po="1500.00"), Suma(nazwa="vat", przed="345.00", po="345.00")),
-        roznice=(),
-    )
-    monkeypatch.setattr(nowe_ksiegi, "odczytaj", lambda *_a, **_k: raport)
+    monkeypatch.setattr(nowe_ksiegi, "odczytaj", lambda *_a, **_k: _zgodny())
     tekst = _sprawdz(klient)
     assert "Raport zgodny: sumy przed i po są takie same." in tekst
     assert "1500.00" in tekst
     assert "345.00" in tekst
     assert "Otwórz dotychczasowy program" not in tekst
     assert "Sumy po przeniesieniu nie zgadzają się" not in tekst
+    # Zgoda na raport idzie po skrócie, który użytkownik widział, więc pole nie może zniknąć z formularza
+    assert 'name="skrot_raportu" value="skrot-fikcyjny"' in tekst
+    assert f'action="{BAZA}/zatwierdz"' in tekst
+
+
+def test_podglad_pokazuje_tabele_i_nie_zmienia_pliku(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    firma = _firma(ust, tmp_path)
+    plik = _zapisz_podglad(firma)
+    przed = _skrot(plik)
+    klient = _klient(ust)
+    odpowiedz = klient.get(ADRES_PODGLAD)
+    assert odpowiedz.status_code == 200
+    tekst = odpowiedz.text
+    assert "Podgląd nowych ksiąg: tylko do odczytu." in tekst
+    assert "faktura" in tekst
+    assert "kontrahent" in tekst
+    # Podgląd czyta się tylko do odczytu, więc bajty pliku zostają te same
+    assert _skrot(plik) == przed
+
+
+def test_podglad_bez_pliku_to_odmowa(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    _firma(ust, tmp_path)
+    klient = _klient(ust)
+    odpowiedz = klient.get(ADRES_PODGLAD)
+    assert odpowiedz.status_code == 409
+    assert "Nie ma podglądu nowych ksiąg." in odpowiedz.text
+
+
+def test_zapis_podgladu_dostaje_409(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    firma = _firma(ust, tmp_path)
+    plik = _zapisz_podglad(firma)
+    przed = _skrot(plik)
+    klient = _klient(ust)
+    odpowiedz = klient.post(ADRES_PODGLAD, data={"csrf": CSRF}, headers=NAGLOWEK_ZRODLA)
+    assert odpowiedz.status_code == 409
+    assert "Podgląd nowych ksiąg jest tylko do odczytu." in odpowiedz.text
+    assert _skrot(plik) == przed
+
+
+def test_raport_zapisany_pokazuje_zgodnosc_bez_uruchamiania_sprawdzenia(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ust = _ustawienia(tmp_path)
+    firma = _firma(ust, tmp_path)
+    _zapisz_raport(firma, _zgodny())
+
+    def zakaz(*_args: object, **_kwargs: object) -> Raport:
+        raise AssertionError("GET raportu nie może uruchamiać sprawdzenia")
+
+    monkeypatch.setattr(nowe_ksiegi, "odczytaj", zakaz)
+    klient = _klient(ust)
+    odpowiedz = klient.get(ADRES_RAPORT)
+    assert odpowiedz.status_code == 200
+    assert "Raport zgodny: sumy przed i po są takie same." in odpowiedz.text
+    assert 'name="skrot_raportu" value="skrot-fikcyjny"' in odpowiedz.text
+
+
+def test_raport_bez_zapisu_to_odmowa(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    _firma(ust, tmp_path)
+    klient = _klient(ust)
+    odpowiedz = klient.get(ADRES_RAPORT)
+    assert odpowiedz.status_code == 409
+    assert "Nie ma raportu sprawdzenia tej firmy." in odpowiedz.text
+
+
+def test_stan_przy_trzymanej_blokadzie_pokazuje_oczekiwanie(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    firma = _firma(ust, tmp_path)
+    blokada = zajmij(firma / "eliczydlo.db", BLOKADA_SPRAWDZENIA)
+    assert blokada is not None
+    try:
+        klient = _klient(ust)
+        tekst = klient.get(ADRES_STAN).text
+        assert "Sprawdzenie tej firmy trwa w innym procesie." in tekst
+    finally:
+        zwolnij(blokada)
+
+
+def test_stan_bez_blokady_i_raportu_pokazuje_start(tmp_path: Path) -> None:
+    ust = _ustawienia(tmp_path)
+    _firma(ust, tmp_path)
+    klient = _klient(ust)
+    tekst = klient.get(ADRES_STAN).text
+    assert "Sprawdzenie zbuduje nowe księgi" in tekst
+
+
+def test_firma_zagubiona_przekierowuje_na_awarie_bez_podgladu(tmp_path: Path) -> None:
+    # Znacznik, którego nie da się odczytać, to ślad przełączenia, więc firma jest ZAGUBIONA
+    ust = _ustawienia(tmp_path)
+    firma = _firma(ust, tmp_path, stara=False)
+    (firma / NAZWA_ZNACZNIKA).write_text("{nieczytelne", encoding="utf-8")
+    klient = _klient(ust)
+    for adres in (BAZA, ADRES_PODGLAD, ADRES_RAPORT, ADRES_STAN):
+        odpowiedz = klient.get(adres)
+        assert odpowiedz.status_code == 303, adres
+        assert odpowiedz.headers["location"] == f"/firmy/{NIP}/awaria", adres

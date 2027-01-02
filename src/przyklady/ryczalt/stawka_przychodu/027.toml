@@ -29,7 +29,7 @@ opodatkowanie = "RYCZALT"
 vat = "ZWOLNIONY"
 
 [dane]
-punkt = "2b"
+punkt = "P2B"
 zrodlo = "dzialalnosc"
 przychod = "100.00"
 powiazany = false

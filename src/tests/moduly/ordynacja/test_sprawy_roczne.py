@@ -72,11 +72,12 @@ def _brak(k: Kontekst, rok: int) -> tuple[SprawaRoczna, ...]:
 
 
 def _zrodla(monkeypatch: pytest.MonkeyPatch, zrodla: dict[str, ZRODLO]) -> None:
-    # Źródła podmienia się zamiast importu modułów tematycznych, bo one powstają w innych krokach.
+    # Źródła podmienia się zamiast importu modułów tematycznych. Lista odpytywanych źródeł to te podmienione, w tej kolejności.
     def _wybierz(modul: str) -> ZRODLO:
         return zrodla.get(modul, _brak)
 
     monkeypatch.setattr(usluga_sprawy_roczne, "_zrodlo", _wybierz)
+    monkeypatch.setattr(usluga_sprawy_roczne, "ZRODLA_ROCZNE", tuple(zrodla))
 
 
 def _sprawa(
@@ -380,8 +381,11 @@ def test_nieznane_zrodlo_to_blad_programu() -> None:
         usluga_sprawy_roczne._zrodlo("nieznany")
 
 
-def test_zrodla_zgodne_z_krokiem() -> None:
-    assert usluga_sprawy_roczne.ZRODLA_ROCZNE == ("ksiegi", "kpir", "ryczalt", "pit", "cit", "place")
+def test_zrodla_maja_gotowa_usluge() -> None:
+    # Brakujący moduł na liście rzuca ImportError poza blokiem odmowy i zrywa całą listę, więc na liście są tylko gotowe.
+    katalog_modulow = Path(usluga_sprawy_roczne.__file__).parents[1]
+    for modul in usluga_sprawy_roczne.ZRODLA_ROCZNE:
+        assert (katalog_modulow / modul / "usluga_sprawy_roczne.py").is_file()
 
 
 def test_grupy_w_kolejnosci_z_opisu() -> None:
@@ -401,7 +405,7 @@ def test_kody_odmow_sa_w_rejestrze_ordynacji() -> None:
     assert usluga_sprawy_roczne.KOD_MODUL_BLAD in usluga_terminy.KODY_ODMOW
 
 
-@pytest.mark.parametrize("modul", ["ksiegi", "kpir", "ryczalt", "pit", "cit", "place"])
+@pytest.mark.parametrize("modul", usluga_sprawy_roczne.ZRODLA_ROCZNE)
 @pytest.mark.parametrize("najpierw_ordynacja", [True, False])
 def test_modul_tematyczny_importuje_sie_bez_cyklu(modul: str, najpierw_ordynacja: bool) -> None:
     ordynacja = "import eliczydlo.moduly.ordynacja.usluga_sprawy_roczne"

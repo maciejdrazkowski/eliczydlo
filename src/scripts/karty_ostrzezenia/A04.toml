@@ -1,0 +1,13 @@
+[[wpis]]
+pole = "mity"
+numer = 1
+poczatek = "Zarząd nie odpowiada za zaliczki spółki."
+podstawa = [
+  "Ordynacja | art. 116 § 1 | odpowiadają solidarnie całym swoim majątkiem członkowie jej zarządu, jeżeli egzekucja z majątku spółki okazała się w całości lub w części bezskuteczna",
+]
+
+[[wpis]]
+pole = "poza_skala"
+numer = 3
+poczatek = "Antydatowana uchwała lub umowa pożyczki "
+bez_przepisu = "Rada praktyczna, nie wynika z przepisu."

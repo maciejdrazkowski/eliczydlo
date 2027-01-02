@@ -1,0 +1,28 @@
+opis = "Pismo w e-US bez obowiązku konta, zgoda OD_TEGO_DNIA, złożone w ostatnim dniu terminu: w terminie."
+na_dzien = 2027-01-04
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+zarejestrowano = 2027-01-04
+termin = 2027-01-04
+zgoda = "OD_TEGO_DNIA"
+obowiazek_konta = false
+
+[[rachunek]]
+krok = "w_terminie"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.zarejestrowano", "dane.termin"]
+wynik = true
+podstawy = []
+
+[ustalenia]
+w_terminie = true
+
+[autor]
+sesja = "322-E33-OrdB"
+dzien = 2027-01-02

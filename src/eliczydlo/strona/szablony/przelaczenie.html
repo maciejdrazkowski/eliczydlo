@@ -1,0 +1,9 @@
+{% extends "baza.html" %}
+{% from "skladniki.html" import potwierdzenie, odsylacz with context %}
+{% block tytul %}Nowe księgi{% endblock %}
+{% block tresc %}
+{% if e.potwierdzenie %}
+{{ potwierdzenie(e.potwierdzenie) }}
+{% endif %}
+{% if e.adres_ekran %}{{ odsylacz("Wróć do Nowe księgi", e.adres_ekran) }}{% endif %}
+{% endblock %}

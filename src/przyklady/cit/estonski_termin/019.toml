@@ -1,0 +1,29 @@
+opis = "Miesięczny ryczałt od wypłaty z 17.03.2026, jeden dzień przed przepisem: program nie zna terminu na ten dzień i odmawia."
+na_dzien = 2026-03-17
+brak = ["zdarzenie_przyspieszajace"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "MIESIECZNY"
+zdarzenie = 2026-03-17
+
+[[rachunek]]
+krok = "rodzaj"
+dzialanie = "przyjmij"
+z = ["dane.rodzaj"]
+wynik = "MIESIECZNY"
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["dane.zdarzenie"]
+podstawy = []
+
+[autor]
+sesja = "300-E20-CitEst1"
+dzien = 2027-01-02

@@ -1,0 +1,60 @@
+opis = "Informacja o wspólniku, który nie złożył oświadczenia: 30 dni od terminu 31.01.2027 to 2.03.2027, wtorek, więc bez przesunięcia."
+na_dzien = 2027-01-31
+brak = ["zdarzenie_przyspieszajace"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "INFORMACJA_O_WSPOLNIKU"
+zdarzenie = 2027-01-31
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28s ust. 4"
+cytat = "w terminie 30 dni od dnia upływu terminu na jego wykonanie"
+tekst = "DU-1992-86.tj-2026-554.txt:3924"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+tekst = "DU-1997-926.tj-2026-622.txt:154"
+
+[[fakt]]
+id = "liczba"
+klucz = "cit.estonski_termin_informacji_o_wspolniku"
+czesc = "liczba"
+wartosc = "30"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rodzaj"
+dzialanie = "przyjmij"
+z = ["dane.rodzaj"]
+wynik = "INFORMACJA_O_WSPOLNIKU"
+podstawy = []
+
+[[rachunek]]
+krok = "termin_ustawowy"
+dzialanie = "przesun:DNI"
+z = ["dane.zdarzenie", "fakt.liczba"]
+wynik = 2027-03-02
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_ustawowy"]
+wynik = 2027-03-02
+podstawy = [2]
+
+[ustalenia]
+termin = 2027-03-02
+
+[autor]
+sesja = "300-E20-CitEst1"
+dzien = 2027-01-02

@@ -1,0 +1,43 @@
+opis = "Najwyżej przychód części: narastająco 85 528, część 85 527,99, zwolnienie 85 527,99."
+na_dzien = 2026-01-31
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+zwolnione_narastajaco = "85528.00"
+zwolnione_wczesniej = "0.00"
+wagi = ["85527.99"]
+
+[dane.okres]
+od = 2026-01-01
+do = 2026-01-31
+
+[[dane.czesci]]
+kod = "D_170"
+zrodlo = "DZIALALNOSC"
+stawka = "0.17"
+przychod = "85527.99"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 44"
+cytat = "nie może w roku podatkowym przekroczyć kwoty 85 528 zł"
+
+[[rachunek]]
+krok = "roznica_okresu"
+dzialanie = "roznica"
+z = ["dane.zwolnione_narastajaco", "dane.zwolnione_wczesniej"]
+wynik = "85528.00"
+podstawy = []
+
+[wynik]
+"zwolnione" = "85527.99"
+"po_zwolnieniu.D_170" = "0.00"
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

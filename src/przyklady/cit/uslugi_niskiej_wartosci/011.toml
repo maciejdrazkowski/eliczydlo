@@ -9,6 +9,7 @@ opodatkowanie = "CIT"
 vat = "CZYNNY"
 
 [dane]
+rok = "2026"
 nabycie = true
 narzut = "0.05"
 metoda_dopuszczalna = true

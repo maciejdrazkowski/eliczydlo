@@ -1,0 +1,60 @@
+opis = "Kupno i sprzedaż wartości dewizowych bez przychodu w roku poprzednim: od dnia przychodu."
+na_dzien = 2027-03-03
+brak = ["tylko_energia_oze", "malzonek_na_skali", "czynnosci_ze_stosunku_pracy"]
+
+[[pominiete]]
+pole = "byla_rok_wczesniej"
+powod = "Pole nie zmienia wyniku w tym przypadku."
+podstawy = [1, 2]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+przyczyna = "WARTOSCI_DEWIZOWE"
+dzien = 2027-03-03
+byla_rok_wczesniej = false
+
+[[rachunek]]
+krok = "przysluguje"
+dzialanie = "ustal"
+z = ["dane.przyczyna"]
+wynik = false
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "ogolne_od"
+dzialanie = "przyjmij"
+z = ["dane.dzien"]
+wynik = 2027-03-03
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "ogolne_do"
+dzialanie = "koniec_roku"
+z = ["dane.dzien"]
+wynik = 2027-12-31
+podstawy = [1, 2]
+
+[ustalenia]
+"przysluguje" = false
+"ogolne_od" = 2027-03-03
+"ogolne_do" = 2027-12-31
+
+[autor]
+sesja = "305-E25-RyczaltB"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 8 ust. 1 pkt 3 lit. c"
+cytat = "c) działalności w zakresie kupna i sprzedaży wartości dewizowych,"
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 8 ust. 3"
+cytat = "Jeżeli podatnik w roku poprzedzającym rok podatkowy nie uzyskał przychodu z działalności, o której mowa w ust. 1 pkt 3 i 4, traci w roku podatkowym prawo do opodatkowania w formie ryczałtu od przychodów ewidencjonowanych z dniem uzyskania przychodów z tych rodzajów działalności"
+

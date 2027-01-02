@@ -15,17 +15,17 @@ dobrowolnie = true
 dzien = 2026-12-01
 
 [[podstawa]]
-eli = "DU/2026/1311"
+eli = "DU/1966/151"
 jednostka = "art. 64 § 5"
 cytat = "w wysokości 5 % uzyskanych w ten sposób środków pieniężnych"
 
 [[podstawa]]
-eli = "DU/2026/1311"
+eli = "DU/1966/151"
 jednostka = "art. 64 § 5"
 cytat = "Maksymalna wysokość opłaty egzekucyjnej wynosi 20 000 zł odrębnie dla każdego tytułu wykonawczego"
 
 [[podstawa]]
-eli = "DU/2026/1311"
+eli = "DU/1966/151"
 jednostka = "art. 64 § 1"
 cytat = "Opłata manipulacyjna wynosi 40 zł, a w przypadku wszczęcia egzekucji administracyjnej opłata ulega podwyższeniu i wynosi 100 zł"
 
@@ -95,9 +95,19 @@ oplata_egzekucyjna = "510.80"
 razem = "610.80"
 
 [ustalenia]
-uwaga.wydatki = "Nie doliczono wydatków egzekucyjnych ani opłat za protokoły."
-uwaga.czesciowa = "Gdy część wyegzekwowano, a część zapłacono, limit liczy się według art. 64 § 5a, czego tu nie policzono."
+"uwaga.wydatki" = "Nie doliczono wydatków egzekucyjnych ani opłat za protokoły."
+"uwaga.czesciowa" = "Gdy część wyegzekwowano, a część zapłacono, limit liczy się według art. 64 § 5a, czego tu nie policzono."
 
 [autor]
 sesja = "94-W5-PrzykladyA"
 dzien = 2027-01-02
+
+[[pominiete]]
+pole = "dobrowolnie"
+powod = "wybiera stawkę egzekucyjną, do rachunku nie wchodzi jako kwota"
+podstawy = []
+
+[[pominiete]]
+pole = "dzien"
+powod = "dzień wyegzekwowania wyznacza przepisy, do rachunku nie wchodzi jako kwota"
+podstawy = []

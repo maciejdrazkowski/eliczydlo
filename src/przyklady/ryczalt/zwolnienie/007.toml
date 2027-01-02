@@ -1,0 +1,50 @@
+opis = "Senior w czerwcu: zwolnienie tylko z przychodów po urodzinach (6 000 z 10 000)."
+na_dzien = 2026-06-30
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+zwolnione_narastajaco = "6000.00"
+zwolnione_wczesniej = "0.00"
+wagi = ["6000.00", "0.00"]
+
+[dane.okres]
+od = 2026-06-01
+do = 2026-06-30
+
+[[dane.czesci]]
+kod = "D_85"
+zrodlo = "DZIALALNOSC"
+stawka = "0.085"
+przychod = "10000.00"
+
+[[dane.czesci]]
+kod = "D_170"
+zrodlo = "DZIALALNOSC"
+stawka = "0.17"
+przychod = "2000.00"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 21 ust. 44"
+cytat = "nie może w roku podatkowym przekroczyć kwoty 85 528 zł"
+
+[[rachunek]]
+krok = "roznica_okresu"
+dzialanie = "roznica"
+z = ["dane.zwolnione_narastajaco", "dane.zwolnione_wczesniej"]
+wynik = "6000.00"
+podstawy = []
+
+[wynik]
+"zwolnione" = "6000.00"
+"po_zwolnieniu.D_85" = "4000.00"
+"po_zwolnieniu.D_170" = "2000.00"
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

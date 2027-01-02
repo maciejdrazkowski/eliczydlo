@@ -1,0 +1,73 @@
+opis = "Rozdysponowanie dochodu w 2027 r. bez zdarzenia przyspieszającego: termin do końca trzeciego miesiąca 2028 r., czyli 31.03.2028."
+na_dzien = 2027-12-31
+brak = ["zdarzenie_przyspieszajace"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "ROZDYSPONOWANIE"
+zdarzenie = 2027-12-31
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28t ust. 1 pkt 2"
+cytat = "do końca trzeciego miesiąca roku podatkowego następującego po roku, w którym dokonano w całości lub w części wypłaty tego dochodu"
+tekst = "DU-1992-86.tj-2026-554.txt:3932"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28r ust. 3"
+cytat = "do końca trzeciego miesiąca roku podatkowego następującego po roku, w którym ta dyspozycja została dokonana"
+tekst = "DU-1992-86.tj-2026-554.txt:3919"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+tekst = "DU-1997-926.tj-2026-622.txt:154"
+
+[[fakt]]
+id = "miesiecy"
+klucz = "cit.estonski_termin_rozdysponowania"
+czesc = "miesiecy_po"
+wartosc = "3"
+podstawy = [1, 2]
+
+[[fakt]]
+id = "dzien"
+klucz = "cit.estonski_termin_rozdysponowania"
+czesc = "dzien"
+wartosc = "31"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "rodzaj"
+dzialanie = "przyjmij"
+z = ["dane.rodzaj"]
+wynik = "ROZDYSPONOWANIE"
+podstawy = []
+
+[[rachunek]]
+krok = "termin_ustawowy"
+dzialanie = "dzien_miesiaca"
+z = ["dane.zdarzenie", "fakt.miesiecy", "fakt.dzien"]
+wynik = 2028-03-31
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "termin"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_ustawowy"]
+wynik = 2028-03-31
+podstawy = [3]
+
+[ustalenia]
+termin = 2028-03-31
+
+[autor]
+sesja = "300-E20-CitEst1"
+dzien = 2027-01-02

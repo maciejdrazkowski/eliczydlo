@@ -1,0 +1,15 @@
+pytanie = "Ile z wpłat na ratę raty rozłożonego podatku zalicza się na należność, a ile raty zostaje do zapłaty? Należność raty to kwota raty bez odsetek za zwłokę, a wpłata idzie na nią w tej samej proporcji."
+dzien = "dzien_zdarzenia"
+
+[pola]
+kwota = "kwota raty w złotych, razem z odsetkami"
+w_tym_odsetki = "odsetki za zwłokę zawarte w racie, w złotych"
+zaplacono = "suma czynnych wpłat na ratę, w złotych"
+
+[kwoty]
+naleznosc_raty = "należność raty: kwota raty bez odsetek"
+naleznosc_zaplacona = "część wpłat raty zaliczona na należność, do grosza od połowy i nie więcej niż należność raty"
+
+[ustalenia]
+
+[odmowy]

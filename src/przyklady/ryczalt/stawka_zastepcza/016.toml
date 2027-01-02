@@ -1,0 +1,45 @@
+opis = "Punkty 5 i 6 od 1.01.2027: nadal 8,5 %."
+na_dzien = 2027-01-01
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+punkty = ["P5", "P6"]
+ewidencja_dla_kazdego_rodzaju = true
+
+[[fakt]]
+id = "k_inne"
+klucz = "ryczalt.stawka_zastepcza/inne/stawka"
+wartosc = "0.085"
+podstawy = [1, 2]
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 3"
+cytat = "wynosi 8,5 % przychodów, z tym że"
+
+[[podstawa]]
+eli = "DU/2026/1585"
+jednostka = "art. 3 pkt 3 lit. b"
+cytat = "ust. 1 pkt 4, ryczałt wynosi 15 %"
+
+[[rachunek]]
+krok = "stawka"
+dzialanie = "wieksza"
+z = ["fakt.k_inne"]
+wynik = "0.085"
+podstawy = [1]
+
+[wynik]
+stawka = "0.085"
+
+[ustalenia]
+kilka_stawek = false
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

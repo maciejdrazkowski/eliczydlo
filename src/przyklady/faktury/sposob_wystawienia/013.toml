@@ -1,6 +1,7 @@
 opis = "1 lutego 2026: paragon uznany za fakturę wyłączony z limitu z art. 145n, więc wolno go wystawić poza KSeF; sprzedaż z 2024 r. nie jest potrzebna."
 na_dzien = 2026-02-01
 
+brak = ["sprzedaz_2024"]
 [cechy]
 forma = "JDG"
 ksiega = "KPIR"
@@ -16,7 +17,6 @@ ostatni_dzien = false
 wczesniej_poza_ksef = "0"
 utracone_prawo = false
 brutto = "1000"
-brak = ["sprzedaz_2024"]
 
 [[pominiete]]
 pole = "wdt_nabywca_z_vat_ue"
@@ -38,13 +38,13 @@ pole = "brutto"
 powod = "wyjątek z art. 145n działa przed limitami, do rachunku nie wchodzi"
 podstawy = []
 
-[[fakt]]
+[[okres]]
 id = "obowiazek"
 klucz = "faktury.obowiazek_ksef"
 wartosc = true
 podstawy = [1]
 
-[[fakt]]
+[[okres]]
 id = "poza_145n"
 klucz = "faktury.poza_ksef_145n"
 wartosc = true
@@ -73,14 +73,14 @@ cytat = "Podatnik obowiązany do wystawiania faktur ustrukturyzowanych może wys
 [[rachunek]]
 krok = "obowiazek"
 dzialanie = "ustal"
-z = ["dane.wylaczenie", "dane.stan_ksef", "dane.dokument_kasowy", "fakt.poza_145n"]
+z = ["dane.wylaczenie", "dane.stan_ksef", "dane.dokument_kasowy", "okres.poza_145n"]
 wynik = false
 podstawy = [1, 2]
 
 [[rachunek]]
 krok = "mozna_poza_ksef"
 dzialanie = "ustal"
-z = ["dane.dokument_kasowy", "fakt.poza_145n"]
+z = ["dane.dokument_kasowy", "okres.poza_145n"]
 wynik = true
 podstawy = [2, 3]
 
@@ -97,6 +97,20 @@ dzialanie = "ustal"
 z = ["dane.stan_ksef"]
 wynik = true
 podstawy = [4]
+
+[[rachunek]]
+krok = "faktury.obowiazek_ksef"
+dzialanie = "przyjmij"
+z = ["okres.obowiazek"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "faktury.poza_ksef_145n"
+dzialanie = "przyjmij"
+z = ["okres.poza_145n"]
+wynik = true
+podstawy = [2]
 
 [ustalenia]
 "faktury.obowiazek_ksef" = true

@@ -1,0 +1,29 @@
+pytanie = "Czy ryczałt od przychodów ewidencjonowanych przysługuje po zmianie okoliczności i od kiedy podatnik płaci podatek na ogólnych zasadach?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+"przyczyna" = "Przyczyna utraty ryczałtu, z wyliczenia przyczyn"
+"dzien" = "Dzień uzyskania przychodu z tej przyczyny albo dzień podjęcia zmienionej działalności"
+"byla_rok_wczesniej" = "Czy w roku poprzednim był przychód z tej działalności"
+"tylko_energia_oze" = "Czy wytwarzana jest wyłącznie energia z odnawialnych źródeł"
+"malzonek_na_skali" = "Czy małżonek przed zmianą płacił z tej działalności podatek według skali"
+"czynnosci_ze_stosunku_pracy" = "Czy czynności wykonuje się w ramach stosunku pracy"
+
+[kwoty]
+
+[ustalenia]
+"przysluguje" = "Ryczałt nadal przysługuje"
+"ogolne_od" = "Skala podatkowa od dnia"
+"ogolne_do" = "Skala podatkowa do dnia"
+
+[odmowy]
+"ryczalt.brak_odpowiedzi" = "Brakuje odpowiedzi potrzebnej do ustalenia utraty ryczałtu"
+"ryczalt.inna_forma" = "Podatnik nie jest w ryczałcie, bo rozlicza się na skali albo liniowo"
+"ryczalt.spolka_zoo" = "Spółka z o.o. na CIT, ryczałt nie dotyczy tej formy"
+"ryczalt.u_wspolnika" = "Wspólnik spółki cywilnej z opodatkowaniem U_WSPOLNIKOW, ryczałt liczy się u spółki"
+
+[[watpliwosc]]
+pole = "ustalenia.przysluguje"
+jednostka = "art. 8 ust. 1 pkt 5"
+opis = "Przepis mówi „na ogólnych zasadach”. Przyjęto, że to skala podatkowa, a nie podatek liniowy."
+

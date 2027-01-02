@@ -1,0 +1,64 @@
+opis = "Punkty 1, 2, 2a, 2b i 3 w 2026 r.: najwyższa to 17 %."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+punkty = ["P1", "P2", "P2A", "P2B", "P3"]
+ewidencja_dla_kazdego_rodzaju = true
+
+[[fakt]]
+id = "k_1"
+klucz = "ryczalt.stawka_zastepcza/1/stawka"
+wartosc = "0.17"
+podstawy = [1]
+
+[[fakt]]
+id = "k_2"
+klucz = "ryczalt.stawka_zastepcza/2/stawka"
+wartosc = "0.15"
+podstawy = [1]
+
+[[fakt]]
+id = "k_2a"
+klucz = "ryczalt.stawka_zastepcza/2a/stawka"
+wartosc = "0.14"
+podstawy = [1]
+
+[[fakt]]
+id = "k_2b"
+klucz = "ryczalt.stawka_zastepcza/2b/stawka"
+wartosc = "0.12"
+podstawy = [1]
+
+[[fakt]]
+id = "k_3"
+klucz = "ryczalt.stawka_zastepcza/3/stawka"
+wartosc = "0.10"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 3"
+cytat = "wynosi 8,5 % przychodów, z tym że"
+
+[[rachunek]]
+krok = "stawka"
+dzialanie = "wieksza"
+z = ["fakt.k_1", "fakt.k_2", "fakt.k_2a", "fakt.k_2b", "fakt.k_3"]
+wynik = "0.17"
+podstawy = [1]
+
+[wynik]
+stawka = "0.17"
+
+[ustalenia]
+kilka_stawek = true
+
+[autor]
+sesja = "306-E26-RyczaltC"
+dzien = 2027-01-02

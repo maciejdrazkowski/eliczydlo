@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 from eliczydlo.moduly.rdzen.baza import ostatnia_kopia, wpis_kopii
-from eliczydlo.moduly.rdzen.baza_kopie import wysylki_celow, zrzuty_udane
+from eliczydlo.moduly.rdzen.baza_kopie import wysylki_celow, zamiary_bez_wyniku, zrzuty_udane
 from eliczydlo.moduly.rdzen.dane import RodzajKopii, WpisKopii, WynikWysylkiKopii, WyslijKopie
 from eliczydlo.moduly.rdzen.dane_kopie import PokazKopie, StanKopii, WierszKopii
 from eliczydlo.moduly.rdzen.dane_wysylka_plikow import PodgladWysylki, WynikWysylkiPlikow, WyslijKopiePotwierdzona
@@ -29,6 +29,7 @@ _BRAK_CELU = "W config.toml nie ma celu wysyłki."
 _BRAK_NA_DYSKU = "Tej kopii nie ma już na dysku."
 _BRAK_WPISU = "Ta kopia nie ma wpisu w księgach."
 _WYSLANA = "Ta kopia jest już wysłana."
+_PRZERWANA = "Poprzednia wysyłka tej kopii została przerwana, więc nie wiadomo, czy doszła do celów. Wyślij nową kopię."
 # Nazwy zapisów usługi wysyłki w dzienniku. Odczyt wyniku po numerze polecenia czyta je właśnie stąd.
 _OPERACJA_WYNIKU_BAZY = "rdzen.kopia_wyslij_wynik"
 _OPERACJA_SKASOWANIA = "rdzen.kopia_skasuj_wynik"
@@ -54,6 +55,7 @@ def kopie(k: Kontekst, p: PokazKopie) -> StanKopii:
     """
     powod_wysylki, cele = _cele_do_wysylki(k.config)
     wyslano = _wyslano_do(k)
+    przerwane = zamiary_bez_wyniku(k.conn)
     wpisy = {wpis.nazwa_pliku: wpis for wpis in zrzuty_udane(k.conn) if wpis.nazwa_pliku is not None}
     wiersze: list[WierszKopii] = []
     uwagi: list[str] = []
@@ -76,6 +78,7 @@ def kopie(k: Kontekst, p: PokazKopie) -> StanKopii:
                     wyslano=wyslano.get(plik.nazwa, ()),
                     powod_wysylki=powod_wysylki,
                     cele=cele,
+                    przerwana=False,
                 )
             )
         else:
@@ -90,10 +93,11 @@ def kopie(k: Kontekst, p: PokazKopie) -> StanKopii:
                     wyslano=wyslano.get(plik.nazwa, ()),
                     powod_wysylki=powod_wysylki,
                     cele=cele,
+                    przerwana=wpis.id in przerwane,
                 )
             )
     for wpis in wpisy.values():
-        wiersze.append(_wpis_bez_pliku(wpis, wyslano, powod_wysylki, cele))
+        wiersze.append(_wpis_bez_pliku(wpis, wyslano, powod_wysylki, cele, przerwane))
     odtworzenie = ostatnia_kopia(k, RodzajKopii.ODTWORZENIE)
     return StanKopii(
         wiersze=tuple(sorted(wiersze, key=lambda wiersz: wiersz.nazwa)),
@@ -235,7 +239,11 @@ def _cele_z_wyniku(po_json: str) -> tuple[str, ...]:
 
 
 def _wpis_bez_pliku(
-    wpis: WpisKopii, wyslano: dict[str, tuple[str, ...]], powod_wysylki: str, cele: tuple[str, ...]
+    wpis: WpisKopii,
+    wyslano: dict[str, tuple[str, ...]],
+    powod_wysylki: str,
+    cele: tuple[str, ...],
+    przerwane: frozenset[int],
 ) -> WierszKopii:
     nazwa = wpis.nazwa_pliku
     if nazwa is None:
@@ -250,6 +258,7 @@ def _wpis_bez_pliku(
         wyslano=wyslano.get(nazwa, ()),
         powod_wysylki=powod_wysylki,
         cele=cele,
+        przerwana=wpis.id in przerwane,
     )
 
 
@@ -264,6 +273,7 @@ def _wiersz(
     wyslano: tuple[str, ...],
     powod_wysylki: str,
     cele: tuple[str, ...],
+    przerwana: bool,
 ) -> WierszKopii:
     return WierszKopii(
         id=id_,
@@ -273,13 +283,19 @@ def _wiersz(
         na_dysku=na_dysku,
         wyslano=", ".join(wyslano),
         powod_blokady=_powod_blokady(
-            powod_wysylki, na_dysku=na_dysku, ma_wpis=ma_wpis, wyslano=wyslano, cele=cele
+            powod_wysylki, na_dysku=na_dysku, ma_wpis=ma_wpis, wyslano=wyslano, cele=cele, przerwana=przerwana
         ),
     )
 
 
 def _powod_blokady(
-    powod_wysylki: str, *, na_dysku: bool, ma_wpis: bool, wyslano: tuple[str, ...], cele: tuple[str, ...]
+    powod_wysylki: str,
+    *,
+    na_dysku: bool,
+    ma_wpis: bool,
+    wyslano: tuple[str, ...],
+    cele: tuple[str, ...],
+    przerwana: bool,
 ) -> str:
     # Kolejność jak w opisie listy: najpierw config, potem plik, potem wpis, na końcu wysłanie do wszystkich celów.
     if powod_wysylki:
@@ -290,4 +306,7 @@ def _powod_blokady(
         return _BRAK_WPISU
     if all(cel in wyslano for cel in cele):
         return _WYSLANA
+    # Przerwana próba zostawia zamiar bez wyniku. Nie wiadomo, czy któryś cel ją dostał, więc nie wolno udawać kopii do wysłania.
+    if przerwana:
+        return _PRZERWANA
     return ""

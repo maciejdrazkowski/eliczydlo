@@ -1,0 +1,51 @@
+opis = "JDG, badanie 15.01.2025: przed 10.06.2026 nie ma przepisu o niewypłacalności, program odmawia."
+na_dzien = 2025-01-15
+brak = ["utrata_zdolnosci", "dlugi", "majatek", "przewaga_od"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+najstarszy_termin = 2024-10-01
+
+[[podstawa]]
+eli = "DU/2003/535"
+jednostka = "art. 11 ust. 1"
+cytat = "Dłużnik jest niewypłacalny, jeżeli utracił zdolność do wykonywania swoich wymagalnych zobowiązań pieniężnych."
+
+[[podstawa]]
+eli = "DU/2003/535"
+jednostka = "art. 11 ust. 1a"
+cytat = "Domniemywa się, że dłużnik utracił zdolność do wykonywania swoich wymagalnych zobowiązań pieniężnych, jeżeli opóźnienie w wykonaniu zobowiązań pieniężnych przekracza trzy miesiące."
+
+[[podstawa]]
+eli = "DU/2003/535"
+jednostka = "art. 11 ust. 2"
+cytat = "Dłużnik będący osobą prawną albo jednostką organizacyjną nieposiadającą osobowości prawnej, której odrębna ustawa przyznaje zdolność prawną, jest niewypłacalny także wtedy, gdy jego zobowiązania pieniężne przekraczają wartość jego majątku, a stan ten utrzymuje się przez okres przekraczający dwadzieścia cztery miesiące."
+
+[[podstawa]]
+eli = "DU/2003/535"
+jednostka = "art. 21 ust. 1"
+cytat = "Dłużnik jest obowiązany, niepóźniej niż w terminie trzydziestu dni od dnia, w którym wystąpiła podstawa do ogłoszenia upadłości, zgłosić w sądzie wniosek o ogłoszenie upadłości."
+
+[[podstawa]]
+eli = "DU/2003/535"
+jednostka = "art. 21 ust. 2"
+cytat = "obowiązek, o którym mowa w ust. 1, spoczywa na każdym, kto na podstawie ustawy, umowy spółki lub statutu ma prawo do prowadzenia spraw dłużnika i do jego reprezentowania, samodzielnie lub łącznie z innymi osobami."
+
+[[pominiete]]
+pole = "najstarszy_termin"
+powod = "przed 10.06.2026 nie ma przepisu, więc wybór odrzuca wniosek przed odczytem danych"
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["na_dzien"]
+podstawy = []
+
+[autor]
+sesja = "307-E27-RdzenA"
+dzien = 2027-01-02

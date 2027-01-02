@@ -1,0 +1,87 @@
+opis = "Lokal mieszkalny nabyty 10.06.2021 r. i sprzedany 1.01.2027 r. jest poza ryczałtem, bo pięć lat upłynęło."
+na_dzien = 2027-01-01
+brak = ["wartosc_poczatkowa", "wycofano"]
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "MIESZKALNY"
+grupa = "SRODEK_TRWALY"
+przychod = "250000.00"
+nabyto = 2021-06-10
+
+[[podstawa]]
+eli = "DU/1998/930"
+jednostka = "art. 12 ust. 10a"
+cytat = "jeżeli odpłatne zbycie zostało dokonane przed upływem pięciu lat, licząc od końca roku kalendarzowego, w którym nastąpiło nabycie lub wybudowanie"
+
+[[fakt]]
+id = "lata_mieszkanie"
+klucz = "ryczalt.zbycie_mieszkalnej_lata"
+wartosc = "5"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rok_nabycia"
+dzialanie = "koniec_roku"
+z = ["dane.nabyto"]
+wynik = 2021-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "koniec_pieciu_lat"
+dzialanie = "przesun:LATA"
+z = ["krok.rok_nabycia", "fakt.lata_mieszkanie"]
+wynik = 2026-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "przed_uplywem"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["na_dzien", "krok.koniec_pieciu_lat"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "sposob"
+dzialanie = "ustal"
+z = ["krok.przed_uplywem"]
+wynik = "poza_ryczaltem"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przychod_zbycia"
+dzialanie = "zero"
+z = ["krok.przed_uplywem"]
+wynik = "0.00"
+podstawy = [1]
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "grupa"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[[pominiete]]
+pole = "przychod"
+powod = "nie wchodzi do wyniku tego przykładu"
+podstawy = []
+
+[wynik]
+przychod_zbycia = "0.00"
+
+[ustalenia]
+przed_uplywem = false
+sposob = "poza_ryczaltem"
+
+[autor]
+sesja = "304-E24-RyczaltA"
+dzien = 2027-01-02

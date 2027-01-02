@@ -28,7 +28,7 @@ opodatkowanie = "SKALA"
 vat = "CZYNNY"
 
 [dane]
-punkt = "4"
+punkt = "P4"
 zrodlo = "najem_prywatny"
 przychod = "2000.00"
 wczesniej_punkt4 = "0.00"

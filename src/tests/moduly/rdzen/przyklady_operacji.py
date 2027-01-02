@@ -12,6 +12,7 @@ from datetime import date
 
 from eliczydlo.moduly.rdzen.dane import Motyw, WynikMotywu, WynikSkrotow, ZalozonaFirma
 from eliczydlo.moduly.rdzen.przepisy import BrakPrzepisu, WynikBrakow
+from eliczydlo.moduly.rdzen.dane_historia import StronaHistorii
 from eliczydlo.moduly.rdzen.dane_kopie import StanKopii
 from eliczydlo.moduly.rdzen.dane_zapisy import ListaWpisow
 from eliczydlo.przepisy.zbior import AKTY_PLIK
@@ -284,6 +285,23 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
         przygotuj=_bez_stanu,
         teksty=(),
         wynik=Plik(nazwa="dziennik.jsonl", typ_mime="application/x-ndjson", tresc=b""),
+    ),
+    PrzykladOperacji(
+        klucz="rdzen.historia",
+        opis="Firma bez zdarzeń: lista historii jest pusta, a uwaga mówi, że dziennik nie ma jeszcze wpisów.",
+        przygotuj=_bez_stanu,
+        teksty=(),
+        wynik=StronaHistorii(
+            wiersze=(),
+            uwagi=("Nie ma jeszcze zdarzeń.",),
+            strona=1,
+            stron=1,
+            razem=0,
+            wszystkich=0,
+            udanych=0,
+            nieudanych=0,
+            do_sprawdzenia=0,
+        ),
     ),
     PrzykladOperacji(
         klucz="rdzen.przepisy_braki",
