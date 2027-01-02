@@ -21,6 +21,7 @@ User=eliczydlo
 Group=eliczydlo
 WorkingDirectory=/var/lib/eliczydlo
 Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+Environment=TZ=Europe/Warsaw
 Environment=ELICZYDLO_CONFIG=/var/lib/eliczydlo/config.toml ELICZYDLO_REJESTR=/var/lib/eliczydlo/rejestr.toml
 # rclone dostaje zapisywalną KOPIĘ configu w prywatnym /tmp, tak jak worker. Oryginał /etc/eliczydlo/rclone.conf
 # zostaje nietknięty; brak oryginału = brak kopii.

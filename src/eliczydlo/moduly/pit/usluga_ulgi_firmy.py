@@ -3,23 +3,28 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
 from typing import assert_never
+from zoneinfo import ZoneInfo
 
 from eliczydlo.moduly.pit import baza
 from eliczydlo.moduly.pit.dane_ulgi import Ulga
 from eliczydlo.moduly.pit.dane_ulgi_firmy import (
     CelAsi,
     CofnijZgloszenie,
+    ListaZgloszen,
     NabycieAsi,
     PodatnikUlgi,
+    PokazZgloszenia,
     PozycjaDoliczeniaTermo,
+    RodzajUlgi,
     RodzajZabytku,
     RodzajZgloszenia,
     TytulTerminala,
     WczesniejszeUlgi,
+    WierszListyZgloszen,
     WydatekTermo,
     WydatekZabytek,
     ZapisaneZgloszenie,
@@ -555,6 +560,35 @@ def _zeznanie_zapisane(k: Kontekst, rok: int, osoba_id: int | None) -> bool:
     # Zapisane zeznanie trzyma stare kwoty, więc użytkownik musi je zapisać ponownie po zmianie zgłoszenia.
     okres = Okres.rok(rok)
     return any(usluga_zlozenia.deklaracje(k, rodzaj, okres, osoba_id) for rodzaj in _RODZAJE_ZEZNANIA)
+
+
+def _dzien_wpisu(utworzono: str) -> date:
+    # Zapis jest w UTC, a lista pokazuje dzień w Polsce, bo tak go liczy się w urzędzie.
+    return datetime.fromisoformat(utworzono).astimezone(ZoneInfo("Europe/Warsaw")).date()
+
+
+def pokaz_zgloszenia(k: Kontekst, p: PokazZgloszenia) -> ListaZgloszen:
+    """Czynne zgłoszenia ulg i doliczeń za rok, wszystkich osób."""
+    nazwy: dict[int, str] = {}
+    wiersze: list[WierszListyZgloszen] = []
+    for w in baza.zgloszenia_roku(k.conn, p.rok):
+        wspolnik: str | None = None
+        if w.osoba_id is not None:
+            if w.osoba_id not in nazwy:
+                osoba = usluga_osoby.osoba(k, w.osoba_id)
+                nazwy[w.osoba_id] = f"{osoba.imie} {osoba.nazwisko}"
+            wspolnik = nazwy[w.osoba_id]
+        wiersze.append(
+            WierszListyZgloszen(
+                id=w.id,
+                rok=p.rok,
+                ulga=RodzajUlgi(w.ulga),
+                rodzaj=RodzajZgloszenia(w.rodzaj),
+                wspolnik=wspolnik,
+                dzien_wpisu=_dzien_wpisu(w.utworzono),
+            )
+        )
+    return ListaZgloszen(wiersze=tuple(wiersze), uwagi=())
 
 
 def zglos_ulge(k: Kontekst, z: Zgloszenie) -> ZapisaneZgloszenie:

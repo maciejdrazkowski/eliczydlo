@@ -121,6 +121,16 @@ jobs:
           pyinstaller packaging/windows/eliczydlo.spec --noconfirm --clean --distpath ../build/dist --workpath ../build/work
           if ($LASTEXITCODE -ne 0) { throw "PyInstaller: kod $LASTEXITCODE" }
 
+      - name: Budowa sprawdzenia firm (PyInstaller, jeden plik)
+        run: |
+          pyinstaller --onefile --noconfirm --clean --name sprawdz-firmy --paths . --distpath ../build/sprawdz --workpath ../build/work-sprawdz --specpath ../build/work-sprawdz packaging/wspolne/sprawdz_firmy.py
+          if ($LASTEXITCODE -ne 0) { throw "PyInstaller (sprawdz-firmy): kod $LASTEXITCODE" }
+
+      - name: Sprawdzenie firm na czystym komputerze (kod 0)
+        run: |
+          & "../build/sprawdz/sprawdz-firmy.exe" --rejestr "$env:TEMP\eliczydlo-brak\podmioty.toml" --okno "$env:TEMP\eliczydlo-brak\okno.toml"
+          if ($LASTEXITCODE -ne 0) { throw "sprawdz-firmy na czystym komputerze: kod $LASTEXITCODE" }
+
       - name: Kontrola kompletności dist względem package-data
         run: |
           python packaging/windows/dane_pakietu.py . "../build/dist/$env:PAKIET_KATALOG"
@@ -237,6 +247,7 @@ jobs:
             "/DNazwaPliku=$env:APP_NAZWA_PLIKU", "/DPlikOkna=$env:PAKIET_OKNO.exe", "/DPlikCli=$env:PAKIET_CLI.exe",
             "/DZmiennaConfig=$env:ZMIENNA_CONFIG",
             "/DKatalogDist=$((Resolve-Path "../build/dist/$env:PAKIET_KATALOG").Path)",
+            "/DKatalogSprawdz=$((Resolve-Path '../build/sprawdz').Path)",
             "/DKatalogWyjscia=$((New-Item -ItemType Directory -Force '../build/wyjscie').FullName)"
           )
           & $iscc @wspolne "/DWersja=$env:WERSJA" packaging/windows/instalator.iss

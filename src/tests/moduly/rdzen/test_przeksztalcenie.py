@@ -17,14 +17,17 @@ import pytest
 from eliczydlo.moduly.rdzen import baza
 from eliczydlo.moduly.rdzen.dane_przeksztalcenie import (
     CofnijPrzeksztalcenie,
+    Pochodzenie,
     PoprawPrzeksztalcenie,
     Przeksztalc,
+    Przeksztalcenie,
     ZapiszPochodzenie,
 )
 from eliczydlo.moduly.rdzen.dane_zlozenia import RodzajZdarzenia
 from eliczydlo.moduly.rdzen.usluga import (
     cofnij_przeksztalcenie,
     pochodzenie,
+    podglad_popraw_przeksztalcenie,
     popraw_przeksztalcenie,
     podglad_przeksztalc,
     przeksztalc,
@@ -32,6 +35,9 @@ from eliczydlo.moduly.rdzen.usluga import (
     zapisane_przeksztalcenie,
     zapisz_pochodzenie,
 )
+from eliczydlo.moduly.rdzen.usluga_przeksztalcenie import KLUCZ_SPOLKI
+from eliczydlo.moduly.rdzen.usluga_zapisy import ustawienie_na
+from eliczydlo.operacje.rejestr import REJESTR
 from eliczydlo.moduly.rdzen.usluga_dzialalnosc import dzien_zaprzestania
 from eliczydlo.moduly.rdzen.usluga_zlozenia import zdarzenia
 from eliczydlo.przepisy.zbior import ZbiorPrzepisow, wczytaj
@@ -45,9 +51,10 @@ from eliczydlo.silnik.zegar import WARSAW, Zegar
 from eliczydlo.strona.ekrany.przeksztalcenie import ksiegi_spolki
 from tests.atrapy.kontekst import baza_testowa, kontekst_testowy
 
+# Obie sumy kontrolne się zgadzają. NIP spółki różni się od NIP-u działalności, jak w prawdziwym przekształceniu.
 NIP_JDG = "1234563218"
-NIP_SPOLKI = "1234563218"
-NIP_DZIALALNOSCI = "5260250274"
+NIP_SPOLKI = "5260250274"
+NIP_DZIALALNOSCI = "1234563218"
 POCZATEK = date(2010, 1, 1)
 OD_FIRMY = date(2000, 1, 1)
 UWAGA_PO_ZAPISIE = "Zaległości z czasu JDG rozlicz z NIP przedsiębiorcy."
@@ -297,3 +304,130 @@ def test_pr09_ksiegi_spolki_z_lista_firm_i_bez_niej() -> None:
         assert zaloz is not None
         assert zaloz.etykieta == "Załóż księgi spółki"
         assert zaloz.adres == "/op/rdzen/firma_zaloz?data_rozpoczecia=2026-09-01"
+
+
+# Popraw dnia wpisu bez NIP-u spółki przesuwa dzień w obie strony. Wynik: jeden czynny zapis, koniec JDG z nowego dnia.
+@pytest.mark.parametrize(
+    ("nowy_dzien", "ostatni_jdg"),
+    [(date(2026, 8, 31), date(2026, 8, 30)), (date(2026, 9, 1), date(2026, 8, 31)), (date(2026, 9, 2), date(2026, 9, 1))],
+    ids=["wczesniej", "ten_sam", "pozniej"],
+)
+def test_popraw_bez_nip_przesuwa_dzien_w_obie_strony(
+    przepisy: ZbiorPrzepisow, conn: sqlite3.Connection, nowy_dzien: date, ostatni_jdg: date
+) -> None:
+    k = _kontekst(conn, przepisy, JDG, date(2026, 9, 3))
+    wynik = przeksztalc(k, Przeksztalc(date(2026, 9, 1), True, None))
+    poprawa = popraw_przeksztalcenie(k, PoprawPrzeksztalcenie(wynik.zdarzenie_id, nowy_dzien, True, "Pomyłka w dacie"))
+    assert zapisane_przeksztalcenie(k) == Przeksztalcenie(poprawa.zdarzenie_id, nowy_dzien, None)
+    assert dzien_zaprzestania(k) == ostatni_jdg
+    assert [z.data for z in zdarzenia(k, RodzajZdarzenia.PRZEKSZTALCENIE)] == [nowy_dzien]
+
+
+# Popraw z NIP-em spółki przesuwa dzień tylko na późniejszy albo ten sam. NIP przechodzi na nowy dzień,
+# a stary dzień zostaje w historii z wartością pustą. Zapis i jego cofnięcie zostają w tabeli zdarzeń.
+@pytest.mark.parametrize(
+    ("nowy_dzien", "ostatni_jdg"),
+    [(date(2026, 9, 1), date(2026, 8, 31)), (date(2026, 9, 2), date(2026, 9, 1))],
+    ids=["ten_sam", "pozniej"],
+)
+def test_popraw_z_nip_przesuwa_dzien_w_strone_pozniejsza(
+    przepisy: ZbiorPrzepisow, conn: sqlite3.Connection, nowy_dzien: date, ostatni_jdg: date
+) -> None:
+    k = _kontekst(conn, przepisy, JDG, date(2026, 9, 3))
+    wynik = przeksztalc(k, Przeksztalc(date(2026, 9, 1), True, NIP_SPOLKI))
+    poprawa = popraw_przeksztalcenie(k, PoprawPrzeksztalcenie(wynik.zdarzenie_id, nowy_dzien, True, "Przesunięcie"))
+    assert zapisane_przeksztalcenie(k) == Przeksztalcenie(poprawa.zdarzenie_id, nowy_dzien, NIP_SPOLKI)
+    assert dzien_zaprzestania(k) == ostatni_jdg
+    assert ustawienie_na(k, KLUCZ_SPOLKI, nowy_dzien) == NIP_SPOLKI
+    wiersze = conn.execute(
+        "SELECT id, cofa_id FROM zdarzenie_podmiotu WHERE rodzaj = 'przeksztalcenie' ORDER BY id"
+    ).fetchall()
+    assert len(wiersze) == 3
+    assert wiersze[1][1] == wynik.zdarzenie_id
+
+
+def test_popraw_z_nip_na_wczesniejszy_dzien_odmowa_zostawia_zapis(
+    przepisy: ZbiorPrzepisow, conn: sqlite3.Connection
+) -> None:
+    k = _kontekst(conn, przepisy, JDG, date(2026, 9, 3))
+    wynik = przeksztalc(k, Przeksztalc(date(2026, 9, 1), True, NIP_SPOLKI))
+    with pytest.raises(Odmowa) as blad:
+        popraw_przeksztalcenie(k, PoprawPrzeksztalcenie(wynik.zdarzenie_id, date(2026, 8, 31), True, "Pomyłka"))
+    assert blad.value.kod == "rdzen.przeksztalcenie_wstecz_z_nip"
+    assert blad.value.pole == "dzien_wpisu"
+    assert zapisane_przeksztalcenie(k) == Przeksztalcenie(wynik.zdarzenie_id, date(2026, 9, 1), NIP_SPOLKI)
+    assert dzien_zaprzestania(k) == date(2026, 8, 31)
+    with pytest.raises(Odmowa) as podglad:
+        podglad_popraw_przeksztalcenie(
+            k, PoprawPrzeksztalcenie(wynik.zdarzenie_id, date(2026, 8, 31), True, "Pomyłka")
+        )
+    assert podglad.value.kod == "rdzen.przeksztalcenie_wstecz_z_nip"
+
+
+# Operacje rejestru: każda z czterech operacji przekształcenia ma ten sam kształt co w opisie.
+def test_operacja_zapisz_przez_rejestr(przepisy: ZbiorPrzepisow, conn: sqlite3.Connection) -> None:
+    k = _kontekst(conn, przepisy, JDG, date(2026, 9, 3))
+    op = REJESTR.operacja("rdzen.przeksztalcenie_zapisz")
+    assert op.polecenie is Przeksztalc
+    assert op.ekran == "/firma/przeksztalcenie"
+    assert op.cofa_operacja is not None
+    assert op.cofa_operacja.operacja == "rdzen.przeksztalcenie_cofnij"
+    assert op.cofa_operacja.pole_polecenia == "zdarzenie_id"
+    assert op.cofa_operacja.pole_wyniku == "zdarzenie_id"
+    assert op.potwierdzenie is not None
+    polecenie = Przeksztalc(date(2026, 9, 1), True, NIP_SPOLKI)
+    podglad = op.potwierdzenie.podglad(k, polecenie)
+    assert podglad.zdarzenie_id == 0
+    assert przeksztalcenie(k) is None
+    wynik = op.wykonaj(k, polecenie)
+    assert wynik.zdarzenie_id > 0
+    assert przeksztalcenie(k) == date(2026, 9, 1)
+    assert wynik.ostatni_dzien_jdg == date(2026, 8, 31)
+
+
+def test_operacja_zapisz_w_spolce_zoo_przez_rejestr_odmawia(przepisy: ZbiorPrzepisow, tmp_path: Path) -> None:
+    k = _kontekst(baza_testowa(tmp_path / "zoo.sqlite"), przepisy, SPOLKA_ZOO, date(2026, 9, 3))
+    with pytest.raises(Odmowa) as blad:
+        REJESTR.operacja("rdzen.przeksztalcenie_zapisz").wykonaj(k, Przeksztalc(date(2026, 9, 1), True, None))
+    assert blad.value.kod == "rdzen.przeksztalcenie_tylko_jdg"
+
+
+def test_operacja_popraw_przez_rejestr_ma_stary_i_nowy_dzien(przepisy: ZbiorPrzepisow, conn: sqlite3.Connection) -> None:
+    k = _kontekst(conn, przepisy, JDG, date(2026, 9, 3))
+    wynik = przeksztalc(k, Przeksztalc(date(2026, 9, 1), True, None))
+    op = REJESTR.operacja("rdzen.przeksztalcenie_popraw")
+    assert op.polecenie is PoprawPrzeksztalcenie
+    assert op.cofniecie == "Popraw dzień wpisu jeszcze raz."
+    polecenie = PoprawPrzeksztalcenie(wynik.zdarzenie_id, date(2026, 9, 2), True, "Przesunięcie")
+    assert op.potwierdzenie is not None
+    podglad = op.potwierdzenie.podglad(k, polecenie)
+    pytanie = op.potwierdzenie.pytanie(podglad)
+    assert "02.09.2026" in pytanie
+    assert "Poprzedni dzień wpisu: 01.09.2026." in pytanie
+    assert przeksztalcenie(k) == date(2026, 9, 1)
+    op.wykonaj(k, polecenie)
+    assert przeksztalcenie(k) == date(2026, 9, 2)
+
+
+def test_operacja_cofnij_przez_rejestr(przepisy: ZbiorPrzepisow, conn: sqlite3.Connection) -> None:
+    k = _kontekst(conn, przepisy, JDG, date(2026, 9, 3))
+    wynik = przeksztalc(k, Przeksztalc(date(2026, 9, 1), True, NIP_SPOLKI))
+    op = REJESTR.operacja("rdzen.przeksztalcenie_cofnij")
+    assert op.polecenie is CofnijPrzeksztalcenie
+    assert op.cofniecie == "Zapisz przekształcenie jeszcze raz."
+    assert op.wykonaj(k, CofnijPrzeksztalcenie(wynik.zdarzenie_id, "Pomyłka")) is None
+    assert przeksztalcenie(k) is None
+    assert dzien_zaprzestania(k) is None
+
+
+def test_operacja_pochodzenie_przez_rejestr(przepisy: ZbiorPrzepisow, conn: sqlite3.Connection, tmp_path: Path) -> None:
+    op = REJESTR.operacja("rdzen.pochodzenie_zapisz")
+    assert op.polecenie is ZapiszPochodzenie
+    assert op.cofa_operacja is None
+    assert op.cofniecie == "Wpisz właściwy NIP jeszcze raz."
+    k_zoo = _kontekst(baza_testowa(tmp_path / "zoo.sqlite"), przepisy, SPOLKA_ZOO, date(2026, 9, 3))
+    assert op.wykonaj(k_zoo, ZapiszPochodzenie(NIP_DZIALALNOSCI)) == Pochodzenie(NIP_DZIALALNOSCI)
+    k_jdg = _kontekst(conn, przepisy, JDG, date(2026, 9, 3))
+    with pytest.raises(Odmowa) as blad:
+        op.wykonaj(k_jdg, ZapiszPochodzenie(NIP_DZIALALNOSCI))
+    assert blad.value.kod == "rdzen.pochodzenie_tylko_spolka"

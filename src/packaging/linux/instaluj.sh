@@ -309,6 +309,18 @@ zainstaluj_zmienna() {
 	info "$ZMIENNA_CONFIG=$DANE/config.toml w $ENVIRONMENTD_PLIK (sesja graficzna od następnego logowania)"
 }
 
+# Odmowa przy starym pliku: firma, która nadal prowadzi się w starym programie, zatrzymuje instalację przed budową
+# wydania i przełączeniem `biezace`. Sprawdzenie tylko czyta pliki, więc przy odmowie nic nie zostaje zmienione.
+# Katalog danych wyboru programu to ~/.eliczydlo (ten sam co w okno/wybor.py, bez APPDATA).
+kontroluj_stare_firmy() {
+	local katalog="$HOME/.eliczydlo" wynik kod=0
+	wynik="$(cd "$TMP" && PYTHONSAFEPATH=1 PYTHONPATH="$TMP/src" "$PY" "$TMP/src/packaging/wspolne/sprawdz_firmy.py" --rejestr "$katalog/podmioty.toml" --okno "$katalog/okno.toml")" || kod=$?
+	if [ "$kod" -ne 0 ]; then
+		printf '%s\n' "$wynik" >&2
+		blad "instalacja przerwana, sprawdz_firmy zwrócił kod $kod"
+	fi
+}
+
 ostrzez_path() {
 	case ":$PATH:" in
 		*":$BIN:"*) ;;
@@ -325,6 +337,7 @@ main() {
 	znajdz_pythona
 	info "Python: $PY"
 	eksportuj_commit "$sha"
+	kontroluj_stare_firmy
 	mkdir -p "$PROGRAM" "$DANE"
 	if wydanie_gotowe "$PROGRAM/$nazwa" "$sha"; then
 		info "$nazwa już działa z tym commitem, nie buduję go ponownie"

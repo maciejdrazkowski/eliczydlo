@@ -30,7 +30,7 @@ def ustaw_posrednika(zrodlo_sekretow: str, srodowisko: MutableMapping[str, str],
     Zwraca adres proxy bez hasła albo `None`, gdy nie ma czego ustawiać. Źródło inne niż
     `systemd-credentials` nic nie zmienia, bo laptop trzyma hasła gdzie indziej i łączy się bez pośrednika.
     Brak pliku to odmowa tylko przy `wymagany`: lokalne polecenie sieci nie potrzebuje.
-    Pusty plik to odmowa zawsze, bo proces z pustym hasłem wyglądałby na połączonego.
+    Pusty plik to błąd wdrożenia, a nie brak pośrednika, więc odmowa idzie zawsze.
     """
     if zrodlo_sekretow != SYSTEMD_CREDENTIALS:
         return None

@@ -97,6 +97,8 @@ from eliczydlo.moduly.cit.reguly_roznice import KODY_ODMOW as KODY_ODMOW_ROZNICE
 from eliczydlo.moduly.cit.reguly_roznice import WYBORY as WYBORY_ROZNICE
 from eliczydlo.moduly.cit.reguly_finansowanie_nkup import KODY_ODMOW as KODY_ODMOW_FINANSOWANIE
 from eliczydlo.moduly.cit.reguly_finansowanie_nkup import WYBORY as WYBORY_FINANSOWANIE
+from eliczydlo.moduly.cit.reguly_kapital_wlasny import KODY_ODMOW as KODY_ODMOW_KAPITAL_WLASNY
+from eliczydlo.moduly.cit.reguly_kapital_wlasny import WYBORY as WYBORY_KAPITAL_WLASNY
 from eliczydlo.moduly.cit.reguly_samochody import KODY_ODMOW as KODY_ODMOW_SAMOCHOD
 from eliczydlo.moduly.cit.reguly_samochody import WYBORY as WYBORY_SAMOCHOD
 from eliczydlo.moduly.cit.reguly_zeznanie import WYBORY as WYBORY_ZEZNANIE
@@ -105,6 +107,7 @@ from eliczydlo.moduly.cit.reguly_zrodlo import KODY_ODMOW as KODY_ODMOW_ZRODLA
 from eliczydlo.moduly.cit.reguly_zrodlo import WYBORY_ZRODLA
 from eliczydlo.moduly.cit.reguly_zrodlo_obowiazki import KODY_ODMOW as KODY_ODMOW_ZRODLA_OBOWIAZKI
 from eliczydlo.moduly.cit.reguly_zrodlo_obowiazki import WYBORY_ZRODLA_OBOWIAZKI
+from eliczydlo.moduly.cit.dane_kapital_wlasny import DaneKosztuKapitalu, DaneZwrotuDoplaty
 from eliczydlo.moduly.cit.dane_tpr import DaneTpr
 from eliczydlo.moduly.cit.reguly_tpr import KODY_ODMOW as KODY_ODMOW_TPR
 from eliczydlo.moduly.cit.reguly_tpr import WYBOR_INFORMACJI_TPR
@@ -141,6 +144,8 @@ WYBORY: tuple[
     | Wybor[DaneRoznicOkresu]
     | Wybor[DaneKategorii]
     | Wybor[DaneRoznicyAmortyzacji]
+    | Wybor[DaneKosztuKapitalu]
+    | Wybor[DaneZwrotuDoplaty]
     | Wybor[DaneSamochodOdpis]
     | Wybor[DaneUbezpieczeniaSamochodu]
     | Wybor[DaneOplatySamochodu]
@@ -193,6 +198,7 @@ WYBORY: tuple[
     *WYBORY_ODPIS,
     *WYBORY_WARTOSC,
     *WYBORY_ROZNICE,
+    *WYBORY_KAPITAL_WLASNY,
     *WYBORY_SAMOCHOD,
     *WYBORY_BUDYNKI,
     *WYBORY_ZRODLA,
@@ -234,5 +240,6 @@ KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_EXIT,
     *KODY_ODMOW_ZRODLA_OBOWIAZKI,
     *KODY_ODMOW_FINANSOWANIE,
+    *KODY_ODMOW_KAPITAL_WLASNY,
     *KODY_ODMOW_TPR,
 )

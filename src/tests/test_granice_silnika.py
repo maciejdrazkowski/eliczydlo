@@ -95,6 +95,9 @@ _NOWE_PAKIETY = frozenset({"silnik", "przepisy", "moduly", "operacje", "przenies
 #: Moduły używane przez stary i nowy program. Ich import nie łamie granicy starego i nowego kodu.
 #: `okno_plik` to jawny wyjątek, bo działa przed startem pakietu: sam pilnuje, że importuje tylko bibliotekę standardową.
 _WSPOLNE_MODULY = frozenset({"stan_firmy", "wejscie_cli", "okno_plik"})
+#: Pakiet `proxy` działa jako osobny użytkownik, więc importuje tylko bibliotekę standardową, siebie i `bledy`.
+#: Nie wchodzi na listę wspólnych: jego dataklasy mają pola `dict` i `float`, które reguła typów zabrania nowemu kodowi.
+_PROXY_DOZWOLONE = frozenset({"bledy"})
 #: Zamknięta lista modułów. Katalog spoza listy albo bez wpisu w spisie to naruszenie.
 _MODULY_ZAMKNIETE = frozenset(
     {"rdzen", "pit", "ryczalt", "kpir", "vat", "faktury", "bank", "place", "zus", "ksiegi", "cit", "pcc", "ordynacja", "doradca"}
@@ -267,6 +270,8 @@ def _blad_importu(plik: _Plik, cel: str, w_funkcji: bool, przeglad: _Przeglad) -
     """Pierwsze naruszenie importu `cel` z `plik`: para (reguła, opis) albo `None`."""
     if _wyjatek_importu(plik, cel, przeglad):
         return None
+    if _pod(plik.nazwa, f"{przeglad.pakiet}.proxy"):
+        return _blad_proxy(cel, przeglad)
     klasa_pliku = _klasa(plik.nazwa, przeglad)
     klasa_celu = _klasa(cel, przeglad)
     if klasa_pliku == "stary" and klasa_celu == "nowy":
@@ -285,6 +290,14 @@ def _blad_importu(plik: _Plik, cel: str, w_funkcji: bool, przeglad: _Przeglad) -
     if segment in ("operacje", "strona"):
         return _blad_bazy(cel, przeglad)
     return None
+
+
+def _blad_proxy(cel: str, przeglad: _Przeglad) -> tuple[str, str] | None:
+    """Proxy importuje tylko bibliotekę standardową, własny pakiet i listę `_PROXY_DOZWOLONE`."""
+    dozwolone = (f"{przeglad.pakiet}.proxy", *(f"{przeglad.pakiet}.{modul}" for modul in _PROXY_DOZWOLONE))
+    if _stdlib(cel) or any(_pod(cel, prefiks) for prefiks in dozwolone):
+        return None
+    return "1.proxy", f"proxy importuje {cel}, a może tylko bibliotekę standardową, własny pakiet i bledy"
 
 
 def _blad_wspolnego(
@@ -830,6 +843,30 @@ def test_operacje_dobre_importy(tmp_path: Path) -> None:
     """Dobry fragment: operacje importują usługę modułu."""
     zrodlo = "from eliczydlo.moduly.pit.usluga import f\n"
     assert "1.operacje" not in _reguly(_bieg(tmp_path, {"operacje/wykonanie.py": zrodlo}))
+
+
+@pytest.mark.parametrize(
+    "zrodlo",
+    [
+        "from eliczydlo.core import config\n",
+        "import httpx\n",
+        "from eliczydlo.klienci import sesja\n",
+    ],
+)
+def test_proxy_zle_importy(tmp_path: Path, zrodlo: str) -> None:
+    """Zły fragment: proxy importuje program, bibliotekę spoza standardowej albo klienta."""
+    assert "1.proxy" in _reguly(_bieg(tmp_path, {"proxy/serwer.py": zrodlo}))
+
+
+def test_proxy_dobre_importy(tmp_path: Path) -> None:
+    """Dobry fragment: biblioteka standardowa, własny pakiet i odmowy z `bledy`."""
+    zrodlo = (
+        "from __future__ import annotations\n"
+        "import asyncio\n"
+        "from eliczydlo.bledy import KonfiguracjaError\n"
+        "from eliczydlo.proxy.serwer import Proxy\n"
+    )
+    assert "1.proxy" not in _reguly(_bieg(tmp_path, {"proxy/__main__.py": zrodlo}))
 
 
 def test_spis_zle_importy(tmp_path: Path) -> None:

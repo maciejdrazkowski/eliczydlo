@@ -54,7 +54,7 @@ def _zdanie_cofniecia(w: CofnietyWklad) -> str:
 def _zdanie_kosztu(w: KosztKapitalu) -> str:
     zdanie = f"Ujęto koszt kapitału za rok do {_data(w.rok_koniec)}: {kwota_tekst(w.kwota)} zł."
     if w.zastapiono:
-        zdanie += " Poprzednie ujęcie tego roku odwrócono."
+        zdanie += " Poprzednie ujęcie tego roku cofnięto."
     return zdanie
 
 

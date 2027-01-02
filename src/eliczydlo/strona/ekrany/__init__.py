@@ -75,6 +75,7 @@ from eliczydlo.strona.ekrany.przeksztalcenie import EKRAN as EKRAN_PRZEKSZTALCEN
 from eliczydlo.strona.ekrany.doradca_zmiany import EKRAN as EKRAN_DORADCA_ZMIANY  # noqa: E402
 from eliczydlo.strona.ekrany.doradca_pomysly import EKRAN as EKRAN_DORADCA_POMYSLY  # noqa: E402
 from eliczydlo.strona.ekrany.faktury_oss import EKRAN as EKRAN_FAKTURY_OSS  # noqa: E402
+from eliczydlo.strona.ekrany.ulgi import EKRANY_ULGI  # noqa: E402
 from eliczydlo.strona.ekrany.ordynacja_sprawy import EKRAN as EKRAN_SPRAWY_URZEDOWE  # noqa: E402
 
 EKRANY: tuple[Ekran, ...] = (
@@ -99,4 +100,5 @@ EKRANY: tuple[Ekran, ...] = (
     EKRAN_DORADCA_ZMIANY,
     EKRAN_DORADCA_POMYSLY,
     EKRAN_SPRAWY_URZEDOWE,
+    *EKRANY_ULGI,
 )

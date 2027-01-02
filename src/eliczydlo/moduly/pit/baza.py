@@ -759,3 +759,22 @@ def czynne_zgloszenia_wszystkich(conn: sqlite3.Connection, rodzaj: str, ulga: st
         {"rodzaj": rodzaj, "ulga": ulga},
     ).fetchall()
     return tuple(WierszZgloszenia(*wiersz) for wiersz in wiersze)
+
+
+@dataclass(frozen=True, slots=True)
+class WierszZgloszeniaRoku:
+    id: int
+    rodzaj: str
+    ulga: str
+    osoba_id: int | None
+    utworzono: str
+
+
+def zgloszenia_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszZgloszeniaRoku, ...]:
+    # Czynne zgłoszenia wszystkich osób za rok, w kolejności wpisania, do listy ulg.
+    wiersze: list[tuple[int, str, str, int | None, str]] = conn.execute(
+        f"SELECT w.id, w.rodzaj, w.ulga, w.osoba_id, w.utworzono FROM ulga_zgloszenie w "
+        f"WHERE w.rok = :rok AND {_czynny_wiersz('w', 'ulga_zgloszenie')} ORDER BY w.id",
+        {"rok": rok},
+    ).fetchall()
+    return tuple(WierszZgloszeniaRoku(*wiersz) for wiersz in wiersze)

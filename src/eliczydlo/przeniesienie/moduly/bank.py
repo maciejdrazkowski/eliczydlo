@@ -152,8 +152,9 @@ def sprawdzenia(z: Zrodlo, c: Cel) -> None:
     for w in _po_id(z.wiersze("status_vat_dostawcy_na_dzien")):
         with wiersz_starej(c, "status_vat_dostawcy_na_dzien", w["id"]):
             _status_vat_dostawcy(w, c)
-    for w in _po_id(z.wiersze("kontrahenci_cache")):
-        with wiersz_starej(c, "kontrahenci_cache", w["id"]):
+    # Kartoteka kontrahentów nie ma numeru wiersza, jej kluczem jest NIP (tak jak w opisie rdzenia).
+    for w in sorted(z.wiersze("kontrahenci_cache"), key=lambda r: str(r["nip"])):
+        with wiersz_starej(c, "kontrahenci_cache", w["nip"]):
             _status_vat_kartoteki(w, c)
     for w in _po_id(z.wiersze("zawiadomienie_zaw_nr")):
         with wiersz_starej(c, "zawiadomienie_zaw_nr", w["id"]):
@@ -183,7 +184,16 @@ def zaplaty(z: Zrodlo, c: Cel) -> None:
             continue
         brutto = _brutto(c, tabela, faktura)
         nowa_faktura = c.nowe_id(Pochodzenie(tabela, str(fid)), tabela)
-        if brutto is None or nowa_faktura is None:
+        if nowa_faktura is None:
+            # Zapłata bez faktury w nowej bazie zniknęłaby po cichu, więc to odmowa, a nie pominięcie.
+            c.odmowa(
+                "przeniesienie.wiszace_wskazanie",
+                (Pochodzenie(tabela, str(fid)),),
+                f"Zapłata wskazuje fakturę {tabela} nr {fid}, której nie ma w nowej bazie.",
+                "Sprawdź, czy przeniesienie faktur dopisało tę fakturę, i ponów przeniesienie.",
+            )
+            continue
+        if brutto is None:
             continue
         kolumna = _KOLUMNY_FAKTUR[strona]
         pozycje_faktury = [p for p in pewne.values() if p[kolumna] == fid]
@@ -430,7 +440,6 @@ def _status_vat_kartoteki(w: Wiersz, c: Cel) -> None:
     """Status VAT z kartoteki kontrahentów. Wiersz bez statusu nie ma czego sprawdzać, więc nic nie wchodzi."""
     if w["status_vat"] is None:
         return
-    nr = odczyt.calkowita("id", w["id"])
     wiersz: dict[str, SqlWartosc] = {
         "rodzaj": "status_vat",
         "nip": _tekst("nip", w["nip"]),
@@ -445,7 +454,7 @@ def _status_vat_kartoteki(w: Wiersz, c: Cel) -> None:
         "faktura_zakupu_id": None,
         "kwota_transakcji_gr": None,
     }
-    c.wstaw("kontrahent_sprawdzenie", wiersz, zrodla=(Pochodzenie("kontrahenci_cache", str(nr)),))
+    c.wstaw("kontrahent_sprawdzenie", wiersz, zrodla=(Pochodzenie("kontrahenci_cache", str(w["nip"])),))
 
 
 def _zawiadomienie(w: Wiersz, c: Cel) -> None:

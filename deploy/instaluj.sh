@@ -391,6 +391,25 @@ podmien_jednostki() {
 	info "podmieniono jednostki podmiotu $nip:$nazwy (bez enable i bez startu)"
 }
 
+# Odmowa przy starym pliku: firma, która nadal prowadzi się w starym programie, zatrzymuje instalację przed zatrzymaniem
+# usług i przed podmianą kodu. Sprawdzenie tylko czyta pliki. Świeży serwer bez configu przechodzi, bo brak pliku przy
+# pierwszej instalacji nie jest błędem, więc config przekazuje się sprawdzaniu tylko wtedy, gdy istnieje.
+kontroluj_stare_firmy() {
+	local repo="$1" rejestr="$DANE/rejestr.toml" okno="$DANE/okno.toml" wynik kod=0
+	[ -n "$UV" ] || [ -x "/usr/local/bin/python$WERSJA_PYTHONA" ] || [ -x "/usr/bin/python$WERSJA_PYTHONA" ] ||
+		blad "brak uv w PATH (instalacja: docs/INSTALACJA-SERWERA.md, https://docs.astral.sh/uv/)"
+	znajdz_pythona
+	if [ -f "$CONFIG" ]; then
+		wynik="$(cd / && ELICZYDLO_CONFIG="$CONFIG" PYTHONSAFEPATH=1 PYTHONPATH="$repo/src" "$PY" "$repo/src/packaging/wspolne/sprawdz_firmy.py" --rejestr "$rejestr" --okno "$okno")" || kod=$?
+	else
+		wynik="$(cd / && env -u ELICZYDLO_CONFIG PYTHONSAFEPATH=1 PYTHONPATH="$repo/src" "$PY" "$repo/src/packaging/wspolne/sprawdz_firmy.py" --rejestr "$rejestr" --okno "$okno")" || kod=$?
+	fi
+	if [ "$kod" -ne 0 ]; then
+		printf '%s\n' "$wynik" >&2
+		blad "instalacja przerwana, sprawdz_firmy zwrócił kod $kod; nic nie zostało zmienione"
+	fi
+}
+
 # Zatrzymuje i usuwa program: jednostki eliczydlo-* (z drop-inami), wrapper, venv, tmpfiles, przestrzeń
 # sieciową. Dane, klucze i użytkowników zostawia: ich usunięcie jest nieodwracalne i osobne (instrukcja).
 odinstaluj() {
@@ -446,6 +465,7 @@ main() {
 	local repo
 	repo="$(cd "$1" && pwd)"
 	[ -f "$repo/deploy/instaluj.sh" ] && [ -f "$repo/src/pyproject.toml" ] || blad "$repo to nie checkout repo księgowości"
+	kontroluj_stare_firmy "$repo"
 	uzytkownicy
 	katalogi "$repo"
 	sekrety_wlasne

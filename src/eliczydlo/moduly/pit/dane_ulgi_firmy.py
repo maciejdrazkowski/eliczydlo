@@ -377,6 +377,28 @@ class RozliczenieVat(Enum):
 
 
 @dataclass(frozen=True, slots=True)
+class PokazZgloszenia:
+    rok: int
+
+
+@dataclass(frozen=True, slots=True)
+class WierszListyZgloszen:
+    # Czynne zgłoszenie na liście ulg za rok. Wspólnik to None przy działalności jednoosobowej.
+    id: int
+    rok: int
+    ulga: RodzajUlgi
+    rodzaj: RodzajZgloszenia
+    wspolnik: str | None
+    dzien_wpisu: date
+
+
+@dataclass(frozen=True, slots=True)
+class ListaZgloszen:
+    wiersze: tuple[WierszListyZgloszen, ...]
+    uwagi: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class ZgloszenieTerminal:
     rok: int
     wspolnik_id: str | None

@@ -15,6 +15,7 @@
 ;   PlikCli          nazwa pliku wykonywalnego CLI z rozszerzeniem (`strona-lokalna`
 ;                    zamyka działającą stronę przed aktualizacją)
 ;   KatalogDist      katalog wyjściowy PyInstallera (zawartość trafia do {app})
+;   KatalogSprawdz   katalog z jednoplikowym sprawdz-firmy.exe (wypakowuje się do {tmp} w PrepareToInstall)
 ;   KatalogWyjscia   gdzie zapisać instalator
 ;   ZmiennaConfig    nazwa zmiennej środowiskowej ze ścieżką configu; workflow
 ;                    bierze ją z `core.config.ZMIENNA_SRODOWISKOWA_CONFIG`, więc
@@ -58,6 +59,9 @@
 #endif
 #ifndef KatalogDist
   #error Brak /DKatalogDist=...
+#endif
+#ifndef KatalogSprawdz
+  #error Brak /DKatalogSprawdz=... (katalog z sprawdz-firmy.exe)
 #endif
 #ifndef KatalogWyjscia
   #error Brak /DKatalogWyjscia=...
@@ -103,6 +107,9 @@ Source: "{#KatalogDist}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdir
 
 ; Bootstrapper WebView2 z podpisem Microsoft Corporation; uruchamiany tylko przy braku WebView2.
 Source: "{#SourcePath}webview2\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
+
+; Sprawdzenie firm przed instalacją: exe nie trafia do {app}, tylko do {tmp} przez ExtractTemporaryFile w SprawdzFirmy.
+Source: "{#KatalogSprawdz}\sprawdz-firmy.exe"; DestDir: "{tmp}"; Flags: dontcopy
 
 ; Licencja programu i tekst licencji wskazanej w metadanych PySide6/Qt obok
 ; licencji zależności zebranych przy budowie (`licencje\zaleznosci.txt` leży
@@ -170,11 +177,43 @@ begin
   end;
 end;
 
+function SprawdzFirmy(): String;
+// Odmowa przy starym pliku: firma, która nadal prowadzi się w starym programie, zatrzymuje instalację przed czymkolwiek.
+// Sprawdzenie tylko czyta pliki, więc przy odmowie nic nie zostaje zmienione.
+var
+  Exe, Raport, Parametry: String;
+  Tresc: AnsiString;
+  Kod: Integer;
+begin
+  Result := '';
+  ExtractTemporaryFile('sprawdz-firmy.exe');
+  Exe := ExpandConstant('{tmp}\sprawdz-firmy.exe');
+  Raport := ExpandConstant('{tmp}\sprawdz-firmy.txt');
+  Parametry := '--rejestr "' + ExpandConstant('{userappdata}\eliczydlo\podmioty.toml') + '" --okno "' + ExpandConstant('{userappdata}\eliczydlo\okno.toml') + '" --raport "' + Raport + '"';
+  Kod := 0;
+  if not Exec(Exe, Parametry, '', SW_HIDE, ewWaitUntilTerminated, Kod) then
+    Result := 'Nie udało się sprawdzić firm eLiczydła. Nic nie zostało zmienione.'
+  else if Kod <> 0 then
+  begin
+    // Raport jest w kodowaniu ANSI (cp1250), bo LoadStringFromFile czyta bajty bez dekodowania.
+    if not LoadStringFromFile(Raport, Tresc) then
+      Tresc := 'Sprawdzenie firm zakończyło się kodem ' + IntToStr(Kod) + '. Nic nie zostało zmienione.';
+    // Dziennik instalacji ma powód odmowy także wtedy, gdy nikt nie czyta okna.
+    Log('sprawdz-firmy kod ' + IntToStr(Kod) + ': ' + Tresc);
+    // Tryb cichy nie pokazuje okna, więc instalator kończy się kodem sprawdzenia, różnym od 0.
+    if WizardSilent() then
+      ExitProcess(Kod);
+    Result := Tresc;
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Kod: Integer;
 begin
-  Result := '';
+  Result := SprawdzFirmy();
+  if Result <> '' then
+    Exit;
   // Działająca strona lokalna trzyma pliki bazy; bez jej zamknięcia podmiana plików byłaby niebezpieczna.
   if FileExists(ExpandConstant('{localappdata}\eliczydlo-okno\strona.json')) then
   begin

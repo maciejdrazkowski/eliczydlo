@@ -5,14 +5,18 @@ from __future__ import annotations
 from datetime import date
 from typing import Never
 
-from eliczydlo.moduly.pit import usluga_ulgi_firmy, usluga_ulgi_historia
+from eliczydlo.moduly.pit import usluga_ulgi, usluga_ulgi_firmy, usluga_ulgi_historia
 from eliczydlo.moduly.pit.dane_ulgi import Ulga
 from eliczydlo.moduly.pit.dane_ulgi_firmy import (
     CelAsi,
     CelSponsoringu,
     CofnijHistorie,
     CofnijZgloszenie,
+    ListaZgloszen,
+    PokazZgloszenia,
+    RodzajUlgi,
     RodzajZabytku,
+    RodzajZgloszenia,
     RozliczenieVat,
     TytulTerminala,
     WczesniejszeUlgi,
@@ -35,7 +39,16 @@ from eliczydlo.moduly.pit.dane_ulgi_firmy import (
     ZgloszenieZbyciaAsi,
     ZgloszenieZbyciaRobota,
 )
-from eliczydlo.operacje.deklaracja import CofaOperacja, Operacja, PoleWejscia, Skutek, WynikKarta
+from eliczydlo.operacje.deklaracja import (
+    CofaOperacja,
+    CzynnoscWiersza,
+    KolumnaWyniku,
+    Operacja,
+    PoleWejscia,
+    Skutek,
+    WynikKarta,
+    WynikLista,
+)
 from eliczydlo.silnik.kontekst import Kontekst
 
 _COFNIECIE_ZGLOSZENIA = "Zgłoszenie cofniesz i wpiszesz od nowa."
@@ -84,6 +97,51 @@ def _wybory_wspolnikow(k: Kontekst, dzien: date) -> tuple[tuple[str, str], ...]:
 def _zdanie(z: ZapisaneZgloszenie) -> str:
     return z.zdanie
 
+
+_NAZWY_RODZAJU_ULGI = (
+    (RodzajUlgi.PROTOTYP, "Prototyp"),
+    (RodzajUlgi.ZWIEKSZENIE_PRZYCHODOW, "Zwiększenie przychodów"),
+    (RodzajUlgi.TERMOMODERNIZACJA, "Termomodernizacja"),
+    (RodzajUlgi.SPORT_KULTURA_NAUKA, "Sponsoring"),
+    (RodzajUlgi.ZABYTKI, "Zabytki"),
+    (RodzajUlgi.ASI, "ASI"),
+    (RodzajUlgi.TERMINAL, "Terminal płatniczy"),
+    (RodzajUlgi.WOT, "Żołnierze WOT"),
+    (RodzajUlgi.ROBOTYZACJA, "Robotyzacja"),
+)
+_NAZWY_RODZAJU_ZGLOSZENIA = (
+    (RodzajZgloszenia.ULGA, "Ulga"),
+    (RodzajZgloszenia.DOLICZENIE, "Doliczenie"),
+)
+
+# Listę zgłoszeń pokazuje ekran `/ulgi`, który ma menu PIT i dokłada odsyłacze do formularzy ulg.
+OPERACJA_LISTY_ZGLOSZEN = Operacja(
+    klucz="pit.ulga_zgloszenia",
+    nazwa="Zgłoszone ulgi",
+    opis="Ulgi i doliczenia zgłoszone za rok. Zgłoszenie nic nie odlicza, odliczenie liczy zapis do zeznania",
+    skutek=Skutek.ODCZYT,
+    polecenie=PokazZgloszenia,
+    wykonaj=usluga_ulgi_firmy.pokaz_zgloszenia,
+    dzien=lambda p: date(p.rok, 12, 31),
+    dostepnosc=usluga_ulgi.dostepnosc_ulg,
+    pola=(
+        PoleWejscia(nazwa="rok", etykieta="Rok podatkowy", podpowiedz="Rok, za który składasz zeznanie, na przykład 2026."),
+    ),
+    wynik=WynikLista(
+        kolumny=(
+            KolumnaWyniku(nazwa="rok", naglowek="Rok"),
+            KolumnaWyniku(nazwa="ulga", naglowek="Ulga", nazwy=_NAZWY_RODZAJU_ULGI),
+            KolumnaWyniku(nazwa="rodzaj", naglowek="Rodzaj", nazwy=_NAZWY_RODZAJU_ZGLOSZENIA),
+            KolumnaWyniku(nazwa="wspolnik", naglowek="Wspólnik", brak="właściciel firmy"),
+            KolumnaWyniku(nazwa="dzien_wpisu", naglowek="Dzień wpisu"),
+        ),
+        pusto="Nie ma zgłoszonych ulg.",
+        czynnosci=(
+            CzynnoscWiersza(operacja="pit.ulga_zgloszenie_cofnij", z_wiersza=(("id", "id"),), blokada=lambda _w: ""),
+        ),
+    ),
+)
+OPERACJE_LISTY_ZGLOSZEN: tuple[Operacja[PokazZgloszenia, ListaZgloszen, Never, Never], ...] = (OPERACJA_LISTY_ZGLOSZEN,)
 
 type OperacjaZgloszenia = (
     Operacja[ZgloszeniePrototyp, ZapisaneZgloszenie, Never, Never]
