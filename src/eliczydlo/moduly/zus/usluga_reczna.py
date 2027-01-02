@@ -102,7 +102,7 @@ def _sprawdz(k: Kontekst, p: ZapiszSkladkeReczna) -> int:
     return _osoba(k, p.osoba_id, p.wspolnik_id)
 
 
-def _wymagany_wpis(k: Kontekst, wpis_id: int) -> baza._SurowaReczna:
+def _wymagany_wpis(k: Kontekst, wpis_id: int) -> baza.SurowaReczna:
     wiersz = baza.czynna_skladka_reczna(k.conn, wpis_id)
     if wiersz is None:
         raise Odmowa(

@@ -24,6 +24,7 @@ from eliczydlo.moduly.ksiegi.dane_inwentaryzacja import (
     WierszPlanu,
     WynikInwentaryzacji,
     WynikRozliczenia,
+    ListaPlanu,
     ZapiszInwentaryzacje,
 )
 from eliczydlo.moduly.ksiegi.dane_zestawienie import KontoZSaldem
@@ -64,7 +65,7 @@ KODY_ODMOW: tuple[str, ...] = (
 _ROZNICA = "ksiegi.roznica_inwentaryzacyjna"
 
 
-def plan_inwentaryzacji(k: Kontekst, p: PlanInwentaryzacji) -> tuple[WierszPlanu, ...]:
+def plan_inwentaryzacji(k: Kontekst, p: PlanInwentaryzacji) -> ListaPlanu:
     okres = okres_obrotowy(k, p.okres_obrotowy_id)
     koniec = okres.okres.do
     wymagaj_ksiag(k, koniec)
@@ -93,7 +94,7 @@ def plan_inwentaryzacji(k: Kontekst, p: PlanInwentaryzacji) -> tuple[WierszPlanu
                 poprzednia=poprzednia,
             )
         )
-    return tuple(wiersze)
+    return ListaPlanu(wiersze=tuple(wiersze))
 
 
 def zapisz_inwentaryzacje(k: Kontekst, p: ZapiszInwentaryzacje) -> WynikInwentaryzacji:
@@ -206,6 +207,8 @@ def _rozlicz_w_transakcji(k: Kontekst, p: RozliczRoznice) -> WynikRozliczenia:
             f"Najpierw wystornuj dekret {czynny.numer}.",
             pole="pozycja_id",
         )
+    # Plan wzorcowy nie ma odpowiednika każdego konta rozliczenia, więc brak konta odmawia z prośbą o dodanie do planu.
+    _konto_rozliczenia(k, p.konto_rozliczenia)
     # Nadwyżka leży po stronie pozycji, a niedobór po przeciwnej, więc konto rozliczenia idzie po drugiej stronie.
     strona_pozycji = Strona[poz.strona] if kwota > 0 else _przeciwna(Strona[poz.strona])
     dekret = zapisz_dekret_w_transakcji(
@@ -423,6 +426,13 @@ def _pozycja(k: Kontekst, pozycja_id: int) -> WierszPozycji:
             pole="pozycja_id",
         )
     return wiersz
+
+
+def _konto_rozliczenia(k: Kontekst, numer: str) -> None:
+    try:
+        konto_planu(k, numer)
+    except Odmowa as blad:
+        raise blad.z_polem("konto_rozliczenia") from None
 
 
 def _przeciwna(strona: Strona) -> Strona:

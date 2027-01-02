@@ -1,0 +1,25 @@
+pytanie = "Ile wynosi składka na Fundusz Pracy i Fundusz Solidarnościowy właściciela za miesiąc, gdy podstawa E i R z dni obowiązkowych, próg minimalnego wynagrodzenia, wiek i zwolnienie dają wynik?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+podstawa_er = "podstawa emerytalnej i rentowej za miesiąc, przed limitem rocznym"
+inne_podstawy = "podstawy E i R z innych tytułów w tym miesiącu; zero, gdy ich nie ma"
+dni_podstawy = "dni obowiązkowych E i R w miesiącu, po odjęciu dni niezdolności z zasiłkiem"
+miesiac = "miesiąc, za który liczy się składkę; od jego pierwszego dnia i dni w miesiącu"
+er_obowiazkowe = "czy osoba podlega obowiązkowo emerytalnemu i rentowemu w tym miesiącu"
+zwolniony = "czy miesiąc jest zwolniony z opłacania składek"
+plec = "płeć osoby, od której zależy wiek zwolnienia z Funduszu Pracy"
+data_urodzenia = "data urodzenia osoby, od której liczy się wiek zwolnienia"
+
+[kwoty]
+fgsp = "składka na Fundusz Gwarantowanych Świadczeń Pracowniczych za właściciela, zawsze zero"
+fp_fs = "składka na Fundusz Pracy i Fundusz Solidarnościowy za miesiąc"
+
+[ustalenia]
+wiek_nieznany = "czy nie znamy wieku, więc zwolnienia wiekiem nie sprawdzono"
+bez_fp_ze_wzgledu_na_wiek = "czy wiek zwalnia z Funduszu Pracy i FS cały miesiąc"
+
+[odmowy]
+"przepisy.brak_wartosci" = "nie ma stawki FP albo FS w tym roku, bo ustawa budżetowa jeszcze jej nie podała"
+"przepisy.brak_reguly" = "przed 1.01.2026 nie ma reguły funduszy właściciela"
+

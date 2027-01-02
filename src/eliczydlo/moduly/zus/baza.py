@@ -401,7 +401,7 @@ def skladka_reczna_gr(
 
 
 # Wiersz ręcznej składki: id, osoba, wspólnik, miesiąc RRRR-MM, rodzaj i kwota w groszach.
-type _SurowaReczna = tuple[int, int | None, int | None, str, str, int]
+type SurowaReczna = tuple[int, int | None, int | None, str, str, int]
 
 
 def zapisz_skladke_reczna(
@@ -424,9 +424,9 @@ def zapisz_skladke_reczna(
     return int(kursor.lastrowid)
 
 
-def czynna_skladka_reczna(conn: sqlite3.Connection, wpis_id: int) -> _SurowaReczna | None:
+def czynna_skladka_reczna(conn: sqlite3.Connection, wpis_id: int) -> SurowaReczna | None:
     # Cofnięty wpis i wiersz cofnięcia nie są czynne, więc cofa się tylko to, co jeszcze liczy.
-    wiersz: _SurowaReczna | None = conn.execute(
+    wiersz: SurowaReczna | None = conn.execute(
         "SELECT s.id, s.osoba_id, s.wspolnik_id, s.miesiac, s.rodzaj, s.kwota_gr FROM skladka_reczna s "
         "WHERE s.id = ? AND s.cofa_id IS NULL AND NOT EXISTS (SELECT 1 FROM skladka_reczna c WHERE c.cofa_id = s.id)",
         (wpis_id,),

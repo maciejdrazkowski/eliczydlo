@@ -1,0 +1,20 @@
+opis = "Krok N03-2-13, przykład 004: działalność trwa, więc zbycie bez daty likwidacji wymaga KPiR."
+na_dzien = 2026-07-01
+brak = ["data_likwidacji"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+data_zbycia = 2026-07-01
+otrzymany_od_spolki = false
+
+[ustalenia]
+wymaga_ksiegi = true
+
+[autor]
+sesja = "239-P3-N03-2-13"
+dzien = 2027-01-02

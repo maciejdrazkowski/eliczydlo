@@ -91,14 +91,25 @@ klucz = "kpir.wycena_spisu_dni"
 nazwa = "Termin wyceny spisu z natury"
 gdzie_szukac = "§ 22 ust. 7 rozporządzenia o prowadzeniu podatkowej księgi przychodów i rozchodów (DU/2025/1299)"
 
-# Stary rejestr: od nieznanego początku do bez końca.
+# Stary rejestr: od 29.09.2025 do 31.12.2025. Od 2026 r. obowiązuje wersja niżej.
 [[termin.wersja]]
 od = 2025-09-29
+do = 2025-12-31
+koniec = "nastepna_wartosc"
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2025/1299"
 wzor = { typ = "po_dniach", liczba = 14 }
 przesuniecie = "BRAK"
 podstawy = [{ eli = "DU/2025/1299", jednostka = "§ 22 ust. 7" }]
+
+[[termin.wersja]]
+od = 2026-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2025/1299", jednostka = "§ 25" }
+wzor = { typ = "po_dniach", liczba = 14 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2025/1299", jednostka = "§ 22 ust. 7" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+zbior = ["P5-037"]
 
 [[okres]]
 klucz = "kpir.jpk_pkpir_miesieczny"
@@ -354,3 +365,46 @@ odczytano_z = "DU/2024/226"
 wartosc = "0.015"
 podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22m ust. 4" }]
 zbior = ["P6-072"]
+
+[[fakt]]
+klucz = "kpir.prog_amortyzacji"
+nazwa = "Próg wartości początkowej, do którego składnik można zaliczyć do kosztów od razu albo do roku"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2018-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2017/2175", jednostka = "art. 15" }
+wartosc = "10000.00"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22d ust. 1" }, { eli = "DU/1991/350", jednostka = "art. 22f ust. 3" }]
+zbior = ["P5-064"]
+
+[[fakt]]
+klucz = "kpir.srodek_okres_uzywania"
+nazwa = "Okres używania, po którym składnik jest środkiem trwałym albo wartością niematerialną i prawną"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2018-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2017/2175", jednostka = "art. 15" }
+wartosc = "12"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22a ust. 1" }, { eli = "DU/1991/350", jednostka = "art. 22b ust. 1" }]
+
+[[fakt]]
+klucz = "kpir.miesiace_w_roku"
+nazwa = "Liczba miesięcy w roku, przez którą dzieli się roczną stawkę odpisów"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2018-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2017/2175", jednostka = "art. 15" }
+wartosc = "12"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22h ust. 1 pkt 3" }]

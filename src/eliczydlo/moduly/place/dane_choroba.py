@@ -14,8 +14,10 @@ from eliczydlo.silnik.okres import Okres
 
 class Chorobowe(Enum):
     # Pracownik podlega chorobowemu obowiązkowo, a zleceniobiorca dobrowolnie. Od tego zależy wyczekiwanie.
+    # BRAK to zleceniobiorca bez dobrowolnego chorobowego: zasiłku nie ma, więc reguła odmawia.
     OBOWIAZKOWE = auto()
     DOBROWOLNE = auto()
+    BRAK = auto()
 
 
 @dataclass(frozen=True, slots=True)

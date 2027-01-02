@@ -96,3 +96,9 @@ UOR_14_1 = Podstawa("DU/1994/591", "art. 14 ust. 1")
 UOR_14_2 = Podstawa("DU/1994/591", "art. 14 ust. 2")
 UOR_18_1_3 = Podstawa("DU/1994/591", "art. 18 ust. 1 pkt 3")
 UOR_24_3 = Podstawa("DU/1994/591", "art. 24 ust. 3")
+# Waluty obce: wycena na dzień bilansowy według średniego kursu NBP z art. 30 ust. 1 pkt 1 i operacje według kursu z ust. 2.
+# Różnice kursowe z wyceny idą do przychodów i kosztów finansowych z ust. 4.
+UOR_30_1_1 = Podstawa("DU/1994/591", "art. 30 ust. 1 pkt 1")
+UOR_30_2_1 = Podstawa("DU/1994/591", "art. 30 ust. 2 pkt 1")
+UOR_30_2_2 = Podstawa("DU/1994/591", "art. 30 ust. 2 pkt 2")
+UOR_30_4 = Podstawa("DU/1994/591", "art. 30 ust. 4")

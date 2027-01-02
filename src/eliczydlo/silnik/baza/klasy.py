@@ -544,13 +544,23 @@ TABELE: dict[str, OpisTabeli] = {
     ),
     # Pozycja dekretu nie ma własnych wyzwalaczy wzorcowych, bo generuje je nagłówek.
     "zapis": OpisTabeli(Klasa.ZAPIS, "ksiegi", klucze=(Klucz(("dekret_id", "lp")),)),
-    # Spis inwentaryzacji: zatwierdzony się nie zmienia, a storno odwraca kwoty do zera. Pozycje generuje nagłówek.
+    # Spis inwentaryzacji: zatwierdzony się nie zmienia, a storno odwraca kwoty do zera.
     "inwentaryzacja": OpisTabeli(
         Klasa.ZAPIS,
         "ksiegi",
         pozycje=(Pozycje("inwentaryzacja_pozycja", "inwentaryzacja_id", ("konto", "rodzaj")),),
     ),
-    "inwentaryzacja_pozycja": OpisTabeli(Klasa.ZAPIS, "ksiegi", klucze=(Klucz(("inwentaryzacja_id", "konto")),)),
+    # Pozycje spisu należą do nagłówka, więc ich numer składnika nie ma własnego klucza w bazie.
+    "inwentaryzacja_pozycja": OpisTabeli(Klasa.ZAPIS, "ksiegi"),
+    # Wycena pozycji walutowej na dzień bilansowy. Cofnięcie to wiersz z `cofa_id`, a czynna jest jedna wycena pozycji na dzień.
+    "wycena_zobowiazania": OpisTabeli(
+        Klasa.DECYZJA,
+        "ksiegi",
+        klucz_czynny=("rozrachunek_id", "konto", "dzien"),
+        klucze=(Klucz(("cofa_id",)),),
+        ksiegi=("handlowe",),
+        data_okresu="dzien",
+    ),
     # Rozrachunek otwiera zapis na analityce zespołu 2. Kartoteka: termin i wycofanie się poprawia, wiersza nie usuwa się.
     "rozrachunek": OpisTabeli(Klasa.KARTOTEKA, "ksiegi", klucze=(Klucz(("zapis_id",)),)),
     # Rozliczenie zdejmuje kwotę z rozrachunku. Cofnięcie to storno z dniem, a zamknięte księgi handlowe go blokują.
@@ -567,11 +577,29 @@ TABELE: dict[str, OpisTabeli] = {
     "dekret_uzupelnienie_dowodu": OpisTabeli(
         Klasa.DZIENNIK, "ksiegi", klucze=(Klucz(("dekret_id",)),), usuwa_gdy_roboczy=("dekret", "dekret_id")
     ),
+    # Rola dekretu faktury albo listy. Dekret ma jedną rolę, a storno zostawia ślad tutaj.
+    "dekret_pomocniczy_faktury": OpisTabeli(Klasa.DZIENNIK, "ksiegi"),
+    "dekret_roznicy_zaplaty": OpisTabeli(Klasa.DZIENNIK, "ksiegi"),
+    "wyciag_pozycja_dekret": OpisTabeli(Klasa.DZIENNIK, "ksiegi"),
+    # Zaliczka zakupu: jedna czynna zaliczka na fakturę, cofnięcie zostaje wierszem z `cofa_id`.
+    "zaliczka_zakupu": OpisTabeli(
+        Klasa.DECYZJA, "ksiegi", klucz_czynny=("faktura_zakupu_id",), klucze=(Klucz(("cofa_id",)),)
+    ),
+    # Zwrot albo dopłata z przelewu: jeden czynny ruch na pozycję wyciągu, cofnięcie zostaje wierszem z `cofa_id`.
+    "zaliczka_ruch_wyciagu": OpisTabeli(
+        Klasa.DECYZJA, "ksiegi", klucz_czynny=("pozycja_id",), klucze=(Klucz(("cofa_id",)),)
+    ),
     # Konta nie usuwa się, bo usunięcie odbierałoby ślad konta w zapisach, a zostaje tylko wycofanie.
     "konto": OpisTabeli(Klasa.KARTOTEKA, "ksiegi", klucze=(Klucz(("numer",)),)),
     # Czynne przypisanie jest jedno na parę układu i strony. Wycofane wiersze zostają w tabeli.
     "konto_pozycja": OpisTabeli(
         Klasa.KARTOTEKA, "ksiegi", klucze=(Klucz(("konto_id", "uklad", "strona"), gdy=(("wycofano", "IS NULL"),)),)
+    ),
+    # Dane porównawcze wpisane ręcznie. Czynny wiersz jest jeden na pozycję, a zmiana idzie wycofaniem i nowym wierszem.
+    "sprawozdanie_porownawcze": OpisTabeli(
+        Klasa.KARTOTEKA,
+        "ksiegi",
+        klucze=(Klucz(("okres_obrotowy_id", "pozycja"), gdy=(("wycofano", "IS NULL"),)),),
     ),
     # Wersje polityki zmienia się tylko przez okno, a dawna wersja zostaje w bazie, domknięta dniem przed zmianą.
     "polityka_rachunkowosci": OpisTabeli(Klasa.OKNO, "ksiegi", ksiegi=("handlowe",), data_okresu="od"),

@@ -99,11 +99,11 @@ class PozycjaInwentaryzacji:
 class ZapiszInwentaryzacje:
     okres_obrotowy_id: int
     powod: PowodInwentaryzacji
-    # None przy końcu roku oznacza koniec okresu obrotowego.
-    data_zdarzenia: date | None
     osoba: str
     metoda_podstawowa_niemozliwa: bool
     pozycje: tuple[PozycjaInwentaryzacji, ...]
+    # None przy końcu roku oznacza koniec okresu obrotowego. Na końcu, bo ma wartość domyślną (decyzja 2.01).
+    data_zdarzenia: date | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,3 +146,9 @@ class WierszPlanu:
     rozpocznij_od: date
     zakoncz_do: date
     poprzednia: date | None
+
+
+# Wynik planu niesie wiersze pod kluczem `wiersze`, tak jak lista kont, żeby tabela mogła je odczytać.
+@dataclass(frozen=True, slots=True)
+class ListaPlanu:
+    wiersze: tuple[WierszPlanu, ...]

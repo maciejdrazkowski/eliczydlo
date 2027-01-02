@@ -221,6 +221,14 @@ def test_przyklad_23_stawka_zakladowa_rowna_ustawowej() -> None:
     assert _wynik(dane) == (Decimal("414.19"), Decimal("0.00"), Decimal(3), Decimal(0))
 
 
+# Zlecenie bez dobrowolnego chorobowego: zasiłku nie ma, więc reguła odmawia z kodem, a nie liczy zero.
+def test_zlecenie_bez_chorobowego_odmowa() -> None:
+    dane = _dane(okres=Okres(_d(1), _d(3)), tytul=TytulZasilku.NIEPRACOWNIK, chorobowe=Chorobowe.BRAK, poczatek=_d(1, 1))
+    with pytest.raises(Odmowa) as blad:
+        _liczy(dane)
+    assert blad.value.kod == "place.chorobowe_bez_skladki"
+
+
 # Przykłady 24 i 25: zasiłek z poprzedniego roku odbiera dni wynagrodzenia, a jego brak je zostawia.
 def test_przyklad_24_zasilek_trwa_z_poprzedniego_roku() -> None:
     dane = _dane(okres=Okres(_d(1, 1, 2027), _d(10, 1, 2027)), flaga=True)

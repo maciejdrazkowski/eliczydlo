@@ -51,16 +51,16 @@ def fundusze_wlasciciela(r: Rachunek, d: DaneFunduszy) -> Obliczenie:
         )
         return r.wynik(fp_fs, fgsp)
 
-    if d.wiek is None:
-        # Bez osoby nie znamy wieku, więc rachunek idzie dalej, a ustalenie mówi, że zwolnienia wiekiem nie sprawdzono.
+    if d.plec is None or d.data_urodzenia is None:
+        # Bez płci albo daty urodzenia nie znamy wieku, więc rachunek idzie dalej, a ustalenie mówi, że zwolnienia wiekiem nie sprawdzono.
         r.ustal(
             "wiek_nieznany", "Wiek nieznany", True,
-            "Składka nie dotyczy kobiety od 55 lat i mężczyzny od 60 lat.", (RPZ_261,),
+            "Brak płci albo daty urodzenia: zwolnienia wiekiem nie sprawdzono.", (RPZ_261,),
         )
     else:
-        wiek = r.przepis(_klucz_wieku(d.wiek.plec))
+        wiek = r.przepis(_klucz_wieku(d.plec))
         dzien_wieku = r.przesun(
-            "wiek_osiagniety", "Dzień osiągnięcia wieku", d.wiek.urodzenie, wiek, (RPZ_261,),
+            "wiek_osiagniety", "Dzień osiągnięcia wieku", d.data_urodzenia, wiek, (RPZ_261,),
         )
         # Wiek osiągnięty najpóźniej pierwszego dnia miesiąca zwalnia z funduszy cały miesiąc.
         if r.porownaj_dni(
@@ -76,13 +76,11 @@ def fundusze_wlasciciela(r: Rachunek, d: DaneFunduszy) -> Obliczenie:
     minimalne = r.przepis("rdzen.minimalne_wynagrodzenie")
     dni_podstawy = r.dana("dni_podstawy", "Dni obowiązkowych E i R", Decimal(d.dni_podstawy), Jednostka.DNI)
     dni_w_miesiacu = r.dana("dni_miesiaca", "Dni w miesiącu", Decimal(dni_miesiaca), Jednostka.DNI)
-    prog_surowy = r.proporcja(
-        "prog_miesiaca_surowy", "Próg przeliczony na dni podstawy", minimalne, dni_podstawy, dni_w_miesiacu,
+    # Próg nie jest zaokrąglany: porównanie idzie na dokładnej wartości, bo zaokrąglenie w dół albo w gór
+    # zmieniłoby wynik przy podstawie tuż przy progu.
+    prog = r.proporcja(
+        "prog_miesiaca", "Próg miesięczny Funduszu Pracy", minimalne, dni_podstawy, dni_w_miesiacu,
         (RPZ_259_1,),
-    )
-    # Zaokrąglenie progu do grosza to założenie, bo podstawa za część miesiąca jest już w groszach.
-    prog = r.zaokraglij(
-        "prog_miesiaca", "Próg miesięczny Funduszu Pracy", prog_surowy, Zaokraglenie.GROSZ_OD_POLOWY, (),
     )
 
     podstawa_er = r.dana("podstawa_er", "Podstawa emerytalnej i rentowej", d.podstawa_er, Jednostka.ZL)

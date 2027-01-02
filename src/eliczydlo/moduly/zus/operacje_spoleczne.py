@@ -68,7 +68,7 @@ def _kwota_miesiaca(m: SkladkiMiesiaca) -> str:
     if m.obliczenie is None:
         return "brak danych"
     # Za miesiąc bez emerytalnego i rentowego `razem` też jest, bo reguła zwraca zera.
-    razem = Decimal(0) if not any(k.klucz == "razem" for k in m.obliczenie.kwoty) else m.obliczenie.kwota("razem").wartosc
+    razem = Decimal(0) if not any(kwota.klucz == "razem" for kwota in m.obliczenie.kwoty) else m.obliczenie.kwota("razem").wartosc
     return f"{kwota_tekst(razem)} zł"
 
 

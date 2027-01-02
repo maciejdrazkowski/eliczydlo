@@ -44,6 +44,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "kpir.miesiac_nie_zamkniety",
     "kpir.miesiac_bez_ksiegi",
     "kpir.okres_listy",
+    "kpir.brak_spisu_poczatkowego",
 )
 
 _KSIEGA = "kpir"
@@ -211,6 +212,24 @@ def _sprawdz_zamkniecie(k: Kontekst, miesiac: Okres) -> None:
             "kpir.poprzedni_otwarty",
             f"Wcześniejszy miesiąc jest otwarty: {otwarty.od:%m.%Y}.",
             "Najpierw zamknij ten miesiąc.",
+            pole="miesiac",
+        )
+    _sprawdz_spis_poczatkowy(k, miesiac)
+
+
+def _sprawdz_spis_poczatkowy(k: Kontekst, miesiac: Okres) -> None:
+    # Pierwszy miesiąc KPiR w roku zamyka się dopiero ze spisem otwierającym rok, także gdy jego wartość to zero.
+    rok = miesiac.od.year
+    if miesiac.od.month > 1 and _kpir_w(k, Okres(date(rok, 1, 1), dzien_przed(miesiac.od))):
+        return
+    # Import w czasie pracy: `usluga_spis` bierze sumy z tej usługi, więc na poziomie modułu byłby cykl.
+    from eliczydlo.moduly.kpir import usluga_spis
+
+    if usluga_spis.brak_spisu_otwierajacego(k, rok):
+        raise Odmowa(
+            "kpir.brak_spisu_poczatkowego",
+            f"Rok {rok} nie ma spisu początkowego.",
+            "Zapisz go, także gdy wartość to zero.",
             pole="miesiac",
         )
 

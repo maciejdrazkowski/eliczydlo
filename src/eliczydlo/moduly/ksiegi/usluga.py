@@ -98,6 +98,13 @@ from eliczydlo.moduly.ksiegi.usluga_rozrachunki import (
     rozrachunki_z_wplatami,
     zmien_termin,
 )
+from eliczydlo.moduly.ksiegi.usluga_waluty import (
+    KODY_ODMOW as KODY_ODMOW_WALUT,
+    cofnij_wycene,
+    kurs_operacji,
+    wycen_waluty,
+    wycena_w_wyniku,
+)
 from eliczydlo.moduly.ksiegi.usluga_wydruk import wydruk_ksiegi
 
 # Kody odmów, które moduł zgłasza sam. Kod z bazy (`baza.okres_zamkniety`) należy do silnika bazy.
@@ -126,6 +133,7 @@ KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_ROZRACHUNKOW,
     *KODY_ODMOW_ZESTAWIENIA,
     *KODY_ODMOW_INWENTARYZACJI,
+    *KODY_ODMOW_WALUT,
 )
 
 __all__ = [
@@ -201,4 +209,8 @@ __all__ = [
     "rozlicz_roznice",
     "stornuj_inwentaryzacje",
     "zapisz_inwentaryzacje",
+    "cofnij_wycene",
+    "kurs_operacji",
+    "wycen_waluty",
+    "wycena_w_wyniku",
 ]

@@ -1,0 +1,34 @@
+opis = "Krok N07-2-3, przykład 023: W-17, nie podano wolnego limitu pomocy de minimis."
+na_dzien = 2026-12-10
+brak = ["de_minimis_wolne"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zlozono = 2026-12-10
+miesiac = { od = 2027-01-01, do = 2027-01-31 }
+ubezpieczeni = "1"
+przychod_rok_1 = "500000"
+przychod_rok_2 = "400000"
+kurs_euro = "4.0000"
+dla_bylego_pracodawcy = false
+podlegal_w_poprzednim = true
+skladki_nalezne_w_miesiacu = true
+chorobowe_w_poprzednim = true
+chorobowe_w_miesiacu_wniosku = true
+wykorzystane_w_roku = false
+skladki = "1904.66"
+
+[odmowa]
+kod = "zus.wakacje_brak_limitu_pomocy"
+pole = "de_minimis_wolne"
+z = []
+podstawy = []
+
+[autor]
+sesja = "235-P3-N07-2-3"
+dzien = 2027-01-02

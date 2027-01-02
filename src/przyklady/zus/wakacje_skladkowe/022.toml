@@ -1,0 +1,35 @@
+opis = "Krok N07-2-3, przykład 022: W-16, wolny limit pomocy 1 904,67 zł, przysługuje."
+na_dzien = 2026-12-10
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zlozono = 2026-12-10
+miesiac = { od = 2027-01-01, do = 2027-01-31 }
+ubezpieczeni = "1"
+przychod_rok_1 = "500000"
+przychod_rok_2 = "400000"
+kurs_euro = "4.0000"
+dla_bylego_pracodawcy = false
+podlegal_w_poprzednim = true
+skladki_nalezne_w_miesiacu = true
+chorobowe_w_poprzednim = true
+chorobowe_w_miesiacu_wniosku = true
+wykorzystane_w_roku = false
+skladki = "1904.66"
+de_minimis_wolne = "1904.67"
+
+[wynik]
+zwolnione_skladki = "1904.66"
+limit_przychodu_zl = "8000000"
+
+[ustalenia]
+chorobowe_zwolnione = true
+
+[autor]
+sesja = "235-P3-N07-2-3"
+dzien = 2027-01-02

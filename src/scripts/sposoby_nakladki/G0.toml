@@ -131,6 +131,7 @@ forma = ["SPOLKA_ZOO"]
 
 [G016]
 sprawdzono = 2027-01-02
+ile_daje = "10 000 zł zysku jako odsetki: 8100 zł netto wobec 7371 zł z dywidendy (CIT 9) i 6561 zł (CIT 19). Przykład: 200 000 zł na 8% (stawka przykładowa) to 16 000 zł odsetek: 12 960 zł zamiast 11 793,60 zł przy CIT 9."
 [[G016.dotyczy]]
 forma = ["SPOLKA_ZOO"]
 opodatkowanie = ["CIT"]
@@ -152,6 +153,7 @@ opodatkowanie = ["CIT_ESTONSKI"]
 
 [G019]
 sprawdzono = 2027-01-02
+przyklad = { dzien = 2026-12-31, klucze = [{ klucz = "cit.kapital_wlasny_dodatek" }, { klucz = "cit.kapital_wlasny_limit" }, { klucz = "cit.stawka_obnizona" }, { klucz = "nbp.stopa_referencyjna" }] }
 [[G019.dotyczy]]
 opodatkowanie = ["CIT"]
 
@@ -160,6 +162,9 @@ sprawdzono = 2027-01-02
 
 [G021]
 sprawdzono = 2027-01-02
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "pit.liniowy_stawka" }] }
+co_mowia_zle = "\"Kapitał 5 mln z przekształcenia wypłacisz bez podatku\" to obietnica bez podstawy w przepisie. Nie znamy takiego wyroku, który by to potwierdzał dla obniżenia kapitału po przekształceniu."
+na_2027 = "Od 01.01.2027 (DU 2026 poz. 1585, art. 1 pkt 12) art. 24 ust. 5d PIT wprost wymienia zmniejszenie wartości nominalnej udziałów i nakazuje liczyć koszt proporcjonalnie. Zasada opodatkowania nadwyżki zostaje."
 [[G021.dotyczy]]
 forma = ["SPOLKA_ZOO"]
 
@@ -175,6 +180,7 @@ forma = ["SPOLKA_ZOO"]
 
 [G024]
 sprawdzono = 2027-01-02
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "cit.stawka_obnizona" }, { klucz = "cit.stawka_podstawowa" }, { klucz = "pit.skala_stawka_i" }, { klucz = "pit.skala_stawka_ii" }, { klucz = "zus.skladka_zdrowotna_stawka_ogolna" }] }
 [[G024.dotyczy]]
 opodatkowanie = ["CIT"]
 [[G024.dotyczy]]
@@ -184,12 +190,14 @@ forma = ["JDG"]
 
 [G025]
 sprawdzono = 2027-01-02
+dlaczego = "Spór o koszt w spółce istnieje. Dla Twojej kieszeni ten spór niewiele zmienia, bo nawet wygrana daje tyle samo co zwykła wypłata z powołania. Rachunek dla 12 000 zł rocznie i CIT 9%. Wypłata z powołania: spółka oszczędza 1 080 zł CIT, zarządca płaci 1 440 zł PIT (12%) i 1 080 zł zdrowotnej. Polisa uznana za koszt: spółka oszczędza te same 1 080 zł, zarządca płaci 1 440 zł PIT i, ostrożnie licząc, 1 080 zł zdrowotnej. Różnica wynosi 0 zł. Polisa nieuznana za koszt: spółka traci 1 080 zł (przy CIT 19% 2 280 zł) i płaci odsetki."
 [[G025.dotyczy]]
 forma = ["SPOLKA_ZOO"]
 opodatkowanie = ["CIT"]
 
 [G026]
 sprawdzono = 2027-01-02
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "pit.skala_stawka_i" }, { klucz = "pit.dywidenda_stawka" }, { klucz = "cit.stawka_obnizona" }, { klucz = "cit.stawka_podstawowa" }] }
 
 [G027]
 sprawdzono = 2027-01-02
@@ -241,6 +249,7 @@ forma = ["SPOLKA_CYWILNA"]
 
 [G034]
 sprawdzono = 2027-01-02
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "cit.stawka_obnizona" }, { klucz = "cit.stawka_podstawowa" }] }
 [[G034.dotyczy]]
 forma = ["JDG"]
 
@@ -280,6 +289,7 @@ forma = ["JDG"]
 
 [G041]
 sprawdzono = 2027-01-02
+przyklad = { dzien = 2026-12-31, klucze = [{ klucz = "zus.stawka_emerytalna" }, { klucz = "zus.stawka_rentowa" }, { klucz = "zus.skladka_zdrowotna_stawka_ogolna" }, { klucz = "zus.zdrowotna_wspolnika_procent_przecietnego" }, { klucz = "zus.prognozowane_wynagrodzenie" }, { klucz = "zus.fundusz_pracy_stawka" }, { klucz = "zus.fgsp_stawka" }] }
 [[G041.dotyczy]]
 forma = ["SPOLKA_ZOO"]
 
@@ -290,6 +300,7 @@ forma = ["SPOLKA_ZOO"]
 
 [G043]
 sprawdzono = 2027-01-02
+przyklad = { dzien = 2026-12-31, klucze = [{ klucz = "zus.stawka_emerytalna" }, { klucz = "zus.stawka_rentowa" }, { klucz = "zus.skladka_zdrowotna_stawka_ogolna" }, { klucz = "zus.prognozowane_wynagrodzenie" }, { klucz = "zus.fundusz_pracy_stawka" }, { klucz = "zus.fgsp_stawka" }] }
 [[G043.dotyczy]]
 opodatkowanie = ["CIT"]
 
@@ -303,6 +314,7 @@ opodatkowanie = ["SKALA", "LINIOWY", "RYCZALT"]
 
 [G046]
 sprawdzono = 2027-01-02
+przyklad = { dzien = 2026-12-31, klucze = [{ klucz = "pit.liniowy_stawka" }, { klucz = "pit.komandytariusz_limit" }] }
 [[G046.dotyczy]]
 opodatkowanie = ["CIT"]
 
@@ -396,18 +408,24 @@ sprawdzono = 2027-01-02
 
 [G064]
 sprawdzono = 2027-01-02
+przyklad = { dzien = 2026-12-31, klucze = [{ klucz = "pit.liniowy_stawka" }, { klucz = "fundacja.swiadczenie_stawka" }] }
+co_mowia_zle = "„Sprzedaż następnego dnia bez podatku” pomija GAAR. Od 2027 dla mienia wniesionego po 31.12.2026 sprzedaż przed upływem 2 lat od końca roku wniesienia jest opodatkowana (DU 2026 poz. 1586, art. 2 pkt 1 lit. b)."
 
 [G065]
 sprawdzono = 2027-01-02
 
 [G066]
 sprawdzono = 2027-01-02
+przyklad = { dzien = 2026-12-31, klucze = [{ klucz = "ryczalt.stawka_5" }, { klucz = "ryczalt.stawka_najem_nadwyzka" }, { klucz = "fundacja.swiadczenie_stawka" }] }
+co_mowia_zle = "„Do końca 2026 fundacja wynajmuje wszystko bez podatku” jest za szerokie: najem powiązanym jest opodatkowany już dziś."
+na_2027 = "Od 01.01.2027 (roku podatkowego fundacji rozpoczętego po 31.12.2026) zmiana dotyczy także mienia wniesionego wcześniej."
 
 [G067]
 sprawdzono = 2027-01-02
 
 [G068]
 sprawdzono = 2027-01-02
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "fundacja.swiadczenie_stawka" }] }
 
 [G069]
 sprawdzono = 2027-01-02
@@ -435,6 +453,7 @@ opodatkowanie = ["CIT"]
 
 [G073]
 sprawdzono = 2027-01-02
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "pit.samochod_limit_kat_c" }, { klucz = "pit.liniowy_stawka" }, { klucz = "pit.amort_okres_30_mies_stawka" }] }
 [[G073.dotyczy]]
 forma = ["JDG"]
 opodatkowanie = ["SKALA"]
@@ -446,6 +465,7 @@ opodatkowanie = ["CIT"]
 
 [G074]
 sprawdzono = 2027-01-02
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "pit.skala_stawka_i" }, { klucz = "pit.samochod_udzial_wylaczony_46a" }, { klucz = "pit.samochod_udzial_poza_majatkiem" }, { klucz = "pit.samochod_limit_kat_c" }] }
 [[G074.dotyczy]]
 forma = ["JDG"]
 opodatkowanie = ["SKALA"]
@@ -455,6 +475,7 @@ opodatkowanie = ["LINIOWY"]
 
 [G075]
 sprawdzono = 2027-01-02
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "vat.stawka_podstawowa" }, { klucz = "vat.pojazd_odliczenie_udzial" }, { klucz = "pit.samochod_udzial_wylaczony_46a" }, { klucz = "pit.liniowy_stawka" }] }
 [[G075.dotyczy]]
 forma = ["JDG"]
 opodatkowanie = ["SKALA"]
@@ -473,19 +494,59 @@ opodatkowanie = ["LINIOWY"]
 
 [G077]
 sprawdzono = 2027-01-02
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "pit.samochod_prywatny_pozostale" }, { klucz = "pit.skala_stawka_i" }, { klucz = "pit.skala_stawka_ii" }] }
 
 [G078]
 sprawdzono = 2027-01-02
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "vat.stawka_podstawowa" }, { klucz = "vat.pojazd_odliczenie_udzial" }, { klucz = "pit.liniowy_stawka" }, { klucz = "pit.samochod_limit_kat_c" }] }
 
 [G079]
 sprawdzono = 2027-01-02
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "vat.stawka_podstawowa" }, { klucz = "vat.pojazd_odliczenie_udzial" }, { klucz = "pit.samochod_limit_kat_c" }, { klucz = "pit.liniowy_stawka" }] }
+co_mowia_zle = "Określenie auto z kratką myli: sama kratka przy dwóch rzędach siedzeń nie wystarcza."
+na_2027 = "Bez zmian w przepisach podanych niżej, sprawdzono 02.01.2027. Podstawy: art. 86a ust. 10 pkt 1 ustawy o VAT, art. 5a pkt 19a lit. a ustawy o PIT."
 [[G079.dotyczy]]
 opodatkowanie = ["SKALA", "LINIOWY", "CIT"]
 
 [G080]
 sprawdzono = 2027-01-02
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "vat.stawka_podstawowa" }, { klucz = "vat.pojazd_odliczenie_udzial" }] }
 
 [G081]
 sprawdzono = 2027-01-02
+przyklad = { dzien = 2027-01-02, klucze = [{ klucz = "vat.stawka_podstawowa" }, { klucz = "vat.pojazd_odliczenie_udzial" }, { klucz = "vat.pojazd_korekta_miesiace" }] }
+na_2027 = "Bez zmian w przepisach podanych niżej, sprawdzono 02.01.2027. Podstawy: art. 90b ust. 1 pkt 2, ust. 2 i ust. 6 ustawy o VAT."
 [[G081.dotyczy]]
 opodatkowanie = ["SKALA", "LINIOWY", "RYCZALT", "CIT"]
+
+[[G023.podstawa]]
+numer = 3
+eli = "DU/2013/167"
+jednostka = "§ 7 ust. 1"
+
+[[G023.podstawa]]
+numer = 4
+eli = "DU/2013/167"
+jednostka = "§ 8 ust. 3"
+
+[[G027.podstawa]]
+numer = 2
+eli = "DU/2026/1585"
+
+[[G072.podstawa]]
+numer = 3
+eli = "DU/2026/1585"
+
+[[G034.podstawa]]
+numer = 1
+eli = "DU/2000/1037"
+jednostka = "art. 584(2) § 2"
+
+[[G033.podstawa]]
+numer = 2
+jednostka = "art. 19 ust. 1a"
+
+[[G061.orzeczenie]]
+numer = 1
+poczatek = "WSA 13.06.2024: przy wypłatach do 2 mln "
+tekst = "WSA 13.06.2024: przy wypłatach do 2 mln zł płatnik nie musi badać, czy odbiorca jest rzeczywistym właścicielem, ale gdy wie, że nie jest, nie może zastosować zwolnienia. Wyrok pierwszej instancji. Nie wiemy, czy wyrok jest prawomocny."

@@ -13,10 +13,8 @@ CREATE TABLE inwentaryzacja (
   utworzono TEXT NOT NULL,
   CHECK ((rodzaj_zapisu = 'pierwotny') = (koryguje_id IS NULL)),
   CHECK ((koryguje_id IS NULL) = (powod_korekty IS NULL))) STRICT;
-CREATE UNIQUE INDEX uq_inwentaryzacja_storno ON inwentaryzacja (koryguje_id) WHERE rodzaj_zapisu = 'storno';
 
--- Pozycja spisu: jeden składnik na konto. Stan księgowy to saldo całego konta, więc konto nie może się powtórzyć.
--- Wyjaśnienie bez wartości znaczy różnicę jeszcze niewyjaśnioną.
+-- Pozycja spisu. Wyjaśnienie bez wartości znaczy, że różnica jeszcze niewyjaśniona.
 CREATE TABLE inwentaryzacja_pozycja (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   inwentaryzacja_id INTEGER NOT NULL REFERENCES inwentaryzacja (id),
@@ -34,5 +32,4 @@ CREATE TABLE inwentaryzacja_pozycja (
   zmniejszenia_gr INTEGER NOT NULL,
   stan_ksiegowy_gr INTEGER NOT NULL,
   wyjasnienie TEXT,
-  utworzono TEXT NOT NULL,
-  UNIQUE (inwentaryzacja_id, konto)) STRICT;
+  utworzono TEXT NOT NULL) STRICT;

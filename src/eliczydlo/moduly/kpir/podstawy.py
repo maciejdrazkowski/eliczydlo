@@ -69,3 +69,19 @@ ROZP_709_2 = Podstawa("DU/2014/709", "§ 2")
 ROZP_709_2_1 = Podstawa("DU/2014/709", "§ 2 pkt 1")
 ROZP_709_2_2 = Podstawa("DU/2014/709", "§ 2 pkt 2")
 ROZP_709_2_3 = Podstawa("DU/2014/709", "§ 2 pkt 3")
+
+# Kwalifikacja składnika: środki trwałe i wartości niematerialne i prawne o okresie używania dłuższym niż rok
+# (art. 22a ust. 1 i art. 22b ust. 1), brak amortyzacji gruntów, mieszkań i dzieł sztuki (art. 22c).
+PIT_22A_1 = Podstawa("DU/1991/350", "art. 22a ust. 1")
+PIT_22B_1 = Podstawa("DU/1991/350", "art. 22b ust. 1")
+PIT_22C = Podstawa("DU/1991/350", "art. 22c")
+# Wartość początkowa do 10 000 zł można zaliczyć do kosztów, a ewidencja i ujawnienie mają termin (art. 22d, 22f ust. 3,
+# art. 22n ust. 4).
+PIT_22D_1 = Podstawa("DU/1991/350", "art. 22d ust. 1")
+PIT_22D_2 = Podstawa("DU/1991/350", "art. 22d ust. 2")
+PIT_22F_3 = Podstawa("DU/1991/350", "art. 22f ust. 3")
+PIT_22N_4 = Podstawa("DU/1991/350", "art. 22n ust. 4")
+# Zbycie po likwidacji działalności prowadzonej samodzielnie albo składnika otrzymanego w związku z likwidacją spółki
+# nie wymaga prowadzenia księgi (art. 24a ust. 3 pkt 4).
+PIT_24A_3_4A = Podstawa("DU/1991/350", "art. 24a ust. 3 pkt 4 lit. a")
+PIT_24A_3_4B = Podstawa("DU/1991/350", "art. 24a ust. 3 pkt 4 lit. b")

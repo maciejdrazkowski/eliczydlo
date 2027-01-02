@@ -1,0 +1,26 @@
+opis = "Krok N03-2-13, przykład 017: RZECZ przyjęta w najstarszym dniu brzmienia programu, używana 24 miesiące, amortyzacja."
+na_dzien = 2025-01-09
+brak = ["sposob_powstania_firmy", "nabyte_od_innego", "data_wprowadzenia", "wybor_do_progu"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "RZECZ"
+wartosc_poczatkowa = "20000.00"
+okres_uzywania_miesiecy = 24
+na_dzialalnosc = true
+data_przyjecia = 2025-01-09
+
+[ustalenia]
+tryb = "amortyzacja"
+do_progu = false
+ponad_rok = true
+najpozniejsze_wprowadzenie = 2025-01-31
+
+[autor]
+sesja = "239-P3-N03-2-13"
+dzien = 2027-01-02

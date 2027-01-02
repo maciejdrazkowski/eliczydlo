@@ -25,6 +25,21 @@ CIT_1_1 = Podstawa("DU/1992/86", "art. 1 ust. 1")
 # Podatnik na ryczałcie nie podlega zasadom ogólnym, art. 28h ust. 1.
 CIT_28H_1 = Podstawa("DU/1992/86", "art. 28h ust. 1")
 
+# Ulga na złe długi, art. 18f i art. 25 ust. 19 ustawy o CIT.
+CIT_18F_1_1 = Podstawa("DU/1992/86", "art. 18f ust. 1 pkt 1")
+CIT_18F_1_2 = Podstawa("DU/1992/86", "art. 18f ust. 1 pkt 2")
+CIT_18F_3 = Podstawa("DU/1992/86", "art. 18f ust. 3")
+CIT_18F_8 = Podstawa("DU/1992/86", "art. 18f ust. 8")
+CIT_18F_10_1 = Podstawa("DU/1992/86", "art. 18f ust. 10 pkt 1")
+CIT_18F_10_2 = Podstawa("DU/1992/86", "art. 18f ust. 10 pkt 2")
+CIT_18F_10_3 = Podstawa("DU/1992/86", "art. 18f ust. 10 pkt 3")
+CIT_18F_11 = Podstawa("DU/1992/86", "art. 18f ust. 11")
+CIT_18F_13 = Podstawa("DU/1992/86", "art. 18f ust. 13")
+CIT_18F_17 = Podstawa("DU/1992/86", "art. 18f ust. 17")
+CIT_18F_18 = Podstawa("DU/1992/86", "art. 18f ust. 18")
+CIT_25_19_1 = Podstawa("DU/1992/86", "art. 25 ust. 19 pkt 1")
+CIT_25_19_2 = Podstawa("DU/1992/86", "art. 25 ust. 19 pkt 2")
+
 # Wspólne odmowy zapisane raz, bo każdy wybór modułu CIT odmawia tym samym kodem i tekstem.
 BRAK_FORMA = Brak(
     gdy=Gdy(forma=(Forma.JDG, Forma.SPOLKA_CYWILNA)),

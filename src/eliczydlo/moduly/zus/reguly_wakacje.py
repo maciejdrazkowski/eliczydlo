@@ -6,22 +6,23 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from eliczydlo.moduly.zus.dane_wakacje import DaneWakacji
+from eliczydlo.moduly.zus.podstawy import (
+    SUS_17A_1_PKT1,
+    SUS_17A_1_PKT2,
+    SUS_17A_1_PKT3,
+    SUS_17A_3,
+    SUS_17B_2,
+    SUS_36D_1,
+)
 from eliczydlo.silnik.firma import Forma
 from eliczydlo.silnik.kwoty import Jednostka
-from eliczydlo.silnik.odmowa import Odmowa, Podstawa
+from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Kwota, Obliczenie
 from eliczydlo.silnik.wybor import Brak, Gdy, Stan, Wiersz, Wybor
 
 OD_WAKACJI = date(2025, 2, 7)
-
-PODSTAWA_17A_1_PKT_1 = Podstawa(eli="DU/1998/887", jednostka="art. 17a ust. 1 pkt 1")
-PODSTAWA_17A_1_PKT_2 = Podstawa(eli="DU/1998/887", jednostka="art. 17a ust. 1 pkt 2")
-PODSTAWA_17A_1_PKT_3 = Podstawa(eli="DU/1998/887", jednostka="art. 17a ust. 1 pkt 3")
-PODSTAWA_17A_3 = Podstawa(eli="DU/1998/887", jednostka="art. 17a ust. 3")
-PODSTAWA_17B_2 = Podstawa(eli="DU/1998/887", jednostka="art. 17b ust. 2")
-PODSTAWA_36D_1 = Podstawa(eli="DU/1998/887", jednostka="art. 36d ust. 1")
 
 KODY_ODMOW: tuple[str, ...] = (
     "zus.wakacje_termin_wniosku",
@@ -71,11 +72,11 @@ def _sprawdz_termin(r: Rachunek, d: DaneWakacji) -> None:
     poczatek_poprzedniego = date(koniec_poprzedniego.year, koniec_poprzedniego.month, 1)
     od_ok = r.porownaj_dni(
         "zus.wakacje_termin_od", "Wniosek nie przed początkiem miesiąca poprzedzającego",
-        poczatek_poprzedniego, Relacja.NIE_WIEKSZE, d.zlozono, przepisy=(PODSTAWA_36D_1,),
+        poczatek_poprzedniego, Relacja.NIE_WIEKSZE, d.zlozono, przepisy=(SUS_36D_1,),
     )
     do_ok = r.porownaj_dni(
         "zus.wakacje_termin_do", "Wniosek nie po końcu miesiąca poprzedzającego",
-        d.zlozono, Relacja.NIE_WIEKSZE, koniec_poprzedniego, przepisy=(PODSTAWA_36D_1,),
+        d.zlozono, Relacja.NIE_WIEKSZE, koniec_poprzedniego, przepisy=(SUS_36D_1,),
     )
     if not (od_ok and do_ok):
         raise Odmowa(
@@ -94,7 +95,7 @@ def _sprawdz_ubezpieczonych(r: Rachunek, d: DaneWakacji) -> None:
     )
     if not r.porownaj(
         "zus.wakacje_za_duzo_osob", "Liczba ubezpieczonych nie wyższa niż limit",
-        ubezpieczeni, Relacja.NIE_WIEKSZE, limit, przepisy=(PODSTAWA_17A_1_PKT_1,),
+        ubezpieczeni, Relacja.NIE_WIEKSZE, limit, przepisy=(SUS_17A_1_PKT1,),
     ):
         raise Odmowa(
             "zus.wakacje_za_duzo_osob",
@@ -108,7 +109,7 @@ def _sprawdz_przychod(r: Rachunek, d: DaneWakacji) -> Kwota:
     limit_eur = r.przepis("zus.wakacje_limit_przychodu")
     kurs = r.dana("kurs_euro", "Kurs euro NBP z końca roku przed wnioskiem", d.kurs_euro, Jednostka.ZL_ZA_EUR)
     limit_zl = r.przelicz(
-        "limit_przychodu_zl", "Limit przychodu w złotych", limit_eur, kurs, przepisy=(PODSTAWA_17A_1_PKT_2,),
+        "limit_przychodu_zl", "Limit przychodu w złotych", limit_eur, kurs, przepisy=(SUS_17A_1_PKT2,),
     )
     dodatnie = [przychod for przychod in (d.przychod_rok_1, d.przychod_rok_2) if przychod > 0]
     if dodatnie:
@@ -118,7 +119,7 @@ def _sprawdz_przychod(r: Rachunek, d: DaneWakacji) -> Kwota:
         )
         if not r.porownaj(
             "zus.wakacje_przychod", "Przychód nie wyższy niż limit", najmniejszy,
-            Relacja.NIE_WIEKSZE, limit_zl, przepisy=(PODSTAWA_17A_1_PKT_2,),
+            Relacja.NIE_WIEKSZE, limit_zl, przepisy=(SUS_17A_1_PKT2,),
         ):
             raise Odmowa(
                 "zus.wakacje_przychod",
@@ -158,7 +159,7 @@ def _zwolnienie_skladek(r: Rachunek, d: DaneWakacji, limit_zl: Kwota) -> Oblicze
     limit = r.dana("de_minimis_wolne", "Wolny limit pomocy de minimis", d.de_minimis_wolne, Jednostka.ZL)
     if not r.porownaj(
         "zus.wakacje_limit_pomocy", "Składki nie wyższe niż wolny limit", skladki,
-        Relacja.NIE_WIEKSZE, limit, przepisy=(PODSTAWA_17B_2,),
+        Relacja.NIE_WIEKSZE, limit, przepisy=(SUS_17B_2,),
     ):
         raise Odmowa(
             "zus.wakacje_limit_pomocy",
@@ -166,13 +167,13 @@ def _zwolnienie_skladek(r: Rachunek, d: DaneWakacji, limit_zl: Kwota) -> Oblicze
             "Wybierz miesiąc, w którym limit wystarczy.",
             pole="de_minimis_wolne",
         )
-    zwolnione = r.suma("zwolnione_skladki", "Składki zwolnione z E, R i W", skladki, przepisy=(PODSTAWA_17A_1_PKT_1,))
+    zwolnione = r.suma("zwolnione_skladki", "Składki zwolnione z E, R i W", skladki, przepisy=(SUS_17A_1_PKT1,))
     # Chorobowe zwalnia się tylko przy obu miesiącach z chorobowym (art. 17a ust. 3).
     r.ustal(
         "chorobowe_zwolnione", "Chorobowe zwolnione",
         d.chorobowe_w_poprzednim and d.chorobowe_w_miesiacu_wniosku,
         "Chorobowe zwolnione tylko wtedy, gdy oba miesiące mają chorobowe.",
-        (PODSTAWA_17A_3,),
+        (SUS_17A_3,),
     )
     return r.wynik(zwolnione, limit_zl)
 
@@ -189,7 +190,7 @@ WYBOR_WAKACJE: Wybor[DaneWakacji] = Wybor(
             "Wakacje składkowe przysługują tylko z działalności gospodarczej, a nie ze wspólnictwa w spółce z o.o.",
             "Zapłać składki za ten miesiąc.",
             Okno(od=OD_WAKACJI, do=None),
-            (PODSTAWA_17A_1_PKT_3,),
+            (SUS_17A_1_PKT3,),
         ),
     ),
 )

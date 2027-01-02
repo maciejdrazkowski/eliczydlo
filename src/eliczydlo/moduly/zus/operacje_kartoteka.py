@@ -83,6 +83,10 @@ OPERACJE: tuple[OperacjaKartoteki, ...] = (
         polecenie=ZapiszOkres,
         wykonaj=usluga_kartoteka.zapisz_okres,
         pola=(
+            PoleWejscia(
+                nazwa="id", etykieta="Numer wpisu do poprawki", nieobowiazkowe=True,
+                podpowiedz="Puste przy nowym okresie, numer istniejącego wpisu przy poprawce.",
+            ),
             PoleWejscia(nazwa="osoba_id", etykieta="Osoba", wybory=_wybory_osob),
             PoleWejscia(nazwa="kod_tytulu", etykieta="Kod tytułu", podpowiedz="Cztery cyfry, na przykład 0510."),
             PoleWejscia(nazwa="od", etykieta="Od", podpowiedz="Pierwszy dzień okresu."),
@@ -93,6 +97,9 @@ OPERACJE: tuple[OperacjaKartoteki, ...] = (
             ),
             PoleWejscia(nazwa="zmiana_podstawy", etykieta="Podstawa składek", nazwy=_NAZWY_ZMIANY_PODSTAWY),
             PoleWejscia(nazwa="podstawa_deklarowana", etykieta="Podstawa zadeklarowana", nieobowiazkowe=True),
+            PoleWejscia(nazwa="zgloszono", etykieta="Zgłoszono", nieobowiazkowe=True),
+            PoleWejscia(nazwa="rezygnacja_z_ulgi", etykieta="Rezygnacja z ulgi"),
+            PoleWejscia(nazwa="wspolpracuje_z", etykieta="Osoba, z którą współpracuje", nieobowiazkowe=True),
         ),
         wynik=WynikKarta(zdanie=_zdanie_zapisu),
         cofniecie="Popraw wpis albo go wycofaj z podaniem powodu.",
@@ -131,6 +138,10 @@ OPERACJE: tuple[OperacjaKartoteki, ...] = (
         polecenie=ZapiszPodstaweEtatu,
         wykonaj=usluga_kartoteka.zapisz_podstawe_etatu,
         pola=(
+            PoleWejscia(
+                nazwa="id", etykieta="Numer wpisu do poprawki", nieobowiazkowe=True,
+                podpowiedz="Puste przy nowym wpisie, numer istniejącego przy poprawce tego miesiąca.",
+            ),
             PoleWejscia(nazwa="osoba_id", etykieta="Osoba", wybory=_wybory_osob),
             PoleWejscia(nazwa="miesiac_od", etykieta="Pierwszy miesiąc", podpowiedz="Miesiąc, od którego liczy się kwota."),
             PoleWejscia(nazwa="miesiac_do", etykieta="Ostatni miesiąc", nieobowiazkowe=True),

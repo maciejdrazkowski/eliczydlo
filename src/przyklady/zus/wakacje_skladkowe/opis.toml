@@ -1,0 +1,43 @@
+pytanie = "Czy wniosek o wakacje składkowe za miesiąc przysługuje i ile składek się zwalnia?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+zlozono = "data złożenia wniosku"
+miesiac = "miesiąc zwolnienia, od pierwszego do ostatniego dnia"
+ubezpieczeni = "zgłoszeni przez płatnika ubezpieczeni, z nim samym, w miesiącu przed miesiącem złożenia"
+przychod_rok_1 = "przychód z działalności w roku przed rokiem wniosku, także poza programem"
+przychod_rok_2 = "przychód z działalności w roku wcześniejszym; 0 gdy nie osiągnięto"
+kurs_euro = "kurs euro NBP z ostatniego dnia roboczego roku przed rokiem wniosku"
+dla_bylego_pracodawcy = "czy działalność była wykonywana dla byłego pracodawcy; brak odpowiedzi to brak"
+podlegal_w_poprzednim = "czy w miesiącu przed wnioskiem była podlegana z działalności"
+skladki_nalezne_w_miesiacu = "czy we wskazanym miesiącu są obowiązkowe składki emerytalna i rentowa"
+chorobowe_w_poprzednim = "czy w miesiącu przed wnioskiem jest chorobowe"
+chorobowe_w_miesiacu_wniosku = "czy w miesiącu złożenia wniosku jest chorobowe"
+wykorzystane_w_roku = "czy zwolnienie zostało już przyznane w roku wskazanego miesiąca"
+skladki = "składki E, R i W za miesiąc, a przy chorobowym także C"
+de_minimis_wolne = "wolny limit pomocy de minimis w złotych; brak odpowiedzi to brak"
+
+[kwoty]
+zwolnione_skladki = "składki zwolnione z E, R i W w złotych"
+limit_przychodu_zl = "limit przychodu 2 mln euro przeliczony kursem na złote"
+
+[ustalenia]
+chorobowe_zwolnione = "czy zwolnienie obejmuje też składkę chorobową (art. 17a ust. 3)"
+
+[odmowy]
+"zus.wakacje_termin_wniosku" = "wniosek nie złożono w miesiącu poprzedzającym miesiąc zwolnienia"
+"zus.wakacje_bez_skladek" = "we wskazanym miesiącu nie ma obowiązkowych składek E i R"
+"zus.wakacje_za_duzo_osob" = "w miesiącu przed wnioskiem zgłoszonych było więcej niż 10 osób"
+"zus.wakacje_przychod" = "przychód w obu latach nie mieści się w limicie 2 mln euro"
+"zus.wakacje_brak_odpowiedzi" = "nie podano, czy działalność była dla byłego pracodawcy"
+"zus.wakacje_byly_pracodawca" = "działalność była wykonywana dla byłego pracodawcy"
+"zus.wakacje_bez_ubezpieczenia" = "w miesiącu przed wnioskiem nie było ubezpieczeń z działalności"
+"zus.wakacje_wykorzystane" = "zwolnienie na ten rok zostało już przyznane"
+"zus.wakacje_brak_limitu_pomocy" = "nie podano wolnego limitu pomocy de minimis"
+"zus.wakacje_limit_pomocy" = "wolny limit pomocy jest niższy niż składki za miesiąc"
+"zus.wakacje_nie_dla_wspolnika" = "wakacje składkowe nie przysługują wspólnikowi spółki z o.o."
+"przepisy.brak_reguly" = "dzień przed początkiem obowiązywania reguły wakacji składkowych"
+
+[autor]
+sesja = "235-P3-N07-2-3"
+dzien = 2027-01-02

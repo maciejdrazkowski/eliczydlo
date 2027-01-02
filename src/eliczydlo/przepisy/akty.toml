@@ -281,12 +281,6 @@ uwzglednione = []
 
 [[akt]]
 eli = "DU/1992/86"
-
-[[akt]]
-eli = "DU/2016/932"
-
-[[akt]]
-eli = "DU/2017/2175"
 skrot = "ustawa o CIT"
 tytul = "Ustawa z dnia 15 lutego 1992 r. o podatku dochodowym od osób prawnych"
 sprawdzono = 2026-12-15
@@ -310,6 +304,12 @@ rodzaj = "T"
 stan_prawny = 2023-12-29
 plik = "akty/DU-1992-86/DU-2023-2805-T/tekst.txt"
 uwzglednione = []
+
+[[akt]]
+eli = "DU/2016/932"
+
+[[akt]]
+eli = "DU/2017/2175"
 
 [[akt]]
 eli = "DU/1994/163"

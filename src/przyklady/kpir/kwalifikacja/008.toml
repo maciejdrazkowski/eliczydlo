@@ -1,0 +1,23 @@
+opis = "Krok N03-2-13, przykład 008: grunt nie podlega amortyzacji."
+na_dzien = 2026-03-10
+brak = ["sposob_powstania_firmy", "nabyte_od_innego", "data_wprowadzenia", "wybor_do_progu"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "GRUNT"
+wartosc_poczatkowa = "200000.00"
+okres_uzywania_miesiecy = 36
+na_dzialalnosc = true
+data_przyjecia = 2026-03-10
+
+[ustalenia]
+tryb = "bez_amortyzacji"
+
+[autor]
+sesja = "239-P3-N03-2-13"
+dzien = 2027-01-02

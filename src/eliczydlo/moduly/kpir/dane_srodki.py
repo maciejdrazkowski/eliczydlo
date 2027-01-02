@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from enum import StrEnum, auto
+from enum import Enum, StrEnum, auto
 
 from eliczydlo.silnik.okres import Okres
 
@@ -203,3 +203,44 @@ class DaneStawkiWykazu:
     data_wprowadzenia: date
     dzien_okolicznosci: date | None
     dzien_decyzji: date
+
+
+class RodzajMajatku(Enum):
+    RZECZ = auto()
+    PRAWO = auto()
+    INWESTYCJA_OBCA = auto()
+    BUDYNEK_OBCY_GRUNT = auto()
+    PRACE_ROZWOJOWE = auto()
+    WARTOSC_FIRMY = auto()
+    GRUNT = auto()
+    MIESZKANIE = auto()
+    DZIELO_SZTUKI = auto()
+
+
+class WyborDoProgu(Enum):
+    KOSZT_OD_RAZU = auto()
+    EWIDENCJA = auto()
+
+
+@dataclass(frozen=True, slots=True)
+class DaneKwalifikacji:
+    """Pola przyjęcia składnika potrzebne do kwalifikacji. Brak odpowiedzi to `None`, nigdy domyślna wartość."""
+
+    rodzaj: RodzajMajatku
+    sposob_powstania_firmy: SposobPowstania | None
+    wartosc_poczatkowa: Decimal
+    okres_uzywania_miesiecy: int
+    na_dzialalnosc: bool
+    nabyte_od_innego: bool | None
+    data_przyjecia: date
+    data_wprowadzenia: date | None
+    wybor_do_progu: WyborDoProgu | None
+
+
+@dataclass(frozen=True, slots=True)
+class DaneSprzedazy:
+    """Zbycie składnika poza ewidencją. `data_likwidacji` to `None`, gdy działalność trwa."""
+
+    data_zbycia: date
+    data_likwidacji: date | None
+    otrzymany_od_spolki: bool

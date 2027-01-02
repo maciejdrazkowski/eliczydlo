@@ -122,16 +122,12 @@ def _flaga_roku(p: PolecenieChoroby, czesc: Okres) -> bool | None:
 
 
 def _chorobowe(u: UmowaPlacowa) -> Chorobowe:
-    if Skladka.CHOROBOWE not in u.skladki:
-        raise Odmowa(
-            "place.chorobowe_bez_skladki",
-            "Umowa nie ma składki chorobowej, więc zasiłek chorobowy nie przysługuje.",
-            "Sprawdź składki umowy.",
-            pole="umowa_id",
-        )
+    # Pracownik podlega chorobowemu zawsze. Zleceniobiorca ma je tylko, gdy dobrowolnie dopisał składkę.
     if u.rodzaj is RodzajUmowy.UMOWA_O_PRACE:
         return Chorobowe.OBOWIAZKOWE
-    return Chorobowe.DOBROWOLNE
+    if Skladka.CHOROBOWE in u.skladki:
+        return Chorobowe.DOBROWOLNE
+    return Chorobowe.BRAK
 
 
 def _tytul(rodzaj: RodzajUmowy) -> TytulZasilku:

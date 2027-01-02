@@ -1,0 +1,29 @@
+opis = "Krok N03-2-13, przykład 004: RZECZ za 10 000 zł wybrana do ewidencji i wprowadzona w kwietniu, więc to ujawnienie."
+na_dzien = 2026-03-10
+brak = ["sposob_powstania_firmy", "nabyte_od_innego"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "RZECZ"
+wartosc_poczatkowa = "10000.00"
+okres_uzywania_miesiecy = 36
+na_dzialalnosc = true
+data_przyjecia = 2026-03-10
+data_wprowadzenia = 2026-04-01
+wybor_do_progu = "EWIDENCJA"
+
+[ustalenia]
+tryb = "amortyzacja"
+do_progu = true
+ponad_rok = true
+najpozniejsze_wprowadzenie = 2026-03-31
+ujawnienie = true
+
+[autor]
+sesja = "239-P3-N03-2-13"
+dzien = 2027-01-02

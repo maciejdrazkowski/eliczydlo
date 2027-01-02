@@ -12,6 +12,7 @@ from decimal import Decimal
 
 from eliczydlo.moduly.ksiegi.dane_polityka import WariantRzis, ZalacznikSprawozdania
 from eliczydlo.moduly.ksiegi.dane_pozycje import POZYCJE
+from eliczydlo.silnik.slad import Obliczenie
 
 
 @dataclass(frozen=True, slots=True)
@@ -342,3 +343,51 @@ def podzialy(zalacznik: ZalacznikSprawozdania, wariant: WariantRzis) -> frozense
         for skladnik in wiersz.skladniki
         if (rodzic := _rodzic_kodu(skladnik)) is not None
     )
+
+
+@dataclass(frozen=True, slots=True)
+class WielkosciBilansowe:
+    suma_aktywow: Decimal
+    przychody_netto: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class WierszSprawozdania:
+    kod: str
+    oznaczenie: str
+    tytul: str
+    poziom: int
+    biezacy: Decimal
+    poprzedni: Decimal | None
+
+
+@dataclass(frozen=True, slots=True)
+class Sprawozdanie:
+    okres_obrotowy_id: int
+    dzien: date
+    zalacznik: ZalacznikSprawozdania
+    wariant: WariantRzis
+    aktywa: tuple[WierszSprawozdania, ...]
+    pasywa: tuple[WierszSprawozdania, ...]
+    rzis: tuple[WierszSprawozdania, ...]
+    uwagi: tuple[str, ...]
+    obliczenie: Obliczenie
+
+
+@dataclass(frozen=True, slots=True)
+class PokazSprawozdanie:
+    okres_obrotowy_id: int
+    # None oznacza ostatni dzień okresu.
+    dzien: date | None
+
+
+@dataclass(frozen=True, slots=True)
+class KwotaPorownawcza:
+    pozycja: str
+    kwota: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class ZapiszPorownawcze:
+    okres_obrotowy_id: int
+    pozycje: tuple[KwotaPorownawcza, ...]

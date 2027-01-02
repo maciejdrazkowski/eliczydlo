@@ -77,11 +77,13 @@ from eliczydlo.strona.ekrany.doradca_zmiany import EKRAN as EKRAN_DORADCA_ZMIANY
 from eliczydlo.strona.ekrany.doradca_pomysly import EKRAN as EKRAN_DORADCA_POMYSLY  # noqa: E402
 from eliczydlo.strona.ekrany.faktury_oss import EKRAN as EKRAN_FAKTURY_OSS  # noqa: E402
 from eliczydlo.strona.ekrany.ulgi import EKRANY_ULGI  # noqa: E402
+from eliczydlo.strona.ekrany.zus_mzp import EKRAN as EKRAN_ZUS_MZP  # noqa: E402
 from eliczydlo.strona.ekrany.ordynacja_sprawy import EKRAN as EKRAN_SPRAWY_URZEDOWE  # noqa: E402
 from eliczydlo.strona.ekrany.place_zgloszenie import EKRAN as EKRAN_PLACE_ZGLOSZENIE  # noqa: E402
 from eliczydlo.strona.ekrany.cit_samochod import EKRAN as EKRAN_CIT_SAMOCHOD  # noqa: E402
 from eliczydlo.strona.ekrany.cit_cfc import EKRAN as EKRAN_CIT_CFC  # noqa: E402
 from eliczydlo.strona.ekrany.kpir_wpis import EKRAN as EKRAN_KPIR_WPIS  # noqa: E402
+from eliczydlo.strona.ekrany.kpir_spis import EKRAN as EKRAN_KPIR_SPIS  # noqa: E402
 
 EKRANY: tuple[Ekran, ...] = (
     EKRAN_PCC_CZYNNOSC,
@@ -110,5 +112,7 @@ EKRANY: tuple[Ekran, ...] = (
     EKRAN_CIT_SAMOCHOD,
     EKRAN_CIT_CFC,
     EKRAN_KPIR_WPIS,
+    EKRAN_KPIR_SPIS,
     *EKRANY_ULGI,
+    EKRAN_ZUS_MZP,
 )

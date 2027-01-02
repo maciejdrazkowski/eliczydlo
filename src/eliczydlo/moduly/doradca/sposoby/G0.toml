@@ -37,7 +37,7 @@ cytat = "35a) osoby powołane do pełnienia funkcji na mocy aktu powołania oraz
 sha256 = ["5b922179ffcf17b7546c946f7d8a80078202429f5820e9b4fae0e49edcbb9173"]
 
 [[G001.podstawa]]
-eli = "DU/2017/2175"
+eli = "DU/1992/86"
 jednostka = "art. 16 ust. 1 pkt 38a"
 cytat = "38a) wydatków na rzecz osób wchodzących w skład rad nadzorczych, komisji rewizyjnych lub organów stanowiących osób prawnych"
 sha256 = []
@@ -612,7 +612,7 @@ teza = "Przeniesienie czynności do działalności członka zarządu powiązaneg
 eli = "DU/1998/930"
 jednostka = "art. 4 ust. 1 pkt 3"
 cytat = "działalność usługowa w zakresie handlu – sprzedaż, w stanie nieprzetworzonym, nabytych uprzednio produktów (wyrobów) i towarów"
-sha256 = []
+sha256 = ["9a6730e168ce4d9b1e0b2106a871ba93bdcef795074c3e4cdf25d14fbc3ea128"]
 
 [[G011.podstawa]]
 eli = "DU/1992/86"
@@ -624,7 +624,7 @@ sha256 = []
 eli = "DU/1997/926"
 jednostka = "art. 119a § 1"
 cytat = "Czynność nie skutkuje osiągnięciem korzyści podatkowej, jeżeli osiągnięcie tej korzyści, sprzecznej w danych okolicznościach z przedmiotem lub celem ustawy podatkowej lub jej przepisu"
-sha256 = []
+sha256 = ["43b8b5949f7c23d0a641a98a49cab1c74ee077fd94e6fc6b8e4fa9330d25b6ff"]
 
 [[G011.podstawa]]
 eli = "DU/1992/86"
@@ -642,7 +642,7 @@ sha256 = ["2fc526615c626698a7fd18e262660ae06bc7e51be7b810c7251e1c52e733078b"]
 eli = "DU/1997/926"
 jednostka = "art. 119a § 1"
 cytat = "Czynność nie skutkuje osiągnięciem korzyści podatkowej, jeżeli osiągnięcie tej korzyści, sprzecznej w danych okolicznościach z przedmiotem lub celem ustawy podatkowej lub jej przepisu"
-sha256 = []
+sha256 = ["43b8b5949f7c23d0a641a98a49cab1c74ee077fd94e6fc6b8e4fa9330d25b6ff"]
 
 [G011.przyklad]
 dzien = 2027-01-02

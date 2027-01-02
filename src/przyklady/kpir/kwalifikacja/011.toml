@@ -1,0 +1,26 @@
+opis = "Krok N03-2-13, przykład 011: wartość firmy z odpłatnego korzystania przyjęta 31 grudnia 2026 r. podlega amortyzacji."
+na_dzien = 2026-12-31
+brak = ["nabyte_od_innego", "data_wprowadzenia", "wybor_do_progu"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "WARTOSC_FIRMY"
+sposob_powstania_firmy = "ODPLATNE_KORZYSTANIE_ODPISY_KORZYSTAJACEGO"
+wartosc_poczatkowa = "50000.00"
+okres_uzywania_miesiecy = 36
+na_dzialalnosc = true
+data_przyjecia = 2026-12-31
+
+[ustalenia]
+tryb = "amortyzacja"
+do_progu = false
+najpozniejsze_wprowadzenie = 2026-12-31
+
+[autor]
+sesja = "239-P3-N03-2-13"
+dzien = 2027-01-02

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 
 from eliczydlo.moduly.rdzen import usluga_osoby, usluga_zapisy
+from eliczydlo.moduly.rdzen.dane_zapisy import TabelaWpisu
 from eliczydlo.moduly.zus import (
     usluga_kartoteka,
     usluga_niezdolnosc,
@@ -17,10 +19,10 @@ from eliczydlo.moduly.zus.dane_fundusze import (
     DaneFunduszy,
     FunduszeWlasciciela,
     Plec,
-    WiekOsoby,
+    WynikPodstawyFp,
     ZapiszPodstaweFp,
 )
-from eliczydlo.moduly.zus.dane_kartoteka import SkutekZapisu, WynikZapisu
+from eliczydlo.moduly.zus.dane_kartoteka import SkutekZapisu
 from eliczydlo.moduly.zus.reguly_fundusze import WYBOR_FUNDUSZE_WLASCICIELA
 from eliczydlo.silnik import potwierdzenie
 from eliczydlo.silnik.kontekst import Kontekst
@@ -29,7 +31,7 @@ from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okres
 
-# Podstawę FP i FS zapisuje się jako kwotę wpisaną, a jej rodzaj i kod trzyma rdzen.
+# Rodzaj i kod kwoty wpisanej, pod którymi trzyma się podstawę FP i FS za miesiąc.
 RODZAJ_PODSTAWY_FP = "zus.podstawa_fp"
 KOD_PODSTAWY_FP = "podstawa"
 ZRODLO_RECZNE = "reczne"
@@ -38,18 +40,19 @@ ZRODLO_RECZNE = "reczne"
 def fundusze_wlasciciela(k: Kontekst, osoba_id: int, miesiac: Okres) -> FunduszeWlasciciela:
     osoba = usluga_osoby.osoba(k, osoba_id)
     okna = usluga_tytul.podleganie(k, osoba_id, miesiac)
-    okna_er = tuple(okno for okno in okna if okno.er_obowiazkowe)
-    dni_er = sum((okno.okres.do - okno.okres.od).days + 1 for okno in okna_er)
-    # Niezdolność z zasiłkiem nie zmniejsza liczby dni poniżej zera, gdy część dni nie ma obowiązkowych E i R.
+    # Dni E i R z oknami podlegania; zawieszona część miesiąca ma `podlega=False`, więc nie wchodzi tu.
+    dni_er = sum((okno.okres.do - okno.okres.od).days + 1 for okno in okna if okno.er_obowiazkowe)
+    # Niezdolność z zasiłkiem zmniejsza dni tylko w tych dniach, w których podlega się E i R, więc nie zejdzie poniżej zera.
     dni_podstawy = max(0, dni_er - usluga_niezdolnosc.dni_niezdolnosci(k, osoba_id, miesiac))
     dane = DaneFunduszy(
         podstawa_er=_podstawa_er(k, osoba_id, miesiac),
         inne_podstawy=_inne_podstawy(k, osoba_id, miesiac),
         dni_podstawy=dni_podstawy,
         miesiac=miesiac,
-        er_obowiazkowe=bool(okna_er),
+        er_obowiazkowe=dni_er > 0,
         zwolniony=usluga_zwolnienie.miesiac_zwolniony(k, osoba_id, miesiac),
-        wiek=WiekOsoby(Plec.KOBIETA if osoba.kobieta else Plec.MEZCZYZNA, osoba.data_urodzenia),
+        plec=_plec(osoba.kobieta),
+        data_urodzenia=osoba.data_urodzenia,
     )
     obliczenie = policz(
         WYBOR_FUNDUSZE_WLASCICIELA,
@@ -82,13 +85,17 @@ def podglad_podstawa_fp_zapisz(k: Kontekst, p: ZapiszPodstaweFp) -> SkutekZapisu
     )
 
 
-def zapisz_podstawa_fp(k: Kontekst, p: ZapiszPodstaweFp) -> WynikZapisu:
+def zapisz_podstawa_fp(k: Kontekst, p: ZapiszPodstaweFp) -> WynikPodstawyFp:
     podglad = podglad_podstawa_fp_zapisz(k, p)
     potwierdzenie.sprawdz(k, podglad)
     wpis = usluga_zapisy.wpisz_kwote(
         k, RODZAJ_PODSTAWY_FP, KOD_PODSTAWY_FP, p.miesiac, p.podstawa, ZRODLO_RECZNE, p.osoba_id,
     )
-    return WynikZapisu(id=wpis, do_korekty=podglad.do_korekty, uwagi=podglad.uwagi)
+    return WynikPodstawyFp(id=wpis, tabela=TabelaWpisu.KWOTA_WPISANA)
+
+
+def _plec(kobieta: bool) -> Plec:
+    return Plec.KOBIETA if kobieta else Plec.MEZCZYZNA
 
 
 def _podstawa_er(k: Kontekst, osoba_id: int, miesiac: Okres) -> Decimal:

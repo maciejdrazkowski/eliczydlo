@@ -1,0 +1,24 @@
+opis = "Krok N03-2-13, przykład 019: wartość firmy bez podanego sposobu powstania, więc odmowa."
+na_dzien = 2026-06-01
+brak = ["sposob_powstania_firmy", "nabyte_od_innego", "data_wprowadzenia", "wybor_do_progu"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "WARTOSC_FIRMY"
+wartosc_poczatkowa = "50000.00"
+okres_uzywania_miesiecy = 36
+na_dzialalnosc = true
+data_przyjecia = 2026-06-01
+
+[odmowa]
+kod = "kpir.brak_sposobu_firmy"
+pole = "sposob_powstania_firmy"
+
+[autor]
+sesja = "239-P3-N03-2-13"
+dzien = 2027-01-02

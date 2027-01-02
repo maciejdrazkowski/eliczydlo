@@ -20,6 +20,7 @@ _ROLE_ULG = (Rola.WLASCICIEL, Rola.WSPOLNIK, Rola.OSOBA_WSPOLPRACUJACA)
 _NAZWY_RODZAJU_ULGI = (
     (RodzajUlgi.ULGA_NA_START, "Ulga na start"),
     (RodzajUlgi.PREFERENCYJNE, "Składki preferencyjne"),
+    (RodzajUlgi.MZP, "Mały ZUS Plus"),
 )
 _NAZWY_FORMY = (
     (FormaPoprzedniegoRoku.SKALA, "Skala"),
@@ -71,6 +72,10 @@ OPERACJE: tuple[OperacjaUlgi, ...] = (
         polecenie=ZapiszUlge,
         wykonaj=usluga_ulgi.zapisz_ulge,
         pola=(
+            PoleWejscia(
+                nazwa="id", etykieta="Numer wpisu do poprawki", nieobowiazkowe=True,
+                podpowiedz="Puste przy nowej ulgi, numer istniejącego wpisu przy poprawce.",
+            ),
             PoleWejscia(nazwa="okres_id", etykieta="Numer okresu ubezpieczenia"),
             PoleWejscia(nazwa="rodzaj", etykieta="Rodzaj ulgi", nazwy=_NAZWY_RODZAJU_ULGI),
             PoleWejscia(nazwa="od", etykieta="Od"),

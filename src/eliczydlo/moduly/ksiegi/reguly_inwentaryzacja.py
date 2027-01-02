@@ -211,6 +211,7 @@ WYBOR_ODSTAPIENIE = Wybor[DaneOdstapienia](
     ),
 )
 
+
 def roznica_inwentaryzacyjna(r: Rachunek, d: DaneRoznicy) -> Obliczenie:
     # Stan ustala się na dzień bilansowy: ruchy po spisie trzeba odjąć, a ruchy po dniu bilansowym dodać.
     spis_po_dniu = r.porownaj_dni(

@@ -1,7 +1,8 @@
-"""Spis z natury KPiR: zapis, przejęcie i wycofanie spisu, lista spisów i zobowiązanie wyceny.
+"""Spis z natury KPiR: zapis, poprawka, przejęcie i wycofanie spisu, lista spisów i zobowiązanie wyceny.
 
-Usługa nie importuje `usluga_ksiega` ani `usluga_obowiazek`, bo one wołają ją sprawdzeniami. Wycenę liczą reguły
-N03-1-9, a wpis do księgi dopisuje `usluga_wpis`. Zapisy wymagają otwartej transakcji, którą otwiera operacja.
+Wycenę liczą reguły N03-1-9, a wpis do księgi dopisuje `usluga_wpis`. Wskaźnik bierze sumy z `usluga_ksiega`,
+więc `usluga_ksiega` importuje tę usługę dopiero w czasie pracy (jak w `strona.ekrany.kpir_wpis`), żeby nie było cyklu.
+Zapisy wymagają otwartej transakcji, którą otwiera operacja.
 """
 
 from __future__ import annotations
@@ -12,12 +13,12 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import assert_never
 
-from eliczydlo.moduly.kpir import baza, usluga_wpis
+from eliczydlo.moduly.kpir import baza, usluga_ksiega, usluga_wpis
 from eliczydlo.moduly.kpir.dane_spis import (
     PodgladSpisu,
+    PokazSpisy,
     PozycjaSpisu,
     PrzejmijSpis,
-    PokazSpisy,
     RodzajSpisu,
     Spis,
     WycofajSpis,
@@ -45,29 +46,27 @@ from eliczydlo.silnik.kwoty import na_grosze, z_groszy
 from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno, Okres
+from eliczydlo.silnik.podstawa import Termin
 from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.transakcja import wymagaj_aktywnej
 from eliczydlo.silnik.zegar import WARSZAWA
 from eliczydlo.silnik.zobowiazanie import Zobowiazanie
 
+# Kody, które raz w tym module odmawiają. `kpir.brak_ksiegi` i `kpir.pusty_opis` należą do innych modułów KPiR.
 KODY_ODMOW: tuple[str, ...] = (
     "kpir.spis_bez_pozycji",
     "kpir.spis_pusty_z_pozycjami",
     "kpir.zly_dzien_spisu",
-    "kpir.miesieczny_w_grudniu",
     "kpir.spis_juz_jest",
     "kpir.spis_z_przyszlosci",
-    "kpir.brak_spisu",
     "kpir.brak_spisu_koncowego",
-    "kpir.brak_spisu_poczatkowego",
     "kpir.spis_nie_do_wycofania",
+    "kpir.brak_spisu",
     "kpir.brak_danych_zwierzat",
     "kpir.stawka_vat_zbedna",
-    "kpir.brak_powodu_korekty",
-    "kpir.spis_pusta_nazwa",
 )
 
-KLUCZ_TERMINU = "kpir.termin_wyceny_spisu"
+KLUCZ_TERMINU = "kpir.wycena_spisu_dni"
 KLUCZ_ZOBOWIAZANIA = "kpir.wycena_spisu"
 # Rodzaje, od których zaczyna się rok w KPiR. Bez jednego z nich zamknięcie pierwszego miesiąca odmawia.
 _OTWIERAJACE = (RodzajSpisu.POCZATEK_ROKU, RodzajSpisu.ROZPOCZECIE, RodzajSpisu.UTRATA_RYCZALTU)
@@ -124,7 +123,7 @@ def _czynny_rodzaj(conn: sqlite3.Connection, rodzaj: RodzajSpisu, dzien: date) -
 
 
 def _przejety(conn: sqlite3.Connection, koniec_id: int) -> _Rekord | None:
-    # Spis przejęty z 31 grudnia ma ten sam numer w `przejety_z_id`, więc bierze się go z nagłówka końca roku.
+    # Spis przejęty na 1 stycznia wskazuje spis końca roku w `przejety_z_id`.
     wiersz = conn.execute(
         f"SELECT {_KOLUMNY} FROM remanent AS r WHERE r.przejety_z_id = ? AND {_CZYNNY}", (koniec_id,)
     ).fetchone()
@@ -152,8 +151,18 @@ def brak_spisu_otwierajacego(k: Kontekst, rok: int) -> bool:
     return not any(spis.rodzaj in _OTWIERAJACE for spis in spisy_roku(k, rok))
 
 
+def _sprawdz_ksiege(k: Kontekst, dzien: date) -> None:
+    if k.firma.na_dzien(dzien).ksiega is not Ksiega.KPIR:
+        raise Odmowa(
+            "kpir.brak_ksiegi",
+            "W tym czasie firma nie prowadziła KPiR.",
+            "Sprawdź datę albo formę opodatkowania w ustawieniach firmy.",
+            pole="dzien",
+        )
+
+
 def _okno_kpir(k: Kontekst, dzien: date) -> Okno:
-    # Wołany po sprawdzeniu księgi, więc dzień zawsze leży w oknie KPiR.
+    # Wołane po `_sprawdz_ksiege`, więc dzień leży w oknie z księgą KPiR.
     for okres in k.firma.okresy:
         if okres.cechy.ksiega is Ksiega.KPIR and okres.okno.zawiera(dzien):
             return okres.okno
@@ -171,7 +180,7 @@ def _oczekiwany_dzien(k: Kontekst, p: ZapiszSpis) -> date | None:
         case RodzajSpisu.ROZPOCZECIE | RodzajSpisu.UTRATA_RYCZALTU:
             return _okno_kpir(k, p.dzien).od
         case RodzajSpisu.LIKWIDACJA:
-            # Okno bez końca nie ma dnia likwidacji, więc tu nie ma czego porównać.
+            # Okno bez końca nie ma dnia likwidacji, więc nie ma czego porównać.
             return _okno_kpir(k, p.dzien).do
         case RodzajSpisu.ZMIANA_WSPOLNIKA | RodzajSpisu.ZMIANA_UDZIALOW | RodzajSpisu.ZARZADZONY:
             return None
@@ -189,10 +198,10 @@ def _sprawdz_dzien(k: Kontekst, p: ZapiszSpis) -> None:
         )
     if p.rodzaj is RodzajSpisu.MIESIECZNY and p.dzien.month == 12:
         raise Odmowa(
-            "kpir.miesieczny_w_grudniu",
-            "Spis na koniec grudnia sporządza się jako spis końca roku.",
-            "Wybierz rodzaj: koniec roku.",
-            pole="rodzaj",
+            "kpir.zly_dzien_spisu",
+            "Ten rodzaj spisu sporządza się na inny dzień.",
+            "Na koniec grudnia zapisz spis końca roku.",
+            pole="dzien",
         )
     oczekiwany = _oczekiwany_dzien(k, p)
     if oczekiwany is not None and oczekiwany != p.dzien:
@@ -221,11 +230,11 @@ def _sprawdz_pozycje(p: ZapiszSpis) -> None:
         )
 
 
-def _sprawdz_szczegoly(p: ZapiszSpis) -> None:
+def _sprawdz_pozycje_szczegoly(p: ZapiszSpis) -> None:
     for numer, poz in enumerate(p.pozycje, start=1):
         if not poz.nazwa.strip():
             raise Odmowa(
-                "kpir.spis_pusta_nazwa",
+                "kpir.pusty_opis",
                 "Pozycja spisu nie ma nazwy.",
                 "Wpisz nazwę składnika.",
                 pole=f"pozycje.{numer}.nazwa",
@@ -246,7 +255,7 @@ def _sprawdz_szczegoly(p: ZapiszSpis) -> None:
             )
 
 
-def _sprawdz_zapis(k: Kontekst, p: ZapiszSpis) -> _Rekord | None:
+def _sprawdz_poprawke(k: Kontekst, p: ZapiszSpis) -> _Rekord | None:
     if p.koryguje_id is None:
         if _czynny_rodzaj(k.conn, p.rodzaj, p.dzien) is not None:
             raise Odmowa(
@@ -258,7 +267,7 @@ def _sprawdz_zapis(k: Kontekst, p: ZapiszSpis) -> _Rekord | None:
         return None
     if not (p.powod or "").strip():
         raise Odmowa(
-            "kpir.brak_powodu_korekty",
+            "kpir.pusty_opis",
             "Poprawka spisu wymaga powodu.",
             "Wpisz, co było błędne.",
             pole="powod",
@@ -269,30 +278,12 @@ def _sprawdz_zapis(k: Kontekst, p: ZapiszSpis) -> _Rekord | None:
     return stary
 
 
-def _wartosc_spisu(
-    k: Kontekst, dzien: date, wartosci: tuple[Decimal, ...], pomniejszenie_22p: Decimal, niezaplacone: Decimal
-) -> Obliczenie:
-    return policz(
-        WYBOR_WARTOSCI_SPISU,
-        DaneWartosciSpisu(wartosci=wartosci, pomniejszenie_22p=pomniejszenie_22p, pomniejszenie_niezaplacone=niezaplacone),
-        cechy=k.firma.na_dzien(dzien),
-        na_dzien=dzien,
-        przepisy=k.przepisy,
-    )
-
-
 def _wskaznik(k: Kontekst, dzien: date) -> Decimal:
-    # Sumy kolumn 12 i 13 od początku roku do dnia spisu, z czynnych wpisów. Storno zeruje parę, więc liczy się każdy wiersz.
-    zakup = Decimal(0)
-    koszty = Decimal(0)
-    for _, kolumna, kwota_gr in baza.kwoty_okresu(k.conn, "czynne", date(dzien.year, 1, 1), dzien):
-        if kolumna == KolumnaKpir.ZAKUP_TOWAROW.value:
-            zakup += z_groszy(kwota_gr)
-        elif kolumna == KolumnaKpir.KOSZTY_UBOCZNE.value:
-            koszty += z_groszy(kwota_gr)
+    # Kolumny 12 i 13 od 1 stycznia do dnia spisu. Storno i wpis, który odwraca, sumują się do zera.
+    suma = usluga_ksiega.sumy_kolumn(k, Okres(date(dzien.year, 1, 1), dzien))
     o = policz(
         WYBOR_WSKAZNIKA_UBOCZNYCH,
-        DaneWskaznika(zakup_towarow=zakup, koszty_uboczne=koszty),
+        DaneWskaznika(zakup_towarow=suma.zakup_towarow, koszty_uboczne=suma.koszty_uboczne),
         cechy=k.firma.na_dzien(dzien),
         na_dzien=dzien,
         przepisy=k.przepisy,
@@ -318,19 +309,35 @@ def _wycen_pozycje(k: Kontekst, p: ZapiszSpis, poz: PozycjaSpisu, wskaznik: Deci
     return o.kwota("wartosc").wartosc
 
 
+def _termin_wyceny(k: Kontekst, zakonczono: date) -> Termin | None:
+    try:
+        return k.przepisy.termin(KLUCZ_TERMINU, zakonczono)
+    except Odmowa as odmowa:
+        # Przed 2026 r. w programie nie ma tekstu z tym terminem, więc nie zgadujemy dnia.
+        if odmowa.kod == "przepisy.brak_wartosci":
+            return None
+        raise
+
+
 def _przygotuj(k: Kontekst, p: ZapiszSpis) -> _Wycena:
-    # Bez księgi KPiR spisu nie ma, więc reguła wyłączeń odmawia, zanim sprawdzimy resztę.
-    _wartosc_spisu(k, p.dzien, (), Decimal(0), Decimal(0))
+    _sprawdz_ksiege(k, p.dzien)
     _sprawdz_pozycje(p)
     _sprawdz_dzien(k, p)
-    stary = _sprawdz_zapis(k, p)
-    _sprawdz_szczegoly(p)
+    stary = _sprawdz_poprawke(k, p)
+    _sprawdz_pozycje_szczegoly(p)
     wskaznik = _wskaznik(k, p.dzien) if p.po_cenach_nabycia else None
     wartosci = tuple(_wycen_pozycje(k, p, poz, wskaznik) for poz in p.pozycje)
-    obliczenie = _wartosc_spisu(k, p.dzien, wartosci, p.pomniejszenie_22p, p.pomniejszenie_niezaplacone)
+    dane = DaneWartosciSpisu(
+        wartosci=wartosci,
+        pomniejszenie_22p=p.pomniejszenie_22p,
+        pomniejszenie_niezaplacone=p.pomniejszenie_niezaplacone,
+    )
+    obliczenie = policz(WYBOR_WARTOSCI_SPISU, dane, cechy=k.firma.na_dzien(p.dzien), na_dzien=p.dzien, przepisy=k.przepisy)
     # Termin liczy się od dnia wyceny. Po nim zapis przechodzi, a w wyniku jest uwaga.
-    termin = k.przepisy.termin(KLUCZ_TERMINU, p.zakonczono)
-    uwagi = (f"Wycenę należało zrobić do {termin.dzien:%d.%m.%Y}.",) if k.zegar.dzis() > termin.dzien else ()
+    termin = _termin_wyceny(k, p.zakonczono)
+    uwagi = ()
+    if termin is not None and k.zegar.dzis() > termin.dzien:
+        uwagi = (f"Wycenę należało zrobić do {termin.dzien:%d.%m.%Y}.",)
     return _Wycena(
         obliczenie=obliczenie,
         wartosc=obliczenie.kwota("wartosc_spisu").wartosc,
@@ -379,7 +386,7 @@ def _wstaw_spis(k: Kontekst, p: ZapiszSpis, w: _Wycena, obliczenie_id: int) -> i
         "wycofany": 0,
         "obliczenie_id": obliczenie_id,
         "koryguje_id": p.koryguje_id,
-        "powod_korekty": p.powod.strip() if korekta and p.powod else None,
+        "powod_korekty": (p.powod or "").strip() if korekta else None,
     }
     pozycje = [_wiersz_pozycji(numer, poz, w.wartosci[numer - 1]) for numer, poz in enumerate(p.pozycje, start=1)]
     return dodaj_zapis(k.conn, "remanent", naglowek, {"remanent_pozycja": pozycje}, teraz=k.zegar.teraz())
@@ -412,7 +419,7 @@ def _storno_spisu(k: Kontekst, spis_id: int, powod: str) -> None:
 
 
 def _dopisz_do_ksiegi(k: Kontekst, spis_id: int, dzien: date, wartosc: Decimal) -> None:
-    # Spis idzie w kolumnę „inne”, bo nie jest przychodem ani kosztem w rozumieniu kolumn KPiR.
+    # Spis idzie w kolumnę „inne”. Zero też dostaje wpis, bo § 22 ust. 6 każe wpisać wartość spisu.
     usluga_wpis.dopisz_wpis(
         k,
         ZapiszWpis(
@@ -477,7 +484,7 @@ def przejmij_spis(k: Kontekst, p: PrzejmijSpis) -> WynikSpisu:
             "kpir.spis_juz_jest",
             "Spis tego rodzaju na ten dzień już jest.",
             "Popraw istniejący spis.",
-            pole="dzien",
+            pole="rok",
         )
     naglowek: dict[str, SqlWartosc] = {
         "dzien": dzien.isoformat(),
@@ -515,7 +522,7 @@ def wycofaj_spis(k: Kontekst, p: WycofajSpis) -> None:
     powod = p.powod.strip()
     if not powod:
         raise Odmowa(
-            "kpir.brak_powodu_korekty",
+            "kpir.pusty_opis",
             "Wycofanie spisu wymaga powodu.",
             "Wpisz, dlaczego spis się wycofuje.",
             pole="powod",
@@ -558,7 +565,7 @@ def _zatwierdzenie_dnia(zatwierdzono: str) -> date:
     return datetime.fromisoformat(zatwierdzono).astimezone(WARSZAWA).date()
 
 
-def zobowiazania_spisu(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ...]:
+def zobowiazania(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ...]:
     """Wycena spisu z natury po 31 grudnia roku KPiR. Po zapisaniu spisu końca roku ma dzień zatwierdzenia."""
     wynik: list[Zobowiazanie] = []
     for rok in range(okres.od.year, okres.do.year + 1):
@@ -567,13 +574,9 @@ def zobowiazania_spisu(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ...]:
             continue
         if not any(czesc.cechy.ksiega is Ksiega.KPIR for czesc in k.firma.podziel(Okres.rok(rok))):
             continue
-        try:
-            termin = k.przepisy.termin(KLUCZ_TERMINU, koniec)
-        except Odmowa as odmowa:
-            # Przed pierwszym terminem wyceny w programie nie ma tekstu z tym terminem, więc nie zgadujemy dnia.
-            if odmowa.kod == "przepisy.brak_wartosci":
-                continue
-            raise
+        termin = _termin_wyceny(k, koniec)
+        if termin is None:
+            continue
         koncowy = _czynny_rodzaj(k.conn, RodzajSpisu.KONIEC_ROKU, koniec)
         wynik.append(
             Zobowiazanie(

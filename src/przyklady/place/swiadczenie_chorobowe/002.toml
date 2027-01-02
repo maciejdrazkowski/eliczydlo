@@ -1,0 +1,248 @@
+opis = "Zleceniobiorca z dobrowolnym chorobowym od 1.03.2027 ma prawo do zasiłku chorobowego dopiero po 90 dniach, więc z trzech dni niezdolności jeden wypada w wyczekiwaniu, a dwa są zasiłkiem."
+na_dzien = 2027-05-31
+brak = ["zasilek_trwa_z_poprzedniego_roku", "stawka_zakladowa"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+tytul = "NIEPRACOWNIK"
+przyczyna = "CHOROBA"
+okres = { od = 2027-05-29, do = 2027-05-31 }
+data_urodzenia = 1990-01-01
+poczatek_ubezpieczenia = 2027-03-01
+chorobowe = "DOBROWOLNE"
+bez_wyczekiwania = false
+dni_wynagrodzenia_w_roku = "0"
+dni_okresu_zasilkowego = "0"
+dni_bez_prawa = "0"
+podstawa = "5177.40"
+
+[[fakt]]
+id = "wyczekiwanie"
+klucz = "place.wyczekiwanie_dobrowolne"
+wartosc = "90"
+podstawy = [1]
+
+[[fakt]]
+id = "wiek"
+klucz = "place.wynagrodzenie_chorobowe_wiek"
+wartosc = "50"
+podstawy = [8]
+
+[[fakt]]
+id = "limit"
+klucz = "place.chorobowe_limit_dni"
+wartosc = "33"
+podstawy = [7]
+
+[[fakt]]
+id = "stawka_wyn"
+klucz = "place.wynagrodzenie_chorobowe_stawka"
+wartosc = "0.80"
+podstawy = [3]
+
+[[fakt]]
+id = "stawka_zas"
+klucz = "place.zasilek_chorobowy_stopa"
+wartosc = "0.80"
+podstawy = [2]
+
+[[fakt]]
+id = "okres_zasilkowy"
+klucz = "place.okres_zasilkowy"
+wartosc = "182"
+podstawy = [5]
+
+[[fakt]]
+id = "dni_miesiaca"
+klucz = "place.dni_miesiaca_zasilkowego"
+wartosc = "30"
+podstawy = [6]
+
+[[pominiete]]
+pole = "tytul"
+powod = "Tytuł wybiera gałąź zleceniobiorcy, do kwoty nie wchodzi."
+podstawy = [3]
+
+[[pominiete]]
+pole = "przyczyna"
+powod = "Przyczyna wybiera fakty stawki i okresu, sama do kwoty nie wchodzi."
+podstawy = [5]
+
+[[pominiete]]
+pole = "bez_wyczekiwania"
+powod = "Wybiera, czy wyczekiwanie jest, nie wchodzi do kwoty."
+podstawy = [1]
+
+[[pominiete]]
+pole = "dni_wynagrodzenia_w_roku"
+powod = "Zleceniobiorca nie dostaje wynagrodzenia chorobowego, więc limit roku nie wchodzi do rachunku."
+podstawy = [3]
+
+[autor]
+sesja = "227-P3-N06-2-4"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 4 ust. 1 pkt 2"
+cytat = "po upływie 90 dni nieprzerwanego ubezpieczenia chorobowego – jeżeli jest ubezpieczony dobrowolnie"
+tekst = "DU-1999-636.tj-2026-854.txt:63"
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 11 ust. 1"
+cytat = "Miesięczny zasiłek chorobowy, z zastrzeżeniem ust. 2, wynosi 80 % podstawy wymiaru zasiłku"
+tekst = "DU-1999-636.tj-2026-854.txt:102"
+
+[[podstawa]]
+eli = "DU/1974/141"
+jednostka = "art. 92 § 1 pkt 1"
+cytat = "pracownik zachowuje prawo do 80 % wynagrodzenia"
+tekst = "DU-1974-141.tj-2026-1245.txt:1029"
+
+[[podstawa]]
+eli = "DU/1974/141"
+jednostka = "art. 92 § 2"
+cytat = "wypłaca za każdy dzień niezdolności do pracy, nie wyłączając dni wolnych od pracy"
+tekst = "DU-1974-141.tj-2026-1245.txt:1033"
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 8 ust. 1"
+cytat = "niedłużej jednak niż przez 182 dni"
+tekst = "DU-1999-636.tj-2026-854.txt:90"
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 11 ust. 5"
+cytat = "za miesiąc uważa się 30 dni"
+tekst = "DU-1999-636.tj-2026-854.txt:111"
+
+[[podstawa]]
+eli = "DU/1974/141"
+jednostka = "art. 92 § 1 pkt 1"
+cytat = "trwającej łącznie do 33 dni w ciągu roku kalendarzowego"
+tekst = "DU-1974-141.tj-2026-1245.txt:1029"
+
+[[podstawa]]
+eli = "DU/1974/141"
+jednostka = "art. 92 § 5"
+cytat = "Przepisy § 1 pkt 1 i § 4 w części dotyczącej pracownika, który ukończył 50 rok życia"
+tekst = "DU-1974-141.tj-2026-1245.txt:1038"
+
+[[rachunek]]
+krok = "dni_choroby"
+dzialanie = "ustal"
+z = ["dane.okres"]
+wynik = "3"
+podstawy = [4]
+
+[[rachunek]]
+krok = "pierwszy_dzien_prawa"
+dzialanie = "przesun:DNI"
+z = ["dane.poczatek_ubezpieczenia", "fakt.wyczekiwanie"]
+wynik = "2027-05-30"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dni_wyczekiwania"
+dzialanie = "ustal"
+z = ["dane.okres", "krok.pierwszy_dzien_prawa"]
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dni_utraty"
+dzialanie = "przyjmij"
+z = ["dane.dni_bez_prawa"]
+wynik = "0"
+podstawy = [5]
+
+[[rachunek]]
+krok = "dni_z_prawem"
+dzialanie = "roznica"
+z = ["krok.dni_choroby", "krok.dni_wyczekiwania", "krok.dni_utraty"]
+wynik = "2"
+podstawy = [1]
+
+[[rachunek]]
+krok = "lata_od_urodzenia"
+dzialanie = "ustal"
+z = ["dane.data_urodzenia"]
+wynik = "37"
+podstawy = [8]
+
+[[rachunek]]
+krok = "ukonczyl_50"
+dzialanie = "porownaj:WIEKSZE"
+z = ["krok.lata_od_urodzenia", "fakt.wiek"]
+wynik = "false"
+podstawy = [8]
+
+[[rachunek]]
+krok = "dni_wynagrodzenia"
+dzialanie = "zero"
+z = []
+wynik = "0"
+podstawy = [3]
+
+[[rachunek]]
+krok = "okres_zasilkowy"
+dzialanie = "przyjmij"
+z = ["fakt.okres_zasilkowy"]
+wynik = "182"
+podstawy = [5]
+
+[[rachunek]]
+krok = "dni_okresu_zostalo"
+dzialanie = "roznica"
+z = ["krok.okres_zasilkowy", "dane.dni_okresu_zasilkowego", "krok.dni_utraty", "krok.dni_wynagrodzenia"]
+wynik = "182"
+podstawy = [5]
+
+[[rachunek]]
+krok = "dni_zasilku"
+dzialanie = "mniejsza"
+z = ["krok.dni_z_prawem", "krok.dni_okresu_zostalo"]
+wynik = "2"
+podstawy = [5]
+
+[[rachunek]]
+krok = "dni_ponad_okres"
+dzialanie = "roznica"
+z = ["krok.dni_z_prawem", "krok.dni_zasilku"]
+wynik = "0"
+podstawy = [5]
+
+[[rachunek]]
+krok = "dni_miesiaca"
+dzialanie = "przyjmij"
+z = ["fakt.dni_miesiaca"]
+wynik = "30"
+podstawy = [6]
+
+[[rachunek]]
+krok = "zasilek_przed_dniami"
+dzialanie = "iloczyn"
+z = ["dane.podstawa", "fakt.stawka_zas", "krok.dni_zasilku"]
+wynik = "8283.84"
+podstawy = [2]
+
+[[rachunek]]
+krok = "zasilek_za_dni"
+dzialanie = "iloraz"
+z = ["krok.zasilek_przed_dniami", "krok.dni_miesiaca"]
+wynik = "276.128"
+podstawy = [6]
+
+[[rachunek]]
+krok = "zasilek_chorobowy"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.zasilek_za_dni"]
+wynik = "276.13"
+podstawy = [2]

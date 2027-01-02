@@ -1,0 +1,27 @@
+opis = "Krok N03-2-13, przykład 021: RZECZ za 9 999 zł używana 12 miesięcy, koszt od razu bez miesiąca kosztu."
+na_dzien = 2026-03-10
+brak = ["sposob_powstania_firmy", "nabyte_od_innego", "data_wprowadzenia"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "RZECZ"
+wartosc_poczatkowa = "9999.00"
+okres_uzywania_miesiecy = 12
+na_dzialalnosc = true
+data_przyjecia = 2026-03-10
+wybor_do_progu = "KOSZT_OD_RAZU"
+
+[ustalenia]
+tryb = "koszt_od_razu"
+do_progu = true
+ponad_rok = false
+najpozniejsze_wprowadzenie = 2026-03-31
+
+[autor]
+sesja = "239-P3-N03-2-13"
+dzien = 2027-01-02

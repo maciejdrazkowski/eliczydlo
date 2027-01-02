@@ -1,0 +1,34 @@
+pytanie = "Ile wynagrodzenia chorobowego i zasiłku chorobowego przysługuje za miesiąc niezdolności do pracy, także gdy zleceniobiorca ma dobrowolne chorobowe, a gdy nie ma, czy program odmawia?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+tytul = "pracownik albo zleceniobiorca; wybiera gałąź, do kwoty nie wchodzi"
+przyczyna = "przyczyna niezdolności z listy PrzyczynaChoroby; wybiera stawkę i okres zasiłkowy"
+okres = "jeden miesiąc niezdolności do pracy"
+data_urodzenia = "data urodzenia osoby, od której zależy limit 14 dni po 50 roku życia"
+poczatek_ubezpieczenia = "pierwszy dzień ubezpieczenia chorobowego tej umowy"
+chorobowe = "OBOWIAZKOWE dla pracownika, DOBROWOLNE dla zleceniobiorcy z chorobowym, BRAK bez chorobowego"
+bez_wyczekiwania = "czy wyczekiwanie 30 albo 90 dni nie obowiązuje"
+dni_wynagrodzenia_w_roku = "dni wynagrodzenia chorobowego tego roku przed miesiącem"
+zasilek_trwa_z_poprzedniego_roku = "czy zasiłek trwa z 31 grudnia; brak, gdy okres nie zawiera 1 stycznia"
+dni_okresu_zasilkowego = "dni wykorzystanego okresu zasiłkowego przed miesiącem"
+dni_bez_prawa = "dni bez prawa do zasiłku z art. 16 i 17 ustawy zasiłkowej"
+podstawa = "podstawa wymiaru zasiłku chorobowego"
+stawka_zakladowa = "stawka wynagrodzenia z przepisów zakładowych; brak, gdy ustawowa"
+
+[kwoty]
+wynagrodzenie_chorobowe = "wynagrodzenie chorobowe za miesiąc, zaokrąglone do grosza"
+zasilek_chorobowy = "zasiłek chorobowy za miesiąc, zaokrąglony do grosza"
+dni_wynagrodzenia = "dni wynagrodzenia chorobowego w miesiącu"
+dni_zasilku = "dni zasiłku chorobowego w miesiącu"
+dni_utraty = "dni bez prawa do zasiłku w miesiącu"
+dni_ponad_okres = "dni z prawem do zasiłku ponad okres zasiłkowy"
+
+[ustalenia]
+kod_zasilku = "kod zasiłku w RSA: 314 przy wypadku przy pracy, w pozostałych przypadkach 313"
+
+[odmowy]
+"place.chorobowe_bez_skladki" = "Zleceniobiorca bez dobrowolnego chorobowego nie ma zasiłku chorobowego"
+"place.dni_ujemne" = "Liczba dni bez prawa, zużytych dni albo dni w roku jest ujemna"
+"place.okres_poza_miesiacem" = "Okres niezdolności przekracza jeden miesiąc"
+"place.stawka_zakladowa_za_niska" = "Stawka z przepisów zakładowych jest niższa niż ustawowa"

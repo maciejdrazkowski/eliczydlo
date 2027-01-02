@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import assert_never
 
-from eliczydlo.moduly.place import usluga as usluga_place
+from eliczydlo.moduly.place import usluga_umowy
 from eliczydlo.moduly.rdzen import usluga_kurs, usluga_osoby, usluga_zapisy
 from eliczydlo.moduly.rdzen.dane_osoby import Rola
 from eliczydlo.moduly.rdzen.dane_zapisy import Oswiadczenie
@@ -184,7 +184,7 @@ def _ubezpieczeni(k: Kontekst, miesiac: Okres, zlozono: date) -> int:
     )
     liczba = 1 + len(wspolpracujace)
     if k.firma.na_dzien(zlozono).forma is Forma.JDG:
-        liczba += usluga_place.zgloszeni_miesiaca(k, miesiac).ubezpieczeni
+        liczba += usluga_umowy.zgloszeni_miesiaca(k, miesiac).ubezpieczeni
     return liczba
 
 

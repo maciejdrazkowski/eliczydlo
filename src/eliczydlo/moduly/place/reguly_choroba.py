@@ -41,6 +41,13 @@ OD_SWIADCZENIE = date(2026, 8, 27)
 
 def _swiadczenie(r: Rachunek, d: DaneChoroby) -> Obliczenie:
     _sprawdz_dane(d)
+    if d.chorobowe is Chorobowe.BRAK:
+        raise Odmowa(
+            "place.chorobowe_bez_skladki",
+            "Umowa nie ma składki chorobowej, więc zasiłek chorobowy nie przysługuje.",
+            "Dodaj dobrowolne chorobowe do umowy albo zostaw zasiłek.",
+            pole="umowa_id",
+        )
     zero = r.zero("zero_dni", "Zero dni", "Brak dni do odjęcia.", (), jednostka=Jednostka.DNI)
     dni_choroby = r.dni("dni_choroby", "Dni niezdolności do pracy", d.okres, (KP_92_2,))
     wyczekiwanie = _wyczekiwanie(r, d)

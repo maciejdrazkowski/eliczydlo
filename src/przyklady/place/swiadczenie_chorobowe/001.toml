@@ -1,0 +1,88 @@
+opis = "Zleceniobiorca bez dobrowolnego chorobowego nie ma zasiłku chorobowego, więc program odmawia i nie liczy zera."
+na_dzien = 2027-05-31
+brak = ["zasilek_trwa_z_poprzedniego_roku", "stawka_zakladowa"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+tytul = "NIEPRACOWNIK"
+przyczyna = "CHOROBA"
+okres = { od = 2027-05-29, do = 2027-05-31 }
+data_urodzenia = 1990-01-01
+poczatek_ubezpieczenia = 2027-03-01
+chorobowe = "BRAK"
+bez_wyczekiwania = false
+dni_wynagrodzenia_w_roku = "0"
+dni_okresu_zasilkowego = "0"
+dni_bez_prawa = "0"
+podstawa = "5177.40"
+
+[odmowa]
+kod = "place.chorobowe_bez_skladki"
+pole = "umowa_id"
+z = ["dane.chorobowe"]
+podstawy = [1]
+
+[[pominiete]]
+pole = "tytul"
+powod = "Tytuł wybiera gałąź, odmowa zapada przed rachunkiem."
+podstawy = [1]
+
+[[pominiete]]
+pole = "przyczyna"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [1]
+
+[[pominiete]]
+pole = "okres"
+powod = "Okres wyznacza na_dzien i nie wchodzi do kwoty, bo odmowa zapada przed rachunkiem."
+podstawy = [1]
+
+[[pominiete]]
+pole = "data_urodzenia"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [1]
+
+[[pominiete]]
+pole = "poczatek_ubezpieczenia"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [1]
+
+[[pominiete]]
+pole = "bez_wyczekiwania"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [1]
+
+[[pominiete]]
+pole = "dni_wynagrodzenia_w_roku"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [1]
+
+[[pominiete]]
+pole = "dni_okresu_zasilkowego"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [1]
+
+[[pominiete]]
+pole = "dni_bez_prawa"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [1]
+
+[[pominiete]]
+pole = "podstawa"
+powod = "Odmowa zapada przed rachunkiem tej danej."
+podstawy = [1]
+
+[autor]
+sesja = "227-P3-N06-2-4"
+dzien = 2027-01-02
+
+[[podstawa]]
+eli = "DU/1999/636"
+jednostka = "art. 4 ust. 1"
+cytat = "Ubezpieczony nabywa prawo do zasiłku chorobowego"
+tekst = "DU-1999-636.tj-2026-854.txt:61"

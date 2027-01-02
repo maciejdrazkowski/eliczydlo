@@ -147,3 +147,11 @@ FS_5_2 = Podstawa("DU/2018/2192", "art. 5 ust. 2")
 FGSP_9 = Podstawa("DU/2006/1121", "art. 9")
 FGSP_10 = Podstawa("DU/2006/1121", "art. 10")
 SUS_32_2 = Podstawa("DU/1998/887", "art. 32 ust. 2")
+
+# Wakacje składkowe (art. 17a i 17b) oraz termin wniosku (art. 36d).
+SUS_17A_1_PKT1 = Podstawa("DU/1998/887", "art. 17a ust. 1 pkt 1")
+SUS_17A_1_PKT2 = Podstawa("DU/1998/887", "art. 17a ust. 1 pkt 2")
+SUS_17A_1_PKT3 = Podstawa("DU/1998/887", "art. 17a ust. 1 pkt 3")
+SUS_17A_3 = Podstawa("DU/1998/887", "art. 17a ust. 3")
+SUS_17B_2 = Podstawa("DU/1998/887", "art. 17b ust. 2")
+SUS_36D_1 = Podstawa("DU/1998/887", "art. 36d ust. 1")

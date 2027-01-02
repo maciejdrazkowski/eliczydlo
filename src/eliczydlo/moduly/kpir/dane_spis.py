@@ -85,6 +85,11 @@ class WynikSpisu:
 
 
 @dataclass(frozen=True, slots=True)
+class WynikSpisow:
+    wiersze: tuple[Spis, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class PodgladSpisu:
     dzien: date
     rodzaj: RodzajSpisu

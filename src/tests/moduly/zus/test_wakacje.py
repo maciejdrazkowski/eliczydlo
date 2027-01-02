@@ -1,7 +1,7 @@
 """Wakacje składkowe: przypadki W-01 do W-22 reguły i W-26 usługi z kroku N07-2-3.
 
 Oczekiwane wartości są przepisane z przykładów kroku, a nie liczone funkcją testowaną.
-Dane są fikcyjne. Przykłady W-23 do W-25 wymagają podlegania, zgłoszeń i kursu w bazie, więc czekają na bieg grupy.
+Przypadki W-23 do W-25 i ścieżka zapisu są w test_wakacje_usluga.py. Dane są fikcyjne.
 """
 
 from __future__ import annotations

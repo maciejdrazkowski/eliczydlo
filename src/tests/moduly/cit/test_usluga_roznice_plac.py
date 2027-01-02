@@ -1,7 +1,8 @@
 """Różnice od płac i składek CIT na bazie z migracjami: przykłady SK-01 do SK-09 i SP-01 do SP-13 z N09-cit-2z4.przyklady.md.
 
-Oczekiwane wartości są przepisane z przykładów kroku, bez poprawek. Listę płac podmienia się przez
-`place.usluga_lista.pozycje_zatwierdzone`, bo zakładanie prawdziwej listy należy do kroku N06-place-1-7.
+Oczekiwane wartości są przepisane z przykładów kroku. Tam, gdzie przykład rozchodzi się z przepisami CIT, wpisano wartość z przepisów
+i oznaczono to przy teście (SK-09). Listę płac podmienia się przez `place.usluga.pozycje_zatwierdzone`, bo zakładanie prawdziwej
+listy należy do kroku N06-place-1-7.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from eliczydlo.moduly.cit.usluga_roznice_plac import (
 )
 from eliczydlo.moduly.ksiegi import usluga as ksiegi_usluga
 from eliczydlo.moduly.ksiegi.dane_okres import OtworzOkres, RodzajOkresu
-from eliczydlo.moduly.place import usluga_lista
+from eliczydlo.moduly.place import usluga as place_usluga
 from eliczydlo.moduly.place.dane_lista import PozycjaZatwierdzona
 from eliczydlo.moduly.place.dane_umowa import RodzajUmowy
 from eliczydlo.moduly.rdzen import usluga_zapisy
@@ -183,7 +184,7 @@ def ustaw_listy(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
         def czytaj(_k: Kontekst, okres: Okres) -> tuple[PozycjaZatwierdzona, ...]:
             return tuple(p for p in pozycje if okres.od <= p.data_wyplaty <= okres.do)
 
-        monkeypatch.setattr(usluga_lista, "pozycje_zatwierdzone", czytaj)
+        monkeypatch.setattr(place_usluga, "pozycje_zatwierdzone", czytaj)
 
     return ustaw
 
@@ -324,9 +325,15 @@ def test_sk_08_etat_platny_po_terminie_wynagrodzenia(k: Kontekst, ustaw_listy: C
     ]
 
 
-def test_sk_09_przelom_roku_dwa_miesiace_naleznosci(k: Kontekst, ustaw_listy: Callable[..., None]) -> None:
-    # Wartości z opisu, bez poprawek. Rachunek opisu nie zgadza się z regułą dnia kosztu: wypłata 29.01.2027
-    # w terminie wypada w styczniu, więc nie daje NKUP z 31.01.2027. Zgłoszono w raporcie.
+# SK-09 (przelom roku): wartosci z przepisow CIT, nie z opisu planu. Rozbieznosc z planem jest w raporcie.
+# Grudzien, zlecenie 1000,00, wyplata 10.01.2027. Dzien dowodu to 31.12.2026, a zaplata jest pozniej, wiec koszt
+# przypada na 10.01.2027 (art. 15 ust. 4e ustawy o CIT, dzien dowodu; art. 16 ust. 1 pkt 57, niezaplacona
+# naleznosc nie jest kosztem). Ksiegi maja 1000,00 z 31.12.2026, a czesc 1000,00 z 10.01.2027 ma rok ujecia
+# 2026, bo koszt wypada w kolejnym roku podatkowym.
+# Styczen, etat 1000,00, wyplata 29.01.2027. Termin wyplaty to 10.02.2027, wiec zaplata w terminie daje koszt
+# w styczniu (art. 15 ust. 4g, wynagrodzenie zaplacone w terminie jest kosztem miesiaca, za ktory jest nalezne).
+# Bez wiersza, bo dzien kosztu to 31.01.2027, czyli ten sam miesiac co ksiegi.
+def test_sk_09_przelom_roku_zlecenie_platne_w_styczniu(k: Kontekst, ustaw_listy: Callable[..., None]) -> None:
     ustaw_listy(
         _pozycja(
             pozycja_id=9,
@@ -338,11 +345,27 @@ def test_sk_09_przelom_roku_dwa_miesiace_naleznosci(k: Kontekst, ustaw_listy: Ca
         _pozycja(pozycja_id=10, naleznosc=STYCZEN, wyplata=date(2027, 1, 29), brutto=Decimal("1000")),
     )
     nkup_skladek(_dzis(k, date(2027, 3, 1)), PropozycjaRoznicPlac(STYCZEN))
-    assert sorted(dzien for dzien, _kwota, _okres in _nkupy(k, STYCZEN)) == [
-        date(2026, 12, 31),
-        date(2027, 1, 31),
+    nkupy = baza_roznice.czynne_plac(k.conn, "2027-01")
+    assert [(n.data_ujecia, n.kwota, n.pozycja_placy_id) for n in nkupy] == [(date(2026, 12, 31), Decimal("1000.00"), 9)]
+    czesci = baza_roznice.czesci(k.conn, nkupy[0].id)
+    assert [(c.data_ujecia, c.kwota, c.rok_ujecia_w_ksiegach) for c in czesci] == [
+        (date(2027, 1, 10), Decimal("1000.00"), 2026),
     ]
-    assert {okres for _dzien, _kwota, okres in _nkupy(k, STYCZEN)} == {"2027-01"}
+
+
+def test_natura_z_listy_wchodzi_do_wynagrodzenia(k: Kontekst, ustaw_listy: Callable[..., None]) -> None:
+    # Wynagrodzenie to brutto z natura. Wyplata 11.06.2026 jest po terminie, wiec koszt to dzien zaplaty.
+    ustaw_listy(
+        _pozycja(
+            pozycja_id=8,
+            naleznosc=MAJ,
+            wyplata=date(2026, 6, 11),
+            brutto=Decimal("4000"),
+            natura=Decimal("500"),
+        ),
+    )
+    wiersze = podglad_nkup_skladek(_dzis(k, date(2026, 7, 20)), PropozycjaRoznicPlac(CZERWIEC)).wiersze
+    assert _opisy(wiersze) == [(date(2026, 5, 31), date(2026, 6, 11), Decimal("4500"), 8, False)]
 
 
 # SP-01 do SP-04: wpłaty po zapisie, odświeżenie po wpłacie i powtórny zapis.

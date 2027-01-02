@@ -1,0 +1,22 @@
+opis = "Krok N03-2-13, przykład 003: zbycie dzień po likwidacji działalności nie wymaga KPiR."
+na_dzien = 2026-07-01
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+data_zbycia = 2026-07-01
+data_likwidacji = 2026-06-30
+otrzymany_od_spolki = false
+
+[ustalenia]
+po_likwidacji = true
+wymaga_ksiegi = false
+
+[autor]
+sesja = "239-P3-N03-2-13"
+dzien = 2027-01-02

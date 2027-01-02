@@ -388,6 +388,22 @@ wartosc = "2"
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 18f ust. 10 pkt 2" }]
 
 [[fakt]]
+klucz = "cit.zle_dlugi_lata_odliczenia"
+nazwa = "Liczba lat, w których reszta złego długu wciąż wchodzi w odliczenie"
+jednostka = "LATA"
+czytaj_na = "koniec_okresu"
+odnawiane = "nie"
+gdzie_szukac = "art. 18f ust. 3 i 8 ustawy o CIT (3 lata od końca roku powstania reszty)"
+
+# Stary rejestr: od 2026-01-01 do bez końca.
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "3"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 18f ust. 3" }, { eli = "DU/1992/86", jednostka = "art. 18f ust. 8" }]
+
+[[fakt]]
 klucz = "cit.est_stawka_maly"
 nazwa = "Stawka ryczałtu estońskiego, podmiot mały"
 jednostka = "ULAMEK"

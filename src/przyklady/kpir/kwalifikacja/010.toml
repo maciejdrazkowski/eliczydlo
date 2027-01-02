@@ -1,0 +1,24 @@
+opis = "Krok N03-2-13, przykład 010: wartość firmy powstała w inny sposób niż kupno nie podlega amortyzacji."
+na_dzien = 2026-06-01
+brak = ["nabyte_od_innego", "data_wprowadzenia", "wybor_do_progu"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "WARTOSC_FIRMY"
+sposob_powstania_firmy = "INNY"
+wartosc_poczatkowa = "50000.00"
+okres_uzywania_miesiecy = 36
+na_dzialalnosc = true
+data_przyjecia = 2026-06-01
+
+[ustalenia]
+tryb = "bez_amortyzacji"
+
+[autor]
+sesja = "239-P3-N03-2-13"
+dzien = 2027-01-02

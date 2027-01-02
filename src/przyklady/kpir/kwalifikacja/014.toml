@@ -1,0 +1,24 @@
+opis = "Krok N03-2-13, przykład 014: prawo bez informacji o nabyciu od innego podmiotu, więc odmowa."
+na_dzien = 2026-03-10
+brak = ["sposob_powstania_firmy", "nabyte_od_innego", "data_wprowadzenia"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+rodzaj = "PRAWO"
+wartosc_poczatkowa = "9999.00"
+okres_uzywania_miesiecy = 36
+na_dzialalnosc = true
+data_przyjecia = 2026-03-10
+wybor_do_progu = "KOSZT_OD_RAZU"
+
+[odmowa]
+kod = "kpir.wnip_wlasne"
+
+[autor]
+sesja = "239-P3-N03-2-13"
+dzien = 2027-01-02

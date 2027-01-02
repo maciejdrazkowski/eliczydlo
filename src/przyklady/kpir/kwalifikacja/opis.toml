@@ -1,0 +1,34 @@
+pytanie = "Czy składnik wchodzi do ewidencji, czy idzie do kosztów od razu albo do roku, a może nie podlega amortyzacji?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+rodzaj = "rodzaj majątku: RZECZ, PRAWO, INWESTYCJA_OBCA, BUDYNEK_OBCY_GRUNT, PRACE_ROZWOJOWE, WARTOSC_FIRMY, GRUNT, MIESZKANIE albo DZIELO_SZTUKI"
+wartosc_poczatkowa = "wartość początkowa w złotych, z reguły 2-2 albo suma kwot faktury"
+okres_uzywania_miesiecy = "przewidywany okres używania w miesiącach"
+na_dzialalnosc = "czy składnik służy działalności gospodarczej"
+sposob_powstania_firmy = "sposób powstania wartości firmy; wymagany przy WARTOSC_FIRMY"
+nabyte_od_innego = "czy prawo jest nabyte od innego podmiotu; wymagane przy PRAWO"
+data_przyjecia = "dzień oddania składnika do używania"
+data_wprowadzenia = "dzień wpisu do ewidencji; brak, gdy składnika jeszcze nie wpisano"
+wybor_do_progu = "KOSZT_OD_RAZU albo EWIDENCJA; wymagany, gdy wartość nie przekracza progu"
+
+[kwoty]
+
+[ustalenia]
+tryb = "sposób ujęcia: koszt_od_razu, koszt_do_roku, amortyzacja albo bez_amortyzacji"
+do_progu = "czy wartość nie przekracza progu amortyzacji"
+ponad_rok = "czy okres używania jest dłuższy niż rok; tylko przy RZECZ i PRAWO"
+miesiac_kosztu = "miesiąc zaliczenia do kosztów; tylko przy koszcie od razu dla składnika używanego dłużej niż rok"
+najpozniejsze_wprowadzenie = "ostatni dzień wprowadzenia do ewidencji w miesiącu oddania do używania"
+ujawnienie = "czy wpis jest po terminie; tylko gdy podano datę wprowadzenia"
+
+[odmowy]
+"kpir.brak_sposobu_firmy" = "WARTOSC_FIRMY bez sposobu powstania"
+"kpir.brak_wyboru_do_progu" = "wartość do progu bez wyboru KOSZT_OD_RAZU albo EWIDENCJA"
+"kpir.skladnik_prywatny" = "składnik nie służy działalności"
+"kpir.spolka_cit" = "spółka z o.o. liczy amortyzację według ustawy o CIT"
+"kpir.wnip_wlasne" = "prawo nie jest nabyte od innego podmiotu"
+
+[autor]
+sesja = "239-P3-N03-2-13"
+dzien = 2027-01-02

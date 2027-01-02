@@ -1,0 +1,20 @@
+pytanie = "Czy zbycie składnika majątku po likwidacji działalności albo składnika otrzymanego od spółki wymaga prowadzenia KPiR?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+data_zbycia = "dzień odpłatnego zbycia składnika"
+data_likwidacji = "dzień likwidacji działalności; brak, gdy działalność trwa"
+otrzymany_od_spolki = "czy składnik otrzymano w związku z likwidacją spółki, wystąpieniem z niej albo zmniejszeniem udziału"
+
+[kwoty]
+
+[ustalenia]
+po_likwidacji = "czy zbycie nastąpiło po dniu likwidacji działalności"
+wymaga_ksiegi = "czy sprzedaż wymaga prowadzenia KPiR"
+
+[odmowy]
+"kpir.nie_prowadzi_kpir" = "firma prowadzi ryczałt albo księgi rachunkowe, a nie KPiR"
+
+[autor]
+sesja = "239-P3-N03-2-13"
+dzien = 2027-01-02

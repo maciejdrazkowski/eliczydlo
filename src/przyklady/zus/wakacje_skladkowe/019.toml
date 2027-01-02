@@ -1,0 +1,34 @@
+opis = "Krok N07-2-3, przykład 019: W-13, zwolnienie na 2027 r. już wykorzystane."
+na_dzien = 2026-12-10
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+zlozono = 2026-12-10
+miesiac = { od = 2027-01-01, do = 2027-01-31 }
+ubezpieczeni = "1"
+przychod_rok_1 = "500000"
+przychod_rok_2 = "400000"
+kurs_euro = "4.0000"
+dla_bylego_pracodawcy = false
+podlegal_w_poprzednim = true
+skladki_nalezne_w_miesiacu = true
+chorobowe_w_poprzednim = true
+chorobowe_w_miesiacu_wniosku = true
+wykorzystane_w_roku = true
+skladki = "1904.66"
+de_minimis_wolne = "100000"
+
+[odmowa]
+kod = "zus.wakacje_wykorzystane"
+pole = "miesiac"
+z = []
+podstawy = []
+
+[autor]
+sesja = "235-P3-N07-2-3"
+dzien = 2027-01-02

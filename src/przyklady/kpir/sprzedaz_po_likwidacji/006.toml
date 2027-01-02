@@ -1,0 +1,21 @@
+opis = "Krok N03-2-13, przykład 006: JDG na ryczałcie nie prowadzi KPiR, więc reguła nie ma zastosowania."
+na_dzien = 2026-07-01
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "RYCZALT"
+vat = "CZYNNY"
+
+[dane]
+data_zbycia = 2026-07-01
+data_likwidacji = 2026-06-30
+otrzymany_od_spolki = false
+
+[odmowa]
+kod = "kpir.nie_prowadzi_kpir"
+
+[autor]
+sesja = "239-P3-N03-2-13"
+dzien = 2027-01-02

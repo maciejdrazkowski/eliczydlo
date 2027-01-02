@@ -31,7 +31,6 @@ from eliczydlo.moduly.zus.reguly_ulgi import WYBOR_PREFERENCJI
 from eliczydlo.silnik import potwierdzenie
 from eliczydlo.silnik.baza.obliczenie import wczytaj_obliczenie, zapisz_obliczenie
 from eliczydlo.silnik.kontekst import Kontekst
-from eliczydlo.silnik.kwoty import kwota_tekst
 from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno, Okres, dzien_przed

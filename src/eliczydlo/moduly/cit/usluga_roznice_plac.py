@@ -59,7 +59,6 @@ _KODY_NIEOBLICZALNE = frozenset({"cit.skladki_bez_kwoty", "place.koszt_plac_cit_
 
 _KLUCZ_DZIEN = "dzien_kosztu"
 _KLUCZ_POZA = "poza_kosztami"
-_TERMIN_WYPLATY = "place.termin_wyplaty_wynagrodzenia"
 _TERMIN_PPK = "place.termin_wplaty_ppk"
 _ZRODLO = ZrodloPrzychodow.INNE
 _KATEGORIA = KategoriaNkup.WYNAGRODZENIA_I_SKLADKI
@@ -135,7 +134,7 @@ def _stosuje_sie(k: Kontekst, miesiac: Okres) -> bool:
 
 def _pozycje(k: Kontekst, miesiac: Okres) -> tuple[PozycjaZatwierdzona, ...]:
     # Import w funkcji: `place` importuje ten plik, więc import na górze zamknąłby pętlę.
-    from eliczydlo.moduly.place.usluga_lista import pozycje_zatwierdzone
+    from eliczydlo.moduly.place.usluga import pozycje_zatwierdzone
 
     return pozycje_zatwierdzone(k, miesiac)
 
@@ -144,6 +143,13 @@ def _rodzaj(p: PozycjaZatwierdzona) -> RodzajUmowy:
     if p.rodzaj_umowy is None:
         raise ValueError(f"Pozycja {p.pozycja_id} nie ma rodzaju umowy. To błąd danych listy.")
     return p.rodzaj_umowy
+
+
+def _termin_wyplaty(k: Kontekst, miesiac: Okres) -> date:
+    # Termin liczy `place` z KP art. 85 tak samo jak przy zapisie listy. Import w funkcji jak przy `_pozycje`.
+    from eliczydlo.moduly.place.usluga import termin_wyplaty_dzien
+
+    return termin_wyplaty_dzien(k, miesiac)
 
 
 def _skladki_pozycji(p: PozycjaZatwierdzona) -> Decimal:
@@ -304,13 +310,14 @@ def _wiersze_skladek(k: Kontekst, miesiac: Okres, przydzial: _Przydzial, termin:
 def _wiersze_wynagrodzen(k: Kontekst, miesiac: Okres, pozycje: tuple[PozycjaZatwierdzona, ...]) -> list[WierszPlac]:
     wiersze: list[WierszPlac] = []
     for p in pozycje:
+        # Wiersz świadczenia w liście zawsze niesie kwotę (kwota_gr NOT NULL), więc `natura` None znaczy brak wiersza i zero.
         kwota = p.brutto + (p.natura or Decimal(0))
         if kwota <= 0:
             continue
         rodzaj = _rodzaj_wynagrodzenia(_rodzaj(p))
         dzien_ksiag = p.miesiac_naleznosci.do
         if rodzaj is RodzajKosztuPlac.NALEZNOSC_PRACOWNIKA:
-            termin = k.przepisy.termin(_TERMIN_WYPLATY, dzien_ksiag).dzien
+            termin = _termin_wyplaty(k, p.miesiac_naleznosci)
             dane = DaneKosztuPlac(rodzaj, kwota, termin, p.data_wyplaty, dzien_ksiag)
         else:
             dane = DaneKosztuPlac(rodzaj, kwota, None, p.data_wyplaty, dzien_ksiag)

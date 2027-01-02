@@ -14,25 +14,34 @@ from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.okres import Okres
 from eliczydlo.silnik.slad import Obliczenie
 
+# Podstawa z wzorca opisu kroku: płaca zadeklarowana na poziomie najniższej pełnej podstawy 2026 (5652 zł).
+PODSTAWA_WZORCOWA = Decimal("5652.00")
+
 
 def pelny_zus_od_danych(k: Kontekst, rok: int, *, z_chorobowym: bool) -> PelnySkladkiRoku:
     spoleczne = Decimal(0)
     fundusz_pracy = Decimal(0)
-    # Podstawy narastają od stycznia, tak samo jak w rozliczeniu, więc limit roczny działa tak samo.
-    narastanie = Decimal(0)
     obliczenia: list[Obliczenie] = []
-    for miesiac in Okres.rok(rok).miesiace():
+    for miesiac in (Okres.miesiac(rok, m) for m in range(1, 13)):
         dni = (miesiac.do - miesiac.od).days + 1
         skladki = policz(
             WYBOR_SKLADKI_MIESIACA,
             DaneSkladek(
                 tytul=RodzajTytulu.DZIALALNOSC,
-                podstawa=DanePodstawy(RodzajPodstawy.PELNA, miesiac, dni, 0, None, None, False),
+                podstawa=DanePodstawy(
+                    rodzaj=RodzajPodstawy.PELNA,
+                    miesiac=miesiac,
+                    dni_podlegania=dni,
+                    dni_niezdolnosci=0,
+                    podstawa_zadeklarowana=PODSTAWA_WZORCOWA,
+                    podstawa_mzp=None,
+                    zwolniony=False,
+                ),
                 er=True,
                 chorobowe=z_chorobowym,
                 wypadkowe=True,
                 stopa_wypadkowa=DaneStopyWypadkowej(1, None),
-                podstawy_er_od_poczatku_roku=narastanie,
+                podstawy_er_od_poczatku_roku=Decimal(0),
             ),
             cechy=k.firma.na_dzien(miesiac.do),
             na_dzien=miesiac.do,
@@ -47,13 +56,13 @@ def pelny_zus_od_danych(k: Kontekst, rok: int, *, z_chorobowym: bool) -> PelnySk
                 miesiac=miesiac,
                 er_obowiazkowe=True,
                 zwolniony=False,
-                wiek=None,
+                plec=None,
+                data_urodzenia=None,
             ),
             cechy=k.firma.na_dzien(miesiac.do),
             na_dzien=miesiac.do,
             przepisy=k.przepisy,
         )
-        narastanie += skladki.kwota("podstawa_er_do_limitu").wartosc
         spoleczne += skladki.kwota("razem").wartosc
         fundusz_pracy += fundusze.kwota("fp_fs").wartosc
         obliczenia.extend((skladki, fundusze))

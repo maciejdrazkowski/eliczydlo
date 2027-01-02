@@ -11,11 +11,12 @@ from eliczydlo.moduly.ksiegi import usluga
 from eliczydlo.moduly.ksiegi.dane_dekret import Strona
 from eliczydlo.moduly.ksiegi.dane_inwentaryzacja import (
     PlanInwentaryzacji,
+    WierszPlanu,
     PowodInwentaryzacji,
     RodzajSkladnika,
     RozliczRoznice,
     StornujInwentaryzacje,
-    WierszPlanu,
+    ListaPlanu,
     WynikInwentaryzacji,
     WynikRozliczenia,
     ZapiszInwentaryzacje,
@@ -83,7 +84,11 @@ _POZYCJE_SPISU = (
 _POLA_ZAPISU = (
     PoleWejscia(nazwa="okres_obrotowy_id", etykieta="Rok obrotowy"),
     PoleWejscia(nazwa="powod", etykieta="Powód spisu", nazwy=_NAZWY_POWODU),
-    PoleWejscia(nazwa="data_zdarzenia", etykieta="Dzień zdarzenia, przy końcu roku koniec roku obrotowego"),
+    PoleWejscia(
+        nazwa="data_zdarzenia",
+        etykieta="Dzień zdarzenia, przy końcu roku koniec roku obrotowego",
+        nieobowiazkowe=True,
+    ),
     PoleWejscia(nazwa="osoba", etykieta="Osoba odpowiedzialna za spis"),
     PoleWejscia(nazwa="metoda_podstawowa_niemozliwa", etykieta="Metody podstawowej nie da się zastosować"),
     PoleWejscia(nazwa="pozycje", etykieta="Pozycje spisu", pozycje=_POZYCJE_SPISU),
@@ -111,8 +116,9 @@ def _pytanie_storna(w: WynikInwentaryzacji) -> str:
     return f"Wystornować spis z {w.liczba_pozycji} pozycjami, z czego {w.liczba_roznic} z różnicą?"
 
 
+# Bez jawnego typu mypy nie wnioskuje typu operacji, której R albo P zostaje Never.
 type OperacjaInwentaryzacji = (
-    Operacja[PlanInwentaryzacji, tuple[WierszPlanu, ...], WierszPlanu, Never]
+    Operacja[PlanInwentaryzacji, ListaPlanu, WierszPlanu, Never]
     | Operacja[ZapiszInwentaryzacje, WynikInwentaryzacji, Never, Never]
     | Operacja[RozliczRoznice, WynikRozliczenia, Never, Never]
     | Operacja[StornujInwentaryzacje, int, Never, WynikInwentaryzacji]
@@ -169,7 +175,7 @@ OPERACJE: tuple[OperacjaInwentaryzacji, ...] = (
             PoleWejscia(nazwa="wyjasnienie", etykieta="Wyjaśnienie różnicy"),
         ),
         wynik=WynikKarta(zdanie=_zdanie_rozliczenia),
-        cofniecie="Dekret różnicy poprawisz stornem.",
+        cofniecie="Zapis w księgach poprawisz stornem dekretu.",
     ),
     Operacja(
         klucz="ksiegi.inwentaryzacja_stornuj",
