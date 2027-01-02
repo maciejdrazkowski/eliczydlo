@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Never
 
 from eliczydlo.moduly.rdzen import usluga_rejestr
@@ -15,17 +16,32 @@ from eliczydlo.moduly.rdzen.dane_rejestr import (
 )
 from eliczydlo.moduly.rdzen.dane_zlozenia import KanalZlozenia
 from eliczydlo.operacje.deklaracja import CofaOperacja, Nazwy, Operacja, PoleWejscia, Skutek, WynikKarta
+from eliczydlo.silnik.kontekst import Kontekst
 
+# Pole Enum wymienia wszystkie wartości, bo spis odrzuca Enum bez nazwy. Wybór zawęża `_wybory_kanalu`.
 _NAZWY_KANALU: Nazwy = (
     (KanalZlozenia.URZAD, "Urząd skarbowy, NIP-8"),
+    (KanalZlozenia.ZUS, "ZUS"),
+    (KanalZlozenia.CEIDG, "CEIDG"),
+    (KanalZlozenia.KRS, "KRS"),
+    (KanalZlozenia.CRBR, "CRBR"),
     (KanalZlozenia.GUS, "GUS, dane do REGON"),
 )
+_KANALY_REJESTRU = {
+    KanalZlozenia.URZAD: "Urząd skarbowy, NIP-8",
+    KanalZlozenia.GUS: "GUS, dane do REGON",
+}
 _NAZWY_ZMIANY: Nazwy = (
     (ZmianaRegon.DANE_UZUPELNIAJACE, "Dane uzupełniające"),
     (ZmianaRegon.DANE_Z_KRS, "Dane z KRS"),
     (ZmianaRegon.SKRESLENIE, "Skreślenie"),
     (ZmianaRegon.INNE_DANE, "Inne dane"),
 )
+
+def _wybory_kanalu(_k: Kontekst, _dzien: date) -> tuple[tuple[str, str], ...]:
+    # Dane uzupełniające idą tylko do urzędu skarbowego albo do GUS. Inne kanały odrzuca usługa.
+    return tuple((kanal.name, _KANALY_REJESTRU[kanal]) for kanal in (KanalZlozenia.URZAD, KanalZlozenia.GUS))
+
 
 type OperacjaRejestru = (
     Operacja[SprawdzDaneUzupelniajace, WynikRejestru, Never, Never]
@@ -77,7 +93,7 @@ OPERACJE_REJESTRU: tuple[OperacjaRejestru, ...] = (
         polecenie=OdnotujRejestr,
         wykonaj=usluga_rejestr.zlozono_rejestr,
         pola=(
-            PoleWejscia("kanal", "Do kogo poszło", nazwy=_NAZWY_KANALU),
+            PoleWejscia("kanal", "Do kogo poszło", nazwy=_NAZWY_KANALU, wybory=_wybory_kanalu),
             PoleWejscia("dzien", "Dzień złożenia"),
             PoleWejscia("identyfikator", "Identyfikator z potwierdzenia", nieobowiazkowe=True),
         ),

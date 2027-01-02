@@ -314,6 +314,7 @@ TABELE: dict[str, OpisTabeli] = {
         Klasa.DOKUMENT,
         "ordynacja",
         korekta="calosc",
+        klucze=(Klucz(("koryguje_id",), gdy=(("koryguje_id", "IS NOT NULL"),)),),
         dopinane=("przekazano", "potwierdzono", "nsp", "wycofano", "powod_wycofania"),
     ),
     "inwestycja_zwolniona": OpisTabeli(Klasa.KARTOTEKA, "pit"),

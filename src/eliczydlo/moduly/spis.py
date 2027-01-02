@@ -54,6 +54,7 @@ from eliczydlo.moduly.pit import operacje as pit_operacje
 from eliczydlo.moduly.pit import reguly as pit_reguly
 from eliczydlo.moduly.pit import reguly_zagranica as pit_zagranica
 from eliczydlo.moduly.pit import reguly_zeznanie_liniowe as pit_zeznanie_liniowe
+from eliczydlo.moduly.pit import reguly_zeznanie_podstawa as pit_zeznanie_podstawa
 from eliczydlo.moduly.pit import usluga as pit_usluga
 from eliczydlo.moduly.pit import usluga_inwestycje as pit_usluga_inwestycje
 from eliczydlo.moduly.pit import usluga_inwestycje_utrata as pit_usluga_inwestycje_utrata
@@ -98,6 +99,7 @@ WYBORY_MODULOW: tuple[tuple[Wybor[Never], ...], ...] = (
     pit_reguly.WYBORY,
     pit_zagranica.WYBORY,
     pit_zeznanie_liniowe.WYBORY,
+    pit_zeznanie_podstawa.WYBORY,
     ryczalt_reguly.WYBORY,
     vat_reguly.WYBORY,
     ordynacja_reguly.WYBORY,
@@ -117,6 +119,7 @@ KODY_MODULOW: tuple[tuple[str, ...], ...] = (
     pit_reguly.KODY_ODMOW,
     pit_zagranica.KODY_ODMOW,
     pit_zeznanie_liniowe.KODY_ODMOW,
+    pit_zeznanie_podstawa.KODY_ODMOW,
     pit_usluga_inwestycje.KODY_ODMOW,
     pit_usluga_inwestycje_utrata.KODY_ODMOW,
     pit_usluga_odliczenia.KODY_ODMOW,

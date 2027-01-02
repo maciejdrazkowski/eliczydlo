@@ -26,14 +26,12 @@ from eliczydlo.moduly.rdzen.dane_zlozenia import (
 from eliczydlo.moduly.rdzen.podstawy import NIP_5_2C, NIP_6_1
 from eliczydlo.moduly.rdzen.reguly_rejestr import OD_REGON, W_DANE, W_ZMIANY_REGON
 from eliczydlo.moduly.rdzen.usluga_zapisy import oswiadczenia
-from eliczydlo.silnik import dziennik
 from eliczydlo.silnik.firma import Forma
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 from eliczydlo.silnik.okres import Okres
 from eliczydlo.silnik.podstawa import Termin
-from eliczydlo.silnik.transakcja import transakcja
 from eliczydlo.silnik.wybor import Dostepnosc
 from eliczydlo.silnik.zegar import WARSZAWA
 from eliczydlo.silnik.zobowiazanie import Zobowiazanie
@@ -81,13 +79,13 @@ def dostepnosc_zmiany_regon(k: Kontekst, dzien: date) -> Dostepnosc:
 
 def dane_uzupelniajace(k: Kontekst, p: SprawdzDaneUzupelniajace) -> WynikRejestru:
     wpis = _wpis(k)
-    _sprawdz_wybor(k, k.zegar.dzis() if wpis is None else wpis.data)
     if wpis is None:
         raise Odmowa(
             kod="rdzen.brak_wpisu_krs",
             komunikat="Nie ma zapisanego wpisu do KRS.",
             co_dalej="Zapisz dzień wpisu do KRS.",
         )
+    _sprawdz_wybor(k, wpis.data)
     dane = _dane(k, wpis, p)
     obliczenie = policz(W_DANE, dane, cechy=k.firma.na_dzien(wpis.data), na_dzien=wpis.data, przepisy=k.przepisy)
     return _wynik_danych(obliczenie, dane)
@@ -143,11 +141,8 @@ def zlozono_rejestr(k: Kontekst, p: OdnotujRejestr) -> WynikZlozenia:
         zrodlo=ZrodloZlozenia.RECZNIE,
         identyfikator=p.identyfikator,
     )
-    with transakcja(k.conn):
-        zlozenie_id = usluga_zlozenia.zapisz_zlozenie(k, zlozenie)
-        wynik = WynikZlozenia(id=zlozenie_id, zdanie=f"Złożenie {rodzaj} zapisane na {p.dzien:%d.%m.%Y}.")
-        dziennik.zapisz(k, "rdzen.rejestr_zlozono", "zlozenie", zlozenie_id, None, wynik)
-    return wynik
+    zlozenie_id = usluga_zlozenia.zapisz_zlozenie(k, zlozenie)
+    return WynikZlozenia(id=zlozenie_id, zdanie=f"Złożenie {rodzaj} zapisane na {p.dzien:%d.%m.%Y}.")
 
 
 def zobowiazania_rejestru(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ...]:

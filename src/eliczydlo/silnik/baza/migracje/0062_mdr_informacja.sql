@@ -59,8 +59,8 @@ CREATE TRIGGER trg_mdr_informacja_wstaw BEFORE INSERT ON mdr_informacja
 WHEN NEW.zatwierdzono IS NOT NULL
 BEGIN SELECT RAISE(ABORT, 'baza.wstaw_roboczy|Nowy zapis powstaje roboczy. Zatwierdza się go osobno.'); END;
 CREATE TRIGGER trg_mdr_informacja_podmiana_wstaw BEFORE INSERT ON mdr_informacja
-WHEN EXISTS (SELECT 1 FROM mdr_informacja p WHERE (p.id = NEW.id) AND p.zatwierdzono IS NOT NULL)
+WHEN EXISTS (SELECT 1 FROM mdr_informacja p WHERE (p.id = NEW.id OR (p.koryguje_id = NEW.koryguje_id AND p.koryguje_id IS NOT NULL AND NEW.koryguje_id IS NOT NULL)) AND p.zatwierdzono IS NOT NULL)
 BEGIN SELECT RAISE(ABORT, 'baza.podmiana|Zapis zamieniający chroniony wpis nie przechodzi. Dopisz nowy wpis.'); END;
 CREATE TRIGGER trg_mdr_informacja_podmiana_zmiana BEFORE UPDATE ON mdr_informacja
-WHEN EXISTS (SELECT 1 FROM mdr_informacja p WHERE p.id <> OLD.id AND (p.id = NEW.id) AND p.zatwierdzono IS NOT NULL)
+WHEN EXISTS (SELECT 1 FROM mdr_informacja p WHERE p.id <> OLD.id AND (p.id = NEW.id OR (p.koryguje_id = NEW.koryguje_id AND p.koryguje_id IS NOT NULL AND NEW.koryguje_id IS NOT NULL)) AND p.zatwierdzono IS NOT NULL)
 BEGIN SELECT RAISE(ABORT, 'baza.podmiana|Zapis zamieniający chroniony wpis nie przechodzi. Dopisz nowy wpis.'); END;

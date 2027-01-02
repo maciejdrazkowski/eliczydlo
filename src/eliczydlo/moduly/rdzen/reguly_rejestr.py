@@ -23,7 +23,7 @@ from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.wybor import Brak, Gdy, Stan, Wiersz, Wybor
 
-KODY_ODMOW: tuple[str, ...] = ("rdzen.regon_zmiana_krs", "rdzen.regon_bez_krs")
+KODY_ODMOW: tuple[str, ...] = ("rdzen.regon_zmiana_krs", "rdzen.regon_bez_krs", "rdzen.regon_przez_ceidg")
 
 # Dane uzupełniające do REGON od 27.02.2023 (art. 42 ust. 6a ustawy o statystyce publicznej, DU/1995/439).
 OD_REGON = date(2023, 2, 27)

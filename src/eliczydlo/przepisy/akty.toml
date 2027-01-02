@@ -2712,3 +2712,15 @@ rodzaj = "T"
 stan_prawny = 2026-07-28
 plik = "akty/MP-2026-741/MP-2026-741-T/tekst.txt"
 uwzglednione = []
+
+[[akt]]
+eli = "DU/1995/439"
+skrot = "ustawa o statystyce publicznej"
+tytul = "Ustawa z dnia 29 czerwca 1995 r. o statystyce publicznej."
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2026/851"
+rodzaj = "T"
+stan_prawny = 2026-06-08
+plik = "akty/DU-1995-439/DU-2026-851-T/tekst.txt"
+uwzglednione = []
