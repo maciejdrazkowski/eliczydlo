@@ -246,7 +246,7 @@ def _czas_utc(teraz: datetime) -> str:
 
 
 def _podmiot(podatnik: DanePodatnika, email: str | None) -> list[str]:
-    # Schemat wymaga atrybutu rola="Podatnik" i przyjmuje jedną z dwóch osób. Zamknięcie Podmiot1 dopisuje buduj_jpk_ewp po Kasowy_PIT.
+    # Schemat wymaga atrybutu rola="Podatnik". Zamknięcie Podmiot1 dopisuje buduj_jpk_ewp po Kasowy_PIT.
     linie = ['<Podmiot1 rola="Podatnik">']
     if podatnik.osoba_fizyczna:
         if podatnik.imie is None or podatnik.nazwisko is None or podatnik.data_urodzenia is None:

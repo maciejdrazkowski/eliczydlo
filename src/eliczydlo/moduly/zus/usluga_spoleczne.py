@@ -24,7 +24,7 @@ from eliczydlo.moduly.zus.dane_spoleczne import (
     RodzajPodstawy,
     SkladkiMiesiaca,
 )
-from eliczydlo.moduly.zus.dane_tytul import OknoPodlegania, RodzajTytulu
+from eliczydlo.moduly.zus.dane_tytul import OknoPodlegania
 from eliczydlo.moduly.zus.reguly_mzp import WYBOR_LIMIT_MZP
 from eliczydlo.moduly.zus.reguly_spoleczne import WYBOR_CZESCI_MIESIACA, WYBOR_SKLADKI_MIESIACA
 from eliczydlo.moduly.zus.usluga_stopa import dane_stopy_osoby
@@ -95,9 +95,8 @@ def _miesiac(
         )
     cechy = k.firma.na_dzien(miesiac.do)
     dane = _dane(k, osoba_id, miesiac, okna, skladkowe, narastanie)
-    if skladkowe and dane.podstawa.rodzaj is RodzajPodstawy.MZP:
-        # Limit miesięcy Małego ZUS Plus sprawdza się przed składką, by wyczerpanie dało odmowę.
-        # Zaniżona składka byłaby po cichu błędna.
+    if skladkowe and dane.podstawa is not None and dane.podstawa.rodzaj is RodzajPodstawy.MZP:
+        # Limit miesięcy Małego ZUS Plus sprawdza się przed składką, by wyczerpanie dało odmowę, a nie zaniżoną składkę.
         policz(
             WYBOR_LIMIT_MZP,
             DaneLimituMzp(usluga_mzp.miesiace_mzp(k, osoba_id, miesiac), miesiac),
@@ -112,7 +111,13 @@ def _miesiac(
 
 def _skladkowe(okna: tuple[OknoPodlegania, ...]) -> tuple[OknoPodlegania, ...]:
     # Dni zawieszone i okna bez składek emerytalnej i rentowej nie wchodzą do podstawy.
-    return tuple(okno for okno in okna if not okno.zawieszone and (okno.er_obowiazkowe or okno.er_dobrowolne))
+    # Dni ulgi na start nie mają podstawy, więc koniec tej ulgi w środku miesiąca nie zmienia rodzaju podstawy.
+    return tuple(
+        okno for okno in okna
+        if not okno.zawieszone
+        and (okno.er_obowiazkowe or okno.er_dobrowolne)
+        and okno.ulga is not RodzajUlgi.ULGA_NA_START
+    )
 
 
 def _dane(
@@ -124,14 +129,18 @@ def _dane(
     narastanie: Decimal,
 ) -> DaneSkladek:
     if not skladkowe:
-        # Bez emerytalnego i rentowego wszystkie kwoty są zerem, więc tytuł nie wpływa na wynik.
-        tytul = okna[0].rodzaj if okna else RodzajTytulu.DZIALALNOSC
-        brak = DanePodstawy(RodzajPodstawy.PELNA, miesiac, 0, 0, None, None, False)
-        return DaneSkladek(tytul, brak, False, False, False, DaneStopyWypadkowej(None, None), narastanie)
+        # Miesiąc bez emerytalnego i rentowego: reguła zwraca zera, więc tytuł nie jest potrzebny.
+        tytul = okna[0].rodzaj if okna else None
+        return DaneSkladek(
+            tytul=tytul,
+            podstawa=None,
+            er=False,
+            chorobowe=any(o.chorobowe for o in okna),
+            wypadkowe=any(o.wypadkowe for o in okna),
+            stopa_wypadkowa=DaneStopyWypadkowej(None, None),
+            podstawy_er_od_poczatku_roku=narastanie,
+        )
 
-    tytuly = {okno.rodzaj for okno in skladkowe}
-    if len(tytuly) > 1:
-        raise ValueError("Dwa tytuły ze składkami w jednym miesiącu to błąd programu, zbieg wybiera jeden.")
     rodzaje = {_rodzaj_podstawy(okno.ulga) for okno in skladkowe}
     if len(rodzaje) > 1:
         raise Odmowa(
@@ -155,8 +164,8 @@ def _dane(
         tytul=okno.rodzaj,
         podstawa=podstawa,
         er=True,
-        chorobowe=any(o.chorobowe for o in skladkowe),
-        wypadkowe=any(o.wypadkowe for o in skladkowe),
+        chorobowe=any(o.chorobowe for o in okna),
+        wypadkowe=any(o.wypadkowe for o in okna),
         stopa_wypadkowa=dane_stopy_osoby(k, osoba_id, miesiac.do),
         podstawy_er_od_poczatku_roku=narastanie,
     )
@@ -171,7 +180,7 @@ def _rodzaj_podstawy(ulga: RodzajUlgi | None) -> RodzajPodstawy:
         case RodzajUlgi.MZP:
             return RodzajPodstawy.MZP
         case RodzajUlgi.ULGA_NA_START:
-            raise ValueError("Ulga na start nie ma składek emerytalnej i rentowej, więc nie ma z niej podstawy.")
+            raise ValueError("Okna ulgi na start odfiltrowuje _skladkowe, więc tu nie dojdzie.")
         case _:
             assert_never(ulga)
 
