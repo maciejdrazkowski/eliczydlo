@@ -1,7 +1,9 @@
 # -*- mode: python ; coding: utf-8 -*-
-# Program dla Windows: PyInstaller w trybie katalogu, dwa pliki wykonywalne
+# Program dla Windows: PyInstaller w trybie katalogu, trzy pliki wykonywalne
 # w jednym katalogu (wspólne biblioteki w `_internal`):
-#   - okno bez konsoli (`eliczydlo-okno.exe`), odpowiednik `pythonw -m eliczydlo.gui`,
+#   - wybór programu i ramka okna bez konsoli (`eliczydlo-okno.exe`), z pywebview,
+#   - dotychczasowe okno Qt bez konsoli (`eliczydlo-okno-dotychczasowe.exe`), odpowiednik
+#     `pythonw -m eliczydlo.gui`,
 #   - konsolowe CLI (`eliczydlo.exe`), odpowiednik `python -m eliczydlo`.
 # Tryb katalogu, nie pojedynczy plik: pojedynczy plik rozpakowuje się przy
 # każdym starcie do katalogu tymczasowego, co spowalnia start i częściej
@@ -11,7 +13,8 @@
 #   pyinstaller packaging/windows/eliczydlo.spec --noconfirm --clean \
 #       --distpath ../build/dist --workpath ../build/work
 # Nazwy z zewnątrz (zmienne środowiskowe, wartości domyślne w nawiasach):
-#   PAKIET_KATALOG (eliczydlo), PAKIET_CLI (eliczydlo), PAKIET_OKNO (eliczydlo-okno).
+#   PAKIET_KATALOG (eliczydlo), PAKIET_CLI (eliczydlo), PAKIET_OKNO (eliczydlo-okno),
+#   PAKIET_OKNO_DOTYCHCZASOWE (eliczydlo-okno-dotychczasowe).
 #
 # Dane pakietu (migracje SQL, schemy XSD, arkusz stylu, czcionki, CSV) bierze
 # z `[tool.setuptools.package-data]`, tak samo jak kontrola kompletności
@@ -38,6 +41,7 @@ from dane_pakietu import dane_dla_spec  # noqa: E402
 NAZWA_KATALOGU = os.environ.get("PAKIET_KATALOG", "eliczydlo")
 NAZWA_CLI = os.environ.get("PAKIET_CLI", "eliczydlo")
 NAZWA_OKNA = os.environ.get("PAKIET_OKNO", "eliczydlo-okno")
+NAZWA_OKNA_DOTYCHCZASOWEGO = os.environ.get("PAKIET_OKNO_DOTYCHCZASOWE", "eliczydlo-okno-dotychczasowe")
 
 # Strona i kolejka serwera wymagają bibliotek spoza okna i niczego tu nie dają.
 POMINIETE_PODPAKIETY = ("eliczydlo.web", "eliczydlo.worker", "eliczydlo.proxy")
@@ -60,7 +64,7 @@ ukryte_importy += collect_submodules(
 
 # Biblioteki z własnymi plikami danych (schemy, czcionki), czytanymi z dysku.
 dane = dane_dla_spec(KATALOG_SRC)
-for biblioteka in ("signxml", "xmlschema", "reportlab", "jsonschema_specifications"):
+for biblioteka in ("signxml", "xmlschema", "reportlab", "jsonschema_specifications", "webview", "pythonnet", "clr_loader"):
     dane += collect_data_files(biblioteka)
 
 # Moduły Qt, których okno nie importuje (używa QtCore, QtGui, QtWidgets,
@@ -108,7 +112,7 @@ POMINIETE_INNE = [
 ]
 
 analiza = Analysis(  # noqa: F821
-    [str(KATALOG_SPEC / "okno.py"), str(KATALOG_SPEC / "cli.py")],
+    [str(KATALOG_SPEC / "okno.py"), str(KATALOG_SPEC / "cli.py"), str(KATALOG_SPEC / "okno_dotychczasowe.py")],
     pathex=[str(KATALOG_SRC)],
     binaries=[],
     datas=dane,
@@ -142,6 +146,15 @@ exe_okno = EXE(  # noqa: F821
     console=False,
     upx=False,
 )
+exe_okno_dotychczasowe = EXE(  # noqa: F821
+    archiwum,
+    _skrypt("okno_dotychczasowe"),
+    OPCJE,
+    exclude_binaries=True,
+    name=NAZWA_OKNA_DOTYCHCZASOWEGO,
+    console=False,
+    upx=False,
+)
 exe_cli = EXE(  # noqa: F821
     archiwum,
     _skrypt("cli"),
@@ -153,6 +166,7 @@ exe_cli = EXE(  # noqa: F821
 )
 COLLECT(  # noqa: F821
     exe_okno,
+    exe_okno_dotychczasowe,
     exe_cli,
     analiza.binaries,
     analiza.datas,

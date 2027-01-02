@@ -1,4 +1,4 @@
-"""Składki zapłacone przez właściciela JDG, wspólnika albo osobę współpracującą: wpłaty do ZUS z rdzenia i wpisy ręczne wspólnika."""
+"""Składki zapłacone przez właściciela JDG, wspólnika albo osobę współpracującą: wpłaty do ZUS z rdzenia, wpisy ręczne wspólnika i podział wpłat rat ZUS_DRA."""
 
 from __future__ import annotations
 
@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from eliczydlo.moduly.ordynacja import usluga_raty_dra
+from eliczydlo.moduly.ordynacja.dane_raty_dra import CzescDra, SkladkiZRat
 from eliczydlo.moduly.rdzen import usluga_firma, usluga_osoby, usluga_zapisy
 from eliczydlo.moduly.rdzen.dane_osoby import Rola, WierszWspolnika
 from eliczydlo.moduly.rdzen.dane_zapisy import RodzajZapisu, Wplata
@@ -29,6 +31,12 @@ _SKLADKI_NAZWY: tuple[str, ...] = tuple(_SKLADKI_WPLAT)
 _WSZYSTKIE_NAZWY: tuple[str, ...] = (*_SKLADKI_NAZWY, _BEZ_PODZIALU)
 # Wpis ręczny wspólnika zapisuje się tylko dla tych rodzajów, bo tabela `skladka_reczna` nie zna FP i FS.
 _RECZNE: tuple[RodzajSkladki, ...] = (RodzajSkladki.SPOLECZNE, RodzajSkladki.ZDROWOTNA)
+# Części podziału raty ZUS_DRA, które są składkami. `PLATNIKA` to część płatnika, więc tu nie wchodzi.
+_RODZAJE_DRA: dict[CzescDra, RodzajSkladki] = {
+    CzescDra.SPOLECZNE: RodzajSkladki.SPOLECZNE,
+    CzescDra.ZDROWOTNA: RodzajSkladki.ZDROWOTNA,
+    CzescDra.FP_FS: RodzajSkladki.FP_FS,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,7 +79,17 @@ def skladki_zaplacone(k: Kontekst, pytanie: PytanieWplat) -> tuple[SkladkaZaplac
                 co_dalej="Cofnij ją i zapisz jeszcze raz z podziałem.",
                 pole="wplata_id",
             )
+    z_rat = usluga_raty_dra.skladki_z_rat(k, pytanie.zaplacone, pytanie.naleznosc, pytanie.wspolnik_id)
+    if z_rat.bez_podzialu:
+        pierwsza = min(z_rat.bez_podzialu, key=lambda w: (w.data, w.id))
+        raise Odmowa(
+            kod="zus.wplata_bez_podzialu",
+            komunikat=f"Wpłata do ZUS z dnia {pierwsza.data:%d.%m.%Y} nie ma podziału na składki.",
+            co_dalej="Popraw wpłatę na racie i podaj podział na składki.",
+            pole="wplata_id",
+        )
     wynik = [_skladka(w) for w in wybrane if w.wplata.rodzaj in _SKLADKI_WPLAT]
+    wynik.extend(_z_rat(z_rat))
     if osoba_wspolnika_id is not None:
         wynik.extend(_przeniesione(k, pytanie, osoba_wspolnika_id, wiersze, stornowane))
     return tuple(sorted(wynik, key=lambda s: s.data))
@@ -234,6 +252,20 @@ def _zachodzi(a: Okres, b: Okres) -> bool:
 def _okres_wiersza(okres: str) -> Okres:
     # Okres wiersza wpłaty to RRRR-MM, więc miesiąc bierze się z tekstu.
     return Okres.miesiac(int(okres[:4]), int(okres[5:7]))
+
+
+def _z_rat(z_rat: SkladkiZRat) -> list[SkladkaZaplacona]:
+    return [
+        SkladkaZaplacona(
+            rodzaj=_RODZAJE_DRA[s.rodzaj],
+            data=s.data,
+            okres_naleznosci=s.okres_naleznosci,
+            kwota=s.kwota,
+            osoba_id=s.osoba_id,
+        )
+        for s in z_rat.skladki
+        if s.rodzaj in _RODZAJE_DRA
+    ]
 
 
 def _skladka(w: _Wiersz) -> SkladkaZaplacona:

@@ -34,8 +34,10 @@ from eliczydlo.przepisy.zbior import wczytaj as wczytaj_przepisy
 from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, OkresCech, Opodatkowanie, StatusVat
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.licz import policz
+from eliczydlo.moduly.cit.dane_cfc import ZapisanyCfc
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno, Okres
+from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.zegar import Zegar
 from tests.atrapy.kontekst import baza_testowa, kontekst_testowy
 
@@ -68,7 +70,7 @@ def _dane(**zmiany: object) -> DaneStatusuCfc:
     return replace(baza, **zmiany)
 
 
-def _status(dane: DaneStatusuCfc, cechy: Cechy = SPOLKA_CIT):  # type: ignore[no-untyped-def]
+def _status(dane: DaneStatusuCfc, cechy: Cechy = SPOLKA_CIT) -> Obliczenie:
     return policz(WYBOR_CFC, dane, cechy=cechy, na_dzien=_NA_DZIEN, przepisy=PRZEPISY)
 
 
@@ -320,7 +322,9 @@ def _podatek(**zmiany: object) -> KwotyPodatkuCfc:
     return replace(baza, **zmiany)
 
 
-def _zapisz(k: Kontekst, *, status: DaneStatusuCfc | None = None, podatek: KwotyPodatkuCfc | None = None):  # type: ignore[no-untyped-def]
+def _zapisz(
+    k: Kontekst, *, status: DaneStatusuCfc | None = None, podatek: KwotyPodatkuCfc | None = None
+) -> ZapisanyCfc:
     return usluga.zapisz_cfc(
         k,
         ZapiszCfc(

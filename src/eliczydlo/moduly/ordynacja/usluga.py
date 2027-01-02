@@ -14,6 +14,13 @@ from eliczydlo.moduly.ordynacja.usluga_decyzja import raty as raty
 from eliczydlo.moduly.ordynacja.usluga_decyzja import zapisz_decyzje as zapisz_decyzje
 from eliczydlo.moduly.ordynacja.usluga_decyzja import zaplacono_ratami as zaplacono_ratami
 from eliczydlo.moduly.ordynacja.usluga_decyzja import zobowiazania_rat as zobowiazania_rat
+from eliczydlo.moduly.ordynacja.usluga_pelnomocnictwo import KODY_ODMOW as KODY_ODMOW_PELNOMOCNICTWA
+from eliczydlo.moduly.ordynacja.usluga_umorzenie import KODY_ODMOW as KODY_ODMOW_UMORZENIA
+from eliczydlo.moduly.ordynacja.usluga_pelnomocnictwo import dodaj_pelnomocnictwo as dodaj_pelnomocnictwo
+from eliczydlo.moduly.ordynacja.usluga_pelnomocnictwo import pelnomocnictwa as pelnomocnictwa
+from eliczydlo.moduly.ordynacja.usluga_pelnomocnictwo import pelnomocnictwo_do_deklaracji as pelnomocnictwo_do_deklaracji
+from eliczydlo.moduly.ordynacja.usluga_pelnomocnictwo import wycofaj_pelnomocnictwo as wycofaj_pelnomocnictwo
+from eliczydlo.moduly.ordynacja.usluga_pelnomocnictwo import zakoncz_pelnomocnictwo as zakoncz_pelnomocnictwo
 from eliczydlo.moduly.ordynacja.usluga_handlowe import KODY_ODMOW as KODY_ODMOW_HANDLOWE
 from eliczydlo.moduly.ordynacja.usluga_handlowe import dlug_handlowy as dlug_handlowy
 from eliczydlo.moduly.ordynacja.usluga_korekta import prawo_do_korekty as prawo_do_korekty
@@ -75,6 +82,8 @@ KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_KOREKTA,
     *KODY_ODMOW_WPLATA,
     *KODY_ODMOW_DECYZJA,
+    *KODY_ODMOW_PELNOMOCNICTWA,
+    *KODY_ODMOW_UMORZENIA,
     *KODY_ODMOW_KOSZT_RAT,
 )
 

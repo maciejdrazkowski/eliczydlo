@@ -6,39 +6,28 @@
 # artefakt `.exe`. Instalator nie jest podpisany, więc Windows SmartScreen
 # ostrzega przy pierwszym uruchomieniu.
 #
-# Minuty runnera Windows są płatne, więc bieg rusza tylko z pusha na `main`
-# przy zmianie plików programu albo instalatora, z pusha tagu `v*` i ręcznie
-# (`gh workflow run instalator-windows.yml --ref <gałąź>` dla gałęzi
-# roboczej). Kolejny push na tę samą gałąź anuluje poprzedni bieg.
+# Minuty runnera Windows są płatne, więc bieg nie rusza z pusha ani commita. Jedyny wyzwalacz to
+# `workflow_call` z `grupa.yml`: zadanie `instalator-windows` na gałęzi z uprawnieniem odczytu, a
+# `instalator-windows-publikacja` na tagu z prawem zapisu, które dokłada instalator do wydania GitHub.
+# Rêczny bieg to `gh workflow run grupa.yml --ref <gałąź albo tag>`.
 #
 # Tag `v<wersja>` (wersja z `src/pyproject.toml`) dołącza instalator do
 # wydania GitHub o tej nazwie; wydanie powstaje, gdy go jeszcze nie ma. Opis wydania to sekcja
 # wersji z CHANGELOG.md (`src/scripts/notka_wydania.py`), taki sam w instalatorze Linux i w instalacji serwera.
-# Filtr `paths` nie dotyczy tagów, więc każdy tag `v*` buduje instalator.
 #
 # Wersje narzędzi przypięte: PyInstaller i jego hooki w kroku zależności,
 # Inno Setup pobierany z wydania z sumą SHA-256 (obraz runnera ma własną
 # wersję i zmienia się bez naszej wiedzy). Zależności programu z zamków.
+#
+# Plik nie deklaruje `permissions`: uprawnienia bierze z zadania wołającego w `grupa.yml`.
 
 name: Instalator Windows
 
 on:
-  push:
-    branches: [main]
-    tags: ["v*"]
-    paths:
-      - .github/workflows/instalator-windows.yml
-      - src/eliczydlo/**
-      - src/packaging/windows/**
-      - src/pyproject.toml
-      - src/requirements*.lock
-  workflow_dispatch:
-
-permissions:
-  contents: read
+  workflow_call:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: instalator-windows-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -65,6 +54,8 @@ jobs:
       PAKIET_KATALOG: eliczydlo
       PAKIET_CLI: eliczydlo
       PAKIET_OKNO: eliczydlo-okno
+      PAKIET_OKNO_DOTYCHCZASOWE: eliczydlo-okno-dotychczasowe
+      WEBVIEW2_URL: https://go.microsoft.com/fwlink/p/?LinkId=2124703
       PYINSTALLER_WERSJA: 6.22.3
       PYINSTALLER_HOOKS_WERSJA: "2026.10"
       PIP_LICENSES_WERSJA: 6.0.0
@@ -83,11 +74,14 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
-          cache-dependency-path: src/requirements-gui.lock
+          cache-dependency-path: |
+            src/requirements-gui.lock
+            src/requirements-web.lock
+            src/requirements-okno-windows.lock
 
       - name: Zależności okna z zamków i PyInstaller
         run: |
-          python -m pip install -r requirements-gui.lock
+          python -m pip install -r requirements-gui.lock -r requirements-web.lock -r requirements-okno-windows.lock
           python -m pip install "pyinstaller==$env:PYINSTALLER_WERSJA" "pyinstaller-hooks-contrib==$env:PYINSTALLER_HOOKS_WERSJA"
           # Serwer MCP (`eliczydlo mcp`) ma pakiet `mcp` w tej samej wersji co testy
           # (`tests.yml`). Pakiety, do których mcp sięga, dostają wersje z zamka sieci
@@ -222,12 +216,25 @@ jobs:
           $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           if (-not (Test-Path $iscc)) { throw "Brak $iscc po instalacji Inno Setup" }
 
+      # Bootstrapper WebView2 do instalatora. Ma ważny podpis Authenticode wystawiony dla Microsoft Corporation,
+      # bo treść pod stałym adresem się zmienia; bez podpisu budowa się kończy.
+      - name: WebView2 bootstrapper (podpis Microsoft)
+        run: |
+          $katalog = (New-Item -ItemType Directory -Force 'packaging/windows/webview2').FullName
+          $plik = Join-Path $katalog 'MicrosoftEdgeWebview2Setup.exe'
+          Invoke-WebRequest -Uri $env:WEBVIEW2_URL -OutFile $plik
+          $podpis = Get-AuthenticodeSignature $plik
+          if ($podpis.Status -ne 'Valid' -or $podpis.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+            throw "Podpis bootstrappera WebView2: $($podpis.Status), $($podpis.SignerCertificate.Subject)"
+          }
+          Write-Host "OK: podpis WebView2: $($podpis.SignerCertificate.Subject)"
+
       - name: Instalator (iscc) i drugi, nowszy do instalacji na wierzch
         run: |
           $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           $wspolne = @(
             "/DNazwaAplikacji=$env:APP_NAZWA", "/DAppId=$env:APP_ID", "/DWydawca=$env:APP_WYDAWCA",
-            "/DNazwaPliku=$env:APP_NAZWA_PLIKU", "/DPlikOkna=$env:PAKIET_OKNO.exe",
+            "/DNazwaPliku=$env:APP_NAZWA_PLIKU", "/DPlikOkna=$env:PAKIET_OKNO.exe", "/DPlikCli=$env:PAKIET_CLI.exe",
             "/DZmiennaConfig=$env:ZMIENNA_CONFIG",
             "/DKatalogDist=$((Resolve-Path "../build/dist/$env:PAKIET_KATALOG").Path)",
             "/DKatalogWyjscia=$((New-Item -ItemType Directory -Force '../build/wyjscie').FullName)"

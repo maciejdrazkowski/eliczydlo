@@ -393,6 +393,18 @@ CIT_26_2G = Podstawa("DU/1992/86", "art. 26 ust. 2g")
 CIT_26_2I = Podstawa("DU/1992/86", "art. 26 ust. 2i")
 ORD_63_1 = Podstawa("DU/1997/926", "art. 63 § 1")
 
+# Obowiązki przy podatku u źródła: oświadczenie, zawiadomienie, IFT-2R i CIT-10Z, art. 26 ust. 3a, 3b, 3f, 7a, 7b, 7c.
+CIT_26_3A = Podstawa("DU/1992/86", "art. 26 ust. 3a")
+CIT_26_3B = Podstawa("DU/1992/86", "art. 26 ust. 3b")
+CIT_26_3F = Podstawa("DU/1992/86", "art. 26 ust. 3f")
+CIT_26_7A = Podstawa("DU/1992/86", "art. 26 ust. 7a")
+CIT_26_7B = Podstawa("DU/1992/86", "art. 26 ust. 7b")
+CIT_26_7C = Podstawa("DU/1992/86", "art. 26 ust. 7c")
+CIT_26A_1 = Podstawa("DU/1992/86", "art. 26a ust. 1")
+# Zwrot podatku, art. 28b ust. 1 i 2 pkt 2. Terminy opinii i zwrotu mają podstawy w tabeli przepisów.
+CIT_28B_1 = Podstawa("DU/1992/86", "art. 28b ust. 1")
+CIT_28B_2_2 = Podstawa("DU/1992/86", "art. 28b ust. 2 pkt 2")
+
 # Darowizny, art. 18 ust. 1 do 1k: odliczenie od dochodu i wyszczególnienie darowizn otrzymanych.
 CIT_18_1_1 = Podstawa("DU/1992/86", "art. 18 ust. 1 pkt 1")
 CIT_18_1_7 = Podstawa("DU/1992/86", "art. 18 ust. 1 pkt 7")

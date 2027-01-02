@@ -1,7 +1,8 @@
 # Wspólne ścieżki i komunikaty instalatora Linux. Plik tylko do `source` z instaluj.sh, odinstaluj.sh
 # i test_instalatora.sh, żeby ścieżki leżały w jednym miejscu.
 #
-# Program leży w ~/.local/lib/eliczydlo, config i dane w ~/.local/share/eliczydlo. Rozdział jak na Windows:
+# Program leży w ~/.local/lib/eliczydlo: katalogi wydań wydanie-<sha12>/ (venv, okno, WERSJA) i dowiązanie
+# biezace do bieżącego wydania. Config i dane w ~/.local/share/eliczydlo. Rozdział jak na Windows:
 # `podmiot zaloz` wymaga pustego katalogu, a program nie może leżeć w katalogu, w którym powstaje podmiot.
 
 if [ -z "${HOME:-}" ] || [ "$HOME" = / ]; then
@@ -10,6 +11,7 @@ if [ -z "${HOME:-}" ] || [ "$HOME" = / ]; then
 fi
 
 PROGRAM="$HOME/.local/lib/eliczydlo"
+BIEZACE="$PROGRAM/biezace"
 DANE="$HOME/.local/share/eliczydlo"
 BIN="$HOME/.local/bin"
 POLECENIE_CLI="$BIN/eliczydlo"

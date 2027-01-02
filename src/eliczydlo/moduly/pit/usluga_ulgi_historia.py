@@ -15,9 +15,9 @@ from eliczydlo.moduly.pit.dane_ulgi_firmy import (
     ZapisanaHistoria,
     typ_tresci,
 )
+from eliczydlo.moduly.pit.reguly_termin import KLUCZ_LINIOWY, KLUCZ_SKALA
 from eliczydlo.moduly.pit.usluga_ulgi_rozliczenie import liczenie_ulgi
 from eliczydlo.moduly.rdzen import usluga_zlozenia
-from eliczydlo.silnik.firma import Opodatkowanie
 from eliczydlo.silnik.kodek import z_json
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.odmowa import Odmowa
@@ -136,15 +136,12 @@ def zobowiazania_ulg(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ...]:
             if liczenie is None:
                 raise ValueError(f"Zgłoszenie {wiersz.id} ma czynny wiersz, a reguła go nie liczy.")
             podatnik = usluga_ulgi_firmy.podatnik_ulgi(k, wiersz.rok, z.wspolnik_id)
-            # Termin zeznania zależy od formy, tak jak w regule informacji.
-            klucz_terminu = (
-                "pit.zeznanie_liniowe"
-                if podatnik.cechy.opodatkowanie is Opodatkowanie.LINIOWY
-                else "pit.zeznanie_skala_termin"
-            )
-            termin = liczenie.obliczenie.termin(klucz_terminu)
+            # Termin zeznania zapisuje reguła pod kluczem swojej formy, więc szukamy po obu kluczach.
+            termin = liczenie.obliczenie.termin(KLUCZ_LINIOWY)
             if termin is None:
-                raise ValueError(f"Reguła {rodzaj.value} nie ma terminu {klucz_terminu}.")
+                termin = liczenie.obliczenie.termin(KLUCZ_SKALA)
+            if termin is None:
+                raise ValueError(f"Reguła {rodzaj.value} nie ma terminu zeznania.")
             if not okres.od <= termin.dzien <= okres.do:
                 continue
             wynik.append(

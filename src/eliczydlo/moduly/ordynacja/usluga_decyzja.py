@@ -8,6 +8,7 @@ from decimal import Decimal
 from typing import assert_never
 
 from eliczydlo.moduly.ordynacja import baza_decyzja as baza
+from eliczydlo.moduly.ordynacja import baza_umorzenie
 from eliczydlo.moduly.ordynacja import usluga_raty_stan
 from eliczydlo.moduly.ordynacja.dane_decyzja import (
     DanePodzialuRaty,
@@ -143,10 +144,15 @@ def objete_decyzja(
     wspolnik_id: str | None = None,
     osoba_id: int | None = None,
 ) -> Decimal:
-    decyzja = _czynna(k, zobowiazanie, okres, wspolnik_id, osoba_id)
-    if decyzja is None:
-        return Decimal(0)
+    osoba_decyzji = _osoba_odczytu(k, wspolnik_id, osoba_id)
+    okres_kartoteki = okres_zobowiazania(zobowiazanie, okres)
+    # Umorzona należność zdejmuje się z zobowiązania także wtedy, gdy nie ma decyzji o ratach.
     razem = Decimal(0)
+    for umorzenie in baza_umorzenie.czynne_umorzenia(k.conn, zobowiazanie, okres_kartoteki, osoba_decyzji):
+        razem += umorzenie.naleznosc
+    decyzja = baza.czynna_decyzja(k.conn, zobowiazanie, okres_kartoteki, osoba_decyzji)
+    if decyzja is None:
+        return razem
     for rata in baza.raty_czynne(k.conn, NosicielRat.DECYZJA_ORGANU, decyzja.id):
         obliczenie = _podzial(k, decyzja, rata, baza.wplaty_raty(k.conn, rata.id))
         razem += obliczenie.kwota("naleznosc_raty").wartosc

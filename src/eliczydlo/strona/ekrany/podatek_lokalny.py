@@ -1,7 +1,6 @@
-"""Ekran wpisu podatku lokalnego: formularz zapisu albo poprawy z tabelą rat.
+"""Ekran wpisu podatku lokalnego: formularz zapisu albo poprawy, z rata jako polem `raty`.
 
-Pola i ich kolejność daje operacja, więc ekran niczego nie liczy. Raty są polem `raty` formularza operacji,
-a szablon jest ogólny `operacja.html`, bo tabela rat mieści się w jego polach.
+Pola i ich kolejność daje operacja, więc ekran niczego nie liczy.
 """
 
 from __future__ import annotations

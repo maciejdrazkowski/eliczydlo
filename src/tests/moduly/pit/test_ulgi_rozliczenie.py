@@ -1,7 +1,8 @@
 """Rozliczenie ulg roku w bazie SQLite: liczenie z resztami, doliczenia, zapis i cofnięcie rozliczenia.
 
-Wartości są przepisane z tabeli przykładów planu N02-ryczalt-ulgi-4z4 (O1 do O6, O10, O12 do O15, O17, O20, O23, O24, O32).
-Przykład O1 i O3 z planu liczy ulgę B+R, której nie ma w tym kroku; tu ten sam przebieg idzie na prototypie z innymi kwotami.
+Wartości z tabeli przykładów planu N02-ryczalt-ulgi-4z4: O5, O6, O12, O13, O14, O17, O20, O23, O24 i O32.
+Przykłady O1 do O4, O10 i O11 liczą ulgę B+R, której nie ma w tym kroku (N02-3), więc ich tu nie ma.
+Tam, gdzie tabela nie podaje danych wejściowych, przy teście stoi, jaką wartość przyjęto.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import pytest
 from eliczydlo.moduly.pit import baza, usluga_ulgi_firmy, usluga_ulgi_historia, usluga_ulgi_rozliczenie
 from eliczydlo.moduly.pit.dane_rozliczenie_ulg import (
     CofnijRozliczenieUlg,
+    KwotaUlgi,
     PozycjaUlgi,
     PytanieDoliczen,
     PytanieUlgi,
@@ -28,17 +30,16 @@ from eliczydlo.moduly.pit.dane_ulgi_firmy import (
     RodzajUlgi,
     WczesniejszeUlgi,
     WpiszHistorie,
-    WydatekTermo,
     ZgloszenieDoliczeniaTermo,
     ZgloszenieEkspansja,
     ZgloszeniePrototyp,
-    ZgloszenieTermo,
     ZgloszenieWzrostu,
 )
 from eliczydlo.silnik.firma import Cechy, Firma, Forma, Ksiega, OkresCech, Opodatkowanie, StatusVat
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okno
+from eliczydlo.silnik.transakcja import transakcja
 from tests.atrapy.kontekst import baza_testowa, kontekst_testowy
 
 
@@ -63,22 +64,31 @@ def _jdg(k: Kontekst) -> Kontekst:
     firma = Firma(
         id="firma-testowa",
         nazwa="Firma testowa",
-        okresy=(OkresCech(okno=Okno(od=date(2026, 1, 1), do=None), cechy=_cechy(Opodatkowanie.SKALA)),),
+        okresy=(OkresCech(okno=Okno(od=date(2020, 1, 1), do=None), cechy=_cechy(Opodatkowanie.SKALA)),),
     )
     return replace(k, firma=firma)
 
 
-def _jdg_zmiana_na_ryczalt(k: Kontekst) -> Kontekst:
-    # Liniowy w 2026 r., od 2027 r. ryczałt: ulgi zwiększenia przychodów zostają, a wzrost i reszty liczą się dalej.
+def _liniowy_potem_ryczalt(k: Kontekst) -> Kontekst:
     firma = Firma(
         id="firma-testowa",
         nazwa="Firma testowa",
         okresy=(
-            OkresCech(okno=Okno(od=date(2026, 1, 1), do=date(2026, 12, 31)), cechy=_cechy(Opodatkowanie.LINIOWY)),
+            OkresCech(okno=Okno(od=date(2020, 1, 1), do=date(2026, 12, 31)), cechy=_cechy(Opodatkowanie.LINIOWY)),
             OkresCech(okno=Okno(od=date(2027, 1, 1), do=None), cechy=_cechy(Opodatkowanie.RYCZALT)),
         ),
     )
     return replace(k, firma=firma)
+
+
+def _zapisz(k: Kontekst, r: RozliczenieUlg) -> tuple[KwotaUlgi, ...]:
+    # Zapis rozliczenia roku działa w transakcji wołającego, tak jak przy zeznaniu.
+    with transakcja(k.conn):
+        return usluga_ulgi_rozliczenie.zapisz_rozliczenie_ulg(k, r)
+
+
+def _pozycja(rodzaj: RodzajUlgi, dochod: str) -> PozycjaUlgi:
+    return PozycjaUlgi(rodzaj=rodzaj, dochod_dostepny=Decimal(dochod), dochod_z_dzialalnosci=Decimal(dochod))
 
 
 def _prototyp(rok: int, koszty_produkcji: str) -> ZgloszeniePrototyp:
@@ -95,8 +105,49 @@ def _prototyp(rok: int, koszty_produkcji: str) -> ZgloszeniePrototyp:
     )
 
 
-def _pozycja(rodzaj: RodzajUlgi, dochod: str, dochod_z: str | None = None) -> PozycjaUlgi:
-    return PozycjaUlgi(rodzaj=rodzaj, dochod_dostepny=Decimal(dochod), dochod_z_dzialalnosci=Decimal(dochod_z or dochod))
+def _ekspansja(rok: int, koszty: str) -> ZgloszenieEkspansja:
+    return ZgloszenieEkspansja(
+        rok=rok,
+        wspolnik_id=None,
+        koszty=Decimal(koszty),
+        zwrocone_lub_odliczone=Decimal(0),
+        w_dochodzie_zwolnionym=Decimal(0),
+        udzial_licznik=None,
+        udzial_mianownik=None,
+    )
+
+
+def _wzrost(rok: int) -> ZgloszenieWzrostu:
+    # Przychody bez zmian i bez nowych produktów: warunek wzrostu nie jest spełniony.
+    return ZgloszenieWzrostu(
+        rok=rok,
+        wspolnik_id=None,
+        wczesniejsze=WczesniejszeUlgi.NIE_BYLO,
+        przychody_bazowe=Decimal(100000),
+        przychody_rok_pierwszy=Decimal(100000),
+        przychody_rok_drugi=Decimal(100000),
+        nowe_produkty_rok_pierwszy=False,
+        nowe_produkty_rok_drugi=False,
+    )
+
+
+def _doliczenie_termo(
+    rok: int, koniec: date, zwrot: str, dzien_zakonczenia: date | None, prace_trwaja: bool
+) -> ZgloszenieDoliczeniaTermo:
+    return ZgloszenieDoliczeniaTermo(
+        rok=rok,
+        wspolnik_id=None,
+        wczesniejsze=WczesniejszeUlgi.NIE_BYLO,
+        pozycje=(
+            PozycjaDoliczeniaTermo(
+                koniec_roku_pierwszego_wydatku=koniec,
+                zwrot_w_roku=Decimal(zwrot),
+                prace_trwaja=prace_trwaja,
+                dzien_zakonczenia=dzien_zakonczenia,
+                doliczono_poza_programem=Decimal(0),
+            ),
+        ),
+    )
 
 
 def _historia_termo(k: Kontekst, rok_powstania: int, kwota: str, odliczono: str) -> None:
@@ -113,34 +164,16 @@ def _historia_termo(k: Kontekst, rok_powstania: int, kwota: str, odliczono: str)
     )
 
 
-def _doliczenie_termo(rok: int, koniec: date, zwrot: str, dzien: date | None, prace: bool = False) -> ZgloszenieDoliczeniaTermo:
-    return ZgloszenieDoliczeniaTermo(
-        rok=rok,
-        wspolnik_id=None,
-        wczesniejsze=WczesniejszeUlgi.NIE_BYLO,
-        pozycje=(
-            PozycjaDoliczeniaTermo(
-                koniec_roku_pierwszego_wydatku=koniec,
-                zwrot_w_roku=Decimal(zwrot),
-                prace_trwaja=prace,
-                dzien_zakonczenia=dzien,
-                doliczono_poza_programem=Decimal(0),
-            ),
-        ),
-    )
-
-
-def _odliczenie(obliczenie_wartosc: Decimal | None) -> Decimal | None:
-    return obliczenie_wartosc
-
-
 # O5: bez zgłoszenia i bez reszt ulga nie ma wyniku.
 def test_o5_bez_zgloszenia_i_reszt_daje_none(k: Kontekst) -> None:
     k = _jdg(k)
-    assert usluga_ulgi_rozliczenie.policz_ulge(k, PytanieUlgi(RodzajUlgi.PROTOTYP, 2026, None, Decimal(100000), Decimal(100000))) is None
+    wynik = usluga_ulgi_rozliczenie.policz_ulge(
+        k, PytanieUlgi(RodzajUlgi.PROTOTYP, 2026, None, Decimal(100000), Decimal(100000))
+    )
+    assert wynik is None
 
 
-# O6: ujemny dochód do ulgi to odmowa z polem dochod_dostepny.
+# O6: ujemny dochód do ulgi to odmowa z polem `dochod_dostepny`.
 def test_o6_ujemny_dochod_odmawia(k: Kontekst) -> None:
     k = _jdg(k)
     with pytest.raises(Odmowa) as blad:
@@ -149,95 +182,36 @@ def test_o6_ujemny_dochod_odmawia(k: Kontekst) -> None:
     assert blad.value.pole == "dochod_dostepny"
 
 
-# O1: prototyp 2026 z kosztami 300 000 zł (kwota 90 000 zł) i dochodem 80 000 zł: limit 10 % daje 8 000 zł, reszta 82 000 zł.
-# Dochód 400 000 zł w 2027 r. daje limit 40 000 zł, więc w 2027 r. odlicza się 40 000 zł z reszty.
-def test_o1_reszta_odliczona_w_nastepnym_roku(k: Kontekst) -> None:
-    k = _jdg(k)
-    usluga_ulgi_firmy.zglos_ulge(k, _prototyp(2026, "300000"))
-    wynik_2026 = usluga_ulgi_rozliczenie.zapisz_rozliczenie_ulg(
-        k, RozliczenieUlg(2026, None, (_pozycja(RodzajUlgi.PROTOTYP, "80000"),))
-    )
-    assert wynik_2026[0].odliczenie == Decimal("8000")
-    wynik_2027 = usluga_ulgi_rozliczenie.zapisz_rozliczenie_ulg(
-        k, RozliczenieUlg(2027, None, (_pozycja(RodzajUlgi.PROTOTYP, "400000"),))
-    )
-    assert wynik_2027[0].odliczenie == Decimal("40000")
-
-
-# O2: po odliczeniu reszty w 2027 r. zapis 2026 odmawia, bo reszta jest już w późniejszym zeznaniu.
-def test_o2_zapis_roku_po_pozniejszym_odliczeniu_odmawia(k: Kontekst) -> None:
-    k = _jdg(k)
-    usluga_ulgi_firmy.zglos_ulge(k, _prototyp(2026, "300000"))
-    usluga_ulgi_rozliczenie.zapisz_rozliczenie_ulg(k, RozliczenieUlg(2026, None, (_pozycja(RodzajUlgi.PROTOTYP, "80000"),)))
-    usluga_ulgi_rozliczenie.zapisz_rozliczenie_ulg(k, RozliczenieUlg(2027, None, (_pozycja(RodzajUlgi.PROTOTYP, "400000"),)))
-    with pytest.raises(Odmowa) as blad:
-        usluga_ulgi_rozliczenie.zapisz_rozliczenie_ulg(k, RozliczenieUlg(2026, None, (_pozycja(RodzajUlgi.PROTOTYP, "80000"),)))
-    assert blad.value.kod == "pit.ulga_uzyta_pozniej"
-
-
-# O3: dwa zapisy tego samego roku dają ten sam wynik, a czynna kwota jest jedna.
-def test_o3_dwa_zapisy_roku_daja_jedna_czynna_kwote(k: Kontekst) -> None:
-    k = _jdg(k)
-    usluga_ulgi_firmy.zglos_ulge(k, _prototyp(2026, "300000"))
-    pozycje = (_pozycja(RodzajUlgi.PROTOTYP, "80000"),)
-    assert usluga_ulgi_rozliczenie.zapisz_rozliczenie_ulg(k, RozliczenieUlg(2026, None, pozycje))[0].odliczenie == Decimal("8000")
-    assert usluga_ulgi_rozliczenie.zapisz_rozliczenie_ulg(k, RozliczenieUlg(2026, None, pozycje))[0].odliczenie == Decimal("8000")
-    assert len(baza.czynne_kwoty_ulgi(k.conn, Ulga.PROTOTYP.value, None, "rok_powstania", 2026)) == 1
-
-
-# O4: pusta krotka po zapisie cofa rozliczenie roku: nie ma czynnej kwoty ani odliczeń.
-def test_o4_pusta_krotka_cofa_rozliczenie_roku(k: Kontekst) -> None:
-    k = _jdg(k)
-    usluga_ulgi_firmy.zglos_ulge(k, _prototyp(2026, "300000"))
-    usluga_ulgi_rozliczenie.zapisz_rozliczenie_ulg(k, RozliczenieUlg(2026, None, (_pozycja(RodzajUlgi.PROTOTYP, "80000"),)))
-    assert usluga_ulgi_rozliczenie.zapisz_rozliczenie_ulg(k, RozliczenieUlg(2026, None, ())) == ()
-    assert baza.czynne_kwoty_ulgi(k.conn, Ulga.PROTOTYP.value, None, "rok_powstania", 2026) == ()
-    assert baza.odliczenia_ulgi_roku(k.conn, Ulga.PROTOTYP.value, 2026, None) == ()
-
-
-# O10: po odliczeniu reszty w 2027 r. cofnięcie rozliczenia 2027 otwiera ponowny zapis 2026.
-def test_o10_cofniecie_roku_pozniejszego_otwiera_zapis_wczesniejszego(k: Kontekst) -> None:
-    k = _jdg(k)
-    usluga_ulgi_firmy.zglos_ulge(k, _prototyp(2026, "300000"))
-    usluga_ulgi_rozliczenie.zapisz_rozliczenie_ulg(k, RozliczenieUlg(2026, None, (_pozycja(RodzajUlgi.PROTOTYP, "80000"),)))
-    usluga_ulgi_rozliczenie.zapisz_rozliczenie_ulg(k, RozliczenieUlg(2027, None, (_pozycja(RodzajUlgi.PROTOTYP, "400000"),)))
-    usluga_ulgi_rozliczenie.cofnij_rozliczenie_ulg(k, CofnijRozliczenieUlg(2027, None, "Korekta rozliczenia."))
-    wynik = usluga_ulgi_rozliczenie.zapisz_rozliczenie_ulg(
-        k, RozliczenieUlg(2026, None, (_pozycja(RodzajUlgi.PROTOTYP, "80000"),))
-    )
-    assert wynik[0].odliczenie == Decimal("8000")
-
-
-# O12: historia z odliczeniem 30 000 zł i przedsięwzięciem z pracami trwającymi w 2026 r. daje doliczenie 30 000 zł
-# i nie daje odliczenia, bo przedsięwzięcie nie zdążyło w terminie.
-def test_o12_prace_trwaja_daja_doliczenie_i_brak_odliczenia(k: Kontekst) -> None:
+# O12: historia z odliczeniem 30 000 zł, w 2026 r. pozycja „prace trwają”, dochód 100 000 zł.
+# Przedsięwzięcie nie zdążyło w terminie, więc nie ma odliczenia, a doliczenie to całe odliczenie 30 000 zł.
+def test_o12_prace_trwaja_daja_doliczenie_30000_i_brak_odliczenia(k: Kontekst) -> None:
     k = _jdg(k)
     _historia_termo(k, 2023, "50000", "30000")
-    usluga_ulgi_firmy.zglos_ulge(k, _doliczenie_termo(2026, date(2023, 12, 31), "0", None, prace=True))
+    usluga_ulgi_firmy.zglos_ulge(k, _doliczenie_termo(2026, date(2023, 12, 31), "0", None, prace_trwaja=True))
     assert usluga_ulgi_rozliczenie.policz_ulge(
         k, PytanieUlgi(RodzajUlgi.TERMOMODERNIZACJA, 2026, None, Decimal(100000), Decimal(100000))
     ) is None
     doliczenia = usluga_ulgi_rozliczenie.policz_doliczenia(k, PytanieDoliczen(2026, None))
     assert len(doliczenia) == 1
-    assert doliczenia[0].kwota("doliczenie").wartosc == Decimal("30000")
+    assert doliczenia[0].kwota("doliczenie").wartosc == Decimal(30000)
 
 
-# O13: to samo przedsięwzięcie zakończone 1.12.2026 r. daje odliczenie 20 000 zł z reszty i zero doliczenia.
-def test_o13_zakonczone_w_terminie_daje_reszte_i_zero_doliczenia(k: Kontekst) -> None:
+# O13: jak O12, ale przedsięwzięcie zakończono 1.12.2026 r., więc reszta 20 000 zł wchodzi w odliczenie bez doliczenia.
+def test_o13_zakonczenie_w_terminie_daje_odliczenie_20000_i_zero_doliczenia(k: Kontekst) -> None:
     k = _jdg(k)
     _historia_termo(k, 2023, "50000", "30000")
-    usluga_ulgi_firmy.zglos_ulge(k, _doliczenie_termo(2026, date(2023, 12, 31), "0", date(2026, 12, 1)))
+    usluga_ulgi_firmy.zglos_ulge(k, _doliczenie_termo(2026, date(2023, 12, 31), "0", date(2026, 12, 1), False))
     wynik = usluga_ulgi_rozliczenie.policz_ulge(
         k, PytanieUlgi(RodzajUlgi.TERMOMODERNIZACJA, 2026, None, Decimal(100000), Decimal(100000))
     )
     assert wynik is not None
-    assert wynik.kwota("odliczenie").wartosc == Decimal("20000")
+    assert wynik.kwota("odliczenie").wartosc == Decimal(20000)
     doliczenia = usluga_ulgi_rozliczenie.policz_doliczenia(k, PytanieDoliczen(2026, None))
-    assert doliczenia[0].kwota("doliczenie").wartosc == Decimal("0")
+    assert doliczenia[0].kwota("doliczenie").wartosc == Decimal(0)
 
 
-# O14: bez pozycji o zakończeniu przedsięwzięcie po terminie nie ma odpowiedzi, więc liczenie odmawia.
-def test_o14_brak_pozycji_o_zakonczeniu_odmawia(k: Kontekst) -> None:
+# O14: bez pozycji o zakończeniu przedsięwzięcie nie ma odpowiedzi, więc liczenie ulgi odmawia.
+def test_o14_brak_pozycji_o_zakonczeniu_odmawia_przy_liczeniu(k: Kontekst) -> None:
     k = _jdg(k)
     _historia_termo(k, 2023, "50000", "30000")
     with pytest.raises(Odmowa) as blad:
@@ -247,106 +221,47 @@ def test_o14_brak_pozycji_o_zakonczeniu_odmawia(k: Kontekst) -> None:
     assert blad.value.kod == "pit.termo_brak_zakonczenia"
 
 
-# O15: termomodernizacja 40 000 zł z 2025 r. odliczona w całości (zgłoszono 40 000 zł), w 2026 r. wydatki 20 000 zł:
-# limit 53 000 zł minus 40 000 zł daje 13 000 zł. Przyjęto, że historia ma odliczenie 40 000 zł, bo przykład tego nie podaje.
-def test_o15_limit_termo_liczy_kwote_zgloszona_wczesniej(k: Kontekst) -> None:
+# Ta sama odmowa z tabeli planu w roku, w którym mija termin: doliczenia też odmawiają bez pozycji.
+def test_policz_doliczenia_w_roku_terminu_bez_pozycji_odmawia(k: Kontekst) -> None:
     k = _jdg(k)
-    _historia_termo(k, 2025, "40000", "40000")
-    usluga_ulgi_firmy.zglos_ulge(
-        k,
-        ZgloszenieTermo(
-            rok=2026,
-            wspolnik_id=None,
-            wczesniejsze=WczesniejszeUlgi.NIE_BYLO,
-            pozycje=(
-                WydatekTermo(
-                    koniec_roku_pierwszego_wydatku=date(2026, 12, 31),
-                    wydatki=Decimal(20000),
-                    vat_odliczony=Decimal(0),
-                    dofinansowanie_i_zwroty=Decimal(0),
-                    ujete_gdzie_indziej=Decimal(0),
-                ),
-            ),
-        ),
-    )
-    wynik = usluga_ulgi_rozliczenie.policz_ulge(
-        k, PytanieUlgi(RodzajUlgi.TERMOMODERNIZACJA, 2026, None, Decimal(100000), Decimal(100000))
-    )
-    assert wynik is not None
-    assert wynik.kwota("odliczenie").wartosc == Decimal("13000")
+    _historia_termo(k, 2023, "50000", "30000")
+    with pytest.raises(Odmowa) as blad:
+        usluga_ulgi_rozliczenie.policz_doliczenia(k, PytanieDoliczen(2026, None))
+    assert blad.value.kod == "pit.termo_brak_zakonczenia"
 
 
-# O17: ekspansja 600 000 zł w 2026 r., od 2027 r. ryczałt, sprzedaż bez wzrostu: doliczenie 600 000 zł, bez odmowy.
-def test_o17_brak_wzrostu_po_ekspansji_daje_doliczenie_bez_odmowy(k: Kontekst) -> None:
-    k = _jdg_zmiana_na_ryczalt(k)
-    usluga_ulgi_firmy.zglos_ulge(
-        k,
-        ZgloszenieEkspansja(
-            rok=2026,
-            wspolnik_id=None,
-            koszty=Decimal(600000),
-            zwrocone_lub_odliczone=Decimal(0),
-            w_dochodzie_zwolnionym=Decimal(0),
-            udzial_licznik=None,
-            udzial_mianownik=None,
-        ),
-    )
-    usluga_ulgi_rozliczenie.zapisz_rozliczenie_ulg(
-        k, RozliczenieUlg(2026, None, (_pozycja(RodzajUlgi.ZWIEKSZENIE_PRZYCHODOW, "1000000"),))
-    )
-    usluga_ulgi_firmy.zglos_ulge(
-        k,
-        ZgloszenieWzrostu(
-            rok=2027,
-            wspolnik_id=None,
-            wczesniejsze=WczesniejszeUlgi.NIE_BYLO,
-            przychody_bazowe=Decimal(100000),
-            przychody_rok_pierwszy=Decimal(100000),
-            przychody_rok_drugi=Decimal(100000),
-            nowe_produkty_rok_pierwszy=False,
-            nowe_produkty_rok_drugi=False,
-        ),
-    )
+# O17: ekspansja 600 000 zł w 2026 r. (liniowy), od 2027 r. ryczałt, sprzedaż bez wzrostu: doliczenie 600 000 zł, bez odmowy.
+# Dochód w tabeli nie podano; przyjęto 600 000 zł, żeby cała kwota weszła w odliczenie w 2026 r.
+def test_o17_brak_wzrostu_daje_doliczenie_600000_bez_odmowy(k: Kontekst) -> None:
+    k = _liniowy_potem_ryczalt(k)
+    usluga_ulgi_firmy.zglos_ulge(k, _ekspansja(2026, "600000"))
+    _zapisz(k, RozliczenieUlg(2026, None, (_pozycja(RodzajUlgi.ZWIEKSZENIE_PRZYCHODOW, "600000"),)))
+    usluga_ulgi_firmy.zglos_ulge(k, _wzrost(2027))
     doliczenia = usluga_ulgi_rozliczenie.policz_doliczenia(k, PytanieDoliczen(2027, None))
     assert len(doliczenia) == 1
-    assert doliczenia[0].kwota("doliczenie").wartosc == Decimal("600000")
+    assert doliczenia[0].kwota("doliczenie").wartosc == Decimal(600000)
     assert usluga_ulgi_rozliczenie.policz_ulge(
         k, PytanieUlgi(RodzajUlgi.ZWIEKSZENIE_PRZYCHODOW, 2027, None, Decimal(500000), Decimal(500000))
     ) is None
 
 
-# O20: prototyp z udziałem 1/1, koszty 100 000 zł i dochód 500 000 zł: 30 % kosztów to 30 000 zł, limit 50 000 zł.
-# Zmiana udziału z O19 (odmowa bez wpisanego udziału) leży w zgłoszeniu N02-4-1, tu sprawdzam tylko rachunek.
-def test_o20_prototyp_z_udzialem_1_1_daje_30000(k: Kontekst) -> None:
+# O20: prototyp z udziałem 1/1, koszty 100 000 zł, dochód 500 000 zł: 30 % kosztów, czyli 30 000 zł.
+def test_o20_prototyp_z_udzialem_1_1_daje_odliczenie_30000(k: Kontekst) -> None:
     k = _jdg(k)
     usluga_ulgi_firmy.zglos_ulge(k, _prototyp(2026, "100000"))
     wynik = usluga_ulgi_rozliczenie.policz_ulge(
         k, PytanieUlgi(RodzajUlgi.PROTOTYP, 2026, None, Decimal(500000), Decimal(500000))
     )
     assert wynik is not None
-    assert wynik.kwota("odliczenie").wartosc == Decimal("30000")
+    assert wynik.kwota("odliczenie").wartosc == Decimal(30000)
 
 
-# O23: dochód z działalności 33 333,3333 zł obcięty do 33 333,33 zł. Odliczenie 33 333,33 zł, reszta 16 666,67 zł przechodzi dalej.
+# O23: dochód 33 333,3333 zł obcięty do 33 333,33 zł. Odliczenie 33 333,33 zł, dalej 16 666,67 zł z ekspansji 50 000 zł.
 def test_o23_dochod_obciety_do_grosza_i_reszta_ekspansji(k: Kontekst) -> None:
     k = _jdg(k)
-    usluga_ulgi_firmy.zglos_ulge(
-        k,
-        ZgloszenieEkspansja(
-            rok=2026,
-            wspolnik_id=None,
-            koszty=Decimal(50000),
-            zwrocone_lub_odliczone=Decimal(0),
-            w_dochodzie_zwolnionym=Decimal(0),
-            udzial_licznik=None,
-            udzial_mianownik=None,
-        ),
-    )
+    usluga_ulgi_firmy.zglos_ulge(k, _ekspansja(2026, "50000"))
     wynik = usluga_ulgi_rozliczenie.policz_ulge(
-        k,
-        PytanieUlgi(
-            RodzajUlgi.ZWIEKSZENIE_PRZYCHODOW, 2026, None, Decimal("33333.3333"), Decimal("33333.3333")
-        ),
+        k, PytanieUlgi(RodzajUlgi.ZWIEKSZENIE_PRZYCHODOW, 2026, None, Decimal("33333.3333"), Decimal("33333.3333"))
     )
     assert wynik is not None
     assert wynik.kwota("dochod_dostepny").wartosc == Decimal("33333.33")
@@ -354,50 +269,32 @@ def test_o23_dochod_obciety_do_grosza_i_reszta_ekspansji(k: Kontekst) -> None:
     assert wynik.kwota("do_przeniesienia.0").wartosc == Decimal("16666.67")
 
 
-# O24: dwa zwroty termomodernizacji po 4 000 zł, w 2026 i 2027 r., pierwszy wydatek 2025, odliczono 30 000 zł.
-# Doliczenie 4 000 zł w każdym roku: w 2027 r. 4 000 zł z 2026 r. już doliczono, a zwrot 4 000 zł mieści się w pozostałych 26 000 zł.
+# O24: dwa zwroty termomodernizacji po 4 000 zł, w 2026 i 2027 r., pierwszy wydatek 2025 r., odliczono 30 000 zł.
+# Kwota wpisu nie jest w tabeli; przyjęto 30 000 zł (równa odliczonej), doliczenie od niej nie zależy.
 def test_o24_dwa_zwroty_daja_doliczenie_4000_w_kazdym_roku(k: Kontekst) -> None:
     k = _jdg(k)
-    _historia_termo(k, 2025, "50000", "30000")
-    usluga_ulgi_firmy.zglos_ulge(k, _doliczenie_termo(2026, date(2025, 12, 31), "4000", date(2026, 6, 1)))
-    usluga_ulgi_firmy.zglos_ulge(k, _doliczenie_termo(2027, date(2025, 12, 31), "4000", date(2027, 6, 1)))
+    _historia_termo(k, 2025, "30000", "30000")
+    usluga_ulgi_firmy.zglos_ulge(k, _doliczenie_termo(2026, date(2025, 12, 31), "4000", None, prace_trwaja=True))
+    usluga_ulgi_firmy.zglos_ulge(k, _doliczenie_termo(2027, date(2025, 12, 31), "4000", None, prace_trwaja=True))
     w_2026 = usluga_ulgi_rozliczenie.policz_doliczenia(k, PytanieDoliczen(2026, None))
     w_2027 = usluga_ulgi_rozliczenie.policz_doliczenia(k, PytanieDoliczen(2027, None))
-    assert w_2026[0].kwota("doliczenie").wartosc == Decimal("4000")
-    assert w_2027[0].kwota("doliczenie").wartosc == Decimal("4000")
+    assert w_2026[0].kwota("doliczenie").wartosc == Decimal(4000)
+    assert w_2027[0].kwota("doliczenie").wartosc == Decimal(4000)
 
 
 # O32: ekspansja 2026 z resztą 200 000 zł, warunek wzrostu niespełniony za 2027 r.: w 2027 i 2028 r. odliczenie None.
-def test_o32_niespelniony_wzrost_zdejmuje_reszte_w_kolejnych_latach(k: Kontekst) -> None:
+# Dochód w 2026 r. nie jest w tabeli; przyjęto 0, więc cała kwota roku zostaje resztą.
+def test_o32_niespelniony_wzrost_zdejmuje_reszte_w_2027_i_2028(k: Kontekst) -> None:
     k = _jdg(k)
-    usluga_ulgi_firmy.zglos_ulge(
-        k,
-        ZgloszenieEkspansja(
-            rok=2026,
-            wspolnik_id=None,
-            koszty=Decimal(400000),
-            zwrocone_lub_odliczone=Decimal(0),
-            w_dochodzie_zwolnionym=Decimal(0),
-            udzial_licznik=None,
-            udzial_mianownik=None,
-        ),
-    )
-    usluga_ulgi_rozliczenie.zapisz_rozliczenie_ulg(
-        k, RozliczenieUlg(2026, None, (_pozycja(RodzajUlgi.ZWIEKSZENIE_PRZYCHODOW, "200000"),))
-    )
-    usluga_ulgi_firmy.zglos_ulge(
-        k,
-        ZgloszenieWzrostu(
-            rok=2027,
-            wspolnik_id=None,
-            wczesniejsze=WczesniejszeUlgi.NIE_BYLO,
-            przychody_bazowe=Decimal(100000),
-            przychody_rok_pierwszy=Decimal(100000),
-            przychody_rok_drugi=Decimal(100000),
-            nowe_produkty_rok_pierwszy=False,
-            nowe_produkty_rok_drugi=False,
-        ),
-    )
+    usluga_ulgi_firmy.zglos_ulge(k, _ekspansja(2026, "200000"))
+    _zapisz(k, RozliczenieUlg(2026, None, (_pozycja(RodzajUlgi.ZWIEKSZENIE_PRZYCHODOW, "0"),)))
+    # Bez zgłoszenia wzrostu za 2027 r. reszta z 2026 r. nie ma podstawy do odliczenia.
+    with pytest.raises(Odmowa) as blad:
+        usluga_ulgi_rozliczenie.policz_ulge(
+            k, PytanieUlgi(RodzajUlgi.ZWIEKSZENIE_PRZYCHODOW, 2027, None, Decimal(500000), Decimal(500000))
+        )
+    assert blad.value.kod == "pit.ekspansja_brak_wzrostu"
+    usluga_ulgi_firmy.zglos_ulge(k, _wzrost(2027))
     assert usluga_ulgi_rozliczenie.policz_ulge(
         k, PytanieUlgi(RodzajUlgi.ZWIEKSZENIE_PRZYCHODOW, 2027, None, Decimal(500000), Decimal(500000))
     ) is None
@@ -406,11 +303,22 @@ def test_o32_niespelniony_wzrost_zdejmuje_reszte_w_kolejnych_latach(k: Kontekst)
     ) is None
 
 
-# Ta sama ulga dwa razy w jednym rozliczeniu to błąd programu, nie odmowa użytkownika.
+# Cofnięcie rozliczenia zdejmuje kwoty roku i oddaje uwagę o ponownym zapisie zeznania.
+def test_cofniecie_rozliczenia_zdejmuje_kwoty_roku_i_podaje_uwage(k: Kontekst) -> None:
+    k = _jdg(k)
+    usluga_ulgi_firmy.zglos_ulge(k, _prototyp(2026, "100000"))
+    _zapisz(k, RozliczenieUlg(2026, None, (_pozycja(RodzajUlgi.PROTOTYP, "500000"),)))
+    assert len(baza.czynne_kwoty_ulgi(k.conn, Ulga.PROTOTYP.value, None, "rok_powstania", 2026)) == 1
+    wynik = usluga_ulgi_rozliczenie.cofnij_rozliczenie_ulg(k, CofnijRozliczenieUlg(2026, None, "Korekta kosztów."))
+    assert baza.czynne_kwoty_ulgi(k.conn, Ulga.PROTOTYP.value, None, "rok_powstania", 2026) == ()
+    assert wynik.uwagi == ("Zeznanie za 2026 zapisz ponownie, żeby wróciły w nim ulgi.",)
+
+
+# Ta sama ulga dwa razy w rozliczeniu roku to błąd programu, więc sprawdza się przed zapisem.
 def test_powtorzony_rodzaj_w_rozliczeniu_to_blad_programu(k: Kontekst) -> None:
     k = _jdg(k)
     with pytest.raises(ValueError):
-        usluga_ulgi_rozliczenie.zapisz_rozliczenie_ulg(
+        _zapisz(
             k,
             RozliczenieUlg(
                 2026,

@@ -7,6 +7,7 @@ CREATE TABLE vat_ioss_pozycja (
   rodzaj_zapisu TEXT NOT NULL CHECK (rodzaj_zapisu IN ('pierwotny','storno','poprawka')),
   koryguje_id INTEGER REFERENCES vat_ioss_pozycja (id), powod_korekty TEXT, utworzono TEXT NOT NULL,
   CHECK ((rodzaj_zapisu = 'pierwotny') = (koryguje_id IS NULL)), CHECK ((koryguje_id IS NULL) = (powod_korekty IS NULL))) STRICT;
+CREATE UNIQUE INDEX uq_vat_ioss_pozycja_storno ON vat_ioss_pozycja (koryguje_id) WHERE rodzaj_zapisu = 'storno';
 CREATE TRIGGER trg_vat_ioss_pozycja_zmiana BEFORE UPDATE ON vat_ioss_pozycja
 WHEN NEW.id IS NOT OLD.id OR NEW.okres IS NOT OLD.okres OR NEW.kraj IS NOT OLD.kraj OR NEW.stawka IS NOT OLD.stawka OR NEW.waluta IS NOT OLD.waluta OR NEW.podstawa_wal IS NOT OLD.podstawa_wal OR NEW.podatek_wal IS NOT OLD.podatek_wal OR NEW.rodzaj_zapisu IS NOT OLD.rodzaj_zapisu OR NEW.koryguje_id IS NOT OLD.koryguje_id OR NEW.powod_korekty IS NOT OLD.powod_korekty OR NEW.utworzono IS NOT OLD.utworzono
 BEGIN SELECT RAISE(ABORT, 'baza.zapis_niezmienny|Tego wpisu nie zmienia się. Dopisz nowy wpis.'); END;

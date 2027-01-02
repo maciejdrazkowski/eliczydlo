@@ -280,7 +280,7 @@ def zobowiazania_raty_lokalne(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, 
                         najwczesniej=None,
                         dzien_ustawowy=rata.termin_podany,
                         dzien=rata.termin,
-                        podstawy=_podstawy_terminu(wpis.podatek),
+                        podstawy=_podstawy_terminu(wpis),
                     ),
                     encja="podatek_lokalny",
                     encja_id=f"{wpis.id}:{rata.nr}",
@@ -454,15 +454,14 @@ def _nazwa_podatku(podatek: PodatekLokalny) -> str:
             assert_never(nieznany)
 
 
-def _podstawy_terminu(podatek: PodatekLokalny) -> tuple[Podstawa, ...]:
-    # Podstawę terminu podatku od środków transportowych nie ma w tekście ustawy w repozytorium, więc jej nie wpisuję.
-    match podatek:
-        case PodatekLokalny.NIERUCHOMOSCI:
-            return (PL_6_7, PL_6_9_3)
-        case PodatekLokalny.SRODKI_TRANSPORTOWE:
-            return ()
-        case _ as nieznany:
-            assert_never(nieznany)
+def _podstawy_terminu(wpis: WpisLokalny) -> tuple[Podstawa, ...]:
+    # Raty nieruchomości z decyzji idą w terminach ust. 7, a z deklaracji w terminie ust. 9 pkt 3.
+    # Terminu podatku od środków transportowych nie sprawdzono w tekście ustawy, więc podstawy nie podaję.
+    if wpis.podatek is PodatekLokalny.SRODKI_TRANSPORTOWE:
+        return ()
+    if wpis.dokument is DokumentLokalny.DECYZJA:
+        return (PL_6_7,)
+    return (PL_6_9_3,)
 
 
 def _uwagi(podatek: PodatekLokalny, dokument: DokumentLokalny) -> tuple[str, ...]:

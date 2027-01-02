@@ -1,4 +1,4 @@
-"""SQL podatków lokalnych. Wpis jest kartoteką: nie kasuje się, zmienia się tylko `wycofano`.
+"""SQL podatków lokalnych. Wpis nie jest kasowany: cofa go ustawienie `wycofano`.
 
 Funkcje nie otwierają transakcji i nie piszą do dziennika, bo robi to usługa.
 """

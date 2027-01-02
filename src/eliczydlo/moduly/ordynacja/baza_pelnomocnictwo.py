@@ -1,4 +1,4 @@
-"""SQL pełnomocnictw: tabela `pelnomocnik`... kartoteka `pelnomocnictwo`. Zapisy idą tylko przez te funkcje."""
+"""SQL pełnomocnictw: kartoteka `pelnomocnictwo`. Zapisy idą tylko przez te funkcje."""
 
 from __future__ import annotations
 

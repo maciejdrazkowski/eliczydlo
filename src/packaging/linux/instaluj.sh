@@ -6,21 +6,27 @@
 #
 #   bash src/packaging/linux/instaluj.sh [katalog_checkoutu_albo_paczki]
 #
-# Domyślny katalog to korzeń repozytorium, w którym leży ten skrypt. Ponowne uruchomienie na nowszym
-# commicie podmienia program; config i dane (~/.local/share/eliczydlo) zostają.
+# Każda instalacja buduje katalog wydania ~/.local/lib/eliczydlo/wydanie-<sha12>/ z venv (program) i okno
+# (pywebview na systemowym GTK). Bez pakietów okna instalacja przechodzi, a program otwiera się w przeglądarce.
+# Dowiązanie biezace przełącza się dopiero po imporcie. Domyślny katalog to korzeń repozytorium, w którym leży
+# ten skrypt. Ponowne uruchomienie na nowszym commicie podmienia program; config i dane zostają.
 set -euo pipefail
 umask 022
 
 source "$(dirname "${BASH_SOURCE[0]}")/wspolne.sh"
 
 REPO="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
+# Ten sam interpreter, który wybór programu (okno/wybor.py) bierze za systemowy: okno jest z nim zgodne.
+PYTHON_SYSTEMOWY="/usr/bin/python3"
 PY=""
 ZMIENNA_CONFIG=""
 TMP=""
-NOWY_VENV=""
+NOWE_WYDANIE=""
+OKNO_NOWE=""
 
 sprzataj() {
-	if [ -n "$NOWY_VENV" ]; then rm -rf "$NOWY_VENV"; fi
+	if [ -n "$OKNO_NOWE" ]; then rm -rf "$OKNO_NOWE"; fi
+	if [ -n "$NOWE_WYDANIE" ]; then rm -rf "$NOWE_WYDANIE"; fi
 	if [ -n "$TMP" ]; then rm -rf "$TMP"; fi
 }
 trap sprzataj EXIT
@@ -88,23 +94,35 @@ eksportuj_commit() {
 	fi
 }
 
-# Import programu z venv. PYTHONSAFEPATH: bieżący katalog nie wchodzi na sys.path, więc import nie trafi
-# w pliki źródłowe, tylko w zainstalowane koło.
+# Import programu z venv: stary program (Qt), nowy (wybór programu i strona) i wspólny wiersz poleceń.
+# PYTHONSAFEPATH: bieżący katalog nie wchodzi na sys.path, więc import nie trafi w pliki źródłowe,
+# tylko w zainstalowane koło.
 sprawdz_import() {
-	(cd "$TMP" && PYTHONSAFEPATH=1 "$1/bin/python" -c 'import eliczydlo.__main__, eliczydlo.gui.aplikacja')
+	(cd "$TMP" && PYTHONSAFEPATH=1 "$1/bin/python" -c 'import eliczydlo.__main__, eliczydlo.gui.aplikacja, eliczydlo.wejscie_cli, eliczydlo.okno.wybor')
 }
 
-# Venv z tym samym commitem, który już działa: ponowna instalacja tej kompilacji go nie buduje.
-venv_gotowy() {
-	local venv="$1" sha="$2"
-	[ -f "$venv/WERSJA" ] && [ "$(cat "$venv/WERSJA")" = "$sha" ] || return 1
-	sprawdz_import "$venv" >/dev/null 2>&1
+# Okno: gi z systemu, GTK 3 i WebKitGTK 4.1 oraz pywebview w środowisku okna.
+sprawdz_okno() {
+	(cd "$TMP" && PYTHONSAFEPATH=1 "$1/bin/python" -c 'import gi; gi.require_version("Gtk", "3.0"); gi.require_version("WebKit2", "4.1"); from gi.repository import Gtk, WebKit2; import webview')
 }
 
-# Nazwa nowego venv: `venv-<sha>`, a gdy ten katalog już istnieje (nieudana albo zepsuta wcześniejsza próba
-# tego commita), `venv-<sha>-2` i kolejne. Istniejącego katalogu nie kasujemy: może być celem dowiązania `venv`,
-# z którego działa okno albo serwer.
-wolna_nazwa_venv() {
+# Czy da się zbudować okno: systemowy Python z ensurepip (pakiet python3-venv) i gi z WebKitGTK 4.1.
+# Brak któregokolwiek to nie błąd instalacji, tylko brak okna.
+okno_mozliwe() {
+	[ -x "$PYTHON_SYSTEMOWY" ] || return 1
+	"$PYTHON_SYSTEMOWY" -c 'import ensurepip, gi; gi.require_version("WebKit2", "4.1"); from gi.repository import WebKit2' >/dev/null 2>&1
+}
+
+# Wydanie jest gotowe, gdy ma WERSJA z tym SHA i venv się importuje. Gotowego wydania nie buduje się ponownie.
+wydanie_gotowe() {
+	local wydanie="$1" sha="$2"
+	[ -f "$wydanie/WERSJA" ] && [ "$(cat "$wydanie/WERSJA")" = "$sha" ] || return 1
+	sprawdz_import "$wydanie/venv" >/dev/null 2>&1
+}
+
+# Nazwa nowego wydania: `wydanie-<sha12>`, a gdy ten katalog już istnieje (nieudana albo zepsuta wcześniejsza próba
+# tego commita), `wydanie-<sha12>-2` i kolejne. Istniejącego katalogu nie kasujemy: może być w użyciu.
+wolna_nazwa_wydania() {
 	local baza="$1" nazwa="$1" n=2
 	while [ -e "$PROGRAM/$nazwa" ] || [ -L "$PROGRAM/$nazwa" ]; do
 		nazwa="$baza-$n"
@@ -113,10 +131,12 @@ wolna_nazwa_venv() {
 	echo "$nazwa"
 }
 
-# Venv powstaje pod wolną nazwą i przy błędzie trap usuwa tylko ten nowy katalog.
+# Venv programu z zależnościami gui i web (Python 3.14). Powstaje w nowym katalogu wydania; przy błędzie trap
+# usuwa tylko ten katalog.
 zbuduj_venv() {
-	local nazwa="$1" sha="$2" venv="$PROGRAM/$1"
-	NOWY_VENV="$venv"
+	local wydanie="$1" sha="$2" venv="$1/venv"
+	NOWE_WYDANIE="$wydanie"
+	mkdir -p "$wydanie"
 	"$PY" -m venv "$venv" || blad "nie udało się założyć venv (na Ubuntu i Kubuntu brakuje często pakietu python3.14-venv)"
 	"$venv/bin/python" -m pip install --quiet --disable-pip-version-check -r "$TMP/src/requirements-gui.lock" ||
 		blad "pip nie zainstalował zależności z src/requirements-gui.lock"
@@ -126,10 +146,39 @@ zbuduj_venv() {
 		blad "pip nie zainstalował mcp==1.30.0 (polecenie eliczydlo mcp)"
 	"$venv/bin/python" -m pip install --quiet --disable-pip-version-check --no-deps "$TMP/src" ||
 		blad "pip nie zbudował koła programu z commita $sha"
-	printf '%s\n' "$sha" >"$venv/WERSJA"
 }
 
-# Czy jakiś proces działa z tego venv. Launcher wpisuje rozwinięty katalog venv do argv procesu, więc szukamy go
+# Okno buduje się pod nazwą okno.nowe i dopiero po imporcie staje się `okno`, więc przerwana budowa nie zostawia
+# katalogu, który wyglądałby na gotowe okno. `--system-site-packages` zostawia w venv gi z systemu.
+zbuduj_okno() {
+	local wydanie="$1"
+	OKNO_NOWE="$wydanie/okno.nowe"
+	rm -rf "$OKNO_NOWE"
+	"$PYTHON_SYSTEMOWY" -m venv --system-site-packages "$OKNO_NOWE" ||
+		blad "nie udało się założyć venv okna z $PYTHON_SYSTEMOWY"
+	"$OKNO_NOWE/bin/python" -m pip install --quiet --disable-pip-version-check -r "$TMP/src/requirements-okno-linux.lock" ||
+		blad "pip nie zainstalował zależności okna z src/requirements-okno-linux.lock"
+	sprawdz_okno "$OKNO_NOWE" || blad "okno nie importuje gi, GTK 3, WebKitGTK 4.1 ani webview (sprawdź pakiety systemowe)"
+	mv -T "$OKNO_NOWE" "$wydanie/okno"
+	OKNO_NOWE=""
+}
+
+# Okno dokładane do wydania, gdy go jeszcze nie ma. Brak pakietów systemowych nie blokuje instalacji.
+uzupelnij_okno() {
+	local wydanie="$1"
+	if [ -d "$wydanie/okno" ]; then
+		return 0
+	fi
+	if okno_mozliwe; then
+		info "buduję okno (pywebview na systemowym GTK) w $(basename "$wydanie")"
+		zbuduj_okno "$wydanie"
+	else
+		info "brak pakietów okna (python3-venv, python3-gi, gir1.2-webkit2-4.1): okna nie ma, program otwiera się w przeglądarce"
+		info "żeby dostać okno: sudo apt install python3-venv python3-gi gir1.2-webkit2-4.1, potem uruchom instaluj.sh ponownie"
+	fi
+}
+
+# Czy jakiś proces działa z tego katalogu. Launcher wpisuje rozwinięty katalog do argv procesu, więc szukamy go
 # w /proc. grep na pliku, nie potok: `grep -q` zamykający potok zgłosiłby SIGPIPE przy `pipefail`.
 czy_w_uzyciu() {
 	local plik
@@ -141,42 +190,58 @@ czy_w_uzyciu() {
 	return 1
 }
 
-# Dowiązanie `venv` dopiero po udanym imporcie. Poprzedni venv zostaje, żeby dało się cofnąć wymianę;
-# pozostałe venv-* znikają, chyba że z którego działa proces (ten dalej importuje z własnego katalogu).
-# Ponowna instalacja tego samego commita nie rusza dowiązania ani venvów.
-przelacz_venv() {
-	local nazwa="$1" poprzedni d nazwa_d
-	poprzedni="$(readlink "$PROGRAM/venv" 2>/dev/null || true)"
-	if [ "$poprzedni" = "$nazwa" ]; then
-		NOWY_VENV=""
+# Dowiązanie biezace dopiero po udanym imporcie. Poprzednie wydanie zapisuje się w pliku `poprzednie`, żeby
+# sprzątanie wiedziało, co zostawić także przy ponownej instalacji tego samego commita.
+przelacz_biezace() {
+	local nazwa="$1" stary
+	stary="$(readlink "$BIEZACE" 2>/dev/null || true)"
+	if [ "$stary" = "$nazwa" ]; then
 		return 0
 	fi
-	ln -sfn "$nazwa" "$PROGRAM/venv.nowy"
-	mv -Tf "$PROGRAM/venv.nowy" "$PROGRAM/venv"
-	NOWY_VENV=""
-	for d in "$PROGRAM"/venv-*; do
-		[ -d "$d" ] && [ ! -L "$d" ] || continue
-		nazwa_d="$(basename "$d")"
-		if [ "$nazwa_d" != "$nazwa" ] && [ "$nazwa_d" != "$poprzedni" ]; then
-			if czy_w_uzyciu "$d"; then
-				info "zostawiam $nazwa_d: działa z niego program (zniknie przy kolejnej instalacji, gdy program zostanie zamknięty)"
-			else
-				rm -rf "$d"
-			fi
-		fi
-	done
-	info "venv -> $nazwa"
+	ln -sfn "$nazwa" "$PROGRAM/biezace.nowe"
+	mv -Tf "$PROGRAM/biezace.nowe" "$BIEZACE"
+	printf '%s\n' "$stary" >"$PROGRAM/poprzednie.nowe"
+	mv -f "$PROGRAM/poprzednie.nowe" "$PROGRAM/poprzednie"
+	info "biezace -> $nazwa"
 }
 
+# Sprzątanie: zostaje wydanie bieżące i poprzednie. Starsze wydanie-*, dawne venv-* z układu 0.2.1 i dowiązanie venv
+# znikają, gdy nic z nich nie działa. Działający zostaje i znika przy kolejnej instalacji po zamknięciu programu.
+sprzataj_wydania() {
+	local nowe="$1" poprzednie d nazwa
+	poprzednie="$(cat "$PROGRAM/poprzednie" 2>/dev/null || true)"
+	shopt -s nullglob
+	for d in "$PROGRAM"/wydanie-* "$PROGRAM"/venv-*; do
+		[ -d "$d" ] && [ ! -L "$d" ] || continue
+		nazwa="$(basename "$d")"
+		if [ "$nazwa" = "$nowe" ] || [ "$nazwa" = "$poprzednie" ]; then
+			continue
+		fi
+		if czy_w_uzyciu "$d" || czy_w_uzyciu "$d/venv" || czy_w_uzyciu "$d/okno"; then
+			info "zostawiam $nazwa: działa z niego program (zniknie przy kolejnej instalacji, gdy program zostanie zamknięty)"
+		else
+			rm -rf "$d"
+		fi
+	done
+	shopt -u nullglob
+	if [ -L "$PROGRAM/venv" ]; then
+		if [ ! -e "$PROGRAM/venv" ] || ! czy_w_uzyciu "$(readlink -f "$PROGRAM/venv")"; then
+			rm -f "$PROGRAM/venv"
+		fi
+	fi
+}
+
+# Polecenie rozwija dowiązanie biezace przy starcie: proces trzyma ścieżkę swojego wydania, a nie dowiązanie,
+# które następna instalacja przełączy.
 napisz_polecenie() {
 	local plik="$1" modul="$2" tmp="$1.tmp"
 	{
 		echo '#!/usr/bin/env bash'
 		echo '# Wygenerowane przez src/packaging/linux/instaluj.sh; następna instalacja je nadpisze.'
-		echo '# Katalog venv rozwijany przy starcie: proces trzyma ścieżkę swojego venv, a nie dowiązanie, które następna instalacja przełączy.'
+		echo '# Katalog wydania rozwijany przy starcie: proces trzyma ścieżkę swojego wydania, a nie dowiązanie biezace, które następna instalacja przełączy.'
 		echo 'export PYTHONSAFEPATH=1'
 		printf 'export %s="${%s:-%s}"\n' "$ZMIENNA_CONFIG" "$ZMIENNA_CONFIG" "$DANE/config.toml"
-		printf 'exec "$(readlink -f %q)/bin/python" -m %s "$@"\n' "$PROGRAM/venv" "$modul"
+		printf 'exec "$(readlink -f %q)/venv/bin/python" -m %s "$@"\n' "$BIEZACE" "$modul"
 	} >"$tmp"
 	chmod 0755 "$tmp"
 	mv -f "$tmp" "$plik"
@@ -185,7 +250,7 @@ napisz_polecenie() {
 zainstaluj_polecenia() {
 	mkdir -p "$BIN" "$DANE"
 	napisz_polecenie "$POLECENIE_CLI" eliczydlo.wejscie_cli
-	napisz_polecenie "$POLECENIE_OKNO" eliczydlo.gui
+	napisz_polecenie "$POLECENIE_OKNO" eliczydlo.okno.wybor
 }
 
 zainstaluj_skroty() {
@@ -204,6 +269,15 @@ Icon=eliczydlo
 Terminal=false
 Categories=Office;Finance;
 StartupNotify=true
+Actions=NoweKsiegi;Przegladarka;
+
+[Desktop Action NoweKsiegi]
+Name=Nowe księgi
+Exec="$POLECENIE_OKNO" --nowe-ksiegi
+
+[Desktop Action Przegladarka]
+Name=Otwórz w przeglądarce
+Exec="$POLECENIE_OKNO" --przegladarka
 EOF
 	chmod 0644 "$plik"
 	mv -f "$plik" "$DESKTOP_PLIK"
@@ -247,27 +321,32 @@ main() {
 	sprawdz_wejscie
 	local sha nazwa
 	sha="$(sha_zrodla)"
-	nazwa="venv-${sha:0:12}"
+	nazwa="wydanie-${sha:0:12}"
 	znajdz_pythona
 	info "Python: $PY"
 	eksportuj_commit "$sha"
 	mkdir -p "$PROGRAM" "$DANE"
-	if venv_gotowy "$PROGRAM/$nazwa" "$sha"; then
+	if wydanie_gotowe "$PROGRAM/$nazwa" "$sha"; then
 		info "$nazwa już działa z tym commitem, nie buduję go ponownie"
 	else
-		nazwa="$(wolna_nazwa_venv "$nazwa")"
-		zbuduj_venv "$nazwa" "$sha"
-		sprawdz_import "$PROGRAM/$nazwa" ||
-			blad "import programu w $PROGRAM/$nazwa nie działa (przy PySide6 często brak bibliotek systemowych Qt, lista w docs/INSTALACJA-LINUX.md)"
+		nazwa="$(wolna_nazwa_wydania "$nazwa")"
+		zbuduj_venv "$PROGRAM/$nazwa" "$sha"
+		sprawdz_import "$PROGRAM/$nazwa/venv" ||
+			blad "import programu w $PROGRAM/$nazwa/venv nie działa (przy PySide6 często brak bibliotek systemowych Qt, lista w docs/INSTALACJA-LINUX.md)"
+		printf '%s\n' "$sha" >"$PROGRAM/$nazwa/WERSJA"
 	fi
-	ZMIENNA_CONFIG="$(cd "$TMP" && PYTHONSAFEPATH=1 "$PROGRAM/$nazwa/bin/python" -c 'from eliczydlo.core.config import ZMIENNA_SRODOWISKOWA_CONFIG as z; print(z)')"
+	uzupelnij_okno "$PROGRAM/$nazwa"
+	ZMIENNA_CONFIG="$(cd "$TMP" && PYTHONSAFEPATH=1 "$PROGRAM/$nazwa/venv/bin/python" -c 'from eliczydlo.core.config import ZMIENNA_SRODOWISKOWA_CONFIG as z; print(z)')"
 	[[ "$ZMIENNA_CONFIG" =~ ^[A-Z_][A-Z0-9_]*$ ]] || blad "nieprawidłowa nazwa zmiennej configu z kodu: '$ZMIENNA_CONFIG'"
-	przelacz_venv "$nazwa"
+	przelacz_biezace "$nazwa"
+	NOWE_WYDANIE=""
+	sprzataj_wydania "$nazwa"
 	zainstaluj_polecenia
 	zainstaluj_skroty
 	zainstaluj_zmienna
 	ostrzez_path
-	info "OK: $sha, venv -> $nazwa"
+	info "OK: $sha, biezace -> $nazwa"
 }
 
-main "$@"
+# Wywołanie tylko przy uruchomieniu skryptu, nie przy `source` (testy wołają pojedyncze funkcje).
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then main "$@"; fi

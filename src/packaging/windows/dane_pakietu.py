@@ -28,6 +28,7 @@ PREFIKSY_POMINIETE = ("web/",)
 #: Pliki wykonywalne, które muszą leżeć w korzeniu `dist` (bez rozszerzenia).
 DOMYSLNA_NAZWA_CLI = "eliczydlo"
 DOMYSLNA_NAZWA_OKNA = "eliczydlo-okno"
+DOMYSLNA_NAZWA_OKNA_DOTYCHCZASOWEGO = "eliczydlo-okno-dotychczasowe"
 
 #: Wtyczka formatu SVG Qt. Strzałki pól liczbowych i szewrony są plikami `.svg`
 #: wczytywanymi przez arkusz (`image: url(...)`), a Qt czyta je tylko przez tę
@@ -35,8 +36,8 @@ DOMYSLNA_NAZWA_OKNA = "eliczydlo-okno"
 #: Miejsce wtyczki zależy od układu PyInstallera, stąd szukanie po nazwie.
 WTYCZKA_SVG = "imageformats/qsvg.dll"
 
-#: Liczba plików spoza pakietu danych, których kontrola wymaga: oba `.exe` i wtyczka SVG.
-LICZBA_WYMAGANYCH_SPOZA_DANYCH = 3
+#: Liczba plików spoza pakietu danych, których kontrola wymaga: trzy `.exe` i wtyczka SVG.
+LICZBA_WYMAGANYCH_SPOZA_DANYCH = 4
 
 
 class DanePakietuError(RuntimeError):
@@ -103,10 +104,11 @@ def brakujace_w_dist(
     *,
     nazwa_cli: str = DOMYSLNA_NAZWA_CLI,
     nazwa_okna: str = DOMYSLNA_NAZWA_OKNA,
+    nazwa_okna_dotychczasowego: str = DOMYSLNA_NAZWA_OKNA_DOTYCHCZASOWEGO,
 ) -> list[str]:
-    """Pliki wymagane, których nie ma w `dist`: dane pakietu, oba `.exe` i wtyczka SVG."""
+    """Pliki wymagane, których nie ma w `dist`: dane pakietu, trzy `.exe` i wtyczka SVG."""
     brakujace: list[str] = []
-    for nazwa in (nazwa_cli, nazwa_okna):
+    for nazwa in (nazwa_cli, nazwa_okna, nazwa_okna_dotychczasowego):
         plik = f"{nazwa}.exe"
         if not (katalog_dist / plik).is_file():
             brakujace.append(plik)

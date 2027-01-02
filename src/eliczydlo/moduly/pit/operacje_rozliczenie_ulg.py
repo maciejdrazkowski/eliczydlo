@@ -23,7 +23,7 @@ OPERACJE_ROZLICZENIA_ULG: tuple[Operacja[CofnijRozliczenieUlg, ZapisaneZgloszeni
         polecenie=CofnijRozliczenieUlg,
         wykonaj=usluga_ulgi_rozliczenie.cofnij_rozliczenie_ulg,
         pola=(
-            PoleWejscia(nazwa="rok", etykieta="Rok", podpowiedz="Program nie wybiera roku sam, wpisz go."),
+            PoleWejscia(nazwa="rok", etykieta="Rok"),
             PoleWejscia(nazwa="wspolnik_id", etykieta="Wspólnik", nieobowiazkowe=True),
             PoleWejscia(nazwa="powod", etykieta="Powód cofnięcia"),
         ),

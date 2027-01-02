@@ -1,4 +1,4 @@
-; Instalator Inno Setup: instalacja dla jednego użytkownika, bez uprawnień
+﻿; Instalator Inno Setup: instalacja dla jednego użytkownika, bez uprawnień
 ; administratora (PrivilegesRequired=lowest), program w
 ; %LOCALAPPDATA%\Programs\<NazwaAplikacji>.
 ;
@@ -11,7 +11,9 @@
 ;   Wydawca          nazwa wydawcy w programach zainstalowanych
 ;   Wersja           wersja programu (AppVersion)
 ;   NazwaPliku       początek nazwy pliku instalatora (bez polskich liter)
-;   PlikOkna         nazwa pliku wykonywalnego okna z rozszerzeniem
+;   PlikOkna         nazwa pliku wykonywalnego wyboru programu z rozszerzeniem
+;   PlikCli          nazwa pliku wykonywalnego CLI z rozszerzeniem (`strona-lokalna`
+;                    zamyka działającą stronę przed aktualizacją)
 ;   KatalogDist      katalog wyjściowy PyInstallera (zawartość trafia do {app})
 ;   KatalogWyjscia   gdzie zapisać instalator
 ;   ZmiennaConfig    nazwa zmiennej środowiskowej ze ścieżką configu; workflow
@@ -27,6 +29,11 @@
 ; wtedy, gdy zmiennej nie ma (createvalueifdoesntexist): wartość użytkownika
 ; zostaje przy instalacji i aktualizacji. Odinstalowanie jej nie usuwa, bo
 ; config i dane, na które wskazuje, też zostają.
+;
+; WebView2 i .NET: instalator dociąga WebView2 bootstrapperem dołączonym do
+; instalatora (`webview2\MicrosoftEdgeWebview2Setup.exe`, podpis sprawdza
+; workflow). Brak WebView2 albo .NET, także bez sieci, nie przerywa instalacji:
+; wtedy w %APPDATA%\eliczydlo\okno.toml zapisuje się tryb przeglądarki.
 
 #ifndef NazwaAplikacji
   #error Brak /DNazwaAplikacji=...
@@ -45,6 +52,9 @@
 #endif
 #ifndef PlikOkna
   #error Brak /DPlikOkna=...
+#endif
+#ifndef PlikCli
+  #error Brak /DPlikCli=...
 #endif
 #ifndef KatalogDist
   #error Brak /DKatalogDist=...
@@ -91,6 +101,9 @@ Name: "polish"; MessagesFile: "compiler:Languages\Polish.isl"
 [Files]
 Source: "{#KatalogDist}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+; Bootstrapper WebView2 z podpisem Microsoft Corporation; uruchamiany tylko przy braku WebView2.
+Source: "{#SourcePath}webview2\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
+
 ; Licencja programu i tekst licencji wskazanej w metadanych PySide6/Qt obok
 ; licencji zależności zebranych przy budowie (`licencje\zaleznosci.txt` leży
 ; w katalogu dist, więc dochodzi z wiersza wyżej).
@@ -112,5 +125,80 @@ Type: filesandordirs; Name: "{app}\_internal"
 Root: HKCU; Subkey: "Environment"; ValueType: string; ValueName: "{#ZmiennaConfig}"; ValueData: "{localappdata}\{#NazwaAplikacji}\config.toml"; Flags: createvalueifdoesntexist
 
 [Icons]
+; „eLiczydło” bez zmian: wybór programu, który dla starej firmy otwiera dotychczasowe okno.
 Name: "{autoprograms}\{#NazwaAplikacji}"; Filename: "{app}\{#PlikOkna}"
 Name: "{autodesktop}\{#NazwaAplikacji}"; Filename: "{app}\{#PlikOkna}"
+; Nowe księgi i tryb przeglądarki: nazwa skrótu bez dwukropka, bo Windows nie dopuszcza go w nazwie pliku.
+Name: "{autoprograms}\{#NazwaAplikacji} - nowe księgi"; Filename: "{app}\{#PlikOkna}"; Parameters: "--nowe-ksiegi"
+Name: "{autoprograms}\{#NazwaAplikacji} w przeglądarce"; Filename: "{app}\{#PlikOkna}"; Parameters: "--przegladarka"
+
+[Code]
+const
+  KluczWebView2 = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
+  WymaganeDotNet = 394802;
+  NieWersja = '0.0.0.0';
+
+function WebView2Jest(): Boolean;
+var
+  Wersja: String;
+begin
+  Result := False;
+  if RegQueryStringValue(HKEY_LOCAL_MACHINE, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\' + KluczWebView2, 'pv', Wersja) then
+    Result := (Wersja <> '') and (Wersja <> NieWersja);
+  if (not Result) and RegQueryStringValue(HKEY_CURRENT_USER, 'Software\Microsoft\EdgeUpdate\Clients\' + KluczWebView2, 'pv', Wersja) then
+    Result := (Wersja <> '') and (Wersja <> NieWersja);
+end;
+
+function DotNetJest(): Boolean;
+var
+  Wydanie: Cardinal;
+begin
+  Result := RegQueryDWordValue(HKEY_LOCAL_MACHINE, 'SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full', 'Release', Wydanie) and (Wydanie >= WymaganeDotNet);
+end;
+
+procedure ZapiszTrybPrzegladarki();
+var
+  Katalog, Plik: String;
+begin
+  // Plik istniejący zostaje: użytkownik mógł już wybrać widok sam.
+  Katalog := ExpandConstant('{userappdata}\eliczydlo');
+  Plik := Katalog + '\okno.toml';
+  if not FileExists(Plik) then
+  begin
+    ForceDirectories(Katalog);
+    SaveStringToFile(Plik, '[okno]' + #13#10 + 'tryb = "lokalny"' + #13#10 + 'widok = "przegladarka"' + #13#10, False);
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Kod: Integer;
+begin
+  Result := '';
+  // Działająca strona lokalna trzyma pliki bazy; bez jej zamknięcia podmiana plików byłaby niebezpieczna.
+  if FileExists(ExpandConstant('{localappdata}\eliczydlo-okno\strona.json')) then
+  begin
+    Kod := 0;
+    if not Exec(ExpandConstant('{app}\{#PlikCli}'), 'strona-lokalna --zakoncz-dzialajaca --czekaj 120', ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Kod) then
+      Result := 'Nie udało się zamknąć działającej strony eLiczydła. Zamknij program i uruchom instalator ponownie. Nic nie zostało zmienione.'
+    else if Kod <> 0 then
+      Result := 'Działającej strony eLiczydła nie udało się zamknąć (kod ' + IntToStr(Kod) + '). Zamknij program i uruchom instalator ponownie. Nic nie zostało zmienione.';
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Kod: Integer;
+begin
+  if CurStep = ssPostInstall then
+  begin
+    // Brak WebView2 albo .NET nie przerywa instalacji: bez sieci zostaje tryb przeglądarki.
+    if not WebView2Jest() then
+    begin
+      Kod := 0;
+      Exec(ExpandConstant('{tmp}\MicrosoftEdgeWebview2Setup.exe'), '/silent /install', '', SW_HIDE, ewWaitUntilTerminated, Kod);
+    end;
+    if (not WebView2Jest()) or (not DotNetJest()) then
+      ZapiszTrybPrzegladarki();
+  end;
+end;

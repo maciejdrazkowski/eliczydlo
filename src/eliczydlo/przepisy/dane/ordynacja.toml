@@ -1220,3 +1220,48 @@ odczytano_z = "DU/2023/2383"
 wartosc = "3"
 podstawy = [{ eli = "DU/1997/926", jednostka = "art. 14d § 1" }]
 
+# Pełnomocnictwa. Wzory od 1.10.2026: ogólne według DU/2026/1220, szczególne i do doręczeń według DU/2026/1275, oba w § 3.
+[[okres]]
+klucz = "ordynacja.wzory_pelnomocnictw_2026"
+nazwa = "Wzory pełnomocnictw i zawiadomień od 1.10.2026"
+gdzie_szukac = "DU/2026/1220 i DU/2026/1275 § 3: rozporządzenia wchodzą w życie 1.10.2026"
+
+[[okres.wersja]]
+od = 2026-10-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2026/1220", jednostka = "§ 3" }
+podstawy = [{ eli = "DU/2026/1220", jednostka = "§ 3" }, { eli = "DU/2026/1275", jednostka = "§ 3" }]
+
+[[tabela]]
+klucz = "ordynacja.wzor_pelnomocnictwa"
+nazwa = "Rodzaje pełnomocnictw i ich wzory od 1.10.2026"
+kolumny = {}
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "DU/2026/1220 § 1 pkt 1 (pełnomocnictwo ogólne) i DU/2026/1275 § 1 (szczególne, do doręczeń)"
+
+[[tabela.wersja]]
+od = 2026-10-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2026/1220", jednostka = "§ 3" }
+podstawy = [{ eli = "DU/2026/1220", jednostka = "§ 1 pkt 1" }, { eli = "DU/2026/1275", jednostka = "§ 1" }]
+wiersze = [
+  { kod = "ogolne", nazwa = "pełnomocnictwo ogólne (PPO-1)" },
+  { kod = "szczegolne", nazwa = "pełnomocnictwo szczególne (PPS-1)" },
+  { kod = "do_doreczen", nazwa = "pełnomocnictwo do doręczeń" },
+]
+
+# Adwokat, radca prawny albo doradca podatkowy, który wypowiedział pełnomocnictwo, działa jeszcze dwa tygodnie.
+[[termin]]
+klucz = "ordynacja.wypowiedzenie_zawodowe"
+nazwa = "Koniec dwóch tygodni działania pełnomocnika zawodowego po wypowiedzeniu"
+gdzie_szukac = "art. 138i § 3 ustawy Ordynacja podatkowa: dwa tygodnie od wypowiedzenia, chyba że mocodawca zwolni pełnomocnika"
+
+[[termin.wersja]]
+od = 2026-04-21
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/622"
+wzor = { typ = "po_tygodniach", liczba = 2 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1997/926", jednostka = "art. 138i § 3" }]
+

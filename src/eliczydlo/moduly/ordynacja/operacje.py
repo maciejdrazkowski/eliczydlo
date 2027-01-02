@@ -32,6 +32,8 @@ from eliczydlo.moduly.ordynacja.operacje_zaliczenie import OPERACJE_ZALICZENIA, 
 from eliczydlo.moduly.ordynacja.operacje_terminy import OPERACJE as OPERACJE_TERMINOW
 from eliczydlo.moduly.ordynacja.operacje_terminy import OperacjaTerminow
 from eliczydlo.moduly.ordynacja.operacje_koszt_rat import OPERACJE_KOSZT_RAT, OperacjaKosztRat
+from eliczydlo.moduly.ordynacja.operacje_umorzenie import OPERACJE_UMORZENIA, OperacjaUmorzenia
+from eliczydlo.moduly.ordynacja.operacje_pelnomocnictwo import OPERACJE_PELNOMOCNICTW, OperacjaPelnomocnictw
 from eliczydlo.moduly.ordynacja.operacje_ulgi import OPERACJE_ULGI, OperacjaUlgi
 from eliczydlo.moduly.ordynacja.operacje_wplata import OPERACJE_WPLATA, OperacjaWplaty, OperacjaZapisuWspolnika
 from eliczydlo.operacje.deklaracja import Operacja
@@ -63,7 +65,9 @@ OPERACJE: tuple[
     | Operacja[DaneWidelek, Obliczenie, Never, Never]
     | OperacjaSprawRocznych
     | OperacjaKalendarza
-    | OperacjaKosztRat,
+    | OperacjaKosztRat
+    | OperacjaPelnomocnictw
+    | OperacjaUmorzenia,
     ...,
 ] = (
     *OPERACJE_POSTEPOWANIA,
@@ -88,4 +92,6 @@ OPERACJE: tuple[
     *OPERACJE_INTERPRETACJI,
     *OPERACJE_KALENDARZA,
     *OPERACJE_KOSZT_RAT,
+    *OPERACJE_PELNOMOCNICTW,
+    *OPERACJE_UMORZENIA,
 )

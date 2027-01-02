@@ -1,0 +1,8 @@
+# Okno programu na Linuksie (pywebview 6.2.1 z PyPI, bez PyGObject). Skład z metadanych pywebview 6.2.1:
+# bez warunku platformy wymaga proxy_tools, bottle i typing_extensions; reszta to extras (gtk, cef, pyside).
+# PyGObject i WebKitGTK 4.1 daje system (python3-gi, gir1.2-webkit2-4.1), a venv okna widzi je przez
+# --system-site-packages. Instalator: src/packaging/linux/instaluj.sh.
+pywebview==6.2.1
+bottle==0.13.5
+proxy_tools==0.1.0
+typing_extensions==4.16.0

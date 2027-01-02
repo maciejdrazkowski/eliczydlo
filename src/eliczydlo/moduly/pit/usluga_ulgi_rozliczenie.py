@@ -1,4 +1,4 @@
-"""Rozliczenie ulg w zeznaniu roku: liczenie ulg z resztami i doliczeń, zapis odliczeń oraz cofnięcie rozliczenia roku."""
+"""Rozliczenie ulg roku: liczenie ulg z resztami i doliczeń, zapis odliczeń oraz cofnięcie rozliczenia roku."""
 
 from __future__ import annotations
 
@@ -39,8 +39,8 @@ from eliczydlo.moduly.pit.dane_ulgi_firmy import (
     ResztaUlgiZLat,
     TytulTerminala,
     WczesniejszeUlgi,
-    WydatekTermo,
     Wielkosc,
+    WydatekTermo,
     ZapisaneZgloszenie,
     Zgloszenie,
     ZgloszenieAsi,
@@ -107,20 +107,21 @@ _BRAK_ZAKONCZENIA = (
 
 KODY_ODMOW: tuple[str, ...] = (
     "pit.ulga_dochod_ujemny",
+    "pit.ulga_uzyta_pozniej",
+    "pit.ulga_zmiana_udzialu",
     "pit.ekspansja_brak_wzrostu",
     "pit.termo_brak_zakonczenia",
 )
 
-# Od 2026 r. warunek wzrostu przychodów sprawdza się dla zwiększenia przychodów. Kwoty, których okres skończył się wcześniej,
-# wchodzą bez sprawdzenia, bo użytkownik wpisuje je dopiero wtedy, gdy warunek był spełniony.
+# Warunek wzrostu obowiązuje od 2026 r. Okres, który skończył się wcześniej, wchodzi bez sprawdzenia.
 _OD_ROKU_WZROSTU = 2026
 # Koszty zwiększenia przychodów są od 2026 r. Od 2027 r. zostają same reszty (art. 6 ust. 1 DU/2026/1541).
 _OSTATNI_ROK_KOSZTOW_EKSPANSJI = 2026
 _POWOD_PONOWNEGO_ROZLICZENIA = "ponowne rozliczenie roku"
 _ZERO = Decimal(0)
 _GROSZ = Decimal("0.01")
-# Ulgi, które mają kwoty w `ulga_kwota`. Sponsoring nie ma reszty ani doliczenia, więc tu go nie ma.
-_ULGI_FIRMY: tuple[Ulga, ...] = tuple(ulga for rodzaj in RodzajUlgi if (ulga := ulga_kwoty(rodzaj)) is not None)
+# Ulgi, które mają kwoty w `ulga_kwota`. Sponsoring nie ma reszty ani doliczenia, więc go tu nie ma.
+_ULGI_FIRMY: tuple[Ulga, ...] = tuple(u for u in (ulga_kwoty(r) for r in RodzajUlgi) if u is not None)
 
 
 def _brak_wzrostu(rok_powstania: int) -> tuple[str, str, str]:
@@ -143,12 +144,29 @@ def _policz[D](k: Kontekst, rok: int, podatnik: PodatnikUlgi, wybor: Wybor[D], d
 
 
 def _udzial(podatnik: PodatnikUlgi, licznik: int | None, mianownik: int | None) -> tuple[int, int]:
-    # Udział wpisany w zgłoszeniu ma pierwszeństwo, a pusty bierze się z roku, gdy był jeden.
-    if licznik is not None and mianownik is not None:
-        return licznik, mianownik
-    if len(set(podatnik.udzialy)) != 1:
-        raise Odmowa(*_ZMIANA_UDZIALU, pole="udzial_licznik")
-    return podatnik.udzialy[0]
+    # Udział ze zgłoszenia został sprawdzony przy zapisie, więc tu zostaje tylko pusty udział, który bierze się z roku.
+    if licznik is None or mianownik is None:
+        if licznik is not None or mianownik is not None:
+            raise ValueError("Udział ma oba pola albo żadnego; zapis zgłoszenia tego nie przepuszcza.")
+        if len(set(podatnik.udzialy)) != 1:
+            raise Odmowa(*_ZMIANA_UDZIALU, pole="udzial_licznik")
+        return podatnik.udzialy[0]
+    return licznik, mianownik
+
+
+def _lata_zakonczenia(k: Kontekst, rok: int) -> int:
+    # Liczba lat na zakończenie przedsięwzięcia jest w przepisie, tak jak w `usluga_ulgi_firmy.stan_termo`.
+    return int(k.przepisy.wartosc("pit.termo_lata_zakonczenia", date(rok, 12, 31)).wartosc)
+
+
+def _stan_przedsiewziecia(
+    k: Kontekst, rok_liczenia: int, rok: int, podatnik: PodatnikUlgi
+) -> usluga_ulgi_firmy.StanTermo:
+    # Brak odpowiedzi po terminie to odmowa, bo bez niej nie wiadomo, czy ulga się należy.
+    stan = usluga_ulgi_firmy.stan_termo(k, date(rok_liczenia, 12, 31), rok, podatnik.osoba_id)
+    if stan is usluga_ulgi_firmy.StanTermo.BRAK_ODPOWIEDZI:
+        raise Odmowa(*_BRAK_ZAKONCZENIA, pole="rok")
+    return stan
 
 
 def _pusty(rodzaj: RodzajUlgi, rok: int) -> Zgloszenie:
@@ -169,9 +187,7 @@ def _pusty(rodzaj: RodzajUlgi, rok: int) -> Zgloszenie:
         case RodzajUlgi.TERMOMODERNIZACJA:
             return ZgloszenieTermo(rok=rok, wspolnik_id=None, wczesniejsze=WczesniejszeUlgi.NIE_BYLO, pozycje=())
         case RodzajUlgi.ZABYTKI:
-            return ZgloszenieZabytki(
-                rok=rok, wspolnik_id=None, dzien_zlozenia_zeznania=date(rok, 12, 31), pozycje=()
-            )
+            return ZgloszenieZabytki(rok=rok, wspolnik_id=None, dzien_zlozenia_zeznania=date(rok, 12, 31), pozycje=())
         case RodzajUlgi.ZWIEKSZENIE_PRZYCHODOW:
             return ZgloszenieEkspansja(
                 rok=rok,
@@ -183,7 +199,7 @@ def _pusty(rodzaj: RodzajUlgi, rok: int) -> Zgloszenie:
                 udzial_mianownik=None,
             )
         case RodzajUlgi.TERMINAL:
-            # Dzień początku ustawiony na początek roku, bo reguła go wymaga, a zero wydatków daje zero ulgi.
+            # Początek ustawiony na 1 stycznia, bo reguła go wymaga, a zero wydatków daje zero ulgi.
             return ZgloszenieTerminal(
                 rok=rok,
                 wspolnik_id=None,
@@ -218,21 +234,9 @@ def _pusty(rodzaj: RodzajUlgi, rok: int) -> Zgloszenie:
                 udzial_licznik=None,
                 udzial_mianownik=None,
             )
-        case RodzajUlgi.SPORT_KULTURA_NAUKA | RodzajUlgi.ASI:
-            # Te ulgi nie mają reszt, więc `liczenie_ulgi` nie pyta o zgłoszenie bez zgłoszenia.
-            raise ValueError(f"Ulga {rodzaj.value} nie ma zgłoszenia pustego.")
         case _:
+            # Sponsoring i ASI nie mają reszt, więc `liczenie_ulgi` nie pyta o zgłoszenie pusty.
             raise ValueError(f"Ulga {rodzaj.value} nie ma zgłoszenia pustego.")
-
-
-def _stan_przedsiewziecia(
-    k: Kontekst, rok_liczenia: int, rok: int, podatnik: PodatnikUlgi
-) -> usluga_ulgi_firmy.StanTermo:
-    # Brak odpowiedzi o zakończeniu po terminie to odmowa, bo bez niej nie wiadomo, czy ulga się należy.
-    stan = usluga_ulgi_firmy.stan_termo(k, date(rok_liczenia, 12, 31), rok, podatnik.osoba_id)
-    if stan is usluga_ulgi_firmy.StanTermo.BRAK_ODPOWIEDZI:
-        raise Odmowa(*_BRAK_ZAKONCZENIA, pole="rok")
-    return stan
 
 
 def _pozycje_termo(
@@ -247,6 +251,13 @@ def _pozycje_termo(
     return tuple(wynik)
 
 
+def _warunek_spelniony(ob: Obliczenie) -> bool:
+    wartosc = ob.ustalenie("warunek_spelniony").wartosc
+    if not isinstance(wartosc, bool):
+        raise ValueError("Reguła wzrostu nie podaje warunku jako prawdy albo fałszu.")
+    return wartosc
+
+
 def _warunek_wzrostu(k: Kontekst, rok_powstania: int, podatnik: PodatnikUlgi) -> bool:
     # Prawda, gdy reszta zostaje: warunek wzrostu spełniony albo jego okres skończył się przed 2026 r.
     if rok_powstania + 1 < _OD_ROKU_WZROSTU:
@@ -257,11 +268,11 @@ def _warunek_wzrostu(k: Kontekst, rok_powstania: int, podatnik: PodatnikUlgi) ->
     )
     if wiersz is None:
         raise Odmowa(*_brak_wzrostu(rok_powstania), pole="rok")
-    return _doliczenie_wzrostu(k, wiersz, podatnik).kwota("doliczenie").wartosc <= 0
+    return _warunek_spelniony(_doliczenie_wzrostu(k, wiersz, podatnik))
 
 
 def _reszty(k: Kontekst, rodzaj: RodzajUlgi, rok: int, podatnik: PodatnikUlgi) -> tuple[ResztaUlgi, ...]:
-    # Reszty bierze się z ulga_kwota bez wpisu z tego roku. ASI i ulgi bez reszty oddają pustą krotkę.
+    # Reszty bierze się z kwot sprzed roku. Sponsoring i ASI nie mają reszty.
     ulga = ulga_kwoty(rodzaj)
     if ulga is None or rodzaj is RodzajUlgi.ASI:
         return ()
@@ -309,19 +320,19 @@ def _zgloszenia_do_roku(
 
 
 def _doliczenie_pozycji(ob: Obliczenie, i: int) -> Decimal:
-    # Pozycja ze zwrotem ma kwotę `doliczenie.{i}`, a pozycja po terminie całą pozostałą kwotę `pozostalo.{i}`.
-    for klucz in (f"doliczenie.{i}", f"pozostalo.{i}"):
-        kwota = _kwota_opcjonalna(ob, klucz)
-        if kwota is not None:
-            return kwota
-    return _ZERO
+    # Zwrot w roku daje `doliczenie.{i}`. Po terminie reguła nie ma takiego klucza i dolicza całą `pozostalo.{i}`.
+    kwota = _kwota_opcjonalna(ob, f"doliczenie.{i}")
+    if kwota is not None:
+        return kwota
+    return ob.kwota(f"pozostalo.{i}").wartosc
 
 
 def _doliczenie_termo(k: Kontekst, rok: int, podatnik: PodatnikUlgi) -> Obliczenie | None:
     osoba_id = podatnik.osoba_id
     # Przedsięwzięcie, którego termin mija w tym roku, musi mieć odpowiedź w zgłoszeniu tego roku.
-    if baza.czynne_kwoty_ulgi(k.conn, Ulga.TERMOMODERNIZACJA.value, osoba_id, "rok_liczenia", rok - 3):
-        _stan_przedsiewziecia(k, rok - 3, rok, podatnik)
+    rok_przedsiewziecia = rok - _lata_zakonczenia(k, rok)
+    if baza.czynne_kwoty_ulgi(k.conn, Ulga.TERMOMODERNIZACJA.value, osoba_id, "rok_liczenia", rok_przedsiewziecia):
+        _stan_przedsiewziecia(k, rok_przedsiewziecia, rok, podatnik)
     zgloszenia = _zgloszenia_do_roku(k, Ulga.TERMOMODERNIZACJA, osoba_id, rok)
     if zgloszenia is None:
         return None
@@ -330,17 +341,18 @@ def _doliczenie_termo(k: Kontekst, rok: int, podatnik: PodatnikUlgi) -> Obliczen
         z = z_json(ZgloszenieDoliczeniaTermo, wiersz.tresc)
         pozycje: list[KwotyDoliczeniaTermo] = []
         for poz in z.pozycje:
-            kwoty = baza.czynne_kwoty_ulgi(k.conn, Ulga.TERMOMODERNIZACJA.value, osoba_id, "rok_liczenia",
-                                           poz.koniec_roku_pierwszego_wydatku.year)
+            koniec = poz.koniec_roku_pierwszego_wydatku
+            kwoty = baza.czynne_kwoty_ulgi(
+                k.conn, Ulga.TERMOMODERNIZACJA.value, osoba_id, "rok_liczenia", koniec.year
+            )
             odliczenia = _odliczenia_przed(k, kwoty, wiersz.rok)
             pozycje.append(
                 KwotyDoliczeniaTermo(
-                    koniec_roku_pierwszego_wydatku=poz.koniec_roku_pierwszego_wydatku,
+                    koniec_roku_pierwszego_wydatku=koniec,
                     zwrot_w_roku=poz.zwrot_w_roku,
                     dzien_zakonczenia=poz.dzien_zakonczenia,
                     odliczono=_suma(odliczenia),
-                    doliczono_wczesniej=poz.doliczono_poza_programem
-                    + wczesniej.get(poz.koniec_roku_pierwszego_wydatku, _ZERO),
+                    doliczono_wczesniej=poz.doliczono_poza_programem + wczesniej.get(koniec, _ZERO),
                     odliczenia=odliczenia,
                 )
             )
@@ -437,7 +449,7 @@ def _licz_zgloszenie(
     dochod_z: Decimal,
     reszty: tuple[ResztaUlgiZLat, ...],
 ) -> tuple[Obliczenie, tuple[int, ...]]:
-    # Reguła wynika z typu zgłoszenia. Zwraca obliczenie i rok liczenia każdej kwoty bieżącej.
+    # Reguła wynika z typu zgłoszenia. Zwraca obliczenie i rok liczenia każdej kwoty bieżącej, w kolejności `do_zapisu`.
     match z:
         case ZgloszeniePrototyp():
             licznik, mianownik = _udzial(podatnik, z.udzial_licznik, z.udzial_mianownik)
@@ -604,13 +616,25 @@ def _sprawdz_rodzaje(r: RozliczenieUlg) -> None:
         raise ValueError("Ta sama ulga dwa razy w rozliczeniu roku to błąd programu.")
 
 
-def _ulgi_do_sprawdzenia(k: Kontekst, r: RozliczenieUlg, osoba_id: int | None) -> tuple[Ulga, ...]:
-    # Ulga z pozycji i ulga z kwotami tego roku: obie zajmuje późniejszy rok, jeśli używa jej odliczenie.
-    ulgi = {ulga for p in r.pozycje if (ulga := ulga_kwoty(p.rodzaj)) is not None}
+def _ulgi_roku(k: Kontekst, rok: int, osoba_id: int | None, rodzaje: tuple[RodzajUlgi, ...]) -> tuple[Ulga, ...]:
+    # Ulgi, których dotyka rozliczenie roku: te z pozycji i te, które mają kwoty albo odliczenia w tym roku.
+    ulgi: set[Ulga] = set()
+    for rodzaj in rodzaje:
+        ulga = ulga_kwoty(rodzaj)
+        if ulga is not None:
+            ulgi.add(ulga)
     for ulga in _ULGI_FIRMY:
-        if baza.czynne_kwoty_ulgi(k.conn, ulga.value, osoba_id, "rok_powstania", r.rok):
+        if baza.czynne_kwoty_ulgi(k.conn, ulga.value, osoba_id, "rok_powstania", rok) or baza.odliczenia_ulgi_roku(
+            k.conn, ulga.value, rok, osoba_id
+        ):
             ulgi.add(ulga)
     return tuple(sorted(ulgi, key=lambda u: u.value))
+
+
+def _sprawdz_pozniejsze(k: Kontekst, ulgi: tuple[Ulga, ...], rok: int, osoba_id: int | None) -> None:
+    for ulga in ulgi:
+        if baza.uzyto_pozniej(k.conn, ulga.value, rok, osoba_id):
+            raise Odmowa(*_UZYTA_POZNIEJ, pole="rok")
 
 
 def _cofnij_roku(k: Kontekst, rok: int, osoba_id: int | None, powod: str) -> None:
@@ -633,6 +657,7 @@ def _zapisz_liczenie(k: Kontekst, rodzaj: RodzajUlgi, rok: int, osoba_id: int | 
                 continue
             # Dla termomodernizacji rok liczenia to rok pierwszego wydatku, dla pozostałych ulg rok zeznania.
             kwota_id = usluga_ulgi.zapisz_kwote_ulgi(k, ulga, rok, rok_liczenia, osoba_id, zapis)
+            # ASI nie ma reszty, więc jej odliczenie bieżące to `odliczenie`, a pozostałe ulgi biorą `odliczenie_roku.{j}`.
             klucz = "odliczenie" if rodzaj is RodzajUlgi.ASI else f"odliczenie_roku.{j}"
             odliczenie = _kwota_opcjonalna(ob, klucz)
             if odliczenie is not None and odliczenie > 0:
@@ -648,10 +673,10 @@ def zapisz_rozliczenie_ulg(k: Kontekst, r: RozliczenieUlg) -> tuple[KwotaUlgi, .
     _sprawdz_rodzaje(r)
     wymagaj_aktywnej(k.conn, "pit.zapisz_rozliczenie_ulg")
     podatnik = usluga_ulgi_firmy.podatnik_ulgi(k, r.rok, r.wspolnik_id)
-    for ulga in _ulgi_do_sprawdzenia(k, r, podatnik.osoba_id):
-        if baza.uzyto_pozniej(k.conn, ulga.value, r.rok, podatnik.osoba_id):
-            raise Odmowa(*_UZYTA_POZNIEJ, pole="rok")
-    _cofnij_roku(k, r.rok, podatnik.osoba_id, _POWOD_PONOWNEGO_ROZLICZENIA)
+    osoba_id = podatnik.osoba_id
+    rodzaje = tuple(p.rodzaj for p in r.pozycje)
+    _sprawdz_pozniejsze(k, _ulgi_roku(k, r.rok, osoba_id, rodzaje), r.rok, osoba_id)
+    _cofnij_roku(k, r.rok, osoba_id, _POWOD_PONOWNEGO_ROZLICZENIA)
     wyniki: list[KwotaUlgi] = []
     for pozycja in r.pozycje:
         liczenie = liczenie_ulgi(
@@ -660,16 +685,18 @@ def zapisz_rozliczenie_ulg(k: Kontekst, r: RozliczenieUlg) -> tuple[KwotaUlgi, .
         if liczenie is None:
             wyniki.append(KwotaUlgi(rodzaj=pozycja.rodzaj, odliczenie=_ZERO))
             continue
-        _zapisz_liczenie(k, pozycja.rodzaj, r.rok, podatnik.osoba_id, liczenie)
+        _zapisz_liczenie(k, pozycja.rodzaj, r.rok, osoba_id, liczenie)
         wyniki.append(KwotaUlgi(rodzaj=pozycja.rodzaj, odliczenie=liczenie.obliczenie.kwota("odliczenie").wartosc))
     return tuple(wyniki)
 
 
 def cofnij_rozliczenie_ulg(k: Kontekst, c: CofnijRozliczenieUlg) -> ZapisaneZgloszenie:
     podatnik = usluga_ulgi_firmy.podatnik_ulgi(k, c.rok, c.wspolnik_id)
+    osoba_id = podatnik.osoba_id
     with transakcja(k.conn):
         wymagaj_aktywnej(k.conn, "pit.ulgi_rozliczenie_cofnij")
-        _cofnij_roku(k, c.rok, podatnik.osoba_id, c.powod)
+        _sprawdz_pozniejsze(k, _ulgi_roku(k, c.rok, osoba_id, ()), c.rok, osoba_id)
+        _cofnij_roku(k, c.rok, osoba_id, c.powod)
     # Cofnięcie rozliczenia nie tworzy zgłoszenia, więc identyfikator zostaje zerem.
     return ZapisaneZgloszenie(
         0,

@@ -1560,6 +1560,117 @@ odczytano_z = "DU/2026/1263"
 wartosc = "6"
 podstawy = [{ eli = "DU/2004/535", jednostka = "art. 99 ust. 4b" }]
 
+# Sprzedaż wysyłkowa do UE (art. 22a, 130c-130d, 138a-138g): progi i terminy czytane z DU/2026/1263.
+[[fakt]]
+klucz = "vat.wsto_prog"
+nazwa = "Próg sprzedaży na odległość dla konsumentów z UE w złotych (WSTO)"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22a ust. 1 pkt 3 ustawy o VAT (42 000 zł, w euro 10 000)"
+
+[[fakt.wersja]]
+od = 2026-08-26
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "42000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 22a ust. 1 pkt 3" }]
+
+[[fakt.wersja]]
+od = 2027-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "42000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 22a ust. 1 pkt 3" }]
+
+[[fakt]]
+klucz = "vat.ioss_przesylka"
+nazwa = "Wartość przesyłki w IOSS, do której działa import, w euro"
+jednostka = "EUR"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 138a pkt 2 ustawy o VAT (150 euro)"
+
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "150"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 138a pkt 2" }]
+
+[[fakt]]
+klucz = "vat.wsto_wybor_lata"
+nazwa = "Liczba lat, przez które wybór miejsca dostawy WSTO wiąże"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22a ust. 5 ustawy o VAT (2 kolejne lata od pierwszej dostawy)"
+
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "2"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 22a ust. 5" }]
+
+# Deklaracja OSS za kwartał: do ostatniego dnia miesiąca po kwartale. Weekend nie przesuwa terminu (art. 130c ust. 3).
+[[termin]]
+klucz = "vat.oss_deklaracja"
+nazwa = "Termin deklaracji VAT OSS za kwartał"
+gdzie_szukac = "art. 130c ust. 2 i 3 ustawy o VAT (koniec miesiąca po kwartale)"
+
+[[termin.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = "ostatni" }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 130c ust. 2" }, { eli = "DU/2004/535", jednostka = "art. 130c ust. 3" }]
+
+# Deklaracja IOSS za miesiąc: do ostatniego dnia miesiąca po miesiącu. Weekend nie przesuwa terminu (art. 138g ust. 3).
+[[termin]]
+klucz = "vat.ioss_deklaracja"
+nazwa = "Termin deklaracji VAT IOSS za miesiąc"
+gdzie_szukac = "art. 138g ust. 2 i 3 ustawy o VAT (koniec miesiąca po miesiącu)"
+
+[[termin.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = "ostatni" }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 138g ust. 2" }, { eli = "DU/2004/535", jednostka = "art. 138g ust. 3" }]
+
+# Ewidencja transakcji OSS: 10 lat od końca roku dostaw.
+[[termin]]
+klucz = "vat.oss_ewidencja"
+nazwa = "Ostatni dzień przechowywania ewidencji OSS"
+gdzie_szukac = "art. 130d ust. 3 ustawy o VAT (10 lat od końca roku dostaw)"
+
+[[termin.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wzor = { typ = "data_roku", lat_po = 10, miesiac = 12, dzien = 31 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 130d ust. 3" }]
+
+# Zawiadomienie o wyborze miejsca dostawy WSTO: do 10. dnia miesiąca po miesiącu wyboru.
+[[termin]]
+klucz = "vat.wsto_zawiadomienie"
+nazwa = "Termin zawiadomienia o wyborze miejsca dostawy WSTO"
+gdzie_szukac = "art. 22a ust. 3 ustawy o VAT (10. dzień miesiąca po miesiącu wyboru)"
+
+[[termin.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 10 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 22a ust. 3" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
 [[fakt]]
 klucz = "vat.kwartal_minimum"
 nazwa = "Liczba kwartałów rozliczanych kwartalnie, po których można wrócić do miesięcy"

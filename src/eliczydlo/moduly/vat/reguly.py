@@ -13,6 +13,7 @@ from eliczydlo.moduly.vat import (
     reguly_oznaczenia,
     reguly_pojazd,
     reguly_przekazanie,
+    reguly_procedury,
     reguly_sme,
     reguly_przelew,
     reguly_przeliczenie,
@@ -39,6 +40,7 @@ WYBORY = (
     *reguly_pojazd.WYBORY,
     *reguly_przekazanie.WYBORY,
     *reguly_sme.WYBORY,
+    *reguly_procedury.WYBORY,
     *reguly_stan_ue.WYBORY,
 )
 KODY_ODMOW: tuple[str, ...] = (
@@ -57,5 +59,6 @@ KODY_ODMOW: tuple[str, ...] = (
     *reguly_pojazd.KODY_ODMOW,
     *reguly_przekazanie.KODY_ODMOW,
     *reguly_sme.KODY_ODMOW,
+    *reguly_procedury.KODY_ODMOW,
     *reguly_stan_ue.KODY_ODMOW,
 )

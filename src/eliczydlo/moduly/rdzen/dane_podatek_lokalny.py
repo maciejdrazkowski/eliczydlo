@@ -1,6 +1,6 @@
 """Kształty podatków lokalnych: wpis za rok w gminie, raty, zapłaty i koniec obowiązku.
 
-Wpis jest kartoteką. Zmienia się w nim tylko `wycofano`, a zmiana raty idzie przez cofnięcie i nowe raty.
+Wpis nie jest kasowany. Poprawa zmienia jego dokument, gminę i kwotę, a raty idą przez cofnięcie i nowe raty.
 """
 
 from __future__ import annotations

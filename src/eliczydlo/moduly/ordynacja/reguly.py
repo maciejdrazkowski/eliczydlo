@@ -8,6 +8,7 @@ from eliczydlo.moduly.ordynacja.dane_korekta import DaneKorekty81b
 from eliczydlo.moduly.ordynacja.dane_kontrola_kas import DaneKorektyKas
 from eliczydlo.moduly.ordynacja.dane_czynny_zal import DaneCzynnegoZalu, DaneProguKks, DaneWidelek
 from eliczydlo.moduly.ordynacja.dane_decyzja import DanePodzialuRaty
+from eliczydlo.moduly.ordynacja.dane_pelnomocnictwo import DanePelnomocnictwa, DaneZakonczenia
 from eliczydlo.moduly.ordynacja.dane_raty import DaneRaty
 from eliczydlo.moduly.ordynacja.dane_handlowe import DaneOdsetekHandlowych, DaneRekompensaty
 from eliczydlo.moduly.ordynacja.dane_ulgi import DaneProlongacyjnej, DaneRodzajuStawki, DaneUmorzenia
@@ -44,6 +45,8 @@ from eliczydlo.moduly.ordynacja.reguly_e_us import WYBORY_E_US
 from eliczydlo.moduly.ordynacja.reguly_handlowe import ODSETKI_HANDLOWE, REKOMPENSATA_HANDLOWA
 from eliczydlo.moduly.ordynacja.reguly_interpretacja import KODY_ODMOW as KODY_ODMOW_INTERPRETACJA
 from eliczydlo.moduly.ordynacja.reguly_interpretacja import WYBORY_INTERPRETACJA
+from eliczydlo.moduly.ordynacja.reguly_pelnomocnictwo import KODY_ODMOW as KODY_ODMOW_PELNOMOCNICTWO
+from eliczydlo.moduly.ordynacja.reguly_pelnomocnictwo import WYBORY_PELNOMOCNICTWA
 from eliczydlo.moduly.ordynacja.usluga_interpretacja import KODY_ODMOW as KODY_ODMOW_USLUGA_INTERPRETACJA
 from eliczydlo.moduly.ordynacja.usluga_raty import KODY_ODMOW as KODY_ODMOW_RATY
 from eliczydlo.moduly.ordynacja.reguly_nadplata import KODY_ODMOW as KODY_ODMOW_NADPLATA
@@ -115,7 +118,9 @@ WYBORY: tuple[
     | Wybor[DaneKorektyOrganu]
     | Wybor[DaneZadaniaJpk]
     | Wybor[PlanRat]
-    | Wybor[DaneDziennegoKosztu],
+    | Wybor[DaneDziennegoKosztu]
+    | Wybor[DanePelnomocnictwa]
+    | Wybor[DaneZakonczenia],
     ...
 ] = (
     ODSETKI_USTAWOWE,
@@ -144,6 +149,7 @@ WYBORY: tuple[
     *WYBORY_CZYNNY_ZAL,
     *WYBORY_INTERPRETACJA,
     *WYBORY_E_US,
+    *WYBORY_PELNOMOCNICTWA,
 )
 
 KODY_ODMOW: tuple[str, ...] = (
@@ -166,6 +172,7 @@ KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_KALENDARZ,
     *KODY_ODMOW_E_US,
     *KODY_ODMOW_RATY,
+    *KODY_ODMOW_PELNOMOCNICTWO,
     *KODY_ODMOW_KOSZT_RAT,
     *KODY_ODMOW_USLUGA_KOSZT_RAT,
 )

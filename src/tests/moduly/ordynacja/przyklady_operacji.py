@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from tests.moduly.ordynacja.przyklady_operacji_interpretacje import PRZYKLADY as PRZYKLADY_INTERPRETACJI
 from tests.moduly.ordynacja.przyklady_operacji_odsetki import PRZYKLADY as PRZYKLADY_ODSETEK
+from tests.moduly.ordynacja.przyklady_operacji_pelnomocnictwa import PRZYKLADY as PRZYKLADY_PELNOMOCNICTW
 from tests.moduly.ordynacja.przyklady_operacji_pisma import PRZYKLADY as PRZYKLADY_PISM
 from tests.moduly.ordynacja.przyklady_operacji_postepowania import PRZYKLADY as PRZYKLADY_POSTEPOWAN
 from tests.moduly.ordynacja.przyklady_operacji_terminy import PRZYKLADY as PRZYKLADY_TERMINOW
@@ -20,4 +21,5 @@ PRZYKLADY: tuple[PrzykladOperacji, ...] = (
     + PRZYKLADY_TERMINOW
     + PRZYKLADY_WPLAT
     + PRZYKLADY_INTERPRETACJI
+    + PRZYKLADY_PELNOMOCNICTW
 )

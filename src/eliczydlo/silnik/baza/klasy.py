@@ -628,6 +628,8 @@ TABELE: dict[str, OpisTabeli] = {
     "decyzja_organu_wplata": OpisTabeli(Klasa.ZAPIS, "ordynacja"),
     # Podział wpłaty raty ZUS_DRA na składki. Storno idzie przez usługę raty razem z wpłatą, więc zapis nie ma pozycji.
     "decyzja_organu_wplata_skladka": OpisTabeli(Klasa.ZAPIS, "ordynacja"),
+    # Umorzenie zaległości. Wycofanie ustawia `wycofano`, wiersz zostaje, a czynnych umorzeń na okres może być kilka.
+    "umorzenie_zaleglosci": OpisTabeli(Klasa.KARTOTEKA, "ordynacja"),
     # Rata decyzji albo podatku lokalnego. Cofnięcie dopisuje wiersz z `cofa_id`, a rata nie zmienia się po zapisie.
     "rata": OpisTabeli(
         Klasa.DECYZJA,

@@ -1,0 +1,10 @@
+# Okno Windows (extras `okno`): pywebview z pythonnet i clr-loader, żeby okno działało na WebView2.
+# Wersje zebrane z instalacji na windows-2025 (pip w biegu okna). Baza i Qt są w requirements.lock
+# i requirements-gui.lock, więc ten plik dokłada tylko to, czego okno Windows potrzebuje.
+#   pip install -r requirements-okno-windows.lock
+-r requirements.lock
+bottle==0.13.5
+clr-loader==0.3.1
+proxy-tools==0.1.0
+pythonnet==3.2.1
+pywebview==6.2.1
