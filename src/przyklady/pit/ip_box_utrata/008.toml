@@ -1,4 +1,4 @@
-opis = "Rok 31.12.2025, jeden rok utraty: kwalifikowany dochód 1 000 zł z podstawy 1 000 zł i podatek 50 zł, czyli do doliczenia 1 000 zł i odliczenia 50 zł."
+opis = "Rok utraty 31.12.2025: z roku 2024 kwalifikowany dochód 1 000 zł z podstawy 1 000 zł i podatek 50 zł, czyli do doliczenia 1 000 zł i odliczenia 50 zł."
 na_dzien = 2025-12-31
 
 [cechy]
@@ -9,7 +9,7 @@ vat = "CZYNNY"
 
 [dane]
 lata = [
-  { rok = "2025", kwalifikowany = "1000.00", podstawa_surowa = "1000.00", podatek = "50.00" },
+  { rok = "2024", kwalifikowany = "1000.00", podstawa_surowa = "1000.00", podatek = "50.00" },
 ]
 
 [[podstawa]]
@@ -32,30 +32,30 @@ wynik = "1000.00"
 podstawy = [1]
 
 [[rachunek]]
-krok = "czesc_2025"
+krok = "czesc_2024"
 dzialanie = "iloraz"
 z = ["dane.lata.0.kwalifikowany", "dane.lata.0.podstawa_surowa"]
 wynik = "1"
 podstawy = [1]
 
 [[rachunek]]
-krok = "podatek_czesci_2025"
+krok = "podatek_czesci_2024"
 dzialanie = "iloczyn"
-z = ["dane.lata.0.podatek", "krok.czesc_2025"]
+z = ["dane.lata.0.podatek", "krok.czesc_2024"]
 wynik = "50.00"
 podstawy = [1]
 
 [[rachunek]]
-krok = "podatek_2025"
+krok = "podatek_2024"
 dzialanie = "mniejsza"
-z = ["krok.podatek_czesci_2025", "dane.lata.0.podatek"]
+z = ["krok.podatek_czesci_2024", "dane.lata.0.podatek"]
 wynik = "50.00"
 podstawy = [1]
 
 [[rachunek]]
 krok = "podatki_lat"
 dzialanie = "suma"
-z = ["krok.podatek_2025"]
+z = ["krok.podatek_2024"]
 wynik = "50.00"
 podstawy = [1]
 
@@ -71,20 +71,5 @@ dochod_do_doliczenia = "1000.00"
 podatek_do_odliczenia = "50.00"
 
 [autor]
-sesja = "330-E39-PitBR"
+sesja = "602-R3-PitPrzyklady"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B31"
-dzien = 2027-01-02
-skrot = "7348a2f9ceb51ed686a2d8c0ea25bfd97b8b641c2cce9cfc186d0ccb939b0b8b"
-podstawy = ["DU/1991/350 art. 30ca ust. 13 (w zw. z ust. 12)"]
-rachunek = "Lata od zgłoszenia: 2025: kwalifikowany 1000.00, podatek 50.00. Do doliczenia w roku utraty = suma kwalifikowanych 1000.00; odlicza się podatek zapłacony 50.00."
-
-[sprawdzenie.wynik]
-"dochod_do_doliczenia" = "1000.00"
-"podatek_do_odliczenia" = "50.00"
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 30ca ust. 13. Tylko drugi rachunek podaje: DU/1991/350 art. 30ca ust. 13 (w zw. z ust. 12)."

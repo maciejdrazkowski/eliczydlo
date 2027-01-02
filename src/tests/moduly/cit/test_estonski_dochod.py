@@ -200,11 +200,11 @@ ZMIANA_WARTOSCI_PRZYKLADY = [
         DaneZmianyWartosci(
             skladniki=(
                 WartoscSkladnika(rynkowa=Decimal("100"), podatkowa=Decimal("60")),
-                WartoscSkladnika(rynkowa=Decimal("50"), podatkowa=Decimal("70")),
+                WartoscSkladnika(rynkowa=Decimal("50"), podatkowa=Decimal("30")),
             ),
         ),
         NA_31_12_2027,
-        Decimal("40"),
+        Decimal("60"),
         id="001",
     ),
     pytest.param(
@@ -303,6 +303,35 @@ def test_wydatek_niezwiazany_dochod(dane: DaneWydatku, na_dzien: date, oczekiwan
 @pytest.mark.parametrize(("dane", "na_dzien", "oczekiwany"), ZMIANA_WARTOSCI_PRZYKLADY)
 def test_zmiana_wartosci_dochod(dane: DaneZmianyWartosci, na_dzien: date, oczekiwany: Decimal) -> None:
     assert _dochod(WYBOR_ZMIANA, dane, na_dzien) == oczekiwany
+
+
+def test_zmiana_wartosci_ujemna_roznica_dodaje_uwage_o_dwoch_odczytach() -> None:
+    # Składnik 2 ma podatkową 70 ponad rynkową 50: dchód po składniku to 40, a odczyt łączny może dać mniej.
+    dane = DaneZmianyWartosci(
+        skladniki=(
+            WartoscSkladnika(rynkowa=Decimal("100"), podatkowa=Decimal("60")),
+            WartoscSkladnika(rynkowa=Decimal("50"), podatkowa=Decimal("70")),
+        ),
+    )
+    obliczenie = policz(
+        WYBOR_ZMIANA, dane, cechy=SPOLKA_ESTONSKA, na_dzien=NA_31_12_2027, przepisy=wczytaj_przepisy(),
+    )
+    assert obliczenie.kwota("dochod").wartosc == Decimal("40")
+    assert "uwaga" in {ustalenie.klucz for ustalenie in obliczenie.ustalenia}
+
+
+def test_zmiana_wartosci_bez_ujemnej_roznicy_nie_ma_uwagi() -> None:
+    dane = DaneZmianyWartosci(
+        skladniki=(
+            WartoscSkladnika(rynkowa=Decimal("100"), podatkowa=Decimal("60")),
+            WartoscSkladnika(rynkowa=Decimal("50"), podatkowa=Decimal("30")),
+        ),
+    )
+    obliczenie = policz(
+        WYBOR_ZMIANA, dane, cechy=SPOLKA_ESTONSKA, na_dzien=NA_31_12_2027, przepisy=wczytaj_przepisy(),
+    )
+    assert obliczenie.kwota("dochod").wartosc == Decimal("60")
+    assert "uwaga" not in {ustalenie.klucz for ustalenie in obliczenie.ustalenia}
 
 
 @pytest.mark.parametrize(("dane", "na_dzien", "oczekiwany"), NIEUJAWNIONE_PRZYKLADY)

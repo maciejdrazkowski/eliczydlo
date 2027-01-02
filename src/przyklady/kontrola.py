@@ -556,11 +556,20 @@ def braki_wrazliwosci[D](
 
     Zmiana idzie o jednostkę: setną dla ułamka, jeden dla reszty. Przykład liczy się tylko,
     gdy przechodzi przed zmianą, bo wtedy to zmiana go wywraca, a nie zły przykład.
+    Tabela bez kolumn nie ma wartości do przesunięcia, więc sprawdza ją `_brak_tabel_bez_kolumn`.
     """
-    sledzone = PrzepisySledzone(przepisy)
-    bazowe = {p.id: sprawdz_wynik(p, wybor, sledzone) for p in przyklady}
-    braki: list[str] = []
-    for klucz in _klucze_wrazliwosci(przyklady, sledzone):
+    bazowe: dict[str, tuple[str, ...]] = {}
+    czytane: dict[str, frozenset[str]] = {}
+    odczyty: list[tuple[str, date]] = []
+    for p in przyklady:
+        sledzone = PrzepisySledzone(przepisy)
+        bazowe[p.id] = sprawdz_wynik(p, wybor, sledzone)
+        czytane[p.id] = frozenset(klucz for klucz, _ in sledzone.odczyty)
+        odczyty.extend(sledzone.odczyty)
+    tabele = tuple(dict.fromkeys(klucz for klucz, dzien in odczyty if _bez_kolumn(przepisy, klucz, dzien)))
+    braki: list[str] = list(_brak_tabel_bez_kolumn(wybor, przyklady, czytane, bazowe, tabele))
+    klucze = tuple(dict.fromkeys(klucz for klucz, _ in odczyty))
+    for klucz in _klucze_wrazliwosci(przyklady, klucze, tabele):
         brak_kierunkow = [
             _KIERUNEK_NAZWA[kierunek]
             for kierunek in _KIERUNKI
@@ -574,15 +583,57 @@ def braki_wrazliwosci[D](
     return tuple(braki)
 
 
-def _klucze_wrazliwosci(przyklady: tuple[Przyklad, ...], sledzone: PrzepisySledzone) -> tuple[str, ...]:
+def _klucze_wrazliwosci(
+    przyklady: tuple[Przyklad, ...], klucze: tuple[str, ...], tabele: tuple[str, ...]
+) -> tuple[str, ...]:
     """Klucze, które zmienia się przy wrażliwości: zwykły klucz albo komórka tabeli, której używa przykład.
 
     Tabelę czytaną jako całość zmienia się przez jej komórki, więc sama nie jest kluczem zmiany.
+    Tabela bez kolumn nie ma komórek, więc też nie jest kluczem, a sprawdza ją `_brak_tabel_bez_kolumn`.
     Komórki są w faktach przykładów, bo fakty wymagają każdego klucza, który reguła czyta.
     """
     komorki = tuple(dict.fromkeys(f.klucz for p in przyklady for f in p.fakty if "/" in f.klucz))
-    zwykle = (k for k, _ in sledzone.odczyty if not any(c.startswith(f"{k}/") for c in komorki))
+    zwykle = (k for k in klucze if k not in tabele and not any(c.startswith(f"{k}/") for c in komorki))
     return (*dict.fromkeys(zwykle), *komorki)
+
+
+def _bez_kolumn(przepisy: Przepisy, klucz: str, dzien: date) -> bool:
+    # Klucz z ukośnikiem to komórka, a klucz bez tabeli to KeyError. Wiersz tabeli z kolumnami ma wartości.
+    if "/" in klucz:
+        return False
+    try:
+        tabela = przepisy.tabela(klucz, dzien)
+    except (KeyError, ValueError, Odmowa):
+        return False
+    return not any(wiersz.wartosci for wiersz in tabela.wiersze)
+
+
+# Tabele bez kolumn, których reguła nie odrzuca kodem spoza tabeli. Kod bierze z wyliczenia, które test zgodności
+# trzyma w tabeli, więc brak kodu kończy się wyjątkiem KeyError, a nie odmową przebiegu.
+TABELY_BEZ_KODU_SPOZA = frozenset({"vat.wylaczenia_zwolnienia"})
+
+
+def _brak_tabel_bez_kolumn[D](
+    wybor: Wybor[D],
+    przyklady: tuple[Przyklad, ...],
+    czytane: Mapping[str, frozenset[str]],
+    bazowe: Mapping[str, tuple[str, ...]],
+    tabele: tuple[str, ...],
+) -> list[str]:
+    """Wrażliwość tabeli bez kolumn z przebiegu: przykład z kodem w tabeli i przykład z kodem spoza niej.
+
+    Tabela bez kolumn nie ma wartości do przesunięcia. Przykład z kodem w tabeli czyta ją i przechodzi bez
+    odmowy. Przykład z kodem spoza tabeli czyta ją i kończy się odmową, bo reguła odrzuca nieznany kod. Liczy
+    się tylko przykład, który przechodzi przed zmianą kodu, czyli zgodny ze swoim zapisem.
+    """
+    braki: list[str] = []
+    for tabela in tabele:
+        zgodne = [p for p in przyklady if tabela in czytane[p.id] and bazowe[p.id] == ()]
+        if not any(p.oczekiwane.odmowa is None for p in zgodne):
+            braki.append(f"{wybor.klucz}: {tabela}: brak przykładu z kodem, który jest w tabeli")
+        if tabela not in TABELY_BEZ_KODU_SPOZA and not any(p.oczekiwane.odmowa is not None for p in zgodne):
+            braki.append(f"{wybor.klucz}: {tabela}: brak przykładu z kodem, którego nie ma w tabeli")
+    return braki
 
 
 def _wywraca[D](
@@ -739,18 +790,17 @@ def _rowne_poza_datami(a: Przyklad, b: Przyklad) -> bool:
 
 
 def _bez_dat(dane: Mapping[str, WartoscDanej]) -> dict[str, WartoscDanej]:
-    wynik: dict[str, WartoscDanej] = {}
-    for klucz, wartosc in dane.items():
-        if isinstance(wartosc, date):
-            continue
-        if isinstance(wartosc, tuple):
-            # Daty w liście to pola typu data, więc wypadają tak samo jak w polach bez listy.
-            wynik[klucz] = tuple(
-                _bez_dat(w) if isinstance(w, Mapping) else w for w in wartosc if not isinstance(w, date)
-            )
-        else:
-            wynik[klucz] = wartosc
-    return wynik
+    # Daty wypadają na każdym poziomie, także w tabeli zagnieżdżonej w polu (np. `miesiac`) i w liście tabel.
+    return {klucz: _bez_dat_wartosci(wartosc) for klucz, wartosc in dane.items() if not isinstance(wartosc, date)}
+
+
+def _bez_dat_wartosci(wartosc: WartoscDanej) -> WartoscDanej:
+    if isinstance(wartosc, Mapping):
+        return _bez_dat(wartosc)
+    if isinstance(wartosc, tuple):
+        # Daty w liście to pola typu data, więc wypadają tak samo jak w polach bez listy.
+        return tuple(_bez_dat_wartosci(w) for w in wartosc if not isinstance(w, date))
+    return wartosc
 
 
 def _brak_zaokraglen[D](

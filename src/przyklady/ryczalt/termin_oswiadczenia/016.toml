@@ -1,0 +1,43 @@
+opis = "Spółka cywilna z opodatkowaniem u wspólników: oświadczenie o ryczałcie składa wspólnik, więc program odmawia przy spółce."
+na_dzien = 2027-01-15
+
+[cechy]
+forma = "SPOLKA_CYWILNA"
+ksiega = "EWIDENCJA_RYCZALTU"
+opodatkowanie = "U_WSPOLNIKOW"
+vat = "ZWOLNIONY"
+
+[dane]
+rodzaj = "RYCZALT"
+pierwszy_przychod = 2027-01-15
+rozpoczyna = true
+zlozono = 2027-02-21
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Odmowa przychodzi przed wyborem terminu, więc rodzaj oświadczenia nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "pierwszy_przychod"
+powod = "Odmowa przychodzi przed wyborem terminu, więc pierwszy przychód nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "rozpoczyna"
+powod = "Odmowa przychodzi przed wyborem terminu, więc rozpoczęcie działalności nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "zlozono"
+powod = "Odmowa przychodzi przed wyborem terminu, więc data złożenia nie wchodzi do rachunku."
+podstawy = []
+
+[odmowa]
+kod = "ryczalt.u_wspolnika"
+z = []
+podstawy = []
+
+[autor]
+sesja = "618-618-G11-RyczOpis"
+dzien = 2027-01-02

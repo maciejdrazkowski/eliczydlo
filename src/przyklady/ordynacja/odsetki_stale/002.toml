@@ -1,0 +1,130 @@
+opis = "Należność 5 000 zł, stała stopa 8 %, 28 dni opóźnienia w lutym 2026: odsetki 30,68 zł."
+na_dzien = 2026-02-28
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+kwota = "5000"
+stopa = "0.08"
+okres = { od = 2026-02-01, do = 2026-02-28 }
+
+[[podstawa]]
+eli = "DU/1964/93"
+jednostka = "art. 481 § 1"
+cytat = "Jeżeli dłużnik opóźnia się ze spełnieniem świadczenia pieniężnego, wierzyciel może żądać odsetek za czas opóźnienia"
+
+[[rachunek]]
+krok = "stopa"
+dzialanie = "przyjmij"
+z = ["dane.stopa"]
+wynik = "0.08"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dlug.1"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "5000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dni.1.2026.1"
+dzialanie = "dni"
+z = ["dane.okres.od", "dane.okres.do"]
+wynik = "28"
+podstawy = []
+
+[[rachunek]]
+krok = "licznik.1.2026.1"
+dzialanie = "iloczyn"
+z = ["krok.dlug.1", "krok.stopa", "krok.dni.1.2026.1"]
+wynik = "11200.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "licznik.2026"
+dzialanie = "suma"
+z = ["krok.licznik.1.2026.1"]
+wynik = "11200.00"
+podstawy = []
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.okres.od"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "minus_jeden"
+dzialanie = "roznica"
+z = ["krok.zero", "krok.jeden"]
+wynik = "-1"
+podstawy = []
+
+[[rachunek]]
+krok = "koniec_roku.2026"
+dzialanie = "koniec_roku"
+z = ["dane.okres.od"]
+wynik = 2026-12-31
+podstawy = []
+
+[[rachunek]]
+krok = "koniec_poprzedni.2026"
+dzialanie = "przesun:LATA"
+z = ["krok.koniec_roku.2026", "krok.minus_jeden"]
+wynik = 2025-12-31
+podstawy = []
+
+[[rachunek]]
+krok = "poczatek_roku.2026"
+dzialanie = "przesun:DNI"
+z = ["krok.koniec_poprzedni.2026", "krok.jeden"]
+wynik = 2026-01-01
+podstawy = []
+
+[[rachunek]]
+krok = "dni_roku.2026"
+dzialanie = "dni"
+z = ["krok.poczatek_roku.2026", "krok.koniec_roku.2026"]
+wynik = "365"
+podstawy = []
+
+[[rachunek]]
+krok = "czesc.2026"
+dzialanie = "iloraz"
+z = ["krok.licznik.2026", "krok.dni_roku.2026"]
+wynik = "30.68493150684931506849315068"
+podstawy = []
+
+[[rachunek]]
+krok = "odsetki_surowe"
+dzialanie = "suma"
+z = ["krok.czesc.2026"]
+wynik = "30.68493150684931506849315068"
+podstawy = [1]
+
+[[rachunek]]
+krok = "odsetki"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.odsetki_surowe"]
+wynik = "30.68"
+podstawy = []
+
+[wynik]
+odsetki = "30.68"
+
+[autor]
+sesja = "556-G2-OrdB"
+dzien = 2027-01-02

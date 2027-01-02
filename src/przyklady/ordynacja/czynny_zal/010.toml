@@ -1,4 +1,4 @@
-opis = "8-07: zawiadomienie przez konto e-US do organu innego niż finansowy."
+opis = "8-07: zawiadomienie przez konto e-US do organu innego niż finansowy; odmowa wskazuje pole forma, bo użytkownik zmienia sposób złożenia, a nie rodzaj organu."
 na_dzien = 2026-03-10
 
 [cechy]
@@ -101,5 +101,5 @@ z = ["dane.forma", "dane.organ_finansowy"]
 podstawy = [1]
 
 [autor]
-sesja = "324-E35-OrdC"
+sesja = "606-R5-OrdPrzyklady"
 dzien = 2027-01-02

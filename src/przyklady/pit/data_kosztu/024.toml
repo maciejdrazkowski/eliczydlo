@@ -1,5 +1,5 @@
-opis = "Koszt pośredni 3650 zł za okres 1.07.2026–30.06.2027, dowód 10.01.2027, rok pytany 2026: koszt potrącony w 2027, więc w 2026 zero."
-na_dzien = 2027-01-10
+opis = "Koszt pośredni 7310 zł za okres 1.07.2026–30.06.2028, poniesiony 10.12.2026, rok pytany 2029: rok leży po końcu okresu, więc koszt w tym roku wynosi zero."
+na_dzien = 2026-12-10
 brak = ["rok_przychodu", "data_zamkniecia", "data_zbycia_inwestycji"]
 
 [cechy]
@@ -10,21 +10,21 @@ vat = "CZYNNY"
 
 [dane]
 rodzaj = "POSREDNI"
-kwota = "3650.00"
+kwota = "7310.00"
 w_celu_przychodu = true
-rok = "2026"
+rok = "2029"
 rozliczenie_memorialowe = true
-okres = { od = 2026-07-01, do = 2027-06-30 }
+okres = { od = 2026-07-01, do = 2028-06-30 }
 
 [[pominiete]]
 pole = "rodzaj"
-powod = "rodzaj wybiera gałąź okresu; okres kończy się w roku poniesienia, więc koszt idzie w całości"
+powod = "rodzaj wybiera gałąź okresu, której kroki zapisano niżej"
 podstawy = []
 
 [[pominiete]]
 pole = "okres"
-powod = "okres kończy się w roku poniesienia, więc koszt potrąca się w tym roku w całości"
-podstawy = [1]
+powod = "rok pytany leży po końcu okresu, więc źdna część okresu w nim nie przypada i dni okresu nie wchodzą do rachunku"
+podstawy = [2]
 
 [[pominiete]]
 pole = "rok"
@@ -35,6 +35,11 @@ podstawy = [1]
 eli = "DU/1991/350"
 jednostka = "art. 22 ust. 5c"
 cytat = "są potrącalne w dacie ich poniesienia."
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22 ust. 5c"
+cytat = "w takim przypadku stanowią koszty uzyskania przychodów proporcjonalnie do długości okresu, którego dotyczą."
 
 [[rachunek]]
 krok = "w_celu"
@@ -54,7 +59,7 @@ podstawy = [1]
 krok = "kwota"
 dzialanie = "przyjmij"
 z = ["dane.kwota"]
-wynik = "3650.00"
+wynik = "7310.00"
 podstawy = []
 
 [[rachunek]]
@@ -68,7 +73,7 @@ podstawy = [1]
 krok = "data_poniesienia"
 dzialanie = "ustal"
 z = ["na_dzien"]
-wynik = 2027-01-10
+wynik = 2026-12-10
 podstawy = [1]
 
 [[rachunek]]
@@ -76,15 +81,15 @@ krok = "koszt_roku"
 dzialanie = "zero"
 z = ["krok.kwota"]
 wynik = "0"
-podstawy = [1]
+podstawy = [2]
 
 [wynik]
 koszt_roku = "0.00"
 
 [ustalenia]
 jest_kosztem = true
-data_poniesienia = 2027-01-10
+data_poniesienia = 2026-12-10
 
 [autor]
-sesja = "262-E10-Pit-Daty"
+sesja = "602-R3-PitPrzyklady"
 dzien = 2027-01-02

@@ -12,3 +12,8 @@ prowadzone_programem = "czy księgi albo dokumenty są prowadzone przy użyciu p
 moze_zadac = "czy organ może zażądać przekazania pliku JPK z tego dokumentu"
 
 [odmowy]
+
+[[watpliwosc]]
+pole = "dzien"
+jednostka = "art. 193a § 1a"
+opis = "21.04.2026 to data stanu tekstu, a nie początek przepisu: wyłączenie faktur ustrukturyzowanych obowiązywało wcześniej, a podział § 1a na punkty od 1.02.2026."

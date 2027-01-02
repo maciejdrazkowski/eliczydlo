@@ -111,7 +111,14 @@ def czynny_zal(r: Rachunek, d: DaneCzynnegoZalu) -> Obliczenie:
             jest_uszczuplenie and not d.zaplacono_w_terminie_organu, (KKS_16_2,),
         ),
     )
-    r.ustal("droga", "Droga czynnego żalu", "zawiadomienie", "Zawiadomienie z art. 16.", (KKS_16_1,))
+    if d.zlozono_korekte and d.forma is None:
+        # Złożono tylko korektę, więc o czynnym żalu decyduje art. 16a, a nie zawiadomienie z art. 16.
+        r.ustal(
+            "droga", "Droga czynnego żalu", "korekta",
+            "Złożono korektę bez zawiadomienia, więc oceniamy ją z art. 16a.", (KKS_16A_1, KKS_16A_3),
+        )
+    else:
+        r.ustal("droga", "Droga czynnego żalu", "zawiadomienie", "Zawiadomienie z art. 16.", (KKS_16_1,))
     r.ustal("skuteczne", "Czynny żal skuteczny", not any(powody), "Żaden powód nie zachodzi.", (KKS_16_1,))
     return r.wynik()
 

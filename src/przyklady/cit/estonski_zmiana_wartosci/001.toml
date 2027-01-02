@@ -1,4 +1,4 @@
-opis = "Dwa składniki: pierwszy z nadwyżką 40 zł, drugi z niedoborem 20 zł, który nie daje dochodu; dochód 40 zł."
+opis = "Dwa składniki z nadwyżkami 40 zł i 20 zł, bez niedoboru; dochód 60 zł."
 na_dzien = 2027-12-31
 
 [cechy]
@@ -13,7 +13,7 @@ podatkowa = "60.00"
 
 [[dane.skladniki]]
 rynkowa = "50.00"
-podatkowa = "70.00"
+podatkowa = "30.00"
 
 [[podstawa]]
 eli = "DU/1992/86"
@@ -55,7 +55,7 @@ podstawy = [1, 2, 3]
 krok = "skladniki.1.nadwyzka"
 dzialanie = "roznica"
 z = ["dane.skladniki.1.rynkowa", "dane.skladniki.1.podatkowa"]
-wynik = "-20.00"
+wynik = "20.00"
 podstawy = [2, 3]
 
 [[rachunek]]
@@ -69,19 +69,19 @@ podstawy = [1, 2, 3]
 krok = "skladniki.1.dochod"
 dzialanie = "wieksza"
 z = ["krok.skladniki.1.nadwyzka", "krok.skladniki.1.dochod.zero"]
-wynik = "0.00"
+wynik = "20.00"
 podstawy = [1, 2, 3]
 
 [[rachunek]]
 krok = "dochod"
 dzialanie = "suma"
 z = ["krok.skladniki.0.dochod", "krok.skladniki.1.dochod"]
-wynik = "40.00"
+wynik = "60.00"
 podstawy = [1, 2, 3]
 
 [wynik]
-dochod = "40.00"
+dochod = "60.00"
 
 [autor]
-sesja = "301-E21-CitEst2"
+sesja = "606-R5-OrdPrzyklady"
 dzien = 2027-01-02

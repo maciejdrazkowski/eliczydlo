@@ -24,7 +24,9 @@ OP_274_3 = Podstawa("DU/1997/926", "art. 274 § 3")
 OP_12_1 = Podstawa("DU/1997/926", "art. 12 § 1")
 # Ordynacja podatkowa art. 193a § 1: organ może żądać ksiąg i dowodów prowadzonych programem w postaci elektronicznej.
 OP_193A_1 = Podstawa("DU/1997/926", "art. 193a § 1")
-# Ordynacja podatkowa art. 193a § 1a pkt 1: żądania nie obejmują faktur ustrukturyzowanych.
+# Ordynacja podatkowa art. 193a § 1a: żądania nie obejmują faktur ustrukturyzowanych, także przed 1.02.2026, gdy § 1a nie ma punktów.
+OP_193A_1A = Podstawa("DU/1997/926", "art. 193a § 1a")
+# Ordynacja podatkowa art. 193a § 1a pkt 1 od 1.02.2026: żądania nie obejmują faktur ustrukturyzowanych.
 OP_193A_1A_1 = Podstawa("DU/1997/926", "art. 193a § 1a pkt 1")
 # Ustawa z 3.07.2026 (DU/2026/1098) art. 46: wchodzi w życie 1.01.2027, więc pisma automatyczne działają od tego dnia.
 OP_46 = Podstawa("DU/2026/1098", "art. 46")

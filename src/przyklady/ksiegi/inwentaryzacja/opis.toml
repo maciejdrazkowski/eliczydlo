@@ -13,10 +13,10 @@ metoda_podstawowa_niemozliwa = "czy spis albo potwierdzenie salda są niemożliw
 
 [ustalenia]
 dzien_inwentaryzacji = "dzień, na który ustala się stan"
-metoda = "metoda inwentaryzacji: spis, potwierdzenie salda albo weryfikacja"
+metoda = "metoda inwentaryzacji: spis, potwierdzenie salda albo weryfikacja; kody SPIS, POTWIERDZENIE_SALDA i WERYFIKACJA"
 wymagana = "inwentaryzacja jest wymagana"
-rozpocznij_od = "inwentaryzację wolno rozpocząć od dnia"
-zakoncz_do = "inwentaryzację trzeba zakończyć do dnia; dla rachunku bankowego na koniec roku, bez okna, to dzień 31.12, na który potwierdza się saldo"
+rozpocznij_od = "inwentaryzację wolno rozpocząć od dnia. Okno 3 miesiące przed końcem roku i 15 dni po nim nie dotyczy gotówki, rachunku bankowego ani papierów wartościowych, bo art. 26 ust. 3 pkt 1 wyłącza aktywa pieniężne i papiery wartościowe; oba pola to wtedy ostatni dzień roku"
+zakoncz_do = "inwentaryzację trzeba zakończyć do dnia. Okno 3 miesiące przed końcem roku i 15 dni po nim nie dotyczy gotówki, rachunku bankowego ani papierów wartościowych, bo art. 26 ust. 3 pkt 1 wyłącza aktywa pieniężne i papiery wartościowe; oba pola to wtedy ostatni dzień roku"
 
 [odmowy]
 "ksiegi.nie_prowadzi_ksiag" = "firma prowadzi KPiR albo ewidencję ryczałtu, więc inwentaryzacja z ksiąg rachunkowych jej nie dotyczy"

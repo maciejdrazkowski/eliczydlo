@@ -1,0 +1,186 @@
+opis = "Należność 10 000 zł, stała stopa 12 %, opóźnienie 20.12.2025 do 10.01.2026 (12 dni w 2025 i 10 w 2026): odsetki 72,33 zł."
+na_dzien = 2026-01-10
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+kwota = "10000"
+stopa = "0.12"
+okres = { od = 2025-12-20, do = 2026-01-10 }
+
+[[podstawa]]
+eli = "DU/1964/93"
+jednostka = "art. 481 § 1"
+cytat = "Jeżeli dłużnik opóźnia się ze spełnieniem świadczenia pieniężnego, wierzyciel może żądać odsetek za czas opóźnienia"
+
+[[rachunek]]
+krok = "stopa"
+dzialanie = "przyjmij"
+z = ["dane.stopa"]
+wynik = "0.12"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dlug.1"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "10000"
+podstawy = [1]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["dane.okres.od"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "minus_jeden"
+dzialanie = "roznica"
+z = ["krok.zero", "krok.jeden"]
+wynik = "-1"
+podstawy = []
+
+[[rachunek]]
+krok = "koniec_roku.2025"
+dzialanie = "koniec_roku"
+z = ["dane.okres.od"]
+wynik = 2025-12-31
+podstawy = []
+
+[[rachunek]]
+krok = "koniec_poprzedni.2025"
+dzialanie = "przesun:LATA"
+z = ["krok.koniec_roku.2025", "krok.minus_jeden"]
+wynik = 2024-12-31
+podstawy = []
+
+[[rachunek]]
+krok = "poczatek_roku.2025"
+dzialanie = "przesun:DNI"
+z = ["krok.koniec_poprzedni.2025", "krok.jeden"]
+wynik = 2025-01-01
+podstawy = []
+
+[[rachunek]]
+krok = "dni_roku.2025"
+dzialanie = "dni"
+z = ["krok.poczatek_roku.2025", "krok.koniec_roku.2025"]
+wynik = "365"
+podstawy = []
+
+[[rachunek]]
+krok = "dni.1.2025.1"
+dzialanie = "dni"
+z = ["dane.okres.od", "krok.koniec_roku.2025"]
+wynik = "12"
+podstawy = []
+
+[[rachunek]]
+krok = "licznik.1.2025.1"
+dzialanie = "iloczyn"
+z = ["krok.dlug.1", "krok.stopa", "krok.dni.1.2025.1"]
+wynik = "14400.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "licznik.2025"
+dzialanie = "suma"
+z = ["krok.licznik.1.2025.1"]
+wynik = "14400.00"
+podstawy = []
+
+[[rachunek]]
+krok = "czesc.2025"
+dzialanie = "iloraz"
+z = ["krok.licznik.2025", "krok.dni_roku.2025"]
+wynik = "39.45205479452054794520547945"
+podstawy = []
+
+[[rachunek]]
+krok = "koniec_roku.2026"
+dzialanie = "koniec_roku"
+z = ["dane.okres.do"]
+wynik = 2026-12-31
+podstawy = []
+
+[[rachunek]]
+krok = "koniec_poprzedni.2026"
+dzialanie = "przesun:LATA"
+z = ["krok.koniec_roku.2026", "krok.minus_jeden"]
+wynik = 2025-12-31
+podstawy = []
+
+[[rachunek]]
+krok = "poczatek_roku.2026"
+dzialanie = "przesun:DNI"
+z = ["krok.koniec_poprzedni.2026", "krok.jeden"]
+wynik = 2026-01-01
+podstawy = []
+
+[[rachunek]]
+krok = "dni_roku.2026"
+dzialanie = "dni"
+z = ["krok.poczatek_roku.2026", "krok.koniec_roku.2026"]
+wynik = "365"
+podstawy = []
+
+[[rachunek]]
+krok = "dni.1.2026.1"
+dzialanie = "dni"
+z = ["krok.poczatek_roku.2026", "dane.okres.do"]
+wynik = "10"
+podstawy = []
+
+[[rachunek]]
+krok = "licznik.1.2026.1"
+dzialanie = "iloczyn"
+z = ["krok.dlug.1", "krok.stopa", "krok.dni.1.2026.1"]
+wynik = "12000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "licznik.2026"
+dzialanie = "suma"
+z = ["krok.licznik.1.2026.1"]
+wynik = "12000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "czesc.2026"
+dzialanie = "iloraz"
+z = ["krok.licznik.2026", "krok.dni_roku.2026"]
+wynik = "32.87671232876712328767123288"
+podstawy = []
+
+[[rachunek]]
+krok = "odsetki_surowe"
+dzialanie = "suma"
+z = ["krok.czesc.2025", "krok.czesc.2026"]
+wynik = "72.32876712328767123287671233"
+podstawy = [1]
+
+[[rachunek]]
+krok = "odsetki"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.odsetki_surowe"]
+wynik = "72.33"
+podstawy = []
+
+[wynik]
+odsetki = "72.33"
+
+[autor]
+sesja = "556-G2-OrdB"
+dzien = 2027-01-02

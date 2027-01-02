@@ -1,0 +1,144 @@
+opis = "Korekta w terminie, zwrot 1 dzień przed końcem terminu trzech miesięcy: oprocentowania nie ma."
+na_dzien = 2026-06-09
+brak = ["decyzja", "uchylenie", "poczatek_terminu", "publikacja_orzeczenia", "zeznanie"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+zrodlo = "KOREKTA_W_TERMINIE"
+kwota = "10000"
+powstanie = 2026-03-10
+wniosek = 2026-03-10
+podatek_dochodowy = false
+zeznanie_elektroniczne_pit = false
+zwrot = 2026-06-09
+opoznil_podatnik = false
+przyczynil_sie_organ = false
+
+[[fakt]]
+id = "liczba_termin_zwrotu"
+klucz = "ordynacja.zwrot_korekty"
+wartosc = "3"
+dzien = 2026-03-10
+czesc = "liczba"
+podstawy = [1, 2]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 77 § 2 pkt 3"
+cytat = "3 miesięcy od dnia jej skorygowania – w innych przypadkach niż określone w pkt 1 i 2"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 3"
+cytat = "Terminy określone w miesiącach kończą się z upływem tego dnia w ostatnim miesiącu, który odpowiada początkowemu dniowi terminu"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 78 § 3 pkt 4"
+cytat = "w przypadku przewidzianym w art. 77 § 1 pkt 5 i § 2 pkt 2 i 3 – od dnia powstania nadpłaty"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 78 § 4"
+cytat = "Oprocentowanie z tytułu nadpłaty przysługuje do dnia zwrotu nadpłaty"
+
+[[rachunek]]
+krok = "klucz_terminu"
+dzialanie = "ustal"
+z = ["dane.zrodlo"]
+wynik = "ordynacja.zwrot_korekty"
+podstawy = [1]
+
+[[rachunek]]
+krok = "termin_zwrotu.ustawowy"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.wniosek", "fakt.liczba_termin_zwrotu"]
+wynik = 2026-06-10
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "termin_zwrotu"
+dzialanie = "nastepny_roboczy"
+z = ["krok.termin_zwrotu.ustawowy"]
+wynik = 2026-06-10
+podstawy = [1, 2, 3]
+
+[[rachunek]]
+krok = "zwrot_po_terminie"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["dane.zwrot", "krok.termin_zwrotu"]
+wynik = false
+podstawy = [1, 4]
+
+[[rachunek]]
+krok = "przysluguje"
+dzialanie = "ustal"
+z = ["krok.zwrot_po_terminie"]
+wynik = false
+podstawy = [1, 4, 5]
+
+[[rachunek]]
+krok = "oprocentowanie_surowe"
+dzialanie = "zero"
+z = ["krok.przysluguje"]
+wynik = "0"
+podstawy = [5]
+
+[[rachunek]]
+krok = "oprocentowanie"
+dzialanie = "zero"
+z = ["krok.przysluguje"]
+wynik = "0"
+podstawy = [5]
+
+[[pominiete]]
+pole = "podatek_dochodowy"
+powod = "w tym źródle nie zmienia terminu, bo nie dotyczy zeznania rocznego"
+podstawy = []
+
+[[pominiete]]
+pole = "zeznanie_elektroniczne_pit"
+powod = "w tym źródle nie wybiera klucza terminu elektronicznego PIT"
+podstawy = []
+
+[[pominiete]]
+pole = "opoznil_podatnik"
+powod = "wpływa tylko na przysługiwanie, gdy zwrot jest w tym źródle po terminie"
+podstawy = []
+
+[[pominiete]]
+pole = "przyczynil_sie_organ"
+powod = "wybiera start oprocentowania tylko przy uchyleniu decyzji"
+podstawy = []
+
+[[pominiete]]
+pole = "kwota"
+powod = "w tym stanie faktycznym nie wchodzi do rachunku, bo oprocentowania nie ma"
+podstawy = []
+
+[[pominiete]]
+pole = "powstanie"
+powod = "w tym stanie faktycznym start oprocentowania nie wchodzi do rachunku"
+podstawy = []
+
+[wynik]
+oprocentowanie_surowe = "0"
+oprocentowanie = "0"
+
+[ustalenia]
+przysluguje = false
+termin_zwrotu = 2026-06-10
+
+[autor]
+sesja = "555-G1-OrdA"
+dzien = 2027-01-02

@@ -1,0 +1,38 @@
+opis = "Zeznanie za 2024 złożone 29.04.2025; na dzień 30.04.2025 termin wypada przed 1.04.2026, więc odmowa przepisy.brak_reguly."
+na_dzien = 2025-04-30
+brak = ["wyjazd"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+rok = "2024"
+zlozono = 2025-04-29
+rezydencja = "POLSKA"
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["na_dzien"]
+podstawy = []
+
+[[pominiete]]
+pole = "rok"
+powod = "odmowa zapada przed czytaniem danych, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "zlozono"
+powod = "odmowa zapada przed czytaniem danych, pole nie wchodzi do rachunku"
+podstawy = []
+
+[[pominiete]]
+pole = "rezydencja"
+powod = "odmowa zapada przed czytaniem danych, pole nie wchodzi do rachunku"
+podstawy = []
+
+[autor]
+sesja = "602-R3-PitPrzyklady"
+dzien = 2027-01-02

@@ -9,8 +9,8 @@ vat = "CZYNNY"
 
 [dane]
 lata = [
-  { rok = "2025", kwalifikowany = "20000.00", podstawa_surowa = "50000.00", podatek = "2500.00" },
-  { rok = "2026", kwalifikowany = "10000.00", podstawa_surowa = "10000.00", podatek = "500.00" },
+  { rok = "2024", kwalifikowany = "20000.00", podstawa_surowa = "50000.00", podatek = "2500.00" },
+  { rok = "2025", kwalifikowany = "10000.00", podstawa_surowa = "10000.00", podatek = "500.00" },
 ]
 
 [[podstawa]]
@@ -29,19 +29,5 @@ z = []
 podstawy = [1]
 
 [autor]
-sesja = "330-E39-PitBR"
+sesja = "602-R3-PitPrzyklady"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B31"
-dzien = 2027-01-02
-skrot = "d5ff02770ae6315047c5b2e3aeda68303b5c47fa8cd31404ecaab393425a92be"
-podstawy = ["DU/1991/350 art. 30ca ust. 7 (dochód z art. 9 ust. 2)"]
-rachunek = "Ryczałt: podatek 5 % z wcześniejszych lat program nie liczy."
-
-[sprawdzenie.odmowa]
-kod = "pit.ip_box_utrata_ryczalt"
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 30ca ust. 13. Tylko drugi rachunek podaje: DU/1991/350 art. 30ca ust. 7 (dochód z art. 9 ust. 2)."

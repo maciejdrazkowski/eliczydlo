@@ -28,6 +28,11 @@ dzien = "koniec_okresu"
 "ryczalt.zator_brak_stawki" = "W roku nie ma przychodu, więc nie wiadomo, jaką stawką objąć zwiększenie"
 "ryczalt.zator_nadplata" = "Zapłaty są większe od kwoty dokumentu"
 
+[[nieosiagalne]]
+klucz = "zostaje"
+strona = "powyzej"
+powod = "reszta zostaje tylko z ważnych okresów, a dla nich koniec okresu nie przypada po końcu ważności (klucz wazna), więc porównanie zostaje nie ma strony powyżej"
+
 [[watpliwosc]]
 pole = "dzien_prawa"
 jednostka = "art. 11 ust. 10 pkt 2"

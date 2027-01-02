@@ -1,0 +1,97 @@
+opis = "Rok obrotowy zwykły równy rokowi kalendarzowemu 2026, dzień 26 marca 2026: długość 12 miesięcy, zgodne."
+na_dzien = 2026-03-26
+brak = ["przyjety_od", "podstawa_zamkniecia", "koniec_przed_skroceniem"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[autor]
+sesja = "323-E34-Ksiegi"
+dzien = 2027-01-02
+
+[dane]
+rodzaj = "ZWYKLY"
+
+[dane.okres]
+od = 2026-01-01
+do = 2026-12-31
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "Rodzaj wybiera gałąź reguły i nie wchodzi do dni."
+podstawy = []
+
+[[fakt]]
+id = "rok"
+klucz = "ksiegi.rok_obrotowy_miesiace"
+wartosc = "12"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rok_nastepny"
+dzialanie = "przesun:MIESIACE"
+z = ["dane.okres.od", "fakt.rok"]
+wynik = 2027-01-01
+podstawy = [1]
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = ["na_dzien"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "minus_jeden"
+dzialanie = "roznica"
+z = ["krok.zero", "krok.jeden"]
+wynik = "-1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dzien_przed_nastepnego"
+dzialanie = "przesun:DNI"
+z = ["krok.rok_nastepny", "krok.minus_jeden"]
+wynik = 2026-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "zgodne"
+dzialanie = "porownaj_dni:ROWNE"
+z = ["dane.okres.do", "krok.dzien_przed_nastepnego"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "ostatni_dzien"
+dzialanie = "ustal"
+z = ["krok.zgodne", "dane.okres.do"]
+wynik = 2026-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "granice_zgodne"
+dzialanie = "ustal"
+z = ["krok.zgodne"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+granice_zgodne = true
+ostatni_dzien = 2026-12-31
+
+[[podstawa]]
+eli = "DU/1994/591"
+jednostka = "art. 3 ust. 1 pkt 9"
+cytat = "rok kalendarzowy lub inny okres trwający 12 kolejnych pełnych miesięcy kalendarzowych"
+

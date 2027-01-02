@@ -1,4 +1,4 @@
-pytanie = "Ile rekompensaty za koszty odzyskiwania należności przysługuje wierzycielowi od świadczenia pieniężnego w transakcji handlowej, przy kursie euro z dnia kursu?"
+pytanie = "Ile rekompensaty za koszty odzyskiwania należności przysługuje wierzycielowi od świadczenia pieniężnego w transakcji handlowej, przy kursie euro z dnia kursu? Wynik podaj po zaokrągleniu do grosza od połowy; to zasada programu, bo ustawa o zaokrągleniu milczy."
 dzien = "dzien_zdarzenia"
 
 [pola]

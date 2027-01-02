@@ -14,3 +14,5 @@ termin = "termin złożenia oświadczenia, gdy nie podano daty złożenia"
 skutek = "przyjete, zasady_ogolne albo bez_zmiany; zasady_ogolne to tylko rozpoczęcie działalności bez oświadczenia w terminie, a bez_zmiany to po terminie dotychczasowy stan"
 
 [odmowy]
+"ryczalt.spolka_zoo" = "spółka z o.o. na CIT, oświadczenia o ryczałcie nie składa się dla tej formy"
+"ryczalt.u_wspolnika" = "spółka cywilna z opodatkowaniem u wspólników, oświadczenie składa wspólnik, a nie spółka"

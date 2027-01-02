@@ -28,3 +28,8 @@ mozna_odstapic = "czy wierzyciel może odstąpić od umowy"
 "ordynacja.sprzeczny_dluznik" = "podmiot publiczny jest oznaczony jako duży wobec mniejszego"
 "ordynacja.termin_bez_oceny" = "termin z umowy jest dłuższy niż 60 dni, a nie wiadomo, czy dłuższy termin uzgodniono"
 "przepisy.brak_reguly" = "dzień przed najstarszym przepisem reguly, stanu prawnego nie ma"
+
+[[watpliwosc]]
+pole = "mozna_odstapic"
+jednostka = "art. 7 ust. 3a"
+opis = "Art. 7 ust. 3a wymaga naruszenia ust. 2, a nie wymienia ust. 2a. Przy dużym dłużniku i terminie ponad 120 dni program przyjmuje, że odstąpienie nie przysługuje; drugi odczyt je daje."

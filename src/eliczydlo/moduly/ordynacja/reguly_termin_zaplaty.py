@@ -175,6 +175,14 @@ def termin_zaplaty_umowy(r: Rachunek, d: DaneTerminuZaplaty) -> Obliczenie:
             if mozna
             else "Termin z umowy nie przekracza 120 dni albo nie spełnia warunków odstąpienia."
         )
+        if ponad and d.duzy_wobec_mniejszego:
+            # Odczyt A zostaje w wyniku jako ostrożny; odczyt B daje odstąpienie, więc program pokazuje obie wątpliwości.
+            r.ustal(
+                "uwaga", "Uwaga",
+                "Art. 7 ust. 3a wymaga naruszenia ust. 2, a nie wymienia ust. 2a. "
+                "Przy dużym dłużniku i terminie ponad 120 dni program przyjmuje, że odstąpienie nie przysługuje; drugi odczyt je daje.",
+                "Dwa odczyty art. 7 ust. 2, 2a i 3a przy dużym dłużniku.", (UTZ_7_2, UTZ_7_2A, UTZ_7_3A),
+            )
     else:
         # Dłużnik publiczny nie daje wierzycielowi prawa do odstąpienia, więc próg nie jest liczony.
         mozna = False

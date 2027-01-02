@@ -371,3 +371,28 @@ eli = "DU/1998/930"
 jednostka = "art. 11 ust. 3a"
 cytat = "Podatnik uzyskujący przychody wymienione w art. 6 ust. 1, opłacający ryczałt od przychodów ewidencjonowanych, może odliczyć od tych przychodów wydatki określone w art. 26hd ust. 1 i 2 ustawy o podatku dochodowym"
 
+[sprawdzenie]
+sesja = "B89"
+dzien = 2027-01-02
+skrot = "298fffa2a46fc25b76963a2cb8d7e113809155375f9e16e13a1fffe48a21a4d4"
+podstawy = ["DU/1998/930 art. 6 ust. 1a", "DU/1998/930 art. 11 ust. 1"]
+rachunek = "Przychód od początku roku: N_85 5000.00. Odliczono: nic. Po odliczeniach: N_85 5000.00."
+
+[sprawdzenie.wynik]
+"uzyte.strata_dzialalnosci" = "0"
+"uzyte.strata_najmu" = "0"
+"uzyte.spoleczne" = "0"
+"uzyte.skladki_zagraniczne" = "0"
+"uzyte.zwrot_swiadczen" = "0"
+"uzyte.osobiste_pit" = "0"
+"uzyte.zdrowotna" = "0"
+"uzyte.terminal" = "0"
+"uzyte.zabytki" = "0"
+"uzyte.termomodernizacja" = "0"
+"dostepne_dzialalnosci" = "0"
+"dostepne_ogolne" = "5000.0"
+"po_odliczeniach.N_85" = "5000"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1991/350 art. 9 ust. 3; DU/1998/930 art. 11 ust. 1a; DU/1998/930 art. 11 ust. 3a; DU/1998/930 art. 21 ust. 3. Tylko drugi rachunek podaje: DU/1998/930 art. 6 ust. 1a."

@@ -1,4 +1,4 @@
-pytanie = "Ile kosztów uzyskania przychodów z pracy i zlecenia uznaje się przy zwolnionych przychodach z art. 21 ust. 1 pkt 152–154, gdy PIT-11 podaje przychód, kwotę zwolnioną i koszty?"
+pytanie = "Ile kosztów uzyskania przychodów z pracy i zlecenia uznaje się przy zwolnionych przychodach z art. 21 ust. 1 pkt 152–154, gdy PIT-11 podaje przychód, kwotę zwolnioną i koszty? Forma opodatkowania firmy nie ma znaczenia, bo praca i zlecenie z PIT-11 są na skali."
 dzien = "koniec_roku_podatkowego"
 
 [pola]
@@ -13,4 +13,4 @@ koszty_uznane = "Koszty uznane"
 [ustalenia]
 
 [odmowy]
-"pit.koszty_pracownicze_tylko_skala" = "koszty z pracy i zlecenia rozlicza się tylko na skali, a forma jest liniowa albo ryczałt"
+"pit.kwota_ujemna" = "kwota zwolniona jest większa od przychodu"

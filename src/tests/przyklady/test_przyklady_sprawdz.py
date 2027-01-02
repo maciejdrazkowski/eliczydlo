@@ -516,6 +516,7 @@ def _przyklad_006_z_podstawa(eli: str, jednostka: str, cytat: str) -> Przyklad:
                 podstawy=(1,),
             ),
         ),
+        okresy=(),
         podstawy=(PodstawaPrzykladu(eli=eli, jednostka=jednostka, cytat=cytat, tekst=None),),
         pominiete=(),
         rachunek=(),

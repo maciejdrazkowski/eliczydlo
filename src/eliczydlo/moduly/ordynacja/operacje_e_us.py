@@ -51,13 +51,14 @@ def _czy(w: Obliczenie, klucz: str) -> bool:
 
 
 def _zdanie_pisma(w: Obliczenie) -> str:
+    uwaga = _ustalenie(w, "uwaga")
+    tekst_uwagi = uwaga.wartosc if uwaga is not None and isinstance(uwaga.wartosc, str) else ""
     if not _czy(w, "zaakceptowane"):
-        uwaga = _ustalenie(w, "uwaga")
-        if uwaga is not None and isinstance(uwaga.wartosc, str):
-            return uwaga.wartosc
-        return "Pismo nie zostanie złożone automatycznie."
+        return tekst_uwagi or "Pismo nie zostanie złożone automatycznie."
     zlozone = _data_z(w, "zlozone_dnia")
-    return f"Pismo złożono {_data(zlozone)}." if zlozone is not None else "Pismo zaakceptowane."
+    zdanie = f"Pismo złożono {_data(zlozone)}." if zlozone is not None else "Pismo zaakceptowane."
+    # Uwaga przy zaakceptowanym piśmie dotyczy odrzucenia, które nie wstrzymało akceptacji.
+    return f"{zdanie} {tekst_uwagi}" if tekst_uwagi else zdanie
 
 
 def _zdanie_wplaty(w: Obliczenie) -> str:

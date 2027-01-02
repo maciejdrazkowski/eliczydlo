@@ -8,7 +8,7 @@ msp = "czy firma jest mikro, mała lub średnia w roku następnym; brak oznacza 
 wczesniejsza_dzialalnosc = "czy podatnik prowadził działalność w roku rozpoczęcia albo w dwóch latach przed nim"
 
 [kwoty]
-zwrot = "Zwrot ulgi B+R"
+zwrot = "Zwrot ulgi B+R; nie zaokrągla się do pełnych złotych, bo art. 63 § 1 Ordynacji go nie wymienia. Podaj dokładny iloczyn, także z ułamkiem grosza."
 
 [ustalenia]
 przysluguje = "Zwrot przysługuje za ten rok"

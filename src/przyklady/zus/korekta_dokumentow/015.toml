@@ -30,6 +30,16 @@ pole = "tylko_deklaracja"
 powod = "Odmowa zapada przed oceną raportu korygującego."
 podstawy = []
 
+[[pominiete]]
+pole = "dzien"
+powod = "Odmowa zapada przed oceną terminu, więc dzień odczytu nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "podstawa_deklarowana"
+powod = "Flaga podstawy zadeklarowanej jest już przesądzona przez obniżenie; odmowa zapada przed progiem."
+podstawy = []
+
 [[podstawa]]
 eli = "DU/1998/887"
 jednostka = "art. 18 ust. 8"
@@ -42,7 +52,8 @@ cytat = "nie podlega korekcie przez ubezpieczonego za miesiąc, w którym zadekl
 
 [odmowa]
 kod = "zus.deklarowana_bez_korekty"
-z = ["dane.obnizenie_deklarowanej"]
+pole = "obnizenie_deklarowanej"
+z = []
 podstawy = [2]
 
 [autor]

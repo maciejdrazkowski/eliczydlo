@@ -272,9 +272,10 @@ def wydatek_niezwiazany(r: Rachunek, d: DaneWydatku) -> Obliczenie:
 
 
 def zmiana_wartosci(r: Rachunek, d: DaneZmianyWartosci) -> Obliczenie:
-    """Dochód z przejęcia albo wniesienia składników: suma dodatnich nadwyżek wartości rynkowej nad podatkową."""
+    """Dchód z przejęcia albo wniesienia składników: suma dodatnich nadwyżek wartości rynkowej nad podatkową."""
     przepisy = (CIT_28M_1_4, CIT_28M_6, CIT_28M_7)
     dodatnie: list[Kwota] = []
+    jest_ujemna = False
     for n, skladnik in enumerate(d.skladniki):
         rynkowa = r.dana(f"skladniki.{n}.rynkowa", f"Wartość rynkowa składnika {n + 1}", skladnik.rynkowa, Jednostka.ZL)
         podatkowa = r.dana(f"skladniki.{n}.podatkowa", f"Wartość podatkowa składnika {n + 1}", skladnik.podatkowa, Jednostka.ZL)
@@ -282,7 +283,21 @@ def zmiana_wartosci(r: Rachunek, d: DaneZmianyWartosci) -> Obliczenie:
             f"skladniki.{n}.nadwyzka", f"Nadwyżka wartości rynkowej składnika {n + 1}", rynkowa, podatkowa,
             przepisy=(CIT_28M_6, CIT_28M_7),
         )
+        if r.porownaj(
+            f"skladniki.{n}.ujemna", f"Wartość rynkowa składnika {n + 1} niższa od podatkowej",
+            rynkowa, Relacja.MNIEJSZE, podatkowa, (CIT_28M_6, CIT_28M_7),
+        ):
+            jest_ujemna = True
         dodatnie.append(_nie_mniej_niz_zero(r, f"skladniki.{n}.dochod", f"Dochód ze składnika {n + 1}", nadwyzka, przepisy))
+    if jest_ujemna:
+        # Odczyt po składniku i odczyt łączny różnią się, gdy jeden składnik ma niższą wartość rynkową (art. 28m ust. 1 pkt 4).
+        r.ustal(
+            "uwaga", "Uwaga",
+            "Jeden ze składników ma wartość podatkową wyższą od rynkowej. "
+            "Dochód liczy się po składniku, a odczyt łączny po wszystkich składnikach może dać niższy wynik. "
+            "Wybór odczytu należy do właściciela.",
+            "Dwa odczyty dochodu ze zmiany wartości składników.", przepisy,
+        )
     return r.wynik(r.suma("dochod", "Dochód ze zmiany wartości składników", *dodatnie, przepisy=przepisy))
 
 

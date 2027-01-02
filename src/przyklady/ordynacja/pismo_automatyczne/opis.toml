@@ -2,10 +2,10 @@ pytanie = "Czy pismo udostępnione na koncie w e-Urzędzie Skarbowym staje się 
 dzien = "dzien_zdarzenia"
 
 [pola]
-termin_zlozenia = "ostatni dzień terminu złożenia pisma; to też dzień na dzień przykładu"
+termin_zlozenia = "dzień terminu z przepisu, przed przesunięciem; gdy wypada w sobotę albo dzień wolny, program liczy następny dzień roboczy (art. 12 § 5 Ordynacji)"
 pelne_dane = "czy pismo ma dane umożliwiające obliczenie podatku albo realizację celu złożenia"
 zatwierdzono = "dzień zatwierdzenia pisma przez podatnika; brak, gdy podatnik nie zatwierdził"
-odrzucono = "czy podatnik odrzucił pismo udostępnione na koncie"
+odrzucono = "czy podatnik odrzucił pismo; samo odrzucenie, bez złożenia pisma lub rozliczenia poza e-US, nie wstrzymuje automatycznej akceptacji (art. 35ca ust. 6)"
 zlozono_inaczej = "czy pismo albo rozliczenie złożono poza e-Urzędem Skarbowym"
 
 [kwoty]
@@ -13,7 +13,7 @@ zlozono_inaczej = "czy pismo albo rozliczenie złożono poza e-Urzędem Skarbowy
 [ustalenia]
 zaakceptowane = "czy pismo jest złożone przez automatyczną akceptację albo zatwierdzenie"
 zlozone_dnia = "dzień, od którego pismo uznaje się za złożone"
-uwaga = "podpowiedź dla podatnika, gdy pisma nie przyjmuje się z konta"
+uwaga = "stały tekst »Złóż to pismo samodzielnie.«, tylko gdy pismo nie ma pełnych danych i nie zostało zatwierdzone"
 
 [odmowy]
 "przepisy.brak_reguly" = "dzień przykładu jest przed 1 stycznia 2027 r., gdy przepisu o piśmie automatycznym jeszcze nie ma"

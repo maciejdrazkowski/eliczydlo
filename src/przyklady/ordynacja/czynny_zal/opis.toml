@@ -21,8 +21,8 @@ wylaczony_sprawca = "czy sprawca kierował czynem albo nakłaniał do niego (art
 [kwoty]
 
 [ustalenia]
-droga = "korekta albo zawiadomienie: drogą działa czynny żal"
-skuteczne = "czy czynny żal skutkuje"
+droga = "korekta, gdy korekta jest skuteczna albo gdy złożono tylko korektę; zawiadomienie, gdy korekta nie wystarcza, a złożono zawiadomienie, oraz gdy nie złożono korekty"
+skuteczne = "czy czynny żal skutkuje; przy drodze zawiadomienia i przy nieskutecznej korekcie podaj wszystkie sześć pól powod_*, także równe false; przy skutecznej korekcie tych pól nie ma"
 powod_brak_formy = "zawiadomienia nie złożono w żadnej formie"
 powod_brak_okolicznosci = "zawiadomienie nie ujawnia istotnych okoliczności"
 powod_wiedza_organu = "organ miał udokumentowaną wiadomość o czynie"
@@ -32,7 +32,7 @@ powod_nieuiszczone_uszczuplenie = "uszczuplenie nie zostało uiszczone w termini
 
 [odmowy]
 "ordynacja.kwota_kks_ujemna" = "uszczuplenie jest ujemne"
-"ordynacja.zal_e_us_organ" = "zawiadomienie przez konto e-US, a organ nie jest finansowy"
+"ordynacja.zal_e_us_organ" = "zawiadomienie przez konto e-US, a organ nie jest finansowy; pole forma, bo użytkownik zmienia sposób złożenia, a nie rodzaj organu"
 "przepisy.brak_reguly" = "dzień przed wejściem przepisu o czynnym żalu"
 
 [[watpliwosc]]

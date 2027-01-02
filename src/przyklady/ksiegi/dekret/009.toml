@@ -1,5 +1,5 @@
-opis = "Operacja z grudnia 2026 ujęta w styczniu 2027, gdy rok 2026 jest już zamknięty: przechodzi, miesiąc ujęcia to styczeń."
-na_dzien = 2027-01-05
+opis = "Operacja z grudnia 2026 ujęta w lipcu 2027, gdy rok 2026 jest już zamknięty: przechodzi, miesiąc ujęcia to lipiec."
+na_dzien = 2027-07-05
 
 [cechy]
 forma = "SPOLKA_ZOO"
@@ -8,12 +8,12 @@ opodatkowanie = "CIT"
 vat = "CZYNNY"
 
 [autor]
-sesja = "268-E16-Ksiegi"
+sesja = "606-R5-OrdPrzyklady"
 dzien = 2027-01-02
 
 [dane]
 rok_operacji_otwarty = false
-data_zaksiegowania = 2027-01-05
+data_zaksiegowania = 2027-07-05
 konta_w_dniu = []
 tolerancja = "0"
 
@@ -23,7 +23,7 @@ do = 2027-12-31
 
 [dane.polecenie]
 data_operacji = 2026-12-30
-data_ujecia = 2027-01-05
+data_ujecia = 2027-07-05
 rodzaj_dowodu = "ZEWNETRZNY_OBCY"
 numer_dowodu = "FV 1"
 opis = "Zakup towaru z VAT"
@@ -117,7 +117,7 @@ podstawy = [3, 4, 5]
 krok = "miesiac_ujecia"
 dzialanie = "ustal"
 z = ["dane.polecenie.data_ujecia"]
-wynik = "2027-01"
+wynik = "2027-07"
 podstawy = [2]
 
 [[rachunek]]
@@ -133,5 +133,5 @@ suma_ma = "1230.00"
 
 [ustalenia]
 bilans = true
-miesiac_ujecia = "2027-01"
+miesiac_ujecia = "2027-07"
 na_biezaco = false

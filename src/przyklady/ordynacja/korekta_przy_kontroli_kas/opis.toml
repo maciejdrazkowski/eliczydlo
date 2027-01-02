@@ -10,11 +10,11 @@ kontrola = "kontrola celno-skarbowa: podatek, okres, daty doręczenia upoważnie
 [ustalenia]
 wolno = "czy korekta w tym dniu ma skutek prawny"
 przyczyna = "BRAK, PO_TERMINIE_KAS albo PRZEKSZTALCONA: dlaczego korekty nie można złożyć albo czy kontrola zamyka korektę"
-nie_cofa_ustalen = "czy korekta nie może cofać ustaleń kontroli (art. 83 ust. 1c ustawy o KAS); po wyniku z nieprawidłowościami tak także bez odpowiedzi urzędu i po terminie"
+nie_cofa_ustalen = "czy korekta nie może cofać ustaleń kontroli (art. 83 ust. 1c ustawy o KAS); po wyniku z nieprawidłowościami tak także bez odpowiedzi urzędu i po terminie; nie_cofa_ustalen = true także po zakończeniu kontroli zawiadomieniem: art. 62 ust. 4c wyłącza tylko art. 82 ust. 1–5, a nie art. 83 ust. 1c"
 zgodna_z_wynikiem = "czy korekta musi zgadzać się z wynikiem kontroli (art. 82 ust. 3 ustawy o KAS). Gdy korekty nie wolno złożyć (wolno = false, czyli po terminie), wartość to false: prawa do korekty nie ma, więc zgodności nie ma czego sprawdzać, a false nie oznacza zgody na korektę niezgodną z wynikiem"
 
 [odmowy]
-"ordynacja.brak_wyniku_kas" = "kontrola zakończona wynikiem, a nie wiadomo, czy wykazano nieprawidłowości"
+"ordynacja.brak_wyniku_kas" = "kontrola zakończona wynikiem, a nie wiadomo, czy wykazano nieprawidłowości. Pole odmowy podaj z pełną ścieżką: kontrola.nieprawidlowosci"
 "przepisy.brak_reguly" = "dzień przed najstarszym przepisem reguły, stanu prawnego nie ma"
 
 [[watpliwosc]]

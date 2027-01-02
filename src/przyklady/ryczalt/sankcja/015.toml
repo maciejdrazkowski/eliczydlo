@@ -1,0 +1,43 @@
+opis = "Spółka z o.o. na CIT: ryczałtu od przychodu określonego przez organ nie liczy się, więc program odmawia."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "ZWOLNIONY"
+
+[dane]
+dzien = 2026-12-31
+przychod = "1000"
+stawka = "0.085"
+sprzedaz_rolna = false
+
+[[pominiete]]
+pole = "dzien"
+powod = "Odmowa przychodzi przed wyborem stawki, więc dzień nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "przychod"
+powod = "Odmowa przychodzi przed wyborem stawki, więc kwota nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "stawka"
+powod = "Odmowa przychodzi przed wyborem stawki, więc stawka nie wchodzi do rachunku."
+podstawy = []
+
+[[pominiete]]
+pole = "sprzedaz_rolna"
+powod = "Odmowa przychodzi przed wyborem stawki, więc sprzedaż rolna nie wchodzi do rachunku."
+podstawy = []
+
+[odmowa]
+kod = "ryczalt.spolka_zoo"
+z = []
+podstawy = []
+
+[autor]
+sesja = "618-618-G11-RyczOpis"
+dzien = 2027-01-02

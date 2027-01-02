@@ -1,4 +1,4 @@
-pytanie = "Do kiedy trzeba złożyć zeznanie roczne PIT za rok podatkowy i czy złożenie w danym dniu jest w terminie? Termin to 30 kwietnia roku następnego, przesunięty na dzień roboczy, a przy wyjeździe z Polski wcześniej."
+pytanie = "Do kiedy trzeba złożyć zeznanie roczne PIT za rok podatkowy i czy złożenie w danym dniu jest w terminie? Przepis czyta się na 30 kwietnia roku następnego, z przesunięciem na dzień roboczy, a przy wyjeździe z Polski wcześniej."
 dzien = "koniec_roku_podatkowego"
 
 [pola]
@@ -15,4 +15,4 @@ ostatni_dzien = "Ostatni dzień złożenia i zapłaty"
 w_terminie = "Czy zeznanie złożono w terminie"
 
 [odmowy]
-"przepisy.brak_reguly" = "termin wypada przed 1.04.2026, kiedy reguła terminu jeszcze nie obowiązuje"
+"przepisy.brak_reguly" = "30 kwietnia roku następnego wypada przed 1.04.2026, a program nie zna przepisu na ten dzień"

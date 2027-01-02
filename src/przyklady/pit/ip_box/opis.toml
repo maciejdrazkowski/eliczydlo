@@ -7,7 +7,7 @@ prawa = "prawa własności intelektualnej w roku: udziały, przychody i koszty c
 [kwoty]
 podstawa = "Podstawa podatku z IP Box"
 podatek = "Podatek z IP Box"
-dochod_wylaczony = "Wynik praw IP Box odejmowany od podstawy skali albo 19 % (ujemny przy stracie)"
+dochod_wylaczony = "Suma wyników praw na stawce 5 % minus dochod_poza_5. Tę kwotę odejmuje się od dochodu z działalności, a dochod_poza_5 już w nim zostaje."
 dochod_poza_5 = "Część dochodu praw IP Box ponad wskaźnik, zostaje na skali albo 19 %. Nie obejmuje praw w całości poza IP Box, których dochodu nie da się ustalić (art. 30cb ust. 3 PIT)."
 przychod_razem = "Przychód praw na stawce 5 %"
 koszt_razem = "Koszt praw na stawce 5 %"
@@ -28,3 +28,8 @@ strata_razem = "Strata tego roku z praw"
 pole = "prawa"
 jednostka = "art. 30ca ust. 4"
 opis = "Przepis nie podaje okresu, za który liczy się koszty wskaźnika. Przyjęto narastająco od początku prawa."
+
+[[watpliwosc]]
+pole = "dochod_wylaczony"
+jednostka = "art. 63 § 1 Ordynacji"
+opis = "Ustawa nie mówi o groszach w kwotach pośrednich. Program zaokrągla każdą sumę poza podstawą i podatkiem do grosza, od połowy w górę."

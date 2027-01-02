@@ -15,3 +15,6 @@ ryczalt = "ryczałt od przychodu spoza ewidencji"
 sprzedaz_rolna = "sprzedaż rolna: prawda albo fałsz"
 
 [odmowy]
+"ryczalt.inna_forma" = "skala albo podatek liniowy, ryczałt nie jest formą opodatkowania"
+"ryczalt.spolka_zoo" = "spółka z o.o. na CIT, ryczałtu nie liczy się"
+"ryczalt.u_wspolnika" = "spółka cywilna z opodatkowaniem u wspólników, ryczałt liczy się u wspólnika"

@@ -91,7 +91,7 @@ PRZYKLADY = [
     pytest.param(ZAWARCIE, _d(termin_umowny=date(2027, 7, 9)), date(2027, 5, 10), True, True, False, id="013"),
     pytest.param(ZAWARCIE, _d(termin_umowny=date(2027, 7, 10)), date(2027, 5, 10), True, True, True, id="014"),
     pytest.param(
-        ZAWARCIE, _d(duzy_wobec_mniejszego=True, termin_umowny=date(2027, 7, 10)),
+        ZAWARCIE, _d(duzy_wobec_mniejszego=True, termin_umowny=date(2027, 7, 9)),
         date(2027, 5, 10), True, True, False, id="015",
     ),
     pytest.param(
@@ -216,3 +216,22 @@ def test_spolka_zoo_ma_ten_sam_wynik_co_przyklad_002() -> None:
     wynik = _licz(ZAWARCIE, _d(termin_umowny=date(2027, 5, 10)), SPOLKA_ZOO)
     assert wynik.najpozniejszy_dzien_zaplaty == date(2027, 5, 10)
     assert wynik.przekracza_limit is False
+
+
+def test_duzy_dluznik_ponad_120_dni_dodaje_uwage_o_dwoch_odczytach() -> None:
+    # Termin 10.07.2027 przekracza 120 dni od 11.03.2027. Odczyt B dawałby odstąpienie, więc program zostawia odczyt A i pokazuje uwagę.
+    obliczenie = policz(
+        TERMIN_ZAPLATY_UMOWY, _d(duzy_wobec_mniejszego=True, termin_umowny=date(2027, 7, 10)),
+        cechy=JDG, na_dzien=ZAWARCIE, przepisy=PRZEPISY,
+    )
+    assert obliczenie.ustalenie("mozna_odstapic").wartosc is False
+    assert "uwaga" in {ustalenie.klucz for ustalenie in obliczenie.ustalenia}
+
+
+def test_duzy_dluznik_rowno_120_dni_bez_uwagi() -> None:
+    obliczenie = policz(
+        TERMIN_ZAPLATY_UMOWY, _d(duzy_wobec_mniejszego=True, termin_umowny=date(2027, 7, 9)),
+        cechy=JDG, na_dzien=ZAWARCIE, przepisy=PRZEPISY,
+    )
+    assert obliczenie.ustalenie("ponad_120_dni").wartosc is False
+    assert "uwaga" not in {ustalenie.klucz for ustalenie in obliczenie.ustalenia}

@@ -1,0 +1,186 @@
+opis = "Podatek 10 000 zł, decyzja 8.10.2025, przed zmianą stawki 9.10.2025: stawka 12,5 % razy 0,5, 61 dni, opłata 104 zł."
+na_dzien = 2025-10-08
+brak = []
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+kwota = "10000"
+rodzaj = "PODATEK"
+termin_pierwotny = 2025-09-25
+podanie = 2025-09-24
+termin_raty = 2025-11-25
+decyzja = 2025-10-08
+kleska_albo_wypadek_losowy = false
+podatek_panstwowy = true
+
+[[pominiete]]
+pole = "kleska_albo_wypadek_losowy"
+powod = "bramka: bez klęski i bez wypadku losowego opłata się liczy"
+podstawy = []
+
+[[pominiete]]
+pole = "podatek_panstwowy"
+powod = "bramka: podatek państwowy, więc odmowa lokalna nie zachodzi"
+podstawy = []
+
+[[pominiete]]
+pole = "decyzja"
+powod = "dzień decyzji jest dniem przykładu, reguła nie czyta go jako liczby"
+podstawy = []
+
+[[pominiete]]
+pole = "rodzaj"
+powod = "rodzaj wybiera początek okresu (R § 11), sam nie wchodzi do rachunku liczbowego"
+podstawy = []
+
+[[pominiete]]
+pole = "podanie"
+powod = "dla podatku dzień podania nie wchodzi do okresu (R § 11 pkt 1)"
+podstawy = []
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 57 § 2"
+cytat = "Stawka opłaty prolongacyjnej jest równa obniżonej stawce odsetek za zwłokę."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 57 § 3"
+cytat = "Wysokość opłaty prolongacyjnej oblicza się przy zastosowaniu stawki opłaty prolongacyjnej obowiązującej w dniu wydania decyzji, o której mowa w § 1."
+
+[[podstawa]]
+eli = "DU/2005/1373"
+jednostka = "§ 3"
+cytat = "Opłata prolongacyjna jest naliczana według wzoru:"
+
+[[podstawa]]
+eli = "DU/2005/1373"
+jednostka = "§ 12 ust. 1"
+cytat = "jest naliczana odrębnie od każdej raty przypadającej do zapłaty"
+
+[[podstawa]]
+eli = "DU/2005/1373"
+jednostka = "§ 12 ust. 2"
+cytat = "Opłata prolongacyjna jest naliczana za okres do dnia upływu odroczonego terminu płatności podatku lub zaległości podatkowej albo terminu zapłaty poszczególnych rat podatku lub zaległości podatkowej."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+
+[[podstawa]]
+eli = "MP/2025/950"
+jednostka = "pkt 1"
+cytat = "stawka odsetek za zwłokę od zaległości podatkowych wynosi 12,50 % kwoty zaległości w stosunku rocznym"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56 § 1"
+cytat = "Stawka odsetek za zwłokę jest równa sumie 200 % podstawowej stopy oprocentowania kredytu lombardowego"
+
+[[fakt]]
+id = "stawka_odsetek"
+klucz = "rdzen.stawka_odsetek_zwloki"
+wartosc = "0.125"
+podstawy = [7, 8]
+
+[[fakt]]
+id = "udzial"
+klucz = "ordynacja.stawka_obnizona_udzial"
+wartosc = "0.5"
+podstawy = [1]
+
+[[fakt]]
+id = "dni_roku"
+klucz = "rdzen.dni_roku_odsetek"
+wartosc = "365"
+podstawy = [3]
+
+[[rachunek]]
+krok = "kwota"
+dzialanie = "przyjmij"
+z = ["dane.kwota"]
+wynik = "10000"
+podstawy = []
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [5]
+
+[[rachunek]]
+krok = "pierwszy"
+dzialanie = "przesun:DNI"
+z = ["dane.termin_pierwotny", "krok.jeden"]
+wynik = 2025-09-26
+podstawy = [5]
+
+[[rachunek]]
+krok = "dni_oplaty"
+dzialanie = "dni"
+z = ["krok.pierwszy", "dane.termin_raty"]
+wynik = "61"
+podstawy = [5]
+
+[[rachunek]]
+krok = "rdzen.stawka_odsetek_zwloki"
+dzialanie = "przyjmij"
+z = ["fakt.stawka_odsetek"]
+wynik = "0.125"
+podstawy = [7, 8]
+
+[[rachunek]]
+krok = "ordynacja.stawka_obnizona_udzial"
+dzialanie = "przyjmij"
+z = ["fakt.udzial"]
+wynik = "0.5"
+podstawy = [1]
+
+[[rachunek]]
+krok = "rdzen.dni_roku_odsetek"
+dzialanie = "przyjmij"
+z = ["fakt.dni_roku"]
+wynik = "365"
+podstawy = [3]
+
+[[rachunek]]
+krok = "stawka"
+dzialanie = "iloczyn"
+z = ["krok.rdzen.stawka_odsetek_zwloki", "krok.ordynacja.stawka_obnizona_udzial"]
+wynik = "0.0625"
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "licznik"
+dzialanie = "iloczyn"
+z = ["dane.kwota", "krok.dni_oplaty", "krok.stawka"]
+wynik = "38125.0000"
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "oplata_surowa"
+dzialanie = "iloraz"
+z = ["krok.licznik", "krok.rdzen.dni_roku_odsetek"]
+wynik = "104.4520547945205479452054795"
+podstawy = [3]
+
+[[rachunek]]
+krok = "oplata"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.oplata_surowa"]
+wynik = "104"
+podstawy = [6]
+
+[wynik]
+oplata = "104"
+
+[autor]
+sesja = "556-G2-OrdB"
+dzien = 2027-01-02

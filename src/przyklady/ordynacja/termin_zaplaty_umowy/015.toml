@@ -1,4 +1,4 @@
-opis = "Duży przedsiębiorca wobec mniejszego: termin ponad 120 dni, lecz odstąpienie nie przysługuje."
+opis = "Duży przedsiębiorca wobec mniejszego: termin równy 120 dni, odstąpienie nie przysługuje."
 na_dzien = 2027-03-01
 brak = ["badanie_zakonczone"]
 
@@ -12,7 +12,7 @@ vat = "CZYNNY"
 dluznik = "NIEPUBLICZNY"
 duzy_wobec_mniejszego = true
 otrzymanie = 2027-03-11
-termin_umowny = 2027-07-10
+termin_umowny = 2027-07-09
 doreczenie = 2027-03-11
 dluzszy_uzgodniony = false
 
@@ -113,7 +113,7 @@ podstawy = [2]
 krok = "ponad_120_dni"
 dzialanie = "porownaj_dni:WIEKSZE"
 z = ["dane.termin_umowny", "krok.prog_odstapienia"]
-wynik = true
+wynik = false
 podstawy = [2]
 
 [[rachunek]]
@@ -142,9 +142,9 @@ faktura_przed_dostawa = false
 poczatek = 2027-03-11
 przekracza_limit = true
 termin_ustawowy = true
-ponad_120_dni = true
+ponad_120_dni = false
 mozna_odstapic = false
 
 [autor]
-sesja = "94-W5-PrzykladyA"
+sesja = "606-R5-OrdPrzyklady"
 dzien = 2027-01-02

@@ -1,5 +1,5 @@
 # plan N11-2-9, wiersz 9-03, osobno odrzucone
-opis = "Pismo z pełnymi danymi, które podatnik odrzucił, nie jest składane przez automatyczną akceptację."
+opis = "Pismo z pełnymi danymi, które podatnik tylko odrzucił, jest złożone przez automatyczną akceptację z upływem terminu 30 kwietnia 2027 r."
 na_dzien = 2027-04-30
 brak = ["zatwierdzono"]
 
@@ -21,6 +21,13 @@ klucz = "ordynacja.pisma_automatyczne"
 wartosc = true
 podstawy = [3]
 
+[[fakt]]
+id = "dzien_nastepny"
+klucz = "ordynacja.dzien_nastepny_roboczy"
+czesc = "liczba"
+wartosc = "1"
+podstawy = [4]
+
 [[podstawa]]
 eli = "DU/2016/1947"
 jednostka = "art. 35ca ust. 4"
@@ -36,21 +43,29 @@ eli = "DU/2026/1098"
 jednostka = "art. 46"
 cytat = "Ustawa wchodzi w życie z dniem 1 stycznia 2027 r."
 
-[[pominiete]]
-pole = "termin_zlozenia"
-powod = "odrzucenie wyłącza automatyczną akceptację, więc dzień terminu nie wchodzi do wyniku"
-podstawy = [1]
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 12 § 5"
+cytat = "Jeżeli ostatni dzień terminu do wykonania czynności przypada na sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa się następny dzień po dniu lub dniach wolnych od pracy"
+
+[[rachunek]]
+krok = "zlozone_dnia"
+dzialanie = "nastepny_roboczy"
+z = ["dane.termin_zlozenia"]
+wynik = 2027-04-30
+podstawy = [4]
 
 [[rachunek]]
 krok = "zaakceptowane"
 dzialanie = "ustal"
 z = ["okres.pisma", "dane.pelne_dane", "dane.odrzucono", "dane.zlozono_inaczej"]
-wynik = false
-podstawy = [2, 3]
+wynik = true
+podstawy = [1, 2, 3]
 
 [ustalenia]
-zaakceptowane = false
+zaakceptowane = true
+zlozone_dnia = 2027-04-30
 
 [autor]
-sesja = "325-E36-OrdD"
+sesja = "606-R5-OrdPrzyklady"
 dzien = 2027-01-02

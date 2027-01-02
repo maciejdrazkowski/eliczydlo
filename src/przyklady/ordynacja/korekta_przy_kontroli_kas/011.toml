@@ -1,4 +1,4 @@
-opis = "Kontrola zakończona wynikiem z nieprawidłowościami, urząd uwzględnił korektę 18 grudnia 2026: korekta tego dnia jest dozwolona i nie cofa ustaleń kontroli."
+opis = "Kontrola z wynikiem z nieprawidłowościami: kontrola.uwzgledniono = dzień uwzględnienia wcześniejszej korekty, złożonej w 14 dni od doręczenia wyniku; pole dzien dotyczy następnej korekty."
 na_dzien = 2026-12-18
 
 [cechy]
@@ -77,5 +77,5 @@ nie_cofa_ustalen = true
 zgodna_z_wynikiem = false
 
 [autor]
-sesja = "322-E33-OrdB"
+sesja = "606-R5-OrdPrzyklady"
 dzien = 2027-01-02

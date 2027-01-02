@@ -1,0 +1,13 @@
+pytanie = "Czy uczeń albo student jest jeszcze przed dniem 26. urodzin, więc nie podlega obowiązkowo ubezpieczeniom emerytalnemu i rentowym z umowy zlecenia?"
+dzien = "dzien_zdarzenia"
+
+[pola]
+data_urodzenia = "data urodzenia osoby"
+dzien = "dzień, według którego sprawdza się wiek, czyli dzień tytułu albo wypłaty"
+
+[kwoty]
+
+[ustalenia]
+student_do_26 = "uczeń albo student przed dniem 26. urodzin: prawda albo fałsz"
+
+[odmowy]

@@ -29,3 +29,17 @@ przychod = "500.00"
 [autor]
 sesja = "173-E5-PrzykladyRyczaltZus"
 dzien = 2027-01-02
+
+[sprawdzenie]
+sesja = "B89"
+dzien = 2027-01-02
+skrot = "27793a16f4c000e454760f8579594056beadca9428e10b0bc8cc5bcc37df74fe"
+podstawy = ["DU/1998/930 art. 6 ust. 1", "DU/1991/350 art. 14 ust. 1"]
+rachunek = "Firma czynna: kwota z dowodu 500.00 minus VAT należny 0.00 = 500.00."
+
+[sprawdzenie.wynik]
+"przychod" = "500.00"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1998/930 art. 6 ust. 1."

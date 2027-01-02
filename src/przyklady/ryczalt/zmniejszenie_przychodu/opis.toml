@@ -12,6 +12,11 @@ dzien = "koniec_okresu"
 "z_punktu_reszty" = "Odjęte od wskazanej stawki"
 "do_przeniesienia" = "Przechodzi na następny okres"
 
+[[nieosiagalne]]
+klucz = "sa_inne_przychody"
+strona = "ponizej"
+powod = "ujemny przychód z innych stawek odrzuca wcześniej _sprawdz_przychody (ryczalt.kwota_ujemna), więc strona poniżej zera nie dochodzi do porównania"
+
 [ustalenia]
 
 [odmowy]

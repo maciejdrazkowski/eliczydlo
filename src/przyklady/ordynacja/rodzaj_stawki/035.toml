@@ -1,0 +1,126 @@
+opis = "Korekta po zawiadomieniu, VAT, 1.01.2027: ta sama korekta co przy 31.12.2026, płaca 4 950 zł od tego dnia: podstawowa stawka."
+na_dzien = 2027-01-01
+brak = ["termin_deklaracji", "korekta"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+podatek_vat = true
+podatek_akcyzowy = false
+ujawnienie = "KOREKTA_PO_ZAWIADOMIENIU"
+zanizenie = "24031"
+nalezna = "96120"
+zaplata = 2026-12-31
+dzien_po_terminie = 2027-01-01
+sankcja_vat = false
+
+[[fakt]]
+id = "udzial"
+klucz = "ordynacja.podwyzszona_udzial_kwoty"
+wartosc = "0.25"
+podstawy = [1]
+
+[[fakt]]
+id = "krotnosc"
+klucz = "ordynacja.podwyzszona_krotnosc_placy"
+wartosc = "5"
+podstawy = [1]
+
+[[fakt]]
+id = "placa"
+klucz = "rdzen.minimalne_wynagrodzenie"
+wartosc = "4950"
+dzien = 2027-01-01
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56b pkt 2"
+cytat = "jeżeli kwota zaniżenia zobowiązania podatkowego, zawyżenia kwoty nadpłaty lub zwrotu podatku przekracza 25 % kwoty należnej i jest wyższa niż pięciokrotna wysokość minimalnego wynagrodzenia"
+
+[[podstawa]]
+eli = "DU/2026/1213"
+jednostka = "§ 1"
+cytat = "Od dnia 1 stycznia 2027 r. ustala się minimalne wynagrodzenie za pracę w wysokości 4950 zł."
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56 § 1"
+cytat = "Stawka odsetek za zwłokę jest równa sumie 200 % podstawowej stopy oprocentowania kredytu lombardowego"
+
+[[rachunek]]
+krok = "dzien_po_terminie"
+dzialanie = "przyjmij"
+z = ["dane.dzien_po_terminie"]
+wynik = 2027-01-01
+podstawy = []
+
+[[rachunek]]
+krok = "zanizenie"
+dzialanie = "przyjmij"
+z = ["dane.zanizenie"]
+wynik = "24031"
+podstawy = []
+
+[[rachunek]]
+krok = "nalezna"
+dzialanie = "przyjmij"
+z = ["dane.nalezna"]
+wynik = "96120"
+podstawy = []
+
+[[rachunek]]
+krok = "prog_udzialu"
+dzialanie = "iloczyn"
+z = ["dane.nalezna", "fakt.udzial"]
+wynik = "24030.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "ponad_progu_udzialu"
+dzialanie = "porownaj:WIEKSZE"
+z = ["dane.zanizenie", "krok.prog_udzialu"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "prog_placy"
+dzialanie = "iloczyn"
+z = ["fakt.placa", "fakt.krotnosc"]
+wynik = "24750"
+podstawy = [1]
+
+[[rachunek]]
+krok = "ponad_progu_placy"
+dzialanie = "porownaj:WIEKSZE"
+z = ["dane.zanizenie", "krok.prog_placy"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "rodzaj"
+dzialanie = "ustal"
+z = ["dane.ujawnienie", "dane.podatek_vat", "dane.sankcja_vat", "krok.ponad_progu_udzialu", "krok.ponad_progu_placy"]
+wynik = "PODSTAWOWA"
+podstawy = [3, 1]
+
+[[pominiete]]
+pole = "zaplata"
+powod = "w tej gałęzi zaplata nie wchodzi do rachunku, płaca czyta się z dnia po terminie"
+podstawy = []
+
+[[pominiete]]
+pole = "podatek_akcyzowy"
+powod = "zaległość dotyczy VAT, więc reguła nie czyta pola akcyzy"
+podstawy = []
+
+[ustalenia]
+rodzaj = "PODSTAWOWA"
+
+[autor]
+sesja = "555-G1-OrdA"
+dzien = 2027-01-02

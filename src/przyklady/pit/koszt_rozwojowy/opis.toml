@@ -1,4 +1,4 @@
-pytanie = "W którym miesiącu albo w jakich częściach zaliczyć koszt prac rozwojowych do kosztów uzyskania przychodów? Stan liczy się na ostatni dzień miesiąca, o którego koszt pytamy."
+pytanie = "W którym miesiącu albo w jakich częściach zaliczyć koszt prac rozwojowych do kosztów uzyskania przychodów? Stan liczy się na ostatni dzień miesiąca, o którego koszt pytamy. Część miesięczną zaokrągla się do grosza, od połowy w górę. Części wcześniejsze to suma zaokrąglonych części, a ostatni miesiąc dostaje resztę kwoty."
 dzien = "koniec_okresu"
 
 [pola]

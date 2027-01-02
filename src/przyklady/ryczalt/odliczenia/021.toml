@@ -123,3 +123,16 @@ eli = "DU/1998/930"
 jednostka = "art. 21 ust. 3"
 cytat = "mogą uwzględniać odliczenia i obniżki, o których mowa w art. 11, z zastrzeżeniem art. 26 ust. 6g, art. 26h ust. 6, art. 26hb ust. 7 i art. 26hd ust. 12"
 
+[sprawdzenie]
+sesja = "B89"
+dzien = 2027-01-02
+skrot = "8c709882b40e13f85314979ba9e4ac5332f7cf9f4b1bcb4405dec69073aa8fb6"
+podstawy = ["DU/1998/930 art. 6 ust. 1"]
+rachunek = "Spółka cywilna z opodatkowaniem U_WSPOLNIKOW: ryczałt liczy się u spółki, a wydruk nie wskazuje wspólnika: brak wyniku."
+
+[sprawdzenie.odmowa]
+kod = "ryczalt.u_wspolnika"
+
+[uzgodnienie]
+sesja = "0-Main"
+powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko przykład podaje: DU/1998/930 art. 11 ust. 3; DU/1998/930 art. 21 ust. 3. Tylko drugi rachunek podaje: DU/1998/930 art. 6 ust. 1."

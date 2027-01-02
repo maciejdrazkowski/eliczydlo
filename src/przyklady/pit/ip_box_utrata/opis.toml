@@ -2,7 +2,7 @@ pytanie = "Ile dochodu z utraty prawa IP Box (zgłoszenie albo wniosek wycofany,
 dzien = "koniec_roku_podatkowego"
 
 [pola]
-lata = "lata od zgłoszenia prawa: kwalifikowany dochód, podstawa z IP Box i podatek 5 % za rok"
+lata = "Lata od zgłoszenia prawa do roku przed utratą. Kwalifikowany: dochód tylko z utraconego prawa. Podstawa: suma ze wszystkich praw tego roku. Podatek: 5 % zapłacone od całej podstawy."
 
 [kwoty]
 dochod_do_doliczenia = "Dochód do doliczenia w roku utraty"
@@ -18,4 +18,4 @@ podatek_do_odliczenia = "Podatek do odliczenia w roku utraty"
 [[watpliwosc]]
 pole = "podatek_do_odliczenia"
 jednostka = "art. 30ca ust. 13"
-opis = "Przepis nie mówi, jak dzielić podatek między prawa. Program dzieli podatek z roku proporcjonalnie do dochodu z utraconego prawa. Odczyt jest ostrożniejszy, bo nie zaniża podatku."
+opis = "Przepis nie mówi, jak dzielić podatek z roku między prawa. Program liczy: podatek roku × kwalifikowany / podstawa, najwyżej cały podatek roku, bez zaokrąglenia."

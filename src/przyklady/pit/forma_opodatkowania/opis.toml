@@ -6,7 +6,7 @@ rok = "rok podatkowy, którego dotyczy wybór"
 zrodlo = "DZIALALNOSC albo DZIALY_SPECJALNE"
 forma_poprzedniego_roku = "forma z końca roku poprzedniego; brak w pierwszym roku"
 pierwszy_przychod = "dzień pierwszego przychodu w roku; brak, gdy go nie było"
-oswiadczenia = "oświadczenia roku: rodzaj i dzień złożenia; lista może być pusta"
+oswiadczenia = "oświadczenia roku: rodzaj i dzień złożenia; lista może być pusta. Termin, który wypada w sobotę albo dzień wolny, mija następnego dnia roboczego (art. 12 § 5 Ordynacji)."
 usluga_dla_pracodawcy = "dzień przychodu od pracodawcy za usługi, art. 9a ust. 3; brak, gdy go nie ma"
 
 [kwoty]

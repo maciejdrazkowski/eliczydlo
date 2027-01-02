@@ -105,7 +105,16 @@ def test_przyklad_8_01_korekta_bez_uszczuplenia_jest_skuteczna() -> None:
 
 
 def test_przyklad_8_02_wszczete_postepowanie_z_brakiem_formy_jest_nieskuteczne() -> None:
-    assert _skuteczne(_korekta(wszczeto=True)) is False
+    wynik = _czynny(_korekta(wszczeto=True))
+    assert wynik.ustalenie("droga").wartosc == "korekta"
+    assert wynik.ustalenie("skuteczne").wartosc is False
+    assert wynik.ustalenie("powod_brak_formy").wartosc is True
+
+
+def test_korekta_z_zawiadomieniem_zostaje_droga_zawiadomienia() -> None:
+    wynik = _czynny(_zal(zlozono_korekte=True, korekta_skuteczna=False))
+    assert wynik.ustalenie("droga").wartosc == "zawiadomienie"
+    assert wynik.ustalenie("skuteczne").wartosc is True
 
 
 def test_przyklad_8_03_zawiadomienie_pismem_ze_wszystkimi_warunkami_jest_skuteczne() -> None:
@@ -210,11 +219,17 @@ def test_przyklad_8_11_zawiadomienie_4_04_2025_jest_skuteczne() -> None:
 
 
 def test_przyklad_8_12_korekta_w_czasie_kontroli_nie_wystarcza() -> None:
-    assert _skuteczne(_korekta(korekta_skuteczna=False)) is False
+    wynik = _czynny(_korekta(korekta_skuteczna=False))
+    assert wynik.ustalenie("droga").wartosc == "korekta"
+    assert wynik.ustalenie("skuteczne").wartosc is False
+    assert wynik.ustalenie("powod_brak_formy").wartosc is True
 
 
 def test_przyklad_8_13_korekta_po_ujawnieniu_w_postepowaniu_jest_nieskuteczna() -> None:
-    assert _skuteczne(_korekta(ujawniono=True)) is False
+    wynik = _czynny(_korekta(ujawniono=True))
+    assert wynik.ustalenie("droga").wartosc == "korekta"
+    assert wynik.ustalenie("skuteczne").wartosc is False
+    assert wynik.ustalenie("powod_brak_formy").wartosc is True
 
 
 def test_przyklad_8_14_korekta_z_uszczupleniem_zaplacone_jest_skuteczna_korekta() -> None:
@@ -224,7 +239,11 @@ def test_przyklad_8_14_korekta_z_uszczupleniem_zaplacone_jest_skuteczna_korekta(
 
 
 def test_przyklad_8_14_korekta_z_uszczupleniem_niezaplacone_jest_nieskuteczna() -> None:
-    assert _skuteczne(_korekta_z_uszczupleniem(zaplacono=False)) is False
+    wynik = _czynny(_korekta_z_uszczupleniem(zaplacono=False))
+    assert wynik.ustalenie("droga").wartosc == "korekta"
+    assert wynik.ustalenie("skuteczne").wartosc is False
+    assert wynik.ustalenie("powod_brak_formy").wartosc is True
+    assert wynik.ustalenie("powod_nieuiszczone_uszczuplenie").wartosc is True
 
 
 def test_przyklad_8_15_uszczuplenie_ujemne_odmawia() -> None:

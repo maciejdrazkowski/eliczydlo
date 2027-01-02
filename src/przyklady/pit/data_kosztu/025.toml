@@ -1,5 +1,5 @@
-opis = "Koszt pośredni 7310 zł, dowód 10.01.2027 w środku okresu 1.07.2026–30.06.2028, rok pytany 2027: 7310 × 549 ÷ 731 = 5490,00 zł."
-na_dzien = 2027-01-10
+opis = "Koszt pośredni 7310 zł za okres 1.07.2026–30.06.2028, poniesiony 10.12.2026, rok pytany 2027: w 2027 przypada 365 dni z 731, czyli 7310 × 365 ÷ 731 = 3650,00 zł."
+na_dzien = 2026-12-10
 brak = ["rok_przychodu", "data_zamkniecia", "data_zbycia_inwestycji"]
 
 [cechy]
@@ -31,6 +31,11 @@ eli = "DU/1991/350"
 jednostka = "art. 22 ust. 5c"
 cytat = "są potrącalne w dacie ich poniesienia."
 
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 22 ust. 5c"
+cytat = "w takim przypadku stanowią koszty uzyskania przychodów proporcjonalnie do długości okresu, którego dotyczą."
+
 [[rachunek]]
 krok = "w_celu"
 dzialanie = "przyjmij"
@@ -53,55 +58,6 @@ wynik = "7310.00"
 podstawy = []
 
 [[rachunek]]
-krok = "dni_okresu"
-dzialanie = "dni"
-z = ["dane.okres.od", "dane.okres.do"]
-wynik = "731"
-podstawy = [1]
-
-[[rachunek]]
-krok = "koniec_roku_2027"
-dzialanie = "koniec_roku"
-z = ["na_dzien"]
-wynik = 2027-12-31
-podstawy = [1]
-
-[[rachunek]]
-krok = "dni_roku_2027"
-dzialanie = "dni"
-z = ["dane.okres.od", "krok.koniec_roku_2027"]
-wynik = "549"
-podstawy = [1]
-
-[[rachunek]]
-krok = "iloczyn_2027"
-dzialanie = "iloczyn"
-z = ["krok.kwota", "krok.dni_roku_2027"]
-wynik = "4013190.00"
-podstawy = [1]
-
-[[rachunek]]
-krok = "iloraz_2027"
-dzialanie = "iloraz"
-z = ["krok.iloczyn_2027", "krok.dni_okresu"]
-wynik = "5490.00"
-podstawy = [1]
-
-[[rachunek]]
-krok = "czesc_2027"
-dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
-z = ["krok.iloraz_2027"]
-wynik = "5490.00"
-podstawy = [1]
-
-[[rachunek]]
-krok = "czesc_2028"
-dzialanie = "roznica"
-z = ["krok.kwota", "krok.czesc_2027"]
-wynik = "1820.00"
-podstawy = [1]
-
-[[rachunek]]
 krok = "jest_kosztem"
 dzialanie = "ustal"
 z = ["krok.w_celu"]
@@ -112,23 +68,93 @@ podstawy = [1]
 krok = "data_poniesienia"
 dzialanie = "ustal"
 z = ["na_dzien"]
-wynik = 2027-01-10
+wynik = 2026-12-10
 podstawy = [1]
+
+[[rachunek]]
+krok = "dni_okresu"
+dzialanie = "dni"
+z = ["dane.okres.od", "dane.okres.do"]
+wynik = "731"
+podstawy = [2]
+
+[[rachunek]]
+krok = "jeden"
+dzialanie = "jeden"
+z = []
+wynik = "1"
+podstawy = [2]
+
+[[rachunek]]
+krok = "koniec_roku_2026"
+dzialanie = "koniec_roku"
+z = ["na_dzien"]
+wynik = 2026-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "poczatek_2027"
+dzialanie = "przesun:DNI"
+z = ["krok.koniec_roku_2026", "krok.jeden"]
+wynik = 2027-01-01
+podstawy = [2]
+
+[[rachunek]]
+krok = "rok_po_poniesieniu"
+dzialanie = "przesun:LATA"
+z = ["na_dzien", "krok.jeden"]
+wynik = 2027-12-10
+podstawy = [1]
+
+[[rachunek]]
+krok = "koniec_roku_2027"
+dzialanie = "koniec_roku"
+z = ["krok.rok_po_poniesieniu"]
+wynik = 2027-12-31
+podstawy = [1]
+
+[[rachunek]]
+krok = "dni_roku_2027"
+dzialanie = "dni"
+z = ["krok.poczatek_2027", "krok.koniec_roku_2027"]
+wynik = "365"
+podstawy = [2]
+
+[[rachunek]]
+krok = "iloczyn_2027"
+dzialanie = "iloczyn"
+z = ["krok.kwota", "krok.dni_roku_2027"]
+wynik = "2668150.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "iloraz_2027"
+dzialanie = "iloraz"
+z = ["krok.iloczyn_2027", "krok.dni_okresu"]
+wynik = "3650.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "czesc_2027"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.iloraz_2027"]
+wynik = "3650.00"
+podstawy = [2]
 
 [[rachunek]]
 krok = "koszt_roku"
 dzialanie = "suma"
 z = ["krok.czesc_2027"]
-wynik = "5490.00"
+wynik = "3650.00"
 podstawy = [1]
 
 [wynik]
-koszt_roku = "5490.00"
+koszt_roku = "3650.00"
 
 [ustalenia]
 jest_kosztem = true
-data_poniesienia = 2027-01-10
+data_poniesienia = 2026-12-10
 
 [autor]
-sesja = "262-E10-Pit-Daty"
+sesja = "602-R3-PitPrzyklady"
 dzien = 2027-01-02

@@ -1,52 +1,90 @@
-opis = "Spółka cywilna z wynagrodzeniem wspólnika: ryczałt od dochodów spółek jej nie dotyczy, program odmawia."
-na_dzien = 2027-12-31
-brak = []
+opis = "Wspólnik dostał 39 999 zł w roku 2026 przy średnim wynagrodzeniu u podatnika 8 000 zł i przeciętnym 8854,61 zł z III kwartału 2025: limit 40 000 zł, dochód 0 zł."
+na_dzien = 2026-12-31
 
 [cechy]
-forma = "SPOLKA_CYWILNA"
-ksiega = "KPIR"
-opodatkowanie = "U_WSPOLNIKOW"
-vat = "ZWOLNIONY"
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT_ESTONSKI"
+vat = "CZYNNY"
 
 [dane]
-rok_od = 2027-01-01
-wyplacono = "50000.00"
-srednie_u_podatnika = "12000.00"
+rok_od = 2026-01-01
+wyplacono = "39999.00"
+srednie_u_podatnika = "8000.00"
 
-[[pominiete]]
-pole = "rok_od"
-powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28m ust. 4 pkt 1"
+cytat = "niewięcej jednak niż pięciokrotności przeciętnego miesięcznego wynagrodzenia w sektorze przedsiębiorstw"
+
+[[podstawa]]
+eli = "DU/1992/86"
+jednostka = "art. 28c pkt 2a"
+cytat = "w trzecim kwartale roku kalendarzowego poprzedzającego pierwszy dzień roku podatkowego"
+
+[[podstawa]]
+eli = "MP/2025/1118"
+jednostka = "poz. 1118"
+cytat = "przeciętne miesięczne wynagrodzenie w sektorze przedsiębiorstw, włącznie z wypłatami z zysku, w trzecim kwartale w 2025 r. wyniosło 8854,61 zł"
+
+[[fakt]]
+id = "krotnosc"
+klucz = "cit.estonski_krotnosc_wynagrodzenia"
+wartosc = "5"
+podstawy = [1, 2]
+
+[[fakt]]
+id = "przecietne"
+klucz = "cit.przecietne_wynagrodzenie_iii_kwartalu"
+wartosc = "8854.61"
+dzien = 2026-01-01
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "rok"
+dzialanie = "przyjmij"
+z = ["dane.rok_od"]
+wynik = 2026-01-01
 podstawy = []
 
-[[pominiete]]
-pole = "wyplacono"
-powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
-podstawy = []
+[[rachunek]]
+krok = "limit_sredniej"
+dzialanie = "iloczyn"
+z = ["dane.srednie_u_podatnika", "fakt.krotnosc"]
+wynik = "40000.00"
+podstawy = [1]
 
-[[pominiete]]
-pole = "srednie_u_podatnika"
-powod = "odmowa następuje przed liczeniem, pole nie jest czytane"
-podstawy = []
+[[rachunek]]
+krok = "limit_przecietnej"
+dzialanie = "iloczyn"
+z = ["fakt.krotnosc", "fakt.przecietne"]
+wynik = "44273.05"
+podstawy = [1, 2, 3]
 
-[odmowa]
-kod = "cit.nie_podatnik"
-z = []
-podstawy = []
+[[rachunek]]
+krok = "limit"
+dzialanie = "mniejsza"
+z = ["krok.limit_sredniej", "krok.limit_przecietnej"]
+wynik = "40000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "nadwyzka"
+dzialanie = "roznica"
+z = ["dane.wyplacono", "krok.limit"]
+wynik = "-1.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dochod"
+dzialanie = "zero"
+z = ["krok.nadwyzka"]
+wynik = "0.00"
+podstawy = [1]
+
+[wynik]
+dochod = "0.00"
 
 [autor]
-sesja = "300-E20-CitEst1"
+sesja = "575-G8-Firma"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B02"
-dzien = 2027-01-02
-skrot = "1e150f7ab3fb174c64d55e550330b5969558d1ee83c972845861aaa24c2c8482"
-podstawy = ["DU/1992/86 art. 28j ust. 1"]
-rachunek = "forma SPOLKA_CYWILNA nie jest spółką na ryczałcie - brak pozycji"
-
-[sprawdzenie.odmowa]
-kod = "cit.nie_podatnik"
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1992/86 art. 28j ust. 1."

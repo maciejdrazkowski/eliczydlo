@@ -9,8 +9,8 @@ vat = "CZYNNY"
 
 [dane]
 lata = [
-  { rok = "2025", kwalifikowany = "20000.00", podstawa_surowa = "50000.00", podatek = "2500.00" },
-  { rok = "2026", kwalifikowany = "10000.00", podstawa_surowa = "10000.00", podatek = "500.00" },
+  { rok = "2024", kwalifikowany = "20000.00", podstawa_surowa = "50000.00", podatek = "2500.00" },
+  { rok = "2025", kwalifikowany = "10000.00", podstawa_surowa = "10000.00", podatek = "500.00" },
 ]
 
 [[pominiete]]
@@ -24,19 +24,5 @@ z = []
 podstawy = []
 
 [autor]
-sesja = "330-E39-PitBR"
+sesja = "602-R3-PitPrzyklady"
 dzien = 2027-01-02
-
-[sprawdzenie]
-sesja = "B31"
-dzien = 2027-01-02
-skrot = "c5b00cade721a38faa367222f6840ab27c5f82d7a3ebd51e912fbcceb14506d7"
-podstawy = ["DU/1991/350 art. 1 i art. 3 ust. 1"]
-rachunek = "Spółka z o.o. rozlicza utratę w CIT."
-
-[sprawdzenie.odmowa]
-kod = "pit.ip_box_utrata_spolka"
-
-[uzgodnienie]
-sesja = "0-Main"
-powod = "Wynik jest ten sam, różni się tylko wykaz jednostek. Tylko drugi rachunek podaje: DU/1991/350 art. 1 i art. 3 ust. 1."

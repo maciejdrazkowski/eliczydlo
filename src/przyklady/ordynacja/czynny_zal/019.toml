@@ -72,18 +72,18 @@ wynik = false
 podstawy = [1, 2]
 
 [[rachunek]]
-krok = "droga"
-dzialanie = "ustal"
-z = ["krok.korekta_skuteczna"]
-wynik = "zawiadomienie"
-podstawy = [3]
-
-[[rachunek]]
 krok = "powod_brak_formy"
 dzialanie = "ustal"
 z = ["dane.czyn"]
 wynik = true
 podstawy = [4]
+
+[[rachunek]]
+krok = "droga"
+dzialanie = "ustal"
+z = ["krok.korekta_skuteczna", "dane.zlozono_korekte", "krok.powod_brak_formy"]
+wynik = "korekta"
+podstawy = [1, 2]
 
 [[rachunek]]
 krok = "powod_brak_okolicznosci"
@@ -129,16 +129,16 @@ podstawy = [3]
 
 [[pominiete]]
 pole = "dzien"
-powod = "zawiadomienie liczy się tylko bez skutecznej korekty; pole nie wchodzi do rachunku"
+powod = "zawiadomienie liczy się tylko na drodze zawiadomienia; na drodze korekty pole nie wchodzi do rachunku"
 podstawy = []
 
 [[pominiete]]
 pole = "organ_finansowy"
-powod = "zawiadomienie liczy się tylko bez skutecznej korekty; pole nie wchodzi do rachunku"
+powod = "zawiadomienie liczy się tylko na drodze zawiadomienia; na drodze korekty pole nie wchodzi do rachunku"
 podstawy = []
 
 [ustalenia]
-droga = "zawiadomienie"
+droga = "korekta"
 powod_brak_formy = true
 powod_brak_okolicznosci = false
 powod_wiedza_organu = false
@@ -148,5 +148,5 @@ powod_nieuiszczone_uszczuplenie = true
 skuteczne = false
 
 [autor]
-sesja = "324-E35-OrdC"
+sesja = "606-R5-OrdPrzyklady"
 dzien = 2027-01-02

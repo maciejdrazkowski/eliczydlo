@@ -1,0 +1,51 @@
+opis = "Student urodzony 10.05.2001 w dniu po 26. urodzinach, 11.05.2027: nie jest już objęty zwolnieniem ze składek."
+na_dzien = 2027-05-11
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "ZWOLNIONY"
+
+[dane]
+data_urodzenia = 2001-05-10
+dzien = 2027-05-11
+
+[[fakt]]
+id = "wiek"
+klucz = "place.wiek_ucznia_zlecenie"
+wartosc = "26"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1998/887"
+jednostka = "art. 6 ust. 4"
+cytat = "Osoby określone w ust. 1 pkt 4 nie podlegają obowiązkowo ubezpieczeniom emerytalnemu i rentowym, jeżeli są uczniami szkół ponadpodstawowych lub studentami, do ukończenia 26 lat."
+
+[[rachunek]]
+krok = "urodziny_26"
+dzialanie = "przesun:LATA"
+z = ["dane.data_urodzenia", "fakt.wiek"]
+wynik = 2027-05-10
+podstawy = [1]
+
+[[rachunek]]
+krok = "przed_26"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.dzien", "krok.urodziny_26"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "student_do_26"
+dzialanie = "ustal"
+z = ["krok.przed_26"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+student_do_26 = false
+
+[autor]
+sesja = "574-G7-RyczPlace"
+dzien = 2027-01-02
