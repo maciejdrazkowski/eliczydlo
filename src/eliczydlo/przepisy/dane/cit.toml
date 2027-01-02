@@ -799,6 +799,49 @@ wzor = { typ = "po_dniach", liczba = 14 }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 11s ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
 
+# Informacja o cenach transferowych, spółka z o.o., art. 11t ustawy o CIT. Stan prawny tekstu DU/2026/554.
+[[termin]]
+klucz = "cit.tpr_termin"
+nazwa = "Termin złożenia informacji o cenach transferowych, CIT"
+gdzie_szukac = "art. 11t ust. 1 ustawy o CIT (do końca jedenastego miesiąca po zakończeniu roku podatkowego); dzień wolny przesuwa się wg art. 12 § 5 Ordynacji"
+
+[[termin.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 11, dzien = "ostatni" }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 11t ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+zbior = ["S2b-163"]
+
+# Informacja o cenach transferowych, JDG i spółka cywilna, art. 23zf ustawy o PIT. Stan prawny tekstu DU/2026/592 od 1.04.2026.
+[[termin]]
+klucz = "cit.tpr_termin_pit"
+nazwa = "Termin złożenia informacji o cenach transferowych, PIT"
+gdzie_szukac = "art. 23zf ust. 1 ustawy o PIT (do końca jedenastego miesiąca po zakończeniu roku podatkowego); dzień wolny przesuwa się wg art. 12 § 5 Ordynacji"
+
+[[termin.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 11, dzien = "ostatni" }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 23zf ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+zbior = ["S2b-166"]
+
+# Zakres informacji dla roku rozpoczętego po 31.12.2025, art. 11t ust. 2c i 4 ustawy o CIT oraz art. 23zf ust. 2c i 4 ustawy o PIT.
+[[okres]]
+klucz = "cit.tpr_zakres_uproszczony"
+nazwa = "Informacja o cenach transferowych bez ogólnych informacji finansowych dla mikro i małych przedsiębiorców oraz bez części transakcji zwolnionych, od roku 2026"
+gdzie_szukac = "art. 4 ust. 2 ustawy z 2026 r. (DU/2026/1371) dla roku podatkowego rozpoczynającego się po 31.12.2025"
+
+[[okres.wersja]]
+od = 2026-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2026/1371", jednostka = "art. 4 ust. 2" }
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 11t ust. 2c" }, { eli = "DU/1992/86", jednostka = "art. 11t ust. 4" }, { eli = "DU/1991/350", jednostka = "art. 23zf ust. 2c" }, { eli = "DU/1991/350", jednostka = "art. 23zf ust. 4" }, { eli = "DU/2026/1371", jednostka = "art. 4 ust. 2" }]
+zbior = ["S2b-164", "S2b-183"]
+
 # Dokumentacja cen transferowych, JDG i spółka cywilna, art. 23w do 23ze ustawy o PIT. Stan prawny tekstu DU/2026/592 od 1.04.2026.
 [[tabela]]
 klucz = "cit.tp_progi_pit"

@@ -62,6 +62,7 @@ firma.siedziba_kod_pocztowy	firma	ustawienie	firma.siedziba_kod_pocztowy
 firma.osoba_odpowiedzialna	firma	ustawienie	firma.osoba_odpowiedzialna	
 spolka.email	firma	ustawienie	spolka.email	
 spolka.kapital_zakladowy	firma	ustawienie	spolka.kapital_zakladowy	
+umowy.dni_ostrzezenia_o_wygasnieciu	firma	ustawienie	rdzen.umowy_dni_ostrzezenia	
 rok_obrotowy.poczatek	modul:ksiegi	okres_obrotowy	data_od	Początek roku obrotowego należy do tabeli okres_obrotowy, którą przenosi moduł ksiegi.
 rok_obrotowy.koniec	modul:ksiegi	okres_obrotowy	data_do	Koniec roku obrotowego należy do tabeli okres_obrotowy, którą przenosi moduł ksiegi.
 spolka.organ_zatwierdzajacy	modul:ksiegi			Plan nie ma tabeli dla uchwały organu zatwierdzającego sprawozdanie. Sprawozdanie i jego zatwierdzenie należą do modułu ksiegi, więc wartość czeka na ten moduł i nie ginie po cichu.

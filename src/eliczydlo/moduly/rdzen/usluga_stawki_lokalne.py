@@ -1,7 +1,7 @@
 """Usługa stawek podatków lokalnych: podatek za rok z pozycji, obowiązek, kategoria pojazdu, opłata targowa i zobowiązania.
 
 Poza `zobowiazania_lokalne_roczne` wszystko to odczyt, który niczego nie zapisuje. Zobowiązanie deklaracji czyta
-wpisy z `podatek_lokalny` i złożenia z rdzenia, a w kartotece niczego nie zmienia.
+wpisy z `podatek_lokalny` i złożenia, a w kartotece niczego nie zmienia.
 """
 
 from __future__ import annotations
@@ -73,7 +73,13 @@ def policz_podatek_lokalny(k: Kontekst, p: PoliczLokalny) -> WynikStawkiLokalnej
         kwoty.append(KwotaPrzedmiotu(wynik.kwota("kwota").wartosc))
         uwagi.extend(ustalenie.opis for ustalenie in wynik.ustalenia if ustalenie.klucz == "ponad_granice")
     # Podatek zaokrągla się dopiero z sumy pozycji, więc pozycje idą bez zaokrąglenia.
-    roku = policz(PODATEK_LOKALNY_ROKU, DaneRokuLokalnego(tuple(kwoty)), cechy=cechy, na_dzien=dzien, przepisy=k.przepisy)
+    roku = policz(
+        PODATEK_LOKALNY_ROKU,
+        DaneRokuLokalnego(p.podatek, tuple(kwoty)),
+        cechy=cechy,
+        na_dzien=dzien,
+        przepisy=k.przepisy,
+    )
     return WynikStawkiLokalnej(roku, roku.kwota("podatek").wartosc, tuple(dict.fromkeys(uwagi)))
 
 
@@ -124,8 +130,12 @@ def zobowiazania_lokalne_roczne(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie
     for rok in range(okres.od.year, okres.do.year + 1):
         konce = usluga_zapisy.oswiadczenia(k, _RODZAJ_KONCA, Okres(date.min, date(rok - 1, 12, 31)))
         for podatek, klucz in pary:
-            grupa = [wpis for wpis in wpisy if wpis.podatek is podatek and klucz_gminy(wpis.gmina) == klucz]
-            poprzednie = [w for w in grupa if w.rok == rok - 1 and _deklaracja_dotyczy(podatek, w.dokument)]
+            poprzednie = [
+                w
+                for w in wpisy
+                if w.podatek is podatek and w.rok == rok - 1 and klucz_gminy(w.gmina) == klucz
+                and _deklaracja_dotyczy(podatek, w.dokument)
+            ]
             if not poprzednie:
                 continue
             kod_konca = f"{podatek.value}:{klucz}"
@@ -229,10 +239,8 @@ def _zalatwiono(
 
 
 def _utworzone_wpisy(k: Kontekst, podatek: PodatekLokalny, rok: int, klucz: str) -> list[datetime]:
-    # Kolumna `utworzono` nie wchodzi w `WpisLokalny`, więc czyta się ją tu. Dla pary bez gminy liczy się każdy wpis podatku.
-    wiersze: list[tuple[str | None, str]] = k.conn.execute(
-        "SELECT gmina, utworzono FROM podatek_lokalny WHERE podatek = ? AND rok = ? AND wycofano IS NULL",
-        (podatek.value, rok),
-    ).fetchall()
-    return [datetime.fromisoformat(utworzono) for gmina, utworzono in wiersze if klucz == "" or klucz_gminy(gmina) == klucz]
-
+    return [
+        chwila
+        for gmina, chwila in baza_podatek_lokalny.utworzono_czynne_za_rok(k.conn, podatek, rok)
+        if klucz_gminy(gmina) == klucz
+    ]

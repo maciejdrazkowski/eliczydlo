@@ -4,6 +4,7 @@
 #
 #   bash deploy/instaluj.sh <katalog_repo>   instalacja albo aktualizacja z czystego checkoutu (git clone)
 #   bash deploy/instaluj.sh poswiadczenia    tylko drop-iny LoadCredentialEncrypted + daemon-reload
+#   bash deploy/instaluj.sh podmien-jednostki <NIP>  nowa treść jednostek podmiotu przy przełączeniu firmy (bez enable)
 #   bash deploy/instaluj.sh odinstaluj       zatrzymanie i usunięcie programu, jednostek i wrappera; dane
 #                                            (/var/lib/eliczydlo), klucze (/etc/eliczydlo) i użytkownicy zostają
 #
@@ -329,7 +330,13 @@ unity() {
 				nazwa="${nazwa//$nip_wzoru/$nip}"
 				tmp="$(mktemp)"
 				tresc_jednostki_podmiotu "$u" "$nip_wzoru" "$nip" >"$tmp"
-				zainstaluj_plik "$tmp" "$UNITY/$nazwa" 0644 || true
+				# Zainstalowana jednostka, która różni się od wzorca, zostaje: nowa treść wchodzi dopiero przy przełączeniu
+				# firmy, tym etapem, bo timer już działa na starej. Zwykły bieg nie zmienia jej po cichu.
+				if [ -f "$UNITY/$nazwa" ] && ! cmp -s "$tmp" "$UNITY/$nazwa"; then
+					info "jednostka $nazwa różni się od wzorca i zostaje; nową treść wprowadza: bash $LIB/deploy/instaluj.sh podmien-jednostki $nip"
+				else
+					zainstaluj_plik "$tmp" "$UNITY/$nazwa" 0644 || true
+				fi
 				rm -f "$tmp"
 				;;
 			*) zainstaluj_plik "$u" "$UNITY/$nazwa" 0644 || true ;;
@@ -352,6 +359,36 @@ unity() {
 	fi
 	info "systemd-analyze verify:$nazwy -> czysto"
 	zainstaluj_plik "$repo/deploy/bin/eliczydlo" /usr/local/bin/eliczydlo 0755 || true
+}
+
+# Etap przy przełączeniu firmy: nowa treść jednostek podmiotu wchodzi tylko tędy, z NIP-em tej firmy. Etap sam niczego
+# nie włącza ani nie uruchamia: enable i start robi właściciel po przełączeniu, za swoją zgodą.
+#   podmien_jednostki <NIP> <katalog_deploy>
+podmien_jednostki() {
+	local nip="$1" deploy="$2" u nazwa nip_wzoru tmp uwagi nazwy=""
+	[[ "$nip" =~ ^[0-9]{10}$ ]] || blad "NIP $nip: oczekiwane 10 cyfr bez kresek"
+	[ -f "$CONFIG" ] || blad "brak $CONFIG: nie ma podmiotu, któremu podmienić jednostki"
+	[ "$(nip_z_configu "$CONFIG")" = "$nip" ] || blad "NIP $nip nie jest NIP-em podmiotu z $CONFIG"
+	nip_wzoru="$(nip_z_configu "$deploy/config-serwer.toml")"
+	for u in "$deploy"/systemd/*; do
+		nazwa="$(basename "$u")"
+		[[ "$nazwa" == *"-$nip_wzoru".* ]] || continue
+		nazwa="${nazwa//$nip_wzoru/$nip}"
+		tmp="$(mktemp)"
+		tresc_jednostki_podmiotu "$u" "$nip_wzoru" "$nip" >"$tmp"
+		zainstaluj_plik "$tmp" "$UNITY/$nazwa" 0644 || true
+		rm -f "$tmp"
+		nazwy="$nazwy $nazwa"
+	done
+	[ -n "$nazwy" ] || blad "w $deploy/systemd nie ma wzorców jednostek podmiotu"
+	systemctl daemon-reload
+	# shellcheck disable=SC2086
+	uwagi="$(systemd-analyze verify $nazwy 2>&1 || true)"
+	if [ -n "$uwagi" ]; then
+		printf '%s\n' "$uwagi" >&2
+		blad "systemd-analyze verify zgłosił uwagi (wyżej)"
+	fi
+	info "podmieniono jednostki podmiotu $nip:$nazwy (bez enable i bez startu)"
 }
 
 # Zatrzymuje i usuwa program: jednostki eliczydlo-* (z drop-inami), wrapper, venv, tmpfiles, przestrzeń
@@ -389,6 +426,12 @@ main() {
 		odinstaluj)
 			wymagaj_roota
 			odinstaluj
+			return 0
+			;;
+		podmien-jednostki)
+			wymagaj_roota
+			[ -n "${2:-}" ] || blad "podaj NIP: instaluj.sh podmien-jednostki <NIP>"
+			podmien_jednostki "$2" "$LIB/deploy"
 			return 0
 			;;
 		poswiadczenia)

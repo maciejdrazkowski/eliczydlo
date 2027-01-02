@@ -221,6 +221,15 @@ CIT_11R = Podstawa("DU/1992/86", "art. 11r")
 CIT_11S_1 = Podstawa("DU/1992/86", "art. 11s ust. 1")
 CIT_11S_3 = Podstawa("DU/1992/86", "art. 11s ust. 3")
 
+# Informacja o cenach transferowych, spółka z o.o., art. 11t. Dawne brzmienie ust. 2 pkt 7 i ust. 4 dotyczy lat
+# rozpoczętych przed 1.01.2026, art. 4 ust. 1 ustawy z 2026 r. (DU/2026/1371).
+CIT_11T_1 = Podstawa("DU/1992/86", "art. 11t ust. 1")
+CIT_11T_2 = Podstawa("DU/1992/86", "art. 11t ust. 2")
+CIT_11T_2_7 = Podstawa("DU/1992/86", "art. 11t ust. 2 pkt 7")
+CIT_11T_2C = Podstawa("DU/1992/86", "art. 11t ust. 2c")
+CIT_11T_2D = Podstawa("DU/1992/86", "art. 11t ust. 2d")
+CIT_11T_4 = Podstawa("DU/1992/86", "art. 11t ust. 4")
+
 # Mały podatnik, art. 4a pkt 10, i stawka CIT, art. 19 ust. 1 do 1e.
 CIT_4A_10 = Podstawa("DU/1992/86", "art. 4a pkt 10")
 CIT_19_1 = Podstawa("DU/1992/86", "art. 19 ust. 1")
@@ -254,12 +263,33 @@ PIT_23ZD = Podstawa("DU/1991/350", "art. 23zd")
 PIT_23ZE_1 = Podstawa("DU/1991/350", "art. 23ze ust. 1")
 PIT_23ZE_3 = Podstawa("DU/1991/350", "art. 23ze ust. 3")
 
+# Informacja o cenach transferowych, JDG i spółka cywilna, art. 23zf. Dawne brzmienie ust. 2 pkt 7 i ust. 4 dotyczy
+# lat rozpoczętych przed 1.01.2026, art. 4 ust. 1 ustawy z 2026 r. (DU/2026/1371).
+PIT_23ZF_1 = Podstawa("DU/1991/350", "art. 23zf ust. 1")
+PIT_23ZF_2 = Podstawa("DU/1991/350", "art. 23zf ust. 2")
+PIT_23ZF_2_7 = Podstawa("DU/1991/350", "art. 23zf ust. 2 pkt 7")
+PIT_23ZF_2C = Podstawa("DU/1991/350", "art. 23zf ust. 2c")
+PIT_23ZF_2D = Podstawa("DU/1991/350", "art. 23zf ust. 2d")
+PIT_23ZF_3 = Podstawa("DU/1991/350", "art. 23zf ust. 3")
+PIT_23ZF_4 = Podstawa("DU/1991/350", "art. 23zf ust. 4")
+
 # Różnice podatkowe: wynik okresu z przychodów i kosztów spoza ksiąg, art. 7 ust. 2 i 3.
 CIT_7_2 = Podstawa("DU/1992/86", "art. 7 ust. 2")
 CIT_7_3 = Podstawa("DU/1992/86", "art. 7 ust. 3")
 
 # Koszt uzyskania przychodów równy odpisom z art. 16a do 16m, art. 15 ust. 6.
 CIT_15_6 = Podstawa("DU/1992/86", "art. 15 ust. 6")
+
+# Koszt z dopłat i zysku zatrzymanego, art. 15cb: koszt roku, limit, pokrycie straty, 3 lata, zwrot, przejęcie.
+CIT_15CB_1 = Podstawa("DU/1992/86", "art. 15cb ust. 1")
+CIT_15CB_2 = Podstawa("DU/1992/86", "art. 15cb ust. 2")
+CIT_15CB_3 = Podstawa("DU/1992/86", "art. 15cb ust. 3")
+CIT_15CB_4 = Podstawa("DU/1992/86", "art. 15cb ust. 4")
+CIT_15CB_5 = Podstawa("DU/1992/86", "art. 15cb ust. 5")
+CIT_15CB_7 = Podstawa("DU/1992/86", "art. 15cb ust. 7")
+CIT_15CB_8 = Podstawa("DU/1992/86", "art. 15cb ust. 8")
+CIT_15CB_9 = Podstawa("DU/1992/86", "art. 15cb ust. 9")
+CIT_15CB_10 = Podstawa("DU/1992/86", "art. 15cb ust. 10")
 
 # Wydatki niestanowiące kosztów, art. 16 ust. 1. Każdy punkt ma własną stałą, bo kategorie NKUP cytują je osobno.
 CIT_16_1 = Podstawa("DU/1992/86", "art. 16 ust. 1")

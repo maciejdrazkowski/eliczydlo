@@ -117,7 +117,7 @@ def zobowiazania_iwa(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ...]:
     # Termin ZUS-IWA wypada 31 stycznia roku następnego, więc lata sprawdza się o jeden wstecz.
     for rok in range(okres.od.year - 1, okres.do.year):
         koniec = date(rok, 12, 31)
-        # Pytanie pojawia się dopiero od 1 stycznia następnego roku. Przed OD_IWA program nie zna przepisu, więc pozycji nie ma.
+        # Pytanie pojawia się od 1 stycznia następnego roku. Przed OD_IWA przepisu nie ma, więc pozycji też.
         if koniec < OD_IWA or dzis <= koniec:
             continue
         termin = k.przepisy.termin("zus.termin_iwa", koniec)

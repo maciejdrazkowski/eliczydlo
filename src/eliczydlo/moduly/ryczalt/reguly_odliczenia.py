@@ -85,6 +85,7 @@ def _policz(r: Rachunek, d: DaneOdliczen) -> Obliczenie:
     zostalo = r.roznica(
         "zostalo.po_stratach", "Przychód po odliczonych stratach", przychod_s, u_strata_d, u_strata_n
     )
+    po_stratach = zostalo
     u_sp, zostalo = _odlicz(r, "spoleczne", "Odliczone składki społeczne", d.spoleczne, zostalo)
     u_sz, zostalo = _odlicz(r, "skladki_zagraniczne", "Odliczone składki zagraniczne", d.skladki_zagraniczne, zostalo)
     u_zw, zostalo = _odlicz(r, "zwrot_swiadczen", "Odliczony zwrot świadczeń", d.zwrot_swiadczen, zostalo)
@@ -92,6 +93,7 @@ def _policz(r: Rachunek, d: DaneOdliczen) -> Obliczenie:
     ogolne_1 = r.suma(
         "ogolne_1", "Odliczenia ogólne przed podziałem", u_strata_d, u_strata_n, u_sp, u_sz, u_zw, u_os
     )
+    nie_strat = r.suma("ogolne_nie_strat", "Odliczenia ogólne bez strat", u_sp, u_sz, u_zw, u_os)
 
     # Udział części działalności w odliczeniach ogólnych zmniejsza przychód z działalności przed odliczeniami zdrowotnej.
     udzialy_1 = _podziel(r, "udzial_ogolne", "Udział w odliczeniach ogólnych", ogolne_1, wagi)
@@ -136,15 +138,18 @@ def _policz(r: Rachunek, d: DaneOdliczen) -> Obliczenie:
     if przychod_n.wartosc == 0 or tylko_d.wartosc == 0:
         dostepne_ogolne = r.roznica("dostepne_ogolne", "Pozostało do odliczeń", przychod_s, ogolne_1, tylko_d)
     else:
+        przychod_d_po_stracie = r.roznica(
+            "przychod_dzialalnosci_po_stracie", "Przychód z działalności po stracie", przychod_d, u_strata_d
+        )
         przychod_d_bez_tylko = r.roznica(
             "przychod_dzialalnosci_bez_tylko", "Przychód z działalności bez odliczeń tylko z działalności",
-            przychod_d, tylko_d,
+            przychod_d_po_stracie, tylko_d,
         )
         proporcja = r.proporcja(
             "dostepne_ogolne_proporcja", "Przychód razem w części działalności",
-            przychod_s, przychod_d_bez_tylko, przychod_d, przepisy=(RYCZ_11_3,),
+            po_stratach, przychod_d_bez_tylko, przychod_d_po_stracie, przepisy=(RYCZ_11_3,),
         )
-        surowe = r.roznica("dostepne_ogolne_surowe", "Pozostało do odliczeń przed zerem", proporcja, ogolne_1)
+        surowe = r.roznica("dostepne_ogolne_surowe", "Pozostało do odliczeń przed zerem", proporcja, nie_strat)
         dostepne_ogolne = r.wieksza("dostepne_ogolne", "Pozostało do odliczeń", surowe, zero)
 
     zabytki = r.dana("zabytki", "Wpisane wydatki na zabytek", d.zabytki, Jednostka.ZL)

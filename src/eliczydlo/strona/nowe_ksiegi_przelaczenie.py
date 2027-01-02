@@ -27,6 +27,7 @@ from eliczydlo.przeniesienie.przelaczenie import PolecenieWykonaj
 from eliczydlo.przeniesienie.zlecenie import CZYNNOSC_COFNIJ, CZYNNOSC_WYKONAJ, ZlecenieKsiag, usun_wynik
 from eliczydlo.silnik.kontekst import Wejscie, Wykonawca
 from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
+from eliczydlo.strona.awaria import KOD_MIGRACJA_NIEUDANA, strona_po_nieudanej_aktualizacji
 from eliczydlo.strona.nowe_ksiegi import _adres, _config, _nowy_id, _srodowisko
 from eliczydlo.strona.przeklad import komunikat_z_odmowy
 from eliczydlo.strona.rama import renderuj, zbuduj_rame
@@ -354,6 +355,9 @@ def _nieaktualny(request: Request, id: str) -> Response:
 
 
 def _odmowa_ekran(request: Request, id: str, opis: OpisOdmowy) -> Response:
+    # Nieudana migracja zostawia bazę bez zmian, więc ekran awaryjny pokazuje ją z ponowieniem aktualizacji
+    if opis.kod == KOD_MIGRACJA_NIEUDANA:
+        return strona_po_nieudanej_aktualizacji(request, id, opis)
     return _strona(request, id, 200, EkranPrzelaczenia(komunikat=komunikat_z_odmowy(opis)))
 
 

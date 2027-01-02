@@ -23,6 +23,9 @@ from eliczydlo.moduly.doradca import operacje as doradca_operacje
 from eliczydlo.moduly.doradca import reguly as doradca_reguly
 from eliczydlo.moduly.doradca import usluga as doradca_usluga
 from eliczydlo.moduly.faktury import operacje_komunikaty as faktury_operacje_komunikaty
+from eliczydlo.moduly.faktury import operacje_oss as faktury_operacje_oss
+from eliczydlo.moduly.faktury import usluga_odczyt as faktury_usluga_odczyt
+from eliczydlo.moduly.faktury import usluga_oss as faktury_usluga_oss
 from eliczydlo.moduly.faktury import operacje_skutki as faktury_operacje_skutki
 from eliczydlo.moduly.faktury import reguly as faktury_reguly
 from eliczydlo.moduly.faktury import usluga_komunikaty as faktury_usluga_komunikaty
@@ -38,6 +41,7 @@ from eliczydlo.moduly.ryczalt import operacje as ryczalt_operacje
 from eliczydlo.moduly.ryczalt import usluga_odliczenia as ryczalt_usluga_odliczenia
 from eliczydlo.moduly.ryczalt import usluga_nowi as ryczalt_usluga_nowi
 from eliczydlo.moduly.ryczalt import usluga_sankcja as ryczalt_usluga_sankcja
+from eliczydlo.moduly.ryczalt import usluga_terminy as ryczalt_usluga_terminy
 from eliczydlo.moduly.ryczalt import usluga as ryczalt_usluga
 from eliczydlo.moduly.ryczalt import reguly as ryczalt_reguly
 from eliczydlo.moduly.pcc import reguly as pcc_reguly
@@ -49,6 +53,7 @@ from eliczydlo.moduly.zus import usluga as zus_usluga
 from eliczydlo.moduly.pit import operacje as pit_operacje
 from eliczydlo.moduly.pit import reguly as pit_reguly
 from eliczydlo.moduly.pit import reguly_zagranica as pit_zagranica
+from eliczydlo.moduly.pit import reguly_zeznanie_liniowe as pit_zeznanie_liniowe
 from eliczydlo.moduly.pit import usluga as pit_usluga
 from eliczydlo.moduly.pit import usluga_inwestycje as pit_usluga_inwestycje
 from eliczydlo.moduly.pit import usluga_inwestycje_utrata as pit_usluga_inwestycje_utrata
@@ -66,6 +71,8 @@ from eliczydlo.moduly.rdzen import reguly as rdzen_reguly
 from eliczydlo.moduly.rdzen import usluga as rdzen_usluga
 from eliczydlo.moduly.rdzen import usluga_dokument_szukaj as rdzen_usluga_dokument_szukaj
 from eliczydlo.moduly.rdzen import usluga_dokumenty as rdzen_usluga_dokumenty
+from eliczydlo.moduly.rdzen import usluga_umowy as rdzen_usluga_umowy
+from eliczydlo.moduly.rdzen import usluga_duplikaty as rdzen_usluga_duplikaty
 from eliczydlo.moduly.rdzen import usluga_uchwaly as rdzen_usluga_uchwaly
 from eliczydlo.moduly.vat import operacje as vat_operacje
 from eliczydlo.moduly.vat import reguly as vat_reguly
@@ -90,6 +97,7 @@ WYBORY_MODULOW: tuple[tuple[Wybor[Never], ...], ...] = (
     ksiegi_reguly.WYBORY,
     pit_reguly.WYBORY,
     pit_zagranica.WYBORY,
+    pit_zeznanie_liniowe.WYBORY,
     ryczalt_reguly.WYBORY,
     vat_reguly.WYBORY,
     ordynacja_reguly.WYBORY,
@@ -104,8 +112,11 @@ KODY_MODULOW: tuple[tuple[str, ...], ...] = (
     zus_usluga.KODY_ODMOW,
     faktury_reguly.KODY_ODMOW,
     faktury_usluga_komunikaty.KODY_ODMOW,
+    faktury_usluga_odczyt.KODY_ODMOW,
+    faktury_usluga_oss.KODY_ODMOW,
     pit_reguly.KODY_ODMOW,
     pit_zagranica.KODY_ODMOW,
+    pit_zeznanie_liniowe.KODY_ODMOW,
     pit_usluga_inwestycje.KODY_ODMOW,
     pit_usluga_inwestycje_utrata.KODY_ODMOW,
     pit_usluga_odliczenia.KODY_ODMOW,
@@ -140,6 +151,8 @@ KODY_MODULOW: tuple[tuple[str, ...], ...] = (
     rdzen_usluga.KODY_ODMOW,
     rdzen_usluga_dokumenty.KODY_ODMOW,
     rdzen_usluga_dokument_szukaj.KODY_ODMOW,
+    rdzen_usluga_umowy.KODY_ODMOW,
+    rdzen_usluga_duplikaty.KODY_ODMOW,
     rdzen_usluga_uchwaly.KODY_ODMOW,
     rdzen_operacje_zlozenia.KODY_ODMOW,
     rdzen_usluga_wysylki.KODY_ODMOW,
@@ -167,6 +180,7 @@ ZRODLA_ZOBOWIAZAN_MODULOW: tuple[tuple[ZrodloZobowiazan, ...], ...] = (
     (ZrodloZobowiazan("zus", zus_usluga.zobowiazania),),
     (ZrodloZobowiazan("pit", pit_usluga.zobowiazania_inwestycji),),
     (ZrodloZobowiazan("pit", pit_usluga.zobowiazania_ulg),),
+    (ZrodloZobowiazan("ryczalt", ryczalt_usluga_terminy.zobowiazania),),
 )
 ZRODLA_TERMINOW_MODULOW: tuple[tuple[ZrodloTerminow, ...], ...] = (
     (ZrodloTerminow("pcc", pcc_usluga_zaplata.termin_platnosci),),
@@ -175,6 +189,7 @@ ZRODLA_TERMINOW_MODULOW: tuple[tuple[ZrodloTerminow, ...], ...] = (
 )
 ZRODLA_SPRAW_MODULOW: tuple[tuple[ZrodloSpraw, ...], ...] = (
     (ZrodloSpraw("rdzen", rdzen_usluga_wysylki.sprawy_wysylek),),
+    (ZrodloSpraw("rdzen.umowy", rdzen_usluga_umowy.sprawy_umow),),
 )
 # Moduł z operacjami wchodzi do rejestru tylko przez ten spis.
 MODULY_OPERACJI: tuple[ModuleType, ...] = (
@@ -184,6 +199,7 @@ MODULY_OPERACJI: tuple[ModuleType, ...] = (
     pcc_operacje,
     zus_operacje,
     faktury_operacje_komunikaty,
+    faktury_operacje_oss,
     faktury_operacje_skutki,
     vat_operacje,
     ordynacja_operacje,

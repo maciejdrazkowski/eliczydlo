@@ -13,6 +13,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.moduly.faktury import baza, baza_odczyt
 from eliczydlo.moduly.faktury.dane import DokumentKasowy, SposobWystawienia
+from eliczydlo.moduly.faktury.dane_oss import OznaczenieOss, RodzajOss, SprzedazOss
 from eliczydlo.moduly.faktury.dane_odczyt import LiczbaFaktur
 from eliczydlo.moduly.faktury.dane_szkic import RodzajFaktury, RodzajIdNabywcy
 from eliczydlo.moduly.faktury.usluga_stan import (
@@ -30,7 +31,7 @@ from eliczydlo.silnik.kwoty import z_groszy
 from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.silnik.okres import Okres
 
-KODY_ODMOW: tuple[str, ...] = ("faktury.nie_do_vat",)
+KODY_ODMOW: tuple[str, ...] = ("faktury.nie_do_vat", "faktury.brak_kursu")
 
 
 @dataclass(frozen=True, slots=True)
@@ -272,8 +273,155 @@ def faktura_do_vat(k: Kontekst, faktura_sprzedazy_id: int) -> FakturaDoVat:
         # Odczyt nie zna jeszcze środka trwałego: kolumna wchodzi w kroku N18-1-2.
         srodek_trwaly=None,
         stawki=tuple(_wiersz_stawki(w) for w in baza.pozycje(k.conn, faktura_sprzedazy_id, "suma")),
-        pozycje=tuple(_pozycja(w) for w in baza.pozycje(k.conn, faktura_sprzedazy_id, "pozycja")),
+        pozycje=_pozycje_do_vat(k, faktura_sprzedazy_id),
     )
+
+
+# Oznaczenia OSS i IOSS. Czynne oznaczenie to decyzja bez cofnięcia, a bez niej kolumny pozycji (migracja 0065).
+_POZYCJE_OSS_SQL = """
+SELECT p.id AS pozycja_id, p.faktura_id, p.nazwa, p.netto_gr, p.netto_wal,
+       f.numer, f.waluta, f.nabywca_kraj, f.nabywca_nazwa, f.nabywca_numer, f.zatwierdzono,
+       CASE WHEN o.id IS NULL THEN p.oss_rodzaj ELSE o.oss_rodzaj END AS rodzaj,
+       CASE WHEN o.id IS NULL THEN p.oss_stawka ELSE o.oss_stawka END AS stawka,
+       CASE WHEN o.id IS NULL THEN p.oss_zrodlo ELSE o.oss_zrodlo END AS zrodlo,
+       o.id AS decyzja_id
+FROM faktura_sprzedazy_pozycja AS p
+JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id
+LEFT JOIN faktura_oss_oznaczenie AS o ON o.pozycja_id = p.id AND o.cofa_id IS NULL
+  AND NOT EXISTS (SELECT 1 FROM faktura_oss_oznaczenie AS c WHERE c.cofa_id = o.id)
+WHERE p.czesc = 'pozycja'
+"""
+
+# Lista bierze zatwierdzone, nieodrzucone faktury z prod albo bez środowiska. Nabywca w Polsce wchodzi tylko z oznaczeniem.
+_LISTA_OSS_SQL = (
+    _POZYCJE_OSS_SQL
+    + """  AND f.zatwierdzono IS NOT NULL
+  AND (f.srodowisko IS NULL OR f.srodowisko = 'prod')
+  AND COALESCE((SELECT w.wynik FROM wysylka AS w WHERE w.faktura_sprzedazy_id = f.id
+                ORDER BY w.id DESC LIMIT 1), '') <> 'odrzucone'
+  AND (f.nabywca_kraj <> 'PL' OR p.oss_rodzaj IS NOT NULL OR o.id IS NOT NULL)
+ORDER BY p.faktura_id, p.lp, p.id
+"""
+)
+
+
+@dataclass(frozen=True, slots=True)
+class WierszOss:
+    # `dzien` to dzień okresu: korekta należy do okresu faktury, której dotyczy. Bez dnia nie wchodzi do okresu.
+    pozycja_id: int
+    faktura_id: int
+    numer: str
+    dzien: date | None
+    nabywca_kraj: str
+    nabywca: str
+    nazwa: str
+    netto_wal: Decimal
+    netto_gr: Decimal | None
+    waluta: str
+    zatwierdzona: bool
+    rodzaj: RodzajOss | None
+    stawka: Decimal | None
+    zrodlo: str | None
+    decyzja_id: int | None
+
+
+def _dzien_okresu(conn: sqlite3.Connection, faktura_id: int) -> date | None:
+    # Korekta jest składana w deklaracji za bieżący okres, ale musi wskazać okres, którego dotyczy (art. 130c ust. 5a), więc kwota idzie do okresu faktury pierwotnej.
+    wiersz = baza.faktura(conn, faktura_id)
+    while wiersz is not None and wiersz.koryguje_id is not None:
+        wiersz = baza.faktura(conn, wiersz.koryguje_id)
+    return None if wiersz is None else _dzien_sprzedazy(wiersz)
+
+
+def _wiersz_oss(conn: sqlite3.Connection, w: sqlite3.Row) -> WierszOss:
+    faktura_id = int(w["faktura_id"])
+    return WierszOss(
+        pozycja_id=int(w["pozycja_id"]),
+        faktura_id=faktura_id,
+        numer=w["numer"] or "",
+        dzien=_dzien_okresu(conn, faktura_id),
+        nabywca_kraj=w["nabywca_kraj"],
+        nabywca=w["nabywca_nazwa"] or w["nabywca_numer"] or "",
+        nazwa=w["nazwa"] or "",
+        netto_wal=(
+            Decimal(w["netto_wal"]) if w["netto_wal"] is not None else z_groszy(wymagane(w["netto_gr"], "netto_gr"))
+        ),
+        netto_gr=None if w["netto_gr"] is None else z_groszy(w["netto_gr"]),
+        waluta=w["waluta"],
+        zatwierdzona=w["zatwierdzono"] is not None,
+        rodzaj=None if w["rodzaj"] is None else RodzajOss(w["rodzaj"]),
+        stawka=None if w["stawka"] is None else Decimal(w["stawka"]),
+        zrodlo=w["zrodlo"],
+        decyzja_id=w["decyzja_id"],
+    )
+
+
+def _wiersze_oss_sql(k: Kontekst, sql: str, parametry: tuple[int, ...]) -> tuple[WierszOss, ...]:
+    kursor = k.conn.cursor()
+    kursor.row_factory = sqlite3.Row
+    return tuple(_wiersz_oss(k.conn, w) for w in kursor.execute(sql, parametry).fetchall())
+
+
+def wiersze_oss(k: Kontekst) -> tuple[WierszOss, ...]:
+    """Pozycje sprzedaży do listy OSS. Bez szkiców, odrzuconych i środowisk test i demo."""
+    return _wiersze_oss_sql(k, _LISTA_OSS_SQL, ())
+
+
+def wiersz_oss(k: Kontekst, pozycja_id: int) -> WierszOss | None:
+    """Pozycja o tym numerze bez filtrów listy, także szkic. Brak pozycji daje None."""
+    wiersze = _wiersze_oss_sql(k, _POZYCJE_OSS_SQL + " AND p.id = ?", (pozycja_id,))
+    return None if not wiersze else wiersze[0]
+
+
+def oznaczenia_oss(k: Kontekst, pozycje: tuple[int, ...]) -> tuple[OznaczenieOss, ...]:
+    """Czynne oznaczenie każdej pozycji w kolejności `pozycje`. Nieznana pozycja to błąd programu."""
+    wynik: list[OznaczenieOss] = []
+    for pozycja_id in pozycje:
+        wiersz = wiersz_oss(k, pozycja_id)
+        if wiersz is None:
+            raise ValueError(f"Pozycja {pozycja_id} nie istnieje: błąd programu.")
+        wynik.append(OznaczenieOss(pozycja_id, wiersz.rodzaj, wiersz.stawka, wiersz.zrodlo))
+    return tuple(wynik)
+
+
+def sprzedaz_oss(k: Kontekst, okres: Okres) -> tuple[SprzedazOss, ...]:
+    """Sprzedaż WSTO i TBE w okresie, po państwie, stawce i walucie faktury. Korekta wchodzi z minusem."""
+    grupy: dict[tuple[str, Decimal, str], Decimal] = {}
+    for w in wiersze_oss(k):
+        if w.rodzaj not in (RodzajOss.WSTO, RodzajOss.TBE) or w.dzien is None or not okres.od <= w.dzien <= okres.do:
+            continue
+        if w.stawka is None:
+            raise ValueError(f"Pozycja {w.pozycja_id} ma rodzaj OSS bez stawki: błąd danych.")
+        klucz = (w.nabywca_kraj, w.stawka, w.waluta)
+        grupy[klucz] = grupy.get(klucz, Decimal("0")) + w.netto_wal
+    wynik: list[SprzedazOss] = []
+    for (panstwo, stawka, waluta), podstawa in sorted(grupy.items()):
+        podatek = (podstawa * stawka / Decimal(100)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        wynik.append(SprzedazOss(panstwo, stawka, waluta, podstawa, podatek))
+    return tuple(wynik)
+
+
+def sprzedaz_wsto(k: Kontekst, rok: int) -> Decimal:
+    """Suma netto w złotych pozycji WSTO i TBE z roku. Faktura bez kursu zatrzymuje wynik, bo zaniżyłaby próg."""
+    suma = Decimal("0")
+    for w in wiersze_oss(k):
+        if w.rodzaj not in (RodzajOss.WSTO, RodzajOss.TBE) or w.dzien is None or w.dzien.year != rok:
+            continue
+        if w.netto_gr is None:
+            raise Odmowa(
+                "faktury.brak_kursu",
+                "Nie da się przeliczyć faktury na złote, więc sygnał progu byłby zaniżony.",
+                "Wpisz kurs waluty na tej fakturze.",
+                pole="netto",
+            )
+        suma += w.netto_gr
+    return suma
+
+
+def _pozycje_do_vat(k: Kontekst, faktura_id: int) -> tuple[PozycjaDoVat, ...]:
+    pozycje = baza.pozycje(k.conn, faktura_id, "pozycja")
+    oznaczone = {o.pozycja_id: o for o in oznaczenia_oss(k, tuple(wymagane(w.id, "id") for w in pozycje))}
+    return tuple(_pozycja(w, oznaczone[wymagane(w.id, "id")]) for w in pozycje)
 
 
 def _sprzedaz(k: Kontekst, faktura_id: int) -> SprzedazZFaktury:
@@ -344,7 +492,7 @@ def _wiersz_stawki(wiersz: baza.WierszPozycji) -> WierszStawki:
     )
 
 
-def _pozycja(wiersz: baza.WierszPozycji) -> PozycjaDoVat:
+def _pozycja(wiersz: baza.WierszPozycji, oznaczenie: OznaczenieOss) -> PozycjaDoVat:
     return PozycjaDoVat(
         id=wymagane(wiersz.id, "id"),
         lp=wiersz.lp,
@@ -353,8 +501,8 @@ def _pozycja(wiersz: baza.WierszPozycji) -> PozycjaDoVat:
         netto=wymagane(wiersz.netto_gr, "netto_gr"),
         podatek=wymagane(wiersz.vat_gr, "vat_gr"),
         zalacznik_15=bool(wiersz.zalacznik_15),
-        oss_rodzaj=wiersz.oss_rodzaj,
-        oss_stawka=None if wiersz.oss_stawka is None else Decimal(wiersz.oss_stawka),
+        oss_rodzaj=None if oznaczenie.rodzaj is None else oznaczenie.rodzaj.value,
+        oss_stawka=oznaczenie.stawka,
     )
 
 

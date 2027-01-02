@@ -20,26 +20,41 @@ class WierszSrodka:
     dowod: str | None
     podatek_gr: int | None
     proporcja: Decimal | None
-    prawo: str | None
     netto_gr: int | None
-    nieodliczony_gr: int | None
+    # Kwota K_41: podatek odliczony od środka. Podatek nieodliczony to podatek z dokumentu minus ta kwota.
+    k41_gr: int | None
+
+
+_WIERSZE_SRODKOW = """
+    SELECT s.id, s.faktura_zakupu_id, s.rok_oddania, s.nieruchomosc, w.id, w.dowod, w.podatek_dokumentu_gr,
+        w.proporcja,
+        (SELECT k.kwota_gr FROM vat_wpis_kwota AS k WHERE k.wpis_id = w.id AND k.pole = 'K_40'),
+        (SELECT k.kwota_gr FROM vat_wpis_kwota AS k WHERE k.wpis_id = w.id AND k.pole = 'K_41')
+    FROM {srodki} AS s
+    LEFT JOIN {wpisy} AS w
+        ON w.id = s.vat_wpis_id
+        OR (s.faktura_zakupu_id IS NOT NULL AND w.faktura_zakupu_id = s.faktura_zakupu_id AND w.srodek_trwaly = 1)
+    WHERE ? IS NULL OR s.id = ?
+    ORDER BY s.id, w.id
+"""
 
 
 def wiersze_srodkow(conn: sqlite3.Connection, srodek_id: int | None) -> list[WierszSrodka]:
-    # Wpis zakupu środka to ten, na który wskazuje wiersz środka, albo wpis tej samej faktury ze znacznikiem środka.
-    wiersze: list[tuple[int, int | None, int | None, int | None, int | None, str | None, int | None, str | None, str | None, int | None, int | None]] = conn.execute(
-        f"""SELECT s.id, s.faktura_zakupu_id, s.rok_oddania, s.nieruchomosc, w.id, w.dowod, w.podatek_dokumentu_gr,
-            w.proporcja, w.prawo_do_odliczenia,
-            (SELECT k.kwota_gr FROM vat_wpis_kwota AS k WHERE k.wpis_id = w.id AND k.pole = 'K_40'),
-            (SELECT k.kwota_gr FROM vat_wpis_kwota AS k WHERE k.wpis_id = w.id AND k.pole = 'K_41')
-            FROM {sql_czynne("vat_srodek_korekty")} AS s
-            LEFT JOIN {sql_czynne("vat_wpis")} AS w
-              ON w.id = s.vat_wpis_id
-              OR (s.faktura_zakupu_id IS NOT NULL AND w.faktura_zakupu_id = s.faktura_zakupu_id AND w.srodek_trwaly = 1)
-            WHERE ? IS NULL OR s.id = ?
-            ORDER BY s.id, w.id""",
-        (srodek_id, srodek_id),
-    ).fetchall()
+    zapytanie = _WIERSZE_SRODKOW.format(srodki=sql_czynne("vat_srodek_korekty"), wpisy=sql_czynne("vat_wpis"))
+    wiersze: list[
+        tuple[
+            int,
+            int | None,
+            int | None,
+            int | None,
+            int | None,
+            str | None,
+            int | None,
+            str | None,
+            int | None,
+            int | None,
+        ]
+    ] = conn.execute(zapytanie, (srodek_id, srodek_id)).fetchall()
     return [
         WierszSrodka(
             srodek_id=id_,
@@ -50,9 +65,8 @@ def wiersze_srodkow(conn: sqlite3.Connection, srodek_id: int | None) -> list[Wie
             dowod=dowod,
             podatek_gr=podatek_gr,
             proporcja=None if proporcja is None else Decimal(proporcja),
-            prawo=prawo,
             netto_gr=netto_gr,
-            nieodliczony_gr=nieodliczony_gr,
+            k41_gr=k41_gr,
         )
         for (
             id_,
@@ -63,15 +77,14 @@ def wiersze_srodkow(conn: sqlite3.Connection, srodek_id: int | None) -> list[Wie
             dowod,
             podatek_gr,
             proporcja,
-            prawo,
             netto_gr,
-            nieodliczony_gr,
+            k41_gr,
         ) in wiersze
     ]
 
 
 def podatek_mieszany_gr(conn: sqlite3.Connection, rok: int) -> int:
-    # Od faktur z ewidencją środka bierze się tylko wpisy pozostałych zakupów, bo wpis środka idzie do korekty środków.
+    # Wpis środka ze swojej faktury idzie do korekty środków, a pozostałe wpisy tej samej faktury zostają w sumie.
     wiersz: tuple[int] = conn.execute(
         f"""SELECT COALESCE(SUM(w.podatek_dokumentu_gr), 0) FROM {sql_czynne("vat_wpis")} AS w
             WHERE w.okres BETWEEN ? AND ? AND w.prawo_do_odliczenia = 'czesciowe'
@@ -95,7 +108,7 @@ def brak_podatku_dowod(conn: sqlite3.Connection, rok: int) -> str | None:
 
 
 def rata_zmiany_prawa(conn: sqlite3.Connection, faktura_zakupu_id: int, rok: int) -> bool:
-    # Rata zmiany prawa z poprzedniego roku liczy się w tej ewidencji, więc środek nie wchodzi drugi raz do korekty.
+    # Rata zmiany prawa z roku R+1 jest już w ewidencji, więc środek nie wchodzi drugi raz do korekty roku R.
     wiersz: tuple[int] | None = conn.execute(
         f"""SELECT 1 FROM {sql_czynne("vat_wpis")} AS w
             WHERE w.rodzaj = 'korekta_naliczonego' AND w.faktura_zakupu_id = ?

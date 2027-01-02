@@ -8,9 +8,11 @@ from eliczydlo.moduly.rdzen import reguly_likwidacja, reguly_regon, reguly_reorg
 from eliczydlo.moduly.rdzen import reguly_dzialalnosc, reguly_firma, reguly_odpady, reguly_wycena, reguly_wystapienie
 from eliczydlo.moduly.rdzen import reguly_czynnosc
 from eliczydlo.moduly.rdzen import reguly_koniec, reguly_niewyplacalnosc, reguly_obowiazki, reguly_uchwaly
+from eliczydlo.moduly.rdzen import reguly_przeksztalcenie
 from eliczydlo.moduly.rdzen import reguly_kapital, reguly_ksiega_udzialow, reguly_zarzad, reguly_zawiazanie
 from eliczydlo.moduly.rdzen import reguly_umowy_zarzadu, reguly_zaskarzenie, reguly_zgromadzenie
 from eliczydlo.moduly.rdzen import reguly_stawki_lokalne
+from eliczydlo.moduly.rdzen import reguly_rejestr
 from eliczydlo.silnik.wybor import Wybor
 
 WYBORY: tuple[Wybor[Never], ...] = (
@@ -29,8 +31,11 @@ WYBORY: tuple[Wybor[Never], ...] = (
     *reguly_dzialalnosc.WYBORY,
     *reguly_czynnosc.WYBORY,
     *reguly_koniec.WYBORY,
+    *reguly_przeksztalcenie.WYBORY,
     *reguly_stawki_lokalne.WYBORY,
     reguly_zawiazanie.W_ZOO,
+    reguly_rejestr.W_DANE,
+    reguly_rejestr.W_ZMIANY_REGON,
     reguly_zawiazanie.TERMIN_ZGLOSZENIA,
     reguly_zawiazanie.TERMINY_WPISU,
     reguly_uchwaly.W_UCHWALA,
@@ -64,7 +69,9 @@ KODY_ODMOW: tuple[str, ...] = (
     *reguly_dzialalnosc.KODY_ODMOW,
     *reguly_czynnosc.KODY_ODMOW,
     *reguly_koniec.KODY_ODMOW,
+    *reguly_przeksztalcenie.KODY_ODMOW,
     *reguly_stawki_lokalne.KODY_ODMOW,
+    *reguly_rejestr.KODY_ODMOW,
     *reguly_wycena.KODY_ODMOW,
     *reguly_zawiazanie.KODY_ODMOW,
     *reguly_uchwaly.KODY_ODMOW,

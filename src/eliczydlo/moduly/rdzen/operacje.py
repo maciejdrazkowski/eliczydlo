@@ -28,6 +28,8 @@ from eliczydlo.moduly.rdzen.operacje_firma import OPERACJE_FIRMY
 from eliczydlo.moduly.rdzen.operacje_gus import OPERACJE_GUS
 from eliczydlo.moduly.rdzen.operacje_haslo import OPERACJE_HASLO
 from eliczydlo.moduly.rdzen.operacje_dokumenty import OPERACJE_DOKUMENTOW
+from eliczydlo.moduly.rdzen.operacje_umowy import OPERACJE_UMOW
+from eliczydlo.moduly.rdzen.operacje_duplikaty import OPERACJE_DUPLIKATOW
 from eliczydlo.moduly.rdzen.operacje_kontrahent import OPERACJE_KONTRAHENTOW
 from eliczydlo.moduly.rdzen.operacje_kopie import OPERACJE_KOPII, OPERACJE_WYSYLKI_KOPII
 from eliczydlo.moduly.rdzen.operacje_kurs import OPERACJE_KURS
@@ -64,6 +66,7 @@ from eliczydlo.moduly.rdzen.operacje_wystapienie import OPERACJE_WYSTAPIENIA
 from eliczydlo.moduly.rdzen.operacje_dzialalnosc import OPERACJE_DZIALALNOSCI
 from eliczydlo.moduly.rdzen.operacje_czynnosc import OPERACJE_CZYNNOSCI
 from eliczydlo.moduly.rdzen.operacje_koniec import OPERACJE_KONCA
+from eliczydlo.moduly.rdzen.operacje_przeksztalcenie import OPERACJE_PRZEKSZTALCENIA
 from eliczydlo.moduly.rdzen.operacje_eksport_historii import OPERACJE_EKSPORTU_HISTORII
 from eliczydlo.moduly.rdzen.operacje_historia import OPERACJE_HISTORII
 from eliczydlo.moduly.rdzen.operacje_zapisy import OPERACJE_ZAPISY
@@ -71,6 +74,7 @@ from eliczydlo.moduly.rdzen.operacje_podatek_lokalny import OPERACJE_PODATKOW_LO
 from eliczydlo.moduly.rdzen.operacje_stawki_lokalne import OPERACJE_STAWEK_LOKALNYCH
 from eliczydlo.moduly.rdzen.operacje_wysylki import OPERACJE_WYSYLKI
 from eliczydlo.moduly.rdzen.operacje_zlozenia import OPERACJE_ZLOZENIA
+from eliczydlo.moduly.rdzen.operacje_rejestr import OPERACJE_REJESTRU
 from eliczydlo.moduly.rdzen.przepisy import (
     BrakiRoku,
     PokazPrzepis,
@@ -378,6 +382,7 @@ OPERACJE = (
     *OPERACJE_STAWEK_LOKALNYCH,
     *OPERACJE_WPLATA_PODATKU,
     *OPERACJE_ZLOZENIA,
+    *OPERACJE_REJESTRU,
     *OPERACJE_WYSYLKI,
     *OPERACJE_OSOB,
     *OPERACJE_ODPADOW,
@@ -386,6 +391,8 @@ OPERACJE = (
     *OPERACJE_HASLO,
     *OPERACJE_KONTRAHENTOW,
     *OPERACJE_DOKUMENTOW,
+    *OPERACJE_UMOW,
+    *OPERACJE_DUPLIKATOW,
     *OPERACJE_GUS,
     *OPERACJE_KOPII,
     *OPERACJE_WYSYLKI_KOPII,
@@ -411,6 +418,7 @@ OPERACJE = (
     *OPERACJE_DZIALALNOSCI,
     *OPERACJE_CZYNNOSCI,
     *OPERACJE_KONCA,
+    *OPERACJE_PRZEKSZTALCENIA,
     *OPERACJE_EKSPORTU_HISTORII,
     *OPERACJE_HISTORII,
 )

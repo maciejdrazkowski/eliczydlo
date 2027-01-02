@@ -1717,7 +1717,7 @@ gdzie_szukac = "załącznik nr 24 do DU/2026/518, część XV, według dnia zdar
 od = 2026-05-01
 od_rodzaj = "przepis"
 od_podstawa = { eli = "DU/2026/518", jednostka = "§ 8" }
-podstawy = [{ eli = "DU/2026/518", jednostka = "zał. 24 część XV" }]
+podstawy = [{ eli = "DU/2026/518", jednostka = "zał. 24 cz. XV" }]
 wiersze = [
   { kod = "20R", nazwa = "przejście zakładu, odejście bez wypowiedzenia" },
   { kod = "21R", nazwa = "przejście zakładu, odmowa nowych warunków" },

@@ -660,6 +660,79 @@ def test_instaluj_odmawia_nipu_z_kreskami(tmp_path):
 
 
 @tylko_linux
+def test_zwykly_bieg_zostawia_zmieniona_jednostke_podmiotu(tmp_path):
+    """Zainstalowana jednostka podmiotu, która różni się od wzorca, zostaje: timer już na niej działa, a nowa treść
+    wchodzi dopiero etapem `podmien-jednostki` przy przełączeniu firmy. Brakująca jednostka powstaje z wzorca.
+
+    MUTACJA-DOWOD: usunięcie warunku `cmp -s` w `unity` nadpisuje starą treść i czerwieni pierwszą asercję."""
+    _config_z_nipem(tmp_path, NIP_INNY)
+    (tmp_path / "resolv.conf").write_text("nameserver 192.0.2.1\n", encoding="utf-8")
+    stara = "[Unit]\nDescription=stara jednostka\n"
+    wynik = _instaluj_sh(
+        tmp_path,
+        f"printf '%s' {shlex.quote(stara)} >\"$UNITY/eliczydlo-backup-{NIP_INNY}.service\"\n"
+        f"unity {shlex.quote(str(REPO))}",
+    )
+    assert wynik.returncode == 0, wynik.stderr
+    assert (tmp_path / "unity" / f"eliczydlo-backup-{NIP_INNY}.service").read_text(encoding="utf-8") == stara
+    assert f"jednostka eliczydlo-backup-{NIP_INNY}.service różni się od wzorca i zostaje" in wynik.stdout
+    assert f"podmien-jednostki {NIP_INNY}" in wynik.stdout
+    wzor = (SYSTEMD / f"eliczydlo-ksef-pull-{NIP_JDG}.service").read_text(encoding="utf-8").replace(NIP_JDG, NIP_INNY)
+    assert (tmp_path / "unity" / f"eliczydlo-ksef-pull-{NIP_INNY}.service").read_text(encoding="utf-8") == wzor
+
+
+@tylko_linux
+def test_podmien_jednostki_wchodzi_tylko_z_nipem_firmy(tmp_path):
+    """Etap przy przełączeniu firmy: cudzy NIP odmawia i nic nie rusza; NIP firmy podmienia wszystkie jednostki
+    podmiotu z nowego wzorca. Atrapy `systemctl` i `systemd-analyze` nie włączają ani nie uruchamiają niczego.
+
+    MUTACJA-DOWOD: pominięcie porównania z `[firma] nip` przepuszcza cudzy NIP i czerwieni pierwszą część testu."""
+    stara = "stara\n"
+    odmowa = tmp_path / "odmowa"
+    odmowa.mkdir()
+    _config_z_nipem(odmowa, NIP_INNY)
+    (odmowa / "resolv.conf").write_text("nameserver 192.0.2.1\n", encoding="utf-8")
+    wynik = _instaluj_sh(
+        odmowa,
+        f"printf '%s' {shlex.quote(stara)} >\"$UNITY/eliczydlo-backup-{NIP_INNY}.service\"\n"
+        f"podmien_jednostki {NIP_JDG} {shlex.quote(str(DEPLOY))}",
+    )
+    assert wynik.returncode != 0
+    assert "nie jest NIP-em podmiotu" in wynik.stderr
+    assert (odmowa / "unity" / f"eliczydlo-backup-{NIP_INNY}.service").read_text(encoding="utf-8") == stara
+
+    zgoda = tmp_path / "zgoda"
+    zgoda.mkdir()
+    _config_z_nipem(zgoda, NIP_INNY)
+    (zgoda / "resolv.conf").write_text("nameserver 192.0.2.1\n", encoding="utf-8")
+    wynik = _instaluj_sh(
+        zgoda,
+        f"printf '%s' {shlex.quote(stara)} >\"$UNITY/eliczydlo-backup-{NIP_INNY}.service\"\n"
+        f"podmien_jednostki {NIP_INNY} {shlex.quote(str(DEPLOY))}",
+    )
+    assert wynik.returncode == 0, wynik.stderr
+    wzorce = sorted(SYSTEMD.glob(f"*-{NIP_JDG}.*"))
+    assert {p.name for p in (zgoda / "unity").iterdir()} == {p.name.replace(NIP_JDG, NIP_INNY) for p in wzorce}
+    for wzorzec in wzorce:
+        nazwa = wzorzec.name.replace(NIP_JDG, NIP_INNY)
+        tresc = (zgoda / "unity" / nazwa).read_text(encoding="utf-8")
+        assert tresc == wzorzec.read_text(encoding="utf-8").replace(NIP_JDG, NIP_INNY), nazwa
+    assert set((zgoda / "verify.txt").read_text(encoding="utf-8").split()) == {
+        p.name.replace(NIP_JDG, NIP_INNY) for p in wzorce
+    }
+    assert "bez enable i bez startu" in wynik.stdout
+
+
+def test_etap_podmiany_jest_w_skrypcie_i_w_instrukcji():
+    skrypt = (DEPLOY / "instaluj.sh").read_text(encoding="utf-8")
+    assert 'if [ -f "$UNITY/$nazwa" ] && ! cmp -s "$tmp" "$UNITY/$nazwa"; then' in skrypt
+    assert "podmien-jednostki)" in skrypt
+    assert "podmien-jednostki <NIP>" in skrypt
+    instrukcja = (REPO / "docs" / "INSTALACJA-SERWERA.md").read_text(encoding="utf-8")
+    assert "etap `podmien-jednostki`" in instrukcja
+
+
+@tylko_linux
 @pytest.mark.parametrize(
     "resolv, drop_in",
     [

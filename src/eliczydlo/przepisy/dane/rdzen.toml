@@ -1294,6 +1294,49 @@ wzor = { typ = "po_dniach", liczba = 7 }
 przesuniecie = "BRAK"
 podstawy = [{ eli = "DU/1995/702", jednostka = "art. 9 ust. 1" }]
 
+# Dane uzupełniające do urzędu skarbowego: 21 dni od wpisu do KRS (art. 5 ust. 2c ustawy o NIP, DU/1995/702).
+# Dla przedsiębiorcy VAT wcześniejszy jest dzień przed pierwszą sprzedażą (art. 6 ust. 1), liczy to reguła dane_uzupelniajace.
+[[termin]]
+klucz = "rdzen.termin_danych_nip"
+nazwa = "Złożenie danych uzupełniających NIP-8 po wpisie do KRS"
+gdzie_szukac = "art. 5 ust. 2c ustawy o NIP (DU/1995/702): 21 dni od dnia wpisu do KRS"
+
+[[termin.wersja]]
+od = 2022-10-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/151"
+wzor = { typ = "po_dniach", liczba = 21 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1995/702", jednostka = "art. 5 ust. 2c" }]
+
+# Dane uzupełniające do REGON po wpisie do KRS: 21 dni (art. 42 ust. 6a ustawy o statystyce publicznej, DU/1995/439).
+[[termin]]
+klucz = "rdzen.termin_danych_regon"
+nazwa = "Złożenie danych uzupełniających do REGON po wpisie do KRS"
+gdzie_szukac = "art. 42 ust. 6a ustawy o statystyce publicznej (DU/1995/439): 21 dni od dnia wpisu do KRS"
+
+[[termin.wersja]]
+od = 2023-02-27
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/851"
+wzor = { typ = "po_dniach", liczba = 21 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1995/439", jednostka = "art. 42 ust. 6a" }]
+
+# Zmiana danych w REGON zgłaszana przez spółkę cywilną albo przez spółkę z KRS, gdy zgłoszenie jest potrzebne: 7 dni.
+[[termin]]
+klucz = "rdzen.termin_aktualizacji_regon"
+nazwa = "Zgłoszenie zmiany w REGON"
+gdzie_szukac = "art. 42 ust. 6 i 6a ustawy o statystyce publicznej (DU/1995/439): 7 dni od dnia zmiany"
+
+[[termin.wersja]]
+od = 2023-02-27
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/851"
+wzor = { typ = "po_dniach", liczba = 7 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1995/439", jednostka = "art. 42 ust. 6" }, { eli = "DU/1995/439", jednostka = "art. 42 ust. 6a" }]
+
 # Najkrótszy okres zawieszenia działalności: co najmniej 30 dni (art. 23 ust. 1 Prawa przedsiębiorców).
 [[fakt]]
 klucz = "rdzen.zawieszenie_minimum_dni"
@@ -1613,6 +1656,7 @@ odczytano_z = "DU/2024/18"
 wartosc = "0.5"
 podstawy = [{ eli = "DU/2000/1037", jednostka = "art. 233 § 1" }]
 
+
 # Podatki lokalne: granice stawek i terminy z ustawy DU/1991/31 i obwieszczeń MF (art. 20 ust. 2). Budowle: art. 5 ust. 1 pkt 3.
 [[fakt]]
 klucz = "rdzen.budowle_stawka_granica"
@@ -1624,7 +1668,7 @@ odnawiane = "nie"
 [[fakt.wersja]]
 od = 2022-11-09
 od_rodzaj = "znany_od"
-odczytano_z = "DU/2023/70"
+odczytano_z = "DU/2025/707"
 wartosc = "0.02"
 podstawy = [{ eli = "DU/1991/31", jednostka = "art. 5 ust. 1 pkt 3" }]
 
@@ -1640,7 +1684,7 @@ odnawiane = "nie"
 [[tabela.wersja]]
 od = 2022-11-09
 od_rodzaj = "znany_od"
-odczytano_z = "DU/2023/70"
+odczytano_z = "DU/2025/707"
 podstawy = [{ eli = "DU/1991/31", jednostka = "art. 8 pkt 1" }, { eli = "DU/1991/31", jednostka = "art. 8 pkt 2" }, { eli = "DU/1991/31", jednostka = "art. 10 ust. 1 pkt 1" }]
 wiersze = [
   { kod = "bez_podatku", nazwa = "do 3,5 tony włącznie", do = "3.5" },
@@ -1835,7 +1879,7 @@ nazwa = "Informacja o nieruchomościach i obiektach budowlanych"
 [[termin.wersja]]
 od = 2022-11-09
 od_rodzaj = "znany_od"
-odczytano_z = "DU/2023/70"
+odczytano_z = "DU/2025/707"
 wzor = { typ = "po_dniach", liczba = 14 }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1991/31", jednostka = "art. 6 ust. 6" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
@@ -1848,7 +1892,7 @@ nazwa = "Deklaracja DN-1 na podatek od nieruchomości za rok podatkowy"
 [[termin.wersja]]
 od = 2022-11-09
 od_rodzaj = "znany_od"
-odczytano_z = "DU/2023/70"
+odczytano_z = "DU/2025/707"
 wzor = { typ = "data_roku", lat_po = 0, miesiac = 1, dzien = 31 }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1991/31", jednostka = "art. 6 ust. 9 pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
@@ -1861,7 +1905,7 @@ nazwa = "Deklaracja DT-1 na podatek od środków transportowych za rok podatkowy
 [[termin.wersja]]
 od = 2022-11-09
 od_rodzaj = "znany_od"
-odczytano_z = "DU/2023/70"
+odczytano_z = "DU/2025/707"
 wzor = { typ = "data_roku", lat_po = 0, miesiac = 2, dzien = 15 }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1991/31", jednostka = "art. 9 ust. 6 pkt 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
@@ -1874,7 +1918,7 @@ nazwa = "Korekta deklaracji na podatek lokalny albo deklaracja po terminie roczn
 [[termin.wersja]]
 od = 2022-11-09
 od_rodzaj = "znany_od"
-odczytano_z = "DU/2023/70"
+odczytano_z = "DU/2025/707"
 wzor = { typ = "po_dniach", liczba = 14 }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1991/31", jednostka = "art. 6 ust. 9 pkt 1" }, { eli = "DU/1991/31", jednostka = "art. 6 ust. 9 pkt 2" }, { eli = "DU/1991/31", jednostka = "art. 9 ust. 6 pkt 1" }, { eli = "DU/1991/31", jednostka = "art. 9 ust. 6 pkt 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]

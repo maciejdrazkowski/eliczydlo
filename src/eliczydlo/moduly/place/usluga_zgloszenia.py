@@ -48,6 +48,8 @@ _PRZYCZYNY_Z_BLOKIEM_V = frozenset({PrzyczynaWyrejestrowania.USTANIE_TYTULU, Prz
 _KOD_PODSTAWY_OPIS = "550"
 _ZAKRES_KODOW_PODSTAWY = range(400, 464)
 _PLIK_XSD = Path(__file__).parent / "schematy" / "kedu_5_7.xsd"
+_PLIK_DSIG = Path(__file__).parent / "schematy" / "xmldsig-core-schema.xsd"
+_ADRES_DSIG = "http://www.w3.org/TR/xmldsig-core/xmldsig-core-schema.xsd"
 _WAGI_PESEL = (1, 3, 7, 9, 1, 3, 7, 9, 1, 3)
 # Dziesiątki miesiąca w PESEL niosą wiek: 0 to 1900, 1 to 2000, 2 to 2100, 3 to 2200, 4 to 1800.
 _WIEK_WG_DZIESIATEK_MIESIACA = (1900, 2000, 2100, 2200, 1800)
@@ -487,13 +489,24 @@ def _waliduj(root: etree._Element) -> bytes:
     return etree.tostring(root, xml_declaration=True, encoding="UTF-8")
 
 
+class _RozwiazywaczDsig(etree.Resolver):
+    # Schemat KEDU importuje podpis XML z adresu w sieci; program czyta go z kopii obok, bez sieci.
+    def resolve(self, url: str, pubid: str | None, context: object) -> object:
+        if url == _ADRES_DSIG:
+            return self.resolve_filename(str(_PLIK_DSIG), context)
+        return None
+
+
 @lru_cache(maxsize=None)
 def _schemat() -> etree.XMLSchema:
-    return etree.XMLSchema(etree.parse(str(_PLIK_XSD)))
+    parser = etree.XMLParser()
+    parser.resolvers.add(_RozwiazywaczDsig())
+    return etree.XMLSchema(etree.parse(str(_PLIK_XSD), parser))
 
 
 def _data(dzien: date) -> str:
-    return dzien.strftime("%d%m%Y")
+    # Typ daty w schemacie to xs:date, czyli RRRR-MM-DD.
+    return dzien.isoformat()
 
 
 def _el(rodzic: etree._Element, nazwa: str, tekst: str | None = None) -> etree._Element:

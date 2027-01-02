@@ -11,6 +11,9 @@ PIT_27_8 = Podstawa("DU/1991/350", "art. 27 ust. 8")
 PIT_27_9 = Podstawa("DU/1991/350", "art. 27 ust. 9")
 PIT_30C_1 = Podstawa("DU/1991/350", "art. 30c ust. 1")
 PIT_30C_4 = Podstawa("DU/1991/350", "art. 30c ust. 4")
+# Art. 30c ust. 2 pkt 1 i 2: składki społeczne i zdrowotne odliczane od dochodu przy podatku liniowym.
+PIT_30C_2_1 = Podstawa("DU/1991/350", "art. 30c ust. 2 pkt 1")
+PIT_30C_2_2 = Podstawa("DU/1991/350", "art. 30c ust. 2 pkt 2")
 PIT_30C_2_3 = Podstawa("DU/1991/350", "art. 30c ust. 2 pkt 3")
 PIT_30C_2_4 = Podstawa("DU/1991/350", "art. 30c ust. 2 pkt 4")
 # Art. 30ca i 30cb: IP Box. Stawka 5 %, wskaźnik nexus, strata z prawa i odmowa ustalenia dochodu.

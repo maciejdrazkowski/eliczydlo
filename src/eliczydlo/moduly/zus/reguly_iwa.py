@@ -14,7 +14,7 @@ from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Obliczenie
 from eliczydlo.silnik.wybor import Gdy, Wiersz, Wybor
 
-# Obowiązek czyta się z ustawy o składkach wypadkowych od stanu prawnego DU/2025/1644 z 6.11.2025. Wcześniej program nie zna terminów ZUS-IWA.
+# Obowiązek wg stanu prawnego z 6.11.2025 (DU/2025/1644). Wcześniej program nie zna terminów ZUS-IWA.
 OD_IWA = date(2025, 11, 6)
 
 KOD_IWA_BEZ_ZGLOSZEN = "zus.iwa_bez_zgloszen"

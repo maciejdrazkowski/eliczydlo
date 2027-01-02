@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from eliczydlo.moduly.zus.dane_korekta import DaneKorekty
+from eliczydlo.moduly.zus.dane_krus_iwa import DaneIwa, DaneKrus
 from eliczydlo.moduly.zus.dane_mzp import DaneLimituMzp, DaneMzp
 from eliczydlo.moduly.zus.dane_naleznosci import DanePrzedawnienia, DaneZwrotu
 from eliczydlo.moduly.zus.dane_przerwy import DaneOpieki, DaneSkutkow
@@ -18,7 +19,14 @@ from eliczydlo.moduly.zus.dane_zdrowotna import (
     DaneSkladkiRyczaltowej,
     DaneZwolnienia,
 )
+from eliczydlo.moduly.zus.reguly_iwa import (
+    KOD_IWA_BEZ_PYTANIA,
+    KOD_IWA_BEZ_ZGLOSZEN,
+    KOD_IWA_ROK_TRWA,
+    WYBOR_IWA,
+)
 from eliczydlo.moduly.zus.reguly_korekta import KOD_DEKLAROWANA_BEZ_KOREKTY, WYBOR_KOREKTY
+from eliczydlo.moduly.zus.reguly_krus import KOD_KRUS_NIE_DLA_SPOLKI, WYBOR_KRUS
 from eliczydlo.moduly.zus.reguly_mzp import WYBOR_LIMIT_MZP, WYBOR_PODSTAWA_MZP
 from eliczydlo.moduly.zus.reguly_naleznosci import (
     KOD_ZAWIESZENIA_NAKLADAJA_SIE,
@@ -114,6 +122,10 @@ KODY_ODMOW: tuple[str, ...] = (
     KOD_OPIEKA_ZA_KROTKO,
     KOD_ZAWIESZENIA_NAKLADAJA_SIE,
     KOD_ZWROT_PRZEDAWNIONY,
+    KOD_IWA_BEZ_PYTANIA,
+    KOD_IWA_BEZ_ZGLOSZEN,
+    KOD_IWA_ROK_TRWA,
+    KOD_KRUS_NIE_DLA_SPOLKI,
 )
 
 WYBORY: tuple[
@@ -137,7 +149,9 @@ WYBORY: tuple[
     | Wybor[DaneRokuWspolnika]
     | Wybor[DaneMzp]
     | Wybor[DaneLimituMzp]
-    | Wybor[DaneZgloszeniaPlatnika],
+    | Wybor[DaneZgloszeniaPlatnika]
+    | Wybor[DaneKrus]
+    | Wybor[DaneIwa],
     ...,
 ] = (
     WYBOR_SKLADEK,
@@ -159,6 +173,8 @@ WYBORY: tuple[
     ZDROWOTNA_MIESIAC_RYCZALT,
     WYBOR_SKUTKI,
     WYBOR_OPIEKA,
+    WYBOR_KRUS,
+    WYBOR_IWA,
     ZDROWOTNA_ROK,
     ZDROWOTNA_ROK_RYCZALT,
     ZDROWOTNA_WSPOLNIKA_ROKU,

@@ -2664,3 +2664,51 @@ rodzaj = "T"
 stan_prawny = 2026-09-29
 plik = "akty/DU-2026-1275/DU-2026-1275-T/tekst.txt"
 uwzglednione = []
+
+[[akt]]
+eli = "DU/1991/31"
+skrot = "ustawa o podatkach lokalnych"
+tytul = "Ustawa z dnia 12 stycznia 1991 r. o podatkach i opłatach lokalnych."
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2025/707"
+rodzaj = "U"
+stan_prawny = 2025-05-16
+plik = "akty/DU-1991-31/DU-2025-707-U/tekst.txt"
+uwzglednione = ["DU/2026/1354"]
+
+[[akt]]
+eli = "MP/2024/716"
+skrot = "stawki podatków lokalnych na 2025, poz. 716"
+tytul = "Obwieszczenie Ministra Finansów z dnia 25 lipca 2024 r. w sprawie górnych granic stawek kwotowych podatków i opłat lokalnych na rok 2025"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "MP/2024/716"
+rodzaj = "T"
+stan_prawny = 2024-08-01
+plik = "akty/MP-2024-716/MP-2024-716-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2025/726"
+skrot = "stawki podatków lokalnych na 2026, poz. 726"
+tytul = "Obwieszczenie Ministra Finansów i Gospodarki z dnia 1 sierpnia 2025 r. w sprawie górnych granic stawek kwotowych podatków i opłat lokalnych na rok 2026"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "MP/2025/726"
+rodzaj = "T"
+stan_prawny = 2025-08-06
+plik = "akty/MP-2025-726/MP-2025-726-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "MP/2026/741"
+skrot = "stawki podatków lokalnych na 2027, poz. 741"
+tytul = "Obwieszczenie Ministra Finansów i Gospodarki z dnia 23 lipca 2026 r. w sprawie górnych granic stawek kwotowych podatków i opłat lokalnych na rok 2027"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "MP/2026/741"
+rodzaj = "T"
+stan_prawny = 2026-07-28
+plik = "akty/MP-2026-741/MP-2026-741-T/tekst.txt"
+uwzglednione = []

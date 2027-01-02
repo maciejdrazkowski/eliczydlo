@@ -107,6 +107,8 @@ class KwotaPrzedmiotu:
 
 @dataclass(frozen=True, slots=True)
 class DaneRokuLokalnego:
+    # Podatek od nieruchomości ma regułę kwoty 100 zł, a od pojazdów jej nie ma.
+    podatek: PodatekLokalny
     przedmioty: tuple[KwotaPrzedmiotu, ...]
 
 

@@ -661,4 +661,16 @@ opis = "czynność likwidacji dopisana po przełączeniu"
 [[blokada_cofniecia]]
 tabela = "wyplata_wspolnika"
 warunek = "id > 0"
-opis = "wypłata wspólnika dopisana po przełączeniu"
+opis = "wypłata wspólnika dopisana po przeniesieniu"
+
+[[kontrola]]
+nazwa = "umowy, liczba"
+kolumny = ["umowa.id"]
+stary = "SELECT COUNT(*) FROM umowa"
+nowy = "SELECT COUNT(*) FROM umowa u JOIN przeniesienie_id p ON p.nowa_tabela = 'umowa' AND p.nowe_id = u.id AND p.stara_tabela = 'umowa'"
+
+[[kontrola]]
+nazwa = "umowy zamknięte, liczba"
+kolumny = ["umowa.zamknieta_dnia"]
+stary = "SELECT COUNT(*) FROM umowa WHERE zamknieta_dnia IS NOT NULL"
+nowy = "SELECT COUNT(*) FROM umowa u JOIN przeniesienie_id p ON p.nowa_tabela = 'umowa' AND p.nowe_id = u.id AND p.stara_tabela = 'umowa' WHERE u.zamknieta_dnia IS NOT NULL"

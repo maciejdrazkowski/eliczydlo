@@ -82,7 +82,7 @@ nano /var/lib/eliczydlo/config.toml
 
 Baza powstaje poleceniem `serwis migruj`. Katalogi dokumentów (`20_BIEZACE`) i eksportu kopia zapasowa
 plików wymaga od pierwszego uruchomienia. Ponowne `instaluj.sh` zakłada timery podmiotu pod NIP-em
-z configu (`eliczydlo-ksef-pull-<NIP>`, `eliczydlo-backup-<NIP>`):
+z configu (`eliczydlo-ksef-pull-<NIP>`, `eliczydlo-backup-<NIP>`). Gdy zainstalowana jednostka podmiotu różni się od wzorca, ponowne `instaluj.sh` ją zostawia i wypisuje gotowe polecenie; nową treść wprowadza etap `podmien-jednostki <NIP>` z NIP-em firmy, uruchamiany przy jej przełączeniu. Etap nie włącza i nie uruchamia jednostek (`enable` i start zostają przy właścicielu):
 
 ```bash
 eliczydlo serwis migruj

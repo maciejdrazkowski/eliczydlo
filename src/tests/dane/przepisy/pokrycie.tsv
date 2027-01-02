@@ -536,7 +536,7 @@ P1b-015	N01-pit	E	ordynacja	fakt	ordynacja.zwrot_zeznania	od 2024-12-17, odczyta
 P1b-016	N01-pit	E	ordynacja	fakt	ordynacja.zwrot_korekty_elektronicznej	od 2024-12-17, odczytano z DU/2025/111; warunek terminu złożenia z DU/2026/622
 P1b-017	N01-pit	E	ordynacja	regula	ordynacja.oprocentowanie_nadplaty	ten sam przepis co O1-049; tam jest też początek liczenia
 P1b-018	N01-pit	E	ordynacja	fakt	ordynacja.przedawnienie_lata	całe przedawnienie liczy N11-2-1
-P1b-019	N01-pit	E	pit	czeka		los w pliku paczki: regula; krok N01-2-4; to samo zaokrąglenie w N01-2-6 i N01-2-13
+P1b-019	N01-pit	E	pit	regula	pit.zeznanie_liniowy	zaokrąglenie do złotych od 50 gr w podstawie, podatku należnym i utracie; to samo zaokrąglenie w N01-2-6 i N01-2-13
 P1b-020	N01-pit	E	ordynacja	regula	ordynacja.wplata	brak uzasadnienia w pliku losów
 P1b-021	N01-pit	B	ordynacja	fakt	ordynacja.mikrorachunek_czesci	wartość z generatora MF, spoza ELI
 P1b-022	N01-pit	B	ordynacja	fakt	ordynacja.mikrorachunek_czesci	wartość z generatora MF, spoza ELI

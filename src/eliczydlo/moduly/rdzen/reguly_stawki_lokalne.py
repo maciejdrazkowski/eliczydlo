@@ -12,7 +12,6 @@ from typing import Never
 
 from eliczydlo.moduly.rdzen.dane_podatek_lokalny import PodatekLokalny
 from eliczydlo.moduly.rdzen.dane_stawki_lokalne import (
-    KATEGORIE_NIERUCHOMOSCI,
     KATEGORIE_TRANSPORTU,
     DaneMasy,
     DaneObowiazku,
@@ -33,6 +32,7 @@ from eliczydlo.moduly.rdzen.podstawy_stawki_lokalne import (
     PL_6_4,
     PL_6_5,
     PL_6_9_PKT_1,
+    PL_6_11A,
     PL_8_PKT_1,
     PL_8_PKT_2,
     PL_9_4,
@@ -51,11 +51,12 @@ from eliczydlo.silnik.rachunek import Rachunek, Relacja
 from eliczydlo.silnik.slad import Kwota, Obliczenie
 from eliczydlo.silnik.wybor import Gdy, Wiersz, Wybor
 
-# Obowiązek, kategoria pojazdu i granice budowli znane od 9.11.2022 (DU/2023/70); kwoty roczne od 1.01.2025.
+# Obowiązek i kategorie pojazdów od 9.11.2022; kwoty roczne od 1.01.2025, jak w planie kroku.
 OD_STAWEK = date(2022, 11, 9)
 OD_KWOT = date(2025, 1, 1)
 
-# Stawki, które mogą przekroczyć górną granicę ustawy, bo art. 10 ust. 3 podnosi stawkę minimalną.
+# Kategorie, których górna granica stawki może być niższa od stawki minimalnej. Art. 10 ust. 3 wyłącza wtedy
+# granicę, więc rachunek nie odmawia i usługa dopisuje uwagę.
 _KATEGORIE_PONAD_GRANICE_ART_10_3: frozenset[Kategoria] = frozenset(
     (
         Kategoria.CIEZAROWY_OD_12,
@@ -65,6 +66,9 @@ _KATEGORIE_PONAD_GRANICE_ART_10_3: frozenset[Kategoria] = frozenset(
         Kategoria.PRZYCZEPA_PONAD_36,
     )
 )
+
+# Art. 6 ust. 11a: podatek od nieruchomości do 100 zł płaci się jednorazowo w terminie pierwszej raty.
+_PROG_JEDNORAZOWY = Decimal("100")
 
 UWAGA_PONAD_GRANICE = "Stawka jest wyższa od górnej granicy. Sprawdź uchwałę gminy."
 
@@ -111,11 +115,17 @@ def obowiazek(r: Rachunek, d: DaneObowiazku) -> Obliczenie:
             pole="sklada",
             przepisy=(PL_6_9_PKT_1,),
         )
-    if d.zdarzenie in (ZdarzenieLokalne.POWSTANIE, ZdarzenieLokalne.ZAKONCZENIE_BUDOWY):
-        od = _poczatek_obowiazku(r, d, transport)
-        if d.sklada is Sklada.INFORMACJE:
-            return _zloz_do_informacji(r)
-        return _deklaracja_przy_powstaniu(r, od, transport)
+    if d.zdarzenie is ZdarzenieLokalne.POWSTANIE:
+        od = r.poczatek_nastepnego_miesiaca(
+            "obowiazek_od", "Obowiązek od pierwszego dnia następnego miesiąca", r.dzien, (PL_9_4,) if transport else (PL_6_1,)
+        )
+        return _deklaracja_lub_informacja(r, d.sklada, od, transport)
+    if d.zdarzenie is ZdarzenieLokalne.ZAKONCZENIE_BUDOWY:
+        # Budowa zakończona w roku X daje obowiązek od 1 stycznia roku X+1 (art. 6 ust. 2). Informacja liczy się
+        # od dnia zakończenia, nie od początku obowiązku: to odczyt ostrożniejszy, zob. opis w planie kroku.
+        koniec = r.koniec_roku("koniec_roku", "Koniec roku zakończenia budowy", r.dzien, (PL_6_2,))
+        od = r.poczatek_nastepnego_miesiaca("obowiazek_od", "Obowiązek od 1 stycznia", koniec, (PL_6_2,))
+        return _deklaracja_lub_informacja(r, d.sklada, od, transport)
     if d.zdarzenie is ZdarzenieLokalne.ZMIANA and not transport:
         r.poczatek_nastepnego_miesiaca("zmiana_od", "Zmiana obowiązku od", r.dzien, (PL_6_3,))
     if d.zdarzenie is ZdarzenieLokalne.USTANIE:
@@ -127,18 +137,15 @@ def obowiazek(r: Rachunek, d: DaneObowiazku) -> Obliczenie:
     return r.wynik()
 
 
-def _poczatek_obowiazku(r: Rachunek, d: DaneObowiazku, transport: bool) -> date:
-    if d.zdarzenie is ZdarzenieLokalne.POWSTANIE:
-        return r.poczatek_nastepnego_miesiaca(
-            "obowiazek_od", "Obowiązek od pierwszego dnia następnego miesiąca", r.dzien, (PL_9_4,) if transport else (PL_6_1,)
-        )
-    # Budowa zakończona w roku X daje obowiązek od 1 stycznia roku X+1 (art. 6 ust. 2).
-    koniec = r.koniec_roku("koniec_roku", "Koniec roku zakończenia budowy", r.dzien, (PL_6_2,))
-    return r.poczatek_nastepnego_miesiaca("obowiazek_od", "Obowiązek od 1 stycznia", koniec, (PL_6_2,))
+def _deklaracja_lub_informacja(r: Rachunek, sklada: Sklada, od: date, transport: bool) -> Obliczenie:
+    if sklada is Sklada.INFORMACJE:
+        return _zloz_do_informacji(r)
+    return _deklaracja_przy_powstaniu(r, od, transport)
 
 
 def _zloz_do_informacji(r: Rachunek) -> Obliczenie:
-    # Termin liczy się od dnia zdarzenia, a nie od początku obowiązku: to wcześniejszy z dwóch możliwych odczytów art. 6 ust. 6.
+    # Termin liczy się od dnia zdarzenia. Gdy budowa zakończona 20.05.2026 daje obowiązek od 1.01.2027, IN-1 ma termin
+    # 3.06.2026 (odczyt A z planu kroku).
     termin = r.termin("rdzen.termin_in1", r.dzien)
     r.ustal("zloz_do", "Złożyć do", termin.dzien, "Informację składa się w 14 dni od zdarzenia.", termin.podstawy)
     return r.wynik()
@@ -184,11 +191,10 @@ def kwota(r: Rachunek, d: DanePrzedmiotu) -> Obliczenie:
     budowla = d.kategoria is Kategoria.BUDOWLE_DZIALALNOSC
     transport = d.kategoria in KATEGORIE_TRANSPORTU
     stawka = r.dana("stawka", "Stawka", d.stawka, Jednostka.ULAMEK if budowla else Jednostka.ZL)
-    podstawa_granicy = PL_5_1_PKT_3 if budowla else (PL_10_1 if transport else PL_5_1_PKT_1)
     granica = _granica(r, d.kategoria, budowla, transport)
-    w_granicy = r.porownaj("stawka_w_granicy", "Stawka w granicy ustawy", stawka, Relacja.NIE_WIEKSZE, granica,
-                           (podstawa_granicy,))
-    if not w_granicy:
+    podstawa_granicy = PL_5_1_PKT_3 if budowla else (PL_10_1 if transport else PL_5_1_PKT_1)
+    if not r.porownaj("stawka_w_granicy", "Stawka w granicy ustawy", stawka, Relacja.NIE_WIEKSZE, granica,
+                      (podstawa_granicy,)):
         if d.kategoria not in _KATEGORIE_PONAD_GRANICE_ART_10_3:
             raise Odmowa(
                 "rdzen.stawka_ponad_granice",
@@ -197,7 +203,6 @@ def kwota(r: Rachunek, d: DanePrzedmiotu) -> Obliczenie:
                 pole="stawka",
                 przepisy=(podstawa_granicy,),
             )
-        # Przy tych kategoriach art. 10 ust. 3 pozwala na stawkę minimalną wyższą od granicy, więc liczenie idzie dalej.
         r.ustal("ponad_granice", "Stawka ponad górną granicę", True, UWAGA_PONAD_GRANICE, (PL_10_3,))
     if budowla:
         wartosc = r.dana("podstawa", "Wartość budowli", d.podstawa, Jednostka.ZL)
@@ -205,8 +210,15 @@ def kwota(r: Rachunek, d: DanePrzedmiotu) -> Obliczenie:
                                    Zaokraglenie.ZLOTY_OD_50_GR, (OP_63_1,))
         roczny = r.iloczyn("roczny", "Podatek roczny", podstawa_zl, stawka, przepisy=(PL_5_1_PKT_3,))
     else:
-        liczba = r.dana("podstawa", "Liczba jednostek", d.podstawa, Jednostka.SZTUKI)
-        roczny = r.iloczyn("roczny", "Podatek roczny", stawka, liczba, przepisy=(PL_10_1,) if transport else (PL_5_1_PKT_1,))
+        # Grunty pod wodami liczy się w hektarach, więc idą jako sztuki. Reszta w metrach kwadratowych albo pojazdach.
+        jednostka_podstawy = (
+            Jednostka.SZTUKI
+            if transport or d.kategoria is Kategoria.GRUNTY_POD_WODAMI
+            else Jednostka.METRY_KWADRATOWE
+        )
+        liczba = r.dana("podstawa", "Powierzchnia, liczba albo pojazdy", d.podstawa, jednostka_podstawy)
+        roczny = r.iloczyn("roczny", "Podatek roczny", stawka, liczba,
+                           przepisy=(PL_10_1,) if transport else (PL_5_1_PKT_1,))
     miesiace = r.dana("miesiace", "Miesiące obowiązku", Decimal(d.miesiace), Jednostka.MIESIACE)
     miesiace_roku = r.dana("miesiace_roku", "Miesiące w roku", Decimal(d.miesiace_roku), Jednostka.MIESIACE)
     za_miesiace = r.iloczyn("za_miesiace", "Podatek za miesiące obowiązku", roczny, miesiace, przepisy=(PL_6_5,))
@@ -216,7 +228,7 @@ def kwota(r: Rachunek, d: DanePrzedmiotu) -> Obliczenie:
 
 
 def _granica(r: Rachunek, kategoria: Kategoria, budowla: bool, transport: bool) -> Kwota:
-    # Granica budowli to jeden ułamek z ustawy. Nieruchomości i pojazdy biorą ją z tabeli kodów, kod to nazwa kategorii.
+    # Granica budowli to jeden ułamek z ustawy. Nieruchomości i pojazdy biorą ją z tabeli, gdzie kod to nazwa kategorii.
     if budowla:
         return r.przepis("rdzen.budowle_stawka_granica")
     tabela = "rdzen.transport_granice" if transport else "rdzen.nieruchomosci_granice"
@@ -238,6 +250,10 @@ def podatek_roku(r: Rachunek, d: DaneRokuLokalnego) -> Obliczenie:
     )
     suma = r.suma("przed_zaokragleniem", "Suma pozycji przed zaokrągleniem", *kwoty)
     podatek = r.zaokraglij("podatek", "Podatek za rok", suma, Zaokraglenie.ZLOTY_OD_50_GR, (OP_63_1,))
+    if d.podatek is PodatekLokalny.NIERUCHOMOSCI:
+        prog = r.dana("prog_jednorazowy", "Próg płatności jednorazowej", _PROG_JEDNORAZOWY, Jednostka.ZL)
+        r.porownaj("jednorazowo", "Podatek nie przekracza 100 zł", podatek, Relacja.NIE_WIEKSZE, prog,
+                   (PL_6_11A,))
     return r.wynik(podatek)
 
 
@@ -246,11 +262,11 @@ def kategoria_ciezarowego(r: Rachunek, d: DaneMasy) -> Obliczenie:
         raise Odmowa("rdzen.masa_dodatnia", "Masa musi być większa od zera.", "Popraw masę.", pole="masa")
     masa = r.dana("masa", "Masa w tonach", d.masa, Jednostka.SZTUKI)
     wiersz = r.wiersz_tabeli("rdzen.ciezarowe_masa", kwota=masa)
-    r.ustal("kategoria", "Kategoria samochodu ciężarowego", wiersz.kod, "Kategoria wynika z dopuszczalnej masy całkowitej.",
-            (PL_8_PKT_1, PL_8_PKT_2))
+    r.ustal("kategoria", "Kategoria samochodu ciężarowego", wiersz.kod,
+            "Kategoria wynika z dopuszczalnej masy całkowitej.", (PL_8_PKT_1, PL_8_PKT_2))
     if wiersz.kod == "bez_podatku":
-        r.ustal("opodatkowany", "Pojazd podlega podatkowi", False, "Pojazd do 3,5 tony nie podlega podatkowi.",
-                (PL_8_PKT_1,))
+        r.ustal("opodatkowany", "Pojazd podlega podatkowi", False,
+                "Pojazd do 3,5 tony włącznie nie podlega podatkowi.", (PL_8_PKT_1,))
     return r.wynik()
 
 
@@ -261,7 +277,7 @@ def oplata_targowa(r: Rachunek, d: DaneTargowej) -> Obliczenie:
     stawka = r.dana("stawka", "Stawka dzienna", d.stawka, Jednostka.ZL)
     granica = r.przepis("rdzen.oplata_targowa_granica")
     if not r.porownaj("stawka_w_granicy", "Stawka w granicy ustawy", stawka, Relacja.NIE_WIEKSZE, granica,
-                       (PL_19_PKT_1_LIT_A,)):
+                      (PL_19_PKT_1_LIT_A,)):
         raise Odmowa(
             "rdzen.stawka_ponad_granice",
             "Stawka jest wyższa niż pozwala ustawa.",

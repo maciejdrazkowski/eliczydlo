@@ -397,6 +397,12 @@ TABELE: dict[str, OpisTabeli] = {
     "cit_cfc_rok": OpisTabeli(Klasa.DECYZJA, "cit", klucz_czynny=("nazwa", "kraj", "od"), klucze=(Klucz(("cofa_id",)),)),
     # Zakład poza gminą siedziby do informacji CIT-ST. Czynny jest jeden zakład na rok i gminę; cofnięcie zostaje wierszem z `cofa_id`.
     "cit_zaklad": OpisTabeli(Klasa.DECYZJA, "cit", klucz_czynny=("rok", "gmina"), klucze=(Klucz(("cofa_id",)),)),
+    # Wkład kapitałowy CIT, art. 15cb: dopłata albo zysk zatrzymany. Cofnięcie zostaje wierszem z `cofa_id`.
+    "cit_wklad_kapitalu": OpisTabeli(Klasa.DECYZJA, "cit", klucze=(Klucz(("cofa_id",)),)),
+    # Koszt roku z wkładów. Jeden czynny wiersz na rok; ponowne ujęcie cofa poprzedni wiersz.
+    "cit_koszt_kapitalu": OpisTabeli(Klasa.DECYZJA, "cit", klucz_czynny=("rok",), klucze=(Klucz(("cofa_id",)),)),
+    # Zwrot wkładu, sumowany przy kontroli kwoty. Cofnięcie zostaje wierszem z `cofa_id`.
+    "cit_zwrot_doplaty": OpisTabeli(Klasa.DECYZJA, "cit", klucze=(Klucz(("cofa_id",)),)),
     # Wypłata z podatkiem u źródła. Storno to wiersz z `koryguje_id`, a wypłata zostaje w bazie.
     "cit_wyplata_zrodlo": OpisTabeli(
         Klasa.ZAPIS,

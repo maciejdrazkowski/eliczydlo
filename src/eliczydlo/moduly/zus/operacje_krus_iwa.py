@@ -19,8 +19,8 @@ from eliczydlo.operacje.deklaracja import Operacja, PoleWejscia, Skutek, WynikKa
 
 def _zdanie_krus(w: WynikKrus) -> str:
     if w.trwa:
-        return f"KRUS trwa, następny dokument do {w.zaswiadczenie_do:%d.%m.%Y}. {w.uwaga}".rstrip()
-    return f"KRUS nie trwa. {OPIS_POWODU[w.powod]}"
+        return f"KRUS trwa, następny dokument do {w.zaswiadczenie_do:%d.%m.%Y}."
+    return f"KRUS nie trwa. {OPIS_POWODU[w.powod]} {w.uwaga}".rstrip()
 
 
 def _zdanie_iwa(w: WynikIwa) -> str:
@@ -50,13 +50,15 @@ OPERACJE: tuple[OperacjaKrusIwa, ...] = (
     Operacja(
         klucz="zus.krus_sprawdz",
         nazwa="KRUS: kontynuacja ubezpieczenia",
-        opis="Sprawdza, czy rolnik zachowuje ubezpieczenie KRUS przy pozarolniczej działalności, i podaje dzień zaświadczenia.",
+        opis="Sprawdza, czy rolnik zachowuje ubezpieczenie KRUS przy pozarolniczej działalności.",
         skutek=Skutek.ODCZYT,
         polecenie=DaneKrus,
         wykonaj=usluga_krus_iwa.krus_sprawdz,
         pola=(
             PoleWejscia(nazwa="ubezpieczony_od", etykieta="Ubezpieczony w pełnym zakresie od"),
-            PoleWejscia(nazwa="start", etykieta="Start działalności", podpowiedz="Także wznowienie po zawieszeniu i zmiana PKD."),
+            PoleWejscia(
+                nazwa="start", etykieta="Start działalności", podpowiedz="Także wznowienie po zawieszeniu i zmiana PKD."
+            ),
             PoleWejscia(
                 nazwa="oswiadczenie",
                 etykieta="Data oświadczenia do KRUS",

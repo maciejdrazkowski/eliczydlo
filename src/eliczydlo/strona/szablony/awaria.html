@@ -1,0 +1,29 @@
+{% extends "baza.html" %}
+{% from "skladniki.html" import naglowek, akapit, formularz_prosty, lista_przyciskow, potwierdzenie, odsylacz with context %}
+{% block tytul %}Awaria bazy{% endblock %}
+{% block tresc %}
+{% if e.potwierdzenie %}
+{{ potwierdzenie(e.potwierdzenie) }}
+{% else %}
+{% if e.zdanie %}
+{{ naglowek("Awaria bazy", e.zdanie) }}
+{{ akapit(e.rada) }}
+{% call formularz_prosty(e.adres_ponow, "Spróbuj ponownie", glowna=true, ukryte=(("id_polecenia", e.id_polecenia),)) %}{% endcall %}
+{% endif %}
+{% if e.odtwarzanie %}
+<section class="czesc">
+  <h3>Odtwórz kopię</h3>
+  {% if e.kopie %}
+  <p>Wybierz kopię. Program pokaże, co się stanie, zanim cokolwiek zmieni.</p>
+  {{ lista_przyciskow(e.kopie) }}
+  {% elif e.polecenia %}
+  <p>Na serwerze odtwarza administrator. Najpierw sprawdza podgląd tym poleceniem, a skrót z podglądu dopisuje jako --potwierdzam.</p>
+  <ul>{% for p in e.polecenia %}<li><code>{{ p }}</code></li>{% endfor %}</ul>
+  {% else %}
+  <p>{{ e.brak_kopii }}</p>
+  {% endif %}
+</section>
+{% endif %}
+{% if e.adres_ekran %}{{ odsylacz("Wróć do ekranu awaryjnego", e.adres_ekran) }}{% endif %}
+{% endif %}
+{% endblock %}

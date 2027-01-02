@@ -105,6 +105,9 @@ from eliczydlo.moduly.cit.reguly_zrodlo import KODY_ODMOW as KODY_ODMOW_ZRODLA
 from eliczydlo.moduly.cit.reguly_zrodlo import WYBORY_ZRODLA
 from eliczydlo.moduly.cit.reguly_zrodlo_obowiazki import KODY_ODMOW as KODY_ODMOW_ZRODLA_OBOWIAZKI
 from eliczydlo.moduly.cit.reguly_zrodlo_obowiazki import WYBORY_ZRODLA_OBOWIAZKI
+from eliczydlo.moduly.cit.dane_tpr import DaneTpr
+from eliczydlo.moduly.cit.reguly_tpr import KODY_ODMOW as KODY_ODMOW_TPR
+from eliczydlo.moduly.cit.reguly_tpr import WYBOR_INFORMACJI_TPR
 from eliczydlo.silnik.wybor import Wybor
 
 WYBORY: tuple[
@@ -171,7 +174,8 @@ WYBORY: tuple[
     | Wybor[DaneZwrotu]
     | Wybor[DaneOdsetek]
     | Wybor[DaneDluguNaKapital]
-    | Wybor[DaneOdpisuNaleznosci], ...
+    | Wybor[DaneOdpisuNaleznosci]
+    | Wybor[DaneTpr], ...
 ] = (
     WYBOR_USLUGI,
     WYBOR_POZYCZKI,
@@ -199,6 +203,7 @@ WYBORY: tuple[
     *WYBORY_EXIT,
     *WYBORY_ZAKLADY,
     *WYBORY_ZRODLA_OBOWIAZKI,
+    WYBOR_INFORMACJI_TPR,
     *WYBORY_FINANSOWANIE,
 )
 
@@ -229,4 +234,5 @@ KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_EXIT,
     *KODY_ODMOW_ZRODLA_OBOWIAZKI,
     *KODY_ODMOW_FINANSOWANIE,
+    *KODY_ODMOW_TPR,
 )

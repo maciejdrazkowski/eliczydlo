@@ -22,6 +22,7 @@ from eliczydlo.operacje.srodowisko import srodowisko_programu
 from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
 from eliczydlo.strona.dziennik import zabezpiecz_dziennik
 from eliczydlo.strona import stany
+from eliczydlo.strona.awaria import podlacz_awaria
 from eliczydlo.strona.ekrany import EKRANY, Ekran
 from eliczydlo.strona.firmy import PrzekierowanieFirmy, podlacz_firmy, straz_firmy
 from eliczydlo.strona.logowanie.trasy import podlacz_logowanie, przedluz_sesje
@@ -241,6 +242,7 @@ def utworz(ust: UstawieniaStrony, sr: Srodowisko, *, ekrany: tuple[Ekran, ...] =
 
     podlacz_firmy(app)
     podlacz_nowe_ksiegi(app)
+    podlacz_awaria(app)
     podlacz_wiecej(app)
     podlacz_pliki(app)
     # Przedłużenie sesji ma jedną trasę we wszystkich trybach; straże sprawdzają sesję i CSRF przed nią

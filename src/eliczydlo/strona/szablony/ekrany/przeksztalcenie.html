@@ -1,0 +1,15 @@
+{# Ekran przekształcenia JDG w spółkę: formularz zapisu albo poprawy, zdania o stanie i księgi spółki. Tylko makra, bez liczenia. #}
+{% extends "baza.html" %}
+{% from "skladniki.html" import naglowek, formularz, czynnosci, formularz_prosty with context %}
+{% block tytul %}{{ e.tytul }}{% endblock %}
+{% block tresc %}
+{{ naglowek(e.tytul, "") }}
+{% for zdanie in e.zdania %}<p class="zdanie">{{ zdanie }}</p>{% endfor %}
+{% if e.formularz %}
+{{ formularz(e.formularz, podsumowanie=false, braki=e.komunikat.pola if e.komunikat else ()) }}
+{% endif %}
+{% if e.czynnosci %}{{ czynnosci(e.czynnosci) }}{% endif %}
+{% if e.otworz %}
+{% call formularz_prosty(e.otworz.adres, e.otworz.przycisk, glowna=true) %}{% endcall %}
+{% endif %}
+{% endblock %}

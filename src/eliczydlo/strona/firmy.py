@@ -22,12 +22,11 @@ from eliczydlo.przeniesienie.blokada import uzupelnij_znacznik_otwarcia
 from eliczydlo.silnik.rejestr_firm import WpisFirmy, wczytaj_rejestr
 from eliczydlo.operacje.srodowisko import Srodowisko, stara_baza_firmy
 from eliczydlo.silnik.baza import BladBazy
-from eliczydlo.silnik.baza.kopia import katalog_kopii_firmy
-from eliczydlo.silnik.baza.stan_pliku import StanBazy, powod_bazy, stan_bazy
-from eliczydlo.silnik.odmowa import Odmowa, OpisOdmowy
+from eliczydlo.silnik.baza.stan_pliku import StanBazy, stan_bazy
+from eliczydlo.silnik.odmowa import Odmowa
 from eliczydlo.stan_firmy import StanFirmy, sciezka_nowej, stan_firmy
 from eliczydlo.strona.kopia import plik_ostatniej_kopii
-from eliczydlo.strona.odmowy import status_odmowy, strona_odmowy
+from eliczydlo.strona.odmowy import strona_odmowy
 from eliczydlo.strona.rama import renderuj, zbuduj_rame
 from eliczydlo.strona.straze import csrf_tokenu, tozsamosc, zmien_firme
 from eliczydlo.strona.ustawienia import Tryb, UstawieniaStrony
@@ -263,23 +262,6 @@ _KOMUNIKATY_POWODU: Mapping[str, Komunikat] = {
 def podlacz_firmy(aplikacja: FastAPI) -> None:
     aplikacja.add_api_route("/firmy", _lista_firm, methods=["GET"], name="firmy")
     aplikacja.add_api_route("/firmy/{id}/otworz", wybierz_firme, methods=["POST"], name="firmy-otworz")
-    # Ekrany, na które wskazują przekierowania. Dopóki ich nie ma, pokazują przyczynę i radę zamiast 404.
-    aplikacja.add_api_route("/firmy/{id}/awaria", _ekran_awarii, methods=["GET"], name="firmy-awaria")
-
-
-def _ekran_awarii(request: Request, id: str) -> Response:
-    # Ekran awarii firmy: na razie sam komunikat, adres zostaje.
-    return _stan_firmy_strona(request, id)
-
-
-def _stan_firmy_strona(request: Request, id: str) -> Response:
-    """Odmowa z przyczyną i radą dla firmy z adresu, a gdy firma jest gotowa, powrót na start."""
-    ust = _ustawienia(request)
-    wpis = next((w for w in wczytaj_rejestr(ust.rejestr) if w.id == id), None)
-    opis = _odmowa_spoza_rejestru().opis() if wpis is None else _powod_zatrzymania(wpis)
-    if opis is None:
-        return RedirectResponse("/", status_code=303)
-    return strona_odmowy(request, opis, status_odmowy(opis))
 
 
 def _lista_firm(request: Request) -> Response:
@@ -415,44 +397,6 @@ def _przekierowanie_bazy(firma_id: str, baza: Path) -> str | None:
     if stan is StanBazy.AWARIA:
         return awaria
     return f"/firmy/{firma_id}/nowe-ksiegi" if stan is StanBazy.DO_AKTUALIZACJI else None
-
-
-def _powod_zatrzymania(wpis: WpisFirmy) -> OpisOdmowy | None:
-    """Dlaczego firma nie pracuje na nowych księgach, albo `None`, gdy pracuje. Stan czyta się z plików, jak w straży."""
-    try:
-        stara = stara_baza_firmy(wpis.config)
-        stan = stan_firmy(stara)
-        if stan is StanFirmy.STARA:
-            return Odmowa(
-                kod="firma.w_starym_programie",
-                komunikat="Firma prowadzi księgi w starym programie. Nowe księgi jej jeszcze nie obejmują.",
-                co_dalej=(
-                    f'Sprawdź gotowość poleceniem `eliczydlo przeniesienie sprawdz --config "{wpis.config}"`. '
-                    f'Zgodę zapisz poleceniem `eliczydlo przeniesienie zatwierdz --config "{wpis.config}" '
-                    "--skrot SKROT`, "
-                    "gdzie SKROT to skrót z wyniku sprawdzenia. "
-                    f'Przełączenie zrób poleceniem `eliczydlo przeniesienie wykonaj --config "{wpis.config}"`, '
-                    "gdy sprawdzenie przejdzie i zgoda będzie zapisana."
-                ),
-            ).opis()
-        if stan is StanFirmy.ZAGUBIONA:
-            return Odmowa(
-                kod="przeniesienie.zagubiona",
-                komunikat="Firma przeszła do nowych ksiąg, a plik tych ksiąg zniknął.",
-                co_dalej=(
-                    f"Odtwórz kopię nowych ksiąg z katalogu {katalog_kopii_firmy(wpis.config)} "
-                    "albo zwróć plik na miejsce."
-                ),
-            ).opis()
-        if stan is StanFirmy.BRAK:
-            return Odmowa(
-                kod="firma.brak_pliku",
-                komunikat="Firma nie ma pliku ksiąg.",
-                co_dalej="Sprawdź, czy katalog firmy jest na miejscu, albo załóż firmę od nowa.",
-            ).opis()
-        return powod_bazy(sciezka_nowej(stara), wpis.config)
-    except Odmowa as blad:
-        return blad.opis()
 
 
 def _odmowa_nieotwartej() -> Odmowa:

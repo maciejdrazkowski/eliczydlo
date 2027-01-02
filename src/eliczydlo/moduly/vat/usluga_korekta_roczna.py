@@ -1,4 +1,4 @@
-"""Usługa korekty rocznej VAT i sprzedaży środka trwałego: dane z ewidencji, liczenie, zapis wpisów i oświadczenia."""
+"""Usługa korekty rocznej VAT i sprzedaży środka trwałego: dane z ewidencji, liczenie, zapis wpisu i oświadczenia."""
 
 from __future__ import annotations
 
@@ -40,26 +40,23 @@ KODY_ODMOW: tuple[str, ...] = (
 
 
 def _brak_proporcji(rok: int) -> Odmowa:
+    return Odmowa("vat.brak_proporcji", f"Nie zapisano proporcji za {rok}.", "Policz i zapisz proporcję.", pole="rok")
+
+
+def _brak_podatku(dowod: str) -> Odmowa:
     return Odmowa(
-        "vat.brak_proporcji",
-        f"Nie zapisano proporcji za {rok}.",
-        "Policz i zapisz proporcję.",
+        "vat.brak_podatku_dokumentu",
+        f"Zakup {dowod} nie ma pełnej kwoty podatku.",
+        "Uzupełnij ją na fakturze zakupu.",
         pole="rok",
     )
 
 
-def _grupy(wiersze: list[baza.WierszSrodka]) -> dict[int, list[baza.WierszSrodka]]:
-    grupy: dict[int, list[baza.WierszSrodka]] = {}
-    for wiersz in wiersze:
-        grupy.setdefault(wiersz.srodek_id, []).append(wiersz)
-    return grupy
-
-
 def _srodek_z_wierszy(wiersze: list[baza.WierszSrodka]) -> SrodekKorekty:
-    # Wszystkie wiersze jednego środka dzielą jego rok i rodzaj; różnią się wpisami zakupu.
+    # Wiersze jednego środka dzielą rok i rodzaj oddania; różnią się wpisami zakupu.
     pierwszy = wiersze[0]
     wpisy = [wiersz for wiersz in wiersze if wiersz.wpis_id is not None]
-    if all(wiersz.netto_gr is None for wiersz in wpisy):
+    if all(wpis.netto_gr is None for wpis in wpisy):
         raise Odmowa(
             "vat.srodek_bez_wartosci",
             "Środek nie ma wartości początkowej.",
@@ -78,22 +75,15 @@ def _srodek_z_wierszy(wiersze: list[baza.WierszSrodka]) -> SrodekKorekty:
     nieodliczony_gr = 0
     for wpis in wpisy:
         if wpis.podatek_gr is None:
-            raise Odmowa(
-                "vat.brak_podatku_dokumentu",
-                f"Zakup {wpis.dowod or ''} nie ma pełnej kwoty podatku.",
-                "Uzupełnij ją na fakturze zakupu.",
-                pole="rok",
-            )
+            raise _brak_podatku(wpis.dowod or "")
         podatek_gr += wpis.podatek_gr
-        # Wartość początkowa to netto i podatek nieodliczony, bo odliczona część nie wchodzi w cenę nabycia.
-        nieodliczony_gr += wpis.podatek_gr - (wpis.nieodliczony_gr or 0)
-        if wpis.netto_gr is not None:
-            netto_gr += wpis.netto_gr
+        # Podatek nieodliczony to podatek z dokumentu minus K_41, a wartość początkowa to netto z K_40 plus ten podatek.
+        nieodliczony_gr += wpis.podatek_gr - (wpis.k41_gr or 0)
+        netto_gr += wpis.netto_gr or 0
     pierwszy_wpis = wpisy[0]
     proporcja = pierwszy_wpis.proporcja
     if proporcja is None:
-        if pierwszy_wpis.prawo == "czesciowe":
-            raise ValueError("Częściowe odliczenie zakupu bez proporcji, to błąd programu.")
+        # Brak proporcji przy pełnym odliczeniu znaczy 1.
         proporcja = Decimal(1)
     return SrodekKorekty(
         id=pierwszy.srodek_id,
@@ -107,13 +97,15 @@ def _srodek_z_wierszy(wiersze: list[baza.WierszSrodka]) -> SrodekKorekty:
 
 
 def _srodki_roku(k: Kontekst, rok: int) -> tuple[SrodekKorekty, ...]:
-    # Środek sprzedany do końca roku korekty i środek z ratą zmiany prawa już się nie liczy w tej korekcie.
+    # Środek sprzedany do końca roku korekty i środek z ratą zmiany prawa w roku R+1 już się nie liczą.
     sprzedane = {
-        wpis.kod
-        for wpis in oswiadczenia(k, SRODEK_SPRZEDANY, Okres(date(2000, 1, 1), date(rok, 12, 31)))
+        wpis.kod for wpis in oswiadczenia(k, SRODEK_SPRZEDANY, Okres(date(2000, 1, 1), date(rok, 12, 31)))
     }
+    grupy: dict[int, list[baza.WierszSrodka]] = {}
+    for wiersz in baza.wiersze_srodkow(k.conn, None):
+        grupy.setdefault(wiersz.srodek_id, []).append(wiersz)
     srodki: list[SrodekKorekty] = []
-    for srodek_id, wiersze in _grupy(baza.wiersze_srodkow(k.conn, None)).items():
+    for srodek_id, wiersze in grupy.items():
         if str(srodek_id) in sprzedane:
             continue
         faktura = wiersze[0].faktura_zakupu_id
@@ -136,7 +128,7 @@ def _srodek(k: Kontekst, srodek_id: int) -> SrodekKorekty:
 
 
 def _proporcje(k: Kontekst, rok: int) -> dict[RodzajProporcji, tuple[Decimal, Decimal]]:
-    # Rodzaj bez żadnej proporcji firmie nie dotyczy. Rodzaj z połową proporcji to brak danych, bo liczy się oba cele.
+    # Rodzaj bez żadnej zapisanej proporcji nie dotyczy firmy. Rodzaj z samą wstępną albo samą roczną to brak danych.
     wynik: dict[RodzajProporcji, tuple[Decimal, Decimal]] = {}
     for rodzaj in (RodzajProporcji.DZIALALNOSC, RodzajProporcji.SPRZEDAZ):
         wstepna = usluga_proporcja.zapisana_proporcja(k, rok, rodzaj, CelProporcji.WSTEPNA)
@@ -152,7 +144,7 @@ def _proporcje(k: Kontekst, rok: int) -> dict[RodzajProporcji, tuple[Decimal, De
 
 
 def _czynnik(rodzaj: RodzajProporcji, proporcje: dict[RodzajProporcji, tuple[Decimal, Decimal]]) -> Decimal:
-    # Różnica iloczynów rozbija się tak: działalność dostaje wstępną proporcję sprzedaży, sprzedaż roczną działalności.
+    # Różnica iloczynów rozbija się tak: działalność mnoży się przez wstępną sprzedaży, sprzedaż przez roczną działalności.
     if rodzaj is RodzajProporcji.DZIALALNOSC:
         para = proporcje.get(RodzajProporcji.SPRZEDAZ)
         return Decimal(1) if para is None else para[0]
@@ -166,12 +158,7 @@ def policz_korekte_roczna(k: Kontekst, p: KorektaRoczna) -> tuple[Obliczenie, ..
     proporcje = _proporcje(k, p.rok)
     brak = baza.brak_podatku_dowod(k.conn, p.rok)
     if brak is not None:
-        raise Odmowa(
-            "vat.brak_podatku_dokumentu",
-            f"Zakup {brak} nie ma pełnej kwoty podatku.",
-            "Uzupełnij ją na fakturze zakupu.",
-            pole="rok",
-        )
+        raise _brak_podatku(brak)
     podatek = z_groszy(baza.podatek_mieszany_gr(k.conn, p.rok))
     srodki = _srodki_roku(k, p.rok)
     koniec = dzien_zaprzestania(k)
@@ -196,14 +183,9 @@ def policz_korekte_roczna(k: Kontekst, p: KorektaRoczna) -> tuple[Obliczenie, ..
 
 def _okres_ujecia(o: Obliczenie) -> Okres:
     wartosc = o.ustalenie("okres_ujecia").wartosc
-    if not isinstance(wartosc, date):
-        raise ValueError("Okres ujęcia ma być datą, to błąd programu.")
-    return Okres.miesiac(wartosc.year, wartosc.month)
-
-
-def _kwoty_korekty(o: Obliczenie) -> tuple[KwotaPola, ...]:
-    pola = (("K_45", o.kwota("korekta_pozostale").wartosc), ("K_44", o.kwota("korekta_srodki").wartosc))
-    return tuple(KwotaPola(pole, kwota) for pole, kwota in pola if kwota != 0)
+    if not isinstance(wartosc, str):
+        raise ValueError("Okres ujęcia ma być napisem RRRR-MM, to błąd programu.")
+    return Okres.miesiac(int(wartosc[:4]), int(wartosc[5:7]))
 
 
 def _wpis_korekty(okres: Okres, dowod: str, opis: str, kwoty: tuple[KwotaPola, ...]) -> NowyWpis:
@@ -250,21 +232,19 @@ def _wpis_korekty(okres: Okres, dowod: str, opis: str, kwoty: tuple[KwotaPola, .
 
 
 def korekta_roczna(k: Kontekst, p: KorektaRoczna) -> tuple[ZapisanyWpis, ...]:
-    # Jeden wpis na obliczenie, a zero nie daje wpisu. Wszystko w jednej transakcji, żeby korekta była cała albo wcale.
+    # Jeden wpis za rok: K_45 i K_44 sumują wszystkie rodzaje proporcji. Zero nie daje wpisu.
     obliczenia = policz_korekte_roczna(k, p)
-    wpisy: list[ZapisanyWpis] = []
+    k45 = sum((o.kwota("korekta_pozostale").wartosc for o in obliczenia), Decimal(0))
+    k44 = sum((o.kwota("korekta_srodki").wartosc for o in obliczenia), Decimal(0))
+    kwoty = tuple(KwotaPola(pole, kwota) for pole, kwota in (("K_45", k45), ("K_44", k44)) if kwota != 0)
+    if not kwoty:
+        return ()
+    okres = _okres_ujecia(obliczenia[0])
     with transakcja(k.conn):
-        for o in obliczenia:
-            kwoty = _kwoty_korekty(o)
-            if not kwoty:
-                continue
-            okres = _okres_ujecia(o)
-            wpisy.append(
-                usluga_wpis.dodaj_wpis(
-                    k, _wpis_korekty(okres, f"korekta-roczna {p.rok}", f"Korekta roczna za {p.rok}.", kwoty)
-                )
-            )
-    return tuple(wpisy)
+        wpis = usluga_wpis.dodaj_wpis(
+            k, _wpis_korekty(okres, f"korekta-roczna {p.rok}", f"Korekta roczna za {p.rok}.", kwoty)
+        )
+    return (wpis,)
 
 
 def sprzedaz_srodka(k: Kontekst, p: SprzedajSrodek) -> ZapisanyWpis | None:

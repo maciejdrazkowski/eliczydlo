@@ -71,11 +71,14 @@ from eliczydlo.strona.ekrany.ksiegi_dekret import EKRAN as EKRAN_KSIEGI_DEKRET  
 from eliczydlo.strona.ekrany.okres import EKRAN as EKRAN_OKRES  # noqa: E402
 from eliczydlo.strona.ekrany.podatek_lokalny import EKRAN as EKRAN_PODATEK_LOKALNY  # noqa: E402
 from eliczydlo.strona.ekrany.podatek_lokalny_licz import EKRAN as EKRAN_PODATEK_LOKALNY_LICZ  # noqa: E402
+from eliczydlo.strona.ekrany.przeksztalcenie import EKRAN as EKRAN_PRZEKSZTALCENIA  # noqa: E402
 from eliczydlo.strona.ekrany.doradca_zmiany import EKRAN as EKRAN_DORADCA_ZMIANY  # noqa: E402
 from eliczydlo.strona.ekrany.doradca_pomysly import EKRAN as EKRAN_DORADCA_POMYSLY  # noqa: E402
+from eliczydlo.strona.ekrany.faktury_oss import EKRAN as EKRAN_FAKTURY_OSS  # noqa: E402
 
 EKRANY: tuple[Ekran, ...] = (
     EKRAN_PCC_CZYNNOSC,
+    EKRAN_FAKTURY_OSS,
     EKRAN_RYCZALT_PRZYCHOD,
     EKRAN_RYCZALT_ZMNIEJSZENIE,
     EKRAN_RYCZALT_ROZNICA,
@@ -91,6 +94,7 @@ EKRANY: tuple[Ekran, ...] = (
     EKRAN_OKRES,
     EKRAN_PODATEK_LOKALNY,
     EKRAN_PODATEK_LOKALNY_LICZ,
+    EKRAN_PRZEKSZTALCENIA,
     EKRAN_DORADCA_ZMIANY,
     EKRAN_DORADCA_POMYSLY,
 )

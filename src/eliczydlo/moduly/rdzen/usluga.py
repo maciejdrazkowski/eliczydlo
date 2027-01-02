@@ -64,7 +64,15 @@ from eliczydlo.moduly.rdzen import (
     usluga_zlozenia,
 )
 from eliczydlo.moduly.rdzen.usluga_wplata_podatku import zapisz_wplate_podatku as zapisz_wplate_podatku
+from eliczydlo.moduly.rdzen import usluga_rejestr
+from eliczydlo.moduly.rdzen.usluga_rejestr import (
+    aktualizacja_regon as aktualizacja_regon,
+    dane_uzupelniajace as dane_uzupelniajace,
+    zlozono_rejestr as zlozono_rejestr,
+    zobowiazania_rejestru as zobowiazania_rejestru,
+)
 from eliczydlo.moduly.rdzen import usluga_dzialalnosc, usluga_koniec, usluga_niewyplacalnosc, usluga_podatek_lokalny
+from eliczydlo.moduly.rdzen import usluga_przeksztalcenie
 from eliczydlo.moduly.rdzen.usluga_koniec import (
     koniec_pokaz as koniec_pokaz,
     lista_konca as lista_konca,
@@ -75,6 +83,17 @@ from eliczydlo.moduly.rdzen.usluga_koniec import (
     zakoncz as zakoncz,
     zakoncz_w_transakcji as zakoncz_w_transakcji,
     zbycie_po_likwidacji as zbycie_po_likwidacji,
+)
+from eliczydlo.moduly.rdzen.usluga_przeksztalcenie import (
+    cofnij_przeksztalcenie as cofnij_przeksztalcenie,
+    podglad_popraw_przeksztalcenie as podglad_popraw_przeksztalcenie,
+    podglad_przeksztalc as podglad_przeksztalc,
+    popraw_przeksztalcenie as popraw_przeksztalcenie,
+    przeksztalc as przeksztalc,
+    przeksztalcenie as przeksztalcenie,
+    zapisane_przeksztalcenie as zapisane_przeksztalcenie,
+    zapisz_pochodzenie as zapisz_pochodzenie,
+    pochodzenie as pochodzenie,
 )
 from eliczydlo.moduly.rdzen.usluga_dzialalnosc import (
     dzien_zaprzestania as dzien_zaprzestania,
@@ -232,6 +251,7 @@ KODY_ODMOW: tuple[str, ...] = (
     *usluga_o_programie.KODY_ODMOW,
     *usluga_wersja.KODY_ODMOW,
     *usluga_wplata_podatku.KODY_ODMOW,
+    *usluga_rejestr.KODY_ODMOW,
     *usluga_wycena.KODY_ODMOW,
     *usluga_zamkniecie.KODY_ODMOW,
     *usluga_wystapienie.KODY_ODMOW,
@@ -242,6 +262,7 @@ KODY_ODMOW: tuple[str, ...] = (
     *usluga_podatek_lokalny.KODY_ODMOW,
     *usluga_dzialalnosc.KODY_ODMOW,
     *usluga_zlozenia.KODY_ODMOW,
+    *usluga_przeksztalcenie.KODY_ODMOW,
     *usluga_zawiazanie.KODY_ODMOW,
     *usluga_kapital.KODY_ODMOW,
     *usluga_ksiega_udzialow.KODY_ODMOW,

@@ -17,6 +17,7 @@ from eliczydlo.moduly.cit.operacje_rok import OPERACJE_ROK, OperacjaRok
 from eliczydlo.moduly.cit.operacje_roznice import OPERACJE_ROZNICE, OperacjaRoznice
 from eliczydlo.moduly.cit.operacje_zrodlo import OPERACJE_ZRODLA, OperacjaZrodla
 from eliczydlo.moduly.cit.operacje_zrodlo_obowiazki import OPERACJE_ZRODLA_OBOWIAZKI, OperacjaZrodlaObowiazki
+from eliczydlo.moduly.cit.operacje_tpr import OPERACJE_TPR, OperacjaTpr
 from eliczydlo.moduly.cit.operacje_samochody import OPERACJE_SAMOCHOD, OperacjaSamochod
 from eliczydlo.moduly.cit.operacje_stawka import OPERACJE_STAWKA, OperacjaStawka
 from eliczydlo.moduly.cit.operacje_uproszczenia_tp import OPERACJE as OPERACJE_UPROSZCZEN_TP
@@ -34,6 +35,7 @@ OPERACJE: tuple[
     | OperacjaBudynki
     | OperacjaZrodla
     | OperacjaZrodlaObowiazki
+    | OperacjaTpr
     | OperacjaDarowizny
     | OperacjaCfc
     | OperacjaPodatkuCfc
@@ -54,6 +56,7 @@ OPERACJE: tuple[
     *OPERACJE_BUDYNKI,
     *OPERACJE_ZRODLA,
     *OPERACJE_ZRODLA_OBOWIAZKI,
+    *OPERACJE_TPR,
     *OPERACJE_DAROWIZN,
     *OPERACJE_CFC,
     *OPERACJE_CFC_PODATEK,

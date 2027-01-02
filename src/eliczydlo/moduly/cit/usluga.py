@@ -5,6 +5,7 @@ from __future__ import annotations
 from eliczydlo.moduly.cit.odpowiedzi import czesciowe, odpowiedzi, zapisz_odpowiedzi
 from eliczydlo.moduly.cit.reguly_zrodlo import KODY_ODMOW as KODY_ODMOW_ZRODLA
 from eliczydlo.moduly.cit.reguly_zrodlo_obowiazki import KODY_ODMOW as KODY_ODMOW_ZRODLA_OBOWIAZKI
+from eliczydlo.moduly.cit.reguly_tpr import KODY_ODMOW as KODY_ODMOW_TPR
 from eliczydlo.moduly.cit.usluga_budynki import KODY_ODMOW as KODY_ODMOW_BUDYNKI
 from eliczydlo.moduly.cit.usluga_zaklady import KODY_ODMOW as KODY_ODMOW_ZAKLADY
 from eliczydlo.moduly.cit.usluga_pozyczki import KODY_ODMOW as KODY_ODMOW_POZYCZKI
@@ -40,6 +41,7 @@ KODY_ODMOW: tuple[str, ...] = (
     *KODY_ODMOW_ZRODLA_OBOWIAZKI,
     *KODY_ODMOW_ZAKLADY,
     *KODY_ODMOW_FINANSOWANIE,
+    *KODY_ODMOW_TPR,
 )
 
 __all__ = [

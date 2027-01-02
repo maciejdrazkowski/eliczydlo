@@ -61,6 +61,17 @@ def wycofaj(conn: sqlite3.Connection, wpis_id: int, teraz: datetime) -> None:
     conn.execute("UPDATE podatek_lokalny SET wycofano = ? WHERE id = ?", (chwila_utc(teraz), wpis_id))
 
 
+def utworzono_czynne_za_rok(
+    conn: sqlite3.Connection, podatek: PodatekLokalny, rok: int
+) -> tuple[tuple[str | None, datetime], ...]:
+    # Gmina i chwila utworzenia czynnych wpisów podatku za rok. Chwila to tekst z `chwila_utc`, czyli ISO z końcówką Z.
+    wiersze: list[tuple[str | None, str]] = conn.execute(
+        "SELECT gmina, utworzono FROM podatek_lokalny WHERE podatek = ? AND rok = ? AND wycofano IS NULL ORDER BY id",
+        (podatek.value, rok),
+    ).fetchall()
+    return tuple((gmina, datetime.fromisoformat(utworzono)) for gmina, utworzono in wiersze)
+
+
 def _wpis(wiersz: _Wiersz) -> WpisLokalny:
     wpis_id, podatek, rok, dokument, gmina, kwota_gr = wiersz
     return WpisLokalny(

@@ -102,6 +102,14 @@ BRAK_ZOO: tuple[str, str, str] = (
     "Wybierz inną czynność.",
 )
 
+# Dane uzupełniające do urzędu i REGON: ustawa o NIP (DU/1995/702) i o statystyce publicznej (DU/1995/439).
+NIP_5_2C = Podstawa("DU/1995/702", "art. 5 ust. 2c")
+NIP_6_1 = Podstawa("DU/1995/702", "art. 6 ust. 1")
+REGON_42_6 = Podstawa("DU/1995/439", "art. 42 ust. 6")
+REGON_42_6A = Podstawa("DU/1995/439", "art. 42 ust. 6a")
+REGON_42_7_1 = Podstawa("DU/1995/439", "art. 42 ust. 7 pkt 1")
+REGON_42_11 = Podstawa("DU/1995/439", "art. 42 ust. 11")
+
 # Uchwały wspólników: KSH DU/2000/1037 (t.j. 2024 poz. 18).
 KSH_227_2 = Podstawa("DU/2000/1037", "art. 227 § 2")
 KSH_231_6 = Podstawa("DU/2000/1037", "art. 231 § 6")

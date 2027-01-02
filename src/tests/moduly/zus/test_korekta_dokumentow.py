@@ -115,6 +115,13 @@ def test_zmiana_tylko_w_deklaracji_bez_raportu(k: Kontekst) -> None:
     assert wynik.ustalenie("raport_korygujacy").wartosc is False
 
 
+# Bez zmiany podstawy nieprawidłowość dotyczy innych danych raportu (art. 41 ust. 6), więc powod to ta różnica.
+def test_bez_zmiany_podstawy_powod_mowi_o_innych_danych(k: Kontekst) -> None:
+    wynik = usluga_korekta.korekta_dokumentow(k, _dane(roznica=None))
+    assert wynik.ustalenie("korekta_wymagana").wartosc is True
+    assert wynik.ustalenie("korekta_wymagana").opis == "Nieprawidłowość dotyczy innych danych niż podstawa wymiaru."
+
+
 # C-07: obniżenia zadeklarowanej podstawy nie da się skorygować, program odmawia z polem formularza.
 def test_obnizenie_zadeklarowanej_odmawia(k: Kontekst) -> None:
     with pytest.raises(Odmowa) as odmowa:

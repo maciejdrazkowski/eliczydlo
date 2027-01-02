@@ -1,0 +1,335 @@
+# Los kolumn starych tabel modułu bank. Każda stara kolumna ma typ albo powód w `nieodtworzone`.
+# Odtworzenie czyta nowe tabele przez `przeniesienie_id`, bo wiersz może pochodzić z kilku starych tabel.
+
+[[tabela]]
+stara = "rachunek_bankowy"
+nowe = ["rachunek_bankowy"]
+klucz = ["id"]
+# Stara baza nie trzyma dnia wycofania, więc `wycofano` to chwila zapisu. Nowy rachunek ma `zrodlo` bez starych nazw.
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, r.czyj AS wlasciciel_typ, r.nip AS wlasciciel_nip,
+  r.nazwa AS wlasciciel_nazwa, r.numer AS iban, r.bank AS nazwa_banku, r.waluta,
+  CASE r.zrodlo WHEN 'wyciag' THEN 'import_z_banku' ELSE r.zrodlo END AS zrodlo,
+  CASE WHEN r.wycofano IS NULL THEN 1 ELSE 0 END AS aktywny, r.domyslny, r.utworzono AS utworzono_ts
+  FROM rachunek_bankowy r
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'rachunek_bankowy' AND m.nowe_id = r.id AND m.stara_tabela = 'rachunek_bankowy'"""
+nieodtworzone = { powod_dezaktywacji = "Brak powodu dostaje tekst „Wycofany w poprzednim programie”, którego odtworzenie nie odróżni od starego powodu." }
+[tabela.kolumny]
+id = "CALKOWITA"
+wlasciciel_typ = "TEKST"
+wlasciciel_nip = "TEKST_PUSTY_TO_NULL"
+wlasciciel_nazwa = "TEKST"
+iban = "TEKST"
+nazwa_banku = "TEKST_PUSTY_TO_NULL"
+waluta = "TEKST_PUSTY_TO_NULL"
+zrodlo = "TEKST"
+aktywny = "CALKOWITA"
+powod_dezaktywacji = "TEKST_PUSTY_TO_NULL"
+domyslny = "CALKOWITA"
+utworzono_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+
+[[tabela]]
+stara = "bank_regula"
+nowe = ["bank_regula"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, r.wzorzec, r.rodzaj, r.etykieta,
+  CASE WHEN r.wycofano IS NULL THEN 1 ELSE 0 END AS aktywna, r.utworzono AS utworzono_ts
+  FROM bank_regula r
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'bank_regula' AND m.nowe_id = r.id AND m.stara_tabela = 'bank_regula'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+wzorzec = "TEKST"
+rodzaj = "TEKST"
+etykieta = "TEKST"
+aktywna = "CALKOWITA"
+utworzono_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+
+[[tabela]]
+stara = "bank_wyciag"
+nowe = ["wyciag"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id,
+  CASE WHEN length(w.rachunek) = 26 THEN 'PL' || w.rachunek ELSE w.rachunek END AS rachunek_wlasny,
+  w.numer, w.saldo_otwarcia_wal AS saldo_otwarcia, w.saldo_zamkniecia_wal AS saldo_zamkniecia,
+  w.data_otwarcia, w.data_zamkniecia, w.nazwa_pliku AS zrodlo_pliku, w.skrot_poprzedni AS hash_wyciagu,
+  w.utworzono AS utworzono_ts
+  FROM wyciag w
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'wyciag' AND m.nowe_id = w.id AND m.stara_tabela = 'bank_wyciag'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+rachunek_wlasny = "TEKST"
+numer = "TEKST"
+saldo_otwarcia = "KWOTA_WAL"
+saldo_zamkniecia = "KWOTA_WAL"
+data_otwarcia = "DATA"
+data_zamkniecia = "DATA"
+zrodlo_pliku = "TEKST"
+hash_wyciagu = "TEKST_PUSTY_TO_NULL"
+utworzono_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+
+[[tabela]]
+stara = "wyciag_pozycja"
+nowe = ["wyciag_pozycja"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id,
+  CASE WHEN length(p.rachunek) = 26 THEN 'PL' || p.rachunek ELSE p.rachunek END AS rachunek_wlasny,
+  p.data_waluty, p.data_ksiegowania, p.kwota_wal AS kwota, p.saldo_po_wal AS saldo_po, p.opis,
+  p.kontrahent_nazwa, p.kontrahent_rachunek, p.referencja AS nr_referencyjny_banku,
+  p.skrot_poprzedni AS hash_pozycji, p.utworzono AS utworzono_ts
+  FROM wyciag_pozycja p
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'wyciag_pozycja' AND m.nowe_id = p.id AND m.stara_tabela = 'wyciag_pozycja'"""
+# Powiązania z fakturami i pewność żyją w `zaplata` i w decyzjach, więc odtworzenie pozycji ich nie zwraca.
+nieodtworzone = { zrodlo_pliku = "Nazwa pliku jest w `wyciag.nazwa_pliku`, a pozycja nie ma wiersza wyciągu po przeniesieniu.", typ_zrodla = "Nowa baza nie zapisuje typu źródła pozycji.", faktura_sprzedazy_id = "Wskazanie faktury żyje w `zaplata` i w decyzjach, nie w pozycji.", faktura_zakupu_id = "Wskazanie faktury żyje w `zaplata` i w decyzjach, nie w pozycji.", pewnosc_dopasowania = "Pewność wskazania nie ma kolumny w nowej pozycji.", zaplata_mpp = "Mechanizm podzielonej płatności żyje w `zaplata.podzielona`.", data_zlecenia = "Nowa baza nie przechowuje daty zlecenia przelewu." }
+[tabela.kolumny]
+id = "CALKOWITA"
+rachunek_wlasny = "TEKST"
+data_waluty = "DATA"
+data_ksiegowania = "DATA"
+kwota = "KWOTA_WAL"
+saldo_po = "KWOTA_WAL"
+opis = "TEKST"
+kontrahent_nazwa = "TEKST_PUSTY_TO_NULL"
+kontrahent_rachunek = "TEKST_PUSTY_TO_NULL"
+nr_referencyjny_banku = "TEKST_PUSTY_TO_NULL"
+zrodlo_pliku = "TEKST"
+typ_zrodla = "TEKST"
+hash_pozycji = "TEKST_PUSTY_TO_NULL"
+faktura_sprzedazy_id = "CALKOWITA"
+faktura_zakupu_id = "CALKOWITA"
+pewnosc_dopasowania = "TEKST"
+utworzono_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+zaplata_mpp = "CALKOWITA"
+data_zlecenia = "DATA"
+
+[[tabela]]
+stara = "weryfikacja_rachunku"
+nowe = ["kontrahent_sprawdzenie"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, k.nip, k.rachunek_podany AS rachunek,
+  k.rachunek AS rachunek_znormalizowany, k.na_dzien AS data_sprawdzenia, k.wynik AS przypisany,
+  k.id_zapytania AS request_id, k.chwila_zapytania AS request_datetime,
+  CASE WHEN k.wynik IS NULL AND k.blad = 'Brak odpowiedzi w poprzednim programie' THEN NULL ELSE k.blad END AS blad,
+  k.faktura_zakupu_id, kwota_tekst(k.kwota_transakcji_gr) AS kwota_transakcji, k.utworzono AS utworzono_ts
+  FROM kontrahent_sprawdzenie k
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'kontrahent_sprawdzenie' AND m.nowe_id = k.id AND m.stara_tabela = 'weryfikacja_rachunku'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+nip = "TEKST"
+rachunek = "TEKST_PUSTY_TO_NULL"
+rachunek_znormalizowany = "TEKST"
+data_sprawdzenia = "DATA"
+przypisany = "CALKOWITA"
+request_id = "TEKST_PUSTY_TO_NULL"
+request_datetime = "CHWILA"
+blad = "TEKST_PUSTY_TO_NULL"
+faktura_zakupu_id = "CALKOWITA"
+kwota_transakcji = "KWOTA"
+utworzono_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+
+[[tabela]]
+stara = "status_vat_dostawcy_na_dzien"
+nowe = ["kontrahent_sprawdzenie"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, k.nip, k.na_dzien AS dzien,
+  k.id_zapytania AS request_id, k.utworzono AS utworzono_ts
+  FROM kontrahent_sprawdzenie k
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'kontrahent_sprawdzenie' AND m.nowe_id = k.id AND m.stara_tabela = 'status_vat_dostawcy_na_dzien'"""
+nieodtworzone = { status_vat = "Nowa tabela zapisuje tylko wynik 1 albo 0, a tekst statusu nie wraca. Kontrola kartoteki porówna wynik." }
+[tabela.kolumny]
+id = "CALKOWITA"
+nip = "TEKST"
+dzien = "DATA"
+status_vat = "TEKST"
+request_id = "TEKST_PUSTY_TO_NULL"
+utworzono_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+
+[[tabela]]
+stara = "zawiadomienie_zaw_nr"
+nowe = ["zawiadomienie_zaw_nr"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, z.nip, z.rachunek AS rachunek_znormalizowany,
+  z.data_zlozenia, z.utworzono AS utworzono_ts
+  FROM zawiadomienie_zaw_nr z
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'zawiadomienie_zaw_nr' AND m.nowe_id = z.id AND m.stara_tabela = 'zawiadomienie_zaw_nr'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+nip = "TEKST"
+rachunek_znormalizowany = "TEKST"
+data_zlozenia = "DATA"
+utworzono_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+
+[[tabela]]
+stara = "zaplata_bez_rachunku"
+nowe = ["zaplata"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, z.faktura_zakupu_id, z.data,
+  kwota_tekst(z.kwota_gr) AS kwota, z.utworzono AS utworzono_ts
+  FROM zaplata z
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'zaplata' AND m.nowe_id = z.id AND m.stara_tabela = 'zaplata_bez_rachunku'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+faktura_zakupu_id = "CALKOWITA"
+data = "DATA"
+kwota = "KWOTA"
+utworzono_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+
+[[tabela]]
+stara = "wyciag_pozycja_przypisanie"
+nowe = ["zaplata"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, z.wyciag_pozycja_id AS pozycja_id,
+  z.faktura_sprzedazy_id, ABS(z.kwota_gr) AS kwota_grosze
+  FROM zaplata z
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'zaplata' AND m.nowe_id = z.id AND m.stara_tabela = 'wyciag_pozycja_przypisanie'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+pozycja_id = "CALKOWITA"
+faktura_sprzedazy_id = "CALKOWITA"
+kwota_grosze = "KWOTA_GR"
+entity_id = "ENTITY_ID"
+
+[[tabela]]
+stara = "wyciag_pozycja_przypisanie_zakup"
+nowe = ["zaplata"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, z.wyciag_pozycja_id AS pozycja_id,
+  z.faktura_zakupu_id, ABS(z.kwota_gr) AS kwota_grosze, z.podzielona AS zaplata_mpp
+  FROM zaplata z
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'zaplata' AND m.nowe_id = z.id AND m.stara_tabela = 'wyciag_pozycja_przypisanie_zakup'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+pozycja_id = "CALKOWITA"
+faktura_zakupu_id = "CALKOWITA"
+kwota_grosze = "KWOTA_GR"
+zaplata_mpp = "CALKOWITA"
+entity_id = "ENTITY_ID"
+
+[[tabela]]
+stara = "bank_propozycja_decyzja"
+nowe = ["wyciag_pozycja_decyzja"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, d.pozycja_id,
+  CASE d.decyzja WHEN 'przyjeta' THEN 'zatwierdzona' ELSE d.decyzja END AS decyzja,
+  d.rodzaj_platnosci AS rodzaj, d.okres, d.data_wplaty, d.utworzono AS rozstrzygnieto_ts
+  FROM wyciag_pozycja_decyzja d
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'wyciag_pozycja_decyzja' AND m.nowe_id = d.id AND m.stara_tabela = 'bank_propozycja_decyzja'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+pozycja_id = "CALKOWITA"
+decyzja = "TEKST"
+rodzaj = "TEKST_PUSTY_TO_NULL"
+okres = "TEKST_PUSTY_TO_NULL"
+data_wplaty = "DATA"
+rozstrzygnieto_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+
+[[tabela]]
+stara = "wyciag_pozycja_bez_dopasowania"
+nowe = ["wyciag_pozycja_decyzja"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, d.pozycja_id, d.utworzono AS rozstrzygnieto_ts
+  FROM wyciag_pozycja_decyzja d
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'wyciag_pozycja_decyzja' AND m.nowe_id = d.id AND m.stara_tabela = 'wyciag_pozycja_bez_dopasowania'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+pozycja_id = "CALKOWITA"
+rozstrzygnieto_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+
+[[tabela]]
+stara = "wyciag_pozycja_cofnieta_para"
+nowe = ["wyciag_pozycja_decyzja"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, d.pozycja_id,
+  CASE WHEN d.faktura_sprzedazy_id IS NOT NULL THEN 'sprzedaz' ELSE 'zakup' END AS typ,
+  COALESCE(d.faktura_sprzedazy_id, d.faktura_zakupu_id) AS faktura_id
+  FROM wyciag_pozycja_decyzja d
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'wyciag_pozycja_decyzja' AND m.nowe_id = d.id AND m.stara_tabela = 'wyciag_pozycja_cofnieta_para'"""
+nieodtworzone = { cofnieto_ts = "Cofnięcie pary nie ma własnego wiersza w nowej bazie. Sprawa rozstrzygnięcia jest w raporcie jako pytanie." }
+[tabela.kolumny]
+id = "CALKOWITA"
+pozycja_id = "CALKOWITA"
+typ = "TEKST"
+faktura_id = "CALKOWITA"
+cofnieto_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+
+[[tabela]]
+stara = "bank_propozycja_wplata"
+nowe = ["wyciag_pozycja_wplata"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, w.pozycja_id, w.wplata_id, w.wplata_utworzona
+  FROM wyciag_pozycja_wplata w
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'wyciag_pozycja_wplata' AND m.nowe_id = w.id AND m.stara_tabela = 'bank_propozycja_wplata'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+pozycja_id = "CALKOWITA"
+wplata_id = "CALKOWITA"
+wplata_utworzona = "CALKOWITA"
+entity_id = "ENTITY_ID"
+
+[[tabela]]
+stara = "bank_rozjazd_decyzja"
+nowe = ["wyciag_rozjazd_decyzja"]
+klucz = ["id"]
+odtworzenie = """SELECT CAST(m.stare_id AS INTEGER) AS id, d.wyciag_id, d.poprzedni_wyciag_id,
+  d.powod AS uzasadnienie, d.utworzono AS rozstrzygnieto_ts
+  FROM wyciag_rozjazd_decyzja d
+  JOIN przeniesienie_id m ON m.nowa_tabela = 'wyciag_rozjazd_decyzja' AND m.nowe_id = d.id AND m.stara_tabela = 'bank_rozjazd_decyzja'"""
+[tabela.kolumny]
+id = "CALKOWITA"
+wyciag_id = "CALKOWITA"
+poprzedni_wyciag_id = "CALKOWITA"
+uzasadnienie = "TEKST"
+rozstrzygnieto_ts = "CHWILA"
+entity_id = "ENTITY_ID"
+
+# Kwoty każdej kolumny kwotowej stoją w co najmniej jednej kontroli, bo zmiana o grosz przeszłaby niezauważona.
+[[kontrola]]
+nazwa = "kwoty i salda pozycji wyciągu"
+kolumny = ["wyciag_pozycja.kwota", "wyciag_pozycja.saldo_po"]
+stary = "SELECT SUM(grosze(kwota)), SUM(grosze(saldo_po)) FROM wyciag_pozycja"
+nowy = "SELECT SUM(grosze(kwota_wal)), SUM(grosze(saldo_po_wal)) FROM wyciag_pozycja"
+
+[[kontrola]]
+nazwa = "salda otwarcia i zamknięcia wyciągów"
+kolumny = ["bank_wyciag.saldo_otwarcia", "bank_wyciag.saldo_zamkniecia"]
+stary = "SELECT SUM(grosze(saldo_otwarcia)), SUM(grosze(saldo_zamkniecia)) FROM bank_wyciag"
+nowy = "SELECT SUM(grosze(saldo_otwarcia_wal)), SUM(grosze(saldo_zamkniecia_wal)) FROM wyciag"
+
+[[kontrola]]
+nazwa = "przydziały sprzedaży"
+kolumny = ["wyciag_pozycja_przypisanie.kwota_grosze"]
+stary = "SELECT SUM(kwota_grosze) FROM wyciag_pozycja_przypisanie"
+nowy = "SELECT SUM(ABS(kwota_gr)) FROM zaplata WHERE id IN (SELECT nowe_id FROM przeniesienie_id WHERE stara_tabela = 'wyciag_pozycja_przypisanie' AND nowa_tabela = 'zaplata')"
+
+[[kontrola]]
+nazwa = "przydziały zakupu"
+kolumny = ["wyciag_pozycja_przypisanie_zakup.kwota_grosze"]
+stary = "SELECT SUM(kwota_grosze) FROM wyciag_pozycja_przypisanie_zakup"
+nowy = "SELECT SUM(ABS(kwota_gr)) FROM zaplata WHERE id IN (SELECT nowe_id FROM przeniesienie_id WHERE stara_tabela = 'wyciag_pozycja_przypisanie_zakup' AND nowa_tabela = 'zaplata')"
+
+[[kontrola]]
+nazwa = "zapłaty bez rachunku"
+kolumny = ["zaplata_bez_rachunku.kwota"]
+stary = "SELECT SUM(grosze(kwota)) FROM zaplata_bez_rachunku"
+nowy = "SELECT SUM(kwota_gr) FROM zaplata WHERE id IN (SELECT nowe_id FROM przeniesienie_id WHERE stara_tabela = 'zaplata_bez_rachunku' AND nowa_tabela = 'zaplata')"
+
+[[kontrola]]
+nazwa = "sumy transakcji sprawdzeń rachunków"
+kolumny = ["weryfikacja_rachunku.kwota_transakcji"]
+stary = "SELECT SUM(grosze(kwota_transakcji)) FROM weryfikacja_rachunku"
+nowy = "SELECT SUM(kwota_transakcji_gr) FROM kontrahent_sprawdzenie WHERE id IN (SELECT nowe_id FROM przeniesienie_id WHERE stara_tabela = 'weryfikacja_rachunku' AND nowa_tabela = 'kontrahent_sprawdzenie')"
+
+# Wyciąg wczytany w nowym programie ma plik, a stary nie. Cofnięcie takiego wyciągu jest zablokowane.
+[[blokada_cofniecia]]
+tabela = "wyciag"
+warunek = "plik_id IS NOT NULL"
+opis = "wyciąg wczytany w nowym programie"

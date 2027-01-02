@@ -42,6 +42,7 @@ from eliczydlo.moduly.ryczalt.usluga_zamkniecie import (
     zamknij_rok_w_transakcji,
 )
 from eliczydlo.moduly.ryczalt.usluga_zapis import KODY_ODMOW_ZAPISU, dodaj_przychod, dodaj_przychod_w_transakcji
+from eliczydlo.moduly.ryczalt.usluga_terminy import zobowiazania
 from eliczydlo.moduly.ryczalt.usluga_zmniejszenia import wpisy_po_zmniejszeniach
 
 __all__ = [
@@ -86,6 +87,7 @@ __all__ = [
     "zmien_regule",
     "zmniejsz_przychod",
     "zmniejsz_przychod_w_transakcji",
+    "zobowiazania",
 ]
 
 KODY_ODMOW: tuple[str, ...] = (

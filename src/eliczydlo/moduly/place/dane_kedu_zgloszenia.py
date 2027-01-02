@@ -14,7 +14,7 @@ class RodzajZgloszenia(Enum):
 
 
 class PrzyczynaWyrejestrowania(Enum):
-    # Kody przyczyny z formularza ZWUA; nazwy to opisy z wykazu ZUS.
+    # Kody przyczyny wyrejestrowania z wykazu ZWUA w DU/2026/518.
     USTANIE_TYTULU = "100"
     ZGON = "500"
     INNA = "600"

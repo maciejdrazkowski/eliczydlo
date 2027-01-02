@@ -13,6 +13,7 @@ from eliczydlo.moduly.rdzen import (
     usluga_obowiazki,
     usluga_odpady,
     usluga_podatek_lokalny,
+    usluga_rejestr,
     usluga_stawki_lokalne,
     usluga_zawiazanie,
 )
@@ -25,6 +26,7 @@ CZESCI_ZOBOWIAZAN: tuple[Callable[[Kontekst, Okres], tuple[Zobowiazanie, ...]], 
     usluga_niewyplacalnosc.zobowiazania_niewyplacalnosc,
     usluga_obowiazki.zobowiazania_srodowisko,
     usluga_zawiazanie.zobowiazania_zawiazanie,
+    usluga_rejestr.zobowiazania_rejestru,
     usluga_podatek_lokalny.zobowiazania_raty_lokalne,
     usluga_stawki_lokalne.zobowiazania_lokalne_roczne,
 )

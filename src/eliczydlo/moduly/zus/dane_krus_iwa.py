@@ -27,7 +27,7 @@ class DaneKrus:
 @dataclass(frozen=True, slots=True)
 class DaneIwa:
     rok: int
-    # Po jednej liczbie na każdy miesiąc zgłoszenia, bez miesięcy bez zgłoszeń. Liczy też właściciela i współpracującego.
+    # Po jednej liczbie na miesiąc zgłoszenia, bez miesięcy bez zgłoszeń. Liczy też właściciela i współpracującego.
     podlegajacy: tuple[int, ...]
     # None znaczy brak odpowiedzi firmy.
     zgloszony_caly_rok: bool | None

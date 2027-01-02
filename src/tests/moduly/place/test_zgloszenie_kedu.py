@@ -246,3 +246,50 @@ def test_kody_odmow_kedu_sa_w_rejestrze() -> None:
         "place.zgloszenie_bez_konca_umowy",
     }
     assert wymagane <= set(reguly.KODY_ODMOW)
+
+
+def test_kod_nfz_dluzszy_niz_schemat_to_odmowa_niezgodne(k: Kontekst) -> None:
+    # Kod NFZ ma najwyżej 3 znaki w schemacie, więc dłuższy kod nie przechodzi kontroli.
+    osoba = replace(OSOBA, kod_nfz="1034")
+    _odmowa("place.zgloszenie_niezgodne", lambda: buduj_zgloszenie(k, _dane(osoba=osoba)))
+
+
+def test_wyrejestrowanie_pracownika_bez_pelnych_danych_ustania_to_odmowa() -> None:
+    forma = operacje_kedu_zgloszenia.FormaPrzygotuj(
+        umowa_id=1,
+        rodzaj=RodzajZgloszenia.ZWUA,
+        przyczyna=PrzyczynaWyrejestrowania.USTANIE_TYTULU,
+        ustanie_ostatni_dzien=ZDARZENIE,
+        ustanie_kod_trybu="22R",
+        ustanie_kod_podstawy=None,
+        ustanie_podstawa_opis=None,
+        ustanie_inicjatywa=None,
+    )
+    _odmowa("place.zgloszenie_brak_ustania", lambda: operacje_kedu_zgloszenia._ustanie(forma))
+
+
+def test_korespondencja_bez_miejscowosci_to_odmowa_brak_danych() -> None:
+    forma = operacje_kedu_zgloszenia.FormaZapisuDanychZus(
+        osoba_id=1,
+        nazwisko_rodowe="Testowa",
+        obywatelstwo="polskie",
+        kod_zawodu="251201",
+        kod_nfz="103",
+        zameldowanie_kod_pocztowy="00001",
+        zameldowanie_miejscowosc="Testowo",
+        zameldowanie_gmina=None,
+        zameldowanie_ulica=None,
+        zameldowanie_numer_domu="1",
+        zameldowanie_numer_lokalu=None,
+        zameldowanie_telefon=None,
+        korespondencja_kod_pocztowy="00002",
+        korespondencja_miejscowosc=None,
+        korespondencja_ulica=None,
+        korespondencja_numer_domu="2",
+        korespondencja_numer_lokalu=None,
+        korespondencja_telefon=None,
+    )
+    _odmowa(
+        "place.zgloszenie_brak_danych",
+        lambda: operacje_kedu_zgloszenia._adres_korespondencji(forma),
+    )
