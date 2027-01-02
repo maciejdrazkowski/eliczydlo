@@ -1,7 +1,7 @@
 """Moment obowiązku podatkowego i adnotacje na fakturze. Oczekiwane wartości są z tabel przykładów N04-1-6.
 
-Rachunki są zapisane ręcznie z przykładów, nie z funkcji. Przy budowlanej terminy liczy program z przepisów, a wartości
-z przykładów wpisano bez zmian, nawet gdy rachunek ich nie potwierdza.
+Rachunki są zapisane ręcznie z przykładów, nie z funkcji. Przy budowlanej termin liczy program z przepisów, razem
+z przesunięciem na dzień roboczy.
 """
 
 from __future__ import annotations
@@ -65,14 +65,15 @@ def test_moment_003_budowlana_faktura_rowno_z_terminem_wyznacza_dzien(k: Konteks
     assert _dzien(obliczenie) == date(2027, 5, 1)
 
 
+# 1.05.2027 to sobota, 2.05 niedziela, a 3.05 święto, więc termin budowlanej przechodzi na 4.05.2027.
 def test_moment_004_budowlana_faktura_po_terminie_daje_dzien_terminu(k: Kontekst) -> None:
     obliczenie = moment(k, DaneMomentu(BUDOWLANA, date(2027, 4, 1), date(2027, 5, 2), None, None))
-    assert _dzien(obliczenie) == date(2027, 5, 1)
+    assert _dzien(obliczenie) == date(2027, 5, 4)
 
 
 def test_moment_005_budowlana_bez_faktury_daje_dzien_terminu(k: Kontekst) -> None:
     obliczenie = moment(k, DaneMomentu(BUDOWLANA, date(2027, 4, 1), None, None, None))
-    assert _dzien(obliczenie) == date(2027, 5, 1)
+    assert _dzien(obliczenie) == date(2027, 5, 4)
 
 
 def test_moment_006_zaliczka_przed_wykonaniem_daje_kwote_i_reszte(k: Kontekst) -> None:

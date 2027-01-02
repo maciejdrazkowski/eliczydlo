@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sqlite3
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import date
@@ -140,12 +139,13 @@ def test_cofniecie_kwot_zmienia_wynik(k: Kontekst) -> None:
     assert usluga.dochod_zwolniony_inwestycje(k, Okres.rok(2026), None)[0].dochod == Decimal("12000")
 
 
-# Jedna czynna kwota na miesiąc: drugi wpis za ten sam miesiąc przerywa baza, zanim zapisze wiersz.
+# Jedna czynna kwota na miesiąc: drugi wpis za ten sam miesiąc odrzuca wyzwalacz bazy, a usługa zwraca odmowę.
 def test_drugi_czynny_wpis_za_miesiac_odrzucony_przez_baze(k: Kontekst) -> None:
     inwestycja_id = _sse_2026(k)
     usluga.zapisz_kwoty_inwestycji(k, inwestycja_id, "2026-02", _kwoty("10000", "4000"))
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(Odmowa) as blad:
         usluga.zapisz_kwoty_inwestycji(k, inwestycja_id, "2026-02", _kwoty("1", "1"))
+    assert blad.value.kod == "baza.jest_czynny"
 
 
 # Kwota nie może być ujemna, a odmowa wskazuje pole.

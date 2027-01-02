@@ -55,6 +55,92 @@ VAT_106NH_1 = Podstawa(
     "art. 106nh ust. 1",
     "W okresie trwania niedostępności Krajowego Systemu e-Faktur, o której mowa w art. 106ne ust. 4, podatnik wystawia faktury w postaci elektronicznej",
 )
+VAT_106E_1_1 = Podstawa("DU/2004/535", "art. 106e ust. 1 pkt 1", "datę wystawienia;")
+VAT_106NA_1 = Podstawa(
+    "DU/2004/535",
+    "art. 106na ust. 1",
+    "Fakturę ustrukturyzowaną uznaje się za wystawioną w dniu jej przesłania do Krajowego Systemu e-Faktur.",
+)
+VAT_106NA_3 = Podstawa(
+    "DU/2004/535",
+    "art. 106na ust. 3",
+    "Faktura ustrukturyzowana jest uznana za otrzymaną przy użyciu Krajowego Systemu e-Faktur w dniu przydzielenia w tym systemie numeru identyfikującego tę fakturę.",
+)
+VAT_106NA_4 = Podstawa(
+    "DU/2004/535",
+    "art. 106na ust. 4",
+    "W przypadku udostępnienia faktury ustrukturyzowanej nabywcy, o którym mowa w art. 106gb ust. 4, w sposób inny niż przy użyciu Krajowego Systemu e-Faktur, za datę otrzymania tej faktury uznaje się datę jej faktycznego otrzymania przez tego nabywcę.",
+)
+VAT_106NDA_10 = Podstawa(
+    "DU/2004/535",
+    "art. 106nda ust. 10",
+    "Za datę wystawienia faktury, o której mowa w ust. 1, uznaje się datę, o której mowa w art. 106e ust. 1 pkt 1, wskazaną przez podatnika na tej fakturze.",
+)
+VAT_106NDA_11_1 = Podstawa(
+    "DU/2004/535",
+    "art. 106nda ust. 11",
+    "Za datę otrzymania faktury, o której mowa w ust. 1, uznaje się datę przydzielenia numeru identyfikującego tę fakturę w Krajowym Systemie e-Faktur.",
+)
+VAT_106NDA_11_2 = Podstawa(
+    "DU/2004/535",
+    "art. 106nda ust. 11",
+    "W przypadku udostępnienia faktury, o której mowa w ust. 1, na rzecz nabywcy, o którym mowa w art. 106gb ust. 4, w sposób inny niż przy użyciu Krajowego Systemu e-Faktur, za datę otrzymania tej faktury uznaje się datę faktycznego otrzymania tej faktury przez nabywcę.",
+)
+VAT_106NDA_16 = Podstawa(
+    "DU/2004/535",
+    "art. 106nda ust. 16",
+    "Za fakturę, o której mowa w ust. 1, uznaje się także fakturę ustrukturyzowaną, jeżeli data jej przesłania do Krajowego Systemu e-Faktur jest późniejsza niż data, o której mowa w art. 106e ust. 1 pkt 1, wskazana na tej fakturze.",
+)
+VAT_106NF_9 = Podstawa(
+    "DU/2004/535",
+    "art. 106nf ust. 9",
+    "Za datę wystawienia faktury, o której mowa w ust. 1, uznaje się datę, o której mowa w art. 106e ust. 1 pkt 1, wskazaną przez podatnika na tej fakturze.",
+)
+VAT_106NF_10 = Podstawa(
+    "DU/2004/535",
+    "art. 106nf ust. 10",
+    "Za datę otrzymania faktury, o której mowa w ust. 1, uznaje się datę jej faktycznego otrzymania przez nabywcę. W przypadku gdy data otrzymania faktury, o której mowa w ust. 1, jest późniejsza niż data przydzielenia numeru identyfikującego tę fakturę w Krajowym Systemie e-Faktur, za datę otrzymania tej faktury przez nabywcę uznaje się datę przydzielenia tego numeru, z tym że w przypadku gdy faktura, o której mowa w ust. 1, została wystawiona na rzecz nabywcy, o którym mowa w art. 106gb ust. 4, który uzgodnił sposób udostępnienia inny niż przy użyciu Krajowego Systemu e-Faktur, za datę otrzymania tej faktury uznaje się datę jej faktycznego otrzymania.",
+)
+VAT_106NH_4 = Podstawa(
+    "DU/2004/535",
+    "art. 106nh ust. 4",
+    "Do faktur, o których mowa w ust. 1, przepisy art. 106nda ust. 4–15 stosuje się odpowiednio.",
+)
+VAT_106NHA_1 = Podstawa(
+    "DU/2004/535",
+    "art. 106nha pkt 1",
+    "przepisy art. 106nf ust. 4, 5, 7–11 i 13 stosuje się odpowiednio.",
+)
+VAT_106NDA_2 = Podstawa(
+    "DU/2004/535",
+    "art. 106nda ust. 2",
+    "jest obowiązany niezwłocznie, niepóźniej niż w następnym dniu roboczym po dniu jej wystawienia, przesłać tę fakturę do Krajowego Systemu e-Faktur",
+)
+VAT_106NF_4 = Podstawa(
+    "DU/2004/535",
+    "art. 106nf ust. 4",
+    "W terminie 7 dni roboczych od dnia zakończenia awarii Krajowego Systemu e-Faktur, o której mowa w ust. 1, wskazanego w komunikacie o zakończeniu tej awarii, podatnik jest obowiązany do przesłania do Krajowego Systemu e-Faktur faktur, o których mowa w ust. 1",
+)
+VAT_106NF_7 = Podstawa(
+    "DU/2004/535",
+    "art. 106nf ust. 7",
+    "W przypadku gdy w okresie trwania awarii Krajowego Systemu e-Faktur, o której mowa w art. 106ne ust. 1, albo w terminie, o którym mowa w ust. 4 i 5, został zamieszczony komunikat o wystąpieniu awarii, o którym mowa w art. 106ne ust. 3, przepisów ust. 4–6 nie stosuje się.",
+)
+VAT_106NH_2 = Podstawa(
+    "DU/2004/535",
+    "art. 106nh ust. 2",
+    "niepóźniej niż w następnym dniu roboczym po dniu zakończenia okresu trwania niedostępności Krajowego Systemu e-Faktur, o której mowa w art. 106ne ust. 4.",
+)
+VAT_106NH_3_2 = Podstawa(
+    "DU/2004/535",
+    "art. 106nh ust. 3 pkt 2",
+    "przepisu ust. 2 nie stosuje się.",
+)
+VAT_106NHA_2 = Podstawa(
+    "DU/2004/535",
+    "art. 106nha pkt 2",
+    "podatnik nie przesyła tej faktury do Krajowego Systemu e-Faktur.",
+)
 VAT_145L = Podstawa(
     "DU/2004/535",
     "art. 145l",

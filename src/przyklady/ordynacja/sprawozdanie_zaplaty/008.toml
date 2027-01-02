@@ -1,0 +1,26 @@
+opis = "Jednoosobowa działalność gospodarcza: sprawozdania nie składa, program nie liczy terminu."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+na_liscie = true
+wylaczony = false
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 13a ust. 1"
+cytat = "w terminie do dnia 30 kwietnia roku bezpośrednio następującego po roku, w którym ich indywidualne dane zostały podane do publicznej wiadomości"
+
+[odmowa]
+kod = "ordynacja.sprawozdanie_nie_dotyczy"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "94-W5-PrzykladyA"
+dzien = 2027-01-02

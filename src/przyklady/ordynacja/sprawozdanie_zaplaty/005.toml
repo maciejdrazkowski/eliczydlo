@@ -1,0 +1,27 @@
+opis = "Nie zapisano, czy spółka jest na liście: odmowa, pole na_liscie, program nie zakłada odpowiedzi."
+na_dzien = 2026-12-31
+brak = ["na_liscie"]
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+wylaczony = false
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 13a ust. 1"
+cytat = "w terminie do dnia 30 kwietnia roku bezpośrednio następującego po roku, w którym ich indywidualne dane zostały podane do publicznej wiadomości"
+
+[odmowa]
+kod = "ordynacja.sprawozdanie_brak_danych"
+pole = "na_liscie"
+z = ["dane.na_liscie"]
+podstawy = [1]
+
+[autor]
+sesja = "94-W5-PrzykladyA"
+dzien = 2027-01-02

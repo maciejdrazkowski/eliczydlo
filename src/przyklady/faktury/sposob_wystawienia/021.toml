@@ -1,0 +1,114 @@
+opis = "2 stycznia 2027: bilet jednorazowy na przewóz osób z węższym zakresem danych jest poza obowiązkiem KSeF i nie wchodzi do KSeF."
+na_dzien = 2027-01-02
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+wylaczenie = "BILET"
+wdt_nabywca_z_vat_ue = false
+dokument_kasowy = "NIE"
+stan_ksef = "DZIALA"
+ostatni_dzien = false
+sprzedaz_2024 = "0"
+wczesniej_poza_ksef = "0"
+utracone_prawo = false
+brutto = "1000"
+
+[[pominiete]]
+pole = "wdt_nabywca_z_vat_ue"
+powod = "wyłączenie inne niż samofakturowanie, do rachunku nie wchodzi"
+podstawy = []
+
+[[pominiete]]
+pole = "dokument_kasowy"
+powod = "wyłączenie kończy rachunek przed wyjątkami z art. 145n"
+podstawy = []
+
+[[pominiete]]
+pole = "sprzedaz_2024"
+powod = "wyłączenie kończy rachunek przed limitami przejściowymi"
+podstawy = []
+
+[[pominiete]]
+pole = "wczesniej_poza_ksef"
+powod = "wyłączenie kończy rachunek przed limitami przejściowymi"
+podstawy = []
+
+[[pominiete]]
+pole = "utracone_prawo"
+powod = "wyłączenie kończy rachunek przed limitami przejściowymi"
+podstawy = []
+
+[[pominiete]]
+pole = "brutto"
+powod = "wyłączenie kończy rachunek przed limitami przejściowymi"
+podstawy = []
+
+[[okres]]
+id = "obowiazek"
+klucz = "faktury.obowiazek_ksef"
+wartosc = true
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106ga ust. 1"
+cytat = "Podatnicy są obowiązani wystawiać faktury ustrukturyzowane"
+
+[[podstawa]]
+eli = "DU/2025/1740"
+jednostka = "§ 2"
+cytat = "Obowiązku wystawiania faktur ustrukturyzowanych nie ma w przypadku:"
+
+[[podstawa]]
+eli = "DU/2025/1740"
+jednostka = "§ 2 pkt 2"
+cytat = "świadczenia usług przewozu osób na dowolną odległość"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106ga ust. 4"
+cytat = "W przypadku, o którym mowa w ust. 2 pkt 1, 2 i 4, podatnicy mogą wystawiać faktury ustrukturyzowane."
+
+[[rachunek]]
+krok = "obowiazek"
+dzialanie = "ustal"
+z = ["dane.wylaczenie"]
+wynik = false
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "mozna_poza_ksef"
+dzialanie = "ustal"
+z = ["dane.wylaczenie"]
+wynik = true
+podstawy = [2, 3]
+
+[[rachunek]]
+krok = "mozna_w_ksef"
+dzialanie = "ustal"
+z = ["dane.wylaczenie", "dane.stan_ksef", "dane.ostatni_dzien"]
+wynik = false
+podstawy = [4]
+
+[[rachunek]]
+krok = "mozna_offline"
+dzialanie = "ustal"
+z = ["dane.wylaczenie"]
+wynik = false
+podstawy = [2, 3]
+
+[ustalenia]
+"faktury.obowiazek_ksef" = true
+obowiazek = false
+mozna_poza_ksef = true
+mozna_w_ksef = false
+mozna_offline = false
+
+[autor]
+sesja = "132-P4-PrzykladyVat"
+dzien = 2027-01-02

@@ -309,12 +309,19 @@ def _storno(
         if kolumna not in kolumny:
             raise ValueError(f"Tabela {tabela}: zapis wymaga kolumny {kolumna}.")
     if opis.pozycje:
-        sumy = " OR ".join(_suma_storna(pozycje) for pozycje in opis.pozycje)
+        sumy = [suma for pozycje in opis.pozycje if (suma := _suma_storna(pozycje)) is not None]
+        odwrocenie = (
+            f"  NOT EXISTS (SELECT 1 FROM {tabela} o WHERE o.id = NEW.koryguje_id"
+            " AND o.zatwierdzono IS NOT NULL AND o.rodzaj_zapisu <> 'storno')"
+        )
+        # Bez pozycji z kwotą nie ma sumy do sprawdzenia, zostaje samo odwrócenie zapisu.
+        warunki = [odwrocenie]
+        if sumy:
+            warunki.append(f"  OR {' OR '.join(sumy)}")
         warunek = (
             "NEW.zatwierdzono IS NOT NULL AND NEW.rodzaj_zapisu = 'storno' AND (\n"
-            f"  NOT EXISTS (SELECT 1 FROM {tabela} o WHERE o.id = NEW.koryguje_id"
-            " AND o.zatwierdzono IS NOT NULL AND o.rodzaj_zapisu <> 'storno')\n"
-            f"  OR {sumy})"
+            + "\n".join(warunki)
+            + ")"
         )
         return [
             _wyzwalacz(
@@ -346,7 +353,9 @@ def _storno(
     ]
 
 
-def _suma_storna(pozycje: Pozycje) -> str:
+def _suma_storna(pozycje: Pozycje) -> str | None:
+    if not pozycje.kwota:
+        return None
     where = f"{pozycje.klucz} IN (NEW.id, NEW.koryguje_id)"
     if pozycje.grupa_storna:
         grupa = ", ".join(pozycje.grupa_storna)

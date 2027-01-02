@@ -1,0 +1,64 @@
+opis = "Dłuższy termin z umowy bez oceny, czy był uzgodniony: odmowa, pole dluzszy_uzgodniony."
+na_dzien = 2027-03-01
+brak = ["badanie_zakonczone", "dluzszy_uzgodniony"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dluznik = "NIEPUBLICZNY"
+duzy_wobec_mniejszego = false
+otrzymanie = 2027-03-11
+doreczenie = 2027-03-11
+termin_umowny = 2027-05-11
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 7 ust. 2"
+cytat = "Termin zapłaty określony w umowie nie może przekraczać 60 dni, liczonych od dnia doręczenia dłużnikowi faktury lub rachunku, potwierdzających dostawę towaru lub wykonanie usługi, chyba"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 7 ust. 4"
+cytat = "albo art. 13 ust. 2 pkt 1 lub 2, jest liczony od dnia otrzymania przez dłużnika towaru lub usługi"
+
+[[fakt]]
+id = "limit"
+klucz = "ordynacja.zaplata_niepubliczny"
+wartosc = "60"
+czesc = "liczba"
+podstawy = [1]
+
+[[rachunek]]
+krok = "poczatek"
+dzialanie = "ustal"
+z = ["dane.otrzymanie"]
+wynik = 2027-03-11
+podstawy = [2]
+
+[[rachunek]]
+krok = "limit"
+dzialanie = "przesun:DNI"
+z = ["krok.poczatek", "fakt.limit"]
+wynik = 2027-05-10
+podstawy = [1]
+
+[[rachunek]]
+krok = "przekracza_limit"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["dane.termin_umowny", "krok.limit"]
+wynik = true
+podstawy = [1]
+
+[odmowa]
+kod = "ordynacja.termin_bez_oceny"
+pole = "dluzszy_uzgodniony"
+z = ["dane.dluzszy_uzgodniony"]
+podstawy = [1]
+
+[autor]
+sesja = "94-W5-PrzykladyA"
+dzien = 2027-01-02

@@ -697,3 +697,357 @@ odczytano_z = "DU/2026/192"
 wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 15 }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/2018/2215", jednostka = "art. 28 ust. 4" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
+# N06-place-1-1: dane płacowe z tekstów ELI, wartości bez kodu i bez list z przeszłości.
+[[fakt]]
+klucz = "place.fep_stopa"
+nazwa = "Stopa składki na Fundusz Emerytur Pomostowych"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 36 ust. 1 ustawy o emeryturach pomostowych (DU/2008/1656)"
+
+[[fakt.wersja]]
+od = 2024-10-30
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/1696"
+wartosc = "0.015"
+podstawy = [{ eli = "DU/2008/1656", jednostka = "art. 36 ust. 1" }]
+
+# Stawka roczna: od 2027 r. brak wersji, więc program odmawia do ogłoszenia nowego rozporządzenia.
+[[fakt]]
+klucz = "place.minimalna_stawka_godzinowa"
+nazwa = "Minimalna stawka godzinowa"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "rok_kalendarzowy"
+gdzie_szukac = "rozporządzenie Rady Ministrów o minimalnym wynagrodzeniu za pracę oraz wysokości minimalnej stawki godzinowej na dany rok"
+
+[[fakt.wersja]]
+od = 2026-01-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2025/1242", jednostka = "§ 2" }
+wartosc = "31.40"
+podstawy = [{ eli = "DU/2025/1242", jednostka = "§ 2" }]
+
+[[fakt.wersja]]
+od = 2027-01-01
+do = 2027-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/1213", jednostka = "§ 2" }
+wartosc = "32.30"
+podstawy = [{ eli = "DU/2026/1213", jednostka = "§ 2" }]
+
+[[fakt]]
+klucz = "place.wniosek_31c_limit"
+nazwa = "Roczny limit dochodów przy wniosku o niepobieranie zaliczek"
+jednostka = "ZL"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 31c ust. 2 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2023-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2022/1265", jednostka = "art. 40 pkt 3" }
+wartosc = "30000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 31c ust. 2" }]
+
+[[fakt]]
+klucz = "place.kup_miesieczne"
+nazwa = "Miesięczny koszt uzyskania przychodu ze stosunku pracy"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22 ust. 2 pkt 1 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "250"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22 ust. 2 pkt 1" }]
+
+[[fakt]]
+klucz = "place.kup_roczne"
+nazwa = "Roczny koszt uzyskania przychodu ze stosunku pracy"
+jednostka = "ZL"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 22 ust. 2 pkt 1 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "3000"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22 ust. 2 pkt 1" }]
+
+[[fakt]]
+klucz = "place.kup_dojazd_miesieczne"
+nazwa = "Miesięczny koszt dojazdu do pracy ze stosunku pracy"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22 ust. 2 pkt 3 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "300"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22 ust. 2 pkt 3" }]
+
+[[fakt]]
+klucz = "place.kup_dojazd_roczne"
+nazwa = "Roczny koszt dojazdu do pracy ze stosunku pracy"
+jednostka = "ZL"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 22 ust. 2 pkt 3 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "3600"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22 ust. 2 pkt 3" }]
+
+[[fakt]]
+klucz = "place.kup_wiele_roczne"
+nazwa = "Roczny koszt uzyskania przychodu przy zbiegu stosunków pracy"
+jednostka = "ZL"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 22 ust. 2 pkt 2 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "4500"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22 ust. 2 pkt 2" }]
+
+[[fakt]]
+klucz = "place.kup_wiele_dojazd_roczne"
+nazwa = "Roczny koszt dojazdu przy zbiegu stosunków pracy"
+jednostka = "ZL"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 22 ust. 2 pkt 4 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "5400"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22 ust. 2 pkt 4" }]
+
+[[fakt]]
+klucz = "place.kup_zlecenie_stawka"
+nazwa = "Stawka kosztów uzyskania przychodu z umowy zlecenia"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22 ust. 9 pkt 4 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "0.20"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22 ust. 9 pkt 4" }]
+
+[[fakt]]
+klucz = "place.kup_autorskie_stawka"
+nazwa = "Stawka kosztów uzyskania przychodu z tytułu praw autorskich"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 22 ust. 9 pkt 3 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "0.50"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 22 ust. 9 pkt 3" }]
+
+[[fakt]]
+klucz = "place.ryczalt_12_stawka"
+nazwa = "Stawka ryczałtu 12 procent, art. 30 ust. 1 pkt 5a"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 30 ust. 1 pkt 5a ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2022-07-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2022/1265", jednostka = "art. 40" }
+wartosc = "0.12"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30 ust. 1 pkt 5a" }]
+
+[[fakt]]
+klucz = "place.ryczalt_12_limit"
+nazwa = "Limit przychodu przy ryczałcie 12 procent, art. 30 ust. 1 pkt 5a"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 30 ust. 1 pkt 5a ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2022-07-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2022/1265", jednostka = "art. 40" }
+wartosc = "200"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30 ust. 1 pkt 5a" }]
+
+[[fakt]]
+klucz = "place.samochod_dni_miesiaca"
+nazwa = "Liczba dni w miesiącu przy wyliczaniu wartości prywatnego użytku samochodu"
+jednostka = "DNI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 12 ust. 2b ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "30"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 12 ust. 2b" }]
+
+[[fakt]]
+klucz = "place.wiek_ucznia_zlecenie"
+nazwa = "Wiek, do którego uczeń podlega ubezpieczeniom z umowy zlecenia"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 6 ust. 4 ustawy systemowej (DU/1998/887)"
+
+[[fakt.wersja]]
+od = 2024-04-03
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/497"
+wartosc = "26"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 6 ust. 4" }]
+
+[[fakt]]
+klucz = "place.emerytalna_udzial_ubezpieczonego"
+nazwa = "Udział ubezpieczonego w składce emerytalnej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 16 ust. 1 ustawy systemowej (DU/1998/887)"
+
+[[fakt.wersja]]
+od = 2024-04-03
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/497"
+wartosc = "0.5"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 16 ust. 1" }]
+
+[[fakt]]
+klucz = "place.rentowa_ubezpieczony"
+nazwa = "Udział ubezpieczonego w składce rentowej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 16 ust. 1b ustawy systemowej (DU/1998/887)"
+
+[[fakt.wersja]]
+od = 2024-04-03
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/497"
+wartosc = "0.015"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 16 ust. 1b" }]
+
+[[fakt]]
+klucz = "place.rentowa_platnik"
+nazwa = "Udział płatnika w składce rentowej"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 16 ust. 1b ustawy systemowej (DU/1998/887)"
+
+[[fakt.wersja]]
+od = 2024-04-03
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/497"
+wartosc = "0.065"
+podstawy = [{ eli = "DU/1998/887", jednostka = "art. 16 ust. 1b" }]
+
+[[tabela]]
+klucz = "place.zwolnienie_fp_okres"
+nazwa = "Okres zwolnienia z Funduszu Pracy według kodu"
+kolumny = { miesiace = "MIESIACE" }
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 262 i 263 ustawy o rynku pracy i służbach zatrudnienia (DU/2025/620)"
+
+[[tabela.wersja]]
+od = 2025-06-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2025/620", jednostka = "art. 461" }
+podstawy = [{ eli = "DU/2025/620", jednostka = "art. 262 ust. 1" }, { eli = "DU/2025/620", jednostka = "art. 262 ust. 2" }, { eli = "DU/2025/620", jednostka = "art. 263" }]
+wiersze = [
+  { kod = "powrot_z_urlopu", nazwa = "powrót z urlopu, art. 263", miesiace = "36" },
+  { kod = "bezrobotny_50", nazwa = "bezrobotny, art. 262 ust. 1", miesiace = "12" },
+  { kod = "bezrobotny_do_30", nazwa = "bezrobotny do 30. roku życia, art. 262 ust. 2", miesiace = "12" },
+]
+
+[[tabela]]
+klucz = "place.pomniejszenie_mianownik"
+nazwa = "Dzielnik pomniejszenia zaliczki według kodu"
+kolumny = { mianownik = "SZTUKI" }
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 31b ust. 3 ustawy o PIT (DU/1991/350)"
+
+# Dzielnik zapisany jako liczba, bo ułamek 1/12 nie ma skończonego zapisu dziesiętnego.
+[[tabela.wersja]]
+od = 2023-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2022/1265", jednostka = "art. 40 pkt 3" }
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 31b ust. 3 pkt 1" }, { eli = "DU/1991/350", jednostka = "art. 31b ust. 3 pkt 2" }, { eli = "DU/1991/350", jednostka = "art. 31b ust. 3 pkt 3" }]
+wiersze = [
+  { kod = "1", nazwa = "dzielnik 12", mianownik = "12" },
+  { kod = "2", nazwa = "dzielnik 24", mianownik = "24" },
+  { kod = "3", nazwa = "dzielnik 36", mianownik = "36" },
+]
+
+[[tabela]]
+klucz = "place.samochod_ryczalt"
+nazwa = "Miesięczna kwota ryczałtu za prywatny użytek samochodu służbowego według kodu"
+kolumny = { kwota = "ZL" }
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 12 ust. 2a pkt 1 i 2 ustawy o PIT (DU/1991/350)"
+
+[[tabela.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 12 ust. 2a pkt 1" }, { eli = "DU/1991/350", jednostka = "art. 12 ust. 2a pkt 2" }]
+wiersze = [
+  { kod = "do_60_kw_albo_elektryczny", nazwa = "samochód o mocy silnika do 60 kW albo elektryczny", kwota = "250" },
+  { kod = "pozostale", nazwa = "pozostałe samochody", kwota = "400" },
+]
+
+# Zaliczka pracownika do 20. dnia następnego miesiąca; gdy to dzień wolny, termin przechodzi na następny dzień roboczy.
+[[termin]]
+klucz = "place.termin_zaliczki_pracownika"
+nazwa = "Termin wpłaty zaliczki na podatek pracownika"
+gdzie_szukac = "art. 38 ust. 1 ustawy o PIT (DU/1991/350) i art. 12 § 5 Ordynacji podatkowej (DU/1997/926)"
+
+[[termin.wersja]]
+od = 2023-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1991/350", jednostka = "art. 38 ust. 1" }
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 20 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 38 ust. 1" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]

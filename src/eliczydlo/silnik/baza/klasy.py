@@ -32,6 +32,8 @@ class Pozycje:
     klucz: str
     # Kolumny, po których storno sumuje kwoty `kwota_gr` i sprawdza, że dają zero.
     grupa_storna: tuple[str, ...] = ()
+    # Pozycja bez kwoty (oznaczenie) nie ma kolumny `kwota_gr`, więc storno jej nie sumuje.
+    kwota: bool = True
 
 
 # Relacja w warunku częściowego indeksu. Generator zna tylko te trzy.
@@ -206,6 +208,9 @@ TABELE: dict[str, OpisTabeli] = {
         klucze=(Klucz(("cofa_id",)),),
     ),
     "zakres_skladek": OpisTabeli(Klasa.KARTOTEKA, "rdzen"),
+    "odpad_roczny": OpisTabeli(
+        Klasa.KARTOTEKA, "rdzen", klucze=(Klucz(("rok", "kod"), gdy=(("wycofano", "IS NULL"),)),)
+    ),
     "dokument": OpisTabeli(Klasa.KARTOTEKA, "rdzen", klucze=(Klucz(("plik_id",)),)),
     "rozstrzygniecie_duplikatu": OpisTabeli(
         Klasa.DECYZJA,
@@ -249,6 +254,8 @@ TABELE: dict[str, OpisTabeli] = {
     ),
     "czynnosc_cywilnoprawna": OpisTabeli(Klasa.DECYZJA, "pcc", klucze=(Klucz(("cofa_id",)),)),
     "pcc_deklaracja_zbiorcza": OpisTabeli(Klasa.DECYZJA, "pcc", klucze=(Klucz(("cofa_id",)),)),
+    "informacja_pit": OpisTabeli(Klasa.KARTOTEKA, "pit"),
+    "postepowanie_podatkowe": OpisTabeli(Klasa.KARTOTEKA, "ordynacja"),
     "inwestycja_zwolniona": OpisTabeli(Klasa.KARTOTEKA, "pit"),
     "inwestycja_kwota": OpisTabeli(
         Klasa.DECYZJA, "pit", klucz_czynny=("inwestycja_id", "miesiac"), klucze=(Klucz(("cofa_id",)),)
@@ -277,7 +284,7 @@ TABELE: dict[str, OpisTabeli] = {
         "vat",
         pozycje=(
             Pozycje("vat_wpis_kwota", "wpis_id", ("pole",)),
-            Pozycje("vat_wpis_oznaczenie", "wpis_id"),
+            Pozycje("vat_wpis_oznaczenie", "wpis_id", kwota=False),
         ),
         klucz_czynny=(
             "rodzaj",
@@ -298,6 +305,12 @@ TABELE: dict[str, OpisTabeli] = {
     "vat_wpis_kwota": OpisTabeli(Klasa.ZAPIS, "vat", klucze=(Klucz(("wpis_id", "pole")),)),
     "vat_wpis_oznaczenie": OpisTabeli(Klasa.ZAPIS, "vat", klucze=(Klucz(("wpis_id", "kod")),)),
     "vat_srodek_korekty": OpisTabeli(Klasa.DECYZJA, "vat", klucze=(Klucz(("cofa_id",)),)),
+    # Kartoteka pojazdu: jeden czynny wiersz na numer rejestracyjny, wycofanie to ustawienie `wycofano`.
+    "vat_pojazd": OpisTabeli(
+        Klasa.KARTOTEKA, "vat", klucze=(Klucz(("nr_rejestracyjny",), gdy=(("wycofano", "IS NULL"),)),)
+    ),
+    "vat_pojazd_faktura": OpisTabeli(Klasa.KARTOTEKA, "vat", klucze=(Klucz(("faktura_zakupu_id",)),)),
+    "vat_zmiana_przeznaczenia": OpisTabeli(Klasa.DECYZJA, "vat", klucze=(Klucz(("cofa_id",)),)),
     "osoba_status": OpisTabeli(
         Klasa.OKNO, "place", klucz_okna=("osoba_id", "rodzaj", "wycofany_nr")
     ),
@@ -311,5 +324,15 @@ TABELE: dict[str, OpisTabeli] = {
         ksiegi=("handlowe",),
         data_okresu="od",
         wlasne=("trg_okres_obrotowy_nakladanie_wstaw", "trg_okres_obrotowy_nakladanie_zmiana"),
+    ),
+    # Konta nie usuwa się, bo usunięcie odbierałoby ślad konta w zapisach, a zostaje tylko wycofanie.
+    "konto": OpisTabeli(Klasa.KARTOTEKA, "ksiegi", klucze=(Klucz(("numer",)),)),
+    "ryczalt_przychod": OpisTabeli(
+        Klasa.ZAPIS,
+        "ryczalt",
+        klucze=(Klucz(("koryguje_id",), gdy=(("rodzaj_zapisu", "= 'storno'"),)),),
+        ksiegi=("ryczalt",),
+        data_okresu="data_uzyskania",
+        dopinane=("nr_ksef", "kontrahent_kraj", "kontrahent_numer", "bez_kontrahenta"),
     ),
 }

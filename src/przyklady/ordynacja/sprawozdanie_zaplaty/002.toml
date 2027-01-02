@@ -1,0 +1,59 @@
+opis = "Rok 2027, spółka na liście: termin 30 kwietnia 2028, bez przesunięcia."
+na_dzien = 2027-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+na_liscie = true
+wylaczony = false
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 13a ust. 1"
+cytat = "w terminie do dnia 30 kwietnia roku bezpośrednio następującego po roku, w którym ich indywidualne dane zostały podane do publicznej wiadomości"
+
+[[fakt]]
+id = "lat"
+klucz = "ordynacja.sprawozdanie_zaplaty_termin"
+wartosc = "1"
+czesc = "lat_po"
+podstawy = [1]
+
+[[fakt]]
+id = "miesiac"
+klucz = "ordynacja.sprawozdanie_zaplaty_termin"
+wartosc = "4"
+czesc = "miesiac"
+podstawy = [1]
+
+[[fakt]]
+id = "dzien"
+klucz = "ordynacja.sprawozdanie_zaplaty_termin"
+wartosc = "30"
+czesc = "dzien"
+podstawy = [1]
+
+[[rachunek]]
+krok = "skladane"
+dzialanie = "ustal"
+z = ["dane.na_liscie", "dane.wylaczony"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "ordynacja.sprawozdanie_zaplaty_termin"
+dzialanie = "data_roku"
+z = ["na_dzien", "fakt.lat", "fakt.miesiac", "fakt.dzien"]
+wynik = 2028-04-30
+podstawy = [1]
+
+[ustalenia]
+skladane = true
+
+[autor]
+sesja = "94-W5-PrzykladyA"
+dzien = 2027-01-02

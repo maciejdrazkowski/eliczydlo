@@ -2,6 +2,44 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 5 ust. 2b pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-02-03
+eli_tekstu = "DU/2026/151"
+stan_prawny = 2026-02-03
+sha256 = "0211222c2fb51b12996a8d0c6c1757ad5d70dc584532a7ee156f9470a34db3b9"
+tresc = "2) uzupełniające: skróconą nazwę (firmę), wykaz rachunków bankowych lub imiennych rachunków w spółdzielczej kasie oszczędnościowo-kredytowej, z wyjątkiem rachunku VAT w rozumieniu art. 2 pkt 37 ustawy z dnia 11 marca 2004 r. o podatku od towarów i usług, adresy miejsc prowadzenia działalności, dane prowadzącego dokumentację rachunkową, w tym jego NIP, adres miejsca przechowywania dokumentacji rachunkowej, dane kontaktowe, a w przypadku osobowych spółek handlowych i podmiotów podlegających wpisowi do rejestru przedsiębiorców na zasadach określonych dla spółek osobowych – dane dotyczące poszczególnych wspólników, w tym ich identyfikatory podatkowe."
+
+[[jednostka]]
+jednostka = "art. 5 ust. 3"
+
+[[jednostka.wersja]]
+od = 2026-02-03
+do = 2028-10-31
+eli_tekstu = "DU/2026/151"
+stan_prawny = 2026-02-03
+sha256 = "d2362d56d526adce164e1283c18df4e26cb63c71b61860cea0d206c03c2a0cde"
+tresc = "3. Zgłoszenie identyfikacyjne podatników niebędących osobami fizycznymi zawiera: pełną i skróconą nazwę (firmę), formę organizacyjno-prawną, adres siedziby, numer identyfikacyjny REGON, organ rejestrowy lub ewidencyjny i numer nadany przez ten organ, wykaz rachunków bankowych lub imiennych rachunków w spółdzielczej kasie oszczędnościowo-kredytowej, z wyjątkiem rachunku VAT w rozumieniu art. 2 pkt 37 ustawy z dnia 11 marca 2004 r. o podatku od towarów i usług, adresy miejsc prowadzenia działalności, dane prowadzącego dokumentację rachunkową, w tym jego NIP, adres miejsca przechowywania dokumentacji rachunkowej oraz przedmiot wykonywanej działalności określony według obowiązujących standardów klasyfikacyjnych, a ponadto:\n1) w przypadku zakładów (oddziałów) osób prawnych oraz innych wyodrębnionych jednostek wewnętrznych będących podatnikami – NIP oraz inne dane dotyczące jednostki macierzystej;\n2) w przypadku spółek cywilnych, osobowych spółek handlowych i podmiotów podlegających wpisowi do rejestru przedsiębiorców na zasadach określonych dla spółek osobowych – dane dotyczące wspólników, w tym również identyfikator podatkowy poszczególnych wspólników;\n3) w przypadku podatkowych grup kapitałowych – dane dotyczące spółek wchodzących w skład grupy, w tym również NIP nadane tym spółkom;\n4) w przypadku grup VAT w rozumieniu przepisów o podatku od towarów i usług\n– dane dotyczące członków tej grupy."
+
+[[jednostka.wersja]]
+od = 2028-11-01
+eli_tekstu = "DU/2026/151"
+stan_prawny = 2026-02-03
+sha256 = "c45f5f74e05cec1dd57d28ad52ccb1665a8d8ad9ff97fc17f87f002b20faa4a7"
+tresc = "3. Zgłoszenie identyfikacyjne podatników niebędących osobami fizycznymi zawiera: pełną i skróconą nazwę (firmę), formę organizacyjno-prawną, adres siedziby, numer identyfikacyjny REGON, organ rejestrowy lub ewidencyjny i numer nadany przez ten organ, wykaz rachunków bankowych lub imiennych rachunków w spółdzielczej kasie oszczędnościowo-kredytowej, z wyjątkiem rachunku VAT w rozumieniu art. 2 pkt 37 ustawy z dnia 11 marca 2004 r. o podatku od towarów i usług, adresy miejsc prowadzenia działalności, dane prowadzącego dokumentację rachunkową, w tym jego NIP, adres miejsca przechowywania dokumentacji rachunkowej oraz przedmiot wykonywanej działalności określony według obowiązujących standardów klasyfikacyjnych, a ponadto:\n1) w przypadku zakładów (oddziałów) osób prawnych oraz innych wyodrębnionych jednostek wewnętrznych będących podatnikami – NIP oraz inne dane dotyczące jednostki macierzystej;\n2) w przypadku spółek cywilnych, o których informacje nie podlegają publikacji w Centralnej Ewidencji i Informacji o Działalności Gospodarczej, osobowych spółek handlowych i podmiotów podlegających wpisowi do rejestru przedsiębiorców na zasadach określonych dla spółek osobowych – dane dotyczące wspólników, w tym również identyfikator podatkowy poszczególnych wspólników;\n3) w przypadku podatkowych grup kapitałowych – dane dotyczące spółek wchodzących w skład grupy, w tym również NIP nadane tym spółkom;\n4) w przypadku grup VAT w rozumieniu przepisów o podatku od towarów i usług\n– dane dotyczące członków tej grupy."
+
+[[jednostka]]
+jednostka = "art. 5 ust. 4"
+
+[[jednostka.wersja]]
+od = 2026-02-03
+eli_tekstu = "DU/2026/151"
+stan_prawny = 2026-02-03
+sha256 = "70b4744ecbe860511c83548a242eb19d700a57985ad67e533d98b382900696d7"
+tresc = "4. Zgłoszenie identyfikacyjne podatników będących osobami fizycznymi wykonujących działalność gospodarczą zawiera dane, o których mowa w ust. 2, nazwę (firmę), adres stałego miejsca wykonywania działalności, o ile takie miejsce posiada, adresy dodatkowych miejsc wykonywania działalności, o ile takie miejsca posiada, numer identyfikacyjny REGON, o ile został nadany, organ ewidencyjny, wykaz rachunków bankowych lub imiennych rachunków w spółdzielczej kasie oszczędnościowo-kredytowej, z wyjątkiem rachunku VAT w rozumieniu art. 2 pkt 37 ustawy z dnia 11 marca 2004 r. o podatku od towarów i usług, dane prowadzącego dokumentację rachunkową, w tym jego NIP, adres miejsca przechowywania dokumentacji rachunkowej oraz przedmiot wykonywanej działalności określony według obowiązujących standardów klasyfikacyjnych."
+
+[[jednostka]]
 jednostka = "art. 9 ust. 1"
 
 [[jednostka.wersja]]

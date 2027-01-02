@@ -2,7 +2,48 @@
 
 from __future__ import annotations
 
+from datetime import date
+
+from eliczydlo.silnik.firma import Forma, Opodatkowanie
+from eliczydlo.silnik.okres import Okno
 from eliczydlo.silnik.podstawa import Podstawa
+from eliczydlo.silnik.wybor import Brak, Gdy, Stan
+
+# Początek tekstu DU/2026/554, od którego program zna brzmienie art. 8 i art. 28h ustawy o CIT.
+OD_ROKU_PODATKOWEGO = date(2026, 3, 18)
+_OKNO_OD_ROKU = Okno(OD_ROKU_PODATKOWEGO, None)
+
+# Rok podatkowy i jego granice, art. 8.
+CIT_8_1 = Podstawa("DU/1992/86", "art. 8 ust. 1")
+CIT_8_2 = Podstawa("DU/1992/86", "art. 8 ust. 2")
+CIT_8_2A = Podstawa("DU/1992/86", "art. 8 ust. 2a")
+CIT_8_3 = Podstawa("DU/1992/86", "art. 8 ust. 3")
+CIT_8_6 = Podstawa("DU/1992/86", "art. 8 ust. 6")
+
+# Podatnicy CIT, art. 1 ust. 1. JDG i spółka cywilna nie są podatnikami tego podatku.
+CIT_1_1 = Podstawa("DU/1992/86", "art. 1 ust. 1")
+# Podatnik na ryczałcie nie podlega zasadom ogólnym, art. 28h ust. 1.
+CIT_28H_1 = Podstawa("DU/1992/86", "art. 28h ust. 1")
+
+# Wspólne odmowy zapisane raz, bo każdy wybór modułu CIT odmawia tym samym kodem i tekstem.
+BRAK_FORMA = Brak(
+    gdy=Gdy(forma=(Forma.JDG, Forma.SPOLKA_CYWILNA)),
+    stan=Stan.NIE_DOTYCZY,
+    kod="cit.nie_podatnik",
+    komunikat="Ta firma nie płaci CIT.",
+    co_dalej="Sprawdź formę firmy w ustawieniach.",
+    okno=_OKNO_OD_ROKU,
+    przepisy=(CIT_1_1,),
+)
+BRAK_RYCZALT = Brak(
+    gdy=Gdy(forma=(Forma.SPOLKA_ZOO,), opodatkowanie=(Opodatkowanie.CIT_ESTONSKI,)),
+    stan=Stan.NIE_DOTYCZY,
+    kod="cit.podatnik_na_ryczalcie",
+    komunikat="Spółka jest na ryczałcie od dochodów spółek, więc nie liczy tego podatku.",
+    co_dalej="Otwórz ryczałt od dochodów spółek.",
+    okno=_OKNO_OD_ROKU,
+    przepisy=(CIT_28H_1,),
+)
 
 # Usługi o niskiej wartości dodanej, art. 11f.
 CIT_11F_1 = Podstawa("DU/1992/86", "art. 11f ust. 1")

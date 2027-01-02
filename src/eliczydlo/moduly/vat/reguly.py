@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 from eliczydlo.moduly.vat import (
+    reguly_import,
+    reguly_kurs,
     reguly_moment,
+    reguly_obowiazek,
     reguly_odliczenie,
     reguly_oznaczenia,
+    reguly_pojazd,
+    reguly_przelew,
     reguly_przeliczenie,
     reguly_proporcja,
     reguly_zwolnienie,
@@ -17,12 +22,22 @@ WYBORY = (
     *reguly_odliczenie.WYBORY,
     *reguly_oznaczenia.WYBORY,
     *reguly_przeliczenie.WYBORY,
+    *reguly_przelew.WYBORY,
     *reguly_proporcja.WYBORY,
+    *reguly_import.WYBORY,
+    *reguly_kurs.WYBORY,
+    *reguly_obowiazek.WYBORY,
+    *reguly_pojazd.WYBORY,
 )
 KODY_ODMOW: tuple[str, ...] = (
     *reguly_zwolnienie.KODY_ODMOW,
     *reguly_moment.KODY_ODMOW,
     *reguly_oznaczenia.KODY_ODMOW,
     *reguly_przeliczenie.KODY_ODMOW,
+    *reguly_przelew.KODY_ODMOW,
     *reguly_proporcja.KODY_ODMOW,
+    *reguly_import.KODY_ODMOW,
+    *reguly_kurs.KODY_ODMOW,
+    *reguly_obowiazek.KODY_ODMOW,
+    *reguly_pojazd.KODY_ODMOW,
 )

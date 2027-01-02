@@ -61,3 +61,28 @@ class PozycjaZaliczki:
     uregulowano: date | None
     # Wynik reguły warunków dla tej pozycji, z którego zaliczka bierze kwotę.
     warunki: Obliczenie
+
+
+@dataclass(frozen=True, slots=True)
+class ResztaDlugu:
+    # Rok powstania prawa do zmniejszenia podstawy. Od niego zależy, do kiedy reszta jest ważna (art. 26i ust. 3 i 8).
+    rok_prawa: int
+    kwota: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class DaneZlychDlugow:
+    # Po odliczeniach z art. 26e, 26ga, 26gb, 26h do 26he i 52jb, ze wszystkich źródeł.
+    podstawa_po_ulgach: Decimal
+    # Strata z działalności, dodatnia albo zero. Strata nie znosi dochodu z etatu, więc obie kwoty
+    # mogą być dodatnie razem.
+    strata_ze_zrodla: Decimal
+    # Suma kwot ulgi ze wszystkich pozycji roku.
+    wierzytelnosci: Decimal
+    zobowiazania: Decimal
+    # Wcześniej odliczone, uregulowane albo zbyte w tym roku (art. 26i ust. 7).
+    wierzytelnosci_uregulowane: Decimal
+    # Wcześniej doliczone, uregulowane w tym roku (art. 26i ust. 8).
+    zobowiazania_uregulowane: Decimal
+    # Nieodliczone kwoty z poprzednich lat.
+    reszty: tuple[ResztaDlugu, ...]

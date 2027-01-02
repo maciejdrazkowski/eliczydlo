@@ -2,6 +2,46 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "§ 11 pkt 1"
+
+[[jednostka.wersja]]
+od = 2021-04-15
+eli_tekstu = "DU/2021/703"
+stan_prawny = 2021-04-15
+sha256 = "5b7c90893837e753f67f963dbdb114c444ed6eed974957eb71dccaf5d15d7cce"
+tresc = "1)\n\nwydania decyzji o odroczeniu terminu płatności lub o rozłożeniu na raty zapłaty podatku\n- od dnia następującego po upływie terminu płatności podatku;"
+
+[[jednostka]]
+jednostka = "§ 11 pkt 2"
+
+[[jednostka.wersja]]
+od = 2021-04-15
+eli_tekstu = "DU/2021/703"
+stan_prawny = 2021-04-15
+sha256 = "c664059f7171808747645d06b3a86abdb9488cbfbcba26aebbdd2dc13fdbad19"
+tresc = "2)\n\nwydania decyzji o odroczeniu lub rozłożeniu na raty zapłaty zaległości podatkowej\n- od dnia następującego po dniu, w którym złożono podanie w tej sprawie."
+
+[[jednostka]]
+jednostka = "§ 12 ust. 1"
+
+[[jednostka.wersja]]
+od = 2021-04-15
+eli_tekstu = "DU/2021/703"
+stan_prawny = 2021-04-15
+sha256 = "3d20399ed989d8e0da6df6d09b6bf1776db4a17a075d7258df9951534539bc7f"
+tresc = "1.\n\nW przypadku wydania decyzji o rozłożeniu na raty zapłaty podatku lub zaległości podatkowej\nopłata prolongacyjna jest naliczana odrębnie od każdej raty przypadającej do zapłaty."
+
+[[jednostka]]
+jednostka = "§ 12 ust. 2"
+
+[[jednostka.wersja]]
+od = 2021-04-15
+eli_tekstu = "DU/2021/703"
+stan_prawny = 2021-04-15
+sha256 = "e3bff3e6e082f8c748522ee70a0c3a00aeb3ae32c05c1804a38e7a7ca70afb2d"
+tresc = "2.\n\nOpłata prolongacyjna jest naliczana za okres do dnia upływu odroczonego terminu płatności\npodatku lub zaległości podatkowej albo terminu zapłaty poszczególnych rat podatku\nlub zaległości podatkowej."
+
+[[jednostka]]
 jednostka = "§ 2 ust. 1"
 
 [[jednostka.wersja]]
@@ -30,3 +70,13 @@ eli_tekstu = "DU/2021/703"
 stan_prawny = 2021-04-15
 sha256 = "1d7c766cd9169e475acd5e2d638787a3c85dbf446f03f177831dc47c78aa02f9"
 tresc = "1.\n\nOdsetki za zwłokę z zastosowaniem podwyższonej stawki odsetek za zwłokę są naliczane\nwedług wzoru:\n\n\\(\n{{Kz \\times L \\times O_2 } \\over {365}} = On = Opz\n\\)\n\ngdzie poszczególne symbole i liczby oznaczają:\n\nKz - kwotę zaległości,\n\nL - liczbę dni zwłoki,\n\nO2- podwyższoną stawkę odsetek za zwłokę w stosunku rocznym,\n\n365 - liczbę dni w roku,\n\nOn - kwotę odsetek,\n\nOpz - kwotę odsetek po zaokrągleniu."
+
+[[jednostka]]
+jednostka = "§ 3"
+
+[[jednostka.wersja]]
+od = 2021-04-15
+eli_tekstu = "DU/2021/703"
+stan_prawny = 2021-04-15
+sha256 = "2fbe9780c2d1b828f027597a53d4bdc4b02aac97519704be177a7ce03515e944"
+tresc = "§ 3.\n\n\nOpłata prolongacyjna jest naliczana według wzoru:\n\n\\(\n{{Kz \\times L \\times S } \\over {365}} = OP = OPpz\n\\)\n\ngdzie poszczególne symbole i liczby oznaczają:\n\nK - kwotę odroczonego lub rozłożonego na raty podatku, odroczonej lub rozłożonej na\nraty zaległości podatkowej,\n\nL - liczbę dni, na które odroczono termin płatności podatku lub zapłatę zaległości\npodatkowej bądź rozłożono na raty zapłatę podatku lub zaległości podatkowej,\n\nS - stawkę opłaty prolongacyjnej,\n\n365 - liczbę dni w roku,\n\nOP - kwotę opłaty prolongacyjnej,\n\nOPpz - kwotę opłaty prolongacyjnej po zaokrągleniu."

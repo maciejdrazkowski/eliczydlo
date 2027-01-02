@@ -1,0 +1,22 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "§ 1"
+
+[[jednostka.wersja]]
+od = 2024-11-12
+eli_tekstu = "DU/2024/1644"
+stan_prawny = 2024-11-12
+sha256 = "ba1c3f96b70a906324138a2e8cebf169c1c93b7d8209232285f35a2963078cfe"
+tresc = "§ 1. Rodzaje i ilości odpadów, dla których nie ma obowiązku prowadzenia ewidencji odpadów, określa załącznik\ndo rozporządzenia."
+
+[[jednostka]]
+jednostka = "§ 3"
+
+[[jednostka.wersja]]
+od = 2024-11-12
+eli_tekstu = "DU/2024/1644"
+stan_prawny = 2024-11-12
+sha256 = "baf570b196393c646a9696108aa5d29fd41f82c4681a207fb31f1cd0a1ee8bea"
+tresc = "§ 3. Rozporządzenie wchodzi w życie z dniem 1 stycznia 2025 r.\n\n\nMinister Klimatu i Środowiska: P. Hennig-Kloska\n\n\n\n\n1)   Minister Klimatu i Środowiska kieruje działem administracji rządowej – klimat, na podstawie § 1 ust. 2 pkt 2 rozporządzenia Prezesa\nRady Ministrów z dnia 19 grudnia 2023 r. w sprawie szczegółowego zakresu działania Ministra Klimatu i Środowiska (Dz. U.\npoz. 2726).\nDziennik Ustaw                                            –2–                                                         Poz. 1644"

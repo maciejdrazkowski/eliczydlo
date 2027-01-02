@@ -200,3 +200,17 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/554"
 wartosc = "23"
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 8 ust. 3" }]
+
+# Wniosek o wpis zmiany do KRS: 7 dni od zdarzenia uzasadniającego wpis (art. 22 ustawy o KRS). Artykuł nie ma ustępów.
+[[termin]]
+klucz = "ksiegi.termin_wniosku_krs"
+nazwa = "Wniosek o wpis zmiany do KRS"
+gdzie_szukac = "art. 22 ustawy o KRS (DU/1997/769): 7 dni od zdarzenia uzasadniającego wpis"
+
+[[termin.wersja]]
+od = 2024-06-12
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/979"
+wzor = { typ = "po_dniach", liczba = 7 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1997/769", jednostka = "art. 22" }]

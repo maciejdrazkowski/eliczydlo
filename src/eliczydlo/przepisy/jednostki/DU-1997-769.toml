@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 22"
+
+[[jednostka.wersja]]
+od = 2026-10-28
+eli_tekstu = "DU/2026/1505"
+stan_prawny = 2026-10-28
+sha256 = "bc6c5ef5872cec16490d64826b09086d484af95c137660f95da00ccb36729d37"
+tresc = "Art. 22. 1. Wniosek o wpis do Rejestru powinien być złożony niepóźniej niż w terminie 7 dni od dnia zdarzenia uzasadniającego dokonanie wpisu, chyba że przepis szczególny stanowi inaczej. 2. W przypadku wykreślenia z Rejestru przedmiotu przeważającej działalności na podstawie art. 20e ust. 1 pkt 3 podmiot wpisany do rejestru przedsiębiorców jest obowiązany do zgłoszenia przedmiotu przeważającej działalności według nowej Polskiej Klasyfikacji Działalności (PKD) przy pierwszym wniosku o zmianę danych w Rejestrze niepóźniej niż w terminie 5 lat od dnia tego wykreślenia. Jeżeli przedmiot działalności wynika z umowy spółki, aktu założycielskiego lub statutu, zgłoszenie nie wymaga dokonania zmiany w tych dokumentach."

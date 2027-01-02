@@ -32,6 +32,7 @@ zlozenie|DECYZJA|rdzen
 strata|KARTOTEKA|rdzen
 strata_odliczenie|DECYZJA|rdzen
 zakres_skladek|KARTOTEKA|rdzen
+odpad_roczny|KARTOTEKA|rdzen
 zaplata|ZAPIS|rdzen
 zdarzenie_podmiotu|DECYZJA|rdzen
 czynnosc_cywilnoprawna|DECYZJA|pcc

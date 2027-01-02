@@ -1,0 +1,126 @@
+opis = "Koszty osobowe B+R 10 000 zł z czasem 80/160 i materiały 3 000 zł: odliczenie 13 000 zł, osobowe z mnożnikiem 200 %."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+brak = ["msp"]
+pomoc_wykluczona = false
+przychod_dzialalnosci = "0"
+limit_cbr_zuzyty = "0"
+koszty = [
+  { id = "1", rodzaj = "PRACA", kwota = "10000.00", czesc_br = "80", calosc = "160", zwrocono = "0.00", w_zwolnieniu = false, odliczony_inaczej = false, badania_podstawowe = false, umowa_z_uczelnia = false, w_statusie_cbr = false, udzial_licznik = "1", udzial_mianownik = "1" },
+  { id = "2", rodzaj = "MATERIALY", kwota = "3000.00", czesc_br = "1", calosc = "1", zwrocono = "0.00", w_zwolnieniu = false, odliczony_inaczej = false, badania_podstawowe = false, umowa_z_uczelnia = false, w_statusie_cbr = false, udzial_licznik = "1", udzial_mianownik = "1" },
+]
+
+[[fakt]]
+id = "podwyzszony"
+klucz = "pit.br_limit_podwyzszony"
+wartosc = "2"
+podstawy = [1]
+
+[[fakt]]
+id = "podstawowy"
+klucz = "pit.br_limit_podstawowy"
+wartosc = "1"
+podstawy = [1]
+
+[[fakt]]
+id = "limit_cbr"
+klucz = "pit.br_limit_cbr"
+wartosc = "0.10"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26e ust. 7 pkt 3"
+cytat = "200 % kosztów, o których mowa w ust. 2 pkt 1 i 1a"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26e ust. 2 pkt 1"
+cytat = "koszty wynagrodzeń"
+
+[[rachunek]]
+krok = "koszt.1.czesc_razy"
+dzialanie = "iloczyn"
+z = ["dane.koszty.0.kwota", "dane.koszty.0.czesc_br"]
+wynik = "800000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "koszt.1.czesc"
+dzialanie = "iloraz"
+z = ["krok.koszt.1.czesc_razy", "dane.koszty.0.calosc"]
+wynik = "5000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "koszt.1.uznany"
+dzialanie = "roznica"
+z = ["krok.koszt.1.czesc", "dane.koszty.0.zwrocono"]
+wynik = "5000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "grupa_osobowa"
+dzialanie = "suma"
+z = ["krok.koszt.1.uznany"]
+wynik = "5000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "koszt.2.uznany"
+dzialanie = "roznica"
+z = ["dane.koszty.1.kwota", "dane.koszty.1.zwrocono"]
+wynik = "3000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "grupa_zwykla"
+dzialanie = "suma"
+z = ["krok.koszt.2.uznany"]
+wynik = "3000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "osobowe_mnozone"
+dzialanie = "iloczyn"
+z = ["krok.grupa_osobowa", "fakt.podwyzszony"]
+wynik = "10000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "zwykle_mnozone"
+dzialanie = "iloczyn"
+z = ["krok.grupa_zwykla", "fakt.podstawowy"]
+wynik = "3000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przyslugujace_surowe"
+dzialanie = "suma"
+z = ["krok.osobowe_mnozone", "krok.zwykle_mnozone"]
+wynik = "13000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przyslugujace"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.przyslugujace_surowe"]
+wynik = "13000.00"
+podstawy = [1]
+
+[wynik]
+przyslugujace_surowe = "13000.00"
+przyslugujace = "13000.00"
+cbr_przyjete = "0.00"
+dodatkowe = "0.00"
+
+[autor]
+sesja = "95-W6-PrzykladyB"
+dzien = 2027-01-02

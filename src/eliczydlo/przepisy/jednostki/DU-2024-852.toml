@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 1 pkt 6"
+
+[[jednostka.wersja]]
+od = 2024-06-10
+eli_tekstu = "DU/2024/852"
+stan_prawny = 2024-06-10
+sha256 = "caba69df765d64ba45f18154bd2752694e683b14fb2ece83db53ffe9df0069d1"
+tresc = "6)\n\nw art. 23:\n\na)\n\nwe wprowadzeniu do wyliczenia wyrazy „z dniem 1 lipca 2024 r.” zastępuje się wyrazami „z dniem 1 lutego 2026 r.”,\n\nb)\n\npkt 4 otrzymuje brzmienie:\n\n„\n\n4)\n\nart. 1 pkt 7 lit. e, pkt 13 lit. b w zakresie art. 106h ust. 2 i 4, pkt 24 w zakresie\nart. 106ni ust. 1-3 i 5-7 i pkt 30, które wchodzą w życie z dniem 1 sierpnia 2026 r.\n\n”\n\n."

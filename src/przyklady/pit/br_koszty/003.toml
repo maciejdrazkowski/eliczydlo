@@ -1,0 +1,190 @@
+opis = "Centrum B+R, mała firma: materiały 1 000, patent 1 000 i usługi centrum 500 przy przychodzie 4 000 zł; limit centrum 10 % daje 400 zł, odliczenie 4 800 zł, dodatkowe 2 800 zł."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+msp = true
+pomoc_wykluczona = false
+przychod_dzialalnosci = "4000.00"
+limit_cbr_zuzyty = "0.00"
+koszty = [
+  { id = "1", rodzaj = "MATERIALY", kwota = "1000.00", czesc_br = "1", calosc = "1", zwrocono = "0.00", w_zwolnieniu = false, odliczony_inaczej = false, badania_podstawowe = false, umowa_z_uczelnia = false, w_statusie_cbr = true, udzial_licznik = "1", udzial_mianownik = "1" },
+  { id = "2", rodzaj = "PATENT", kwota = "1000.00", czesc_br = "1", calosc = "1", zwrocono = "0.00", w_zwolnieniu = false, odliczony_inaczej = false, badania_podstawowe = false, umowa_z_uczelnia = false, w_statusie_cbr = true, udzial_licznik = "1", udzial_mianownik = "1" },
+  { id = "3", rodzaj = "USLUGI_CBR", kwota = "500.00", czesc_br = "1", calosc = "1", zwrocono = "0.00", w_zwolnieniu = false, odliczony_inaczej = false, badania_podstawowe = false, umowa_z_uczelnia = false, w_statusie_cbr = true, udzial_licznik = "1", udzial_mianownik = "1" },
+]
+
+[[fakt]]
+id = "podwyzszony"
+klucz = "pit.br_limit_podwyzszony"
+wartosc = "2"
+podstawy = [1]
+
+[[fakt]]
+id = "podstawowy"
+klucz = "pit.br_limit_podstawowy"
+wartosc = "1"
+podstawy = [1]
+
+[[fakt]]
+id = "limit_cbr"
+klucz = "pit.br_limit_cbr"
+wartosc = "0.10"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26e ust. 7 pkt 1"
+cytat = "200 % kosztów, o których mowa w ust. 2–3a"
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26e ust. 3c"
+cytat = "nie może przekroczyć 10 % przychodów podatnika"
+
+[[rachunek]]
+krok = "koszt.1.czesc_razy"
+dzialanie = "iloczyn"
+z = ["dane.koszty.0.kwota", "dane.koszty.0.czesc_br"]
+wynik = "1000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "koszt.1.czesc"
+dzialanie = "iloraz"
+z = ["krok.koszt.1.czesc_razy", "dane.koszty.0.calosc"]
+wynik = "1000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "grupa_zwykla_cbr"
+dzialanie = "suma"
+z = ["krok.koszt.1.czesc"]
+wynik = "1000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "grupa_patent_cbr"
+dzialanie = "suma"
+z = ["dane.koszty.1.kwota"]
+wynik = "1000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "grupa_cbr"
+dzialanie = "suma"
+z = ["dane.koszty.2.kwota"]
+wynik = "500.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "limit_cbr"
+dzialanie = "iloczyn"
+z = ["dane.przychod_dzialalnosci", "fakt.limit_cbr"]
+wynik = "400.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "limit_cbr_po_zuzyciu"
+dzialanie = "roznica"
+z = ["krok.limit_cbr", "dane.limit_cbr_zuzyty"]
+wynik = "400.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "cbr_limit"
+dzialanie = "mniejsza"
+z = ["krok.grupa_cbr", "krok.limit_cbr_po_zuzyciu"]
+wynik = "400.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "cbr_przyjete"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.cbr_limit"]
+wynik = "400.00"
+podstawy = []
+
+[[rachunek]]
+krok = "zwykle_cbr_mnozone"
+dzialanie = "iloczyn"
+z = ["krok.grupa_zwykla_cbr", "fakt.podwyzszony"]
+wynik = "2000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "cbr_mnozone"
+dzialanie = "iloczyn"
+z = ["krok.cbr_przyjete", "fakt.podwyzszony"]
+wynik = "800.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "patent_cbr_mnozony"
+dzialanie = "iloczyn"
+z = ["krok.grupa_patent_cbr", "fakt.podwyzszony"]
+wynik = "2000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przyslugujace_surowe"
+dzialanie = "suma"
+z = ["krok.zwykle_cbr_mnozone", "krok.cbr_mnozone", "krok.patent_cbr_mnozony"]
+wynik = "4800.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przyslugujace"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.przyslugujace_surowe"]
+wynik = "4800.00"
+podstawy = []
+
+[[rachunek]]
+krok = "roznica_mnoznikow"
+dzialanie = "roznica"
+z = ["fakt.podwyzszony", "fakt.podstawowy"]
+wynik = "1"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dodatkowe_cbr"
+dzialanie = "iloczyn"
+z = ["krok.cbr_przyjete", "fakt.podwyzszony"]
+wynik = "800.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dodatkowe_zwykle"
+dzialanie = "iloczyn"
+z = ["krok.grupa_zwykla_cbr", "krok.roznica_mnoznikow"]
+wynik = "1000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dodatkowe_patent"
+dzialanie = "iloczyn"
+z = ["krok.grupa_patent_cbr", "krok.roznica_mnoznikow"]
+wynik = "1000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "dodatkowe"
+dzialanie = "suma"
+z = ["krok.dodatkowe_cbr", "krok.dodatkowe_zwykle", "krok.dodatkowe_patent"]
+wynik = "2800.00"
+podstawy = [1]
+
+[wynik]
+przyslugujace_surowe = "4800.00"
+przyslugujace = "4800.00"
+cbr_przyjete = "400.00"
+dodatkowe = "2800.00"
+
+[autor]
+sesja = "95-W6-PrzykladyB"
+dzien = 2027-01-02

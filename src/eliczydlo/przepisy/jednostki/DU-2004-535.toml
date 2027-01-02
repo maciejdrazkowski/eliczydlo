@@ -56,6 +56,16 @@ sha256 = "99d29eded43e4351eae4b8b084c4e6e1cfa2f811a450544252a3f068e3410724"
 tresc = "2. Podatnicy, o których mowa w art. 99 ust. 2 i 3, są obowiązani, bez wezwania naczelnika urzędu skarbowego, do obliczania i wpłacania podatku za okresy kwartalne w terminie do 25. dnia miesiąca następującego po kwartale, w którym powstał obowiązek podatkowy, na rachunek urzędu skarbowego,  z zastrzeżeniem ust. 3 oraz art. 33."
 
 [[jednostka]]
+jednostka = "art. 106e ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "5af219c4d3bb5003173b4efad2807f5924f0343cdd527d6b760fbbc157e1ac90"
+tresc = "1)     datę wystawienia;"
+
+[[jednostka]]
 jednostka = "art. 106e ust. 1 pkt 16"
 
 [[jednostka.wersja]]
@@ -67,6 +77,14 @@ tresc = "16) w przypadku dostawy towarów lub świadczenia usług, w odniesieniu
 
 [[jednostka]]
 jednostka = "art. 106e ust. 1 pkt 19"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "34efeeb0f7e287357bf696e9fda3fede39748799e4e5972f533c8b70ec6209d7"
+tresc = "19) w przypadku dostawy towarów lub świadczenia usług zwolnionych od podatku na podstawie art. 43 ust. 1, art. 113\nust. 1 i 9, art. 113a ust. 1 albo przepisów wydanych na podstawie art. 82 ust. 3 – wskazanie:74)\na)   przepisu ustawy albo aktu wydanego na podstawie ustawy, na podstawie którego podatnik stosuje zwolnienie od\npodatku,\nb) przepisu dyrektywy 2006/112/WE, który zwalnia od podatku taką dostawę towarów lub takie świadczenie usług,\nlub\nc)   innej podstawy prawnej wskazującej na to, że dostawa towarów lub świadczenie usług korzysta ze zwolnienia;"
 
 [[jednostka.wersja]]
 od = 2026-08-26
@@ -84,6 +102,16 @@ eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
 sha256 = "57d7242100c0096d9585fbb5face603cfa33fe0c7a83f94f05fc590c5ec0d414"
 tresc = "27) w przypadku gdy nabywca towarów lub usług jest podatnikiem, u którego sprzedaż jest zwolniona od podatku na podstawie art. 113a ust. 1 – indywidualny numer identyfikacyjny, o którym mowa w art. 113a ust. 2 pkt 2."
+
+[[jednostka]]
+jednostka = "art. 106e ust. 11"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "f37b70b03e1e2137e8d418fe14c6a815ef959add59a4fa7562ae5e8729f840b4"
+tresc = "11. Kwoty podatku wykazuje się w złotych. Kwoty podatku wyrażone w walucie obcej wykazuje się w złotych przy\nzastosowaniu zasad przeliczania na złote przyjętych dla przeliczania kwot stosowanych do określenia podstawy opodatkowania. Kwoty wykazywane w fakturze zaokrągla się do pełnych groszy, przy czym końcówki poniżej 0,5 grosza pomija się,\na końcówki od 0,5 grosza zaokrągla się do 1 grosza."
 
 [[jednostka]]
 jednostka = "art. 106ga ust. 1"
@@ -149,6 +177,14 @@ tresc = "6) przez podatnika korzystającego ze zwolnienia, o którym mowa w art.
 jednostka = "art. 106ga ust. 4"
 
 [[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "b84ee99d4766e66de97e12a5524a59fdb728695e8a37152b5a0b04272be6065c"
+tresc = "4. W przypadku, o którym mowa w ust. 2 pkt 1 i 2, podatnicy mogą wystawiać faktury ustrukturyzowane."
+
+[[jednostka.wersja]]
 od = 2026-08-26
 eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
@@ -166,6 +202,16 @@ sha256 = "f295212057c32e2d0d72cf3197edb3461584ecb5232aed6d1d7cdc03d43222ad"
 tresc = "1) 30. dnia od dnia wykonania usług – w przypadku, o którym mowa w art. 19a ust. 5 pkt 3 lit. a;"
 
 [[jednostka]]
+jednostka = "art. 106i ust. 3 pkt 4"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "3eabe575f0d1d5dabbe68d45fb032d977c6e7d1d9d147decd8f52869041e168f"
+tresc = "4)    z upływem terminu płatności – w przypadku, o którym mowa w art. 19a ust. 5 pkt 4."
+
+[[jednostka]]
 jednostka = "art. 106j ust. 1 pkt 1"
 
 [[jednostka.wersja]]
@@ -174,6 +220,36 @@ eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
 sha256 = "2b43b9568b9598dcf5a4a750b02f62f4c7e80bbe17251f03ee28e8665d6b73e0"
 tresc = "1) podstawa opodatkowania lub kwota podatku wskazana w fakturze uległa zmianie,"
+
+[[jednostka]]
+jednostka = "art. 106na ust. 1"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "f5f9c06cce4c30ddeb831497e3a86519e241371d723a73983d4520aac816ba69"
+tresc = "1. Fakturę ustrukturyzowaną uznaje się za wystawioną w dniu jej przesłania do Krajowego Systemu e-Faktur."
+
+[[jednostka]]
+jednostka = "art. 106na ust. 3"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "0186f2463c3974bb650c7b69fb7a8faadf1a536e60aabde87ad71eb88bda3883"
+tresc = "3. Faktura ustrukturyzowana jest uznana za otrzymaną przy użyciu Krajowego Systemu e-Faktur w dniu przydzielenia\nw tym systemie numeru identyfikującego tę fakturę."
+
+[[jednostka]]
+jednostka = "art. 106na ust. 4"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "c71be026f62eaa31e48edf97bbea10e64304414c2a77d9b8e52ad2a98214d020"
+tresc = "4. W przypadku udostępnienia faktury ustrukturyzowanej nabywcy, o którym mowa w art. 106gb ust. 4,\nw sposób inny niż przy użyciu Krajowego Systemu e-Faktur, za datę otrzymania tej faktury uznaje się datę jej faktycznego otrzymania przez tego nabywcę."
 
 [[jednostka]]
 jednostka = "art. 106nda ust. 1"
@@ -196,6 +272,64 @@ sha256 = "a062e7330d08457716875b92ba18b777985591d6dd778e448f2be98a839f0839"
 tresc = "1. W okresie trwania awarii Krajowego Systemu e-Faktur, o której mowa w art. 106ne ust. 1, podatnik wystawia faktury w postaci elektronicznej zgodnie z wzorem udostępnionym na podstawie art. 106gb ust. 8."
 
 [[jednostka]]
+jednostka = "art. 106nf ust. 10"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "e4f721ef87a5c327977cc76cf7133df906d631e6cc21e4bdee6827ce5d75a5bf"
+tresc = "10. Za datę otrzymania faktury, o której mowa w ust. 1, uznaje się datę jej faktycznego otrzymania przez nabywcę. W przypadku gdy data otrzymania faktury, o której mowa w ust. 1, jest późniejsza niż data przydzielenia\nnumeru identyfikującego tę fakturę w Krajowym Systemie e-Faktur, za datę otrzymania tej faktury przez nabywcę\nuznaje się datę przydzielenia tego numeru, z tym że w przypadku gdy faktura, o której mowa w ust. 1, została wystawiona na rzecz nabywcy, o którym mowa w art. 106gb ust. 4, który uzgodnił sposób udostępnienia inny niż przy użyciu\nKrajowego Systemu e-Faktur, za datę otrzymania tej faktury uznaje się datę jej faktycznego otrzymania."
+
+[[jednostka]]
+jednostka = "art. 106nf ust. 4"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "c71cdf4253be632ff6c29a9326c2e36a5cda3feeb0ad0ce6b3f17eb0d5729fe5"
+tresc = "4. W terminie 7 dni roboczych od dnia zakończenia awarii Krajowego Systemu e-Faktur, o której mowa w ust. 1,\nwskazanego w komunikacie o zakończeniu tej awarii, podatnik jest obowiązany do przesłania do Krajowego Systemu\ne-Faktur faktur, o których mowa w ust. 1, w celu przydzielenia numerów identyfikujących te faktury w Krajowym\nSystemie e-Faktur."
+
+[[jednostka]]
+jednostka = "art. 106nf ust. 5"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "79adaa6edc797ef54e2b2e21d52a539bbcb9aeb1ce47fdb3dc4d68bc3d74aa7c"
+tresc = "5. W przypadku gdy w terminie, o którym mowa w ust. 4, zostanie zamieszczony kolejny komunikat o wystąpieniu awarii, o którym mowa w art. 106ne ust. 1, termin, o którym mowa w ust. 4, liczy się od dnia zakończenia tej\nkolejnej awarii wskazanego w komunikacie o zakończeniu tej kolejnej awarii.\n\n\n111) W tym brzmieniu obowiązuje do wejścia w życie zmiany, o której mowa w odnośniku 112.\n112) Ze zmianą wprowadzoną przez art. 1 pkt 22 lit. a tiret drugie podwójne tiret drugie ustawy, o której mowa w odnośniku 4.\n113) Dodany przez art. 1 pkt 22 lit. b ustawy, o której mowa w odnośniku 4.\n114) W tym brzmieniu obowiązuje do wejścia w życie zmiany, o której mowa w odnośniku 115.\n115) W brzmieniu ustalonym przez art. 1 pkt 23 ustawy, o której mowa w odnośniku 4.\n116) Dodany przez art. 1 pkt 24 ustawy, o której mowa w odnośniku 4.\nDziennik Ustaw                                              – 136 –                                            Poz. 775"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "8bc46e682005b2a6fb4ee6fb1b253f05bb25a3e98ad8dcaca6f4792b829bce63"
+tresc = "5. W przypadku gdy w terminie, o którym mowa w ust. 4, zostanie zamieszczony kolejny komunikat o wystąpieniu awarii, o którym mowa w art. 106ne ust. 1, termin, o którym mowa w ust. 4, liczy się od dnia zakończenia tej kolejnej awarii wskazanego w komunikacie o zakończeniu tej kolejnej awarii."
+
+[[jednostka]]
+jednostka = "art. 106nf ust. 7"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "d5cdba77da1503c8ee83c38fd830ed5571980798357d84d886640cd10ec6d31d"
+tresc = "7. W przypadku gdy w okresie trwania awarii Krajowego Systemu e-Faktur, o której mowa w art. 106ne ust. 1,\nalbo w terminie, o którym mowa w ust. 4 i 5, został zamieszczony komunikat o wystąpieniu awarii, o którym mowa\nw art. 106ne ust. 3, przepisów ust. 4–6 nie stosuje się."
+
+[[jednostka]]
+jednostka = "art. 106nf ust. 9"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "d25ac1a2c52476ff70916dfbf26c16f5c20686fb1842b47570c0d23fc94961ce"
+tresc = "9. Za datę wystawienia faktury, o której mowa w ust. 1, uznaje się datę, o której mowa w art. 106e ust. 1 pkt 1,\nwskazaną przez podatnika na tej fakturze."
+
+[[jednostka]]
 jednostka = "art. 106ng"
 
 [[jednostka.wersja]]
@@ -214,6 +348,52 @@ eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
 sha256 = "8ad39708f23439fc53ba5035ec8dcb406d6b907ee794d2c16f8d311724248fd1"
 tresc = "1. W okresie trwania niedostępności Krajowego Systemu e-Faktur, o której mowa w art. 106ne ust. 4, podatnik wystawia faktury w postaci elektronicznej zgodnie ze wzorem udostępnionym na podstawie art. 106gb ust. 8."
+
+[[jednostka]]
+jednostka = "art. 106nh ust. 2"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "dfe6341f0fc0e113f2fafd98824bc11a78c1b0aaba67afe4b09cc8f078e90c6c"
+tresc = "2. Podatnik jest obowiązany przesłać faktury, o których mowa w ust. 1, do Krajowego Systemu e-Faktur w celu\nprzydzielenia numeru identyfikującego te faktury w Krajowym Systemie e-Faktur nie później niż w następnym dniu\nroboczym po dniu:\n1)   zakończenia okresu niedostępności Krajowego Systemu e-Faktur, o której mowa w art. 106ne ust. 4;\n2)   ich wystawienia – w przypadku gdy podatnik nie ma możliwości wystawienia faktury ustrukturyzowanej z innego\npowodu niż awaria Krajowego Systemu e-Faktur, o której mowa w art. 106ne ust. 1 i 3."
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "406924ee146f76516e58c4cb10c5973f8b34296accdd76fed64222882a00798b"
+tresc = "2. Podatnik jest obowiązany przesłać faktury, o których mowa w ust. 1, do Krajowego Systemu e-Faktur w celu przydzielenia numeru identyfikującego te faktury w Krajowym Systemie e-Faktur niepóźniej niż w następnym dniu roboczym po dniu zakończenia okresu trwania niedostępności Krajowego Systemu e-Faktur, o której mowa w art. 106ne ust. 4."
+
+[[jednostka]]
+jednostka = "art. 106nh ust. 3 pkt 2"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "0d505cb2496dce7dfb8476f6d8f243ac7346620c8d46afdc4f85c888e4a4609a"
+tresc = "2)   art. 106ne ust. 3 – przepisu ust. 2 nie stosuje się."
+
+[[jednostka]]
+jednostka = "art. 106nh ust. 4"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "d398f29e1e665214c1f1875f314990417eb94acd004a673e3175ab8f8ee846c5"
+tresc = "4. Do faktur, o których mowa w ust. 1, przepisy art. 106nf ust. 2, 3, 8–11, 13 i 14 stosuje się odpowiednio.\nDziennik Ustaw                                                 – 137 –                                          Poz. 775"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "fbea49f059d91f764f14fb872c35a1a6ea8cf1a219543d580642c5b71962f18f"
+tresc = "4. Do faktur, o których mowa w ust. 1, przepisy art. 106nda ust. 4–15 stosuje się odpowiednio."
 
 [[jednostka]]
 jednostka = "art. 108a ust. 1a"
@@ -259,6 +439,14 @@ tresc = "8. Przepisu ust. 7 nie stosuje się, jeżeli dostawca lub usługodawca 
 jednostka = "art. 108b ust. 3"
 
 [[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "80b8e61f66ab63c935da65dfe1c85e2e52fe40d45416c1454082d18460d37d7d"
+tresc = "3. Naczelnik urzędu skarbowego wydaje postanowienie w terminie 60 dni od dnia otrzymania wniosku. W postanowieniu\nnaczelnik urzędu skarbowego określa wysokość środków, jaka ma zostać przekazana.\n\n\n132) W brzmieniu ustalonym przez art. 1 pkt 27 lit. c ustawy, o której mowa w odnośniku 4.\nDziennik Ustaw                                            – 141 –                                                  Poz. 775"
+
+[[jednostka.wersja]]
 od = 2026-08-26
 eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
@@ -277,6 +465,14 @@ tresc = "2. Do zaległości w podatku powstałej za okres rozliczeniowy, za któ
 
 [[jednostka]]
 jednostka = "art. 108d ust. 1"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "a9f6f973cf9ed4634a8490f1298bd9ab5a8e65ce920bf578e7e70bea85ee3ea8"
+tresc = "1. Jeżeli zapłata zobowiązania podatkowego z tytułu podatku następuje w całości z rachunku VAT w terminie wcześniejszym niż termin zapłaty podatku, kwotę zobowiązania podatkowego z tytułu podatku można obniżyć\no kwotę wyliczoną według wzoru:\nn\nS =Z ×r×\n360\nw którym poszczególne symbole oznaczają:\nS    – kwotę, o którą obniża się kwotę zobowiązania podatkowego z tytułu podatku,\nZ    – kwotę zobowiązania podatkowego z tytułu podatku wynikającą z deklaracji podatkowej przed obniżeniem tego\nzobowiązania,\nr    – stopę referencyjną Narodowego Banku Polskiego obowiązującą na dwa dni robocze przed dniem zapłaty podatku,\nn    – liczbę dni od dnia, w którym obciążono rachunek bankowy albo rachunek w spółdzielczej kasie oszczędnościowo-\n-kredytowej, dla których jest prowadzony rachunek VAT, z wyłączeniem tego dnia, do dnia, w którym upływa\ntermin zapłaty podatku, włącznie z tym dniem."
 
 [[jednostka.wersja]]
 od = 2026-08-26
@@ -309,6 +505,14 @@ tresc = "2) za ostatni miesiąc danego kwartału, łącznie z deklaracją – w 
 jednostka = "art. 113 ust. 1"
 
 [[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "f126881f2153b5d2e96fccb60f8a33893a98359e8cf212083a276ca67dc64ece"
+tresc = "1. Zwalnia się od podatku sprzedaż dokonywaną przez podatnika posiadającego siedzibę działalności gospodarczej na terytorium kraju, u którego wartość sprzedaży, z wyłączeniem podatku, nie przekroczyła w poprzednim ani bieżącym\nroku podatkowym kwoty 200 000 zł."
+
+[[jednostka.wersja]]
 od = 2026-08-26
 eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
@@ -327,6 +531,14 @@ tresc = "10. Jeżeli faktyczna wartość sprzedaży zwolnionej od podatku na pod
 
 [[jednostka]]
 jednostka = "art. 113 ust. 11"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "67ddc2267d706bd5aa192e912de5ba2e492c0b206c9f0087e3af5f8e5982f839"
+tresc = "11. Podatnik, który utracił prawo do zwolnienia sprzedaży od podatku lub zrezygnował z tego zwolnienia, może,\nnie wcześniej niż po upływie roku, licząc od końca roku, w którym utracił prawo do zwolnienia lub zrezygnował z tego\nzwolnienia, ponownie skorzystać ze zwolnienia określonego w ust. 1."
 
 [[jednostka.wersja]]
 od = 2026-08-26
@@ -359,6 +571,14 @@ tresc = "12. W przypadku gdy między podatnikiem, o którym mowa w ust. 1 lub 9,
 jednostka = "art. 113 ust. 13"
 
 [[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "4c45906b919d626763787bd7c04e952966657325f40a4d022ae8a61342e83d86"
+tresc = "13. Zwolnień, o których mowa w ust. 1 i 9, nie stosuje się do podatników:\n1)   dokonujących dostaw:\na)   towarów wymienionych w załączniku nr 12 do ustawy,\nb) towarów opodatkowanych podatkiem akcyzowym, w rozumieniu przepisów o podatku akcyzowym, z wyjątkiem:\n– energii elektrycznej (CN 2716 00 00),\n– wyrobów tytoniowych,\n– samochodów osobowych, innych niż wymienione w lit. e, zaliczanych przez podatnika, na podstawie przepisów\no podatku dochodowym, do środków trwałych podlegających amortyzacji,\n\n\n147) W brzmieniu ustalonym przez art. 1 pkt 14 lit. b tiret drugie ustawy, o której mowa w odnośniku 10.\n148) Ze zmianą wprowadzoną przez art. 1 pkt 14 lit. c ustawy, o której mowa w odnośniku 10.\nDziennik Ustaw                                                   – 160 –                                        Poz. 775\n\nc)   budynków, budowli lub ich części, w przypadkach, o których mowa w art. 43 ust. 1 pkt 10 lit. a i b,\nd) terenów budowlanych,\ne)   nowych środków transportu,\nf)   następujących towarów, w związku z zawarciem umowy w ramach zorganizowanego systemu zawierania umów\nna odległość, bez jednoczesnej fizycznej obecności stron, z wyłącznym wykorzystaniem jednego lub większej\nliczby środków porozumiewania się na odległość do chwili zawarcia umowy włącznie:\n– preparatów kosmetycznych i toaletowych (PKWiU 20.42.1),\n– komputerów, wyrobów elektronicznych i optycznych (PKWiU 26),\n– urządzeń elektrycznych (PKWiU 27),\n– maszyn i urządzeń, gdzie indziej niesklasyfikowanych (PKWiU 28),\ng) hurtowych i detalicznych części i akcesoriów do:\n– pojazdów samochodowych, z wyłączeniem motocykli (PKWiU 45.3),\n– motocykli (PKWiU ex 45.4);\n2)   świadczących usługi:\na)   prawnicze,\nb) w zakresie doradztwa, z wyjątkiem doradztwa rolniczego związanego z uprawą i hodowlą roślin oraz chowem\ni hodowlą zwierząt, a także związanego ze sporządzaniem planu zagospodarowania i modernizacji gospodarstwa\nrolnego,\nc)   jubilerskie,\nd) ściągania długów, w tym factoringu;\n3)   (uchylony)149)"
+
+[[jednostka.wersja]]
 od = 2026-08-26
 eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
@@ -369,6 +589,14 @@ tresc = "13. Zwolnień, o których mowa w ust. 1 i 9, nie stosuje się do podatn
 jednostka = "art. 113 ust. 13 pkt 1"
 
 [[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "b951afd06a76dde6355c661958d5d94e3651e7f80cf0caca206e603af13be2ec"
+tresc = "1)   dokonujących dostaw:\na)   towarów wymienionych w załączniku nr 12 do ustawy,\nb) towarów opodatkowanych podatkiem akcyzowym, w rozumieniu przepisów o podatku akcyzowym, z wyjątkiem:\n– energii elektrycznej (CN 2716 00 00),\n– wyrobów tytoniowych,\n– samochodów osobowych, innych niż wymienione w lit. e, zaliczanych przez podatnika, na podstawie przepisów\no podatku dochodowym, do środków trwałych podlegających amortyzacji,"
+
+[[jednostka.wersja]]
 od = 2026-08-26
 eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
@@ -377,6 +605,14 @@ tresc = "1) dokonujących dostaw:\na) towarów wymienionych w załączniku nr 12
 
 [[jednostka]]
 jednostka = "art. 113 ust. 13 pkt 2"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "786941d9546289fcf7ed0ba922bb7ad4490af111fe62d90612da76dda4b1af36"
+tresc = "2)   świadczących usługi:\na)   prawnicze,\nb) w zakresie doradztwa, z wyjątkiem doradztwa rolniczego związanego z uprawą i hodowlą roślin oraz chowem\ni hodowlą zwierząt, a także związanego ze sporządzaniem planu zagospodarowania i modernizacji gospodarstwa\nrolnego,\nc)   jubilerskie,\nd) ściągania długów, w tym factoringu;"
 
 [[jednostka.wersja]]
 od = 2026-08-26
@@ -569,6 +805,14 @@ tresc = "2) stawka podatku, o której mowa w art. 41 ust. 2, art. 120 ust. 2 i 3
 jednostka = "art. 146ef ust. 1"
 
 [[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "776a08f043a619423fe3ed25a2489928b86248cc79e91c1e1f71c07f1da6e1d9"
+tresc = "1. W okresie od dnia 1 stycznia 2024 r. do końca roku, w którym suma wydatków wymienionych w art. 40\nust. 1 pkt 2 ustawy z dnia 11 marca 2022 r. o obronie Ojczyzny (Dz. U. z 2024 r. poz. 248, z późn. zm.178)) określonych na\nten rok w ustawie budżetowej, w brzmieniu obowiązującym na dzień 31 lipca tego roku, oraz planie finansowym Funduszu\nWsparcia Sił Zbrojnych przedłożonym zgodnie z art. 42 ust. 4 ustawy z dnia 11 marca 2022 r. o obronie Ojczyzny albo projekcie tego planu przedstawionym do zatwierdzenia Ministrowi Obrony Narodowej zgodnie z art. 42 ust. 2 i 3 tej ustawy,\njeżeli plan ten nie został przedłożony zgodnie z art. 42 ust. 4 tej ustawy, po wyłączeniu planowanych przepływów finansowych w ramach tej sumy wydatków, jest wyższa niż 3 % wartości produktu krajowego brutto określonego zgodnie z art. 40\nust. 2 tej ustawy:\n1)179) stawka podatku, o której mowa w art. 41 ust. 1 i 13, art. 109 ust. 2, art. 110, art. 120 ust. 3a i art. 138i ust. 4, wynosi\n23 %;\n2)    stawka podatku, o której mowa w art. 41 ust. 2, art. 120 ust. 2 i 3 oraz tytule załącznika nr 3 do ustawy, wynosi 8 %;\n3)    stawka zryczałtowanego zwrotu podatku, o której mowa w art. 115 ust. 2, wynosi 7 %;\n4)    stawka ryczałtu, o której mowa w art. 114 ust. 1, wynosi 4 %."
+
+[[jednostka.wersja]]
 od = 2026-08-26
 eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
@@ -609,6 +853,14 @@ tresc = "3) stawka zryczałtowanego zwrotu podatku, o której mowa w art. 115 us
 jednostka = "art. 19a ust. 1"
 
 [[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "b49c869b0275017b1e8e31abdb2fc1613994567f5a0ad07987506483c887c2f7"
+tresc = "1. Obowiązek podatkowy powstaje z chwilą dokonania dostawy towarów lub wykonania usługi, z zastrzeżeniem ust. 1a, 1b, 5 i 7–11, art. 14 ust. 6, art. 20, art. 21 ust. 1 i art. 138f."
+
+[[jednostka.wersja]]
 od = 2026-08-26
 do = 2026-12-31
 eli_tekstu = "DU/2026/1263"
@@ -625,6 +877,14 @@ tresc = "1. Obowiązek podatkowy powstaje z chwilą dokonania dostawy towarów l
 
 [[jednostka]]
 jednostka = "art. 19a ust. 5"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "eeb7a9ae88df5e8d345e18558c98d6c69ad19e732fe16daf32d46b7a6606c1d2"
+tresc = "5. Obowiązek podatkowy powstaje z chwilą:\n1)   otrzymania całości lub części zapłaty z tytułu:\na)   wydania towarów przez komitenta komisantowi na podstawie umowy komisu,\nb) przeniesienia z nakazu organu władzy publicznej lub podmiotu działającego w imieniu takiego organu lub przeniesienia z mocy prawa prawa własności towarów w zamian za odszkodowanie,\nc)   dokonywanej w trybie egzekucji dostawy towarów, o której mowa w art. 18,\nd) świadczenia, na podstawie odrębnych przepisów, na zlecenie sądów powszechnych, administracyjnych, wojskowych\nlub prokuratury usług związanych z postępowaniem sądowym lub przygotowawczym, z wyjątkiem usług, do których\nstosuje się art. 28b, stanowiących import usług,\ne)   świadczenia usług zwolnionych od podatku zgodnie z art. 43 ust. 1 pkt 37–41;\n2)   otrzymania całości lub części dotacji, subwencji i innych dopłat o podobnym charakterze, o których mowa w art. 29a\nust. 1;\n3)   wystawienia faktury w przypadkach, o których mowa w art. 106b ust. 1, z tytułu:\na)   świadczenia usług budowlanych lub budowlano-montażowych,\nb) dostawy książek drukowanych (CN ex 4901 10 00, 4901 91 00, ex 4901 99 00 i 4903 00 00) – z wyłączeniem map\ni ulotek – oraz gazet, czasopism i magazynów, drukowanych (CN 4902), z wyjątkiem dostaw towarów, o których mowa\nw art. 7a ust. 1 i 2, dokonywanych na rzecz podatnika ułatwiającego dostawy towarów oraz przez tego podatnika,\nc)   czynności polegających na drukowaniu książek (CN ex 4901 10 00, 4901 91 00, ex 4901 99 00 i 4903 00 00) –\nz wyłączeniem map i ulotek – oraz gazet, czasopism i magazynów (CN 4902), z wyjątkiem usług, do których\nstosuje się art. 28b, stanowiących import usług;\n4)   wystawienia faktury z tytułu:\na)   dostaw energii elektrycznej, cieplnej lub chłodniczej oraz gazu przewodowego,\nb) świadczenia usług:\n– telekomunikacyjnych,\n– wymienionych w poz. 24–37, 50 i 51 załącznika nr 3 do ustawy,\n– najmu, dzierżawy, leasingu lub usług o podobnym charakterze,\n– ochrony osób oraz usług ochrony, dozoru i przechowywania mienia,\n– stałej obsługi prawnej i biurowej,\n– dystrybucji energii elektrycznej, cieplnej lub chłodniczej oraz gazu przewodowego\n– z wyjątkiem usług, do których stosuje się art. 28b, stanowiących import usług.\nDziennik Ustaw                                                 – 30 –                                             Poz. 775"
 
 [[jednostka.wersja]]
 od = 2026-08-26
@@ -650,6 +910,34 @@ eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
 sha256 = "bfdb06fb6ede45a3cf9d62919a17b153cc18576dc3c8f18ed759e65feae2df6f"
 tresc = "3) wystawienia faktury w przypadkach, o których mowa w art. 106b ust. 1, z tytułu:\na) świadczenia usług budowlanych lub budowlano-montażowych,\nb) dostawy książek drukowanych (CN ex 4901 10 00, 4901 91 00, ex 4901 99 00 i 4903 00 00) – z wyłączeniem map i ulotek – oraz gazet, czasopism i magazynów, drukowanych (CN 4902), z wyjątkiem dostaw towarów, o których mowa w art. 7a ust. 1 i 2, dokonywanych na rzecz podatnika ułatwiającego dostawy towarów oraz przez tego podatnika,\nc) czynności polegających na drukowaniu książek (CN ex 4901 10 00, 4901 91 00, ex 4901 99 00 i 4903 00 00) – z wyłączeniem map i ulotek – oraz gazet, czasopism i magazynów (CN 4902), z wyjątkiem usług, do których stosuje się art. 28b, stanowiących import usług;"
+
+[[jednostka]]
+jednostka = "art. 19a ust. 5 pkt 4"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "9dfe237cae1af4160611a532af8d989faed64b7fc156d5b74967c42f40c240f4"
+tresc = "4)   wystawienia faktury z tytułu:\na)   dostaw energii elektrycznej, cieplnej lub chłodniczej oraz gazu przewodowego,\nb) świadczenia usług:\n– telekomunikacyjnych,\n– wymienionych w poz. 24–37, 50 i 51 załącznika nr 3 do ustawy,\n– najmu, dzierżawy, leasingu lub usług o podobnym charakterze,\n– ochrony osób oraz usług ochrony, dozoru i przechowywania mienia,\n– stałej obsługi prawnej i biurowej,\n– dystrybucji energii elektrycznej, cieplnej lub chłodniczej oraz gazu przewodowego\n– z wyjątkiem usług, do których stosuje się art. 28b, stanowiących import usług.\nDziennik Ustaw                                                 – 30 –                                             Poz. 775"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "7b5bee42c38d49130b13a829a61c977f773e9f09b16bee249dcb4f4c175d043a"
+tresc = "4) wystawienia faktury z tytułu:\na) dostaw energii elektrycznej, cieplnej lub chłodniczej oraz gazu przewodowego,\nb) świadczenia usług:\n– telekomunikacyjnych,\n– wymienionych w poz. 24–37, 50 i 51 załącznika nr 3 do ustawy,\n– najmu, dzierżawy, leasingu lub usług o podobnym charakterze,\n– ochrony osób oraz usług ochrony, dozoru i przechowywania mienia,\n– stałej obsługi prawnej i biurowej,\n– dystrybucji energii elektrycznej, cieplnej lub chłodniczej oraz gazu\n\nprzewodowego\n– z wyjątkiem usług, do których stosuje się art. 28b, stanowiących import usług."
+
+[[jednostka]]
+jednostka = "art. 19a ust. 5a"
+
+[[jednostka.wersja]]
+od = 2027-01-01
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "dfee47acdf6fd6c30fd75ca7699620b8d2282d1aaebb05cb57e35a98ddd97f53"
+tresc = "5a. Przepisu ust. 5 nie stosuje się do:\n1) dostaw towarów i świadczenia usług objętych procedurą szczególną, o której mowa w dziale XII w rozdziale 6a, dokonywanych przez podatnika zidentyfikowanego na potrzeby tej procedury;\n2) usług objętych procedurą szczególną, o której mowa w dziale XII w rozdziale 7, świadczonych przez podmiot zagraniczny zidentyfikowany na potrzeby tej procedury."
 
 [[jednostka]]
 jednostka = "art. 19a ust. 7"
@@ -685,6 +973,14 @@ tresc = "25) małym podatniku – rozumie się przez to podatnika podatku od tow
 jednostka = "art. 20 ust. 1"
 
 [[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "e9436b1080225e165b7a360ec9c1cc7094c82a09e96f378fe73ceeb2f09f7e35"
+tresc = "1. W wewnątrzwspólnotowej dostawie towarów obowiązek podatkowy powstaje z chwilą wystawienia faktury\nprzez podatnika, nie później jednak niż 15. dnia miesiąca następującego po miesiącu, w którym dokonano tej dostawy, z zastrzeżeniem ust. 4."
+
+[[jednostka.wersja]]
 od = 2026-08-26
 eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
@@ -693,6 +989,14 @@ tresc = "1. W wewnątrzwspólnotowej dostawie towarów obowiązek podatkowy pows
 
 [[jednostka]]
 jednostka = "art. 21 ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "52c2ca1d89db97d4af03903edbec4e3339d6256a3420319f802e4f681393df5f"
+tresc = "2) z dniem otrzymania całości lub części zapłaty, nie później niż 180. dnia, licząc od dnia wydania towaru lub wykonania\nusługi – w przypadku dokonania dostawy towarów lub świadczenia usług na rzecz podmiotu innego niż wymieniony w pkt 1\n– po uprzednim zawiadomieniu na piśmie naczelnika urzędu skarbowego w terminie do końca miesiąca poprzedzającego\nokres, za który będzie stosował tę metodę, zwaną dalej „metodą kasową”; otrzymanie zapłaty w części powoduje powstanie\nobowiązku podatkowego w tej części."
 
 [[jednostka.wersja]]
 od = 2026-08-26
@@ -758,6 +1062,230 @@ sha256 = "30d4d37b91a1c7e1a3c55244e01f7bcd98ccf1c92fff261e32a6be0968756f0d"
 tresc = "1. W przypadku gdy kwoty stosowane do określenia podstawy opodatkowania są określone w walucie obcej, przeliczenia na złote dokonuje się według kursu średniego danej waluty obcej ogłoszonego przez Narodowy Bank Polski na ostatni dzień roboczy poprzedzający dzień powstania obowiązku podatkowego. Podatnik może wybrać sposób przeliczania tych kwot na złote według ostatniego kursu wymiany opublikowanego przez Europejski Bank Centralny na ostatni dzień poprzedzający dzień powstania obowiązku podatkowego; w takim przypadku waluty inne niż euro przelicza się z zastosowaniem kursu wymiany każdej z nich względem euro."
 
 [[jednostka]]
+jednostka = "art. 31a ust. 2a"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "0da4263459e7bc1a398c068cbe1489121e0538708d498513824b6b32a1b10e30"
+tresc = "2a. Kwoty stosowane do określenia podstawy opodatkowania określone w walucie obcej mogą być przeliczane przez\npodatnika na złote zgodnie z zasadami przeliczania przychodu określonego w walucie obcej wynikającymi z przepisów\no podatku dochodowym, obowiązującymi tego podatnika na potrzeby rozliczania danej transakcji."
+
+[[jednostka]]
+jednostka = "art. 31a ust. 2b"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "8f4bf34d4d13fe0835968d30e94e9d48e7585c0ee322a2385329d71e22644539"
+tresc = "2b. Podatnik, który wybrał zasady przeliczania, o których mowa w ust. 2a, jest obowiązany do ich stosowania przez\nco najmniej 12 kolejnych miesięcy, licząc od miesiąca, w którym je wybrał.\n\n\n32) Dodany przez art. 1 pkt 3 lit. a ustawy, o której mowa w odnośniku 4.\n33) W tym brzmieniu obowiązuje do wejścia w życie zmiany, o której mowa w odnośniku 34.\n34) W brzmieniu ustalonym przez art. 1 pkt 3 lit. b ustawy, o której mowa w odnośniku 4.\nDziennik Ustaw                                                    – 44 –                                                         Poz. 775"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "a4a269eff9a52e070addaf06377d98e383f28a4530360376b47bd118b31dc3d7"
+tresc = "2b. Podatnik, który wybrał zasady przeliczania, o których mowa w ust. 2a, jest obowiązany do ich stosowania przez co najmniej 12 kolejnych miesięcy, licząc od miesiąca, w którym je wybrał."
+
+[[jednostka]]
+jednostka = "art. 31a ust. 2d"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "317408a639e4452e871f180e64276aa9f7e7174f5b5c3402c8fe815167ff5d46"
+tresc = "2d. W przypadku gdy w okresie stosowania zasad przeliczania, o których mowa w ust. 2a, podatnik dokona transakcji\nniepodlegającej przeliczeniu zgodnie z tymi zasadami, jest on obowiązany do zastosowania dla tej transakcji zasad przeliczania,\no których mowa w ust. 1 lub 2."
+
+[[jednostka]]
+jednostka = "art. 31a ust. 4"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "5b5e2ba8b257b32d6320da8e440d2418b60518d740792536993ff61c5d813f4e"
+tresc = "4. W przypadku usług wstępu na imprezy masowe w rozumieniu ustawy z dnia 20 marca 2009 r. o bezpieczeństwie\nimprez masowych (Dz. U. z 2023 r. poz. 616) kwoty stosowane do określenia podstawy opodatkowania wyrażone w walucie\nobcej mogą być przeliczane na złote zgodnie z przepisami celnymi stosowanymi na potrzeby obliczania wartości celnej\nimportowanych towarów."
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "c5ab145ea701cb5b6a492d70f928c64999ceab704963ec1d91f3990327e24853"
+tresc = "4. W przypadku usług wstępu na imprezy masowe w rozumieniu ustawy z dnia 20 marca 2009 r. o bezpieczeństwie imprez masowych (Dz. U. z 2023 r. poz. 616 oraz z 2026 r. poz. 875) kwoty stosowane do określenia podstawy opodatkowania wyrażone w walucie obcej mogą być przeliczane na złote zgodnie z przepisami celnymi stosowanymi na potrzeby obliczania wartości celnej importowanych towarów."
+
+[[jednostka]]
+jednostka = "art. 31b ust. 1"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "9c9c246d53eda7f920c3142fd171b37150ba1fa5a3eacdd6915b4c9b13b59a79"
+tresc = "1. W przypadku gdy kwoty stosowane do określenia podstawy opodatkowania wyrażone w walucie obcej\nuległy zmianie, przeliczenia na złote dokonuje się według kursu danej waluty obcej przyjętego do przeliczenia kwot stosowanych do określenia podstawy opodatkowania przed jej zmianą."
+
+[[jednostka]]
+jednostka = "art. 31b ust. 2"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "2e59e9b22b15aa1298af3e7c2d6e5718cbbade313cd661fc9f3f9c55a95e2d4f"
+tresc = "2. W przypadku gdy podatnik wystawił fakturę korygującą, o której mowa w art. 106j ust. 3, a kwoty stosowane do\nokreślenia podstawy opodatkowania są wyrażone na tej fakturze korygującej w walucie obcej, przeliczenia na złote podatnik\nmoże dokonać według:\n1)    kursu średniego danej waluty obcej ogłoszonego przez Narodowy Bank Polski na ostatni dzień roboczy poprzedzający\ndzień wystawienia tej faktury korygującej albo\n2)    ostatniego kursu wymiany opublikowanego przez Europejski Bank Centralny na ostatni dzień poprzedzający dzień\nwystawienia tej faktury korygującej, przy czym w takim przypadku waluty inne niż euro przelicza się z zastosowaniem\nkursu wymiany każdej z nich względem euro."
+
+[[jednostka]]
+jednostka = "art. 31b ust. 3"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "e3ac7b8e92597a5fe66c14e59e51ac95e2fa4db62d82088b56f4e0fde53a3a8c"
+tresc = "3. W przypadku gdy udzielono opustu lub obniżki ceny w odniesieniu do dostaw towarów lub świadczonych usług\nwykonanych w danym okresie na rzecz podatnika dokonującego wewnątrzwspólnotowego nabycia towarów lub podatnika,\no którym mowa w art. 17 ust. 1 pkt 4 i 5, udokumentowanych fakturą dotyczącą tego okresu, przeliczenia na złote kwot\nwyrażonych na tej fakturze w walucie obcej podatnik może dokonać według:\n1)    kursu średniego danej waluty obcej ogłoszonego przez Narodowy Bank Polski na ostatni dzień roboczy poprzedzający\ndzień wystawienia tej faktury albo\n2)    ostatniego kursu wymiany opublikowanego przez Europejski Bank Centralny na ostatni dzień poprzedzający dzień\nwystawienia tej faktury, przy czym w takim przypadku waluty inne niż euro przelicza się z zastosowaniem kursu wymiany każdej z nich względem euro."
+
+[[jednostka]]
+jednostka = "art. 31b ust. 4"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "455efff2895b13fb785db23b09caa6581e183bb6ed0d30885e822722656bd3f5"
+tresc = "4. Przepisów ust. 1 i 2 nie stosuje się, jeżeli do przeliczenia kwot stosowanych do określenia podstawy opodatkowania\nwyrażonych w walucie obcej podatnik wybrał zasady przeliczenia, o których mowa w art. 31a ust. 2a. W przypadku gdy\nw okresie stosowania zasad przeliczania, o których mowa w art. 31a ust. 2a, podatnik dokona transakcji niepodlegającej\nprzeliczeniu zgodnie z tymi zasadami, jest on obowiązany do zastosowania dla tej transakcji zasad przeliczania, o których\nmowa w ust. 1 lub 2.\n\n\n35) W tym brzmieniu obowiązuje do wejścia w życie zmiany, o której mowa w odnośniku 36.\n36) Ze zmianą wprowadzoną przez art. 1 pkt 3 lit. c ustawy, o której mowa w odnośniku 4.\n37) W tym brzmieniu obowiązuje do wejścia w życie zmiany, o której mowa w odnośniku 38.\n38) Ze zmianą wprowadzoną przez art. 1 pkt 3 lit. d ustawy, o której mowa w odnośniku 4.\nDziennik Ustaw                                                    – 45 –                                                       Poz. 775"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "140ffaab128b9d2100fda67ad65c4cd4002cc9198d66b4461490c0ad9b3b5b4e"
+tresc = "4. Przepisów ust. 1 i 2 nie stosuje się, jeżeli do przeliczenia kwot stosowanych do określenia podstawy opodatkowania wyrażonych w walucie obcej podatnik wybrał zasady przeliczenia, o których mowa w art. 31a ust. 2a. W przypadku gdy w okresie stosowania zasad przeliczania, o których mowa w art. 31a ust. 2a, podatnik dokona transakcji niepodlegającej przeliczeniu zgodnie z tymi zasadami, jest on obowiązany do zastosowania dla tej transakcji zasad przeliczania, o których mowa w ust. 1 lub 2."
+
+[[jednostka]]
+jednostka = "art. 33a ust. 1"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "32443a57f3132f597888c395d08d849fa81d60e34a3cdb048079991f7a2657d9"
+tresc = "1. Podatnik zarejestrowany jako podatnik VAT czynny może rozliczyć kwotę podatku należnego z tytułu\nimportu towarów w deklaracji podatkowej składanej za okres, w którym powstał obowiązek podatkowy z tytułu importu\ntych towarów."
+
+[[jednostka]]
+jednostka = "art. 33a ust. 2"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "61991fbad211fcacfb59014c18a61940bd66b4e3f591664ef7036c761e801bbd"
+tresc = "2. Przepis ust. 1 stosuje się pod warunkiem:\n1)   przedstawienia przez podatnika naczelnikowi urzędu celno-skarbowego, wydanych nie wcześniej niż 6 miesięcy przed\ndokonaniem importu:\na) zaświadczeń o braku zaległości we wpłatach należnych składek na ubezpieczenie społeczne oraz we wpłatach\nposzczególnych podatków stanowiących dochód budżetu państwa, przekraczających odrębnie z każdego tytułu,\nw tym odrębnie w każdym podatku, odpowiednio 3 % kwoty należnych składek i należnych zobowiązań podatkowych w poszczególnych podatkach; udział zaległości w kwocie składek lub podatku ustala się w stosunku do\nkwoty należnych wpłat za okres rozliczeniowy, którego dotyczy zaległość,\nb) potwierdzenia zarejestrowania podatnika jako podatnika VAT czynnego;\n2)   (uchylony)\n3)   dokonywania zgłoszeń celnych przez przedstawiciela bezpośredniego lub pośredniego w rozumieniu przepisów celnych."
+
+[[jednostka.wersja]]
+od = 2026-08-26
+do = 2026-12-31
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "c3b838af7ff6c3ff3b1d9d6ca94400a66879329f912bab3dd21d2ec2f7533f43"
+tresc = "2. Przepis ust. 1 stosuje się pod warunkiem:\n1) przedstawienia przez podatnika naczelnikowi urzędu celno-skarbowego, wydanych niewcześniej niż 6 miesięcy przed dokonaniem importu:\na) zaświadczeń o braku zaległości we wpłatach należnych składek na ubezpieczenie społeczne oraz we wpłatach poszczególnych podatków stanowiących dochód budżetu państwa, przekraczających odrębnie z każdego tytułu, w tym odrębnie w każdym podatku, odpowiednio 3 % kwoty należnych składek i należnych zobowiązań podatkowych w poszczególnych podatkach; udział zaległości w kwocie składek lub podatku ustala się w stosunku do kwoty należnych wpłat za okres rozliczeniowy, którego dotyczy zaległość,\nb) (uchylona)\n2) (uchylony)\n3) dokonywania zgłoszeń celnych  przez przedstawiciela bezpośredniego lub pośredniego w rozumieniu przepisów celnych."
+
+[[jednostka.wersja]]
+od = 2027-01-01
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "829bc60dff7e45416db48aa033b3274ba0e8d86004c39de39e063ae12db19588"
+tresc = "2. Przepis ust. 1 stosuje się pod warunkiem:\n1) przedstawienia przez podatnika naczelnikowi urzędu celno-skarbowego, wydanych niewcześniej niż 6 miesięcy przed dokonaniem importu:\na) zaświadczeń o braku zaległości we wpłatach należnych składek na ubezpieczenie społeczne oraz we wpłatach poszczególnych podatków stanowiących dochód budżetu państwa, przekraczających odrębnie z każdego tytułu, w tym odrębnie w każdym podatku, odpowiednio 3 % kwoty należnych składek i należnych zobowiązań podatkowych w poszczególnych podatkach; udział zaległości w kwocie składek lub podatku ustala się w stosunku do kwoty należnych wpłat za okres rozliczeniowy, którego dotyczy zaległość,\nb) (uchylona)\n2) (uchylony)\n3) dokonywania zgłoszeń celnych lub zgłoszeń uzupełniających lub przedstawiania rozliczeń zamknięcia przez przedstawiciela bezpośredniego lub pośredniego w rozumieniu przepisów celnych."
+
+[[jednostka]]
+jednostka = "art. 33a ust. 2 pkt 1"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "7e0f2fd697e80e5af689d406ff99b8c7a62e8ab9113aa2028d470277f1850ef9"
+tresc = "1)   przedstawienia przez podatnika naczelnikowi urzędu celno-skarbowego, wydanych nie wcześniej niż 6 miesięcy przed\ndokonaniem importu:\na) zaświadczeń o braku zaległości we wpłatach należnych składek na ubezpieczenie społeczne oraz we wpłatach\nposzczególnych podatków stanowiących dochód budżetu państwa, przekraczających odrębnie z każdego tytułu,\nw tym odrębnie w każdym podatku, odpowiednio 3 % kwoty należnych składek i należnych zobowiązań podatkowych w poszczególnych podatkach; udział zaległości w kwocie składek lub podatku ustala się w stosunku do\nkwoty należnych wpłat za okres rozliczeniowy, którego dotyczy zaległość,\nb) potwierdzenia zarejestrowania podatnika jako podatnika VAT czynnego;"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "9dd1a21ead3c854b8c787c8e1f0274343d7cb3dd15e07d42cf1eff9e7f49cafa"
+tresc = "1) przedstawienia przez podatnika naczelnikowi urzędu celno-skarbowego, wydanych niewcześniej niż 6 miesięcy przed dokonaniem importu:\na) zaświadczeń o braku zaległości we wpłatach należnych składek na ubezpieczenie społeczne oraz we wpłatach poszczególnych podatków stanowiących dochód budżetu państwa, przekraczających odrębnie z każdego tytułu, w tym odrębnie w każdym podatku, odpowiednio 3 % kwoty należnych składek i należnych zobowiązań podatkowych w poszczególnych podatkach; udział zaległości w kwocie składek lub podatku ustala się w stosunku do kwoty należnych wpłat za okres rozliczeniowy, którego dotyczy zaległość,\nb) (uchylona)"
+
+[[jednostka]]
+jednostka = "art. 33a ust. 2 pkt 3"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-12-31
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "6388668e7178276c10cd13a53e3888a080400f9c9cf2b9523fe1259ef4eabfae"
+tresc = "3)   dokonywania zgłoszeń celnych przez przedstawiciela bezpośredniego lub pośredniego w rozumieniu przepisów celnych."
+
+[[jednostka.wersja]]
+od = 2027-01-01
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "b025ade047009bcbbd1d9ec6d791aca1bf5d705d4ae8f233f4baf49266783cb7"
+tresc = "3) dokonywania zgłoszeń celnych lub zgłoszeń uzupełniających lub przedstawiania rozliczeń zamknięcia przez przedstawiciela bezpośredniego lub pośredniego w rozumieniu przepisów celnych."
+
+[[jednostka]]
+jednostka = "art. 33a ust. 2a"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "111181bcb562dcb03c45603635241ab3ced2f12adfa37416f3aab0c850e9cc88"
+tresc = "2a. Wymóg przedstawienia przez podatnika dokumentów, o których mowa w ust. 2 pkt 1, uważa się za spełniony również\nw przypadku złożenia przez podatnika oświadczeń o tej samej treści."
+
+[[jednostka]]
+jednostka = "art. 33a ust. 2d"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "9fa551359d760c19a9daa64eb31caed35096aa6136c3ed2dd6660a3ef63ff423"
+tresc = "2d. Warunku, o którym mowa w ust. 2 pkt 3, nie stosuje się, jeżeli podatnik posiada status upoważnionego przedsiębiorcy\nw rozumieniu art. 38 unijnego kodeksu celnego lub posiada pozwolenie na stosowanie uproszczenia, o którym mowa w art. 166\noraz art. 182 unijnego kodeksu celnego."
+
+[[jednostka]]
+jednostka = "art. 33a ust. 3"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "b2177810dba976ea17473d186e892b4a9364e56874e94568cc373d602986469f"
+tresc = "3. Warunku przedstawienia dokumentów, o których mowa w ust. 2 pkt 1, nie stosuje się, jeżeli naczelnik urzędu celno-\n-skarbowego posiada złożone przez podatnika aktualne dokumenty."
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "19bf0d85500ad7d63b447cbce3b6575a15091b6c2e648357f0ff256715014b11"
+tresc = "3. Warunku przedstawienia dokumentów, o których mowa w ust. 2 pkt 1, nie stosuje się, jeżeli naczelnik urzędu celno-skarbowego posiada złożone przez podatnika aktualne dokumenty."
+
+[[jednostka]]
+jednostka = "art. 33a ust. 6a pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "7003d7829b3821c2439e2a27d6670e77fa0f57cc8ccc982f9ef73651d93a73ef"
+tresc = "1) w terminie 4 miesięcy, licząc od miesiąca następującego po miesiącu, w którym powstał obowiązek podatkowy z tytułu importu tych towarów;"
+
+[[jednostka]]
 jednostka = "art. 41 ust. 2a"
 
 [[jednostka.wersja]]
@@ -801,6 +1329,14 @@ tresc = "2) których przekazania nie ujęto w ewidencji, o której mowa w pkt 1,
 jednostka = "art. 86 ust. 1"
 
 [[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "f82fc6c2fcb5c2660e513e18fe8b44adc59626f7fb3df75aa7bf91b04c1b9595"
+tresc = "1. W zakresie, w jakim towary i usługi są wykorzystywane do wykonywania czynności opodatkowanych,\npodatnikowi, o którym mowa w art. 15, przysługuje prawo do obniżenia kwoty podatku należnego o kwotę podatku\nnaliczonego, z zastrzeżeniem art. 114, art. 119 ust. 4, art. 120 ust. 17 i 19 oraz art. 124.\nDziennik Ustaw                                             – 85 –                                                    Poz. 775"
+
+[[jednostka.wersja]]
 od = 2026-08-26
 eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
@@ -809,6 +1345,14 @@ tresc = "1. W zakresie, w jakim towary i usługi są wykorzystywane do wykonywan
 
 [[jednostka]]
 jednostka = "art. 86 ust. 10"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "977a52e65594777506f15079b4d314c7896062dc06efa539989cb46e04ea6329"
+tresc = "10. Prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego powstaje w rozliczeniu za okres,\nw którym w odniesieniu do nabytych lub importowanych przez podatnika towarów i usług powstał obowiązek podatkowy.\n\n\n43)   W brzmieniu ustalonym przez art. 1 pkt 5 ustawy, o której mowa w odnośniku 10.\nDziennik Ustaw                                             – 87 –                                                 Poz. 775"
 
 [[jednostka.wersja]]
 od = 2026-08-26
@@ -821,6 +1365,14 @@ tresc = "10. Prawo do obniżenia kwoty podatku należnego o kwotę podatku nalic
 jednostka = "art. 86 ust. 10b pkt 1"
 
 [[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "72c486c1ff05ddb13757bf320b2bbf4558f88ae736d8eb5d5d5bdb5deee4b713"
+tresc = "1)   ust. 2 pkt 1 oraz pkt 2 lit. a – powstaje nie wcześniej niż w rozliczeniu za okres, w którym podatnik otrzymał fakturę\nlub dokument celny;"
+
+[[jednostka.wersja]]
 od = 2026-08-26
 eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
@@ -829,6 +1381,14 @@ tresc = "1) ust. 2 pkt 1 oraz pkt 2 lit. a – powstaje niewcześniej niż w roz
 
 [[jednostka]]
 jednostka = "art. 86 ust. 10e"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "eb1e2ca979eb7dc477edf39da447b76399d4bff3841e00a8e661bc542a75b873"
+tresc = "10e. Prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego w odniesieniu do nabytych przez\nmałego podatnika towarów i usług, w okresie stosowania przez niego metody kasowej, powstaje nie wcześniej niż w rozliczeniu za okres, w którym podatnik dokonał zapłaty za te towary i usługi."
 
 [[jednostka.wersja]]
 od = 2026-08-26
@@ -849,6 +1409,14 @@ tresc = "19a. W przypadku obniżenia podstawy opodatkowania, o którym mowa w ar
 
 [[jednostka]]
 jednostka = "art. 86 ust. 2e"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "0e855b7d68ea7be97c9f39ae8438f3a24715f7a998fa7b66a2807259ea8de726"
+tresc = "2e. Podatnik rozpoczynający w danym roku podatkowym wykonywanie działalności gospodarczej i działalności innej niż\ndziałalność gospodarcza w celu obliczenia kwoty podatku naliczonego w przypadku, o którym mowa w ust. 2a, przyjmuje\ndane wyliczone szacunkowo. Podatnik jest obowiązany zawiadomić naczelnika urzędu skarbowego o przyjętych danych wyliczonych szacunkowo w terminie do 25. dnia miesiąca następującego po miesiącu, w którym ten sposób określenia proporcji\nzostał zastosowany po raz pierwszy, nie później jednak niż w dniu przesłania ewidencji, o której mowa w art. 109 ust. 3."
 
 [[jednostka.wersja]]
 od = 2026-08-26
@@ -878,7 +1446,63 @@ sha256 = "7ea8ea09fd2e5954a66be0b72852bee8eb909ee275ebaeb58c86928af25d61ef"
 tresc = "1. W przypadku wydatków związanych z pojazdami samochodowymi kwotę podatku naliczonego, o której mowa w art. 86 ust. 2, stanowi 50 % kwoty podatku:\n1) wynikającej z faktury otrzymanej przez podatnika;\n2) należnego z tytułu:\na) świadczenia usług, dla którego zgodnie z art. 17 ust. 1 pkt 4 podatnikiem jest ich usługobiorca,\nb) dostawy towarów, dla której zgodnie z art. 17 ust. 1 pkt 5 podatnikiem jest ich nabywca,\nc) wewnątrzwspólnotowego nabycia towarów;\n3) należnego, w przypadku, o którym mowa w art. 33a;\n4) wynikającej z otrzymanego dokumentu celnego, deklaracji importowej w przypadku, o którym mowa w art. 33b, oraz z decyzji, o których mowa w art. 33 ust. 2–3 oraz art. 34."
 
 [[jednostka]]
+jednostka = "art. 86a ust. 12"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "d515b880bafe47f353e9ab78a2ef9b726ed4f25fa73fa9645340ba6ab08b449e"
+tresc = "12. Podatnicy wykorzystujący wyłącznie do działalności gospodarczej pojazdy samochodowe, dla których są obowiązani prowadzić ewidencję przebiegu pojazdu, mają obowiązek złożyć naczelnikowi urzędu skarbowego informację o tych\npojazdach w terminie do 25. dnia miesiąca następującego po miesiącu, w którym poniosą pierwszy wydatek związany z tymi\npojazdami, nie później jednak niż w dniu przesłania ewidencji, o której mowa w art. 109 ust. 3."
+
+[[jednostka.wersja]]
+od = 2026-08-26
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "bea2d9d32f781c3beccf9b5c7f5fa954a335e9c172d7dfab3bb67375af1a7f2d"
+tresc = "12. Podatnicy wykorzystujący wyłącznie do działalności gospodarczej pojazdy samochodowe, dla których są obowiązani prowadzić ewidencję przebiegu pojazdu, mają obowiązek złożyć naczelnikowi urzędu skarbowego informację o tych pojazdach w terminie do 25. dnia miesiąca następującego po miesiącu, w którym poniosą pierwszy wydatek związany z tymi pojazdami, niepóźniej jednak niż w dniu przesłania ewidencji, o której mowa w art. 109 ust. 3."
+
+[[jednostka]]
+jednostka = "art. 86a ust. 13"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "97c81fcb877aa9798a19b363b225370071f9c02dc46c55f5e81186606bd7af3d"
+tresc = "13. W przypadku niezłożenia w terminie informacji, o której mowa w ust. 12, uznaje się, że pojazd samochodowy jest\nwykorzystywany wyłącznie do działalności gospodarczej podatnika dopiero od pierwszego dnia miesiąca, w którym podatnik złoży tę informację."
+
+[[jednostka]]
+jednostka = "art. 86a ust. 5 pkt 1"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "674a4ea6e7def601ab89bde9dc2b827e5b6b58a766db0b5d72c08c175a4523c2"
+tresc = "1)   przeznaczonych wyłącznie do:\na)   odprzedaży,\nb) sprzedaży, w przypadku pojazdów wytworzonych przez podatnika,\nc)   oddania w odpłatne używanie na podstawie umowy najmu, dzierżawy, leasingu lub innej umowy o podobnym\ncharakterze\n– jeżeli odprzedaż, sprzedaż lub oddanie w odpłatne używanie tych pojazdów stanowi przedmiot działalności podatnika;"
+
+[[jednostka]]
+jednostka = "art. 86a ust. 5 pkt 2"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "bad100f3e3c877b615cc4b2be781cffd190d0c8fb67182c561984e6f59638ea7"
+tresc = "2)   w odniesieniu do których:\na)   kwotę podatku naliczonego od wydatków z nimi związanych podatnik oblicza zgodnie z ust. 1 lub\nb) podatnikowi nie przysługuje prawo do obniżenia kwoty podatku należnego o kwotę podatku naliczonego od wydatków z nimi związanych."
+
+[[jednostka]]
 jednostka = "art. 88 ust. 1"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "2eb1e9609020d15426d3aa9bb0bf29fb78e13e55add466957a034d721fdfcd26"
+tresc = "1. Obniżenia kwoty lub zwrotu różnicy podatku należnego nie stosuje się do nabywanych przez podatnika:\n1)    (uchylony)\n2)    (uchylony)\n3)    (uchylony)\n4)    usług noclegowych i gastronomicznych, z wyjątkiem:\na)   (uchylona)\nb) nabycia gotowych posiłków przeznaczonych dla pasażerów przez podatników świadczących usługi przewozu osób,\nc)   usług noclegowych nabywanych w celu ich odprzedaży, opodatkowanych u tego podatnika na podstawie art. 8 ust. 2a.\n5)    (uchylony)\n\n60) W tym brzmieniu obowiązuje do wejścia w życie zmiany, o której mowa w odnośniku 61.\n61) W brzmieniu ustalonym przez art. 1 pkt 7 lit. g ustawy, o której mowa w odnośniku 4.\n62) Obowiązuje do wejścia w życie zmiany, o której mowa w odnośniku 63.\n63) Przez art. 1 pkt 7 lit. h ustawy, o której mowa w odnośniku 4.\nDziennik Ustaw                                            – 98 –                                                Poz. 775"
 
 [[jednostka.wersja]]
 od = 2026-08-26
@@ -939,6 +1563,14 @@ tresc = "4. Proporcję, o której mowa w ust. 3, określa się procentowo w stos
 
 [[jednostka]]
 jednostka = "art. 90 ust. 8"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "5253038258708a869142ae896a8a860ebdc17b1388cf5621da05ef01229ba173"
+tresc = "8. Podatnicy, którzy w poprzednim roku podatkowym nie osiągnęli obrotu, o którym mowa w ust. 3, lub u których\nobrót ten w poprzednim roku podatkowym był niższy niż 30 000 zł, do obliczenia kwoty podatku naliczonego podlegającej\nodliczeniu od kwoty podatku należnego przyjmują proporcję wyliczoną szacunkowo. Podatnicy są obowiązani zawiadomić\nnaczelnika urzędu skarbowego o przyjętej proporcji w terminie do 25. dnia miesiąca następującego po miesiącu, w którym\nta proporcja została zastosowana po raz pierwszy, nie później jednak niż w dniu przesłania ewidencji, o której mowa\nw art. 109 ust. 3."
 
 [[jednostka.wersja]]
 od = 2026-08-26
@@ -1048,7 +1680,41 @@ sha256 = "0180237da322a94d18cc33860773086fbad289062f730bc481f375f9dabf561a"
 tresc = "7e. Podatnik, który skorzysta ze zwolnień, o których mowa w art. 43 ust. 1 pkt 3, art. 113 ust. 1 albo art. 113a ust. 1, może dokonać korekty podatku naliczonego za pozostający okres korekty w deklaracji podatkowej składanej za ostatni okres rozliczeniowy, w którym podatnik był podatnikiem VAT czynnym."
 
 [[jednostka]]
+jednostka = "art. 96b ust. 2"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "4b63f9dfceee7cdbefb77124b9bb9da7a949afd0a1ae835f384d0e3f37c1913d"
+tresc = "2. Wykaz jest udostępniany w Biuletynie Informacji Publicznej na stronie podmiotowej urzędu obsługującego ministra\nwłaściwego do spraw finansów publicznych w sposób umożliwiający sprawdzenie, w tym automatycznie, czy podmiot znajduje się w wykazie na wybrany dzień, przypadający nie wcześniej niż w okresie 5 lat poprzedzających rok, w którym podmiot\njest sprawdzany. Dane tego podmiotu są udostępniane według stanu na wybrany dzień, z wyjątkiem danych, o których mowa\nw ust. 3 pkt 1–3, które są udostępniane według stanu na dzień sprawdzenia."
+
+[[jednostka.wersja]]
+od = 2026-08-26
+do = 2026-12-31
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "f1bae6f2bc5fd6d8152e33b217f86c79c8617af8210cceba8664c1125a910922"
+tresc = "2. Wykaz jest udostępniany w Biuletynie Informacji Publicznej na stronie podmiotowej urzędu obsługującego ministra właściwego do spraw finansów publicznych w sposób umożliwiający sprawdzenie, w tym automatycznie, czy podmiot znajduje się w wykazie na wybrany dzień, przypadający niewcześniej niż w okresie 5 lat poprzedzających rok, w którym podmiot jest sprawdzany. Dane tego podmiotu są udostępniane według stanu na wybrany dzień, z wyjątkiem danych, o których mowa w ust. 3 pkt 1–3 , które są udostępniane według stanu na dzień sprawdzenia."
+
+[[jednostka.wersja]]
+od = 2027-01-01
+eli_tekstu = "DU/2026/1263"
+stan_prawny = 2026-08-26
+sha256 = "4f2cef48b7c4c6302578856453b3fc9a7c5ba50649141cf8c6fa91d12dcceba6"
+tresc = "2. Wykaz jest udostępniany w Biuletynie Informacji Publicznej na stronie podmiotowej urzędu obsługującego ministra właściwego do spraw finansów publicznych w sposób umożliwiający sprawdzenie, w tym automatycznie, czy podmiot znajduje się w wykazie na wybrany dzień, przypadający niewcześniej niż w okresie 5 lat poprzedzających rok, w którym podmiot jest sprawdzany. Dane tego podmiotu są udostępniane według stanu na wybrany dzień, z wyjątkiem danych, o których mowa w  ust. 3 pkt 1, 2 i 3, które są udostępniane według stanu na dzień sprawdzenia."
+
+[[jednostka]]
 jednostka = "art. 99 ust. 1"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "45d13ae1bfed8f66a95e1f49c6b0635219a105beacae596a81aaa655c8ab4aa3"
+tresc = "1. Podatnicy, o których mowa w art. 15, są obowiązani składać w urzędzie skarbowym deklaracje podatkowe\nza okresy miesięczne w terminie do 25. dnia miesiąca następującego po każdym kolejnym miesiącu, z zastrzeżeniem ust. 2–10,\nart. 130c, art. 133 i art. 138g ust. 2."
 
 [[jednostka.wersja]]
 od = 2026-08-26
@@ -1071,6 +1737,14 @@ tresc = "2. Mali podatnicy, którzy wybrali metodę kasową, składają w urzęd
 jednostka = "art. 99 ust. 3"
 
 [[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "08dfbbb554b91396868fb54a2003de714fe75d3afb17be9e743f41b048d1987c"
+tresc = "3. Deklaracje podatkowe, o których mowa w ust. 2, mogą, po uprzednim zawiadomieniu na piśmie naczelnika urzędu\nskarbowego, najpóźniej do 25. dnia drugiego miesiąca kwartału, za który będzie po raz pierwszy złożona kwartalna deklaracja podatkowa, składać również:\n1)   mali podatnicy, którzy nie wybrali metody kasowej;\n2)   podatnicy podlegający opodatkowaniu ryczałtem od dochodów spółek, o którym mowa w art. 28j ustawy z dnia 15 lutego\n1992 r. o podatku dochodowym od osób prawnych (Dz. U. z 2025 r. poz. 278, 340 i 620), jeżeli wartość sprzedaży\n(wraz z kwotą podatku) u tych podatników nie przekroczyła w poprzednim roku podatkowym wyrażonej w złotych\nkwoty odpowiadającej równowartości 4 000 000 euro, przy czym przeliczenia kwoty wyrażonej w euro dokonuje się\nwedług średniego kursu euro ogłaszanego przez Narodowy Bank Polski na pierwszy dzień roboczy października poprzedniego roku podatkowego, w zaokrągleniu do 1000 zł."
+
+[[jednostka.wersja]]
 od = 2026-08-26
 eli_tekstu = "DU/2026/1263"
 stan_prawny = 2026-08-26
@@ -1079,6 +1753,14 @@ tresc = "3. Deklaracje podatkowe, o których mowa w ust. 2, mogą, po uprzednim 
 
 [[jednostka]]
 jednostka = "art. 99 ust. 3 pkt 2"
+
+[[jednostka.wersja]]
+od = 2025-05-16
+do = 2026-08-25
+eli_tekstu = "DU/2025/775"
+stan_prawny = 2025-05-16
+sha256 = "37d0e94854a4bb155bc2bf168235f103e1c7589adcde2a4e11e9da32c38008e7"
+tresc = "2)   podatnicy podlegający opodatkowaniu ryczałtem od dochodów spółek, o którym mowa w art. 28j ustawy z dnia 15 lutego\n1992 r. o podatku dochodowym od osób prawnych (Dz. U. z 2025 r. poz. 278, 340 i 620), jeżeli wartość sprzedaży\n(wraz z kwotą podatku) u tych podatników nie przekroczyła w poprzednim roku podatkowym wyrażonej w złotych\nkwoty odpowiadającej równowartości 4 000 000 euro, przy czym przeliczenia kwoty wyrażonej w euro dokonuje się\nwedług średniego kursu euro ogłaszanego przez Narodowy Bank Polski na pierwszy dzień roboczy października poprzedniego roku podatkowego, w zaokrągleniu do 1000 zł."
 
 [[jednostka.wersja]]
 od = 2026-08-26

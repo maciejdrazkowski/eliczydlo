@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
+from eliczydlo.moduly.ksiegi import reguly_korekta, reguly_uproszczenia_formy
 from eliczydlo.moduly.ksiegi.dane_okres import DaneRoku
 from eliczydlo.moduly.ksiegi.podstawy import ROK
 from eliczydlo.moduly.ksiegi.reguly_okres import granice_roku
@@ -30,4 +31,10 @@ ROK_OBROTOWY = Wybor[DaneRoku](
     ),
 )
 
-WYBORY: tuple[Wybor[DaneRoku], ...] = (ROK_OBROTOWY,)
+KODY_ODMOW: tuple[str, ...] = (*reguly_korekta.KODY_ODMOW,)
+
+WYBORY = (
+    ROK_OBROTOWY,
+    *reguly_korekta.WYBORY,
+    *reguly_uproszczenia_formy.WYBORY,
+)

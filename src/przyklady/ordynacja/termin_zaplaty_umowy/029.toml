@@ -1,0 +1,27 @@
+opis = "Dłużnik publiczny oznaczony jako duży wobec mniejszego: odmowa, pole duzy_wobec_mniejszego."
+na_dzien = 2027-03-01
+brak = ["badanie_zakonczone", "dluzszy_uzgodniony"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dluznik = "PUBLICZNY"
+duzy_wobec_mniejszego = true
+otrzymanie = 2027-03-11
+doreczenie = 2027-03-11
+termin_umowny = 2027-05-10
+
+
+[odmowa]
+kod = "ordynacja.sprzeczny_dluznik"
+pole = "duzy_wobec_mniejszego"
+z = ["dane.duzy_wobec_mniejszego", "dane.dluznik"]
+podstawy = []
+
+[autor]
+sesja = "94-W5-PrzykladyA"
+dzien = 2027-01-02

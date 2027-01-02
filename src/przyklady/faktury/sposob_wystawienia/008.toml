@@ -1,0 +1,123 @@
+opis = "Czerwiec 2026: prawo do faktur poza KSeF utracone wcześniej w tym miesiącu, więc 100 zł nie wchodzi w limit i faktura musi iść do KSeF."
+na_dzien = 2026-06-15
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+wylaczenie = "BRAK"
+wdt_nabywca_z_vat_ue = false
+dokument_kasowy = "NIE"
+stan_ksef = "DZIALA"
+ostatni_dzien = false
+sprzedaz_2024 = "0"
+wczesniej_poza_ksef = "0"
+utracone_prawo = true
+brutto = "100"
+
+[[pominiete]]
+pole = "wdt_nabywca_z_vat_ue"
+powod = "wyłączenie inne niż samofakturowanie, do rachunku nie wchodzi"
+podstawy = []
+
+[[pominiete]]
+pole = "sprzedaz_2024"
+powod = "limit z art. 145l nie działa w czerwcu 2026, do rachunku nie wchodzi"
+podstawy = []
+
+[[pominiete]]
+pole = "wczesniej_poza_ksef"
+powod = "przy utraconym prawie limit miesięczny nie jest liczony, do rachunku nie wchodzi"
+podstawy = []
+
+[[pominiete]]
+pole = "brutto"
+powod = "przy utraconym prawie limit miesięczny nie jest liczony, do rachunku nie wchodzi"
+podstawy = []
+
+[[okres]]
+id = "obowiazek"
+klucz = "faktury.obowiazek_ksef"
+wartosc = true
+podstawy = [1]
+
+[[okres]]
+id = "poza_145l"
+klucz = "faktury.poza_ksef_145l"
+wartosc = false
+podstawy = [5]
+
+[[okres]]
+id = "poza_145m"
+klucz = "faktury.poza_ksef_145m"
+wartosc = true
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106ga ust. 1"
+cytat = "Podatnicy są obowiązani wystawiać faktury ustrukturyzowane"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 145m ust. 2"
+cytat = "traci prawo do wystawiania faktur elektronicznych oraz faktur w postaci papierowej począwszy od faktury, którą przekroczono wartość, o której mowa w ust. 1"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 145m ust. 1"
+cytat = "W okresie od dnia 1 kwietnia 2026 r. do dnia 31 grudnia 2026 r."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106nda ust. 1"
+cytat = "Podatnik obowiązany do wystawiania faktur ustrukturyzowanych może wystawiać faktury w postaci elektronicznej"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 145l"
+cytat = "W okresie od dnia 1 lutego 2026 r. do dnia 31 marca 2026 r."
+
+[[rachunek]]
+krok = "obowiazek"
+dzialanie = "ustal"
+z = ["dane.wylaczenie", "dane.stan_ksef", "dane.dokument_kasowy", "dane.utracone_prawo", "fakt.poza_145l", "fakt.poza_145m"]
+wynik = true
+podstawy = [1, 2]
+
+[[rachunek]]
+krok = "mozna_poza_ksef"
+dzialanie = "ustal"
+z = ["dane.utracone_prawo", "fakt.poza_145m"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "mozna_w_ksef"
+dzialanie = "ustal"
+z = ["dane.stan_ksef", "dane.ostatni_dzien"]
+wynik = true
+podstawy = [1]
+
+[[rachunek]]
+krok = "mozna_offline"
+dzialanie = "ustal"
+z = ["dane.stan_ksef"]
+wynik = true
+podstawy = [4]
+
+[ustalenia]
+"faktury.obowiazek_ksef" = true
+"faktury.poza_ksef_145l" = false
+"faktury.poza_ksef_145m" = true
+obowiazek = true
+mozna_poza_ksef = false
+mozna_w_ksef = true
+mozna_offline = true
+
+[autor]
+sesja = "132-P4-PrzykladyVat"
+dzien = 2027-01-02

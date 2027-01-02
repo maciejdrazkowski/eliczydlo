@@ -150,7 +150,7 @@ def test_miesiac_poza_terenem_lub_obejsciem_wylaczony(
     assert wynik.kwota("dochod_zwolniony").wartosc == Decimal(dochod)
 
 
-# Luty daje stratę 4000 zł, marzec 6000 zł, razem dochód zwolniony 2000 zł.
+# Luty daje stratę 4000 zł, bo 1000 zł przychodu nie pokrywa 5000 zł kosztów. Marzec daje zysk 6000 zł, razem dochód zwolniony 2000 zł.
 def test_strata_jednego_miesiaca_zmniejsza_dochod_innego(przepisy: Przepisy) -> None:
     kwoty = {2: _kwoty("1000", "5000"), 3: _kwoty("10000", "4000")}
     wynik = _policz("sse", _dane(kwoty=kwoty), przepisy)

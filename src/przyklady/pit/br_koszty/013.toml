@@ -1,0 +1,53 @@
+opis = "Firma bez kosztów B+R w roku: suma kosztów jest pusta, odliczenie wynosi zero."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+brak = ["msp"]
+pomoc_wykluczona = false
+przychod_dzialalnosci = "0.00"
+limit_cbr_zuzyty = "0.00"
+koszty = []
+
+[[rachunek]]
+krok = "przyslugujace_surowe"
+dzialanie = "suma"
+z = []
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "przyslugujace"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.przyslugujace_surowe"]
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "cbr_przyjete"
+dzialanie = "zero"
+z = []
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "dodatkowe"
+dzialanie = "zero"
+z = []
+wynik = "0.00"
+podstawy = []
+
+[wynik]
+przyslugujace_surowe = "0.00"
+przyslugujace = "0.00"
+cbr_przyjete = "0.00"
+dodatkowe = "0.00"
+
+[autor]
+sesja = "95-W6-PrzykladyB"
+dzien = 2027-01-02

@@ -1,0 +1,31 @@
+opis = "Spółka na liście, ale wyłączona z obowiązku: sprawozdania nie składa."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+na_liscie = true
+wylaczony = true
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 13a ust. 1"
+cytat = "w terminie do dnia 30 kwietnia roku bezpośrednio następującego po roku, w którym ich indywidualne dane zostały podane do publicznej wiadomości"
+
+[[rachunek]]
+krok = "skladane"
+dzialanie = "ustal"
+z = ["dane.na_liscie", "dane.wylaczony"]
+wynik = false
+podstawy = [1]
+
+[ustalenia]
+skladane = false
+
+[autor]
+sesja = "94-W5-PrzykladyA"
+dzien = 2027-01-02

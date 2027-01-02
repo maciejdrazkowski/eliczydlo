@@ -17,3 +17,5 @@ CREATE TABLE postepowanie_podatkowe (
   utworzono TEXT NOT NULL,
   CHECK ((decyzja IS NOT NULL) = (rodzaj <> 'kontrola' AND zakonczono IS NOT NULL)),
   CHECK (doreczono_zawiadomienie IS NULL OR rodzaj = 'unikanie')) STRICT;
+CREATE TRIGGER trg_postepowanie_podatkowe_usun BEFORE DELETE ON postepowanie_podatkowe
+BEGIN SELECT RAISE(ABORT, 'baza.zapis_nieusuwalny|Tego wpisu nie usuwa się.'); END;

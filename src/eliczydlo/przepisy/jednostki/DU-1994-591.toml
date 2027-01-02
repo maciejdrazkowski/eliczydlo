@@ -2,7 +2,53 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 2 ust. 2"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+do = 2026-03-25
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "778fffa4d046669fc634d5ac5bf179c3fff530731d32dfcff7dcadef34495206"
+tresc = "2. Osoby fizyczne, spółki cywilne osób fizycznych, spółki cywilne osób fizycznych i przedsiębiorstwa w spadku, spółki\njawne osób fizycznych, spółki partnerskie oraz przedsiębiorstwa w spadku działające zgodnie z ustawą z dnia 5 lipca 2018 r.\no zarządzie sukcesyjnym przedsiębiorstwem osoby fizycznej i innych ułatwieniach związanych z sukcesją przedsiębiorstw\nmogą stosować zasady rachunkowości określone ustawą również od początku następnego roku obrotowego, jeżeli ich przychody netto ze sprzedaży towarów, produktów i operacji finansowych za poprzedni rok obrotowy są niższe niż równowartość\nw walucie polskiej 2 000 000 euro. W tym przypadku osoby te lub wspólnicy przed rozpoczęciem roku obrotowego są\nobowiązani, o ile odrębne przepisy nie stanowią inaczej, do zawiadomienia o tym urzędu skarbowego, właściwego w sprawach opodatkowania podatkiem dochodowym. Osoby fizyczne lub wspólnicy spółek cywilnych osób fizycznych mogą złożyć zawiadomienie na podstawie ustawy z dnia 6 marca 2018 r. o Centralnej Ewidencji i Informacji o Działalności Gospodarczej i Punkcie Informacji dla Przedsiębiorcy (Dz. U. z 2022 r. poz. 541)."
+
+[[jednostka.wersja]]
+od = 2026-03-26
+eli_tekstu = "DU/2026/522"
+stan_prawny = 2026-03-26
+sha256 = "6ec3ae1200ed0d346d5b2a217867137e9dc0da1f84cac8142e6e7d02a7ed38f0"
+tresc = "2. Osoby fizyczne, spółki cywilne osób fizycznych, spółki cywilne osób fizycznych i przedsiębiorstwa w spadku, spółki jawne osób fizycznych, spółki partnerskie oraz przedsiębiorstwa w spadku działające zgodnie z ustawą z dnia 5 lipca 2018 r. o zarządzie sukcesyjnym przedsiębiorstwem osoby fizycznej i innych ułatwieniach związanych z sukcesją przedsiębiorstw mogą stosować zasady rachunkowości określone ustawą również od początku następnego roku obrotowego, jeżeli ich przychody netto ze sprzedaży towarów i produktów za poprzedni rok obrotowy są niższe niż równowartość w walucie polskiej 2 500 000 euro. W tym przypadku osoby te lub wspólnicy przed rozpoczęciem roku obrotowego są obowiązani, o ile odrębne przepisy nie stanowią inaczej, do zawiadomienia o tym urzędu skarbowego, właściwego w sprawach opodatkowania podatkiem dochodowym. Osoby fizyczne lub wspólnicy spółek cywilnych osób fizycznych mogą złożyć zawiadomienie na podstawie ustawy z dnia 6 marca 2018 r. o Centralnej Ewidencji i Informacji o Działalności Gospodarczej i Punkcie Informacji dla Przedsiębiorcy (Dz. U. z 2026 r. poz. 30)."
+
+[[jednostka]]
+jednostka = "art. 25 ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "5cce54fd5d7d136daa85a5ade82ef07466d59e09d1999e5742898d59f10adbbe"
+tresc = "2)   przez wprowadzenie do ksiąg rachunkowych dowodu zawierającego korekty błędnych zapisów, dokonywane tylko\nzapisami dodatnimi albo tylko ujemnymi."
+
+[[jednostka]]
+jednostka = "art. 25 ust. 2"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "d24a4d1102eb5de9c0926f4d68022fabfaf149ca14e5aa9b8001bf6d09fd874a"
+tresc = "2. W razie ujawnienia błędów po zamknięciu miesiąca lub prowadzenia ksiąg rachunkowych przy użyciu komputera,\ndozwolone są tylko korekty dokonane w sposób określony w ust. 1 pkt 2."
+
+[[jednostka]]
 jednostka = "art. 29 ust. 1"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+do = 2026-03-25
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "9f2dc3f22abb3ecf1cff9378f43f0441b7a7936ab262221a166b451a5def1ed9"
+tresc = "1. Jeżeli założenie kontynuacji działalności, o którym mowa w art. 5 ust. 2, nie jest zasadne, to wycena aktywów jednostki następuje po cenach sprzedaży netto możliwych do uzyskania, nie wyższych od cen ich nabycia albo kosztów\nwytworzenia, pomniejszonych o dotychczasowe odpisy amortyzacyjne lub umorzeniowe, a także odpisy z tytułu trwałej\nutraty wartości. W takim przypadku jednostka jest również obowiązana utworzyć rezerwę na przewidywane dodatkowe\nkoszty i straty spowodowane zaniechaniem lub utratą zdolności do kontynuowania działalności."
 
 [[jednostka.wersja]]
 od = 2026-03-26
@@ -62,7 +108,71 @@ sha256 = "486fe5d8ea8299a0d0f591dc7f385eb9cd040ddc8614c42ea57257e5560afd76"
 tresc = "9) roku obrotowym – rozumie się przez to rok kalendarzowy lub inny okres trwający 12 kolejnych pełnych miesięcy kalendarzowych, stosowany również do celów podatkowych. Rok obrotowy lub jego zmiany określa statut lub umowa, na podstawie której utworzono jednostkę. Jeżeli jednostka rozpoczęła działalność w drugiej połowie przyjętego roku obrotowego, to można księgi rachunkowe i sprawozdanie finansowe za ten okres połączyć z księgami rachunkowymi i sprawozdaniem finansowym za rok następny. W przypadku zmiany roku obrotowego pierwszy po zmianie rok obrotowy powinien być dłuższy niż 12 kolejnych miesięcy;"
 
 [[jednostka]]
+jednostka = "art. 32 ust. 7"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+do = 2026-03-25
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "0576fb3bc0ea41733bbee9cece16624671819c8689a69a7bfc16b710e0e790fa"
+tresc = "7. Jednostka mikro, jednostka mała oraz jednostka, o której mowa w art. 3 ust. 2 i ust. 3 pkt 1 i 2 ustawy z dnia\n24 kwietnia 2003 r. o działalności pożytku publicznego i o wolontariacie, która spełnia warunki określone w art. 3 ust. 1c\npkt 1 albo ust. 1d, może dokonywać odpisów amortyzacyjnych lub umorzeniowych od środków trwałych według zasad\nokreślonych w przepisach podatkowych."
+
+[[jednostka.wersja]]
+od = 2026-03-26
+eli_tekstu = "DU/2026/522"
+stan_prawny = 2026-03-26
+sha256 = "d5300dbfbb2d916d660202363707cb923f3ea524d87e786d0e853a153c0ab96e"
+tresc = "7. Jednostka mikro i jednostka mała mogą dokonywać odpisów amortyzacyjnych lub umorzeniowych od środków trwałych według zasad określonych w przepisach podatkowych."
+
+[[jednostka]]
+jednostka = "art. 32 ust. 8 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-03-26
+eli_tekstu = "DU/2026/522"
+stan_prawny = 2026-03-26
+sha256 = "cc270534875fc8eb4886da73fb9fa346578adcb158d6c583af80a608a811f0aa"
+tresc = "2) spółek kapitałowych;"
+
+[[jednostka]]
+jednostka = "art. 39 ust. 6"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+do = 2026-03-25
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "fbec4a2576b2f16715074ad19b317c261e0196a77d9d0ad64895cd79c65f96a4"
+tresc = "6. Jednostka mikro, jednostka mała oraz jednostka, o której mowa w art. 3 ust. 2 i ust. 3 pkt 1 i 2 ustawy z dnia 24 kwietnia\n2003 r. o działalności pożytku publicznego i o wolontariacie, która spełnia warunki określone w art. 3 ust. 1c pkt 1 albo\nust. 1d, może nie tworzyć biernych rozliczeń międzyokresowych kosztów dotyczących przyszłych świadczeń na rzecz pracowników, w tym świadczeń emerytalnych."
+
+[[jednostka.wersja]]
+od = 2026-03-26
+eli_tekstu = "DU/2026/522"
+stan_prawny = 2026-03-26
+sha256 = "0b65f2c098265516a8ebc7b3367fac3e2e331a7a358a72af5131fb1d4ebb9200"
+tresc = "6. Jednostka mikro i jednostka mała mogą nie tworzyć biernych rozliczeń międzyokresowych kosztów dotyczących przyszłych świadczeń na rzecz pracowników, w tym świadczeń emerytalnych."
+
+[[jednostka]]
+jednostka = "art. 39 ust. 7 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-03-26
+eli_tekstu = "DU/2026/522"
+stan_prawny = 2026-03-26
+sha256 = "cc270534875fc8eb4886da73fb9fa346578adcb158d6c583af80a608a811f0aa"
+tresc = "2) spółek kapitałowych;"
+
+[[jednostka]]
 jednostka = "art. 64 ust. 1 pkt 4"
+
+[[jednostka.wersja]]
+od = 2022-11-02
+do = 2026-03-25
+eli_tekstu = "DU/2023/120"
+stan_prawny = 2022-11-02
+sha256 = "544d2df4c2e5564eb9ddecd429eb63f1331dbd1907a0a94dc483bdd96f557fda"
+tresc = "4)     pozostałych jednostek, które w poprzedzającym roku obrotowym, za który sporządzono sprawozdania finansowe, spełniły co najmniej dwa z następujących warunków:\na)   średnioroczne zatrudnienie w przeliczeniu na pełne etaty wyniosło co najmniej 50 osób,\nb) suma aktywów bilansu na koniec roku obrotowego stanowiła równowartość w walucie polskiej co najmniej\n2 500 000 euro,\nc)   przychody netto ze sprzedaży towarów i produktów oraz operacji finansowych za rok obrotowy stanowiły równowartość w walucie polskiej co najmniej 5 000 000 euro."
 
 [[jednostka.wersja]]
 od = 2026-03-26

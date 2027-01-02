@@ -1,0 +1,91 @@
+opis = "1 lutego 2026: zwykła faktura w okresie odroczenia z art. 145l, a sprzedaży z 2024 r. nie podano, więc program odmawia."
+na_dzien = 2026-02-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+wylaczenie = "BRAK"
+wdt_nabywca_z_vat_ue = false
+dokument_kasowy = "NIE"
+stan_ksef = "DZIALA"
+ostatni_dzien = false
+wczesniej_poza_ksef = "0"
+utracone_prawo = false
+brutto = "1000"
+brak = ["sprzedaz_2024"]
+
+[[pominiete]]
+pole = "wdt_nabywca_z_vat_ue"
+powod = "nie wchodzi do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "wylaczenie"
+powod = "nie wchodzi do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "dokument_kasowy"
+powod = "nie wchodzi do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "stan_ksef"
+powod = "nie wchodzi do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "ostatni_dzien"
+powod = "nie wchodzi do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "wczesniej_poza_ksef"
+powod = "nie wchodzi do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "utracone_prawo"
+powod = "nie wchodzi do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "brutto"
+powod = "nie wchodzi do odmowy"
+podstawy = []
+
+[[okres]]
+id = "obowiazek"
+klucz = "faktury.obowiazek_ksef"
+wartosc = true
+podstawy = [1]
+
+[[okres]]
+id = "poza_145l"
+klucz = "faktury.poza_ksef_145l"
+wartosc = true
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106ga ust. 1"
+cytat = "Podatnicy są obowiązani wystawiać faktury ustrukturyzowane"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 145l"
+cytat = "jeżeli łączna wartość sprzedaży wraz z kwotą podatku u tych podatników nie przekroczyła w 2024 r. kwoty 200 000 000 zł"
+
+[odmowa]
+kod = "faktury.brak_sprzedazy_2024"
+pole = "sprzedaz_2024"
+z = ["dane.sprzedaz_2024"]
+podstawy = [2]
+
+[autor]
+sesja = "132-P4-PrzykladyVat"
+dzien = 2027-01-02

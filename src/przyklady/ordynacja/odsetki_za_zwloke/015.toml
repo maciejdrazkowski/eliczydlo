@@ -1,0 +1,31 @@
+opis = "Kwota zaległości −0,01 zł: odmowa ordynacja.kwota_ujemna."
+na_dzien = 2026-04-10
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+kwota = "-0.01"
+okresy = [{ od = 2026-04-01, do = 2026-04-10 }]
+zaplata = 2026-04-10
+rodzaj = "PODSTAWOWA"
+surowe_wczesniej = "0"
+odsetki_wczesniej = "0"
+
+
+[odmowa]
+kod = "ordynacja.kwota_ujemna"
+z = ["dane.kwota"]
+podstawy = []
+
+[[pominiete]]
+pole = "zaplata"
+powod = "termin zapłaty i zdarzenia z usługi; reguła czyta tylko odcinki okresów"
+podstawy = []
+
+[autor]
+sesja = "94-W5-PrzykladyA"
+dzien = 2027-01-02

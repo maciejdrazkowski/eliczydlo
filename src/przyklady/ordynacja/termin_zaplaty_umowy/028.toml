@@ -1,0 +1,28 @@
+opis = "Badanie zakończone 10 marca, a towar otrzymano 11 marca: odmowa, pole badanie_zakonczone."
+na_dzien = 2027-03-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dluznik = "NIEPUBLICZNY"
+duzy_wobec_mniejszego = false
+otrzymanie = 2027-03-11
+doreczenie = 2027-03-11
+badanie_zakonczone = 2027-03-10
+termin_umowny = 2027-05-10
+dluzszy_uzgodniony = false
+
+
+[odmowa]
+kod = "ordynacja.badanie_przed_otrzymaniem"
+pole = "badanie_zakonczone"
+z = ["dane.badanie_zakonczone", "dane.otrzymanie"]
+podstawy = []
+
+[autor]
+sesja = "94-W5-PrzykladyA"
+dzien = 2027-01-02

@@ -28,7 +28,7 @@ fp_stawka	rdzen.fp_stawka	przeniesiony_z_roznica	DU/2025/620 art. 260: okno do 2
 fs_stawka	rdzen.fs_stawka	przeniesiony	
 fgsp_stawka	rdzen.fgsp_stawka	przeniesiony_z_roznica	DU/2006/1121 art. 29 ust. 2: okno do 2025-12-31 sprzed najstarszego tekstu DU/2026/186 (stan 2026-02-12), wartość nieznana; DU/2006/1121 art. 29 ust. 2: od 2026-01-01 sprzed najstarszego tekstu DU/2026/186, wartość znana od stanu 2026-02-12
 zus_mzp_limit_rocznej_bazy	zus.mzp_limit_rocznej_bazy	przeniesiony_z_roznica	DU/1998/887 art. 18c ust. 7: od 2021-11-01 sprzed najstarszego tekstu DU/2026/1474, wartość znana od stanu 2026-10-04
-ryczalt_zdrowotna_odliczenie_udzial	ryczalt.zdrowotna_odliczenie_udzial	przeniesiony_z_roznica	DU/1998/930 art. 11 ust. 1a: od 0001-01-01 sprzed najstarszego tekstu DU/2025/843, wartość znana od stanu 2025-06-12
+ryczalt_zdrowotna_odliczenie_udzial	ryczalt.skladka_zdrowotna_udzial	przeniesiony_z_roznica	DU/1998/930 art. 11 ust. 1a: od 0001-01-01 sprzed najstarszego tekstu DU/2025/843, wartość znana od stanu 2025-06-12
 ryczalt_zdrowotna_prog_niski	ryczalt.zdrowotna_prog_niski	przeniesiony_z_roznica	DU/2004/2135 art. 81 ust. 2f pkt 1: od 2025-01-01 sprzed najstarszego tekstu DU/2025/1461, wartość znana od stanu 2025-09-25
 ryczalt_zdrowotna_prog_wysoki	ryczalt.zdrowotna_prog_wysoki	przeniesiony_z_roznica	DU/2004/2135 art. 81 ust. 2f pkt 3: od 2025-01-01 sprzed najstarszego tekstu DU/2025/1461, wartość znana od stanu 2025-09-25
 ryczalt_zdrowotna_procent_niski	ryczalt.zdrowotna_procent_niski	przeniesiony_z_roznica	DU/2004/2135 art. 81 ust. 2f pkt 1: od 2025-01-01 sprzed najstarszego tekstu DU/2025/1461, wartość znana od stanu 2025-09-25
@@ -48,7 +48,7 @@ pit_ulga_dziecko_kwota_4	pit.ulga_dziecko_kwota_4	przeniesiony_z_roznica	DU/1991
 pit_ulga_dziecko_prog_malzenski	pit.ulga_dziecko_prog_malzenski	przeniesiony_z_roznica	DU/1991/350 art. 27f ust. 2 pkt 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
 pit_ulga_dziecko_prog_samotny	pit.ulga_dziecko_prog_samotny	przeniesiony_z_roznica	DU/1991/350 art. 27f ust. 2 pkt 1: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
 pit_internet_limit	pit.internet_limit	przeniesiony_z_roznica	DU/1991/350 art. 26 ust. 1 pkt 6a: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
-pit_darowizna_procent	pit.darowizna_procent	przeniesiony_z_roznica	DU/1991/350 art. 26 ust. 5: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
+pit_darowizna_procent	pit.darowizny_limit_udzial	przeniesiony_z_roznica	DU/1991/350 art. 26 ust. 5: od 2026-01-01 sprzed najstarszego tekstu DU/2026/592, wartość znana od stanu 2026-04-01
 pit2021_stawka_i	pit.stawka_i_2021	nieprzeniesiony	DU/1991/350 art. 27 ust. 1: okno do 2021-12-31 sprzed najstarszego tekstu DU/2026/592 (stan 2026-04-01), wartość nieznana
 pit2021_stawka_ii	pit.stawka_ii_2021	nieprzeniesiony	DU/1991/350 art. 32 ust. 1: okno do 2021-12-31 sprzed najstarszego tekstu DU/2026/592 (stan 2026-04-01), wartość nieznana
 pit2021_prog	pit.prog_2021	nieprzeniesiony	DU/1991/350 art. 32 ust. 1: okno do 2021-12-31 sprzed najstarszego tekstu DU/2026/592 (stan 2026-04-01), wartość nieznana

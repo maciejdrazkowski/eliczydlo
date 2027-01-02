@@ -12,6 +12,104 @@ sha256 = "e5e8139e400b9f3aa57b58f5e3659cedb4df117aaa144fd304a407d97b1bfbaf"
 tresc = "1. Podatnik uzyskujący przychody wymienione w art. 6 ust. 1, 1a i 1d,\nopłacający ryczałt od przychodów ewidencjonowanych, może odliczyć od\nprzychodów stratę, o której mowa w art. 9 ust. 3–3b ustawy o podatku dochodowym,\noraz wydatki określone w art. 26 ust. 1 pkt 2, 2a, 2b, 2c, 5–6a i 9, art. 26h ust. 1 oraz\nart. 26hb ust. 1 ustawy o podatku dochodowym, jeżeli nie zostały odliczone od\ndochodu lub nie zostały zaliczone do kosztów uzyskania przychodów na podstawie\nprzepisów ustawy o podatku dochodowym."
 
 [[jednostka]]
+jednostka = "art. 11 ust. 10"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+do = 2025-06-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "b0afcd1b85c25565c9cb4dc31bb0e4e63d1f8c31c2295cae1dfb4c2eae2bded2"
+tresc = "10. Przepis ust. 4 stosuje się w przypadku, gdy spełnione są łącznie następujące\nwarunki:\n1)\n\ndłużnik na ostatni dzień miesiąca poprzedzającego dzień złożenia zeznania\npodatkowego\n\nnie\n\njest\n\nw trakcie\n\npostępowania\n\nrestrukturyzacyjnego\n\nw rozumieniu ustawy z dnia 15 maja 2015 r. – Prawo restrukturyzacyjne (Dz. U.\nz 2022 r. poz. 2309 oraz z 2023 r. poz. 1723 i 1860), postępowania\nupadłościowego lub w trakcie likwidacji;\n2)\n\nod daty wystawienia faktury lub rachunku lub zawarcia umowy dokumentującej\nwierzytelność nie upłynęły 2 lata, licząc od końca roku kalendarzowego,\nw którym wystawiono fakturę lub rachunek lub w którym zawarto umowę,\na w przypadku gdy rok kalendarzowy, w którym wystawiono fakturę, jest inny\nniż rok kalendarzowy, w którym zawarto umowę – gdy nie upłynęły 2 lata, licząc\nod końca roku kalendarzowego późniejszej z tych czynności;\n\n3)\n\ntransakcja handlowa w rozumieniu ustawy o przeciwdziałaniu nadmiernym\nopóźnieniom zawarta jest w ramach działalności wierzyciela oraz działalności\ndłużnika, z których dochody podlegają opodatkowaniu podatkiem dochodowym\nna terytorium Rzeczypospolitej Polskiej."
+
+[[jednostka.wersja]]
+od = 2025-06-12
+eli_tekstu = "DU/2025/843"
+stan_prawny = 2025-06-12
+sha256 = "d717731554b9dda83bd14fa63dd4f8a1d4052d44236ea4e35837f41c20ea0327"
+tresc = "10. Przepis ust. 4 stosuje się w przypadku, gdy spełnione są łącznie następujące warunki:\n1) dłużnik na ostatni dzień miesiąca poprzedzającego dzień złożenia zeznania podatkowego nie jest w trakcie postępowania restrukturyzacyjnego w rozumieniu ustawy z dnia 15 maja 2015 r. – Prawo restrukturyzacyjne (Dz. U. z 2024 r. poz. 1428), postępowania upadłościowego lub w trakcie likwidacji;\n2) od daty wystawienia faktury lub rachunku lub zawarcia umowy dokumentującej wierzytelność nie upłynęły 2 lata, licząc od końca roku kalendarzowego, w którym wystawiono fakturę lub rachunek lub w którym zawarto umowę, a w przypadku gdy rok kalendarzowy, w którym wystawiono fakturę, jest inny niż rok kalendarzowy, w którym zawarto umowę – gdy nie upłynęły 2 lata, licząc od końca roku kalendarzowego późniejszej z tych czynności;\n3) transakcja handlowa w rozumieniu ustawy o przeciwdziałaniu nadmiernym opóźnieniom zawarta jest w ramach działalności wierzyciela oraz działalności dłużnika, z których dochody podlegają opodatkowaniu podatkiem dochodowym na terytorium Rzeczypospolitej Polskiej."
+
+[[jednostka]]
+jednostka = "art. 11 ust. 10 pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "801317fcd01f2476b830a7b83404298853edffac60f4bea35c66ccf0b6eddb33"
+tresc = "2)\n\nod daty wystawienia faktury lub rachunku lub zawarcia umowy dokumentującej\nwierzytelność nie upłynęły 2 lata, licząc od końca roku kalendarzowego,\nw którym wystawiono fakturę lub rachunek lub w którym zawarto umowę,\na w przypadku gdy rok kalendarzowy, w którym wystawiono fakturę, jest inny\nniż rok kalendarzowy, w którym zawarto umowę – gdy nie upłynęły 2 lata, licząc\nod końca roku kalendarzowego późniejszej z tych czynności;"
+
+[[jednostka]]
+jednostka = "art. 11 ust. 11"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "d0098911d59b3699745d47b37e96fe763de6da8ebca04fdb2826280d91b03c7a"
+tresc = "11. Okres 90 dni, o którym mowa w ust. 4, liczy się począwszy od pierwszego\n\ndnia następującego po określonym na fakturze lub rachunku lub w umowie upływie\nterminu do uregulowania zobowiązania."
+
+[[jednostka]]
+jednostka = "art. 11 ust. 12"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "1bdc08d7d3d1e71512327811f985126a3621a3e505bf68c67e0f737fa60a82e2"
+tresc = "12. Wierzytelności, o których mowa w ust. 4, nie podlegają odliczeniu od\nprzychodów, jeżeli zostały zaliczone do kosztów uzyskania przychodów na podstawie\nprzepisów ustawy o podatku dochodowym."
+
+[[jednostka]]
+jednostka = "art. 11 ust. 13"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "b2a1e6c54c8e2b3dc6707550f1e7a5149356011e220e9b08c64e05007ba4198b"
+tresc = "13. Jeżeli uprawnienie albo obowiązek odpowiednio zwiększenia lub\nzmniejszenia, o którym mowa w ust. 4, 8 i 9, powstaje po likwidacji działalności albo\npo zmianie formy opodatkowania, zmniejszenia albo zwiększenia przychodów\ndokonuje się w zeznaniu podatkowym składanym za rok podatkowy, w którym\nnastąpiła likwidacja tej działalności, albo za rok podatkowy poprzedzający rok,\nw którym nastąpiła zmiana formy opodatkowania."
+
+[[jednostka]]
+jednostka = "art. 11 ust. 14"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "46c3b59dd1fd2f7031aed1d590481f499a0ef300ddd013331d9da370ea82d239"
+tresc = "14. Przepisy ust. 4–13 stosuje się odpowiednio do wspólników spółki niebędącej\nosobą prawną, z tym że warunek, o którym mowa w ust. 10 pkt 1, stosuje się do spółki\nniebędącej osobą prawną."
+
+[[jednostka]]
+jednostka = "art. 11 ust. 15"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "b2485066933cef049eab3bc15c01550d0ad8bddb013e4359bb2774cfae830a10"
+tresc = "15. Jeżeli termin zapłaty określono na fakturze lub rachunku lub w umowie\nz naruszeniem przepisów ustawy o przeciwdziałaniu nadmiernym opóźnieniom, przez\ntermin zapłaty, o którym mowa w ust. 4, rozumie się termin określony zgodnie\nz przepisami tej ustawy."
+
+[[jednostka]]
+jednostka = "art. 11 ust. 16"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "a468834bc0b40957036215ac2b877bccc22073bdddc09f0d082504c0e06fdeb5"
+tresc = "16. Przepisy ust. 4–15 stosuje się odpowiednio w przypadku uregulowania lub\nzbycia części wierzytelności."
+
+[[jednostka]]
+jednostka = "art. 11 ust. 17"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "34e42b2c58c9eec10ead3e56292d0f56ca9d440aa724d450d821478f50611cf2"
+tresc = "17. Przepisu ust. 4 nie stosuje się do transakcji handlowych w rozumieniu ustawy\no przeciwdziałaniu nadmiernym opóźnieniom dokonywanych między podmiotami\npowiązanymi w rozumieniu art. 23m ust. 1 pkt 4 ustawy o podatku dochodowym."
+
+[[jednostka]]
 jednostka = "art. 11 ust. 1a"
 
 [[jednostka.wersja]]
@@ -28,6 +126,36 @@ eli_tekstu = "DU/2025/843"
 stan_prawny = 2025-06-12
 sha256 = "b8c5552f13ad459993a750411a9d3287f4f802030252dfa9485c969e001ca19f"
 tresc = "1a. Przychody, o których mowa w art. 6 ust. 1, mogą być pomniejszone o 50 % składek na ubezpieczenie zdrowotne zapłaconych w roku podatkowym na podstawie ustawy z dnia 27 sierpnia 2004 r. o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych (Dz. U. z 2024 r. poz. 146, z późn. zm.):\n1) z tytułu pozarolniczej działalności gospodarczej opodatkowanej w formie ryczałtu od przychodów ewidencjonowanych,\n2) za osoby współpracujące z podatnikiem opodatkowanym w formie ryczałtu od przychodów ewidencjonowanych\n– jeżeli nie zostały zwrócone podatnikowi w jakiejkolwiek formie."
+
+[[jednostka]]
+jednostka = "art. 11 ust. 2"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "82ffa5a0cf480b2ed4abf8b86df1f3399d8f961d13185422919615395c9e59e7"
+tresc = "2. W przypadku dokonywania odliczeń od przychodów, o których mowa w ust.\n1, stosuje się odpowiednio przepisy art. 9 ust. 3–3b, art. 26 ust. 5–7h, 13b, 13c i 15,\nart. 26h ust. 2–9 oraz art. 26hb ust. 2–12 ustawy o podatku dochodowym, a także\nprzepisy wydane na podstawie art. 26h ust. 10 tej ustawy."
+
+[[jednostka]]
+jednostka = "art. 11 ust. 20"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "89b65427b2679bdc2f3f62cfd952146298f4c05ad01d1c80904293fb24ba7c2b"
+tresc = "20. Przepisy ust. 4–17 nie mają zastosowania do należności podlegających\nzaliczeniu do przychodów w dacie uregulowania należności zgodnie z art. 14c ust. 2\nustawy o podatku dochodowym, z wyjątkiem przypadku, gdy należności te podlegają\nzaliczeniu do przychodów w dacie określonej zgodnie z art. 14c ust. 2 pkt 1 i 2 ustawy\no podatku dochodowym."
+
+[[jednostka]]
+jednostka = "art. 11 ust. 21"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "02f4f9b25a612ac833bc9d58380a28d703b8b6dbf46b4aafa99c743d3144f794"
+tresc = "21. W przypadku należności podlegających zaliczeniu do przychodów w dacie\nokreślonej zgodnie z art. 14c ust. 2 pkt 1 i 2 ustawy o podatku dochodowym\nzmniejszenia przychodu podatnik dokonuje w zeznaniu podatkowym składanym za\nrok podatkowy, w którym ustalił przychód w tej dacie. Przepisu ust. 10 pkt 2 nie\nstosuje się."
 
 [[jednostka]]
 jednostka = "art. 11 ust. 3"
@@ -48,6 +176,86 @@ eli_tekstu = "DU/2024/776"
 stan_prawny = 2024-04-11
 sha256 = "44ce910b535cad3c61b1833c0f1bdc3367493f608ebbef04ae8996833e9b559b"
 tresc = "3a. Podatnik uzyskujący przychody wymienione w art. 6 ust. 1, opłacający\nryczałt od przychodów ewidencjonowanych, może odliczyć od tych przychodów\nwydatki określone w art. 26hd ust. 1 i 2 ustawy o podatku dochodowym, jeżeli nie\nzostały odliczone od dochodu na podstawie ustawy o podatku dochodowym.\n\nW przypadku dokonywania odliczeń, o których mowa w zdaniu pierwszym, przepisy\nust. 3 i art. 26hd ustawy o podatku dochodowym stosuje się odpowiednio."
+
+[[jednostka]]
+jednostka = "art. 11 ust. 4"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "13f0a6adf2cebbb5845a628b418de00408236aff6bdcec8fccb62e3c08558634"
+tresc = "4. Przychody\n\nwymienione\n\nw art. 6 ust. 1,\n\npomniejszone\n\no dokonane\n\nna\n\npodstawie ust. 1, 1a, 2 i 3a odliczenia:\n1)\n\nmogą być zmniejszone o zaliczaną do przychodów należnych wartość\nwierzytelności o zapłatę świadczenia pieniężnego w rozumieniu art. 4 pkt 1a\nustawy o przeciwdziałaniu nadmiernym opóźnieniom, która nie została\nuregulowana lub zbyta, przy czym zmniejszenia dokonuje się w zeznaniu\npodatkowym składanym za rok podatkowy, w którym upłynęło 90 dni od dnia\nupływu terminu zapłaty określonego na fakturze lub rachunku lub w umowie;\n\n2)\n\npodlegają zwiększeniu o związaną z prowadzoną działalnością wartość\nzobowiązania z tytułu zakupu towaru do zapłaty świadczenia pieniężnego\nw rozumieniu\n\nart. 4 pkt 1a\n\nustawy\n\no przeciwdziałaniu\n\nnadmiernym\n\nopóźnieniom, które nie zostało uregulowane, przy czym zwiększenia dokonuje\nsię w zeznaniu podatkowym składanym za rok podatkowy, w którym upłynęło\n90 dni od dnia upływu terminu zapłaty określonego na fakturze lub rachunku lub\nw umowie."
+
+[[jednostka]]
+jednostka = "art. 11 ust. 4 pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "4713ea51a4cd04de73a492a03cc5a375ad32a8e130e3a45223ea19f4e2c853a0"
+tresc = "1)\n\nmogą być zmniejszone o zaliczaną do przychodów należnych wartość\nwierzytelności o zapłatę świadczenia pieniężnego w rozumieniu art. 4 pkt 1a\nustawy o przeciwdziałaniu nadmiernym opóźnieniom, która nie została\nuregulowana lub zbyta, przy czym zmniejszenia dokonuje się w zeznaniu\npodatkowym składanym za rok podatkowy, w którym upłynęło 90 dni od dnia\nupływu terminu zapłaty określonego na fakturze lub rachunku lub w umowie;"
+
+[[jednostka]]
+jednostka = "art. 11 ust. 4 pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "47016d19609aaefd09f64a8af8fd7d260d48784ddaa1440960a9330cdf9f9ff5"
+tresc = "2)\n\npodlegają zwiększeniu o związaną z prowadzoną działalnością wartość\nzobowiązania z tytułu zakupu towaru do zapłaty świadczenia pieniężnego\nw rozumieniu\n\nart. 4 pkt 1a\n\nustawy\n\no przeciwdziałaniu\n\nnadmiernym\n\nopóźnieniom, które nie zostało uregulowane, przy czym zwiększenia dokonuje\nsię w zeznaniu podatkowym składanym za rok podatkowy, w którym upłynęło\n90 dni od dnia upływu terminu zapłaty określonego na fakturze lub rachunku lub\nw umowie."
+
+[[jednostka]]
+jednostka = "art. 11 ust. 5"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "a0073a7082f55746aa6eb96e6f4ec395483dbf1368975cb37898f3ddb557495e"
+tresc = "5. Jeżeli wartość zmniejszenia przychodów, przysługującego na podstawie\nust. 4 pkt 1,\n\njest\n\nwyższa\n\nod\n\ntych\n\nprzychodów,\n\nzmniejszenia\n\nprzychodów\n\no nieodliczoną wartość dokonuje się w kolejnych latach podatkowych, nie dłużej\njednak niż przez okres trzech lat, licząc od końca roku podatkowego, za który powstało\nprawo do zmniejszenia. Zmniejszenia przychodów w kolejnych latach dokonuje się,\njeżeli wierzytelność nie została uregulowana lub zbyta."
+
+[[jednostka]]
+jednostka = "art. 11 ust. 6"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "ca9634d48546766182d8ad20a7878d88672cd2cc019cf4f08edf53fc32e9ef5a"
+tresc = "6. Zmniejszenia na podstawie ust. 4 pkt 1 dokonuje się, jeżeli do dnia złożenia\nzeznania podatkowego wierzytelność nie została uregulowana lub zbyta."
+
+[[jednostka]]
+jednostka = "art. 11 ust. 7"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "59399dc2a69e3ccedeb555b59872081337b92f491542669d31c0f3303a97b50d"
+tresc = "7. Zwiększenia na podstawie ust. 4 pkt 2 dokonuje się, jeżeli do dnia złożenia\nzeznania podatkowego zobowiązanie nie zostało uregulowane."
+
+[[jednostka]]
+jednostka = "art. 11 ust. 8"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "b44562e926dbab7f9a2ef6dd0d7119754e469181aa7c61c15ae312f6bb501de0"
+tresc = "8. W przypadku gdy po roku podatkowym, za który dokonano zmniejszenia na\npodstawie ust. 4 pkt 1 i ust. 5, wierzytelność zostanie uregulowana lub zbyta, podatnik\nobowiązany jest do zwiększenia przychodów w zeznaniu podatkowym składanym za\nrok podatkowy, w którym wierzytelność została uregulowana lub zbyta, odpowiednio\no wartość kwot uprzednio odliczonych."
+
+[[jednostka]]
+jednostka = "art. 11 ust. 9"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "b737484cbae53df1d940012dd72fc7c136e3c47d749d3a949ea5549cb4fc30fd"
+tresc = "9. W przypadku gdy po roku podatkowym, za który dokonano zwiększenia na\npodstawie ust. 4 pkt 2, zobowiązanie zostanie uregulowane, podatnik zmniejsza\nprzychody w zeznaniu podatkowym składanym za rok podatkowy, w którym\nzobowiązanie zostało uregulowane. Jeżeli wartość zmniejszenia przychodów jest\nwyższa od tych przychodów, zmniejszenia przychodów o nieodliczoną wartość\ndokonuje się w kolejnych latach podatkowych, nie dłużej jednak niż przez okres 3 lat,\nlicząc od końca roku podatkowego, za który powstało prawo do zmniejszenia."
 
 [[jednostka]]
 jednostka = "art. 12 ust. 1 pkt 1"
@@ -294,6 +502,26 @@ sha256 = "e014219dd0ab22896135d1fe3b5e7c86c7023ed04432a6ce71bf11c8df7b8d80"
 tresc = "12. Podmioty, o których mowa w ust. 1, prowadzące ewidencję lub wykaz środków trwałych oraz wartości niematerialnych i prawnych są obowiązane prowadzić tę ewidencję i wykaz przy użyciu programów komputerowych oraz przesyłać właściwemu naczelnikowi urzędu skarbowego tę ewidencję i wykaz po zakończeniu roku podatkowego w terminie do dnia upływu terminu złożenia zeznania, o którym mowa w art. 21 ust. 2 pkt 2, za pomocą środków komunikacji elektronicznej, w postaci elektronicznej odpowiadającej strukturze logicznej, o której mowa w art. 193a § 2 ustawy – Ordynacja podatkowa, na zasadach dotyczących przesyłania ksiąg podatkowych lub ich części określonych w przepisach wydanych na podstawie art. 193a § 3 ustawy – Ordynacja podatkowa."
 
 [[jednostka]]
+jednostka = "art. 17 ust. 2"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "ab6f5e1ee87f972cb8cd1bf19927887c86ebe12314f643a091b34e04079c4722"
+tresc = "2. Ryczałt, o którym mowa w ust. 1, stanowi pięciokrotność stawek, o których\nmowa w art. 12, które byłyby zastosowane do przychodu w przypadku jego\newidencjonowania; ryczałt ten nie może być wyższy niż 75 % przychodu, o którym\nmowa w ust. 1."
+
+[[jednostka]]
+jednostka = "art. 17 ust. 3"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "7cc1c4e4fdfb0870e2e57a564e93e894e1948d92d0575ef6a957f3a51a2dd9ef"
+tresc = "3. W przypadku prowadzenia ewidencji sprzedaży, o której mowa w art. 15 ust.\n8, niezgodnie z warunkami wymaganymi do uznania jej za dowód w postępowaniu\npodatkowym, organ podatkowy określi wartość niezewidencjonowanego przychodu,\nw tym również w formie oszacowania, i określi od tej kwoty ryczałt w wysokości\npięciokrotności stawki, o której mowa w art. 12 ust. 1 pkt 8."
+
+[[jednostka]]
 jednostka = "art. 21 ust. 3"
 
 [[jednostka.wersja]]
@@ -302,6 +530,16 @@ eli_tekstu = "DU/2024/776"
 stan_prawny = 2024-04-11
 sha256 = "d42d8cf440b389ffbac6b3d3340803b819ba850d8007d5f320126134b8593b1f"
 tresc = "3. Przy obliczaniu ryczałtu od przychodów ewidencjonowanych za poszczególne\nmiesiące albo kwartały podatnicy mogą uwzględniać odliczenia i obniżki, o których\nmowa w art. 11, z zastrzeżeniem art. 26 ust. 6g, art. 26h ust. 6, art. 26hb ust. 7\ni art. 26hd ust. 12 ustawy o podatku dochodowym."
+
+[[jednostka]]
+jednostka = "art. 21 ust. 3f"
+
+[[jednostka.wersja]]
+od = 2024-04-11
+eli_tekstu = "DU/2024/776"
+stan_prawny = 2024-04-11
+sha256 = "28cf6678a7198f8cdee9a02ba8e5db104b785590f41887985508e4ed258a6ee4"
+tresc = "3f. Przy\n\nobliczaniu\n\nryczałtu\n\nod\n\nprzychodów\n\newidencjonowanych\n\nza\n\nposzczególne miesiące albo kwartały podatnicy dokonują zwiększenia albo\nzmniejszenia, o którym mowa w art. 11 ust. 4–17 i 19–21."
 
 [[jednostka]]
 jednostka = "art. 4 ust. 1 pkt 1"

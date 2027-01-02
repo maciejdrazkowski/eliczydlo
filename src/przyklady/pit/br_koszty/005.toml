@@ -1,0 +1,27 @@
+opis = "Centrum badawczo-rozwojowe, nie wiadomo, czy firma jest mała lub średnia, koszt patentu 1 000 zł: program odmawia, bo mnożnik zależy od tej odpowiedzi."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+brak = ["msp"]
+pomoc_wykluczona = false
+przychod_dzialalnosci = "4000"
+limit_cbr_zuzyty = "0"
+koszty = [
+  { id = "1", rodzaj = "PATENT", kwota = "1000.00", czesc_br = "1", calosc = "1", zwrocono = "0.00", w_zwolnieniu = false, odliczony_inaczej = false, badania_podstawowe = false, umowa_z_uczelnia = false, w_statusie_cbr = true, udzial_licznik = "1", udzial_mianownik = "1" },
+]
+
+[odmowa]
+kod = "pit.br_brak_msp"
+pole = "msp"
+z = []
+podstawy = [1]
+
+[autor]
+sesja = "95-W6-PrzykladyB"
+dzien = 2027-01-02

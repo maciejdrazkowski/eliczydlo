@@ -2,6 +2,26 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 123"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "68ec740143f076025344aad19ecab355766901eb65b953c93a6e24ea68da0281"
+tresc = "Art. 123. W sprawach uregulowanych ustawą stosuje się przepisy Kodeksu\n\npostępowania administracyjnego, chyba że ustawa stanowi inaczej."
+
+[[jednostka]]
+jednostka = "art. 14 ust. 1a"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "d90b0a2c30b62e3d238620de87f21fcfeeab9f9361e78ac439299cbe419ccb82"
+tresc = "1a. Objęcie dobrowolnie ubezpieczeniem chorobowym następuje od dnia\nwskazanego w zgłoszeniu tylko wówczas, gdy zgłoszenie do ubezpieczeń\nemerytalnego i rentowych zostanie dokonane w terminie określonym w art. 36 ust. 4\nalbo 4b."
+
+[[jednostka]]
 jednostka = "art. 16 ust. 1"
 
 [[jednostka.wersja]]
@@ -20,6 +40,34 @@ eli_tekstu = "DU/2026/1474"
 stan_prawny = 2026-10-04
 sha256 = "cd9550b59ff5b84831263b0e8c11b6b19fd1c8587bf5233dd1e821627e53cfa2"
 tresc = "1b. Składki na ubezpieczenia rentowe osób, o których mowa w ust. 1 i 1a, finansują z własnych środków, w wysokości 1,5 % podstawy wymiaru ubezpieczeni i w wysokości 6,5 % podstawy wymiaru płatnicy składek."
+
+[[jednostka]]
+jednostka = "art. 17a ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+do = 2026-10-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "9acda61dba95eca5b6c4b6a5946190abd4788a9cc46fec6045f318a440c935fa"
+tresc = "1)\n\nw miesiącu kalendarzowym poprzedzającym miesiąc złożenia wniosku miał\nzgłoszonych do ubezpieczeń emerytalnego, rentowych i wypadkowego lub\nubezpieczenia zdrowotnego nie więcej niż dziesięciu ubezpieczonych;"
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "899306157040d0b96a043bed284d2da9cdaf212467311dbb1ce9c400ef0ada6f"
+tresc = "1) w miesiącu kalendarzowym poprzedzającym miesiąc złożenia wniosku miał zgłoszonych do ubezpieczeń emerytalnego, rentowych i wypadkowego lub ubezpieczenia zdrowotnego niewięcej niż dziesięciu ubezpieczonych;"
+
+[[jednostka]]
+jednostka = "art. 17a ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "7809ad403654e07b2faa2b19511c38abf4c8b1d4b581699206e5e70f83b445ab"
+tresc = "2)\n\nw ostatnich 2 latach kalendarzowych poprzedzających rok złożenia wniosku nie\nosiągnął przychodu z pozarolniczej działalności gospodarczej lub w co najmniej\njednym roku z 2 ostatnich lat kalendarzowych poprzedzających rok złożenia\nwniosku osiągnął roczny przychód z pozarolniczej działalności gospodarczej\nnieprzekraczający równowartości w złotych 2 milionów euro;"
 
 [[jednostka]]
 jednostka = "art. 18 ust. 8"
@@ -252,6 +300,26 @@ sha256 = "7e8073cb32c8b1d70938884fa411c7b573a54d913044115f26ab4e2f5e02cf6e"
 tresc = "4) od 0,40 % do 8,12 % podstawy wymiaru – na ubezpieczenie wypadkowe."
 
 [[jednostka]]
+jednostka = "art. 23 ust. 1a"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "ed41a3d4b1e11f12ef7ee1067565983d8b915cd84ab18c02fbd472a4a095e1ea"
+tresc = "1a. Odsetek za zwłokę nie nalicza się, jeżeli ich wysokość nie przekraczałaby\n1 % kwoty minimalnego wynagrodzenia, z zastrzeżeniem ust. 1b–1f."
+
+[[jednostka]]
+jednostka = "art. 23 ust. 1e"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "c8cc314f70b2d3aab5378c486225791ab95631f48619f8c05cd2fdfa953a975b"
+tresc = "1e. Zakład zawiadamia płatnika składek o kwocie nieopłaconych w terminie\nskładek, o których mowa w ust. 1b, oraz o obowiązku ich opłacenia bez odsetek za\nzwłokę w terminie 14 dni, licząc od dnia otrzymania zawiadomienia."
+
+[[jednostka]]
 jednostka = "art. 24 ust. 4"
 
 [[jednostka.wersja]]
@@ -260,6 +328,254 @@ eli_tekstu = "DU/2026/1474"
 stan_prawny = 2026-10-04
 sha256 = "745ebd506328cdc2d4260efa24af760a361a2dea38300b0752576ec8430b0b0c"
 tresc = "4. Należności z tytułu składek ulegają przedawnieniu po upływie 5 lat, licząc od dnia, w którym stały się wymagalne, z zastrzeżeniem ust. 5–6."
+
+[[jednostka]]
+jednostka = "art. 24 ust. 5d"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "430cc1d73ed5c174509851a5475a942320fd90871ab95d79e27a8370c48061ac"
+tresc = "5d. Przedawnienie\n\nnależności\n\nz tytułu\n\nskładek\n\nwynikających\n\nz decyzji\n\no odpowiedzialności osoby trzeciej lub następcy prawnego następuje po upływie 5 lat,\nlicząc od końca roku kalendarzowego, w którym decyzja została wydana."
+
+[[jednostka]]
+jednostka = "art. 24 ust. 6d"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "9a97b779e018ecf63eb8e4b8563f202840e40fd4f8b327931706bdf9a37157db"
+tresc = "6d. Nienależnie opłacone składki podlegają zwrotowi w terminie 30 dni od dnia\nwpływu\n\nwniosku,\n\no którym\n\nmowa\n\nw ust. 6c.\n\nZwrot\n\nnastępuje\n\nw formie\n\nbezgotówkowej na rachunek bankowy płatnika składek zewidencjonowany na koncie\npłatnika składek. W przypadku braku płatnika składek nienależnie opłacone składki\npodlegają zwrotowi następcy prawnemu w terminie i na zasadach określonych dla\npłatnika składek."
+
+[[jednostka]]
+jednostka = "art. 24 ust. 6g"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "b379dd59382711f44193bdcfa459538b517c3c7fc889d3a7ca82c347110757ef"
+tresc = "6g. Nienależnie opłacone składki ulegają przedawnieniu po upływie 5 lat, licząc\nod dnia:\n1)\n\notrzymania zawiadomienia, o którym mowa w ust. 6b;\n\n2)\n\nopłacenia składek, w przypadku braku zawiadomienia, o którym mowa\nw ust. 6b."
+
+[[jednostka]]
+jednostka = "art. 36 ust. 11"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "4a22c089f2cb24e37f8a8fc18b7a466ed45e4ab9bf25ece9a78804dc38d5f87c"
+tresc = "11. Każda osoba, w stosunku do której wygasł tytuł do ubezpieczeń społecznych,\npodlega wyrejestrowaniu z tych ubezpieczeń. Zgłoszenie wyrejestrowania płatnik\nskładek jest zobowiązany złożyć w terminie 7 dni od daty zaistnienia tego faktu,\nz zastrzeżeniem ust. 12 i 14. Przepisy ust. 2, 3 i 9 stosuje się odpowiednio."
+
+[[jednostka]]
+jednostka = "art. 36 ust. 13"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "1d1a0bf269ca2138e4b3b8f694fafaeb6134dee7e64e0cc94a162c9ffba7bddd"
+tresc = "13. O wszelkich zmianach w stosunku do danych wykazanych w zgłoszeniach,\no których mowa w ust. 10–12, płatnik składek zawiadamia Zakład w terminie 7 dni od\nzaistnienia zmian, stwierdzenia nieprawidłowości we własnym zakresie lub\notrzymania zawiadomienia o stwierdzeniu nieprawidłowości przez Zakład."
+
+[[jednostka]]
+jednostka = "art. 36 ust. 14"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+do = 2026-10-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "ef377064fe5578a0b34381f6f64faaed4438dcfdd9a61e1ee11b017da4e4b452"
+tresc = "14. O zmianach w stosunku do danych wykazanych w zgłoszeniu, o którym\nmowa w ust. 10, dotyczących tytułu ubezpieczenia oraz rodzajów ubezpieczeń\ni terminów ich powstania, płatnik składek zawiadamia Zakład poprzez złożenie\nzgłoszenia wyrejestrowania i ponownego zgłoszenia do ubezpieczeń społecznych\nzawierającego prawidłowe dane. O tych zmianach płatnik składek może zawiadomić\nZakład z wykorzystaniem formularza elektronicznego, o którym mowa w art. 3 ust. 2\nustawy z dnia 6 marca 2018 r. o Centralnej Ewidencji i Informacji o Działalności\nGospodarczej i Punkcie Informacji dla Przedsiębiorcy (Dz. U. z 2022 r. poz. 541)."
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "398d1b8d9062e3caf9d9dae191615b6a40c84ea336d2f4f83f12174af63bc5e3"
+tresc = "14. O zmianach w stosunku do danych wykazanych w zgłoszeniu, o którym mowa w ust. 10, dotyczących tytułu ubezpieczenia oraz rodzajów ubezpieczeń i terminów ich powstania, płatnik składek zawiadamia Zakład poprzez złożenie zgłoszenia wyrejestrowania i ponownego zgłoszenia do ubezpieczeń społecznych zawierającego prawidłowe dane. O tych zmianach płatnik składek może zawiadomić Zakład z wykorzystaniem formularza elektronicznego, o którym mowa w art. 3 ust. 2 ustawy z dnia 6 marca 2018 r. o Centralnej Ewidencji i Informacji o Działalności Gospodarczej i Punkcie Informacji dla Przedsiębiorcy (Dz. U. z 2026 r. poz. 30, 507 i 734)."
+
+[[jednostka]]
+jednostka = "art. 36 ust. 14a pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "a6fb0640af922614235711f7fde5d68a61102251dd8a35cbec58a2879f9de45c"
+tresc = "1)\n\ndo końca stycznia danego roku kalendarzowego, jeżeli zmiana w stosunku do\ndanych wykazanych w zgłoszeniu następuje w styczniu tego roku, przy czym\njeżeli termin ten jest krótszy niż 7 dni, ubezpieczony dokonuje zgłoszenia do\nubezpieczeń społecznych w terminie 7 dni od zaistnienia zmiany;"
+
+[[jednostka]]
+jednostka = "art. 36 ust. 14a pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "077a6ca4c1c5d385113316c56c5a84900da0bb9940900fa6234245d29f5a2e33"
+tresc = "2)\n\n7 dni od zaistnienia zmiany – w pozostałych przypadkach."
+
+[[jednostka]]
+jednostka = "art. 36 ust. 4"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "bedad53ecfa7f7e8aad2eccb60c446fbe58b229d5ac6593a17b5b94470f032a8"
+tresc = "4. Zgłoszeń, o których mowa w ust. 2 i 3, dokonuje się w terminie 7 dni od daty\npowstania obowiązku ubezpieczenia, z zastrzeżeniem ust. 4a–5a i 9a."
+
+[[jednostka]]
+jednostka = "art. 36 ust. 4b"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "1655703ef81d07c058f6bbd722c0f9ac47eebbc4163c4ba8bee7bb19b818d5fa"
+tresc = "4b. Ubezpieczony, o którym mowa w art. 18c ust. 1, który rozpoczął lub\nwznowił prowadzenie pozarolniczej działalności gospodarczej w styczniu danego\nroku kalendarzowego, dokonuje zgłoszenia do ubezpieczeń społecznych w terminie\ndo końca tego miesiąca. Jeżeli termin ten jest krótszy niż 7 dni, ubezpieczony\ndokonuje zgłoszenia do ubezpieczeń społecznych w terminie 7 dni od daty powstania\nobowiązku ubezpieczenia."
+
+[[jednostka]]
+jednostka = "art. 36aa ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+do = 2026-10-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "80974a267c99238d08413672cfbd10154fb54eeb76d733a6929454e168798d48"
+tresc = "1. Osoba sprawująca osobistą opiekę nad dzieckiem, która prowadziła\npozarolniczą działalność gospodarczą przez okres co najmniej 6 miesięcy, może\nzawiesić wykonywanie działalności gospodarczej na okres do 3 lat w celu\nsprawowania osobistej opieki nad dzieckiem, nie dłużej jednak niż do zakończenia\nroku kalendarzowego, w którym dziecko kończy 6. rok życia, a w przypadku dziecka,\nktóre z powodu stanu zdrowia potwierdzonego orzeczeniem o niepełnosprawności lub\nstopniu niepełnosprawności wymaga osobistej opieki osoby prowadzącej działalność\ngospodarczą, na okres do 6 lat, nie dłużej jednak niż do ukończenia przez dziecko"
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "53d9d9dd1bc0ddbe48c85730ffd5004531466e31f806f40a862a9198486b3da0"
+tresc = "1. Osoba sprawująca osobistą opiekę nad dzieckiem, która prowadziła pozarolniczą działalność gospodarczą przez okres co najmniej 6 miesięcy, może zawiesić wykonywanie działalności gospodarczej na okres do 3 lat w celu sprawowania osobistej opieki nad dzieckiem, niedłużej jednak niż do zakończenia roku kalendarzowego, w którym dziecko kończy 6. rok życia, a w przypadku dziecka, które z powodu stanu zdrowia potwierdzonego orzeczeniem o niepełnosprawności lub stopniu niepełnosprawności wymaga osobistej opieki osoby prowadzącej działalność gospodarczą, na okres do 6 lat, niedłużej jednak niż do ukończenia przez dziecko 18. roku życia. Przepis art. 6a ust. 2 stosuje się odpowiednio."
+
+[[jednostka]]
+jednostka = "art. 36aa ust. 2"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+do = 2026-10-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "b9cbe40d0d1e0886a13c470ddc64e2627e57f99d4e451645c0f08270873659a3"
+tresc = "2. Z uprawnienia, o którym mowa w ust. 1, można korzystać w całości lub w nie\nwięcej niż 5 częściach."
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "1c4c9c9f128ea1c6c94d797dcaf1b7cb154d5538e6c1884f7c7e2b9d13b33433"
+tresc = "2. Z uprawnienia, o którym mowa w ust. 1, można korzystać w całości lub w niewięcej niż 5 częściach."
+
+[[jednostka]]
+jednostka = "art. 36b"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+do = 2026-10-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "20430d7ca57e625b1e4aa893feb465b26edf8a225fdf9472aadc476de72863ac"
+tresc = "Art. 36b. 1.\nprzedsiębiorcami\n\nOsoby,\n\no których\n\nw rozumieniu\n\nustawy\n\nmowa\n\nw art. 6 ust. 1 pkt 5,\n\nz dnia\n\n6 marca\n\n2018 r.\n\nbędące\n–\n\nPrawo\n\nprzedsiębiorców, mogą dokonywać zgłoszeń, o których mowa w art. 36 ust. 1 i 11, lub\nzmiany danych wykazanych w tych zgłoszeniach, z zastrzeżeniem art. 36 ust. 14, na\npodstawie ustawy z dnia 6 marca 2018 r. o Centralnej Ewidencji i Informacji\no Działalności Gospodarczej i Punkcie Informacji dla Przedsiębiorcy.\n2. Za dzień dokonania zgłoszeń, o których mowa w art. 36 ust. 1 i 11, lub zmiany\ndanych wykazanych w tych zgłoszeniach uważa się dzień złożenia wniosku o wpis do\n\nCentralnej Ewidencji i Informacji o Działalności Gospodarczej wraz z żądaniem\ndokonania tych zgłoszeń lub zmiany danych wykazanych w tych zgłoszeniach."
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "2799edf81c399e961bcf8faac9e51c24074a9d140fc287f38cb889ae9a1fe21e"
+tresc = "Art. 36b. 1. Osoby, o których mowa w art. 6 ust. 1 pkt 5, będące przedsiębiorcami w rozumieniu ustawy z dnia 6 marca 2018 r. – Prawo przedsiębiorców, mogą dokonywać zgłoszeń, o których mowa w art. 36 ust. 1 i 11, lub zmiany danych wykazanych w tych zgłoszeniach, z zastrzeżeniem art. 36 ust. 14, na podstawie ustawy z dnia 6 marca 2018 r. o Centralnej Ewidencji i Informacji o Działalności Gospodarczej i Punkcie Informacji dla Przedsiębiorcy. 2. Za dzień dokonania zgłoszeń, o których mowa w art. 36 ust. 1 i 11, lub zmiany danych wykazanych w tych zgłoszeniach uważa się dzień złożenia wniosku o wpis do Centralnej Ewidencji i Informacji o Działalności Gospodarczej wraz z żądaniem dokonania tych zgłoszeń lub zmiany danych wykazanych w tych zgłoszeniach. 2. Za dzień dokonania zgłoszeń, o których mowa w art. 36 ust. 1 i 11, lub zmiany danych wykazanych w tych zgłoszeniach uważa się dzień złożenia wniosku o wpis do Centralnej Ewidencji i Informacji o Działalności Gospodarczej lub wniosku o publikację informacji o spółce cywilnej w tej ewidencji wraz z żądaniem dokonania tych zgłoszeń lub zmiany danych wykazanych w tych zgłoszeniach."
+
+[[jednostka]]
+jednostka = "art. 41 ust. 6a"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "b4b3da1991fe0efecbb95c315fae0e0302ecc0c0eefffecc5a97e2e4243d7b1e"
+tresc = "6a. Nie koryguje się danych podanych w imiennym raporcie miesięcznym\nw przypadku stwierdzenia przez płatnika składek we własnym zakresie lub przez\nZakład różnicy w podstawie wymiaru składek w wysokości nieprzekraczającej\n2,20 zł, z zastrzeżeniem ust. 6b."
+
+[[jednostka]]
+jednostka = "art. 41 ust. 7a"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "b0863875915ca941762865dffd83281a098cd7d0811d7eb6ffb8f868af071c92"
+tresc = "7a. Płatnik składek jest obowiązany złożyć imienny raport miesięczny\nkorygujący, o którym mowa w ust. 6, w terminie 7 dni od dnia stwierdzenia\nnieprawidłowości we własnym zakresie lub otrzymania zawiadomienia o stwierdzeniu\nnieprawidłowości przez Zakład, z zastrzeżeniem ust. 7b i art. 48d."
+
+[[jednostka]]
+jednostka = "art. 41 ust. 7b pkt 1"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+do = 2026-10-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "cab9495c6d28db3a98bed39de28419179c1b465beae198ffbaab5c74b86ea12c"
+tresc = "1)\n\ndecyzji – imienny raport miesięczny korygujący powinien być złożony nie\npóźniej niż w terminie 7 dni od uprawomocnienia się decyzji;"
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "ff2aba7bb08d8b74902a0212cc2bd0c8704f3d573f061a14181bcb5c92cd40f7"
+tresc = "1) decyzji – imienny raport miesięczny korygujący powinien być złożony niepóźniej niż w terminie 7 dni od uprawomocnienia się decyzji;"
+
+[[jednostka]]
+jednostka = "art. 41 ust. 7b pkt 2"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+do = 2026-10-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "21c760a53e3ad41258f1baafe7db945d367806446998c2ac3456511aaa6b77f8"
+tresc = "2)\n\nkontroli – imienny raport miesięczny korygujący powinien być złożony nie\npóźniej niż w terminie 30 dni od dnia otrzymania protokołu kontroli albo\notrzymania aneksu do protokołu kontroli lub informacji o sposobie rozpatrzenia\nzastrzeżeń, z uwzględnieniem art. 48d."
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "1a27468890b4fe36f3f85c1354ce3cafe56f2fe3401667d2cb0ef1e0fdb2c885"
+tresc = "2) kontroli – imienny raport miesięczny korygujący powinien być złożony niepóźniej niż w terminie 30 dni od dnia otrzymania protokołu kontroli albo otrzymania aneksu do protokołu kontroli lub informacji o sposobie rozpatrzenia zastrzeżeń, z uwzględnieniem art. 48d."
+
+[[jednostka]]
+jednostka = "art. 41 ust. 8"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "4edd95d042c22a297feb175936586477dce4ae15cc0ddd79f620732d880684a7"
+tresc = "8. Informacje zawarte w raportach, o których mowa w ust. 1–6, płatnik składek\n\nprzekazuje ubezpieczonemu w podziale na poszczególne miesiące, za rok ubiegły\nw terminie do dnia 28 lutego roku następnego, na piśmie lub za zgodą ubezpieczonego\n– w formie dokumentu elektronicznego – w celu ich weryfikacji."
+
+[[jednostka]]
+jednostka = "art. 43 ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "aa3e01ba2a8ecaf0eef9e46af6a793fb979bcc549afe4eb1c1b938a81fb5ddb7"
+tresc = "1. Płatnicy składek, z zastrzeżeniem ust. 5a–5d, są zobowiązani do\nzłożenia druku – zgłoszenie płatnika składek w Zakładzie w terminie 7 dni od:\n1)\n\ndaty zatrudnienia pierwszego pracownika lub powstania stosunku prawnego\nuzasadniającego objęcie ubezpieczeniami emerytalnym i rentowymi pierwszej\nosoby;\n\n2)\n\ndaty powstania obowiązku ubezpieczeń emerytalnego i rentowych dla\nubezpieczonych wyłącznie zobowiązanych do płacenia składek na własne\nubezpieczenia, albo na ubezpieczenia osób z nimi współpracujących."
+
+[[jednostka]]
+jednostka = "art. 44 ust. 1"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "1bec17583e5ae02e6575c9a16181b519348ce761bf5b036d05492aaea88b7f45"
+tresc = "1. O zmianach danych wykazanych w zgłoszeniu, o którym mowa\nw art. 43, płatnik składek zawiadamia wskazaną przez Zakład jednostkę organizacyjną\nZakładu, w terminie 7 dni od zaistnienia zmian, stwierdzenia nieprawidłowości we\nwłasnym zakresie lub otrzymania zawiadomienia o stwierdzeniu nieprawidłowości\nprzez Zakład. Zawiadomienia należy dokonać w formie dokumentu pisemnego\nwedług ustalonego wzoru albo w formie wydruku z oprogramowania, o którym mowa\nw art. 47a ust. 1."
 
 [[jednostka]]
 jednostka = "art. 47 ust. 1"
@@ -298,6 +614,42 @@ eli_tekstu = "DU/2026/1474"
 stan_prawny = 2026-10-04
 sha256 = "a2a3c117aa5fdc6f1b06b058bcd5a753f90fb9d493d0d66b9466776d63b1c0ba"
 tresc = "4) do 20 dnia następnego miesiąca – dla pozostałych płatników składek."
+
+[[jednostka]]
+jednostka = "art. 47 ust. 3c"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+do = 2026-10-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "2507038ea9490b730471a6429974b32b8c65a6514bc26dab17cd914a9f402655"
+tresc = "3c. Kopie deklaracji rozliczeniowych i imiennych raportów miesięcznych oraz\ndokumentów korygujących te dokumenty płatnik składek jest zobowiązany\nprzechowywać przez okres 5 lat od dnia ich przekazania do wskazanej przez Zakład\njednostki\n\norganizacyjnej\n\nZakładu,\n\nw formie\n\ndokumentu\n\npisemnego\n\nlub\n\ni Fundusz\n\nGwarantowanych\n\nelektronicznego."
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "c18467f94688b369c37e4b210cdb9b1304057e038c7d08dde4cf5f509298a90b"
+tresc = "3c. Kopie deklaracji rozliczeniowych i imiennych raportów miesięcznych oraz dokumentów korygujących te dokumenty płatnik składek jest zobowiązany przechowywać przez okres 5 lat od dnia ich przekazania do wskazanej przez Zakład jednostki organizacyjnej Zakładu, w formie dokumentu pisemnego lub elektronicznego."
+
+[[jednostka]]
+jednostka = "art. 47a ust. 2"
+
+[[jednostka.wersja]]
+od = 2024-04-03
+do = 2026-10-03
+eli_tekstu = "DU/2024/497"
+stan_prawny = 2024-04-03
+sha256 = "dc5bb8b78b448170b46a22d3f0d4c6751f1c37fc0adbbafbd53ebed0d50b943a"
+tresc = "2. Płatnicy składek rozliczający składki nie więcej niż za 5 osób mogą\nprzekazywać dokumenty, o których mowa w ust. 1, w formie dokumentu pisemnego\nwedług ustalonego wzoru albo w formie wydruku z oprogramowania, o którym mowa\nw ust. 1."
+
+[[jednostka.wersja]]
+od = 2026-10-04
+eli_tekstu = "DU/2026/1474"
+stan_prawny = 2026-10-04
+sha256 = "8e426ac528f11535ef68cf62277a12bb024cd801fb8091121f484b2b0ab88dac"
+tresc = "2. Płatnicy składek rozliczający składki niewięcej niż za 5 osób mogą przekazywać dokumenty, o których mowa w ust. 1, w formie dokumentu pisemnego według ustalonego wzoru albo w formie wydruku z oprogramowania, o którym mowa w ust. 1."
 
 [[jednostka]]
 jednostka = "art. 6 ust. 4"

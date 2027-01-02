@@ -1,0 +1,249 @@
+"""Reguły ulg w ordynacji: rodzaj stawki, opłata prolongacyjna i milczące umorzenie."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from typing import assert_never
+
+from eliczydlo.moduly.ordynacja.dane_odsetki import RodzajStawki
+from eliczydlo.moduly.ordynacja.dane_ulgi import (
+    DaneProlongacyjnej,
+    DaneRodzajuStawki,
+    DaneUmorzenia,
+    RodzajUlgi,
+    Ujawnienie,
+)
+from eliczydlo.moduly.ordynacja.podstawy import (
+    OP_56A_1_PKT_1,
+    OP_56A_1_PKT_2,
+    OP_56B_PKT_2,
+    OP_56BA,
+    OP_57_2,
+    OP_57_3,
+    OP_57_5,
+    OP_57_7,
+    OP_63_1,
+    OP_67A_3,
+    OP_67A_4,
+    OP_67A_5,
+    OP_67A_6,
+    OP_67A_7,
+    OP_67A_13,
+    R_3,
+    R_11_1,
+    R_11_2,
+    R_12_1,
+    R_12_2,
+)
+from eliczydlo.moduly.ordynacja.reguly_odsetki import OD
+from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie
+from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.okres import Okno, Okres, dzien_po
+from eliczydlo.silnik.podstawa import Podstawa
+from eliczydlo.silnik.rachunek import Relacja, Rachunek
+from eliczydlo.silnik.slad import Obliczenie
+from eliczydlo.silnik.wybor import Gdy, Podmiot, Wiersz, Wybor
+
+KODY_ODMOW: tuple[str, ...] = (
+    "ordynacja.brak_danych_stawki",
+    "ordynacja.oplata_lokalna",
+    "ordynacja.termin_raty_za_wczesny",
+    "ordynacja.dni_ujemne",
+)
+
+# Ujawnienia po czynnościach organu: korekta po zawiadomieniu, upoważnieniu i czynnościach oraz ujawnione w kontroli.
+_UJAWNIONE_PRZEZ_ORGAN = (
+    Ujawnienie.UJAWNIONE_W_KONTROLI,
+    Ujawnienie.KOREKTA_PO_ZAWIADOMIENIU,
+    Ujawnienie.KOREKTA_PO_UPOWAZNIENIU,
+    Ujawnienie.KOREKTA_PO_CZYNNOSCIACH,
+)
+
+
+def _brak(pole: str) -> Odmowa:
+    return Odmowa(
+        "ordynacja.brak_danych_stawki",
+        "Bez tej danej nie wiadomo, która stawka odsetek obowiązuje.",
+        "Uzupełnij pole.",
+        pole=pole,
+    )
+
+
+def _nie(r: Rachunek, powod: str, przepisy: tuple[Podstawa, ...] = ()) -> Obliczenie:
+    # Każda odmowa ulgi zapisuje `milczaco` jako fałsz, żeby ślad mówił, dlaczego nie ma załatwienia.
+    r.ustal("milczaco", "Załatwienie milcząco", False, powod, przepisy)
+    return r.wynik()
+
+
+def pierwszy_dzien_oplaty(d: DaneProlongacyjnej) -> date:
+    """Pierwszy dzień, za który liczy się opłatę prolongacyjną, zależnie od rodzaju ulgi (R § 11)."""
+    match d.rodzaj:
+        case RodzajUlgi.PODATEK:
+            return dzien_po(d.termin_pierwotny)
+        case RodzajUlgi.ZALEGLOSC:
+            return dzien_po(d.podanie)
+        case RodzajUlgi.SKLADKA:
+            # Od dnia po wniosku nie nalicza się odsetek, więc opłata zaczyna się od późniejszej z dat.
+            return dzien_po(max(d.termin_pierwotny, d.podanie))
+        case _:
+            assert_never(d.rodzaj)
+
+
+def _rodzaj(r: Rachunek, d: DaneRodzajuStawki) -> RodzajStawki:
+    if d.podatek_vat and not d.sankcja_vat:
+        if d.ujawnienie is Ujawnienie.BRAK_DEKLARACJI:
+            return RodzajStawki.PODWYZSZONA
+        if d.ujawnienie in _UJAWNIONE_PRZEZ_ORGAN:
+            if d.zanizenie is None:
+                raise _brak("zanizenie")
+            if d.nalezna is None:
+                raise _brak("nalezna")
+            zanizenie = r.dana("zanizenie", "Zaniżenie zobowiązania", d.zanizenie, Jednostka.ZL)
+            nalezna = r.dana("nalezna", "Kwota należna", d.nalezna, Jednostka.ZL)
+            udzial = r.przepis("ordynacja.podwyzszona_udzial_kwoty")
+            prog_udzialu = r.iloczyn(
+                "prog_udzialu", "Próg: 25 % kwoty należnej", nalezna, udzial, przepisy=(OP_56B_PKT_2,),
+            )
+            placa = r.przepis("rdzen.minimalne_wynagrodzenie", d.dzien_po_terminie)
+            krotnosc = r.przepis("ordynacja.podwyzszona_krotnosc_placy")
+            prog_placy = r.iloczyn(
+                "prog_placy", "Próg: pięciokrotność płacy minimalnej", placa, krotnosc, przepisy=(OP_56B_PKT_2,),
+            )
+            ponad_udzialu = r.porownaj(
+                "ponad_progu_udzialu", "Zaniżenie większe niż próg udziału", zanizenie, Relacja.WIEKSZE,
+                prog_udzialu, (OP_56B_PKT_2,),
+            )
+            ponad_placy = r.porownaj(
+                "ponad_progu_placy", "Zaniżenie większe niż próg płacy", zanizenie, Relacja.WIEKSZE,
+                prog_placy, (OP_56B_PKT_2,),
+            )
+            if ponad_udzialu and ponad_placy:
+                return RodzajStawki.PODWYZSZONA
+    if d.ujawnienie is Ujawnienie.KOREKTA_WLASNA:
+        if d.korekta is None:
+            raise _brak("korekta")
+        if d.termin_deklaracji is None:
+            raise _brak("termin_deklaracji")
+        # Termin z DU/2025/111 obowiązuje w dniu zapłaty, nawet gdy deklaracja miała termin przed początkiem danych.
+        korekta_w_terminie = r.porownaj_dni(
+            "korekta_w_terminie", "Korekta w 6 miesięcy od terminu deklaracji", d.korekta, Relacja.NIE_WIEKSZE,
+            r.termin("ordynacja.obnizona_korekta", d.termin_deklaracji, wersja_na=r.dzien).dzien,
+            (OP_56A_1_PKT_1,),
+        )
+        zaplata_w_terminie = r.porownaj_dni(
+            "zaplata_w_terminie", "Zapłata w 7 dni od korekty", d.zaplata, Relacja.NIE_WIEKSZE,
+            r.termin("ordynacja.obnizona_zaplata", d.korekta, wersja_na=r.dzien).dzien,
+            (OP_56A_1_PKT_2,),
+        )
+        if korekta_w_terminie and zaplata_w_terminie:
+            return RodzajStawki.OBNIZONA
+    return RodzajStawki.PODSTAWOWA
+
+
+def _podstawy_rodzaju(rodzaj: RodzajStawki) -> tuple[Podstawa, ...]:
+    match rodzaj:
+        case RodzajStawki.PODSTAWOWA:
+            return ()
+        case RodzajStawki.OBNIZONA:
+            return (OP_56A_1_PKT_1, OP_56A_1_PKT_2)
+        case RodzajStawki.PODWYZSZONA:
+            return (OP_56B_PKT_2, OP_56BA)
+        case _:
+            assert_never(rodzaj)
+
+
+def rodzaj_stawki(r: Rachunek, d: DaneRodzajuStawki) -> Obliczenie:
+    rodzaj = _rodzaj(r, d)
+    r.ustal("rodzaj", "Rodzaj stawki odsetek", rodzaj.name, f"Stawka {rodzaj.name.lower()}.", _podstawy_rodzaju(rodzaj))
+    return r.wynik()
+
+
+def oplata_prolongacyjna(r: Rachunek, d: DaneProlongacyjnej) -> Obliczenie:
+    if d.kleska_albo_wypadek_losowy:
+        oplata = r.zero("oplata", "Opłata prolongacyjna", "klęska żywiołowa albo wypadek losowy", (OP_57_5,))
+        return r.wynik(oplata)
+    if not d.podatek_panstwowy:
+        raise Odmowa(
+            "ordynacja.oplata_lokalna",
+            "Opłatę od podatku lokalnego ustala uchwała gminy.",
+            "Przepisz kwotę z decyzji.",
+            pole="podatek_panstwowy",
+            przepisy=(OP_57_7,),
+        )
+    pierwszy = pierwszy_dzien_oplaty(d)
+    if d.termin_raty < pierwszy:
+        raise Odmowa(
+            "ordynacja.termin_raty_za_wczesny",
+            "Termin raty jest przed początkiem ulgi.",
+            "Popraw termin raty albo dzień wniosku.",
+            pole="termin_raty",
+            przepisy=(R_11_1, R_11_2),
+        )
+    kwota = r.dana("kwota", "Należność główna raty", d.kwota, Jednostka.ZL)
+    dni = r.dni("dni_oplaty", "Dni od pierwszego dnia do terminu raty", Okres(pierwszy, d.termin_raty), (R_12_2,))
+    # Stawka opłaty to obniżona stawka odsetek z dnia decyzji, bo wzór czyta się w dniu wydania decyzji.
+    stawka_odsetek = r.przepis("rdzen.stawka_odsetek_zwloki")
+    udzial = r.przepis("ordynacja.stawka_obnizona_udzial")
+    stawka = r.iloczyn("stawka", "Stawka opłaty prolongacyjnej", stawka_odsetek, udzial, przepisy=(OP_57_2, OP_57_3))
+    licznik = r.iloczyn("licznik", "Kwota, dni i stawka", kwota, dni, stawka, przepisy=(R_3, R_12_1))
+    dni_roku = r.przepis("rdzen.dni_roku_odsetek")
+    surowa = r.iloraz("oplata_surowa", "Opłata przed zaokrągleniem", licznik, dni_roku, przepisy=(R_3,))
+    oplata = r.zaokraglij("oplata", "Opłata zaokrąglona do złotych", surowa, Zaokraglenie.ZLOTY_OD_50_GR, (OP_63_1,))
+    return r.wynik(oplata)
+
+
+def milczace_umorzenie(r: Rachunek, d: DaneUmorzenia) -> Obliczenie:
+    if d.dni_zawieszenia < 0:
+        raise Odmowa(
+            "ordynacja.dni_ujemne",
+            "Liczba dni nie może być ujemna.",
+            "Wpisz 0 albo więcej.",
+            pole="dni_zawieszenia",
+        )
+    if not r.obowiazuje("ordynacja.milczace_okres", d.rok_podatkowy_od, jako="nowe_zasady"):
+        return _nie(r, "Rok podatkowy zaczyna się przed wejściem w życie nowych zasad.")
+    limit = r.przepis("rdzen.minimalne_wynagrodzenie", d.wniosek)
+    kwota = r.dana("kwota_w_roku", "Kwota umorzenia w roku podatkowym", d.kwota_w_roku, Jednostka.ZL)
+    if not r.porownaj("w_limicie", "Kwota w roku nie większa niż płaca minimalna", kwota, Relacja.NIE_WIEKSZE, limit, (OP_67A_4,)):
+        return _nie(r, "Kwota objęta wnioskami w roku przekracza płacę minimalną.", (OP_67A_4,))
+    if d.wezwanie or d.odmowa_zgody or d.stan_nadzwyczajny:
+        return _nie(r, "Wezwanie, odmowa zgody albo stan nadzwyczajny wyłącza milczące załatwienie.", (OP_67A_5,))
+    zawieszenie = r.dana("dni_zawieszenia", "Dni zawieszenia postępowania", Decimal(d.dni_zawieszenia), Jednostka.DNI)
+    poczatek = r.przesun("poczatek_biegu", "Początek biegu terminu", d.wniosek, zawieszenie, (OP_67A_6,))
+    koniec = r.termin("ordynacja.milczace_umorzenie", poczatek, jako="koniec", wersja_na=d.wniosek).dzien
+    if d.rozstrzygnieto is not None and r.porownaj_dni(
+        "rozstrzygnieto", "Decyzja albo postanowienie nie później niż koniec terminu", d.rozstrzygnieto,
+        Relacja.NIE_WIEKSZE, koniec, (OP_67A_3,),
+    ):
+        return _nie(r, "Sprawa została rozstrzygnięta przed końcem terminu.", (OP_67A_3,))
+    r.ustal("milczaco", "Załatwienie milcząco", True, "Termin minął bez rozstrzygnięcia.", (OP_67A_3,))
+    r.ustal("zalatwiono", "Dzień milczącego załatwienia", dzien_po(koniec), "Dzień po końcu terminu.", (OP_67A_7,))
+    skutek = r.przepis("ordynacja.milczace_skutek")
+    r.przesun("ostateczne", "Skutek decyzji ostatecznej", koniec, skutek, (OP_67A_13,))
+    return r.wynik()
+
+
+RODZAJ_STAWKI = Wybor(
+    klucz="ordynacja.rodzaj_stawki",
+    od=OD,
+    wiersze=(Wiersz(gdy=Gdy(), regula=rodzaj_stawki, okno=Okno(OD, None)),),
+    dotyczy=(Podmiot.FIRMA, Podmiot.WSPOLNIK),
+)
+
+OPLATA_PROLONGACYJNA = Wybor(
+    klucz="ordynacja.oplata_prolongacyjna",
+    od=OD,
+    wiersze=(Wiersz(gdy=Gdy(), regula=oplata_prolongacyjna, okno=Okno(OD, None)),),
+    dotyczy=(Podmiot.FIRMA, Podmiot.WSPOLNIK),
+)
+
+# Milczące umorzenie wchodzi od 1.01.2027 (DU/2026/875 art. 6), więc przed tą datą wybór daje odmowę brak reguły.
+MILCZACE_UMORZENIE = Wybor(
+    klucz="ordynacja.milczace_umorzenie",
+    od=date(2027, 1, 1),
+    wiersze=(Wiersz(gdy=Gdy(), regula=milczace_umorzenie, okno=Okno(date(2027, 1, 1), None)),),
+    dotyczy=(Podmiot.FIRMA, Podmiot.WSPOLNIK),
+)
+
+WYBORY = (RODZAJ_STAWKI, OPLATA_PROLONGACYJNA, MILCZACE_UMORZENIE)

@@ -47,17 +47,20 @@ from eliczydlo.moduly.rdzen import (
     przepisy,
     usluga_kody,
     usluga_kontrahent,
+    usluga_firma,
     usluga_kurs,
     usluga_osoby,
     usluga_qr,
     usluga_udzialy_podatek,
     usluga_wersja,
+    usluga_wplata_podatku,
     usluga_wycena,
     usluga_wystapienie,
     usluga_zamkniecie,
     usluga_zapisy,
     usluga_zlozenia,
 )
+from eliczydlo.moduly.rdzen.usluga_wplata_podatku import zapisz_wplate_podatku as zapisz_wplate_podatku
 from eliczydlo.moduly.rdzen.usluga_zobowiazania import zobowiazania as zobowiazania
 from eliczydlo.moduly.rdzen.usluga_kurs import (
     cofnij_kurs as cofnij_kurs,
@@ -139,9 +142,11 @@ KODY_ODMOW: tuple[str, ...] = (
     *usluga_qr.KODY_ODMOW,
     *usluga_udzialy_podatek.KODY_ODMOW,
     *usluga_wersja.KODY_ODMOW,
+    *usluga_wplata_podatku.KODY_ODMOW,
     *usluga_wycena.KODY_ODMOW,
     *usluga_zamkniecie.KODY_ODMOW,
     *usluga_wystapienie.KODY_ODMOW,
+    *usluga_firma.KODY_ODMOW,
     *usluga_zapisy.KODY_ODMOW,
     *usluga_zlozenia.KODY_ODMOW,
 )

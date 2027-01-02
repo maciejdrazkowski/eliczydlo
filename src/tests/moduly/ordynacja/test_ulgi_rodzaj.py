@@ -1,0 +1,123 @@
+"""Przykłady 2-01 do 2-16 N11-1-2 (rodzaj stawki odsetek): każdy wiersz ma test z wynikiem z przykładu."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from eliczydlo.moduly.ordynacja.dane_ulgi import DaneRodzajuStawki, Ujawnienie
+from eliczydlo.moduly.ordynacja.reguly_ulgi import RODZAJ_STAWKI
+from eliczydlo.silnik.firma import Cechy, Forma, Ksiega, Opodatkowanie, StatusVat
+from eliczydlo.silnik.licz import policz
+from eliczydlo.silnik.odmowa import Odmowa
+from tests.moduly.ordynacja.przepisy_ulgi import PrzepisyUlgi
+
+CECHY = Cechy(Forma.JDG, Ksiega.KPIR, Opodatkowanie.SKALA, StatusVat.CZYNNY)
+PRZEPISY = PrzepisyUlgi()
+DZIEN_PO_TERMINIE = date(2026, 1, 27)
+
+
+def _dane(
+    *,
+    podatek_vat: bool = True,
+    ujawnienie: Ujawnienie = Ujawnienie.BEZ_KOREKTY,
+    termin_deklaracji: date | None = date(2026, 1, 26),
+    korekta: date | None = None,
+    zaplata: date = date(2026, 1, 27),
+    zanizenie: str | None = None,
+    nalezna: str | None = None,
+    dzien_po_terminie: date = DZIEN_PO_TERMINIE,
+    sankcja_vat: bool = False,
+) -> DaneRodzajuStawki:
+    return DaneRodzajuStawki(
+        podatek_vat=podatek_vat,
+        ujawnienie=ujawnienie,
+        termin_deklaracji=termin_deklaracji,
+        korekta=korekta,
+        zaplata=zaplata,
+        zanizenie=None if zanizenie is None else Decimal(zanizenie),
+        nalezna=None if nalezna is None else Decimal(nalezna),
+        dzien_po_terminie=dzien_po_terminie,
+        sankcja_vat=sankcja_vat,
+    )
+
+
+def _rodzaj(d: DaneRodzajuStawki) -> str:
+    o = policz(RODZAJ_STAWKI, d, cechy=CECHY, na_dzien=d.zaplata, przepisy=PRZEPISY)
+    wartosc = o.ustalenie("rodzaj").wartosc
+    assert isinstance(wartosc, str)
+    return wartosc
+
+
+# Wiersze 2-01 do 2-05: korekta własna w terminie i po nim, PIT po zawiadomieniu, bez korekty.
+@pytest.mark.parametrize(
+    ("nr", "dane", "wynik"),
+    [
+        ("2-01", _dane(ujawnienie=Ujawnienie.KOREKTA_WLASNA, korekta=date(2026, 7, 27), zaplata=date(2026, 8, 3),
+                       termin_deklaracji=date(2026, 1, 26)), "OBNIZONA"),
+        ("2-02", _dane(ujawnienie=Ujawnienie.KOREKTA_WLASNA, korekta=date(2026, 7, 28), zaplata=date(2026, 7, 28),
+                       termin_deklaracji=date(2026, 1, 26)), "PODSTAWOWA"),
+        ("2-03", _dane(ujawnienie=Ujawnienie.KOREKTA_WLASNA, korekta=date(2026, 7, 27), zaplata=date(2026, 8, 4),
+                       termin_deklaracji=date(2026, 1, 26)), "PODSTAWOWA"),
+        ("2-04", _dane(podatek_vat=False, ujawnienie=Ujawnienie.KOREKTA_PO_ZAWIADOMIENIU, korekta=date(2026, 4, 1),
+                       zaplata=date(2026, 4, 1)), "PODSTAWOWA"),
+        ("2-05", _dane(ujawnienie=Ujawnienie.BEZ_KOREKTY), "PODSTAWOWA"),
+        ("2-16", _dane(ujawnienie=Ujawnienie.KOREKTA_WLASNA, korekta=date(2025, 1, 10), zaplata=date(2025, 1, 10),
+                       termin_deklaracji=date(2024, 11, 25), dzien_po_terminie=date(2024, 11, 26)), "OBNIZONA"),
+    ],
+    ids=["2-01", "2-02", "2-03", "2-04", "2-05", "2-16"],
+)
+def test_rodzaj_stawki_przyklady_korekty_i_bez_korekty(nr: str, dane: DaneRodzajuStawki, wynik: str) -> None:
+    assert _rodzaj(dane) == wynik
+
+
+# Wiersze 2-06 do 2-13: próg 25 % kwoty należnej i pięciokrotność płacy minimalnej, sankcja VAT, inny podatek.
+@pytest.mark.parametrize(
+    ("nr", "dane", "wynik"),
+    [
+        ("2-06a", _dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="24029.99", nalezna="50000"), "PODSTAWOWA"),
+        ("2-06b", _dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="24030", nalezna="50000"), "PODSTAWOWA"),
+        ("2-06c", _dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="24030.01", nalezna="50000"), "PODWYZSZONA"),
+        ("2-07a", _dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="24999.99", nalezna="100000"), "PODSTAWOWA"),
+        ("2-07b", _dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="25000", nalezna="100000"), "PODSTAWOWA"),
+        ("2-07c", _dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="25000.01", nalezna="100000"), "PODWYZSZONA"),
+        ("2-08", _dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="23500", nalezna="10000",
+                       zaplata=date(2025, 12, 30), dzien_po_terminie=date(2025, 12, 30)), "PODWYZSZONA"),
+        ("2-09", _dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="23500", nalezna="10000"), "PODSTAWOWA"),
+        ("2-10", _dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="24030.01", nalezna="50000",
+                       sankcja_vat=True), "PODSTAWOWA"),
+        ("2-11", _dane(podatek_vat=False, ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="24030.01",
+                       nalezna="50000"), "PODSTAWOWA"),
+        ("2-12", _dane(ujawnienie=Ujawnienie.BRAK_DEKLARACJI), "PODWYZSZONA"),
+        ("2-13a", _dane(ujawnienie=Ujawnienie.KOREKTA_PO_UPOWAZNIENIU, zanizenie="30000", nalezna="50000"), "PODWYZSZONA"),
+        ("2-13b", _dane(ujawnienie=Ujawnienie.KOREKTA_PO_CZYNNOSCIACH, zanizenie="30000", nalezna="50000"), "PODWYZSZONA"),
+    ],
+    ids=["2-06a", "2-06b", "2-06c", "2-07a", "2-07b", "2-07c", "2-08", "2-09", "2-10", "2-11", "2-12", "2-13a", "2-13b"],
+)
+def test_rodzaj_stawki_przyklady_podwyzszonej(nr: str, dane: DaneRodzajuStawki, wynik: str) -> None:
+    assert _rodzaj(dane) == wynik
+
+
+def test_rodzaj_stawki_2_14_ujawnione_bez_nalezne_to_brak_danych() -> None:
+    with pytest.raises(Odmowa) as blad:
+        _rodzaj(_dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="1000", nalezna=None))
+    assert blad.value.kod == "ordynacja.brak_danych_stawki"
+    assert blad.value.pole == "nalezna"
+
+
+def test_rodzaj_stawki_2_15_korekta_wlasna_bez_korekty_to_brak_danych() -> None:
+    with pytest.raises(Odmowa) as blad:
+        _rodzaj(_dane(ujawnienie=Ujawnienie.KOREKTA_WLASNA, korekta=None))
+    assert blad.value.kod == "ordynacja.brak_danych_stawki"
+    assert blad.value.pole == "korekta"
+
+
+def test_rodzaj_stawki_dzien_przed_pierwsza_placa_to_brak_wartosci() -> None:
+    # Przed 2025 rokiem nie ma płacy minimalnej w zbiorze, więc próg nie da się policzyć.
+    with pytest.raises(Odmowa) as blad:
+        _rodzaj(_dane(ujawnienie=Ujawnienie.UJAWNIONE_W_KONTROLI, zanizenie="1", nalezna="1",
+                      dzien_po_terminie=date(2024, 12, 31)))
+    assert blad.value.kod == "przepisy.brak_wartosci"
+

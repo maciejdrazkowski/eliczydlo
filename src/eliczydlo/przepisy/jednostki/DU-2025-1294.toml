@@ -2,6 +2,16 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "§ 10 ust. 1"
+
+[[jednostka.wersja]]
+od = 2025-09-26
+eli_tekstu = "DU/2025/1294"
+stan_prawny = 2025-09-26
+sha256 = "0c9555f41731d69ee3df07ffc411873f5e048f351c0f5a0a3b67d130ef685fa1"
+tresc = "1. Wykaz może nie zawierać danych, o których mowa w § 8 ust. 1 pkt 2:\n1) lit. b – w zakresie numeru dokumentu, na podstawie którego przyjęto do używania,\n2) lit. c – w zakresie rodzaju dokumentu stwierdzającego wytworzenie,\n3) lit. d – w zakresie daty wytworzenia\u0003\n– dotyczących danego środka trwałego lub danej wartości niematerialnej i prawnej wprowadzonych do wykazu przed dniem 1 stycznia 2026 r."
+
+[[jednostka]]
 jednostka = "§ 12"
 
 [[jednostka.wersja]]
@@ -30,3 +40,33 @@ eli_tekstu = "DU/2025/1294"
 stan_prawny = 2025-09-26
 sha256 = "733edbffb4825be01bc0be1bc7034dc82fa6a563fdb0aa9ec618c7685983cbca"
 tresc = "§ 6. Zapisy w ewidencji są dokonywane na podstawie dowodów, o których mowa w § 4 i § 5, najpóźniej do 20. dnia każdego miesiąca za miesiąc poprzedni."
+
+[[jednostka]]
+jednostka = "§ 8 ust. 2"
+
+[[jednostka.wersja]]
+od = 2025-09-26
+eli_tekstu = "DU/2025/1294"
+stan_prawny = 2025-09-26
+sha256 = "966591fb4578fcea961cf8422811ca4805215a3cadb9cd1a3e7601c1ef4da91a"
+tresc = "2. Za środki trwałe oraz wartości niematerialne i prawne uznaje się składniki majątkowe, o których mowa w art. 22a–22o ustawy o podatku dochodowym."
+
+[[jednostka]]
+jednostka = "§ 8 ust. 5 pkt 1"
+
+[[jednostka.wersja]]
+od = 2025-09-26
+eli_tekstu = "DU/2025/1294"
+stan_prawny = 2025-09-26
+sha256 = "84fa9dfc6330dcc2830c94a87e88da61ca53a147441cdfaa7034197105d1f20e"
+tresc = "1) budynki mieszkalne, lokale mieszkalne stanowiące odrębną nieruchomość, grunty lub prawo użytkowania wieczystego gruntu, związane z tym budynkiem lub lokalem, spółdzielcze własnościowe prawo do lokalu mieszkalnego oraz prawo do domu jednorodzinnego w spółdzielni mieszkaniowej;"
+
+[[jednostka]]
+jednostka = "§ 8 ust. 5 pkt 2"
+
+[[jednostka.wersja]]
+od = 2025-09-26
+eli_tekstu = "DU/2025/1294"
+stan_prawny = 2025-09-26
+sha256 = "2c50a8f69d79b6add31333d715a03e6cb762afabf757125b2478276692930877"
+tresc = "2) spółdzielcze prawo do lokalu użytkowego, którego wartość początkową ustala się zgodnie z art. 22g ust. 10 ustawy o podatku dochodowym."

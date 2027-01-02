@@ -1,0 +1,22 @@
+opis = "Rok 2022, przed najstarszym przepisem o sprawozdaniu: odmowa przepisy.brak_reguly."
+na_dzien = 2022-12-31
+
+[cechy]
+forma = "SPOLKA_ZOO"
+ksiega = "KSIEGI_RACHUNKOWE"
+opodatkowanie = "CIT"
+vat = "CZYNNY"
+
+[dane]
+na_liscie = true
+wylaczony = false
+
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["na_dzien"]
+podstawy = []
+
+[autor]
+sesja = "94-W5-PrzykladyA"
+dzien = 2027-01-02

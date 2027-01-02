@@ -1,0 +1,122 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 50 ust. 1 pkt 5"
+
+[[jednostka.wersja]]
+od = 2026-08-24
+eli_tekstu = "DU/2026/1328"
+stan_prawny = 2026-08-24
+sha256 = "c1ef26fac1873d5a32c715afae42c18b3b98b30e3f9eb9210f58adad344c6363"
+tresc = "5) z zakresu niniejszej ustawy:\na) posiadaczy odpadów prowadzących przetwarzanie odpadów zwolnionych z obowiązku uzyskania zezwolenia na przetwarzanie odpadów, z wyjątkiem wymienionych w art. 45 ust. 1 pkt 2 i 3,\nb) transportujących odpady,\nc) sprzedawców odpadów i pośredników w obrocie odpadami, o ile nie podlegają wpisowi do rejestru na podstawie pkt 1 i 3 lub z urzędu,\nd) prowadzących zakłady recyklingu statków,\ne) wytwórców odpadów obowiązanych do prowadzenia ewidencji odpadów, z wyłączeniem posiadaczy odpadów wymienionych w art. 51 ust. 1 pkt 1 i 2;"
+
+[[jednostka]]
+jednostka = "art. 50 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-08-24
+eli_tekstu = "DU/2026/1328"
+stan_prawny = 2026-08-24
+sha256 = "35d387eece710dff408e5cdd9e412b7e4a408a9502a544d866584a9b847ebb1e"
+tresc = "2. Przed rozpoczęciem działalności w zakresie, o którym mowa w ust. 1, podmiot jest obowiązany uzyskać wpis do rejestru."
+
+[[jednostka]]
+jednostka = "art. 51 ust. 1 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-08-24
+eli_tekstu = "DU/2026/1328"
+stan_prawny = 2026-08-24
+sha256 = "b643b8d9f575c5b8e763b47a5ce5a89114a731d1d19a7a43e0fbac11f9c485ca"
+tresc = "1) posiadacza odpadów, który uzyskał pozwolenie zintegrowane,"
+
+[[jednostka]]
+jednostka = "art. 51 ust. 1 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-08-24
+eli_tekstu = "DU/2026/1328"
+stan_prawny = 2026-08-24
+sha256 = "190d194905da2582744d64e5f1b2910b44784b7eaed01110933ff97e3b909dfa"
+tresc = "2) posiadacza odpadów, który uzyskał pozwolenie na wytwarzanie odpadów,"
+
+[[jednostka]]
+jednostka = "art. 60 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-24
+eli_tekstu = "DU/2026/1328"
+stan_prawny = 2026-08-24
+sha256 = "242ee144c9d5ea05f08c13438eed380bc0e6e321e51b4b9a47f35c2e2f5528ed"
+tresc = "1. W przypadku trwałego zaprzestania wykonywania działalności wymagającej wpisu do rejestru, podmiot jest obowiązany, w terminie 14 dni od dnia trwałego zaprzestania wykonywania tej działalności, do złożenia marszałkowi województwa wniosku o wykreślenie z rejestru przy użyciu formularza elektronicznego o wykreślenie z rejestru za pośrednictwem indywidualnego konta w Bazie danych o produktach i opakowaniach oraz o gospodarce odpadami."
+
+[[jednostka]]
+jednostka = "art. 66 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-24
+eli_tekstu = "DU/2026/1328"
+stan_prawny = 2026-08-24
+sha256 = "c3514952918e2f7e012c9ef3dd5e3fcfbe8a087fdd6c30c7cee4c7fd9c760502"
+tresc = "1. Posiadacz odpadów jest obowiązany do prowadzenia na bieżąco ich ilościowej i jakościowej ewidencji zgodnie z katalogiem odpadów określonym w przepisach wydanych na podstawie art. 4 ust. 3, zwanej dalej „ewidencją odpadów”."
+
+[[jednostka]]
+jednostka = "art. 66 ust. 4 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-08-24
+eli_tekstu = "DU/2026/1328"
+stan_prawny = 2026-08-24
+sha256 = "014b89dc3cf4bd91c5385ce1dd4f251f97d23adfb16d4c0746e2afa9dc5e0e73"
+tresc = "1) wytwórców:\na) odpadów komunalnych,\nb) odpadów w postaci pojazdów wycofanych z eksploatacji, jeżeli pojazdy te zostały przekazane do przedsiębiorcy prowadzącego stację demontażu lub przedsiębiorcy prowadzącego punkt zbierania pojazdów,\nc) będących rolnikami gospodarującymi na powierzchni użytków rolnych poniżej 75 ha, o ile nie podlegają wpisowi do rejestru na podstawie art. 51 ust. 1,\nd) odpadów budowlanych i rozbiórkowych pochodzących z robót budowlanych prowadzonych przez osoby fizyczne niebędące przedsiębiorcami;"
+
+[[jednostka]]
+jednostka = "art. 71 pkt 1"
+
+[[jednostka.wersja]]
+od = 2026-08-24
+eli_tekstu = "DU/2026/1328"
+stan_prawny = 2026-08-24
+sha256 = "3600b50d4400c9a8534dafd05a59833cbdf55d3e58ad9cfcc6423e04261cdfe8"
+tresc = "1) podmioty, które:\na) wytwarzają odpady niebezpieczne w ilości do 100 kilogramów rocznie,\nb) wytwarzają odpady inne niż niebezpieczne, niebędące odpadami komunalnymi, w ilości do 5 ton rocznie;"
+
+[[jednostka]]
+jednostka = "art. 71 pkt 2"
+
+[[jednostka.wersja]]
+od = 2026-08-24
+eli_tekstu = "DU/2026/1328"
+stan_prawny = 2026-08-24
+sha256 = "2b32e2e4f6a1da33ac55a6fbe196468092161611141644c9ea1ff12974d74c36"
+tresc = "2) transportujący odpady wykonujący wyłącznie usługę transportu odpadów;"
+
+[[jednostka]]
+jednostka = "art. 76 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-08-24
+eli_tekstu = "DU/2026/1328"
+stan_prawny = 2026-08-24
+sha256 = "a7b80c65c73e2dabe481d09a8f403c78c5830bd5085a8a19aa33d8bb5adf3d17"
+tresc = "1. Podmioty obowiązane do sporządzenia sprawozdań, o których mowa w art. 73, art. 74a i art. 75, składają je w terminie do dnia 15 marca za poprzedni rok kalendarzowy marszałkowi województwa właściwemu ze względu na:\n1) siedzibę lub miejsce zamieszkania przedsiębiorcy – w przypadku sprawozdania o produktach, opakowaniach i o gospodarowaniu odpadami z nich powstającymi oraz sprawozdania o przeprowadzonych publicznych kampaniach edukacyjnych; w przypadku braku siedziby lub miejsca zamieszkania na terytorium Rzeczypospolitej Polskiej właściwy miejscowo jest Marszałek Województwa Mazowieckiego;\n2) miejsce wytwarzania, zbierania lub przetwarzania odpadów – w przypadku sprawozdania o wytwarzanych odpadach i gospodarowaniu odpadami;\n3) miejsce prowadzenia przez przedsiębiorcę jednostki handlu detalicznego lub hurtowego, w której są oferowane torby na zakupy z tworzywa sztucznego, objęte opłatą recyklingową, o której mowa w art. 40a ustawy z dnia 13 czerwca 2013 r. o gospodarce opakowaniami i odpadami opakowaniowymi – w przypadku sprawozdania o liczbie nabytych i wydanych lekkich i pozostałych toreb na zakupy z tworzywa sztucznego;\n4) miejsce prowadzenia przez przedsiębiorcę jednostki handlu detalicznego, jednostki handlu hurtowego lub jednostki gastronomicznej, o których mowa w art. 3b ust. 1 ustawy z dnia 11 maja 2001 r. o obowiązkach przedsiębiorców w zakresie gospodarowania niektórymi odpadami oraz o opłacie produktowej, lub lokalizację urządzenia vendingowego, o którym mowa w art. 3b ust. 2 tej ustawy."
+
+[[jednostka]]
+jednostka = "art. 76 ust. 3"
+
+[[jednostka.wersja]]
+od = 2026-08-24
+eli_tekstu = "DU/2026/1328"
+stan_prawny = 2026-08-24
+sha256 = "f65139df0af9ddf4553c0a69be9c9ce11a30015641f9be61ca0237dde775eff9"
+tresc = "3. W przypadku trwałego zaprzestania wykonywania działalności przedsiębiorca sporządza i składa sprawozdania, o których mowa w art. 73, art. 74a i art. 75, w terminie 7 dni od dnia zaprzestania wykonywania tej działalności."
+
+[[jednostka]]
+jednostka = "art. 76 ust. 5"
+
+[[jednostka.wersja]]
+od = 2026-08-24
+eli_tekstu = "DU/2026/1328"
+stan_prawny = 2026-08-24
+sha256 = "4049a5f3bbc003b91ee7b3d98281d721bee4c34bcec374c128f68e448099c9f2"
+tresc = "5. Do terminu złożenia sprawozdań, o którym mowa w art. 76 ust. 1, stosuje się art. 57 § 4 i 5 ustawy z dnia 14 czerwca 1960 r. – Kodeks postępowania administracyjnego."

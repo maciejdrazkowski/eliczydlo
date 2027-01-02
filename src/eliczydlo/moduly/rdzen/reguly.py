@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Never
 
 from eliczydlo.moduly.rdzen import reguly_likwidacja, reguly_regon, reguly_reorganizacja, reguly_udzialy_podatek
-from eliczydlo.moduly.rdzen import reguly_wycena, reguly_wystapienie
+from eliczydlo.moduly.rdzen import reguly_firma, reguly_odpady, reguly_wycena, reguly_wystapienie
 from eliczydlo.silnik.wybor import Wybor
 
 WYBORY: tuple[Wybor[Never], ...] = (
@@ -17,6 +17,8 @@ WYBORY: tuple[Wybor[Never], ...] = (
     reguly_udzialy_podatek.ZBYCIE_PO_PRZEKSZTALCENIU,
     *reguly_wycena.WYBORY,
     *reguly_wystapienie.WYBORY,
+    *reguly_odpady.WYBORY,
+    *reguly_firma.WYBORY,
 )
 
 KODY_ODMOW: tuple[str, ...] = (
@@ -24,5 +26,7 @@ KODY_ODMOW: tuple[str, ...] = (
     *reguly_regon.KODY_ODMOW,
     *reguly_reorganizacja.KODY_ODMOW_REORGANIZACJI,
     *reguly_udzialy_podatek.KODY_ODMOW,
+    *reguly_odpady.KODY_ODMOW,
+    *reguly_firma.KODY_ODMOW,
     *reguly_wycena.KODY_ODMOW,
 )

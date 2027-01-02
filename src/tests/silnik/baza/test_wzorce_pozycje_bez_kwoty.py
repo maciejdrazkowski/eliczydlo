@@ -66,6 +66,13 @@ def _pozycje(conn: sqlite3.Connection, wpis_id: int, podstawa: int, podatek: int
     )
 
 
+def _oznaczenie(conn: sqlite3.Connection, wpis_id: int, kod: str) -> None:
+    conn.execute(
+        "INSERT INTO vat_wpis_oznaczenie (wpis_id, kod, utworzono) VALUES (?, ?, ?)",
+        (wpis_id, kod, CZAS),
+    )
+
+
 def _zatwierdz(conn: sqlite3.Connection, wpis_id: int) -> None:
     conn.execute("UPDATE vat_wpis SET zatwierdzono = ? WHERE id = ?", (CZAS, wpis_id))
 
@@ -98,3 +105,15 @@ def test_storno_z_nieznoszaca_kwoty_podatku_odrzucone(conn: sqlite3.Connection) 
     _pozycje(conn, storno_id, podstawa=-10000, podatek=-2000)
     with pytest.raises(sqlite3.IntegrityError, match=STORNO_NIEZGODNE):
         _zatwierdz(conn, storno_id)
+
+
+def test_storno_zapisu_z_samymi_oznaczeniami_przechodzi(conn: sqlite3.Connection) -> None:
+    # Bez pozycji z kwotą storno nie ma sumy do sprawdzenia, wystarczy że odwraca zapis.
+    wpis_id = _zapis_roboczy(conn, rodzaj_zapisu="pierwotny", koryguje_id=None)
+    _oznaczenie(conn, wpis_id, "K_20")
+    _zatwierdz(conn, wpis_id)
+    storno_id = _zapis_roboczy(conn, rodzaj_zapisu="storno", koryguje_id=wpis_id)
+    _oznaczenie(conn, storno_id, "K_20")
+    _zatwierdz(conn, storno_id)
+    (zatwierdzono,) = conn.execute("SELECT zatwierdzono FROM vat_wpis WHERE id = ?", (storno_id,)).fetchone()
+    assert zatwierdzono == CZAS

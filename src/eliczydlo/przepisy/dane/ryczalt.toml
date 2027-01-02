@@ -1,20 +1,4 @@
 [[fakt]]
-klucz = "ryczalt.zdrowotna_odliczenie_udzial"
-nazwa = "Udział składki zdrowotnej odliczany od przychodu ryczałtowca"
-jednostka = "ULAMEK"
-czytaj_na = "poczatek_roku_podatkowego"
-odnawiane = "nie"
-gdzie_szukac = "art. 11 ust. 1a ustawy o zryczałtowanym podatku dochodowym (50 % składek zdrowotnych zapłaconych w roku)"
-
-# Stary rejestr: od nieznanego początku do bez końca.
-[[fakt.wersja]]
-od = 2025-06-12
-od_rodzaj = "znany_od"
-odczytano_z = "DU/2025/843"
-wartosc = "0.5"
-podstawy = [{ eli = "DU/1998/930", jednostka = "art. 11 ust. 1a" }]
-
-[[fakt]]
 klucz = "ryczalt.skladka_zdrowotna_udzial"
 nazwa = "Udział składki zdrowotnej odliczany od przychodu ryczałtowca"
 jednostka = "ULAMEK"
@@ -359,6 +343,36 @@ wartosc = "0.10"
 podstawy = [{ eli = "DU/1998/930", jednostka = "art. 12 ust. 10" }]
 
 [[fakt]]
+klucz = "ryczalt.sankcja_krotnosc"
+nazwa = "Mnożnik stawki w sankcji z art. 17"
+jednostka = "SZTUKI"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 17 ust. 2 i 3 ustawy o zryczałtowanym podatku dochodowym: pięciokrotność stawek z art. 12"
+
+[[fakt.wersja]]
+od = 2025-06-12
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/843"
+wartosc = "5"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 17 ust. 2" }, { eli = "DU/1998/930", jednostka = "art. 17 ust. 3" }]
+
+[[fakt]]
+klucz = "ryczalt.sankcja_granica"
+nazwa = "Granica ryczałtu w sankcji z art. 17"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 17 ust. 2 ustawy o zryczałtowanym podatku dochodowym: ryczałt nie może być wyższy niż 75 % przychodu"
+
+[[fakt.wersja]]
+od = 2025-06-12
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/843"
+wartosc = "0.75"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 17 ust. 2" }]
+
+[[fakt]]
 klucz = "ryczalt.punkt4_limit"
 nazwa = "Limit przychodów dla stawki punktu 4"
 jednostka = "ZL"
@@ -637,3 +651,59 @@ odczytano_z = "DU/2025/843"
 wzor = { typ = "data_roku", lat_po = -1, miesiac = 10, dzien = 1 }
 przesuniecie = "NASTEPNY_ROBOCZY"
 podstawy = [{ eli = "DU/1998/930", jednostka = "art. 4 ust. 2" }]
+
+[[okres]]
+klucz = "ryczalt.wykaz_pelne_dane"
+nazwa = "Pełne dane dokumentów we wpisie do wykazu środków trwałych"
+gdzie_szukac = "rozporządzenie o ewidencji przychodów i wykazu (DU/2025/1294), § 10 ust. 1: pominięcie numeru dokumentu, rodzaju dokumentu wytworzenia i daty wytworzenia dotyczy tylko wpisów sprzed 1.01.2026"
+
+[[okres.wersja]]
+od = 2026-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2025/1294", jednostka = "§ 12" }
+podstawy = [{ eli = "DU/2025/1294", jednostka = "§ 10 ust. 1" }]
+
+[[fakt]]
+klucz = "ryczalt.zatory_dni"
+nazwa = "Liczba dni od dnia po terminie zapłaty, po której powstaje prawo do zmniejszenia przychodu z zatoru"
+jednostka = "DNI"
+czytaj_na = "koniec_okresu"
+odnawiane = "nie"
+gdzie_szukac = "art. 11 ust. 4 pkt 1 i 2, ust. 11 ustawy o zryczałtowanym podatku dochodowym: 90 dni od dnia upływu terminu zapłaty"
+
+[[fakt.wersja]]
+od = 2025-06-12
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/843"
+wartosc = "90"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 11 ust. 4 pkt 1" }, { eli = "DU/1998/930", jednostka = "art. 11 ust. 4 pkt 2" }, { eli = "DU/1998/930", jednostka = "art. 11 ust. 11" }]
+
+[[fakt]]
+klucz = "ryczalt.zatory_przeniesienie"
+nazwa = "Liczba lat, w których nieodliczone zmniejszenie przychodu z zatoru przechodzi na kolejne lata"
+jednostka = "LATA"
+czytaj_na = "koniec_okresu"
+odnawiane = "nie"
+gdzie_szukac = "art. 11 ust. 5 i ust. 9 ustawy o zryczałtowanym podatku dochodowym: nie dłużej niż przez trzy lata od końca roku, za który powstało prawo"
+
+[[fakt.wersja]]
+od = 2025-06-12
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/843"
+wartosc = "3"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 11 ust. 5" }, { eli = "DU/1998/930", jednostka = "art. 11 ust. 9" }]
+
+[[fakt]]
+klucz = "ryczalt.zatory_wiek_dokumentu"
+nazwa = "Liczba lat od końca roku wystawienia dokumentu, po których zator nie daje prawa do zmniejszenia przychodu"
+jednostka = "LATA"
+czytaj_na = "koniec_okresu"
+odnawiane = "nie"
+gdzie_szukac = "art. 11 ust. 10 pkt 2 ustawy o zryczałtowanym podatku dochodowym: 2 lata, licząc od końca roku kalendarzowego wystawienia faktury albo zawarcia umowy"
+
+[[fakt.wersja]]
+od = 2025-06-12
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/843"
+wartosc = "2"
+podstawy = [{ eli = "DU/1998/930", jednostka = "art. 11 ust. 10 pkt 2" }]

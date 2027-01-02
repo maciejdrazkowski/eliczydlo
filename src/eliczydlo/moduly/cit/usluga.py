@@ -3,8 +3,25 @@
 from __future__ import annotations
 
 from eliczydlo.moduly.cit.usluga_pozyczki import KODY_ODMOW as KODY_ODMOW_POZYCZKI
+from eliczydlo.moduly.cit.usluga_rok import KODY_ODMOW as KODY_ODMOW_ROK
+from eliczydlo.moduly.cit.usluga_rok import (
+    profil,
+    rok_numer,
+    rok_podatkowy,
+    sprawdz_jeden_rok_w_roku,
+    sprawdz_podatnika,
+)
 from eliczydlo.moduly.cit.usluga_uproszczenia_tp import pozyczka_uproszczona, uslugi_niskiej_wartosci
 
-KODY_ODMOW: tuple[str, ...] = (*KODY_ODMOW_POZYCZKI,)
+KODY_ODMOW: tuple[str, ...] = (*KODY_ODMOW_POZYCZKI, *KODY_ODMOW_ROK)
 
-__all__ = ["KODY_ODMOW", "pozyczka_uproszczona", "uslugi_niskiej_wartosci"]
+__all__ = [
+    "KODY_ODMOW",
+    "pozyczka_uproszczona",
+    "profil",
+    "rok_numer",
+    "rok_podatkowy",
+    "sprawdz_jeden_rok_w_roku",
+    "sprawdz_podatnika",
+    "uslugi_niskiej_wartosci",
+]

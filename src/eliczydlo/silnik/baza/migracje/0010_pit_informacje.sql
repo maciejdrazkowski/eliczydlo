@@ -11,3 +11,5 @@ CREATE TABLE informacja_pit (
   zwolnione_gr INTEGER CHECK (zwolnione_gr >= 0 AND zwolnione_gr <= przychod_gr),   -- część przychod_gr; NULL = brak odpowiedzi
   uwagi TEXT, wycofano TEXT, utworzono TEXT NOT NULL) STRICT;
 CREATE INDEX ix_informacja_pit_rok ON informacja_pit (rok, osoba_id, zrodlo);
+CREATE TRIGGER trg_informacja_pit_usun BEFORE DELETE ON informacja_pit
+BEGIN SELECT RAISE(ABORT, 'baza.zapis_nieusuwalny|Tego wpisu nie usuwa się.'); END;

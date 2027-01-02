@@ -1,0 +1,211 @@
+opis = "Jak 001, stawka obniżona do połowy: 16 375 / 365 zł, odsetki 45 zł."
+na_dzien = 2026-03-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+kwota = "10000"
+okresy = [{ od = 2026-03-01, do = 2026-03-04 }, { od = 2026-03-05, do = 2026-03-31 }]
+zaplata = 2026-03-31
+rodzaj = "OBNIZONA"
+surowe_wczesniej = "0"
+odsetki_wczesniej = "0"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56 § 1"
+cytat = "Stawka odsetek za zwłokę jest równa sumie 200 % podstawowej stopy oprocentowania kredytu lombardowego"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56c"
+cytat = "ulegają obniżeniu lub podwyższeniu w stopniu odpowiadającym obniżeniu lub podwyższeniu podstawowej stopy oprocentowania kredytu lombardowego, począwszy od dnia, w którym stopa ta uległa zmianie"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56a § 1"
+cytat = "Obniżoną stawkę odsetek za zwłokę w wysokości 50 % stawki odsetek za zwłokę stosuje się"
+
+[[podstawa]]
+eli = "DU/2005/1373"
+jednostka = "§ 2 ust. 1"
+cytat = "Odsetki za zwłokę są naliczane według wzoru"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 54 § 1 pkt 5"
+cytat = "jeżeli wysokość odsetek nie przekraczałaby trzykrotności wartości opłaty pobieranej przez operatora"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 53 § 4"
+cytat = "Odsetki za zwłokę naliczane są od dnia następującego po dniu upływu terminu płatności podatku"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące mniej niż 50 groszy pomija się, a końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+
+[[fakt]]
+id = "w2025_12"
+klucz = "rdzen.stawka_odsetek_zwloki"
+wartosc = "0.11"
+dzien = 2025-12-04
+podstawy = [1, 2]
+
+[[fakt]]
+id = "w2026_03"
+klucz = "rdzen.stawka_odsetek_zwloki"
+wartosc = "0.105"
+dzien = 2026-03-05
+podstawy = [1, 2]
+
+[[fakt]]
+id = "udzial_obniz"
+klucz = "ordynacja.stawka_obnizona_udzial"
+wartosc = "0.5"
+podstawy = [3]
+
+[[fakt]]
+id = "dni_roku"
+klucz = "rdzen.dni_roku_odsetek"
+wartosc = "365"
+podstawy = [4]
+
+[[fakt]]
+id = "oplata"
+klucz = "ordynacja.oplata_za_polecenie"
+wartosc = "2.90"
+podstawy = [5]
+
+[[fakt]]
+id = "krotnosc"
+klucz = "ordynacja.odsetki_krotnosc_oplaty"
+wartosc = "3"
+podstawy = [5]
+
+[[rachunek]]
+krok = "dni@2026-03-01"
+dzialanie = "dni"
+z = ["dane.okresy.0.od", "dane.okresy.0.do"]
+wynik = "4"
+podstawy = []
+
+[[rachunek]]
+krok = "stawka@2026-03-01"
+dzialanie = "iloczyn"
+z = ["fakt.w2025_12", "fakt.udzial_obniz"]
+wynik = "0.055"
+podstawy = [3]
+
+[[rachunek]]
+krok = "licznik@2026-03-01"
+dzialanie = "iloczyn"
+z = ["dane.kwota", "krok.stawka@2026-03-01", "krok.dni@2026-03-01"]
+wynik = "2200.000"
+podstawy = [4]
+
+[[rachunek]]
+krok = "dni@2026-03-05"
+dzialanie = "dni"
+z = ["dane.okresy.1.od", "dane.okresy.1.do"]
+wynik = "27"
+podstawy = []
+
+[[rachunek]]
+krok = "stawka@2026-03-05"
+dzialanie = "iloczyn"
+z = ["fakt.w2026_03", "fakt.udzial_obniz"]
+wynik = "0.0525"
+podstawy = [3]
+
+[[rachunek]]
+krok = "licznik@2026-03-05"
+dzialanie = "iloczyn"
+z = ["dane.kwota", "krok.stawka@2026-03-05", "krok.dni@2026-03-05"]
+wynik = "14175.0000"
+podstawy = [4]
+
+[[rachunek]]
+krok = "licznik"
+dzialanie = "suma"
+z = ["krok.licznik@2026-03-01", "krok.licznik@2026-03-05"]
+wynik = "16375.0000"
+podstawy = [4]
+
+[[rachunek]]
+krok = "odsetki_okresu"
+dzialanie = "iloraz"
+z = ["krok.licznik", "fakt.dni_roku"]
+wynik = "44.86301369863013698630136986"
+podstawy = [4]
+
+[[rachunek]]
+krok = "odsetki_surowe"
+dzialanie = "suma"
+z = ["krok.odsetki_okresu", "dane.surowe_wczesniej"]
+wynik = "44.86301369863013698630136986"
+podstawy = [6]
+
+[[rachunek]]
+krok = "prog"
+dzialanie = "iloczyn"
+z = ["fakt.oplata", "fakt.krotnosc"]
+wynik = "8.70"
+podstawy = [5]
+
+[[rachunek]]
+krok = "w_progu"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.odsetki_surowe", "krok.prog"]
+wynik = false
+podstawy = [5]
+
+[[rachunek]]
+krok = "odsetki_naliczone"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.odsetki_surowe"]
+wynik = "45"
+podstawy = [7]
+
+[[rachunek]]
+krok = "odsetki_po_wplatach"
+dzialanie = "roznica"
+z = ["krok.odsetki_naliczone", "dane.odsetki_wczesniej"]
+wynik = "45"
+podstawy = []
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = []
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "odsetki"
+dzialanie = "wieksza"
+z = ["krok.odsetki_po_wplatach", "krok.zero"]
+wynik = "45"
+podstawy = []
+
+[wynik]
+odsetki_surowe = "44.86301369863013698630136986"
+odsetki_naliczone = "45"
+odsetki = "45"
+
+[ustalenia]
+w_progu = false
+
+[[pominiete]]
+pole = "zaplata"
+powod = "termin zapłaty i zdarzenia z usługi; reguła czyta tylko odcinki okresów"
+podstawy = []
+
+[autor]
+sesja = "94-W5-PrzykladyA"
+dzien = 2027-01-02

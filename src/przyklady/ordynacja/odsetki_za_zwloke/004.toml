@@ -1,0 +1,146 @@
+opis = "Zaległość 1 058,49 zł: odsetki poniżej progu, nie nalicza się."
+na_dzien = 2025-11-05
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+kwota = "1058.49"
+okresy = [{ od = 2025-10-12, do = 2025-11-05 }]
+zaplata = 2025-11-05
+rodzaj = "PODSTAWOWA"
+surowe_wczesniej = "0"
+odsetki_wczesniej = "0"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56 § 1"
+cytat = "Stawka odsetek za zwłokę jest równa sumie 200 % podstawowej stopy oprocentowania kredytu lombardowego"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56c"
+cytat = "ulegają obniżeniu lub podwyższeniu w stopniu odpowiadającym obniżeniu lub podwyższeniu podstawowej stopy oprocentowania kredytu lombardowego, począwszy od dnia, w którym stopa ta uległa zmianie"
+
+[[podstawa]]
+eli = "DU/2005/1373"
+jednostka = "§ 2 ust. 1"
+cytat = "Odsetki za zwłokę są naliczane według wzoru"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 54 § 1 pkt 5"
+cytat = "jeżeli wysokość odsetek nie przekraczałaby trzykrotności wartości opłaty pobieranej przez operatora"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 53 § 4"
+cytat = "Odsetki za zwłokę naliczane są od dnia następującego po dniu upływu terminu płatności podatku"
+
+[[fakt]]
+id = "w2025_10"
+klucz = "rdzen.stawka_odsetek_zwloki"
+wartosc = "0.12"
+dzien = 2025-10-09
+podstawy = [1, 2]
+
+[[fakt]]
+id = "dni_roku"
+klucz = "rdzen.dni_roku_odsetek"
+wartosc = "365"
+podstawy = [3]
+
+[[fakt]]
+id = "oplata"
+klucz = "ordynacja.oplata_za_polecenie"
+wartosc = "2.90"
+podstawy = [4]
+
+[[fakt]]
+id = "krotnosc"
+klucz = "ordynacja.odsetki_krotnosc_oplaty"
+wartosc = "3"
+podstawy = [4]
+
+[[rachunek]]
+krok = "dni@2025-10-12"
+dzialanie = "dni"
+z = ["dane.okresy.0.od", "dane.okresy.0.do"]
+wynik = "25"
+podstawy = []
+
+[[rachunek]]
+krok = "licznik@2025-10-12"
+dzialanie = "iloczyn"
+z = ["dane.kwota", "fakt.w2025_10", "krok.dni@2025-10-12"]
+wynik = "3175.4700"
+podstawy = [3]
+
+[[rachunek]]
+krok = "licznik"
+dzialanie = "suma"
+z = ["krok.licznik@2025-10-12"]
+wynik = "3175.4700"
+podstawy = [3]
+
+[[rachunek]]
+krok = "odsetki_okresu"
+dzialanie = "iloraz"
+z = ["krok.licznik", "fakt.dni_roku"]
+wynik = "8.699917808219178082191780822"
+podstawy = [3]
+
+[[rachunek]]
+krok = "odsetki_surowe"
+dzialanie = "suma"
+z = ["krok.odsetki_okresu", "dane.surowe_wczesniej"]
+wynik = "8.699917808219178082191780822"
+podstawy = [5]
+
+[[rachunek]]
+krok = "prog"
+dzialanie = "iloczyn"
+z = ["fakt.oplata", "fakt.krotnosc"]
+wynik = "8.70"
+podstawy = [4]
+
+[[rachunek]]
+krok = "w_progu"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.odsetki_surowe", "krok.prog"]
+wynik = true
+podstawy = [4]
+
+[[rachunek]]
+krok = "odsetki_naliczone"
+dzialanie = "zero"
+z = ["krok.odsetki_surowe", "krok.prog"]
+wynik = "0"
+podstawy = [4]
+
+[[rachunek]]
+krok = "odsetki"
+dzialanie = "zero"
+z = ["krok.odsetki_surowe", "krok.prog"]
+wynik = "0"
+podstawy = [4]
+
+[wynik]
+odsetki_surowe = "8.699917808219178082191780822"
+odsetki_naliczone = "0"
+odsetki = "0"
+
+[ustalenia]
+w_progu = true
+
+[[pominiete]]
+pole = "zaplata"
+powod = "termin zapłaty i zdarzenia z usługi; reguła czyta tylko odcinki okresów"
+podstawy = []
+
+[autor]
+sesja = "94-W5-PrzykladyA"
+dzien = 2027-01-02

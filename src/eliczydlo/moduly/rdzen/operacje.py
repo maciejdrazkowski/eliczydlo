@@ -24,14 +24,17 @@ from eliczydlo.moduly.rdzen.dane import (
     WynikSkrotow,
     WynikWysylkiKopii,
 )
+from eliczydlo.moduly.rdzen.operacje_firma import OPERACJE_FIRMY
 from eliczydlo.moduly.rdzen.operacje_haslo import OPERACJE_HASLO
 from eliczydlo.moduly.rdzen.operacje_kontrahent import OPERACJE_KONTRAHENTOW
 from eliczydlo.moduly.rdzen.operacje_kopie import OPERACJE_KOPII
 from eliczydlo.moduly.rdzen.operacje_kurs import OPERACJE_KURS
+from eliczydlo.moduly.rdzen.operacje_odpady import OPERACJE_ODPADOW
 from eliczydlo.moduly.rdzen.operacje_osoby import OPERACJE_OSOB
 from eliczydlo.moduly.rdzen.operacje_reorganizacja import OPERACJE_REORGANIZACJI
 from eliczydlo.moduly.rdzen.operacje_udzialy_podatek import OPERACJE_UDZIALOW
 from eliczydlo.moduly.rdzen.operacje_wersja import OPERACJE_WERSJI
+from eliczydlo.moduly.rdzen.operacje_wplata_podatku import OPERACJE_WPLATA_PODATKU
 from eliczydlo.moduly.rdzen.operacje_wycena import OPERACJE_WYCENA
 from eliczydlo.moduly.rdzen.operacje_wystapienie import OPERACJE_WYSTAPIENIA
 from eliczydlo.moduly.rdzen.operacje_zapisy import OPERACJE_ZAPISY
@@ -340,9 +343,12 @@ OPERACJE_RDZENIA: tuple[OperacjaRdzenia, ...] = (
 
 OPERACJE = (
     *OPERACJE_RDZENIA,
+    *OPERACJE_FIRMY,
     *OPERACJE_ZAPISY,
+    *OPERACJE_WPLATA_PODATKU,
     *OPERACJE_ZLOZENIA,
     *OPERACJE_OSOB,
+    *OPERACJE_ODPADOW,
     *OPERACJE_HASLO,
     *OPERACJE_KONTRAHENTOW,
     *OPERACJE_KOPII,

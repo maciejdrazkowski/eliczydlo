@@ -357,19 +357,88 @@ podstawy = [{ eli = "DU/1991/350", jednostka = "art. 27f ust. 3" }]
 klucz = "pit.internet_limit"
 nazwa = "Limit ulgi internetowej"
 jednostka = "ZL"
-czytaj_na = "dzien_zdarzenia"
+czytaj_na = "koniec_roku_podatkowego"
 odnawiane = "nie"
-gdzie_szukac = "art. 26 ust. 1 pkt 6a i ust. 6h ustawy o PIT"
+gdzie_szukac = "art. 26 ust. 1 pkt 6a ustawy o PIT; uchylony od 1.01.2027 przez DU/2026/1541 art. 1 pkt 1 lit. a"
 
-# Stary rejestr: od 2026-01-01 do 2027-12-31.
+# Od 2027 r. ulgi na internet nie ma. Za 2027 r. limit czyta się z 31.12.2026 r. dla podatnika, który zaczął ją w 2026 r.
 [[fakt.wersja]]
 od = 2026-04-01
-do = 2027-12-31
-koniec = "nastepna_wartosc"
+do = 2026-12-31
+koniec = "uchylony"
 od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/592"
 wartosc = "760"
-podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26 ust. 1 pkt 6a" }]
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26 ust. 1 pkt 6a" }, { eli = "DU/2026/1541", jednostka = "art. 1 pkt 1 lit. a" }]
+
+# Składki na związki zawodowe: kwota ograniczona w roku podatkowym.
+[[fakt]]
+klucz = "pit.zwiazki_limit"
+nazwa = "Limit odliczenia składek na związki zawodowe"
+jednostka = "ZL"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26 ust. 1 pkt 2c ustawy o PIT"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "840"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26 ust. 1 pkt 2c" }]
+
+# Rekompensata za litr oddanej krwi, z której liczy się darowiznę krwi.
+[[fakt]]
+klucz = "pit.krew_rekompensata"
+nazwa = "Rekompensata za litr oddanej krwi"
+jednostka = "ZL"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26 ust. 1 pkt 9 lit. c ustawy o PIT; rozporządzenie wydane na podstawie art. 11 ust. 2 ustawy o publicznej służbie krwi"
+
+[[fakt.wersja]]
+od = 2025-02-11
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/196"
+wartosc = "130"
+podstawy = [{ eli = "DU/2017/235", jednostka = "§ 3 pkt 1 lit. a" }]
+
+# Krew podwaja rekompensatę od 2027 r. Przed tym rokiem wzór nie miał mnożnika, więc jest on równy 1.
+[[fakt]]
+klucz = "pit.krew_mnoznik"
+nazwa = "Mnożnik rekompensaty za oddaną krew"
+jednostka = "SZTUKI"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26 ust. 1 pkt 9 lit. c ustawy o PIT w brzmieniu z DU/2026/1541 art. 1 pkt 1 lit. a"
+
+[[fakt.wersja]]
+od = 2026-04-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "1"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26 ust. 1 pkt 9 lit. c" }]
+
+[[fakt.wersja]]
+od = 2027-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2026/1541", jednostka = "art. 8" }
+wartosc = "2"
+podstawy = [{ eli = "DU/2026/1541", jednostka = "art. 1 pkt 1 lit. a" }]
+
+# Od 2027 r. ulgi na internet nie ma, a przepis przejściowy zachowuje ją tylko dla 2026 r. i roku następnego.
+[[okres]]
+klucz = "pit.internet_bez_ulgi"
+nazwa = "Brak ulgi na internet od 2027 r."
+gdzie_szukac = "DU/2026/1541 art. 1 pkt 1 lit. a (uchylenie art. 26 ust. 1 pkt 6a) oraz art. 5 ust. 1 i 2"
+
+[[okres.wersja]]
+od = 2027-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2026/1541", jednostka = "art. 8" }
+podstawy = [{ eli = "DU/2026/1541", jednostka = "art. 1 pkt 1" }]
 
 # Mnożnik 1 oznacza odliczenie 100 % kosztów z art. 26e ust. 7 pkt 3.
 [[fakt]]
@@ -462,10 +531,10 @@ wartosc = "3"
 podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26ea ust. 5" }]
 
 [[fakt]]
-klucz = "pit.darowizna_procent"
+klucz = "pit.darowizny_limit_udzial"
 nazwa = "Procent dochodu, do którego odlicza się darowizny"
 jednostka = "ULAMEK"
-czytaj_na = "poczatek_roku_podatkowego"
+czytaj_na = "koniec_roku_podatkowego"
 odnawiane = "nie"
 gdzie_szukac = "art. 26 ust. 1 pkt 9 i ust. 5 ustawy o PIT"
 
@@ -1624,3 +1693,223 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2026/592"
 wartosc = "2"
 podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26i ust. 10 pkt 2" }]
+
+# Ulga abolicyjna: odliczenie od podatku zapłaconego za granicą nie przekracza 1360 zł, art. 27g ust. 2.
+[[fakt]]
+klucz = "pit.ulga_abolicyjna_limit"
+nazwa = "Limit ulgi abolicyjnej, podatek zapłacony za granicą"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 27g ust. 2 ustawy o PIT (1360 zł)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "1360"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 27g ust. 2" }]
+
+# Przekazanie 1,5 % podatku należnego na rzecz organizacji pożytku publicznego, art. 45c ust. 1.
+[[fakt]]
+klucz = "pit.opp_stawka"
+nazwa = "Stawka przekazania na rzecz organizacji pożytku publicznego"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 45c ust. 1 ustawy o PIT (1,5 % podatku należnego)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "0.015"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 45c ust. 1" }]
+
+# Złe długi w PIT: nieodliczona reszta przenosi się niedłużej niż przez 3 lata od końca roku, art. 26i ust. 3 i 8.
+[[fakt]]
+klucz = "pit.zly_dlug_lata_przeniesienia"
+nazwa = "Liczba lat przeniesienia nieodliczonej reszty złego długu, PIT"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 26i ust. 3 i 8 ustawy o PIT (niedłużej niż przez 3 lata, licząc od końca roku podatkowego)"
+
+[[fakt.wersja]]
+od = 2026-01-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "3"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26i ust. 3" }, { eli = "DU/1991/350", jednostka = "art. 26i ust. 8" }]
+
+# Ulga rehabilitacyjna: 2280 zł w roku na pieluchomajtki, przewodnika, psa asystującego i samochód, art. 26 ust. 7a pkt 3a, 7, 8 i 14.
+[[fakt]]
+klucz = "pit.rehabilitacja_limit"
+nazwa = "Roczny limit wydatków z ulgi rehabilitacyjnej na jeden rodzaj"
+jednostka = "ZL"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26 ust. 7a pkt 3a, 7, 8 i 14 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "2280"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26 ust. 7a pkt 3a" }, { eli = "DU/1991/350", jednostka = "art. 26 ust. 7a pkt 7" }, { eli = "DU/1991/350", jednostka = "art. 26 ust. 7a pkt 8" }, { eli = "DU/1991/350", jednostka = "art. 26 ust. 7a pkt 14" }]
+
+# Ulga rehabilitacyjna: leki liczy się w każdym miesiącu powyżej 100 zł, art. 26 ust. 7a pkt 12.
+[[fakt]]
+klucz = "pit.leki_prog_miesieczny"
+nazwa = "Miesięczny próg wydatków na leki w ulgi rehabilitacyjnej"
+jednostka = "ZL"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 26 ust. 7a pkt 12 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2026-04-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/592"
+wartosc = "100"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 26 ust. 7a pkt 12" }]
+
+# Zaliczki uproszczone: stawka 19 % i część roku (12 miesięcy) działają od 1.01.2004 z ustawy z 2003 r. (art. 24 i 25).
+[[fakt]]
+klucz = "pit.uproszczona_stawka"
+nazwa = "Stawka zaliczki uproszczonej przy podatku liniowym"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_okresu"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2004-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2003/1956", jednostka = "art. 24" }
+wartosc = "0.19"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 44 ust. 6h" }, { eli = "DU/2003/1956", jednostka = "art. 25" }]
+
+[[fakt]]
+klucz = "pit.uproszczona_czesc_roku"
+nazwa = "Liczba miesięcy, na które dzieli się podatek przy zaliczkach uproszczonych"
+jednostka = "MIESIACE"
+czytaj_na = "koniec_okresu"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2004-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2003/1956", jednostka = "art. 24" }
+wartosc = "12"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 44 ust. 6b" }, { eli = "DU/2003/1956", jednostka = "art. 25" }]
+
+# Obniżka zaliczki uproszczonej składką zdrowotną wynosi 19 %, od 2022 r. (art. 44 ust. 6j).
+[[fakt]]
+klucz = "pit.uproszczona_obnizka"
+nazwa = "Stawka obniżki zaliczki uproszczonej składką zdrowotną"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_okresu"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2022-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2022/1265", jednostka = "art. 18 ust. 1" }
+wartosc = "0.19"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 44 ust. 6j" }, { eli = "DU/2022/1265", jednostka = "art. 18 ust. 1" }]
+
+# Limit dochodu dziecka uczącego się: 12-krotność renty, art. 6 ust. 4e ustawy o PIT.
+[[fakt]]
+klucz = "pit.renta_krotnosc"
+nazwa = "Krotność renty, do której limituje się dochód dziecka uczącego się"
+jednostka = "SZTUKI"
+czytaj_na = "koniec_okresu"
+odnawiane = "nie"
+gdzie_szukac = "art. 6 ust. 4e ustawy o PIT (12-krotność renty socjalnej)"
+
+[[fakt.wersja]]
+od = 2022-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2022/1265", jednostka = "art. 18 ust. 1" }
+wartosc = "12"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 6 ust. 4e" }]
+
+# Wiek dziecka uczącego się przy samotnym rodzicu i wspólnym rozliczeniu: 25 lat, art. 6 ust. 4c pkt 3.
+[[fakt]]
+klucz = "pit.wiek_uczacego"
+nazwa = "Wiek granicy dziecka uczącego się przy rozliczeniu rodziców"
+jednostka = "LATA"
+czytaj_na = "koniec_okresu"
+odnawiane = "nie"
+gdzie_szukac = "art. 6 ust. 4c pkt 3 ustawy o PIT (25 lat)"
+
+[[fakt.wersja]]
+od = 2022-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2022/1265", jednostka = "art. 18 ust. 1" }
+wartosc = "25"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 6 ust. 4c pkt 3" }]
+
+# IP Box: 5 % od kwalifikowanego dochodu z kwalifikowanych praw własności intelektualnej, art. 30ca ust. 1.
+[[fakt]]
+klucz = "pit.ip_box_stawka"
+nazwa = "Stawka podatku od kwalifikowanego dochodu z praw własności intelektualnej (IP Box)"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 30ca ust. 1 ustawy o PIT (5 % podstawy opodatkowania)"
+
+[[fakt.wersja]]
+od = 2019-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1991/350", jednostka = "art. 30ca ust. 1" }
+wartosc = "0.05"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30ca ust. 1" }]
+
+# IP Box: mnożnik (a + b) × 1,3 we wskaźniku nexus, art. 30ca ust. 4.
+[[fakt]]
+klucz = "pit.ip_box_mnoznik"
+nazwa = "Mnożnik kosztów a i b we wskaźniku nexus (IP Box)"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 30ca ust. 4 ustawy o PIT (wzór (a + b) × 1,3 przez a + b + c + d)"
+
+[[fakt.wersja]]
+od = 2019-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1991/350", jednostka = "art. 30ca ust. 1" }
+wartosc = "1.3"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30ca ust. 4" }]
+
+# IP Box: wskaźnik nie przekracza 1, art. 30ca ust. 6.
+[[fakt]]
+klucz = "pit.ip_box_wskaznik_max"
+nazwa = "Najwyższa wartość wskaźnika nexus (IP Box)"
+jednostka = "ULAMEK"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 30ca ust. 6 ustawy o PIT (wskaźnik większy od 1 przyjmuje się jako 1)"
+
+[[fakt.wersja]]
+od = 2019-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1991/350", jednostka = "art. 30ca ust. 1" }
+wartosc = "1"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30ca ust. 6" }]
+
+# IP Box: strata z kwalifikowanego prawa obniża dochód z tego prawa w ciągu 5 kolejnych lat, art. 30ca ust. 10.
+[[fakt]]
+klucz = "pit.ip_box_lata_straty"
+nazwa = "Liczba lat, w których strata z kwalifikowanego prawa obniża dochód tego prawa"
+jednostka = "LATA"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 30ca ust. 10 ustawy o PIT (najbliższe 5 kolejnych lat podatkowych)"
+
+[[fakt.wersja]]
+od = 2019-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/1991/350", jednostka = "art. 30ca ust. 1" }
+wartosc = "5"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 30ca ust. 10" }]

@@ -1,0 +1,167 @@
+"""Reguły pojazdu VAT (art. 86a i 90b ustawy o VAT): odliczenie z VAT-26 i korekta po zmianie przeznaczenia. Niczego nie zapisuje."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+from eliczydlo.moduly.vat.dane_pojazd import DaneKorektyPojazdu, DanePojazdu, PodstawaPelnego, Zmiana
+from eliczydlo.moduly.vat.podstawy import (
+    VAT_86A_5_1,
+    VAT_86A_12,
+    VAT_86A_13,
+    VAT_88_4,
+    VAT_90B_1,
+    VAT_90B_4,
+    VAT_90B_6,
+)
+from eliczydlo.silnik.firma import StatusVat
+from eliczydlo.silnik.kwoty import Jednostka, Zaokraglenie
+from eliczydlo.silnik.odmowa import Odmowa
+from eliczydlo.silnik.okres import Okno
+from eliczydlo.silnik.podstawa import Przepisy
+from eliczydlo.silnik.rachunek import Rachunek, Relacja
+from eliczydlo.silnik.slad import Obliczenie
+from eliczydlo.silnik.wybor import Brak, Gdy, Stan, Wiersz, Wybor
+
+# Najstarszy okres paczki N04-vat-2z4. Dane pojazdu są znane z tekstu z 2024 r., więc okres od 2025 r. jest pokryty.
+OD_POJAZDU = date(2025, 1, 1)
+KLUCZ_VAT26 = "vat.pojazd_vat26"
+KLUCZ_PROG_SRODKA = "vat.korekta_prog_srodka"
+
+KODY_ODMOW: tuple[str, ...] = (
+    "vat.pierwszy_wydatek_nieznany",
+    "vat.tylko_czynny",
+)
+
+
+def udzial_po_zmianie(zmiana: Zmiana) -> Decimal:
+    # Powrót do mieszanego użytku zabiera całe odliczenie, a firmowe i sprzedaż przywracają pełne.
+    match zmiana:
+        case Zmiana.NA_MIESZANE:
+            return Decimal(0)
+        case Zmiana.NA_FIRMOWE | Zmiana.SPRZEDAZ:
+            return Decimal(1)
+        case _:
+            raise ValueError(f"Zmiana {zmiana.name} nie ma udziału po zmianie.")
+
+
+def termin_vat26_z_jpk(termin: date, przeslanie_jpk: date | None) -> date:
+    # Termin VAT-26 nie może być późniejszy niż dzień przesłania ewidencji, więc wygrywa wcześniejsza data.
+    if przeslanie_jpk is not None and przeslanie_jpk < termin:
+        return przeslanie_jpk
+    return termin
+
+
+def termin_vat26(przepisy: Przepisy, pierwszy_wydatek: date, przeslanie_jpk: date | None) -> date:
+    return termin_vat26_z_jpk(przepisy.termin(KLUCZ_VAT26, pierwszy_wydatek, None).dzien, przeslanie_jpk)
+
+
+def odliczenie_pojazd(r: Rachunek, d: DanePojazdu) -> Obliczenie:
+    if d.podstawa is PodstawaPelnego.BRAK:
+        return r.wynik(r.przepis("vat.pojazd_odliczenie_udzial", jako="udzial"))
+    if d.podstawa is not PodstawaPelnego.EWIDENCJA:
+        # Bez ewidencji i VAT-26 odlicza się cały VAT, bo podstawa z art. 86a ust. 5 pkt 1 tego nie wymaga.
+        r.ustal("ewidencja_niewymagana", "Ewidencja przebiegu nie jest wymagana", True, "Pojazd nie wymaga ewidencji.", (VAT_86A_5_1,))
+        return r.wynik(r.dana("udzial", "Część podatku do odliczenia", Decimal(1), Jednostka.ULAMEK))
+    if d.pierwszy_wydatek is None:
+        raise Odmowa(
+            kod="vat.pierwszy_wydatek_nieznany",
+            komunikat="Nie podano dnia pierwszego wydatku na pojazd.",
+            co_dalej="Wpisz datę pierwszej faktury.",
+            pole="pierwszy_wydatek",
+            przepisy=(VAT_86A_12,),
+        )
+    termin = r.termin(KLUCZ_VAT26, d.pierwszy_wydatek, jako="termin_wydatku")
+    termin_dzien = termin_vat26_z_jpk(termin.dzien, d.przeslanie_jpk)
+    r.ustal(
+        "termin_vat26", "Termin złożenia VAT-26", termin_dzien,
+        "Wcześniejszy z terminu i dnia przesłania ewidencji.", (VAT_86A_12,),
+    )
+    if d.zlozenie_vat26 is None:
+        return r.wynik(r.przepis("vat.pojazd_odliczenie_udzial", jako="udzial"))
+    if d.zlozenie_vat26 <= termin_dzien:
+        # Złożenie w terminie daje pełne odliczenie od wydatku.
+        return r.wynik(r.dana("udzial", "Część podatku do odliczenia", Decimal(1), Jednostka.ULAMEK))
+    # Po terminie pełne odliczenie przychodzi dopiero od pierwszego dnia miesiąca złożenia (ust. 13).
+    od = date(d.zlozenie_vat26.year, d.zlozenie_vat26.month, 1)
+    r.ustal("pelne_od", "Pełne odliczenie od", od, "Pierwszy dzień miesiąca złożenia po terminie.", (VAT_86A_13,))
+    if d.dzien < od:
+        return r.wynik(r.przepis("vat.pojazd_odliczenie_udzial", jako="udzial"))
+    return r.wynik(r.dana("udzial", "Część podatku do odliczenia", Decimal(1), Jednostka.ULAMEK))
+
+
+def korekta_pojazd(r: Rachunek, d: DaneKorektyPojazdu) -> Obliczenie:
+    # Miesiąc nabycia to pierwszy, więc numer miesiąca zmiany liczy się od 1.
+    numer_int = (d.miesiac_zmiany.od.year - d.miesiac_nabycia.od.year) * 12 + (
+        d.miesiac_zmiany.od.month - d.miesiac_nabycia.od.month
+    ) + 1
+    numer = r.dana("numer_miesiaca", "Numer miesiąca zmiany", Decimal(numer_int), Jednostka.MIESIACE)
+    wartosc = r.dana("wartosc_poczatkowa", "Wartość początkowa pojazdu", d.wartosc_poczatkowa, Jednostka.ZL)
+    prog = r.przepis(KLUCZ_PROG_SRODKA)
+    ponizej = r.porownaj(
+        "wartosc_do_progu", "Wartość początkowa do 15 000 zł", wartosc, Relacja.NIE_WIEKSZE, prog, (VAT_90B_6,),
+    )
+    # Pojazd o małej wartości koryguje się tylko w ciągu 12 miesięcy, większy ma okres z art. 90b ust. 1.
+    limit = r.przepis(
+        "vat.pojazd_korekta_miesiace_tani" if ponizej else "vat.pojazd_korekta_miesiace", jako="limit_miesiecy",
+    )
+    if r.porownaj("po_limicie", "Zmiana po końcu okresu korekty", numer, Relacja.WIEKSZE, limit, (VAT_90B_1,)):
+        return r.wynik(
+            numer,
+            r.zero("korekta", "Korekta podatku", "Zmiana jest po końcu okresu korekty, więc korekty nie ma.", (VAT_90B_1,)),
+        )
+    zwieksza = d.zmiana is not Zmiana.NA_MIESZANE
+    # Przy zwiększeniu odliczenia i małej wartości mianownik to okres krótki, a przy powrocie do mieszanego użytku zostaje 60.
+    okres = r.przepis(
+        "vat.pojazd_korekta_miesiace_tani" if zwieksza and ponizej else "vat.pojazd_korekta_miesiace",
+        jako="okres_rozliczenia",
+    )
+    przed_zmiana = r.dana("miesiace_przed_zmiana", "Miesiące przed zmianą", Decimal(numer_int - 1), Jednostka.MIESIACE)
+    pozostale = r.roznica("pozostale", "Pozostałe miesiące okresu", okres, przed_zmiana, przepisy=(VAT_90B_4,))
+    udzial_przed = r.dana("udzial_przed", "Udział przed zmianą", d.udzial_przed, Jednostka.ULAMEK)
+    udzial_po = r.dana("udzial_po", "Udział po zmianie", udzial_po_zmianie(d.zmiana), Jednostka.ULAMEK)
+    roznica = r.roznica("roznica_udzialow", "Zmiana udziału", udzial_po, udzial_przed, przepisy=(VAT_90B_1,))
+    proporcja = r.dana("proporcja", "Proporcja z odliczenia", d.proporcja, Jednostka.ULAMEK)
+    podatek = r.dana("podatek", "Podatek naliczony z zakupu", d.podatek, Jednostka.ZL)
+    iloczyn = r.iloczyn("podatek_zmiany", "Podatek razem ze zmianą udziału", podatek, roznica, proporcja)
+    surowa = r.proporcja("korekta_surowa", "Korekta przed zaokrągleniem", iloczyn, pozostale, okres, (VAT_90B_1,))
+    korekta = r.zaokraglij("korekta", "Korekta podatku", surowa, Zaokraglenie.GROSZ_OD_POLOWY, (VAT_90B_1,))
+    return r.wynik(numer, pozostale, korekta)
+
+
+WYBOR_ODLICZENIE = Wybor(
+    klucz="vat.odliczenie_pojazd",
+    od=OD_POJAZDU,
+    wiersze=(
+        Wiersz(gdy=Gdy(vat=(StatusVat.CZYNNY,)), regula=odliczenie_pojazd, okno=Okno(OD_POJAZDU, None)),
+        Brak(
+            gdy=Gdy(vat=(StatusVat.ZWOLNIONY,)),
+            stan=Stan.NIE_DOTYCZY,
+            kod="vat.tylko_czynny",
+            komunikat="Ta czynność dotyczy tylko czynnego podatnika VAT.",
+            co_dalej="Sprawdź status VAT firmy na ten dzień.",
+            okno=Okno(OD_POJAZDU, None),
+            przepisy=(VAT_88_4,),
+        ),
+    ),
+)
+
+WYBOR_KOREKTA = Wybor(
+    klucz="vat.korekta_pojazd",
+    od=OD_POJAZDU,
+    wiersze=(
+        Wiersz(gdy=Gdy(vat=(StatusVat.CZYNNY,)), regula=korekta_pojazd, okno=Okno(OD_POJAZDU, None)),
+        Brak(
+            gdy=Gdy(vat=(StatusVat.ZWOLNIONY,)),
+            stan=Stan.NIE_DOTYCZY,
+            kod="vat.tylko_czynny",
+            komunikat="Ta czynność dotyczy tylko czynnego podatnika VAT.",
+            co_dalej="Sprawdź status VAT firmy na ten dzień.",
+            okno=Okno(OD_POJAZDU, None),
+            przepisy=(VAT_88_4,),
+        ),
+    ),
+)
+
+WYBORY: tuple[Wybor[DanePojazdu] | Wybor[DaneKorektyPojazdu], ...] = (WYBOR_ODLICZENIE, WYBOR_KOREKTA)

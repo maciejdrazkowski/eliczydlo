@@ -10,3 +10,53 @@ eli_tekstu = "DU/2026/1575"
 stan_prawny = 2026-11-04
 sha256 = "d84892a4bd2fa67f56428c6c989fa4054b94e4ab38ef33ae47730b5ccc897618"
 tresc = "Art. 260. Wysokość obowiązkowej składki na Fundusz Pracy określa ustawa budżetowa."
+
+[[jednostka]]
+jednostka = "art. 261"
+
+[[jednostka.wersja]]
+od = 2026-11-04
+eli_tekstu = "DU/2026/1575"
+stan_prawny = 2026-11-04
+sha256 = "5cccfd5cecc6379fb7fefa36029a1a2874df1715b5fe3836561c011c9ee75ff0"
+tresc = "Art. 261. Obowiązkowe składki na Fundusz Pracy opłaca się za osoby wymienione w art. 259 ust. 1, które nie osiągnęły wieku wynoszącego co najmniej 55 lat w przypadku kobiet i co najmniej 60 lat w przypadku mężczyzn."
+
+[[jednostka]]
+jednostka = "art. 262 ust. 1"
+
+[[jednostka.wersja]]
+od = 2026-11-04
+eli_tekstu = "DU/2026/1575"
+stan_prawny = 2026-11-04
+sha256 = "cadf4df3e5dddb14ae372dd66987444b96bb7ccd154e3c7bb7a045d8569e4b8c"
+tresc = "1. Pracodawcy nie opłacają obowiązkowych składek na Fundusz Pracy przez okres 12 miesięcy, począwszy od pierwszego miesiąca po zawarciu umowy o pracę, za osoby zatrudnione, które ukończyły 50. rok życia i w okresie 30 dni przed dniem zatrudnienia pozostawały w ewidencji bezrobotnych PUP."
+
+[[jednostka]]
+jednostka = "art. 262 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-11-04
+eli_tekstu = "DU/2026/1575"
+stan_prawny = 2026-11-04
+sha256 = "5f523652b53ad32f3d712239f493afb7a6fd23550444382bc42a7f1af30a2c8d"
+tresc = "2. Pracodawcy nie opłacają obowiązkowych składek na Fundusz Pracy przez okres 12 miesięcy, począwszy od pierwszego miesiąca po zawarciu umowy o pracę, za skierowanych przez PUP zatrudnionych bezrobotnych, którzy nie ukończyli 30. roku życia."
+
+[[jednostka]]
+jednostka = "art. 263"
+
+[[jednostka.wersja]]
+od = 2026-11-04
+eli_tekstu = "DU/2026/1575"
+stan_prawny = 2026-11-04
+sha256 = "fd8f60e3fa355242c822e05e4ea12fd426d3f9e090a079937f0f0ccb30f50bc6"
+tresc = "Art. 263. Pracodawcy nie opłacają składek na Fundusz Pracy za zatrudnionych pracowników powracających z urlopu macierzyńskiego, uzupełniającego urlopu macierzyńskiego, urlopu na warunkach urlopu macierzyńskiego, urlopu rodzicielskiego lub urlopu wychowawczego w okresie 36 miesięcy, począwszy od pierwszego miesiąca po powrocie z urlopu macierzyńskiego, uzupełniającego urlopu macierzyńskiego, urlopu na warunkach urlopu macierzyńskiego, urlopu rodzicielskiego lub urlopu wychowawczego."
+
+[[jednostka]]
+jednostka = "art. 461"
+
+[[jednostka.wersja]]
+od = 2026-11-04
+eli_tekstu = "DU/2026/1575"
+stan_prawny = 2026-11-04
+sha256 = "222da6713da86105f408ad20282afbbd816e0c253ecd50b093636cc37d8395f6"
+tresc = "Art. 461. Ustawa wchodzi w życie pierwszego dnia miesiąca następującego po upływie 14 dni od dnia ogłoszenia, z wyjątkiem:\n1) art. 392 pkt 2 lit. b oraz art. 458, które wchodzą w życie z dniem następującym po dniu ogłoszenia;\n2) art. 106, art. 128 ust. 2, art. 203 oraz art. 300 ust. 3 pkt 11, które wchodzą w życie z dniem 1 stycznia 2026 r."

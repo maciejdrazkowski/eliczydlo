@@ -10,3 +10,23 @@ eli_tekstu = "DU/2026/30"
 stan_prawny = 2025-12-31
 sha256 = "f0c0f1c00dd3e64c4726c70a67e596ff71445c18c8270cf4d86c7af24f0464e7"
 tresc = "1) zmianę wpisu w CEIDG:\na) w terminie 7 dni od dnia zmiany danych, o których mowa w art. 5 ust. 1 pkt 1, z wyjątkiem danych w zakresie numeru PESEL, pkt 2, 5–8, albo niezwłocznie, niepóźniej niż w dniu roboczym następującym po dniu zmiany danych, o których mowa w art. 5 ust. 2 pkt 18 i 19, lub\nb) w przypadku zmiany danych, o których mowa w art. 5 ust. 2 pkt 1 i 3–5\n– powstałą po dniu jego dokonania;"
+
+[[jednostka]]
+jednostka = "art. 15 ust. 1 pkt 3"
+
+[[jednostka.wersja]]
+od = 2025-12-31
+eli_tekstu = "DU/2026/30"
+stan_prawny = 2025-12-31
+sha256 = "d569775a2b1d7da5bff9822dfb8691a77438a62d13fa804e627d22ee927bcf37"
+tresc = "3) zmianę danych zawartych w żądaniach, o których mowa w art. 6 ust. 3 pkt 1 i 2, niepodlegających wpisowi do CEIDG, w terminach określonych odrębnymi przepisami."
+
+[[jednostka]]
+jednostka = "art. 6 ust. 3 pkt 2"
+
+[[jednostka.wersja]]
+od = 2025-12-31
+eli_tekstu = "DU/2026/30"
+stan_prawny = 2025-12-31
+sha256 = "eb4d68cdd8b9d8ff0196da4753926fab7ad690c4396b9d5897f9c145795f0f80"
+tresc = "2) zgłoszenia identyfikacyjnego albo aktualizacyjnego, o którym mowa w przepisach o zasadach ewidencji i identyfikacji podatników i płatników;"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -12,14 +13,19 @@ from eliczydlo.moduly.pit.dane_inwestycje import (
     DaneZwolnieniaInwestycji,
     DochodZwolniony,
     KwotyMiesiaca,
+    ListaInwestycji,
+    ListaZwolnienia,
     MiesiacInwestycji,
     PodstawaZwolnienia,
     RodzajPomocy,
+    WierszInwestycji,
+    WierszZwolnienia,
 )
 from eliczydlo.moduly.pit.reguly_inwestycje import ZWOLNIENIE_PSI, ZWOLNIENIE_SSE
 from eliczydlo.moduly.rdzen import usluga_osoby
 from eliczydlo.silnik import dziennik
 from eliczydlo.silnik.firma import Cechy
+from eliczydlo.silnik.baza.bledy import jako_odmowa
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.licz import policz
 from eliczydlo.silnik.odmowa import Odmowa
@@ -32,6 +38,14 @@ _TABELA_KWOTY = "inwestycja_kwota"
 _TABELA_POMOCY = "inwestycja_pomoc"
 # Kod ujemnej kwoty jest wspólny z ulgami, więc zapis inwestycji nie ma osobnego kodu.
 _KOD_KWOTY_UJEMNEJ = "pit.ulga_kwota_ujemna"
+
+KODY_ODMOW: tuple[str, ...] = (
+    "pit.zwolnienie_czesc_miesiaca",
+    "pit.inwestycja_zle_daty",
+    "pit.inwestycja_brak",
+    "pit.inwestycja_brak_wpisu",
+    "pit.miesiac_zly",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,7 +183,14 @@ def zapisz_kwoty_inwestycji(k: Kontekst, inwestycja_id: int, miesiac: str, dane:
     _sprawdz_kwote(dane.koszty, "koszty")
     _sprawdz_kwote(dane.podatek_zwolniony, "podatek_zwolniony")
     with transakcja(k.conn):
-        kwota_id = baza.dodaj_kwote(k.conn, inwestycja_id, miesiac, dane, k.zegar.teraz())
+        try:
+            kwota_id = baza.dodaj_kwote(k.conn, inwestycja_id, miesiac, dane, k.zegar.teraz())
+        except sqlite3.IntegrityError as blad:
+            # Wyzwalacz czynnego wpisu za ten miesiąc zwraca odmowę, a inny błąd bazy zostaje błędem.
+            odmowa = jako_odmowa(blad)
+            if odmowa is None:
+                raise
+            raise odmowa from blad
         dziennik.zapisz(k, "pit.inwestycja_kwota_zapisz", _TABELA_KWOTY, kwota_id, None, dane)
     return kwota_id
 
@@ -186,7 +207,13 @@ def zapisz_pomoc(k: Kontekst, inwestycja_id: int, rok: int, pozostalo: Decimal) 
     _wymagaj_czynnej(k, inwestycja_id)
     _sprawdz_kwote(pozostalo, "pomoc_na_poczatek_roku")
     with transakcja(k.conn):
-        pomoc_id = baza.dodaj_pomoc(k.conn, inwestycja_id, rok, pozostalo, k.zegar.teraz())
+        try:
+            pomoc_id = baza.dodaj_pomoc(k.conn, inwestycja_id, rok, pozostalo, k.zegar.teraz())
+        except sqlite3.IntegrityError as blad:
+            odmowa = jako_odmowa(blad)
+            if odmowa is None:
+                raise
+            raise odmowa from blad
         dziennik.zapisz(k, "pit.inwestycja_pomoc_zapisz", _TABELA_POMOCY, pomoc_id, None, ZapisPomocy(rok, pozostalo))
     return pomoc_id
 
@@ -198,6 +225,56 @@ def cofnij_pomoc(k: Kontekst, pomoc_id: int, powod: str) -> int:
         cofniecie_id = baza.cofnij_pomoc(k.conn, pomoc_id, powod, k.zegar.teraz())
         dziennik.zapisz(k, "pit.inwestycja_pomoc_cofnij", _TABELA_POMOCY, cofniecie_id, None, None, powod=powod)
     return cofniecie_id
+
+
+def lista_inwestycji(k: Kontekst, rok: int) -> ListaInwestycji:
+    """Czynne inwestycje z kwotami firmy i pomocą za rok. Sumy biorą tylko miesiące tego roku."""
+    wiersze: list[WierszInwestycji] = []
+    for inwestycja in baza.czynne_inwestycje(k.conn):
+        kwoty = [
+            wiersz.dane
+            for wiersz in baza.kwoty_czynne(k.conn, inwestycja.id)
+            if wiersz.miesiac.startswith(f"{rok:04d}-")
+        ]
+        wiersze.append(
+            WierszInwestycji(
+                id=inwestycja.id,
+                podstawa=inwestycja.podstawa,
+                numer=inwestycja.numer,
+                dzien_wszczecia=inwestycja.dzien_wszczecia,
+                dzien_wydania=inwestycja.dzien_wydania,
+                dzien_konca=inwestycja.dzien_konca,
+                miesiace=len(kwoty),
+                przychod=sum((kwota.przychod for kwota in kwoty), Decimal(0)),
+                koszty=sum((kwota.koszty for kwota in kwoty), Decimal(0)),
+                podatek_zwolniony=sum((kwota.podatek_zwolniony for kwota in kwoty), Decimal(0)),
+                pomoc=baza.pomoc_czynna(k.conn, inwestycja.id, rok),
+            )
+        )
+    return ListaInwestycji(wiersze=tuple(wiersze))
+
+
+def pokaz_zwolnienie(k: Kontekst, rok: int, wspolnik_id: str | None) -> ListaZwolnienia:
+    """Zwolnienie za rok dla każdej czynnej inwestycji. Miesiące to te, które weszły do zwolnienia."""
+    zwolnienia = zwolnienie_roku_inwestycji(k, Okres.rok(rok), wspolnik_id)
+    return ListaZwolnienia(wiersze=tuple(_wiersz_zwolnienia(zwolnienie) for zwolnienie in zwolnienia))
+
+
+def _wiersz_zwolnienia(zwolnienie: ZwolnienieInwestycji) -> WierszZwolnienia:
+    obliczenie = zwolnienie.obliczenie
+    miesiace = tuple(
+        kwota.klucz.removeprefix("przychod_udzialu.")
+        for kwota in obliczenie.kwoty
+        if kwota.klucz.startswith("przychod_udzialu.")
+    )
+    return WierszZwolnienia(
+        inwestycja_id=zwolnienie.inwestycja_id,
+        podstawa=zwolnienie.podstawa,
+        miesiace=", ".join(miesiace) if miesiace else "brak",
+        przychod=obliczenie.kwota("przychod").wartosc,
+        koszty=obliczenie.kwota("koszty").wartosc,
+        dochod=obliczenie.kwota("dochod_zwolniony").wartosc,
+    )
 
 
 def _dane(

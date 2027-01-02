@@ -30,6 +30,36 @@ sha256 = "3f7bcf1c5aae9a9446c1e80c42440d0d3970dad93315690aa6f4f010199054b4"
 tresc = "2. Stopę procentową składki na ubezpieczenie wypadkowe dla płatnika składek zgłaszającego do ubezpieczenia wypadkowego co najmniej 10 ubezpieczonych ustala Zakład jako iloczyn stopy procentowej składki na ubezpieczenie wypadkowe określonej dla grupy działalności, do której należy płatnik składek, i wskaźnika korygującego ustalonego dla płatnika składek, z zastrzeżeniem art. 33."
 
 [[jednostka]]
+jednostka = "art. 31 ust. 6"
+
+[[jednostka.wersja]]
+od = 2022-10-26
+eli_tekstu = "DU/2022/2189"
+stan_prawny = 2022-10-26
+sha256 = "e0224e2eb023e4af3090e539138a45f19b654650e0c7ad2fac910d5e96230db5"
+tresc = "6. Dane, o których mowa w ust. 3, płatnik składek przekazuje do dnia 31 stycznia\ndanego\n\nroku\n\nza\n\npoprzedni\n\nrok\n\nkalendarzowy\n\nw informacji\n\nzawierającej\n\nw szczególności:\n1)\n\ndane identyfikacyjne płatnika składek, określone w przepisach o systemie\nubezpieczeń społecznych;\n\n2)\n\nrodzaj działalności według PKD;\n\n3)\n\nliczbę ubezpieczonych zgłoszonych do ubezpieczenia wypadkowego;\n\n4)\n\nadres płatnika składek."
+
+[[jednostka]]
+jednostka = "art. 31 ust. 7"
+
+[[jednostka.wersja]]
+od = 2022-10-26
+eli_tekstu = "DU/2022/2189"
+stan_prawny = 2022-10-26
+sha256 = "383998c97096191fd190198bb8f5e565163e237eef48e090f2f0c34cb9c5b559"
+tresc = "7. Informację określoną w ust. 6 przekazuje płatnik składek, o którym mowa\n\nw art. 28 ust. 2, zgłoszony w Zakładzie nieprzerwanie od dnia 1 stycznia do dnia\n31 grudnia poprzedniego roku i co najmniej 1 dzień w styczniu danego roku."
+
+[[jednostka]]
+jednostka = "art. 32 ust. 1"
+
+[[jednostka.wersja]]
+od = 2022-10-26
+eli_tekstu = "DU/2022/2189"
+stan_prawny = 2022-10-26
+sha256 = "d1ffad22fef6f068bdbbcdc761535fcb09155274dbffff251ca971f9bafce733"
+tresc = "1.\n\nO wysokości\n\nstopy\n\nprocentowej\n\nskładki\n\nna\n\nubezpieczenie\n\nwypadkowe obowiązującej w danym roku składkowym Zakład zawiadamia płatnika\nskładek, o którym mowa w art. 28 ust. 2, nie później niż do dnia 20 kwietnia danego\nroku, z wyłączeniem przypadków określonych w art. 33 ust. 1 i 2."
+
+[[jednostka]]
 jednostka = "art. 9 ust. 1"
 
 [[jednostka.wersja]]

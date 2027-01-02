@@ -1,0 +1,114 @@
+opis = "5 stycznia 2027: nabywca osoba fizyczna nieprowadząca działalności przy niedostępności KSeF, który wraca tego dnia: w KSeF wolno wystawić, poza KSeF też."
+na_dzien = 2027-01-05
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+wylaczenie = "NABYWCA_OSOBA_PRYWATNA"
+wdt_nabywca_z_vat_ue = false
+dokument_kasowy = "NIE"
+stan_ksef = "NIEDOSTEPNOSC"
+ostatni_dzien = true
+sprzedaz_2024 = "0"
+wczesniej_poza_ksef = "0"
+utracone_prawo = false
+brutto = "1000"
+
+[[pominiete]]
+pole = "wdt_nabywca_z_vat_ue"
+powod = "wyłączenie inne niż samofakturowanie, do rachunku nie wchodzi"
+podstawy = []
+
+[[pominiete]]
+pole = "dokument_kasowy"
+powod = "wyłączenie kończy rachunek przed wyjątkami z art. 145n"
+podstawy = []
+
+[[pominiete]]
+pole = "sprzedaz_2024"
+powod = "wyłączenie kończy rachunek przed limitami przejściowymi"
+podstawy = []
+
+[[pominiete]]
+pole = "wczesniej_poza_ksef"
+powod = "wyłączenie kończy rachunek przed limitami przejściowymi"
+podstawy = []
+
+[[pominiete]]
+pole = "utracone_prawo"
+powod = "wyłączenie kończy rachunek przed limitami przejściowymi"
+podstawy = []
+
+[[pominiete]]
+pole = "brutto"
+powod = "wyłączenie kończy rachunek przed limitami przejściowymi"
+podstawy = []
+
+[[okres]]
+id = "obowiazek"
+klucz = "faktury.obowiazek_ksef"
+wartosc = true
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106ga ust. 1"
+cytat = "Podatnicy są obowiązani wystawiać faktury ustrukturyzowane"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106ga ust. 2 pkt 4"
+cytat = "na rzecz nabywcy towarów lub usług będącego osobą fizyczną nieprowadzącą działalności gospodarczej"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106ga ust. 4"
+cytat = "W przypadku, o którym mowa w ust. 2 pkt 1, 2 i 4, podatnicy mogą wystawiać faktury ustrukturyzowane."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106nh ust. 1"
+cytat = "W okresie trwania niedostępności Krajowego Systemu e-Faktur, o której mowa w art. 106ne ust. 4, podatnik wystawia faktury w postaci elektronicznej"
+
+[[rachunek]]
+krok = "obowiazek"
+dzialanie = "ustal"
+z = ["dane.wylaczenie"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "mozna_poza_ksef"
+dzialanie = "ustal"
+z = ["dane.wylaczenie"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "mozna_w_ksef"
+dzialanie = "ustal"
+z = ["dane.wylaczenie", "dane.stan_ksef", "dane.ostatni_dzien"]
+wynik = true
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "mozna_offline"
+dzialanie = "ustal"
+z = ["dane.wylaczenie"]
+wynik = false
+podstawy = [2]
+
+[ustalenia]
+"faktury.obowiazek_ksef" = true
+obowiazek = false
+mozna_poza_ksef = true
+mozna_w_ksef = true
+mozna_offline = false
+
+[autor]
+sesja = "132-P4-PrzykladyVat"
+dzien = 2027-01-02

@@ -104,7 +104,43 @@ RYCZ_11_3A = Podstawa("DU/1998/930", "art. 11 ust. 3a")
 RYCZ_21_3 = Podstawa("DU/1998/930", "art. 21 ust. 3")
 PIT_9_3 = Podstawa("DU/1991/350", "art. 9 ust. 3")
 
+# Wykaz środków trwałych: § 8 ust. 2 i 5 rozporządzenia o ewidencji (DU/2025/1294) oraz art. 22d PIT dla składników niskocennych.
+R_8_2 = Podstawa("DU/2025/1294", "§ 8 ust. 2")
+R_8_5_1 = Podstawa("DU/2025/1294", "§ 8 ust. 5 pkt 1")
+R_8_5_2 = Podstawa("DU/2025/1294", "§ 8 ust. 5 pkt 2")
+PIT_22D_1 = Podstawa("DU/1991/350", "art. 22d ust. 1")
+PIT_22D_2 = Podstawa("DU/1991/350", "art. 22d ust. 2")
+
+# Sankcja z art. 17: pięciokrotność stawki, granica 75 % przychodu, a przy sprzedaży rolnej bez granicy.
+# Kwoty zaokrągla się do pełnych złotych według art. 63 § 1 Ordynacji podatkowej.
+U_17_2 = Podstawa("DU/1998/930", "art. 17 ust. 2")
+U_17_3 = Podstawa("DU/1998/930", "art. 17 ust. 3")
+OP_63_1 = Podstawa("DU/1997/926", "art. 63 § 1")
+
+# Zatory płatnicze: art. 11 ust. 4 do 21 ustawy o ryczałcie. Każdy ustęp ma osobną stałą, żeby ślad wskazywał właściwy przepis.
+RYCZ_11_4 = Podstawa("DU/1998/930", "art. 11 ust. 4")
+RYCZ_11_5 = Podstawa("DU/1998/930", "art. 11 ust. 5")
+RYCZ_11_6 = Podstawa("DU/1998/930", "art. 11 ust. 6")
+RYCZ_11_7 = Podstawa("DU/1998/930", "art. 11 ust. 7")
+RYCZ_11_8 = Podstawa("DU/1998/930", "art. 11 ust. 8")
+RYCZ_11_9 = Podstawa("DU/1998/930", "art. 11 ust. 9")
+RYCZ_11_10 = Podstawa("DU/1998/930", "art. 11 ust. 10")
+RYCZ_11_11 = Podstawa("DU/1998/930", "art. 11 ust. 11")
+RYCZ_11_12 = Podstawa("DU/1998/930", "art. 11 ust. 12")
+RYCZ_11_13 = Podstawa("DU/1998/930", "art. 11 ust. 13")
+RYCZ_11_14 = Podstawa("DU/1998/930", "art. 11 ust. 14")
+RYCZ_11_15 = Podstawa("DU/1998/930", "art. 11 ust. 15")
+RYCZ_11_16 = Podstawa("DU/1998/930", "art. 11 ust. 16")
+RYCZ_11_17 = Podstawa("DU/1998/930", "art. 11 ust. 17")
+RYCZ_11_20 = Podstawa("DU/1998/930", "art. 11 ust. 20")
+RYCZ_11_21 = Podstawa("DU/1998/930", "art. 11 ust. 21")
+RYCZ_21_3F = Podstawa("DU/1998/930", "art. 21 ust. 3f")
+
 
 def odmowa_miesiace_otwarte(miesiace: tuple[Okres, ...]) -> Odmowa:
     lista = ", ".join(f"{miesiac.od.month:02d}.{miesiac.od.year}" for miesiac in miesiace)
     return Odmowa("ryczalt.miesiace_otwarte", f"Otwarte miesiące: {lista}.", "Zamknij je po kolei.", pole="rok")
+
+
+def odmowa_brak_odpowiedzi(pole: str) -> Odmowa:
+    return Odmowa("ryczalt.brak_odpowiedzi", "Bez tej odpowiedzi nie da się ustalić wyniku.", "Odpowiedz tak albo nie.", pole=pole)

@@ -61,3 +61,119 @@ class DochodZwolniony:
     przychod: Decimal
     koszty: Decimal
     dochod: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class DodajInwestycje:
+    podstawa: PodstawaZwolnienia
+    numer: str
+    dzien_wszczecia: date
+    dzien_wydania: date
+    dzien_konca: date
+    rodzaj_pomocy: RodzajPomocy
+    dzien_startu_pomocy: date | None
+    max_pomoc: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class ZmienInwestycje:
+    inwestycja_id: int
+    numer: str
+    dzien_wszczecia: date
+    dzien_wydania: date
+    dzien_konca: date
+    dzien_startu_pomocy: date | None
+    max_pomoc: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class WycofajInwestycje:
+    inwestycja_id: int
+
+
+@dataclass(frozen=True, slots=True)
+class ZapiszKwoty:
+    inwestycja_id: int
+    miesiac: str
+    przychod: Decimal
+    koszty: Decimal
+    podatek_zwolniony: Decimal
+    na_terenie_z_decyzji: bool
+    obejscie_prawa: bool
+
+
+@dataclass(frozen=True, slots=True)
+class CofnijKwoty:
+    kwota_id: int
+    powod: str
+
+
+@dataclass(frozen=True, slots=True)
+class ZapiszPomoc:
+    inwestycja_id: int
+    rok: int
+    pozostalo: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class CofnijPomoc:
+    pomoc_id: int
+    powod: str
+
+
+@dataclass(frozen=True, slots=True)
+class PokazInwestycje:
+    rok: int
+
+
+@dataclass(frozen=True, slots=True)
+class PokazZwolnienie:
+    rok: int
+    wspolnik_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class WynikInwestycji:
+    """Wynik zapisu: numer wpisu, którego dotyczy, i zdanie dla użytkownika."""
+
+    id: int
+    zdanie: str
+
+
+@dataclass(frozen=True, slots=True)
+class WierszInwestycji:
+    id: int
+    podstawa: PodstawaZwolnienia
+    numer: str
+    dzien_wszczecia: date
+    dzien_wydania: date
+    dzien_konca: date
+    # Liczba miesięcy roku z wpisanymi kwotami firmy.
+    miesiace: int
+    przychod: Decimal
+    koszty: Decimal
+    podatek_zwolniony: Decimal
+    # None: nie wpisano pomocy pozostałej na 1 stycznia tego roku.
+    pomoc: Decimal | None
+
+
+@dataclass(frozen=True, slots=True)
+class ListaInwestycji:
+    # Wynik listy niesie `wiersze`, jak każdy WynikLista.
+    wiersze: tuple[WierszInwestycji, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class WierszZwolnienia:
+    inwestycja_id: int
+    podstawa: PodstawaZwolnienia
+    # Miesiące zwolnione w roku, po przecinku, albo „brak”.
+    miesiace: str
+    przychod: Decimal
+    koszty: Decimal
+    dochod: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class ListaZwolnienia:
+    wiersze: tuple[WierszZwolnienia, ...]

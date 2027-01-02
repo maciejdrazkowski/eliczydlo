@@ -1,0 +1,31 @@
+opis = "Zapłata przed 17 grudnia 2024, gdy reguła jeszcze nie obowiązuje: odmowa przepisy.brak_reguly."
+na_dzien = 2024-12-16
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+kwota = "10000"
+okresy = [{ od = 2024-12-01, do = 2024-12-16 }]
+zaplata = 2024-12-16
+rodzaj = "PODSTAWOWA"
+surowe_wczesniej = "0"
+odsetki_wczesniej = "0"
+
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["na_dzien"]
+podstawy = []
+
+[[pominiete]]
+pole = "zaplata"
+powod = "termin zapłaty i zdarzenia z usługi; reguła czyta tylko odcinki okresów"
+podstawy = []
+
+[autor]
+sesja = "94-W5-PrzykladyA"
+dzien = 2027-01-02

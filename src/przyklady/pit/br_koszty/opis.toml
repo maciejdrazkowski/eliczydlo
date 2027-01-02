@@ -1,0 +1,33 @@
+pytanie = "Ile kosztów kwalifikowanych B+R odlicza się w roku od podstawy, z mnożnikiem 100 %, 200 % albo limitem centrum, i kiedy program odmawia? Stan liczy się na na_dzien z wydruku, czyli 31 grudnia roku podatkowego."
+dzien = "koniec_roku"
+
+[pola]
+koszty = "koszty kwalifikowane B+R w roku, każdy z rodzajem, kwotą, częścią na B+R, udziałem i wyłączeniami"
+msp = "czy firma jest mikro, mała lub średnia; brak oznacza brak odpowiedzi"
+pomoc_wykluczona = "czy pomoc publiczna wyklucza odliczenia z art. 26e ust. 3d"
+przychod_dzialalnosci = "przychód podatnika z całego źródła, potrzebny do limitu centrum"
+limit_cbr_zuzyty = "koszty centrum przyjęte wcześniej w tym roku; 0 na początku"
+
+[kwoty]
+"koszt.{id}.kwota" = "Koszt"
+"koszt.{id}.uznany" = "Koszt uznany"
+"koszt.{id}.czesc" = "Część na B+R"
+"koszt.{id}.udzial" = "Koszt po udziale"
+grupa_osobowa = "Koszty osobowe po udziale"
+grupa_zwykla = "Koszty zwykłe po udziale"
+grupa_zwykla_cbr = "Koszty zwykłe centrum po udziale"
+grupa_patent = "Koszty patentu po udziale"
+grupa_patent_cbr = "Koszty patentu centrum po udziale"
+grupa_cbr = "Budynki i usługi centrum po udziale"
+limit_cbr = "Limit kosztów centrum"
+cbr_przyjete = "Koszty centrum przyjęte"
+przyslugujace_surowe = "Odliczenie przed zaokrągleniem"
+przyslugujace = "Odliczenie od podstawy"
+dodatkowe = "Odliczenie dodatkowe centrum"
+
+[ustalenia]
+pomoc_wykluczona = "Bez wyższej ulgi centrum"
+
+[odmowy]
+"pit.br_brak_msp" = "firma jest w ulgi centrum z kosztem patentu, a nie wiadomo, czy jest mała lub średnia"
+"pit.br_koszt_tylko_cbr" = "koszt z rodzaju budynki albo usługi centrum, a firma nie miała statusu centrum"

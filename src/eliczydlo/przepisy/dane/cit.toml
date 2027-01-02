@@ -390,3 +390,35 @@ od = 2027-01-01
 od_rodzaj = "wprowadzony"
 od_podstawa = { eli = "DU/2026/1585", jednostka = "art. 4 ust. 2 pkt 1" }
 podstawy = [{ eli = "DU/1992/86", jednostka = "art. 11g ust. 1 pkt 1" }, { eli = "DU/2026/1585", jednostka = "art. 4 ust. 2 pkt 1" }]
+
+[[fakt]]
+klucz = "cit.rok_podatkowy_miesiace"
+nazwa = "Liczba miesięcy roku podatkowego, CIT"
+jednostka = "MIESIACE"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 8 ust. 1 i 2 ustawy o CIT (dwanaście kolejnych miesięcy kalendarzowych)"
+
+# Stan prawny tekstu DU/2026/554 (t.j. 18.03.2026), w którym ust. 1 i 2 mają tę treść.
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "12"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 8 ust. 1" }, { eli = "DU/1992/86", jednostka = "art. 8 ust. 2" }]
+
+[[fakt]]
+klucz = "cit.rok_po_zmianie_max_miesiecy"
+nazwa = "Najdłuższy rok podatkowy po zmianie roku, liczba miesięcy, CIT"
+jednostka = "MIESIACE"
+czytaj_na = "koniec_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 8 ust. 3 ustawy o CIT (dwadzieścia trzy kolejne miesiące kalendarzowe)"
+
+# Stan prawny tekstu DU/2026/554 (t.j. 18.03.2026), w którym ust. 3 ma tę treść.
+[[fakt.wersja]]
+od = 2026-03-18
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/554"
+wartosc = "23"
+podstawy = [{ eli = "DU/1992/86", jednostka = "art. 8 ust. 3" }]

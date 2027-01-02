@@ -636,6 +636,42 @@ odczytano_z = "DU/2025/1461"
 wartosc = "0.09"
 podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 79 ust. 1" }]
 
+# Przeciętne wynagrodzenie z IV kwartału roku poprzedniego, z którego liczy się składkę zdrowotną. Okno to rok składek, a nie rok kwartału.
+[[fakt]]
+klucz = "rdzen.przecietne_iv_kwartal"
+nazwa = "Przeciętne miesięczne wynagrodzenie z IV kwartału roku poprzedniego"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "rok_kalendarzowy"
+gdzie_szukac = "obwieszczenie Prezesa GUS w M.P. o przeciętnym miesięcznym wynagrodzeniu w sektorze przedsiębiorstw w IV kwartale roku poprzedniego (art. 5 pkt 31 ustawy o świadczeniach opieki zdrowotnej); na 2027 r. obwieszczenia jeszcze nie ma"
+
+[[fakt.wersja]]
+od = 2025-01-01
+do = 2025-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2004/2135", jednostka = "art. 5 pkt 31" }
+wartosc = "8549.18"
+podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 5 pkt 31" }]
+
+[[fakt.wersja]]
+od = 2026-01-01
+do = 2026-12-31
+koniec = "nastepna_wartosc"
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2004/2135", jednostka = "art. 5 pkt 31" }
+wartosc = "9228.64"
+podstawy = [{ eli = "DU/2004/2135", jednostka = "art. 5 pkt 31" }, { eli = "MP/2026/117", jednostka = "poz. 117" }]
+
+# Najniższa emerytura zmienia się od 1 marca. Tekst obwieszczeń MP dla 2024-2026 r. nie jest w akty.toml, więc wersji nie ma: program odmawia, aż opiekun aktów je doda.
+[[fakt]]
+klucz = "rdzen.najnizsza_emerytura"
+nazwa = "Najniższa emerytura, od której liczy się limit przychodu przy zwolnieniu ze składki zdrowotnej"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "rok_od_marca"
+gdzie_szukac = "komunikat Prezesa ZUS z lutego o najniższej emeryturze (obwieszczenie MP, pkt 1 lit. a): MP/2024/133, MP/2025/152, MP/2026/220; od 1 marca roku"
+
 [[fakt]]
 klucz = "rdzen.swiadczenie_rodzicielskie"
 nazwa = "Kwota świadczenia rodzicielskiego"
@@ -768,7 +804,7 @@ od_rodzaj = "znany_od"
 odczytano_z = "DU/2025/469"
 wzor = { typ = "data_roku", lat_po = 10, miesiac = 12, dzien = 31 }
 przesuniecie = "BRAK"
-podstawy = [{ eli = "DU/2025/469", jednostka = "art. 19 w zw. z art. 18 ust. 5" }]
+podstawy = [{ eli = "DU/2025/469", jednostka = "art. 19" }, { eli = "DU/2025/469", jednostka = "art. 18 ust. 5" }]
 
 # Zawiadomienie o rachunku spoza wykazu składa się w 7 dni od zlecenia pierwszego przelewu. Okres liczony od zdarzenia nie przesuwa się na dzień roboczy.
 [[termin]]
@@ -901,3 +937,267 @@ wiersze = [
   { kod = "3", nazwa = "znaczny" },
   { kod = "4", nazwa = "orzeczenie do 16. roku życia" },
 ]
+
+# Wiek zwolnienia z Funduszu Pracy (zwolniony_wiekiem w N06-place-1-5). Dane z RPZ, od 1.06.2025, gdy weszły w życie jej przepisy o FP.
+[[fakt]]
+klucz = "rdzen.fp_wiek_kobiety"
+nazwa = "Wiek kobiety, od którego osoba jest zwolniona z Funduszu Pracy"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 261 ustawy o rynku pracy i służbach zatrudnienia (DU/2025/620) oraz art. 9b ust. 2 ustawy o Funduszu Gwarantowanych Świadczeń Pracowniczych (DU/2006/1121)"
+
+[[fakt.wersja]]
+od = 2025-06-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2025/620", jednostka = "art. 461" }
+wartosc = "55"
+podstawy = [{ eli = "DU/2025/620", jednostka = "art. 261" }, { eli = "DU/2006/1121", jednostka = "art. 9b ust. 2" }]
+
+[[fakt]]
+klucz = "rdzen.fp_wiek_mezczyzny"
+nazwa = "Wiek mężczyzny, od którego osoba jest zwolniona z Funduszu Pracy"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 261 ustawy o rynku pracy i służbach zatrudnienia (DU/2025/620) oraz art. 9b ust. 2 ustawy o Funduszu Gwarantowanych Świadczeń Pracowniczych (DU/2006/1121)"
+
+[[fakt.wersja]]
+od = 2025-06-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2025/620", jednostka = "art. 461" }
+wartosc = "60"
+podstawy = [{ eli = "DU/2025/620", jednostka = "art. 261" }, { eli = "DU/2006/1121", jednostka = "art. 9b ust. 2" }]
+
+# Kwota i wieki ulg z PIT. Jedna kwota dla wszystkich punktów art. 21 ust. 1 (pkt 148, 152, 153 i 154).
+[[fakt]]
+klucz = "rdzen.limit_przychodow_zwolnionych"
+nazwa = "Roczny limit przychodów zwolnionych z podatku dla ulg z art. 21 ust. 1 PIT"
+jednostka = "ZL"
+czytaj_na = "poczatek_roku_podatkowego"
+odnawiane = "nie"
+gdzie_szukac = "art. 21 ust. 1 pkt 148 i ust. 44 ustawy o podatku dochodowym od osób fizycznych (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "85528"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 21 ust. 1 pkt 148" }, { eli = "DU/1991/350", jednostka = "art. 21 ust. 44" }]
+
+[[fakt]]
+klucz = "rdzen.wiek_ulgi_mlodych"
+nazwa = "Wiek, do ukończenia którego przysługuje ulga dla młodych"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 21 ust. 1 pkt 148 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "26"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 21 ust. 1 pkt 148" }]
+
+[[fakt]]
+klucz = "rdzen.wiek_ulgi_seniora_kobiety"
+nazwa = "Wiek kobiety, od którego przysługuje ulga dla seniora"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 21 ust. 1 pkt 154 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "60"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 21 ust. 1 pkt 154" }]
+
+[[fakt]]
+klucz = "rdzen.wiek_ulgi_seniora_mezczyzny"
+nazwa = "Wiek mężczyzny, od którego przysługuje ulga dla seniora"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 21 ust. 1 pkt 154 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "65"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 21 ust. 1 pkt 154" }]
+
+[[fakt]]
+klucz = "rdzen.ulga_powrot_lata"
+nazwa = "Liczba lat od przeniesienia miejsca zamieszkania, w których przysługuje ulga powrotna"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 21 ust. 1 pkt 152 ustawy o PIT (DU/1991/350)"
+
+[[fakt.wersja]]
+od = 2025-01-09
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/163"
+wartosc = "4"
+podstawy = [{ eli = "DU/1991/350", jednostka = "art. 21 ust. 1 pkt 152" }]
+
+# Odpady i BDO. Progi uproszczonej ewidencji z art. 71 pkt 1 ustawy o odpadach, tekst DU/2013/21 (t.j. DU/2026/1328).
+[[fakt]]
+klucz = "rdzen.odpady_uproszczona_niebezpieczne"
+nazwa = "Próg odpadów niebezpiecznych w ciągu roku dla uproszczonej ewidencji"
+jednostka = "KILOGRAMY"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2023-07-07
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1328"
+wartosc = "100"
+podstawy = [{ eli = "DU/2013/21", jednostka = "art. 71 pkt 1 lit. a" }]
+
+[[fakt]]
+klucz = "rdzen.odpady_uproszczona_inne"
+nazwa = "Próg pozostałych odpadów niekomunalnych w ciągu roku dla uproszczonej ewidencji"
+jednostka = "KILOGRAMY"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2023-07-07
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1328"
+wartosc = "5000"
+podstawy = [{ eli = "DU/2013/21", jednostka = "art. 71 pkt 1 lit. b" }]
+
+# Sprawozdanie roczne BDO do 15 marca roku następnego. Gdy ten dzień jest wolny, przechodzi na następny dzień roboczy (art. 76 ust. 5 i KPA art. 57 § 4).
+[[termin]]
+klucz = "rdzen.termin_sprawozdania_bdo"
+nazwa = "Sprawozdanie roczne BDO za rok poprzedni"
+gdzie_szukac = "art. 76 ust. 1 i 5 ustawy o odpadach (DU/2013/21) oraz art. 57 § 4 KPA (DU/1960/168)"
+
+[[termin.wersja]]
+od = 2023-07-07
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1328"
+wzor = { typ = "data_roku", lat_po = 1, miesiac = 3, dzien = 15 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2013/21", jednostka = "art. 76 ust. 1" }, { eli = "DU/2013/21", jednostka = "art. 76 ust. 5" }, { eli = "DU/1960/168", jednostka = "art. 57 § 4" }]
+
+# Sprawozdanie przy trwałym zaprzestaniu działalności: 7 dni od dnia zaprzestania (art. 76 ust. 3).
+[[termin]]
+klucz = "rdzen.termin_sprawozdania_bdo_koniec"
+nazwa = "Sprawozdanie BDO przy trwałym zaprzestaniu działalności"
+gdzie_szukac = "art. 76 ust. 3 ustawy o odpadach (DU/2013/21)"
+
+[[termin.wersja]]
+od = 2023-07-07
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1328"
+wzor = { typ = "po_dniach", liczba = 7 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2013/21", jednostka = "art. 76 ust. 3" }]
+
+# Wykreślenie z rejestru BDO: 14 dni od zaprzestania działalności (art. 60 ust. 1).
+[[termin]]
+klucz = "rdzen.termin_wykreslenia_bdo"
+nazwa = "Wykreślenie z rejestru BDO po zaprzestaniu działalności"
+gdzie_szukac = "art. 60 ust. 1 ustawy o odpadach (DU/2013/21)"
+
+[[termin.wersja]]
+od = 2023-07-07
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1328"
+wzor = { typ = "po_dniach", liczba = 14 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2013/21", jednostka = "art. 60 ust. 1" }]
+
+# Kody odpadów, których roczna ilość nie wchodzi do ewidencji, gdy nie przekroczy limitu. Kod spoza tabeli nie ma zwolnienia.
+[[tabela]]
+klucz = "rdzen.odpady_bez_ewidencji"
+nazwa = "Kody odpadów zwolnione z ewidencji do limitu ilości rocznej"
+kolumny = { limit = "KILOGRAMY" }
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "rozporządzenie DU/2024/1644 § 1 i 3"
+
+[[tabela.wersja]]
+od = 2025-01-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2024/1644", jednostka = "§ 3" }
+podstawy = [{ eli = "DU/2024/1644", jednostka = "§ 1" }, { eli = "DU/2024/1644", jednostka = "§ 3" }]
+wiersze = [
+  { kod = "02 01 03", nazwa = "kod z DU/2024/1644, bez ograniczeń", limit = "0", symbol = "bez_ograniczen" },
+  { kod = "02 01 06", nazwa = "kod z DU/2024/1644, bez ograniczeń", limit = "0", symbol = "bez_ograniczen" },
+  { kod = "03 01 01", nazwa = "kod z DU/2024/1644", limit = "20000" },
+  { kod = "03 01 05", nazwa = "kod z DU/2024/1644", limit = "20000" },
+  { kod = "17 05 04", nazwa = "kod z DU/2024/1644", limit = "20000" },
+  { kod = "02 01 07", nazwa = "kod z DU/2024/1644", limit = "10000" },
+  { kod = "02 01 10", nazwa = "kod z DU/2024/1644", limit = "10000" },
+  { kod = "17 01 01", nazwa = "kod z DU/2024/1644", limit = "10000" },
+  { kod = "17 01 02", nazwa = "kod z DU/2024/1644", limit = "10000" },
+  { kod = "17 01 03", nazwa = "kod z DU/2024/1644", limit = "10000" },
+  { kod = "17 01 07", nazwa = "kod z DU/2024/1644", limit = "10000" },
+  { kod = "17 02 01", nazwa = "kod z DU/2024/1644", limit = "10000" },
+  { kod = "17 08 02", nazwa = "kod z DU/2024/1644", limit = "10000" },
+  { kod = "17 01 80", nazwa = "kod z DU/2024/1644", limit = "5000" },
+  { kod = "17 02 02", nazwa = "kod z DU/2024/1644", limit = "5000" },
+  { kod = "17 02 03", nazwa = "kod z DU/2024/1644", limit = "5000" },
+  { kod = "17 04 01", nazwa = "kod z DU/2024/1644", limit = "5000" },
+  { kod = "17 04 03", nazwa = "kod z DU/2024/1644", limit = "5000" },
+  { kod = "17 04 04", nazwa = "kod z DU/2024/1644", limit = "5000" },
+  { kod = "17 04 05", nazwa = "kod z DU/2024/1644", limit = "5000" },
+  { kod = "17 04 06", nazwa = "kod z DU/2024/1644", limit = "5000" },
+  { kod = "17 04 07", nazwa = "kod z DU/2024/1644", limit = "5000" },
+  { kod = "15 01 03", nazwa = "kod z DU/2024/1644", limit = "1000" },
+  { kod = "15 01 04", nazwa = "kod z DU/2024/1644", limit = "1000" },
+  { kod = "15 01 01", nazwa = "kod z DU/2024/1644", limit = "500" },
+  { kod = "15 01 02", nazwa = "kod z DU/2024/1644", limit = "500" },
+  { kod = "15 01 05", nazwa = "kod z DU/2024/1644", limit = "500" },
+  { kod = "15 01 07", nazwa = "kod z DU/2024/1644", limit = "500" },
+  { kod = "08 03 18", nazwa = "kod z DU/2024/1644, tylko farby drukarskie", limit = "200" },
+  { kod = "15 01 09", nazwa = "kod z DU/2024/1644", limit = "200" },
+  { kod = "15 02 03", nazwa = "kod z DU/2024/1644", limit = "200" },
+  { kod = "16 03 04", nazwa = "kod z DU/2024/1644", limit = "200" },
+  { kod = "16 03 06", nazwa = "kod z DU/2024/1644", limit = "200" },
+  { kod = "12 01 01", nazwa = "kod z DU/2024/1644", limit = "100" },
+  { kod = "16 02 14", nazwa = "kod z DU/2024/1644", limit = "100" },
+  { kod = "16 03 80", nazwa = "kod z DU/2024/1644", limit = "100" },
+  { kod = "12 01 03", nazwa = "kod z DU/2024/1644", limit = "50" },
+  { kod = "16 02 16", nazwa = "kod z DU/2024/1644", limit = "50" },
+  { kod = "16 80 01", nazwa = "kod z DU/2024/1644", limit = "50" },
+  { kod = "16 06 04", nazwa = "kod z DU/2024/1644", limit = "20" },
+  { kod = "16 06 05", nazwa = "kod z DU/2024/1644", limit = "20" },
+]
+
+# Zgłoszenie zmiany danych w CEIDG: 7 dni od dnia zmiany (art. 6 ust. 3 pkt 2 ustawy o CEIDG). Termin nie przesuwa się z soboty.
+[[termin]]
+klucz = "rdzen.termin_zmiany_ceidg"
+nazwa = "Zgłoszenie zmiany danych w CEIDG"
+gdzie_szukac = "art. 6 ust. 3 pkt 2 ustawy o CEIDG (DU/2018/647): 7 dni od dnia zmiany"
+
+[[termin.wersja]]
+od = 2022-02-23
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2022/541"
+wzor = { typ = "po_dniach", liczba = 7 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2018/647", jednostka = "art. 6 ust. 3 pkt 2" }]
+
+# Zgłoszenie aktualizacyjne do urzędu skarbowego: 7 dni od dnia zmiany danych (art. 9 ust. 1 ustawy o NIP).
+[[termin]]
+klucz = "rdzen.termin_aktualizacji_nip"
+nazwa = "Zgłoszenie aktualizacyjne NIP po zmianie danych"
+gdzie_szukac = "art. 9 ust. 1 ustawy o NIP (DU/1995/702): 7 dni od dnia zmiany danych"
+
+[[termin.wersja]]
+od = 2024-02-27
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2024/375"
+wzor = { typ = "po_dniach", liczba = 7 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/1995/702", jednostka = "art. 9 ust. 1" }]

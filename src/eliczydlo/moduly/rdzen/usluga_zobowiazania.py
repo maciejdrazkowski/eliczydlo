@@ -8,11 +8,14 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from eliczydlo.moduly.rdzen import usluga_odpady
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.okres import Okres
 from eliczydlo.silnik.zobowiazanie import Zobowiazanie
 
-CZESCI_ZOBOWIAZAN: tuple[Callable[[Kontekst, Okres], tuple[Zobowiazanie, ...]], ...] = ()
+CZESCI_ZOBOWIAZAN: tuple[Callable[[Kontekst, Okres], tuple[Zobowiazanie, ...]], ...] = (
+    usluga_odpady.zobowiazania_bdo,
+)
 
 
 def zobowiazania(k: Kontekst, okres: Okres) -> tuple[Zobowiazanie, ...]:

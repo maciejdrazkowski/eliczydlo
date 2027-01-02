@@ -1,13 +1,19 @@
-"""Złe długi w PIT: prawo do zmniejszenia podstawy przy jednej pozycji i kwota ulgi w roku (art. 26i ustawy o PIT)."""
+"""Złe długi w PIT: prawo do zmniejszenia podstawy przy jednej pozycji, wynik roku z resztami
+i kwota ulgi (art. 26i ustawy o PIT)."""
 
 from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
 
-from eliczydlo.moduly.pit.dane_zle_dlugi import DanePozycjiDlugu, DaneWarunkow, Strona
+from eliczydlo.moduly.pit.dane_zle_dlugi import DanePozycjiDlugu, DaneWarunkow, DaneZlychDlugow, ResztaDlugu, Strona
 from eliczydlo.moduly.pit.podstawy import (
     PIT_26I_1,
+    PIT_26I_2,
+    PIT_26I_3,
+    PIT_26I_4,
+    PIT_26I_7,
+    PIT_26I_8,
     PIT_26I_9,
     PIT_26I_10_1,
     PIT_26I_10_2,
@@ -39,6 +45,7 @@ KODY_ODMOW: tuple[str, ...] = (
     "pit.zly_dlug_brak_odpowiedzi",
     "pit.zly_dlug_brak_daty",
     "pit.zly_dlug_bledna_kwota",
+    "pit.kwota_ujemna",
 )
 
 
@@ -228,6 +235,134 @@ def _data_ustalenia(o: Obliczenie, klucz: str) -> date:
     return wartosc
 
 
+def zle_dlugi_roczne(r: Rachunek, d: DaneZlychDlugow) -> Obliczenie:
+    _sprawdz_kwoty_roku(d)
+    lata = r.przepis("pit.zly_dlug_lata_przeniesienia")
+    podstawa = r.dana("podstawa_po_ulgach", "Podstawa po ulgach", d.podstawa_po_ulgach, Jednostka.ZL)
+    strata = r.dana("strata_ze_zrodla", "Strata ze źródła", d.strata_ze_zrodla, Jednostka.ZL)
+    wierzytelnosci = r.dana("wierzytelnosci", "Kwota ulgi z wierzytelności", d.wierzytelnosci, Jednostka.ZL)
+    zobowiazania = r.dana("zobowiazania", "Kwota ulgi ze zobowiązań", d.zobowiazania, Jednostka.ZL)
+    wierzytelnosci_uregulowane = r.dana(
+        "wierzytelnosci_uregulowane", "Wierzytelności uregulowane w roku", d.wierzytelnosci_uregulowane, Jednostka.ZL
+    )
+    zobowiazania_uregulowane = r.dana(
+        "zobowiazania_uregulowane", "Zobowiązania uregulowane w roku", d.zobowiazania_uregulowane, Jednostka.ZL
+    )
+    # Doliczenia podnoszą podstawę albo zwiększają stratę, a prawo roku ją zmniejsza albo zmniejsza stratę.
+    doliczenia = r.suma(
+        "doliczenia",
+        "Doliczenia: zobowiązania i uregulowane wierzytelności",
+        zobowiazania,
+        wierzytelnosci_uregulowane,
+        przepisy=(PIT_26I_1, PIT_26I_7),
+    )
+    prawo_roku = r.suma(
+        "prawo_roku",
+        "Prawo roku: wierzytelności i uregulowane zobowiązania",
+        wierzytelnosci,
+        zobowiazania_uregulowane,
+        przepisy=(PIT_26I_1, PIT_26I_8),
+    )
+    reszty_wazne = r.suma(
+        "reszty_wazne", "Ważne reszty z lat poprzednich", *_wazne_reszty(r, d.reszty, lata), przepisy=(PIT_26I_3,)
+    )
+    if strata.wartosc == 0:
+        # Bez straty prawo roku zmniejsza podstawę, a niewykorzystana jego część przechodzi dalej.
+        zmniejszenie_roku = r.mniejsza(
+            "zmniejszenie_roku", "Zmniejszenie podstawy z prawa roku", prawo_roku, podstawa,
+            przepisy=(PIT_26I_1, PIT_26I_3),
+        )
+        zwiekszenie = r.suma(
+            "zwiekszenie", "Zwiększenie podstawy z zobowiązań", doliczenia, przepisy=(PIT_26I_1, PIT_26I_4)
+        )
+        strata_po = r.zero("strata_po", "Strata po zmniejszeniach", "brak straty ze źródła", (PIT_26I_2,))
+        prawo_niewykorzystane = r.roznica(
+            "prawo_niewykorzystane", "Niewykorzystane prawo roku", prawo_roku, zmniejszenie_roku, przepisy=(PIT_26I_3,)
+        )
+    else:
+        # Najpierw zwiększenie straty, potem jej zmniejszenie, tak jak stoi w ust. 2 pkt 1 i 2.
+        strata_zwiekszona = r.suma(
+            "strata_zwiekszona", "Strata zwiększona o prawo roku", strata, prawo_roku, przepisy=(PIT_26I_2, PIT_26I_8)
+        )
+        zmniejszenie_straty = r.mniejsza(
+            "zmniejszenie_straty", "Zmniejszenie straty o doliczenia", doliczenia, strata_zwiekszona,
+            przepisy=(PIT_26I_2, PIT_26I_7),
+        )
+        zwiekszenie = r.roznica(
+            "zwiekszenie", "Różnica podnosząca podstawę z innych źródeł", doliczenia, zmniejszenie_straty,
+            przepisy=(PIT_26I_4, PIT_26I_7),
+        )
+        strata_po = r.roznica(
+            "strata_po", "Strata po zmniejszeniach", strata_zwiekszona, zmniejszenie_straty, przepisy=(PIT_26I_2,)
+        )
+        # Całe prawo roku weszło do straty, więc z podstawy nic nie odejmuje i nic nie zostaje.
+        zmniejszenie_roku = r.zero(
+            "zmniejszenie_roku", "Zmniejszenie podstawy z prawa roku", "całe prawo roku weszło do straty", (PIT_26I_2,)
+        )
+        prawo_niewykorzystane = r.zero(
+            "prawo_niewykorzystane", "Niewykorzystane prawo roku", "całe prawo roku weszło do straty", (PIT_26I_2,)
+        )
+    podstawa_po_roku = r.roznica(
+        "podstawa_po_zmniejszeniu_roku", "Podstawa po zmniejszeniu z prawa roku", podstawa, zmniejszenie_roku,
+        przepisy=(PIT_26I_3,),
+    )
+    zmniejszenie_z_lat = r.mniejsza(
+        "zmniejszenie_z_lat", "Zmniejszenie z ważnych reszt", reszty_wazne, podstawa_po_roku,
+        przepisy=(PIT_26I_3, PIT_26I_8),
+    )
+    zmniejszenie = r.suma(
+        "zmniejszenie", "Zmniejszenie podstawy razem", zmniejszenie_roku, zmniejszenie_z_lat, przepisy=(PIT_26I_3,)
+    )
+    reszta_wazna = r.roznica(
+        "reszta_wazna_niewykorzystana", "Niewykorzystane ważne reszty", reszty_wazne, zmniejszenie_z_lat,
+        przepisy=(PIT_26I_3,),
+    )
+    reszta_razem = r.suma(
+        "reszta_razem", "Niewykorzystane prawo roku i ważne reszty", prawo_niewykorzystane, reszta_wazna,
+        przepisy=(PIT_26I_3,),
+    )
+    return r.wynik(zmniejszenie_roku, zmniejszenie_z_lat, zmniejszenie, zwiekszenie, strata_po, reszta_razem)
+
+
+def _sprawdz_kwoty_roku(d: DaneZlychDlugow) -> None:
+    kwoty: list[tuple[str, Decimal]] = [
+        ("podstawa_po_ulgach", d.podstawa_po_ulgach),
+        ("strata_ze_zrodla", d.strata_ze_zrodla),
+        ("wierzytelnosci", d.wierzytelnosci),
+        ("zobowiazania", d.zobowiazania),
+        ("wierzytelnosci_uregulowane", d.wierzytelnosci_uregulowane),
+        ("zobowiazania_uregulowane", d.zobowiazania_uregulowane),
+    ]
+    kwoty.extend(("reszty", reszta.kwota) for reszta in d.reszty)
+    for pole, kwota in kwoty:
+        if kwota < 0:
+            raise Odmowa(
+                kod="pit.kwota_ujemna",
+                komunikat="Kwota złego długu w roku nie może być ujemna.",
+                co_dalej="Wpisz kwotę bez znaku minus.",
+                pole=pole,
+            )
+
+
+def _wazne_reszty(r: Rachunek, reszty: tuple[ResztaDlugu, ...], lata: Kwota) -> tuple[Kwota, ...]:
+    # Reszty z jednego roku mają tę samą ważność, więc zlicza się je razem pod jednym kluczem roku.
+    po_roku: dict[int, Decimal] = {}
+    for reszta in reszty:
+        po_roku[reszta.rok_prawa] = po_roku.get(reszta.rok_prawa, Decimal(0)) + reszta.kwota
+    wazne: list[Kwota] = []
+    for rok, kwota in po_roku.items():
+        reszta_roku = r.dana(f"reszta.{rok}", f"Nieodliczona reszta z roku {rok}", kwota, Jednostka.ZL)
+        # Reszta wygasa po 3 latach od końca roku, w którym powstało prawo (art. 26i ust. 3 i 8).
+        koniec = r.przesun(
+            f"koniec_przeniesienia.{rok}", "Koniec okresu przeniesienia", date(rok, 12, 31), lata, (PIT_26I_3,)
+        )
+        if r.porownaj_dni(
+            f"reszta_wazna.{rok}", "Reszta z roku nadal ważna", r.dzien, Relacja.NIE_WIEKSZE, koniec, (PIT_26I_3,)
+        ):
+            wazne.append(reszta_roku)
+    return tuple(wazne)
+
+
 ZLY_DLUG_WARUNKI = Wybor[DaneWarunkow](
     klucz="pit.zly_dlug_warunki",
     od=OD,
@@ -252,4 +387,20 @@ ZLY_DLUG_POZYCJA = Wybor[DanePozycjiDlugu](
     dotyczy=(Podmiot.FIRMA, Podmiot.WSPOLNIK),
 )
 
-WYBORY: tuple[Wybor[DaneWarunkow] | Wybor[DanePozycjiDlugu], ...] = (ZLY_DLUG_WARUNKI, ZLY_DLUG_POZYCJA)
+ZLE_DLUGI_ROCZNE = Wybor[DaneZlychDlugow](
+    klucz="pit.zle_dlugi_roczne",
+    od=OD,
+    wiersze=(
+        Wiersz(Gdy(opodatkowanie=(Opodatkowanie.SKALA, Opodatkowanie.LINIOWY)), zle_dlugi_roczne, Okno(OD, None)),
+        _brak_ryczalt(),
+        brak_spolka(OD),
+        brak_nie_osoba(OD),
+    ),
+    dotyczy=(Podmiot.FIRMA, Podmiot.WSPOLNIK),
+)
+
+WYBORY: tuple[Wybor[DaneWarunkow] | Wybor[DanePozycjiDlugu] | Wybor[DaneZlychDlugow], ...] = (
+    ZLY_DLUG_WARUNKI,
+    ZLY_DLUG_POZYCJA,
+    ZLE_DLUGI_ROCZNE,
+)

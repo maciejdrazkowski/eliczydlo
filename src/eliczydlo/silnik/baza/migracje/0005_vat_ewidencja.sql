@@ -119,7 +119,7 @@ BEGIN SELECT RAISE(ABORT, 'baza.zapis_niezmienny|Składnika zatwierdzonego zapis
 CREATE TRIGGER trg_vat_wpis_storno BEFORE UPDATE OF zatwierdzono ON vat_wpis
 WHEN NEW.zatwierdzono IS NOT NULL AND NEW.rodzaj_zapisu = 'storno' AND (
   NOT EXISTS (SELECT 1 FROM vat_wpis o WHERE o.id = NEW.koryguje_id AND o.zatwierdzono IS NOT NULL AND o.rodzaj_zapisu <> 'storno')
-  OR EXISTS (SELECT 1 FROM vat_wpis_kwota WHERE wpis_id IN (NEW.id, NEW.koryguje_id) GROUP BY pole HAVING SUM(kwota_gr) <> 0) OR EXISTS (SELECT 1 FROM (SELECT SUM(kwota_gr) AS suma FROM vat_wpis_oznaczenie WHERE wpis_id IN (NEW.id, NEW.koryguje_id)) WHERE suma <> 0))
+  OR EXISTS (SELECT 1 FROM vat_wpis_kwota WHERE wpis_id IN (NEW.id, NEW.koryguje_id) GROUP BY pole HAVING SUM(kwota_gr) <> 0))
 BEGIN SELECT RAISE(ABORT, 'baza.storno_niezgodne|Storno nie znosi zatwierdzonego zapisu do zera.'); END;
 CREATE TRIGGER trg_vat_wpis_pusty BEFORE UPDATE OF zatwierdzono ON vat_wpis
 WHEN NEW.zatwierdzono IS NOT NULL AND NEW.powod_braku_vat IS NULL AND NOT EXISTS (SELECT 1 FROM vat_wpis_kwota x WHERE x.wpis_id = NEW.id) AND NOT EXISTS (SELECT 1 FROM vat_wpis_oznaczenie x WHERE x.wpis_id = NEW.id)

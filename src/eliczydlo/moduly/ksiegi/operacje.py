@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from eliczydlo.moduly.ksiegi.operacje_konto import OPERACJE as OPERACJE_KONTA
 from eliczydlo.moduly.ksiegi.operacje_okres import OPERACJE as OPERACJE_OKRESU
 
-OPERACJE = OPERACJE_OKRESU
+OPERACJE = (*OPERACJE_OKRESU, *OPERACJE_KONTA)

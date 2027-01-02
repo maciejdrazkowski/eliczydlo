@@ -1,0 +1,56 @@
+opis = "Zapłata 20 maja 2027, cały okres przerwy bez odsetek do tego dnia: odsetki zero."
+na_dzien = 2027-05-20
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+kwota = "10000"
+okresy = []
+zaplata = 2027-05-20
+rodzaj = "PODSTAWOWA"
+surowe_wczesniej = "0"
+odsetki_wczesniej = "0"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 53 § 4"
+cytat = "Odsetki za zwłokę naliczane są od dnia następującego po dniu upływu terminu płatności podatku"
+
+[[rachunek]]
+krok = "odsetki_surowe"
+dzialanie = "zero"
+z = ["dane.kwota"]
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "odsetki_naliczone"
+dzialanie = "zero"
+z = []
+wynik = "0"
+podstawy = [1]
+
+[[rachunek]]
+krok = "odsetki"
+dzialanie = "zero"
+z = []
+wynik = "0"
+podstawy = [1]
+
+[wynik]
+odsetki_surowe = "0"
+odsetki_naliczone = "0"
+odsetki = "0"
+
+[[pominiete]]
+pole = "zaplata"
+powod = "termin zapłaty i zdarzenia z usługi; reguła czyta tylko odcinki okresów"
+podstawy = []
+
+[autor]
+sesja = "94-W5-PrzykladyA"
+dzien = 2027-01-02

@@ -1,0 +1,31 @@
+opis = "Okres przed 5 października 2023: przepisy nie mają stawki, odmowa przepisy.brak_wartosci."
+na_dzien = 2025-01-10
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+kwota = "10000"
+okresy = [{ od = 2023-10-01, do = 2023-10-04 }]
+zaplata = 2025-01-10
+rodzaj = "PODSTAWOWA"
+surowe_wczesniej = "0"
+odsetki_wczesniej = "0"
+
+
+[odmowa]
+kod = "przepisy.brak_wartosci"
+z = ["dane.okresy.0.od"]
+podstawy = []
+
+[[pominiete]]
+pole = "zaplata"
+powod = "termin zapłaty i zdarzenia z usługi; reguła czyta tylko odcinki okresów"
+podstawy = []
+
+[autor]
+sesja = "94-W5-PrzykladyA"
+dzien = 2027-01-02

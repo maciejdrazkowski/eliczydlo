@@ -1,0 +1,21 @@
+opis = "Odcinek od 4 października 2023, dzień przed pierwszą stawką: odmowa przepisy.brak_reguly."
+na_dzien = 2023-10-04
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+odcinki = []
+
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["na_dzien"]
+podstawy = []
+
+[autor]
+sesja = "94-W5-PrzykladyA"
+dzien = 2027-01-02

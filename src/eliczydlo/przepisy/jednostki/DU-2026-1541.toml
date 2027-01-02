@@ -30,3 +30,23 @@ eli_tekstu = "DU/2026/1541"
 stan_prawny = 2026-11-24
 sha256 = "cfc2da1521412cd7f9cf6d4478fb87f6e49527c2e29f9b818aeb1c8c6055a2a6"
 tresc = "1. Podatnik, który w zeznaniu podatkowym składanym za 2026 r., po raz pierwszy skorzysta z odliczenia, o którym mowa w art. 26 ust. 1 pkt 6a ustawy zmienianej w art. 1, zachowuje prawo do tego odliczenia w zeznaniu podatkowym składanym za 2027 r. na zasadach określonych w art. 26 ust. 1 pkt 6a i ust. 6h ustawy zmienianej w art. 1."
+
+[[jednostka]]
+jednostka = "art. 5 ust. 2"
+
+[[jednostka.wersja]]
+od = 2026-11-24
+eli_tekstu = "DU/2026/1541"
+stan_prawny = 2026-11-24
+sha256 = "013c212f3b4ebd84fc4dc34c5e340ab2c4923ee0700a66dc7cd673d823c1cf4f"
+tresc = "2. Przepis ust. 1 stosuje się odpowiednio do podatników, którzy skorzystali z odliczenia, o którym mowa w art. 26 ust. 1 pkt 6a ustawy zmienianej w art. 1, na podstawie art. 11 ust. 1 ustawy zmienianej w art. 3, w brzmieniu dotychczasowym."
+
+[[jednostka]]
+jednostka = "art. 8"
+
+[[jednostka.wersja]]
+od = 2026-11-24
+eli_tekstu = "DU/2026/1541"
+stan_prawny = 2026-11-24
+sha256 = "c0ff247f8a30e0c06ee5d1cc10efbe2a86654637a7d3e9805e758aa6ebceeb96"
+tresc = "Art. 8. Ustawa wchodzi w życie z dniem 1 stycznia 2027 r., z wyjątkiem art. 1 pkt 4 lit. b i art. 2 pkt 2 lit. b, które wchodzą w życie z dniem 31 grudnia 2026 r.\n\nPrezydent Rzeczypospolitej Polskiej: K. Nawrocki"

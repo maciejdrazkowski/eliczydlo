@@ -1,0 +1,55 @@
+numer,nazwa,rodzaj,typ_salda,w_dniu
+010,Środki trwałe,BILANSOWE,WN,0
+020,Wartości niematerialne i prawne,BILANSOWE,WN,0
+030,Długoterminowe aktywa finansowe,BILANSOWE,WN,0
+070,Umorzenie środków trwałych,BILANSOWE,MA,0
+075,Umorzenie wartości niematerialnych i prawnych,BILANSOWE,MA,0
+080,Środki trwałe w budowie,BILANSOWE,WN,0
+090,Obce środki trwałe w używaniu,POZABILANSOWE,WN,0
+091,Zobowiązania warunkowe,POZABILANSOWE,MA,0
+100,Kasa,BILANSOWE,WN,1
+130,Rachunek bieżący,BILANSOWE,WN,0
+131,Rachunek VAT (mechanizm podzielonej płatności),BILANSOWE,WN,0
+138,Kredyty i pożyczki krótkoterminowe,BILANSOWE,MA,0
+139,Kredyty i pożyczki długoterminowe,BILANSOWE,MA,0
+149,Środki pieniężne w drodze,BILANSOWE,DWUSTRONNE,0
+200,Rozrachunki z odbiorcami,BILANSOWE,DWUSTRONNE,0
+201,Zaliczki otrzymane od odbiorców,BILANSOWE,MA,0
+210,Rozrachunki z dostawcami,BILANSOWE,DWUSTRONNE,0
+220,Rozrachunki publicznoprawne pozostałe,BILANSOWE,DWUSTRONNE,0
+221,VAT należny,BILANSOWE,MA,0
+222,VAT naliczony,BILANSOWE,WN,0
+223,Rozrachunki z tytułu podatku dochodowego od osób prawnych,BILANSOWE,DWUSTRONNE,0
+224,Rozrachunki z tytułu podatku dochodowego od wynagrodzeń,BILANSOWE,MA,0
+225,Rozrachunki z ZUS,BILANSOWE,DWUSTRONNE,0
+230,Rozrachunki z pracownikami,BILANSOWE,DWUSTRONNE,0
+240,Pozostałe rozrachunki,BILANSOWE,DWUSTRONNE,0
+245,Rozrachunki ze wspólnikami,BILANSOWE,DWUSTRONNE,0
+246,Należne wpłaty na kapitał (fundusz) podstawowy,BILANSOWE,WN,0
+300,Rozliczenie zakupu,BILANSOWE,DWUSTRONNE,0
+310,Materiały,BILANSOWE,WN,0
+330,Towary,BILANSOWE,WN,0
+400,Amortyzacja,WYNIKOWE,WN,0
+401,Zużycie materiałów i energii,WYNIKOWE,WN,0
+402,Usługi obce,WYNIKOWE,WN,0
+403,Podatki i opłaty,WYNIKOWE,WN,0
+404,Wynagrodzenia,WYNIKOWE,WN,0
+405,Ubezpieczenia społeczne i inne świadczenia,WYNIKOWE,WN,0
+409,Pozostałe koszty rodzajowe,WYNIKOWE,WN,0
+640,Czynne rozliczenia międzyokresowe kosztów,BILANSOWE,WN,0
+645,Bierne rozliczenia międzyokresowe kosztów,BILANSOWE,MA,0
+700,Przychody ze sprzedaży usług,WYNIKOWE,MA,0
+701,Przychody ze sprzedaży towarów i materiałów,WYNIKOWE,MA,0
+730,Wartość sprzedanych towarów i materiałów,WYNIKOWE,WN,0
+750,Przychody finansowe,WYNIKOWE,MA,0
+755,Koszty finansowe,WYNIKOWE,WN,0
+760,Pozostałe przychody operacyjne,WYNIKOWE,MA,0
+765,Pozostałe koszty operacyjne,WYNIKOWE,WN,0
+800,Kapitał zakładowy,BILANSOWE,MA,0
+801,Kapitał zapasowy,BILANSOWE,MA,0
+802,Pozostałe kapitały rezerwowe,BILANSOWE,MA,0
+820,Rozliczenie wyniku finansowego,BILANSOWE,DWUSTRONNE,0
+821,Odpisy z zysku netto w ciągu roku obrotowego,BILANSOWE,DWUSTRONNE,0
+840,Rezerwy,BILANSOWE,MA,0
+860,Wynik finansowy,BILANSOWE,DWUSTRONNE,0
+870,Podatek dochodowy,WYNIKOWE,WN,0

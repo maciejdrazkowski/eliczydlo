@@ -1,0 +1,123 @@
+opis = "2 stycznia 2027: awaria KSeF, bez końca w tym dniu: faktura idzie w postaci elektronicznej i dosyłana, w KSeF nie wystawia się."
+na_dzien = 2027-01-02
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+wylaczenie = "BRAK"
+wdt_nabywca_z_vat_ue = false
+dokument_kasowy = "NIE"
+stan_ksef = "AWARIA"
+ostatni_dzien = false
+sprzedaz_2024 = "0"
+wczesniej_poza_ksef = "0"
+utracone_prawo = false
+brutto = "1000"
+
+[[pominiete]]
+pole = "wdt_nabywca_z_vat_ue"
+powod = "wyłączenie inne niż samofakturowanie, do rachunku nie wchodzi"
+podstawy = []
+
+[[pominiete]]
+pole = "sprzedaz_2024"
+powod = "limit z art. 145l nie działa w 2027 r., do rachunku nie wchodzi"
+podstawy = []
+
+[[pominiete]]
+pole = "wczesniej_poza_ksef"
+powod = "limit z art. 145m nie działa w 2027 r., do rachunku nie wchodzi"
+podstawy = []
+
+[[pominiete]]
+pole = "utracone_prawo"
+powod = "limit z art. 145m nie działa w 2027 r., do rachunku nie wchodzi"
+podstawy = []
+
+[[pominiete]]
+pole = "brutto"
+powod = "limit z art. 145m nie działa w 2027 r., do rachunku nie wchodzi"
+podstawy = []
+
+[[okres]]
+id = "obowiazek"
+klucz = "faktury.obowiazek_ksef"
+wartosc = true
+podstawy = [2]
+
+[[okres]]
+id = "poza_145l"
+klucz = "faktury.poza_ksef_145l"
+wartosc = false
+podstawy = [4]
+
+[[okres]]
+id = "poza_145m"
+klucz = "faktury.poza_ksef_145m"
+wartosc = false
+podstawy = [3]
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106nf ust. 1"
+cytat = "W okresie trwania awarii Krajowego Systemu e-Faktur, o której mowa w art. 106ne ust. 1, podatnik wystawia faktury w postaci elektronicznej"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 106ga ust. 1"
+cytat = "Podatnicy są obowiązani wystawiać faktury ustrukturyzowane"
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 145m ust. 1"
+cytat = "W okresie od dnia 1 kwietnia 2026 r. do dnia 31 grudnia 2026 r."
+
+[[podstawa]]
+eli = "DU/2004/535"
+jednostka = "art. 145l"
+cytat = "W okresie od dnia 1 lutego 2026 r. do dnia 31 marca 2026 r."
+
+[[rachunek]]
+krok = "obowiazek"
+dzialanie = "ustal"
+z = ["dane.wylaczenie", "dane.stan_ksef", "dane.dokument_kasowy", "fakt.poza_145l", "fakt.poza_145m"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "mozna_poza_ksef"
+dzialanie = "ustal"
+z = ["fakt.poza_145l", "fakt.poza_145m"]
+wynik = false
+podstawy = [3, 4]
+
+[[rachunek]]
+krok = "mozna_w_ksef"
+dzialanie = "ustal"
+z = ["dane.stan_ksef", "dane.ostatni_dzien"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "mozna_offline"
+dzialanie = "ustal"
+z = ["dane.stan_ksef"]
+wynik = true
+podstawy = [1]
+
+[ustalenia]
+"faktury.obowiazek_ksef" = true
+"faktury.poza_ksef_145l" = false
+"faktury.poza_ksef_145m" = false
+obowiazek = true
+mozna_poza_ksef = false
+mozna_w_ksef = false
+mozna_offline = true
+
+[autor]
+sesja = "132-P4-PrzykladyVat"
+dzien = 2027-01-02

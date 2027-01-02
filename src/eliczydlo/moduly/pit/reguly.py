@@ -9,12 +9,16 @@ from eliczydlo.moduly.pit import (
     reguly_dzieci,
     reguly_informacje,
     reguly_inwestycje,
+    reguly_ipbox,
     reguly_koszt,
     reguly_odliczenia,
     reguly_platnosci,
     reguly_przychod,
+    reguly_uproszczone,
     reguly_waluty,
+    reguly_wspolne_rozliczenie,
     reguly_wydatki,
+    reguly_zagranica_opp,
     reguly_zle_dlugi,
 )
 from eliczydlo.moduly.pit.dane import DanePodatku
@@ -23,12 +27,16 @@ from eliczydlo.moduly.pit.dane_przychod import DanePrzychoduInnego
 from eliczydlo.moduly.pit.dane_dzieci import DaneUlgiNaDzieci
 from eliczydlo.moduly.pit.dane_informacje import DaneDochoduZInformacji
 from eliczydlo.moduly.pit.dane_inwestycje import DaneZwolnieniaInwestycji
+from eliczydlo.moduly.pit.dane_ipbox import IpBox
 from eliczydlo.moduly.pit.dane_koszt import DaneKosztu
-from eliczydlo.moduly.pit.dane_odliczenia import DaneIkze
+from eliczydlo.moduly.pit.dane_odliczenia import DaneIkze, DaneOdliczen, DaneRehabilitacji
 from eliczydlo.moduly.pit.dane_platnosci import DanePlatnosci
+from eliczydlo.moduly.pit.dane_uproszczone import DaneUproszczonej
 from eliczydlo.moduly.pit.dane_waluty import DanePrzeliczenia, DaneRoznicyKursowej
+from eliczydlo.moduly.pit.dane_wspolne import DaneDzieci, DanePrawa, DaneWspolne
 from eliczydlo.moduly.pit.dane_wydatki import DaneWydatku
-from eliczydlo.moduly.pit.dane_zle_dlugi import DanePozycjiDlugu, DaneWarunkow
+from eliczydlo.moduly.pit.dane_zagranica_opp import DaneAbolicji, DaneOpp
+from eliczydlo.moduly.pit.dane_zle_dlugi import DanePozycjiDlugu, DaneWarunkow, DaneZlychDlugow
 from eliczydlo.moduly.pit.reguly_podatek import podatek_liniowy, podatek_skala
 from eliczydlo.moduly.pit.reguly_wspolne import brak_nie_osoba, brak_ryczalt, brak_spolka
 from eliczydlo.silnik.firma import Opodatkowanie
@@ -41,16 +49,20 @@ OD = date(2026, 1, 1)
 KODY_ODMOW: tuple[str, ...] = (
     "pit.liniowy_nie_laczy",
     *reguly_br.KODY_ODMOW,
+    *reguly_ipbox.KODY_ODMOW,
     *reguly_dzieci.KODY_ODMOW,
     *reguly_odliczenia.KODY_ODMOW,
     *reguly_platnosci.KODY_ODMOW,
     *reguly_informacje.KODY_ODMOW,
     *reguly_wydatki.KODY_ODMOW,
     *reguly_waluty.KODY_ODMOW,
+    *reguly_wspolne_rozliczenie.KODY_ODMOW,
     *reguly_przychod.KODY_ODMOW,
+    *reguly_zagranica_opp.KODY_ODMOW,
     *reguly_zle_dlugi.KODY_ODMOW,
     *reguly_inwestycje.KODY_ODMOW,
     *reguly_koszt.KODY_ODMOW,
+    *reguly_uproszczone.KODY_ODMOW,
 )
 
 PODATEK_ROCZNY = Wybor[DanePodatku](
@@ -72,8 +84,11 @@ WYBORY: tuple[
     | Wybor[DaneUlgiNaDzieci]
     | Wybor[UlgaBr]
     | Wybor[ZwrotBr]
+    | Wybor[IpBox]
     | Wybor[OddanieZwrotu]
     | Wybor[DaneIkze]
+    | Wybor[DaneOdliczen]
+    | Wybor[DaneRehabilitacji]
     | Wybor[DanePlatnosci]
     | Wybor[DaneDochoduZInformacji]
     | Wybor[DaneWydatku]
@@ -82,20 +97,31 @@ WYBORY: tuple[
     | Wybor[DanePrzychoduInnego]
     | Wybor[DaneWarunkow]
     | Wybor[DanePozycjiDlugu]
+    | Wybor[DaneZlychDlugow]
+    | Wybor[DaneAbolicji]
+    | Wybor[DaneOpp]
     | Wybor[DaneZwolnieniaInwestycji]
-    | Wybor[DaneKosztu],
+    | Wybor[DaneKosztu]
+    | Wybor[DanePrawa]
+    | Wybor[DaneWspolne]
+    | Wybor[DaneDzieci]
+    | Wybor[DaneUproszczonej],
     ...,
 ] = (
     PODATEK_ROCZNY,
     *reguly_br.WYBORY,
+    *reguly_ipbox.WYBORY,
     *reguly_dzieci.WYBORY,
     *reguly_odliczenia.WYBORY,
     *reguly_platnosci.WYBORY,
     reguly_informacje.DOCHOD_Z_INFORMACJI,
     *reguly_wydatki.WYBORY,
     *reguly_waluty.WYBORY,
+    *reguly_wspolne_rozliczenie.WYBORY,
     *reguly_przychod.WYBORY,
+    *reguly_zagranica_opp.WYBORY,
     *reguly_zle_dlugi.WYBORY,
     *reguly_inwestycje.WYBORY,
     *reguly_koszt.WYBORY,
+    *reguly_uproszczone.WYBORY,
 )

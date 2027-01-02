@@ -30,10 +30,15 @@ from eliczydlo.silnik.firma import Opodatkowanie
 from eliczydlo.silnik.kontekst import Kontekst
 from eliczydlo.silnik.slad import Obliczenie
 
+# Nazwy muszą objąć wszystkie wartości wyliczenia, bo deklaracja operacji tego wymaga.
+# Formy niemożliwe dla wspólnika odrzuca usługa kodem `firma.wspolnik_nieobslugiwany`.
 _NAZWY_OPODATKOWANIA: tuple[tuple[Opodatkowanie, str], ...] = (
     (Opodatkowanie.SKALA, "Skala podatkowa"),
     (Opodatkowanie.LINIOWY, "Podatek liniowy"),
     (Opodatkowanie.RYCZALT, "Ryczałt"),
+    (Opodatkowanie.CIT, "CIT"),
+    (Opodatkowanie.CIT_ESTONSKI, "CIT estoński"),
+    (Opodatkowanie.U_WSPOLNIKOW, "U wspólników"),
 )
 
 _NAZWY_ROL: tuple[tuple[Rola, str], ...] = (

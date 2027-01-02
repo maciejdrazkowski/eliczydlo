@@ -8,6 +8,13 @@ tytul = "Ustawa z dnia 26 lipca 1991 r. o podatku dochodowym od osób fizycznych
 skrot = "ustawa o PIT"
 sprawdzono = 2026-12-15
 [[akt.tekst]]
+eli_tekstu = "DU/2024/226"
+rodzaj = "T"
+stan_prawny = 2024-02-06
+plik = "akty/DU-1991-350/DU-2024-226-T/tekst.txt"
+uwzglednione = []
+
+[[akt.tekst]]
 eli_tekstu = "DU/2026/592"
 rodzaj = "U"
 stan_prawny = 2026-04-01
@@ -26,6 +33,13 @@ eli = "DU/2004/535"
 tytul = "Ustawa z dnia 11 marca 2004 r. o podatku od towarów i usług"
 skrot = "ustawa o VAT"
 sprawdzono = 2026-12-15
+[[akt.tekst]]
+eli_tekstu = "DU/2025/775"
+rodzaj = "T"
+stan_prawny = 2025-05-16
+plik = "akty/DU-2004-535/DU-2025-775-T/tekst.txt"
+uwzglednione = []
+
 [[akt.tekst]]
 eli_tekstu = "DU/2026/1263"
 rodzaj = "U"
@@ -244,6 +258,13 @@ eli = "DU/1994/591"
 skrot = "ustawa o rachunkowości"
 tytul = "Ustawa z dnia 29 września 1994 r. o rachunkowości."
 sprawdzono = 2026-12-15
+[[akt.tekst]]
+eli_tekstu = "DU/2023/120"
+rodzaj = "T"
+stan_prawny = 2022-11-02
+plik = "akty/DU-1994-591/DU-2023-120-T/tekst.txt"
+uwzglednione = []
+
 [[akt.tekst]]
 eli_tekstu = "DU/2026/522"
 rodzaj = "U"
@@ -1838,4 +1859,76 @@ eli_tekstu = "DU/2021/2076"
 rodzaj = "T"
 stan_prawny = 2021-11-18
 plik = "akty/DU-2021-2076/DU-2021-2076-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2025/1800"
+tytul = "Rozporządzenie Ministra Finansów i Gospodarki z dnia 12 grudnia 2025 r. w sprawie zmiany rozporządzenia zmieniającego rozporządzenie w sprawie szczegółowego zakresu danych zawartych w deklaracjach podatkowych i w ewidencji w zakresie podatku od towarów i usług"
+skrot = "rozporządzenie o ewidencji VAT, zmiana 2025"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2025/1800"
+rodzaj = "T"
+stan_prawny = 2025-12-17
+plik = "akty/DU-2025-1800/DU-2025-1800-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2021/1179"
+tytul = "Rozporządzenie Ministra Finansów, Funduszy i Polityki Regionalnej z dnia 29 czerwca 2021 r. zmieniające rozporządzenie w sprawie szczegółowego zakresu danych zawartych w deklaracjach podatkowych i w ewidencji w zakresie podatku od towarów i usług"
+skrot = "rozporządzenie o ewidencji VAT, zmiana 2021 (GTU)"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2021/1179"
+rodzaj = "T"
+stan_prawny = 2021-06-30
+plik = "akty/DU-2021-1179/DU-2021-1179-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2024/852"
+tytul = "Ustawa z dnia 9 maja 2024 r. zmieniająca ustawę o zmianie ustawy o podatku od towarów i usług oraz niektórych innych ustaw"
+skrot = "nowelizacja KSeF, termin 1.02.2026"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2024/852"
+rodzaj = "T"
+stan_prawny = 2024-06-10
+plik = "akty/DU-2024-852/DU-2024-852-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2026/1371"
+tytul = "Ustawa z dnia 18 września 2026 r. o zmianie ustawy o podatku dochodowym od osób fizycznych oraz ustawy o podatku dochodowym od osób prawnych"
+skrot = "ustawa zmieniająca PIT i CIT (2026)"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2026/1371"
+rodzaj = "T"
+stan_prawny = 2026-10-21
+plik = "akty/DU-2026-1371/DU-2026-1371-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/2024/1644"
+tytul = "Rozporządzenie Ministra Klimatu i Środowiska z dnia 5 listopada 2024 r. w sprawie rodzajów i ilości odpadów, dla których nie ma obowiązku prowadzenia ewidencji odpadów"
+skrot = "rozporządzenie o odpadach bez ewidencji"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2024/1644"
+rodzaj = "T"
+stan_prawny = 2024-11-12
+plik = "akty/DU-2024-1644/DU-2024-1644-T/tekst.txt"
+uwzglednione = []
+
+[[akt]]
+eli = "DU/1960/168"
+tytul = "Ustawa z dnia 14 czerwca 1960 r. Kodeks postępowania administracyjnego."
+skrot = "KPA"
+sprawdzono = 2027-01-02
+[[akt.tekst]]
+eli_tekstu = "DU/2025/1691"
+rodzaj = "T"
+stan_prawny = 2025-11-03
+plik = "akty/DU-1960-168/DU-2025-1691-T/tekst.txt"
 uwzglednione = []

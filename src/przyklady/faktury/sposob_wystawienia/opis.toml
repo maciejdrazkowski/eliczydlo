@@ -34,6 +34,7 @@ limit_miesiaca = "faktury poza KSeF mieszczą się w limicie miesiąca"
 
 [odmowy]
 "faktury.brak_sprzedazy_2024" = "sprzedaż z 2024 r. nie została podana, a dzień jest w okresie odroczenia z art. 145l"
+"przepisy.brak_reguly" = "dzień wystawienia jest przed 1 lutego 2026, więc stanu prawnego nie ma"
 
 [[watpliwosc]]
 pole = "utracone_prawo"

@@ -1,0 +1,22 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 18 ust. 5"
+
+[[jednostka.wersja]]
+od = 2025-03-19
+eli_tekstu = "DU/2025/469"
+stan_prawny = 2025-03-19
+sha256 = "610ee79dc24f4ae96bdf4ea665794896a49de93385fd153026e1126333dfe22a"
+tresc = "5. Roszczenia związane ze zwrotem pomocy publicznej, udzielanej zgodnie z ustawą, przedawniają się z upływem 10 lat, licząc od końca roku kalendarzowego, w którym przedsiębiorca skorzystał z tej pomocy."
+
+[[jednostka]]
+jednostka = "art. 19"
+
+[[jednostka.wersja]]
+od = 2025-03-19
+eli_tekstu = "DU/2025/469"
+stan_prawny = 2025-03-19
+sha256 = "a681b22168823188f04fee5f3370cccf1846a25fe8e310dd00d06b429aec9a9e"
+tresc = "Art. 19. Przedsiębiorcy korzystający z pomocy publicznej, o której mowa w art. 3, są obowiązani do prowadzenia ksiąg podatkowych oraz przechowują księgi i związane z ich prowadzeniem dokumenty do czasu upływu terminu przedawnienia roszczeń związanych ze zwrotem pomocy publicznej, określonego w art. 18 ust. 5."

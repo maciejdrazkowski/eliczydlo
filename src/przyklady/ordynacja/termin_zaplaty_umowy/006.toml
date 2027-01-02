@@ -1,0 +1,143 @@
+opis = "Duży przedsiębiorca wobec mniejszego, termin uzgodniony: i tak obowiązuje termin ustawowy 10 maja."
+na_dzien = 2027-03-01
+brak = ["badanie_zakonczone"]
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dluznik = "NIEPUBLICZNY"
+duzy_wobec_mniejszego = true
+otrzymanie = 2027-03-11
+termin_umowny = 2027-05-11
+doreczenie = 2027-03-11
+dluzszy_uzgodniony = true
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 7 ust. 2"
+cytat = "Termin zapłaty określony w umowie nie może przekraczać 60 dni, liczonych od dnia doręczenia dłużnikowi faktury lub rachunku, potwierdzających dostawę towaru lub wykonanie usługi, chyba"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 7 ust. 3a"
+cytat = "przekracza 120 dni, liczonych od dnia doręczenia dłużnikowi faktury lub rachunku"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 7 ust. 4"
+cytat = "albo art. 13 ust. 2 pkt 1 lub 2, jest liczony od dnia otrzymania przez dłużnika towaru lub usługi"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 7 ust. 2a"
+cytat = "Termin zapłaty określony w umowie nie może przekraczać 60 dni, liczonych od dnia doręczenia dłużnikowi faktury lub rachunku, potwierdzających dostawę towaru lub wykonanie usługi, jeżeli dłużnikiem zobowiązanym do zapłaty za towary lub usługi jest duży przedsiębiorca"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 13 ust. 2"
+cytat = "Zamiast postanowień umowy ustalających termin zapłaty z naruszeniem"
+
+[[podstawa]]
+eli = "DU/1964/93"
+jednostka = "art. 115"
+cytat = "Jeżeli koniec terminu do wykonania czynności przypada na dzień uznany ustawowo za wolny od pracy lub na sobotę, termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą"
+
+[[fakt]]
+id = "limit"
+klucz = "ordynacja.zaplata_niepubliczny"
+wartosc = "60"
+czesc = "liczba"
+podstawy = [1]
+
+[[fakt]]
+id = "odstapienie"
+klucz = "ordynacja.zaplata_odstapienie"
+wartosc = "120"
+czesc = "liczba"
+podstawy = [2]
+
+[[rachunek]]
+krok = "faktura_przed_dostawa"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.doreczenie", "dane.otrzymanie"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "poczatek"
+dzialanie = "ustal"
+z = ["krok.faktura_przed_dostawa", "dane.otrzymanie", "dane.doreczenie"]
+wynik = 2027-03-11
+podstawy = [1]
+
+[[rachunek]]
+krok = "limit"
+dzialanie = "przesun:DNI"
+z = ["krok.poczatek", "fakt.limit"]
+wynik = 2027-05-10
+podstawy = [1]
+
+[[rachunek]]
+krok = "przekracza_limit"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["dane.termin_umowny", "krok.limit"]
+wynik = true
+podstawy = [4]
+
+[[rachunek]]
+krok = "termin_ustawowy"
+dzialanie = "ustal"
+z = ["krok.przekracza_limit", "dane.dluznik", "dane.duzy_wobec_mniejszego", "dane.dluzszy_uzgodniony"]
+wynik = true
+podstawy = [5]
+
+[[rachunek]]
+krok = "prog_odstapienia"
+dzialanie = "przesun:DNI"
+z = ["krok.poczatek", "fakt.odstapienie"]
+wynik = 2027-07-09
+podstawy = [2]
+
+[[rachunek]]
+krok = "ponad_120_dni"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["dane.termin_umowny", "krok.prog_odstapienia"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "mozna_odstapic"
+dzialanie = "ustal"
+z = ["krok.ponad_120_dni", "dane.duzy_wobec_mniejszego", "dane.dluzszy_uzgodniony"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "ostatni_dzien"
+dzialanie = "przyjmij"
+z = ["krok.limit"]
+wynik = 2027-05-10
+podstawy = []
+
+[[rachunek]]
+krok = "najpozniejszy_dzien_zaplaty"
+dzialanie = "nastepny_roboczy"
+z = ["krok.ostatni_dzien"]
+wynik = 2027-05-10
+podstawy = [6]
+
+[ustalenia]
+faktura_przed_dostawa = false
+poczatek = 2027-03-11
+przekracza_limit = true
+termin_ustawowy = true
+ponad_120_dni = false
+mozna_odstapic = false
+
+[autor]
+sesja = "94-W5-PrzykladyA"
+dzien = 2027-01-02

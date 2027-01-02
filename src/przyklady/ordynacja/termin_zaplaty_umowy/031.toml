@@ -1,0 +1,178 @@
+opis = "Badanie do 9 kwietnia, limit liczony od badania: początek 9 kwietnia, limit 8 czerwca."
+na_dzien = 2027-03-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dluznik = "NIEPUBLICZNY"
+duzy_wobec_mniejszego = false
+otrzymanie = 2027-03-11
+termin_umowny = 2027-06-08
+doreczenie = 2027-03-11
+badanie_zakonczone = 2027-04-09
+dluzszy_uzgodniony = false
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 9 ust. 1"
+cytat = "nie może przekraczać 30 dni, licząc od dnia otrzymania towaru lub usługi"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 7 ust. 2"
+cytat = "Termin zapłaty określony w umowie nie może przekraczać 60 dni, liczonych od dnia doręczenia dłużnikowi faktury lub rachunku, potwierdzających dostawę towaru lub wykonanie usługi, chyba"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 7 ust. 3a"
+cytat = "przekracza 120 dni, liczonych od dnia doręczenia dłużnikowi faktury lub rachunku"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 7 ust. 4"
+cytat = "albo art. 13 ust. 2 pkt 1 lub 2, jest liczony od dnia otrzymania przez dłużnika towaru lub usługi"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 9 ust. 2"
+cytat = "termin zapłaty jest liczony od dnia zakończenia badania towaru lub usługi"
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 13 ust. 2"
+cytat = "Zamiast postanowień umowy ustalających termin zapłaty z naruszeniem"
+
+[[podstawa]]
+eli = "DU/1964/93"
+jednostka = "art. 115"
+cytat = "Jeżeli koniec terminu do wykonania czynności przypada na dzień uznany ustawowo za wolny od pracy lub na sobotę, termin upływa następnego dnia, który nie jest dniem wolnym od pracy ani sobotą"
+
+[[fakt]]
+id = "badanie"
+klucz = "ordynacja.badanie_towaru"
+wartosc = "30"
+czesc = "liczba"
+podstawy = [1]
+
+[[fakt]]
+id = "limit"
+klucz = "ordynacja.zaplata_niepubliczny"
+wartosc = "60"
+czesc = "liczba"
+podstawy = [2]
+
+[[fakt]]
+id = "odstapienie"
+klucz = "ordynacja.zaplata_odstapienie"
+wartosc = "120"
+czesc = "liczba"
+podstawy = [3]
+
+[[rachunek]]
+krok = "koniec_badania"
+dzialanie = "przesun:DNI"
+z = ["dane.otrzymanie", "fakt.badanie"]
+wynik = 2027-04-10
+podstawy = [1]
+
+[[rachunek]]
+krok = "badanie_za_dlugie"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["dane.badanie_zakonczone", "krok.koniec_badania"]
+wynik = false
+podstawy = [1]
+
+[[rachunek]]
+krok = "faktura_przed_dostawa"
+dzialanie = "porownaj_dni:MNIEJSZE"
+z = ["dane.doreczenie", "dane.otrzymanie"]
+wynik = false
+podstawy = [4]
+
+[[rachunek]]
+krok = "faktura_przed_koncem_badania"
+dzialanie = "porownaj_dni:NIE_WIEKSZE"
+z = ["dane.doreczenie", "dane.badanie_zakonczone"]
+wynik = true
+podstawy = [5]
+
+[[rachunek]]
+krok = "poczatek"
+dzialanie = "ustal"
+z = ["krok.faktura_przed_dostawa", "dane.otrzymanie", "dane.doreczenie", "krok.faktura_przed_koncem_badania", "dane.badanie_zakonczone"]
+wynik = 2027-04-09
+podstawy = [5]
+
+[[rachunek]]
+krok = "limit"
+dzialanie = "przesun:DNI"
+z = ["krok.poczatek", "fakt.limit"]
+wynik = 2027-06-08
+podstawy = [2]
+
+[[rachunek]]
+krok = "przekracza_limit"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["dane.termin_umowny", "krok.limit"]
+wynik = false
+podstawy = [2]
+
+[[rachunek]]
+krok = "termin_ustawowy"
+dzialanie = "ustal"
+z = ["krok.przekracza_limit", "dane.dluznik", "dane.duzy_wobec_mniejszego", "dane.dluzszy_uzgodniony"]
+wynik = false
+podstawy = [6]
+
+[[rachunek]]
+krok = "prog_odstapienia"
+dzialanie = "przesun:DNI"
+z = ["krok.poczatek", "fakt.odstapienie"]
+wynik = 2027-08-07
+podstawy = [3]
+
+[[rachunek]]
+krok = "ponad_120_dni"
+dzialanie = "porownaj_dni:WIEKSZE"
+z = ["dane.termin_umowny", "krok.prog_odstapienia"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "mozna_odstapic"
+dzialanie = "ustal"
+z = ["krok.ponad_120_dni", "dane.duzy_wobec_mniejszego", "dane.dluzszy_uzgodniony"]
+wynik = false
+podstawy = [3]
+
+[[rachunek]]
+krok = "ostatni_dzien"
+dzialanie = "przyjmij"
+z = ["dane.termin_umowny"]
+wynik = 2027-06-08
+podstawy = []
+
+[[rachunek]]
+krok = "najpozniejszy_dzien_zaplaty"
+dzialanie = "nastepny_roboczy"
+z = ["krok.ostatni_dzien"]
+wynik = 2027-06-08
+podstawy = [7]
+
+[ustalenia]
+badanie_za_dlugie = false
+faktura_przed_dostawa = false
+faktura_przed_koncem_badania = true
+poczatek = 2027-04-09
+przekracza_limit = false
+termin_ustawowy = false
+ponad_120_dni = false
+mozna_odstapic = false
+
+[autor]
+sesja = "94-W5-PrzykladyA"
+dzien = 2027-01-02

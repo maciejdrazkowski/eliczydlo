@@ -1,0 +1,104 @@
+opis = "Centrum B+R z pomocą publiczną wykluczającą dodatkowe odliczenie: materiały 1 000 zł odliczone w zwykłym mnożniku 100 %, bez dodatkowych 100 %."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+msp = true
+pomoc_wykluczona = true
+przychod_dzialalnosci = "5000.00"
+limit_cbr_zuzyty = "0.00"
+koszty = [
+  { id = "1", rodzaj = "MATERIALY", kwota = "1000.00", czesc_br = "1", calosc = "1", zwrocono = "0.00", w_zwolnieniu = false, odliczony_inaczej = false, badania_podstawowe = false, umowa_z_uczelnia = false, w_statusie_cbr = true, udzial_licznik = "1", udzial_mianownik = "1" },
+]
+
+[[fakt]]
+id = "podstawowy"
+klucz = "pit.br_limit_podstawowy"
+wartosc = "1"
+podstawy = [2]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26e ust. 3h"
+cytat = "nie może dokonywać odliczeń, o których mowa w ust. 3d"
+
+[[rachunek]]
+krok = "koszt.1.czesc_razy"
+dzialanie = "iloczyn"
+z = ["dane.koszty.0.kwota", "dane.koszty.0.czesc_br"]
+wynik = "1000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "koszt.1.czesc"
+dzialanie = "iloraz"
+z = ["krok.koszt.1.czesc_razy", "dane.koszty.0.calosc"]
+wynik = "1000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "grupa_zwykla_cbr"
+dzialanie = "suma"
+z = ["krok.koszt.1.czesc"]
+wynik = "1000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "pomoc_wykluczona"
+dzialanie = "ustal"
+z = ["dane.pomoc_wykluczona"]
+wynik = true
+podstawy = [2]
+
+[[rachunek]]
+krok = "zwykle_cbr_mnozone"
+dzialanie = "iloczyn"
+z = ["krok.grupa_zwykla_cbr", "fakt.podstawowy"]
+wynik = "1000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "cbr_przyjete"
+dzialanie = "zero"
+z = []
+wynik = "0.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "przyslugujace_surowe"
+dzialanie = "suma"
+z = ["krok.zwykle_cbr_mnozone"]
+wynik = "1000.00"
+podstawy = [2]
+
+[[rachunek]]
+krok = "przyslugujace"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.przyslugujace_surowe"]
+wynik = "1000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "dodatkowe"
+dzialanie = "zero"
+z = []
+wynik = "0.00"
+podstawy = [2]
+
+[wynik]
+przyslugujace_surowe = "1000.00"
+przyslugujace = "1000.00"
+cbr_przyjete = "0.00"
+dodatkowe = "0.00"
+
+[ustalenia]
+pomoc_wykluczona = true
+
+[autor]
+sesja = "95-W6-PrzykladyB"
+dzien = 2027-01-02

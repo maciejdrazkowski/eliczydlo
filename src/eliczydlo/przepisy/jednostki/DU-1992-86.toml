@@ -2,6 +2,16 @@
 # Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
 
 [[jednostka]]
+jednostka = "art. 1 ust. 1"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "b99b79c6a0e5f52743e066e069abd8da88431c29104a1c12ca709018e8a31031"
+tresc = "1. Ustawa reguluje opodatkowanie podatkiem dochodowym dochodów osób prawnych i spółek kapitałowych\nw organizacji."
+
+[[jednostka]]
 jednostka = "art. 11f ust. 1"
 
 [[jednostka.wersja]]
@@ -459,6 +469,16 @@ sha256 = "15635dec1a0781d4d27e1043311eab3a2ec80f6d98f406863d1353121f1ac860"
 tresc = "1a. Zaliczki miesięczne, o których mowa w ust. 1, podatnik wpłaca w terminie do 20 dnia każdego miesiąca za miesiąc poprzedni, z zastrzeżeniem ust. 2a. Zaliczkę za ostatni miesiąc roku podatkowego podatnik wpłaca w terminie do 20 dnia pierwszego miesiąca następnego roku podatkowego. Podatnik nie wpłaca zaliczki za ostatni miesiąc, jeżeli przed upływem terminu do jej wpłaty złoży zeznanie i dokona zapłaty podatku na zasadach określonych w art. 27 ust. 1."
 
 [[jednostka]]
+jednostka = "art. 28h ust. 1"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "d3d82fb80414e5b40d3ef682603f9f7f1e33a1a2bcd093f975240b8ccecb0f2b"
+tresc = "1. Podatnik opodatkowany ryczałtem nie podlega opodatkowaniu na zasadach określonych w art. 19, art. 24b,\nart. 24ca i art. 24d."
+
+[[jednostka]]
 jednostka = "art. 28o ust. 1 pkt 1"
 
 [[jednostka.wersja]]
@@ -507,6 +527,44 @@ eli_tekstu = "DU/2025/278"
 stan_prawny = 2025-01-17
 sha256 = "4914971c8c19c38d6d11d608d79e2a93bb02c2dd08f3ab922d26dcc9c7cce1c7"
 tresc = "2)   obniżyć jednorazowo dochód uzyskany z tego źródła w jednym z najbliższych kolejno po sobie następujących pięciu lat\npodatkowych o kwotę nieprzekraczającą 5 000 000 zł, nieodliczona kwota podlega rozliczeniu w pozostałych latach\ntego pięcioletniego okresu, z tym że kwota obniżenia w którymkolwiek z tych lat nie może przekroczyć 50 % wysokości\ntej straty."
+
+[[jednostka]]
+jednostka = "art. 8 ust. 1"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "fd2b380da6c4a1e4cdf0808872e6b83712d024da81e9ec234dbc6406d6377c95"
+tresc = "1. Rokiem podatkowym, z zastrzeżeniem ust. 2, 2a, 3 i 6, jest rok kalendarzowy, chyba że podatnik postanowi\ninaczej w statucie albo w umowie spółki, albo w innym dokumencie odpowiednio regulującym zasady ustrojowe innych podatników; wówczas rokiem podatkowym jest okres kolejnych dwunastu miesięcy kalendarzowych."
+
+[[jednostka]]
+jednostka = "art. 8 ust. 2"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+do = 2026-03-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "3c3669c8e7235fa7a18ca999d3c874cb9de2363e6790dd3c989b22fec97253aa"
+tresc = "2. W przypadku podjęcia po raz pierwszy działalności, pierwszy rok podatkowy trwa od dnia rozpoczęcia działalności do\nkońca roku kalendarzowego albo do ostatniego dnia wybranego roku podatkowego, nie dłużej jednak niż dwanaście kolejnych miesięcy kalendarzowych."
+
+[[jednostka.wersja]]
+od = 2026-03-18
+eli_tekstu = "DU/2026/554"
+stan_prawny = 2026-03-18
+sha256 = "01d8a26dd6a3e06d53e16362b3b69f8738bcdba9f92a00d2916c42c8dab707c5"
+tresc = "2. W przypadku podjęcia po raz pierwszy działalności, pierwszy rok podatkowy trwa od dnia rozpoczęcia działalności do końca roku kalendarzowego albo do ostatniego dnia wybranego roku podatkowego, niedłużej jednak niż dwanaście kolejnych miesięcy kalendarzowych."
+
+[[jednostka]]
+jednostka = "art. 8 ust. 2a"
+
+[[jednostka.wersja]]
+od = 2025-01-17
+eli_tekstu = "DU/2025/278"
+stan_prawny = 2025-01-17
+sha256 = "4b8e7f3c02bdb7b1f8731797d1dcac28772df784a881a9a394afaf58d39657ae"
+tresc = "2a. W przypadku podjęcia po raz pierwszy działalności w drugiej połowie roku kalendarzowego i wybrania roku\npodatkowego pokrywającego się z rokiem kalendarzowym, pierwszy rok podatkowy może trwać od dnia rozpoczęcia\ndziałalności do końca roku kalendarzowego następującego po roku, w którym rozpoczęto działalność."
 
 [[jednostka]]
 jednostka = "art. 8 ust. 3"

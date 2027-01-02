@@ -637,6 +637,65 @@ odczytano_z = "DU/2026/1263"
 wartosc = "10000"
 podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90 ust. 10 pkt 1" }]
 
+# Pojazd (art. 86a i 90b). Tekst z DU/2026/1263 jest znany od 26.08.2026, tak jak w pozostałych wpisach VAT.
+[[fakt]]
+klucz = "vat.pojazd_odliczenie_udzial"
+nazwa = "Część podatku naliczonego z pojazdu do odliczenia bez pełnego prawa"
+jednostka = "ULAMEK"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 86a ust. 1 ustawy o VAT (50 % podatku z pojazdu)"
+
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "0.50"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 86a ust. 1" }]
+
+[[fakt]]
+klucz = "vat.pojazd_korekta_miesiace"
+nazwa = "Okres korekty odliczenia z pojazdu w miesiącach"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 90b ust. 1 ustawy o VAT (60 miesięcy od miesiąca nabycia)"
+
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "60"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90b ust. 1" }]
+
+[[fakt]]
+klucz = "vat.pojazd_korekta_miesiace_tani"
+nazwa = "Okres korekty odliczenia z pojazdu o wartości do 15 000 zł w miesiącach"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 90b ust. 6 ustawy o VAT (12 miesięcy dla pojazdu do 15 000 zł)"
+
+[[fakt.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "12"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 90b ust. 6" }]
+
+[[termin]]
+klucz = "vat.pojazd_vat26"
+nazwa = "Termin złożenia informacji VAT-26 o pojeździe"
+gdzie_szukac = "art. 86a ust. 12 ustawy o VAT (25. dzień miesiąca następującego po miesiącu pierwszego wydatku)"
+
+[[termin.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 25 }
+przesuniecie = "NASTEPNY_ROBOCZY"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 86a ust. 12" }, { eli = "DU/1997/926", jednostka = "art. 12 § 5" }]
+
 [[fakt]]
 klucz = "vat.proporcja_obrot"
 nazwa = "Obrót poprzedniego roku, poniżej którego przyjmuje się proporcję szacunkową"
@@ -756,6 +815,20 @@ wartosc = "360"
 podstawy = [{ eli = "DU/2004/535", jednostka = "art. 108d ust. 1" }]
 
 [[termin]]
+klucz = "vat.wykaz_najwczesniej"
+nazwa = "Najwcześniejszy dzień, który wykaz podatników VAT pokazuje"
+gdzie_szukac = "art. 96b ust. 2 ustawy o VAT (dzień nie wcześniej niż w okresie 5 lat przed rokiem sprawdzenia, od 1 stycznia)"
+
+# Wykaz udostępnia dane na wybrany dzień z tego okresu, więc termin liczy się od roku sprawdzenia.
+[[termin.wersja]]
+od = 2026-08-26
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wzor = { typ = "data_roku", lat_po = -5, miesiac = 1, dzien = 1 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 96b ust. 2" }]
+
+[[termin]]
 klucz = "vat.jpk_dzien"
 nazwa = "Termin złożenia JPK_VAT"
 gdzie_szukac = "art. 99 ust. 1 ustawy o VAT (DU/2004/535)"
@@ -853,6 +926,34 @@ wzor = { typ = "dzien_miesiaca", miesiecy_po = 1, dzien = 15 }
 przesuniecie = "BRAK"
 podstawy = [{ eli = "DU/2004/535", jednostka = "art. 20 ust. 1" }]
 
+[[termin]]
+klucz = "vat.import_zaswiadczenia"
+nazwa = "Najwcześniejszy dzień zaświadczenia o braku zaległości przy imporcie towarów w deklaracji"
+gdzie_szukac = "art. 33a ust. 2 pkt 1 ustawy o VAT (zaświadczenie wydane niewcześniej niż 6 miesięcy przed importem)"
+
+# Zaświadczenie wydane w tym dniu albo później jest aktualne przy imporcie. Dane od 1.02.2026 z tekstu DU/2026/1263.
+[[termin.wersja]]
+od = 2026-02-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wzor = { typ = "przed_miesiacach", liczba = 6 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 33a ust. 2 pkt 1" }]
+
+[[termin]]
+klucz = "vat.import_korekta"
+nazwa = "Ostatni dzień korekty deklaracji przy imporcie towarów rozliczanym w deklaracji"
+gdzie_szukac = "art. 33a ust. 6a pkt 1 ustawy o VAT (4 miesiące, licząc od miesiąca następującego po miesiącu powstania obowiązku)"
+
+# Korekta do ostatniego dnia czwartego miesiąca po miesiącu powstania obowiązku. Dane od 1.02.2026 z tekstu DU/2026/1263.
+[[termin.wersja]]
+od = 2026-02-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wzor = { typ = "dzien_miesiaca", miesiecy_po = 4, dzien = "ostatni" }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 33a ust. 6a pkt 1" }]
+
 [[fakt]]
 klucz = "vat.limit_zwolnienia_przejscie"
 nazwa = "Limit sprzedaży z 2025 r. dla przepisu przejściowego przy utracie zwolnienia"
@@ -924,3 +1025,161 @@ wiersze = [
   { kod = "JUBILERSKIE", nazwa = "Usługi jubilerskie" },
   { kod = "SCIAGANIE_DLUGOW", nazwa = "Ściąganie długów, w tym factoring" },
 ]
+
+# Oznaczenia dokumentu w ewidencji sprzedaży. Kody OFF, BFK i FP obowiązują od 1.02.2026, bo od tego dnia działa KSeF.
+[[tabela]]
+klucz = "vat.oznaczenie_sprzedaz"
+nazwa = "Oznaczenie dokumentu w ewidencji sprzedaży"
+kolumny = {}
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[tabela.wersja]]
+od = 2026-02-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2025/1800", jednostka = "§ 1 pkt 1 lit. c" }
+podstawy = [{ eli = "DU/2025/1800", jednostka = "§ 1 pkt 1 lit. c" }]
+wiersze = [
+  { kod = "OFF", nazwa = "Faktura bez numeru KSeF na dzień złożenia ewidencji, o której mowa w art. 106nf ust. 1 ustawy" },
+  { kod = "BFK", nazwa = "Faktura elektroniczna oraz faktura w postaci papierowej" },
+  { kod = "FP", nazwa = "Faktura, o której mowa w art. 106h ust. 1 ustawy" },
+  { kod = "DI", nazwa = "Dowód inny niż faktura" },
+  { kod = "RO", nazwa = "Zbiorczy dowód sprzedaży z kas rejestrujących" },
+  { kod = "WEW", nazwa = "Dowód wewnętrzny" },
+]
+
+# Oznaczenia dokumentu w ewidencji zakupu. IMP pochodzi z przepisu, który nie zmienia DU/2025/1800.
+[[tabela]]
+klucz = "vat.oznaczenie_zakup"
+nazwa = "Oznaczenie dokumentu w ewidencji zakupu"
+kolumny = {}
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[tabela.wersja]]
+od = 2026-02-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2025/1800", jednostka = "§ 1 pkt 1 lit. d" }
+podstawy = [{ eli = "DU/2025/1800", jednostka = "§ 1 pkt 1 lit. d" }, { eli = "DU/2019/1988", jednostka = "§ 11 ust. 2 pkt 1" }]
+wiersze = [
+  { kod = "OFF", nazwa = "Faktura bez numeru KSeF na dzień złożenia ewidencji, o której mowa w art. 106nf ust. 1 ustawy" },
+  { kod = "BFK", nazwa = "Faktura elektroniczna oraz faktura w postaci papierowej" },
+  { kod = "MK", nazwa = "Faktura wystawiona przez podatnika będącego dostawcą lub usługodawcą, który wybrał metodę kasową rozliczeń określoną w art. 21 ustawy" },
+  { kod = "DI", nazwa = "Dowód inny niż faktura" },
+  { kod = "VAT_RR", nazwa = "Faktura VAT RR potwierdzająca nabycie produktów rolnych lub usług rolniczych i faktura VAT RR KOREKTA" },
+  { kod = "WEW", nazwa = "Dowód wewnętrzny" },
+  { kod = "IMP", nazwa = "Podatek naliczony z tytułu importu towarów, w tym importu rozliczanego zgodnie z art. 33a ustawy" },
+]
+
+# Grupy towarów i usług w ewidencji. Rozporządzenie wchodzi w życie 1.07.2021 (§ 3). Kody GTU są w § 1 (pkt 2 lit. c), a parser zapisu nie wycina tego punktu, więc podstawa bierze cały § 1.
+[[tabela]]
+klucz = "vat.gtu"
+nazwa = "Grupa towarów i usług (GTU)"
+kolumny = {}
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[tabela.wersja]]
+od = 2021-07-01
+od_rodzaj = "przepis"
+od_podstawa = { eli = "DU/2021/1179", jednostka = "§ 3" }
+podstawy = [{ eli = "DU/2021/1179", jednostka = "§ 1" }]
+wiersze = [
+  { kod = "GTU_01", nazwa = "Napoje alkoholowe o zawartości alkoholu powyżej 1,2%, piwo oraz mieszaniny piwa i napojów bezalkoholowych (CN od 2203 do 2208)" },
+  { kod = "GTU_02", nazwa = "Towary, o których mowa w art. 103 ust. 5aa ustawy" },
+  { kod = "GTU_03", nazwa = "Oleje opałowe nieujęte w GTU_02, oleje smarowe i pozostałe oleje (CN od 2710 19 71 do 2710 19 83 i od 2710 19 87 do 2710 19 99)" },
+  { kod = "GTU_04", nazwa = "Wyroby tytoniowe, susz tytoniowy, płyn do papierosów elektronicznych i wyroby nowatorskie" },
+  { kod = "GTU_05", nazwa = "Odpady określone w poz. 79–91 załącznika nr 15 do ustawy" },
+  { kod = "GTU_06", nazwa = "Urządzenia elektroniczne oraz części i materiały do nich, określone w załączniku nr 15 do ustawy" },
+  { kod = "GTU_07", nazwa = "Pojazdy oraz części (CN od 8701 do 8708)" },
+  { kod = "GTU_08", nazwa = "Metale szlachetne oraz nieszlachetne, określone w załącznikach nr 12 i 15 do ustawy" },
+  { kod = "GTU_09", nazwa = "Produkty lecznicze, środki spożywcze specjalnego przeznaczenia żywieniowego oraz wyroby medyczne objęte obowiązkiem zgłoszenia" },
+  { kod = "GTU_10", nazwa = "Budynki, budowle i grunty oraz ich części i udziały w prawie własności" },
+  { kod = "GTU_11", nazwa = "Przenoszenie uprawnień do emisji gazów cieplarnianych" },
+  { kod = "GTU_12", nazwa = "Usługi o charakterze niematerialnym: doradcze, zarządcze, prawne, marketingowe, badań rynku, badań naukowych i prac rozwojowych oraz pozaszkolnych form edukacji" },
+  { kod = "GTU_13", nazwa = "Usługi transportowe i gospodarki magazynowej" },
+]
+
+# Faktura wystawiona przy użyciu kasy w 2026 r. jest w ewidencji oznaczona jako FP. Okres kończy się 31.12.2026.
+[[okres]]
+klucz = "vat.fp_z_kasy"
+nazwa = "Faktura wystawiona przy użyciu kasy oznaczona w ewidencji jako FP"
+
+[[okres.wersja]]
+od = 2026-02-01
+do = 2026-12-31
+koniec = "uchylony"
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2025/1800", jednostka = "§ 1 pkt 1 lit. e" }
+podstawy = [{ eli = "DU/2025/1800", jednostka = "§ 1 pkt 1 lit. e" }]
+
+# Korekta VAT od środków trwałych i wartości niematerialnych: lata i próg wartości początkowej. Tekst DU/2025/775 ma stan na 16.05.2025.
+[[fakt]]
+klucz = "vat.korekta_prog_srodka"
+nazwa = "Próg wartości początkowej środka, od którego obowiązuje korekta VAT"
+jednostka = "ZL"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2025-05-16
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "15000"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 91 ust. 7a" }]
+
+[[fakt]]
+klucz = "vat.korekta_lata_ruchomosci"
+nazwa = "Liczba lat korekty VAT od towarów i usług, które są środkami trwałymi (z wyłączeniem nieruchomości)"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2025-05-16
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "5"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 91 ust. 2" }]
+
+[[fakt]]
+klucz = "vat.korekta_lata_nieruchomosci"
+nazwa = "Liczba lat korekty VAT od nieruchomości i praw wieczystego użytkowania gruntu"
+jednostka = "LATA"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+
+[[fakt.wersja]]
+od = 2025-05-16
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2025/775"
+wartosc = "10"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 91 ust. 2" }]
+
+# Zasada przeliczania kwot w walucie wiąże co najmniej 12 miesięcy, licząc od miesiąca wyboru albo rezygnacji.
+[[fakt]]
+klucz = "vat.kurs_zasada_minimum"
+nazwa = "Najkrótszy okres stosowania zasady kursu do VAT"
+jednostka = "MIESIACE"
+czytaj_na = "dzien_zdarzenia"
+odnawiane = "nie"
+gdzie_szukac = "art. 31a ust. 2b i 2c ustawy o VAT (zasada z podatku dochodowego wiąże co najmniej 12 miesięcy)"
+
+[[fakt.wersja]]
+od = 2026-02-01
+od_rodzaj = "znany_od"
+odczytano_z = "DU/2026/1263"
+wartosc = "12"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 31a ust. 2b" }, { eli = "DU/2004/535", jednostka = "art. 31a ust. 2c" }]
+
+# Procedury szczególne wyłączają usługi najmu, mediów i obsługi stałej z zasady faktury od 1.01.2027.
+[[okres]]
+klucz = "vat.media_wylaczenie_procedur"
+nazwa = "Wyłączenie procedur szczególnych z momentu obowiązku przy najmie i mediach"
+gdzie_szukac = "art. 19a ust. 5a ustawy o VAT (od 1.01.2027, DU/2026/1509)"
+
+[[okres.wersja]]
+od = 2027-01-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2004/535", jednostka = "art. 19a ust. 5a" }
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 19a ust. 5a" }]

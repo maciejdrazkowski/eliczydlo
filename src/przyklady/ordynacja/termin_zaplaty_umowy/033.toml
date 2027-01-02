@@ -1,0 +1,46 @@
+opis = "Badanie do 11 kwietnia, dłużej niż 30 dni od otrzymania: odmowa, pole badanie_zakonczone."
+na_dzien = 2027-03-01
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+dluznik = "NIEPUBLICZNY"
+duzy_wobec_mniejszego = false
+otrzymanie = 2027-03-11
+doreczenie = 2027-03-11
+badanie_zakonczone = 2027-04-11
+termin_umowny = 2027-05-10
+dluzszy_uzgodniony = false
+
+[[podstawa]]
+eli = "DU/2013/403"
+jednostka = "art. 9 ust. 1"
+cytat = "nie może przekraczać 30 dni, licząc od dnia otrzymania towaru lub usługi"
+
+[[fakt]]
+id = "badanie"
+klucz = "ordynacja.badanie_towaru"
+wartosc = "30"
+czesc = "liczba"
+podstawy = [1]
+
+[[rachunek]]
+krok = "koniec_badania"
+dzialanie = "przesun:DNI"
+z = ["dane.otrzymanie", "fakt.badanie"]
+wynik = 2027-04-10
+podstawy = [1]
+
+[odmowa]
+kod = "ordynacja.badanie_za_dlugie"
+pole = "badanie_zakonczone"
+z = ["dane.badanie_zakonczone", "krok.koniec_badania"]
+podstawy = [1]
+
+[autor]
+sesja = "94-W5-PrzykladyA"
+dzien = 2027-01-02

@@ -1,0 +1,12 @@
+# Brzmienia jednostek podstaw przepisów. Plik zapisuje `akty_eli.py brzmienia`, nie ręcznie.
+# Suma sha256 jest z treści w UTF-8. Zmieniona treść zapisanej wersji wchodzi tylko z kluczem.
+
+[[jednostka]]
+jednostka = "art. 41"
+
+[[jednostka.wersja]]
+od = 2025-12-19
+eli_tekstu = "DU/2026/3"
+stan_prawny = 2025-12-19
+sha256 = "37532527a20716e653eb638ace0bfab919909e5c02c2ceb553ade3de16ea08af"
+tresc = "Art. 41. 1. Dowód otrzymania jest wystawiany po:\n1) odebraniu korespondencji przekazanej na adres do doręczeń elektronicznych podmiotu niepublicznego;\n2) wpłynięciu korespondencji na adres do doręczeń elektronicznych podmiotu publicznego;\n3) upływie 14 dni od dnia wpłynięcia korespondencji przesłanej przez podmiot publiczny na adres do doręczeń elektronicznych podmiotu niepublicznego, jeżeli adresat nie odebrał go przed upływem tego terminu.\n2. Przez odebranie dokumentu elektronicznego rozumie się każde działanie adresata posiadającego adres do doręczeń elektronicznych, powodujące, że adresat dysponuje dokumentem, który wpłynął na ten adres, i może zapoznać się z treścią odebranego dokumentu.\n3. Przez wpłynięcie dokumentu elektronicznego na adres do doręczeń elektronicznych rozumie się zaistnienie warunków technicznych umożliwiających adresatowi odebranie doręczanego dokumentu."

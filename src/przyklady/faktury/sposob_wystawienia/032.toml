@@ -1,0 +1,73 @@
+opis = "31 stycznia 2026: dzień przed 1 lutego 2026, od którego obowiązuje przepis o fakturach ustrukturyzowanych, więc stanu prawnego nie ma i program odmawia."
+na_dzien = 2026-01-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "SKALA"
+vat = "CZYNNY"
+
+[dane]
+wylaczenie = "BRAK"
+wdt_nabywca_z_vat_ue = false
+dokument_kasowy = "NIE"
+stan_ksef = "DZIALA"
+ostatni_dzien = false
+sprzedaz_2024 = "0"
+wczesniej_poza_ksef = "0"
+utracone_prawo = false
+brutto = "1000"
+
+[[pominiete]]
+pole = "wylaczenie"
+powod = "nie wchodzi do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "wdt_nabywca_z_vat_ue"
+powod = "nie wchodzi do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "dokument_kasowy"
+powod = "nie wchodzi do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "stan_ksef"
+powod = "nie wchodzi do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "ostatni_dzien"
+powod = "nie wchodzi do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "sprzedaz_2024"
+powod = "nie wchodzi do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "wczesniej_poza_ksef"
+powod = "nie wchodzi do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "utracone_prawo"
+powod = "nie wchodzi do odmowy"
+podstawy = []
+
+[[pominiete]]
+pole = "brutto"
+powod = "nie wchodzi do odmowy"
+podstawy = []
+
+[odmowa]
+kod = "przepisy.brak_reguly"
+z = ["na_dzien"]
+podstawy = []
+
+[autor]
+sesja = "132-P4-PrzykladyVat"
+dzien = 2027-01-02

@@ -401,16 +401,22 @@ def oddaj_zwrot(r: Rachunek, d: OddanieZwrotu) -> Obliczenie:
     return r.wynik(do_oddania)
 
 
-def br_wybor[D](klucz: str, regula: Callable[[Rachunek, D], Obliczenie]) -> Wybor[D]:
+def br_wybor[D](
+    klucz: str,
+    regula: Callable[[Rachunek, D], Obliczenie],
+    *,
+    od: date = OD,
+    podstawa_ryczaltu: tuple[Podstawa, ...] = (PIT_26E_1,),
+) -> Wybor[D]:
     # Ten sam układ dla każdej reguły B+R: liczy się na skali i liniowym, a inne formy dostają odmowę z powodem.
     return Wybor(
         klucz=klucz,
-        od=OD,
+        od=od,
         wiersze=(
             Wiersz(
                 gdy=Gdy(opodatkowanie=(Opodatkowanie.SKALA, Opodatkowanie.LINIOWY)),
                 regula=regula,
-                okno=Okno(OD, None),
+                okno=Okno(od, None),
             ),
             Brak(
                 gdy=Gdy(opodatkowanie=(Opodatkowanie.RYCZALT,)),
@@ -418,8 +424,8 @@ def br_wybor[D](klucz: str, regula: Callable[[Rachunek, D], Obliczenie]) -> Wybo
                 kod=f"{klucz}_ryczalt",
                 komunikat="Ta ulga nie działa przy ryczałcie.",
                 co_dalej="Ulgę odlicza podatnik na skali albo na podatku liniowym.",
-                okno=Okno(OD, None),
-                przepisy=(PIT_26E_1,),
+                okno=Okno(od, None),
+                przepisy=podstawa_ryczaltu,
             ),
             Brak(
                 gdy=Gdy(opodatkowanie=(Opodatkowanie.U_WSPOLNIKOW,)),
@@ -427,7 +433,7 @@ def br_wybor[D](klucz: str, regula: Callable[[Rachunek, D], Obliczenie]) -> Wybo
                 kod=f"{klucz}_u_wspolnika",
                 komunikat="Spółka cywilna nie rozlicza tej ulgi sama.",
                 co_dalej="Wybierz wspólnika. Ulga liczy się u niego według udziału.",
-                okno=Okno(OD, None),
+                okno=Okno(od, None),
                 przepisy=(PIT_8_2_2,),
             ),
             Brak(
@@ -436,7 +442,7 @@ def br_wybor[D](klucz: str, regula: Callable[[Rachunek, D], Obliczenie]) -> Wybo
                 kod=f"{klucz}_spolka",
                 komunikat="Ta ulga jest dla osób fizycznych.",
                 co_dalej="Spółka z o.o. korzysta z przepisów ustawy o CIT.",
-                okno=Okno(OD, None),
+                okno=Okno(od, None),
             ),
         ),
         dotyczy=(Podmiot.FIRMA, Podmiot.WSPOLNIK),

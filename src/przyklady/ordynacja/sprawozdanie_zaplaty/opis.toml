@@ -12,4 +12,3 @@ skladane = "czy składa sprawozdanie o terminach zapłaty"
 
 [odmowy]
 "ordynacja.sprawozdanie_brak_danych" = "nie zapisano, czy dane firmy są na liście Ministra Finansów"
-"ordynacja.sprawozdanie_nie_dotyczy" = "firma jest jednoosobową działalnością albo spółką cywilną, które sprawozdania nie składają"

@@ -1,0 +1,92 @@
+# Los informacji o dochodach PIT-11, PIT-11A i PIT-40A ze starej tabeli `informacja_pit` (migracje 0046 i 0344).
+# `moduly/pit.py` przenosi wiersze do nowej tabeli `informacja_pit`.
+#
+# Los kolumn:
+#   id                   zachowany numer
+#   rok                  przeniesiona bez zmiany
+#   rodzaj_informacji    przeniesiona jako `rodzaj`, wartości te same (PIT-11, PIT-11A, PIT-40A)
+#   platnik_nazwa        bez zmiany
+#   platnik_nip          bez zmiany; NIP ze złą cyfrą kontrolną przechodzi, a lista pokazuje przy nim ostrzeżenie
+#   zrodlo               bez zmiany, zestaw wartości ten sam
+#   przychod             przeniesiona jako `przychod_gr`
+#   koszty_uzyskania     przeniesiona jako `koszty_gr`
+#   dochod               nowa tabela nie ma kolumny; gdy różni się od przychodu minus kosztów, decyduje sprawa
+#                        `pit_informacja_dochod`, a różnicę zapisuje się w `przyjete`
+#   zaliczka             przeniesiona jako `zaliczka_gr`
+#   skladki_spoleczne    przeniesiona jako `skladki_spoleczne_gr`
+#   uwagi                bez zmiany
+#   utworzono            czas z migracji 0046, który wpisywał UTC bez strefy, dostaje strefę `Z`
+#   entity_id            opuszczona: jeden podmiot ma jedną bazę
+#
+# Kolumny nowej tabeli bez odpowiednika w starym programie:
+#   osoba_id             w spółce cywilnej pyta sprawa `pit_wskaz_wspolnika`, w JDG zostaje puste
+#   zwolnione_gr         stary program nie pytał o przychód zwolniony, więc zostaje puste (brak odpowiedzi)
+#   wycofano             puste, bo stary program kasował wpis zamiast go wycofywać
+
+[[tabela]]
+stara = "informacja_pit"
+nowe = ["informacja_pit"]
+klucz = ["id"]
+odtworzenie = """SELECT i.id, i.rok, i.rodzaj AS rodzaj_informacji, i.platnik_nazwa, i.platnik_nip, i.zrodlo,
+  kwota_tekst(i.przychod_gr) AS przychod, kwota_tekst(i.koszty_gr) AS koszty_uzyskania,
+  kwota_tekst(i.przychod_gr - i.koszty_gr) AS dochod,
+  kwota_tekst(i.zaliczka_gr) AS zaliczka, kwota_tekst(i.skladki_spoleczne_gr) AS skladki_spoleczne,
+  i.uwagi, i.utworzono
+  FROM informacja_pit i"""
+
+[tabela.kolumny]
+id = "CALKOWITA"
+rok = "CALKOWITA"
+rodzaj_informacji = "TEKST"
+platnik_nazwa = "TEKST"
+platnik_nip = "TEKST"
+zrodlo = "TEKST"
+przychod = "KWOTA"
+koszty_uzyskania = "KWOTA"
+dochod = "KWOTA"
+zaliczka = "KWOTA"
+skladki_spoleczne = "KWOTA"
+uwagi = "TEKST"
+utworzono = "CHWILA"
+entity_id = "ENTITY_ID"
+
+[tabela.chwile]
+utworzono = "0046"
+
+# Każda kwota stoi w kontroli, a suma po obu stronach zgadza się co do grosza.
+[[kontrola]]
+nazwa = "informacje: przychód"
+kolumny = ["informacja_pit.przychod"]
+stary = "SELECT SUM(grosze(przychod)) FROM informacja_pit"
+nowy = "SELECT SUM(przychod_gr) FROM informacja_pit"
+
+[[kontrola]]
+nazwa = "informacje: koszty uzyskania"
+kolumny = ["informacja_pit.koszty_uzyskania"]
+stary = "SELECT SUM(grosze(koszty_uzyskania)) FROM informacja_pit"
+nowy = "SELECT SUM(koszty_gr) FROM informacja_pit"
+
+# Dochód liczy się po stronie nowej z przychodu i kosztów, więc zgodność zachodzi tylko bez przyjętych różnic.
+[[kontrola]]
+nazwa = "informacje: dochód"
+kolumny = ["informacja_pit.dochod"]
+stary = "SELECT SUM(grosze(dochod)) FROM informacja_pit"
+nowy = "SELECT SUM(przychod_gr - koszty_gr) FROM informacja_pit"
+
+[[kontrola]]
+nazwa = "informacje: zaliczka"
+kolumny = ["informacja_pit.zaliczka"]
+stary = "SELECT SUM(grosze(zaliczka)) FROM informacja_pit"
+nowy = "SELECT SUM(zaliczka_gr) FROM informacja_pit"
+
+[[kontrola]]
+nazwa = "informacje: składki społeczne"
+kolumny = ["informacja_pit.skladki_spoleczne"]
+stary = "SELECT SUM(grosze(skladki_spoleczne)) FROM informacja_pit"
+nowy = "SELECT SUM(skladki_spoleczne_gr) FROM informacja_pit"
+
+[[kontrola]]
+nazwa = "informacje: liczba wierszy"
+kolumny = ["informacja_pit.id"]
+stary = "SELECT COUNT(*) FROM informacja_pit"
+nowy = "SELECT COUNT(*) FROM informacja_pit"

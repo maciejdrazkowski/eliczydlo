@@ -114,7 +114,7 @@ od_podstawa = { eli = "MP/2026/1231", jednostka = "pkt 2" }
 wartosc = "0.1375"
 podstawy = [{ eli = "DU/2013/403", jednostka = "art. 11c" }, { eli = "MP/2026/1231", jednostka = "pkt 2" }]
 
-# Obowiązek wystawiania faktur ustrukturyzowanych: od 1.02.2026. Datę daje art. 23 ustawy DU/2023/1598 w brzmieniu zmiany DU/2024/852.
+# Obowiązek wystawiania faktur ustrukturyzowanych: od 1.02.2026. Datę zapisuje DU/2024/852 art. 1 pkt 6 lit. a, która zmienia wprowadzenie art. 23 ustawy DU/2023/1598.
 [[okres]]
 klucz = "faktury.obowiazek_ksef"
 nazwa = "Obowiązek wystawiania faktur ustrukturyzowanych"
@@ -122,7 +122,7 @@ nazwa = "Obowiązek wystawiania faktur ustrukturyzowanych"
 [[okres.wersja]]
 od = 2026-02-01
 od_rodzaj = "przepis"
-od_podstawa = { eli = "DU/2023/1598", jednostka = "art. 23" }
+od_podstawa = { eli = "DU/2024/852", jednostka = "art. 1 pkt 6 lit. a" }
 podstawy = [{ eli = "DU/2004/535", jednostka = "art. 106ga ust. 1" }]
 
 # Próg sprzedaży z 2024 r. dla podatników, którzy mogli wystawiać faktury poza KSeF do 31.03.2026.
@@ -200,3 +200,41 @@ koniec = "uchylony"
 od_rodzaj = "przepis"
 od_podstawa = { eli = "DU/2004/535", jednostka = "art. 145n ust. 1" }
 podstawy = [{ eli = "DU/2004/535", jednostka = "art. 145n ust. 1 pkt 1" }, { eli = "DU/2004/535", jednostka = "art. 145n ust. 1 pkt 2" }]
+
+# Dosłanie faktury wystawionej offline liczy się w dniach roboczych od zdarzenia. Wynik po dniach roboczych zawsze
+# wypada w dzień roboczy, więc przesunięcie z art. 12 § 5 Ordynacji nie jest potrzebne.
+[[termin]]
+klucz = "faktury.doslanie_offline24"
+nazwa = "Dosłanie faktury wystawionej w trybie offline24"
+
+[[termin.wersja]]
+od = 2026-02-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2023/1598", jednostka = "art. 23" }
+wzor = { typ = "po_dniach_roboczych", liczba = 1 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 106nda ust. 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 1" }]
+
+[[termin]]
+klucz = "faktury.doslanie_awaria"
+nazwa = "Dosłanie faktury wystawionej w czasie awarii KSeF"
+
+[[termin.wersja]]
+od = 2026-02-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2023/1598", jednostka = "art. 23" }
+wzor = { typ = "po_dniach_roboczych", liczba = 7 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 106nf ust. 4" }, { eli = "DU/2004/535", jednostka = "art. 106nf ust. 5" }, { eli = "DU/1997/926", jednostka = "art. 12 § 1" }]
+
+[[termin]]
+klucz = "faktury.doslanie_niedostepnosc"
+nazwa = "Dosłanie faktury wystawionej w czasie niedostępności KSeF"
+
+[[termin.wersja]]
+od = 2026-02-01
+od_rodzaj = "wprowadzony"
+od_podstawa = { eli = "DU/2023/1598", jednostka = "art. 23" }
+wzor = { typ = "po_dniach_roboczych", liczba = 1 }
+przesuniecie = "BRAK"
+podstawy = [{ eli = "DU/2004/535", jednostka = "art. 106nh ust. 2" }, { eli = "DU/1997/926", jednostka = "art. 12 § 1" }]

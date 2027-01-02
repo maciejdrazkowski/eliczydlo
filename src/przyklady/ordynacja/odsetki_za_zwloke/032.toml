@@ -1,0 +1,165 @@
+opis = "Dzień 4 grudnia 2025, stawka 11 %: odsetki 30 zł."
+na_dzien = 2025-12-04
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+kwota = "100000"
+okresy = [{ od = 2025-12-04, do = 2025-12-04 }]
+zaplata = 2025-12-04
+rodzaj = "PODSTAWOWA"
+surowe_wczesniej = "0"
+odsetki_wczesniej = "0"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56 § 1"
+cytat = "Stawka odsetek za zwłokę jest równa sumie 200 % podstawowej stopy oprocentowania kredytu lombardowego"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 56c"
+cytat = "ulegają obniżeniu lub podwyższeniu w stopniu odpowiadającym obniżeniu lub podwyższeniu podstawowej stopy oprocentowania kredytu lombardowego, począwszy od dnia, w którym stopa ta uległa zmianie"
+
+[[podstawa]]
+eli = "DU/2005/1373"
+jednostka = "§ 2 ust. 1"
+cytat = "Odsetki za zwłokę są naliczane według wzoru"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 54 § 1 pkt 5"
+cytat = "jeżeli wysokość odsetek nie przekraczałaby trzykrotności wartości opłaty pobieranej przez operatora"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 53 § 4"
+cytat = "Odsetki za zwłokę naliczane są od dnia następującego po dniu upływu terminu płatności podatku"
+
+[[podstawa]]
+eli = "DU/1997/926"
+jednostka = "art. 63 § 1"
+cytat = "końcówki kwot wynoszące mniej niż 50 groszy pomija się, a końcówki kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych"
+
+[[fakt]]
+id = "w2025_12"
+klucz = "rdzen.stawka_odsetek_zwloki"
+wartosc = "0.11"
+dzien = 2025-12-04
+podstawy = [1, 2]
+
+[[fakt]]
+id = "dni_roku"
+klucz = "rdzen.dni_roku_odsetek"
+wartosc = "365"
+podstawy = [3]
+
+[[fakt]]
+id = "oplata"
+klucz = "ordynacja.oplata_za_polecenie"
+wartosc = "2.90"
+podstawy = [4]
+
+[[fakt]]
+id = "krotnosc"
+klucz = "ordynacja.odsetki_krotnosc_oplaty"
+wartosc = "3"
+podstawy = [4]
+
+[[rachunek]]
+krok = "dni@2025-12-04"
+dzialanie = "dni"
+z = ["dane.okresy.0.od", "dane.okresy.0.do"]
+wynik = "1"
+podstawy = []
+
+[[rachunek]]
+krok = "licznik@2025-12-04"
+dzialanie = "iloczyn"
+z = ["dane.kwota", "fakt.w2025_12", "krok.dni@2025-12-04"]
+wynik = "11000.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "licznik"
+dzialanie = "suma"
+z = ["krok.licznik@2025-12-04"]
+wynik = "11000.00"
+podstawy = [3]
+
+[[rachunek]]
+krok = "odsetki_okresu"
+dzialanie = "iloraz"
+z = ["krok.licznik", "fakt.dni_roku"]
+wynik = "30.13698630136986301369863014"
+podstawy = [3]
+
+[[rachunek]]
+krok = "odsetki_surowe"
+dzialanie = "suma"
+z = ["krok.odsetki_okresu", "dane.surowe_wczesniej"]
+wynik = "30.13698630136986301369863014"
+podstawy = [5]
+
+[[rachunek]]
+krok = "prog"
+dzialanie = "iloczyn"
+z = ["fakt.oplata", "fakt.krotnosc"]
+wynik = "8.70"
+podstawy = [4]
+
+[[rachunek]]
+krok = "w_progu"
+dzialanie = "porownaj:NIE_WIEKSZE"
+z = ["krok.odsetki_surowe", "krok.prog"]
+wynik = false
+podstawy = [4]
+
+[[rachunek]]
+krok = "odsetki_naliczone"
+dzialanie = "zaokraglij:ZLOTY_OD_50_GR"
+z = ["krok.odsetki_surowe"]
+wynik = "30"
+podstawy = [6]
+
+[[rachunek]]
+krok = "odsetki_po_wplatach"
+dzialanie = "roznica"
+z = ["krok.odsetki_naliczone", "dane.odsetki_wczesniej"]
+wynik = "30"
+podstawy = []
+
+[[rachunek]]
+krok = "zero"
+dzialanie = "zero"
+z = []
+wynik = "0"
+podstawy = []
+
+[[rachunek]]
+krok = "odsetki"
+dzialanie = "wieksza"
+z = ["krok.odsetki_po_wplatach", "krok.zero"]
+wynik = "30"
+podstawy = []
+
+[wynik]
+odsetki_surowe = "30.13698630136986301369863014"
+odsetki_naliczone = "30"
+odsetki = "30"
+
+[ustalenia]
+w_progu = false
+
+[[pominiete]]
+pole = "zaplata"
+powod = "termin zapłaty i zdarzenia z usługi; reguła czyta tylko odcinki okresów"
+podstawy = []
+
+[autor]
+sesja = "94-W5-PrzykladyA"
+dzien = 2027-01-02

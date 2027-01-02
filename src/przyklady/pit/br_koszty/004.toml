@@ -1,0 +1,94 @@
+opis = "Centrum B+R, firma nie jest mała ani średnia, koszt patentu 1 000 zł: mnożnik 100 %, odliczenie 1 000 zł i brak dodatkowego odliczenia."
+na_dzien = 2026-12-31
+
+[cechy]
+forma = "JDG"
+ksiega = "KPIR"
+opodatkowanie = "LINIOWY"
+vat = "CZYNNY"
+
+[dane]
+msp = false
+pomoc_wykluczona = false
+przychod_dzialalnosci = "4000.00"
+limit_cbr_zuzyty = "0.00"
+koszty = [
+  { id = "1", rodzaj = "PATENT", kwota = "1000.00", czesc_br = "1", calosc = "1", zwrocono = "0.00", w_zwolnieniu = false, odliczony_inaczej = false, badania_podstawowe = false, umowa_z_uczelnia = false, w_statusie_cbr = true, udzial_licznik = "1", udzial_mianownik = "1" },
+]
+
+[[fakt]]
+id = "podstawowy"
+klucz = "pit.br_limit_podstawowy"
+wartosc = "1"
+podstawy = [1]
+
+[[podstawa]]
+eli = "DU/1991/350"
+jednostka = "art. 26e ust. 3d"
+cytat = "natomiast w przypadku pozostałych podatników, o których mowa w ust. 3a"
+
+[[rachunek]]
+krok = "koszt.1.czesc_razy"
+dzialanie = "iloczyn"
+z = ["dane.koszty.0.kwota", "dane.koszty.0.czesc_br"]
+wynik = "1000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "koszt.1.czesc"
+dzialanie = "iloraz"
+z = ["krok.koszt.1.czesc_razy", "dane.koszty.0.calosc"]
+wynik = "1000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "grupa_patent_cbr"
+dzialanie = "suma"
+z = ["krok.koszt.1.czesc"]
+wynik = "1000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "patent_cbr_mnozony"
+dzialanie = "iloczyn"
+z = ["krok.grupa_patent_cbr", "fakt.podstawowy"]
+wynik = "1000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przyslugujace_surowe"
+dzialanie = "suma"
+z = ["krok.patent_cbr_mnozony"]
+wynik = "1000.00"
+podstawy = [1]
+
+[[rachunek]]
+krok = "przyslugujace"
+dzialanie = "zaokraglij:GROSZ_OD_POLOWY"
+z = ["krok.przyslugujace_surowe"]
+wynik = "1000.00"
+podstawy = []
+
+[[rachunek]]
+krok = "cbr_przyjete"
+dzialanie = "zero"
+z = []
+wynik = "0.00"
+podstawy = []
+
+[[rachunek]]
+krok = "dodatkowe"
+dzialanie = "zero"
+z = []
+wynik = "0.00"
+podstawy = []
+
+[wynik]
+przyslugujace_surowe = "1000.00"
+przyslugujace = "1000.00"
+cbr_przyjete = "0.00"
+dodatkowe = "0.00"
+
+[autor]
+sesja = "95-W6-PrzykladyB"
+dzien = 2027-01-02
